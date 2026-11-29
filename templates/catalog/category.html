@@ -6,27 +6,14 @@
 {% block meta_robots %}{% if snapshot %}<meta name="robots" content="noindex">{% else %}{{ block.super }}{% endif %}{% endblock %}
 {% block content %}
 {% if snapshot %}{% include 'admin/catalog/preview_extras.html' %}{% endif %}
-<div class="wrap page v-dept-page" data-dept="{{ category.slug }}" data-dept-tone="{{ category.tone }}">
+<div class="wrap page v-dept-page" data-preview-target="category" data-dept="{{ category.slug }}" data-dept-tone="{{ category.tone }}">
 <nav class="crumbs" aria-label="مسیر"><a href="{% url 'home' %}">خانه</a><span class="crumbs__sep">/</span><span>{{ category.name }}</span></nav>
 
-<header data-preview-target="category" class="page-head v-dept-hero">
-  <div class="v-dept-hero__text">
+<header class="page-head v-dept-hero">
   <span class="v-category-icon">{% include 'storefront/category-icon.html' with department=category only %}</span>
-  <h1 data-preview-field="name" class="page-head__title">{{ category.name }}</h1>
-  {% comment %}Through the restricted renderer, never as markup: whoever can edit a
-  category must not be able to put a script on a page customers pay on. It sits
-  straight under the h1, so it takes no heading of its own.{% endcomment %}
-  {% if category.intro %}<div data-preview-field="intro" class="prose rich page-head__intro">{{ category.intro|markdown:"" }}</div>
-  {% elif category.description %}<p data-preview-field="description" class="prose page-head__intro">{{ category.description }}</p>{% endif %}
-  {% if not category.intro %}{% include 'admin/catalog/preview_slot.html' with field='intro' %}{% else %}{% include 'admin/catalog/preview_slot.html' with field='description' %}{% endif %}
-  {% if not category.intro and not category.description %}{% include 'admin/catalog/preview_slot.html' with field='description' %}{% endif %}
-  {% comment %}
-  The count and a sort. A filter over three products returns everything
-  or nothing, and of six small Iranian shops surveyed none offers one — the
-  single exception is a theme default. A filter waits until a category passes
-  about fifteen products.
-  {% endcomment %}
-  {% if products %}<p class="small page-head__intro">{{ products|length|fa_digits }} محصول</p>{% endif %}
+  <div class="v-dept-hero__text">
+    <h1 data-preview-field="name" class="page-head__title">{{ category.name }}</h1>
+    {% if products %}<p class="v-dept-hero__count">{{ products|length|fa_digits }} محصول</p>{% endif %}
   </div>
   <span class="v-dept-art">{% include 'storefront/dept-art.html' with department=category only %}</span>
 </header>
@@ -51,6 +38,22 @@
   <div class="card empty">
     <p class="prose flush">فعلاً محصولی در این دسته نداریم.</p>
     <a class="btn btn--secondary" href="{% url 'home' %}">دیدن محصولات</a>
+  </div>
+{% endif %}
+
+{% if category.intro or category.description or snapshot %}
+  <div class="v-category-intro">
+    {% if category.intro %}
+      <div data-preview-field="intro" class="prose rich">{{ category.intro|markdown:"" }}</div>
+      {% include 'admin/catalog/preview_slot.html' with field='description' %}
+    {% else %}
+      {% include 'admin/catalog/preview_slot.html' with field='intro' %}
+      {% if category.description %}
+        <p data-preview-field="description" class="prose">{{ category.description }}</p>
+      {% else %}
+        {% include 'admin/catalog/preview_slot.html' with field='description' %}
+      {% endif %}
+    {% endif %}
   </div>
 {% endif %}
 </div>
