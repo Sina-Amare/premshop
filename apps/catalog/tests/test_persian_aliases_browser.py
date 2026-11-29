@@ -13,7 +13,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.browser]
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("query,count", [("گیفت کارت", 3), ("پرپلکسیتی", 1), ("وی پی ان", 0)])
+@pytest.mark.parametrize("query,count", [("گیفت کارت", 6), ("پرپلکسیتی", 1), ("وی پی ان", 0)])
 def test_search_results_show_category_alias_and_empty_states(
     browser, live_server, catalog, width, query, count, tmp_path
 ):

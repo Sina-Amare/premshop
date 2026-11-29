@@ -6,7 +6,7 @@ from django.conf import settings
 from django.db.models import ProtectedError
 from django.urls import reverse
 
-from apps.catalog.models import Category
+from apps.catalog.models import Category, Product
 from apps.catalog.tests.test_admin import catalogue as catalogue
 from apps.catalog.tests.test_admin import form_of
 from apps.catalog.tests.test_admin import operator as operator
@@ -51,6 +51,24 @@ def test_panel_saves_memberships_and_rejects_repeating_main(client, operator, ca
     response = client.post(url, data)
     assert "additional_categories" in response.context["adminform"].form.errors
     assert list(product.additional_categories.all()) == [extra]
+
+
+def test_search_finds_a_product_by_each_category_that_lists_it(client, operator, catalogue):
+    product = catalogue["live"]
+    extra = Category.objects.create(name="موسیقی", slug="music")
+    url = reverse("admin:catalog_product_change", args=[product.pk])
+    data = form_of(client, url)
+    data["additional_categories"] = [str(extra.pk)]
+    assert client.post(url, data).status_code == 302
+    catalogue["draft"].additional_categories.add(extra)
+    assert list(Product.objects.public().search("موسیقی")) == [product]
+
+    extra.name = "پادکست"
+    extra.save()
+    assert list(Product.objects.public().search("پادکست")) == [product]
+
+    product.additional_categories.remove(extra)
+    assert not Product.objects.public().search("پادکست").exists()
 
 
 def test_category_visuals_are_selected_in_panel_and_previewed_before_save(client, operator):

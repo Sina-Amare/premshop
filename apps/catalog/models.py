@@ -434,6 +434,16 @@ class ProductQuerySet(models.QuerySet["Product"]):
         # real search needs more than a handful of words to be precise.
         for word in needle.split()[:8]:
             matches = matches.filter(search_text__contains=word)
+        # search_text holds only the main category's name. A query that is part of
+        # a category's name also finds what that category lists as an additional
+        # one; as a whole phrase, so «وی پی ان» does not reach «برنامه‌نویسی».
+        listed = [
+            category.pk
+            for category in Category.objects.only("name")
+            if needle in normalize_for_search(category.name)
+        ]
+        if listed:
+            matches = (matches | self.filter(additional_categories__in=listed)).distinct()
         if matches.exists():
             return matches
         return (
