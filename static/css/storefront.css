@@ -740,7 +740,11 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .v-dept-banner:hover .v-dept-more{background:#fff;color:var(--dept,var(--v-ink))}
 .v-dept-banner:hover .v-dept-more .v-icon{transform:translateX(-4px)}
 :is(.v-dept,.v-dept-page) .v-dept-banner .v-dept-more:focus-visible{outline:2px solid #fff;outline-offset:3px}
-@media(max-width:760px){.v-dept-more{font-size:12px;gap:4px;padding-inline:8px;margin-inline-start:0}.v-dept-more .v-icon{width:13px;height:13px}}
+@media(max-width:760px){
+  .v-dept .v-dept-more{font-size:12px;gap:4px;padding-inline:8px;margin-inline-start:0}
+  .v-dept .v-dept-more .v-icon{width:13px;height:13px}
+  .v-dept-page .v-dept-more{font-size:0;gap:0;width:38px;min-height:38px;padding:0;justify-content:center;margin-inline-start:8px}
+}
 /* Cards: the art carries the product's own colour, the logo sits as an app icon, and a pointer lifts the card. */
 .pcard{transition:transform 200ms,box-shadow 200ms,border-color 200ms}
 .pcard .pcard__art{background:radial-gradient(130% 100% at 50% 0%,color-mix(in oklab,var(--brand) 30%,white),color-mix(in oklab,var(--brand) 9%,white) 72%)}
