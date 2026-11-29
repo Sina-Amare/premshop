@@ -837,7 +837,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
   .v-dept-hero .page-head__intro{font-size:15px}
 }
 
-/* Product page: the head wears the product's own colour, the way its card does, and every section is its own panel. */
+/* Product page: the head, facts and section strips take the main category's tone, the mark and the buy box keep the product's colour, and every section is its own panel. */
 .pdp__head{position:relative;overflow:hidden;align-items:center;gap:24px;padding:30px 32px;border:1px solid color-mix(in oklab,var(--dept,var(--v-accent)) 22%,white);border-radius:24px;background:radial-gradient(circle at 6% 110%,color-mix(in oklab,var(--dept,var(--v-accent)) 30%,transparent),transparent 55%),linear-gradient(135deg,color-mix(in oklab,var(--dept,var(--v-accent)) 18%,white),color-mix(in oklab,var(--dept,var(--v-accent)) 6%,white))}
 .pdp__head::before,.pdp__head::after{content:"";position:absolute;border:1.5px solid color-mix(in oklab,var(--dept,var(--v-accent)) 32%,transparent);border-radius:50%;pointer-events:none}
 .pdp__head::before{width:270px;height:270px;inset-inline-end:-90px;inset-block-start:-160px}
