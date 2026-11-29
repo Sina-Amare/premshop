@@ -2572,3 +2572,90 @@ msgstr "Clearing this signs the user out and prevents sign-in."
 
 msgid "این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."
 msgstr "This form is no longer valid. Open the page again."
+
+msgid "آبی نفتی"
+msgstr "Deep teal"
+
+msgid "آیکون"
+msgstr "Icon"
+
+msgid "آیکون، رنگ و طرح دسته‌بندی در سایت."
+msgstr "Category icon, colour and illustration on the storefront."
+
+msgid "بنفش"
+msgstr "Plum"
+
+msgid "ترمینال"
+msgstr "Terminal"
+
+msgid "جرقه"
+msgstr "Spark"
+
+msgid "جعبه‌ی هدیه"
+msgstr "Gift box"
+
+msgid "دسته‌بندی اصلی"
+msgstr "Main category"
+
+msgid "دسته‌بندی اصلی را دوباره انتخاب نکنید."
+msgstr "Choose categories other than the main one."
+
+msgid "دسته‌بندی اصلی، مسیر بالای صفحه و رنگ آن را مشخص می‌کند."
+msgstr "The main category sets the product breadcrumb and theme."
+
+msgid "دسته‌بندی‌های دیگر"
+msgstr "Additional categories"
+
+msgid "دسته‌ی بازی"
+msgstr "Game controller"
+
+msgid "رنگ"
+msgstr "Colour"
+
+msgid "زرشکی"
+msgstr "Berry"
+
+msgid "زغالی"
+msgstr "Graphite"
+
+msgid "زیتونی"
+msgstr "Olive"
+
+msgid "سبز تیره"
+msgstr "Forest green"
+
+msgid "شبکه"
+msgstr "Grid"
+
+msgid "طرح"
+msgstr "Illustration"
+
+msgid "قاب تصویر"
+msgstr "Picture frame"
+
+msgid "لاجوردی"
+msgstr "Cobalt"
+
+msgid "میز تدوین"
+msgstr "Editing desk"
+
+msgid "نت موسیقی"
+msgstr "Music note"
+
+msgid "نشان دسته‌بندی"
+msgstr "Category emblem"
+
+msgid "هدفون"
+msgstr "Headphones"
+
+msgid "هدیه"
+msgstr "Gift"
+
+msgid "پخش فیلم"
+msgstr "Film player"
+
+msgid "پخش ویدئو"
+msgstr "Play video"
+
+msgid "محصول در فهرست این دسته‌بندی‌ها هم دیده می‌شود."
+msgstr "The product also appears in these category listings."

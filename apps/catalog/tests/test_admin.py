@@ -1231,7 +1231,12 @@ def test_the_english_product_form_is_english(client, english, catalogue):
     # The help text for aliases and the customer-input label quotes the
     # Persian a customer types and the sentence the shop prints, on purpose.
     quoted = ("چت جی‌پی‌تی", "را می‌پرسیم", "تا … ساعت")
-    assert not [text for text in persian if not any(q in text for q in quoted)], persian
+    assert "Additional categories" in words
+    category_name = catalogue["live"].category.name
+    assert category_name in words
+    assert not [
+        text for text in persian if text != category_name and not any(q in text for q in quoted)
+    ], persian
     assert "Delete product" in body
 
 

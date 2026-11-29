@@ -6,7 +6,7 @@ import random
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import zip_longest
 
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Prefetch
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
 
-from apps.catalog.models import Category, Plan, Product, ProductQuerySet
+from apps.catalog.models import Category, Plan, Product, ProductQuerySet, category_product_count
 from apps.catalog.pricing import effective_price
 from apps.catalog.search import without_filler
 from apps.catalog.seo import breadcrumb_schema, product_breadcrumb, product_metadata, website_schema
@@ -48,9 +48,7 @@ def home(request: HttpRequest) -> HttpResponse:
     # over every active product in the department, which can exceed what the
     # cap below lets onto the page; that is what the link out is for.
     categories = (
-        Category.objects.annotate(
-            product_count=Count("products", filter=Q(products__status=Product.Status.ACTIVE))
-        )
+        Category.objects.annotate(product_count=category_product_count(public_only=True))
         .filter(product_count__gt=0)
         .order_by("sort_order", "name")
     )
@@ -87,8 +85,8 @@ def home(request: HttpRequest) -> HttpResponse:
     # Grouped by department rather than one flat grid, which also retired the
     # separate «دسته‌بندی‌ها» block above it: that block and this one listed
     # the same four departments in the same order, four hundred pixels apart.
-    # Costs no query — both sides are already in memory, and a product belongs
-    # to exactly one department.
+    # Costs no query — both sides are already in memory, and the main category
+    # gives each product one home shelf.
     by_category = [(cat, [p for p in featured if p.category_id == cat.id]) for cat in categories]
     by_category = [(cat, items) for cat, items in by_category if items]
     return render(
@@ -128,7 +126,7 @@ def category(request: HttpRequest, slug: str) -> HttpResponse:
     # shared by hand, and a stale link must still show the shelf.
     sort = request.GET.get("sort", "")
     sort = sort if sort in CATEGORY_SORTS else "new"
-    products = list(_for_cards().filter(category=cat).order_by("-created_at", "-pk"))
+    products = list(_for_cards().in_category(cat).order_by("-created_at", "-pk"))
     if sort != "new":
         products = _by_price(products, sort)
     return render(

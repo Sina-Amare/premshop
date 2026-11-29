@@ -86,8 +86,9 @@ def test_at_most_five_and_a_fixed_number_of_queries(
     for i in range(7):
         make(category, f"Spotify {i}", f"spotify-{i}")
 
-    # One to decide between the exact and the close pass, the products, their plans.
-    with django_assert_max_num_queries(3):
+    # The category names a query may belong to, one to decide between the exact
+    # and the close pass, the products, their plans.
+    with django_assert_max_num_queries(4):
         response = suggest(client, "spotify")
 
     assert response.status_code == 200

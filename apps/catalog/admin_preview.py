@@ -194,9 +194,10 @@ class PreviewAdminMixin(ModelAdmin):
                 context = product_context(parent)
                 template = "catalog/product.html"
             else:
-                products = list(_for_cards().filter(category_id=snapshot.pk)) if snapshot.pk else []
+                products = list(_for_cards().in_category(snapshot)) if snapshot.pk else []
                 for product in products:
-                    product.category = snapshot
+                    if product.category_id == snapshot.pk:
+                        product.category = snapshot
                 navigation = cast(list[Any], catalog_navigation(request)["nav_categories"])
                 navigation = [snapshot if cat.pk == snapshot.pk else cat for cat in navigation]
                 navigation.sort(key=lambda cat: (cat.sort_order, cat.name))

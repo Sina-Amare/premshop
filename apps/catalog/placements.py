@@ -6,7 +6,8 @@ from django.utils.translation import gettext as _
 def field_placements(model: str) -> dict[str, tuple[str, str]]:
     groups = {
         "product": [
-            ("category", "card", _("دسته‌بندی روی کارت محصول و مسیر بالای صفحه")),
+            ("category", "card", _("دسته‌بندی اصلی، مسیر بالای صفحه و رنگ آن را مشخص می‌کند.")),
+            ("additional_categories", "", _("محصول در فهرست این دسته‌بندی‌ها هم دیده می‌شود.")),
             ("brand_colour", "card", _("این رنگ در پس‌زمینه‌ی کارت محصول دیده می‌شود.")),
             ("name,image", "header", _("بالای صفحه‌ی محصول و کارت محصول")),
             ("slug", "", _("با تغییر نامک، لینک قبلی محصول از کار می‌افتد.")),
@@ -95,6 +96,11 @@ def field_placements(model: str) -> dict[str, tuple[str, str]]:
             ),
         ],
         "category": [
+            (
+                "icon,tone,art",
+                "category",
+                _("آیکون، رنگ و طرح دسته‌بندی در سایت."),
+            ),
             (
                 "name,description,intro",
                 "category",

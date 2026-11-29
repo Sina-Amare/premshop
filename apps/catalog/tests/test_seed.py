@@ -120,7 +120,7 @@ def test_extended_catalog_refuses_a_non_review_target(settings, monkeypatch, fla
         call_command("seed_catalog", extended=True, no_images=True, stdout=StringIO())
 
 
-def test_extended_catalog_has_balanced_groups_and_preserves_edits(settings, monkeypatch, db):
+def test_extended_catalog_has_use_categories_and_preserves_edits(settings, monkeypatch, db):
     from django.db import connection
 
     settings.DEBUG = True
@@ -131,7 +131,9 @@ def test_extended_catalog_has_balanced_groups_and_preserves_edits(settings, monk
     assert Product.objects.public().count() == 24
     assert [
         category.products.public().count() for category in Category.objects.order_by("sort_order")
-    ] == [6, 6, 6, 6]
+    ] == [4, 2, 1, 5, 6, 3, 3]
+    youtube = Product.objects.get(slug="youtube-premium")
+    assert list(youtube.additional_categories.values_list("slug", flat=True)) == ["music"]
     product = Product.objects.get(slug="perplexity-pro")
     product.short_description = "Edited after seeding"
     product.save()

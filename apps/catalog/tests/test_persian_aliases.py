@@ -50,12 +50,24 @@ def test_persian_brand_spellings_find_the_product(catalog, query, slug):
     assert slug in catalog.search(query).values_list("slug", flat=True)
 
 
-@pytest.mark.parametrize("category", ["gift", "ai", "dev", "media"])
+@pytest.mark.parametrize(
+    "category", ["media", "music", "content-creation", "ai", "dev", "gaming", "gift"]
+)
 def test_category_search_finds_every_product(catalog, category):
     group = Category.objects.get(slug=category)
-    expected = set(catalog.filter(category=group).values_list("pk", flat=True))
-    assert len(expected) == 6
-    assert set(catalog.search(group.name).values_list("pk", flat=True)) == expected
+    expected = set(catalog.in_category(group).values_list("pk", flat=True))
+    assert expected <= set(catalog.search(group.name).values_list("pk", flat=True))
+
+
+def test_category_words_in_any_order_find_every_product_it_lists(catalog):
+    gift = Category.objects.get(slug="gift")
+    expected = set(catalog.in_category(gift).values_list("slug", flat=True))
+    assert expected <= set(catalog.search("کارت گیفت").values_list("slug", flat=True))
+
+
+def test_category_words_beside_a_product_name_find_that_product_exactly(catalog):
+    found = catalog.search("گیفت کارت پلی استیشن")
+    assert list(found.values_list("slug", flat=True)) == ["playstation-gift-card"]
 
 
 @pytest.mark.parametrize(
@@ -123,7 +135,7 @@ def test_category_rename_refreshes_search_text_for_all_statuses(catalog):
         product.refresh_from_db()
         assert normalize_for_search(group.name) in product.search_text
         assert "هوش مصنوعی" not in product.search_text or "هوش مصنوعی" in product.aliases
-    assert set(Product.objects.search(group.name)) == set(products)
+    assert set(Product.objects.search(group.name)) == set(Product.objects.in_category(group))
 
 
 def test_partial_product_save_refreshes_searchable_fields(catalog):

@@ -37,10 +37,11 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0029](0029-unpaid-claims-and-scheduled-release.md) | Unpaid claims, whole-order release and scheduled jobs | Accepted, amended | 2026-11-10 |
 | [0030](0030-legal-page-drafts.md) | Legal pages with protected drafts | Accepted, amended | 2026-11-02 |
 | [0031](0031-sign-in-by-phone.md) | Sign-in by mobile number and SMS code | Accepted | 2026-11-12 |
+| [0032](0032-catalogue-categories-by-use.md) | Catalogue categories by use | Accepted | 2026-11-29 |
 
 ## Writing a record
 
-1. Take the next number, `0032`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0033`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.

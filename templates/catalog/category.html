@@ -6,12 +6,12 @@
 {% block meta_robots %}{% if snapshot %}<meta name="robots" content="noindex">{% else %}{{ block.super }}{% endif %}{% endblock %}
 {% block content %}
 {% if snapshot %}{% include 'admin/catalog/preview_extras.html' %}{% endif %}
-<div class="wrap page v-dept-page" data-dept="{{ category.slug }}">
+<div class="wrap page v-dept-page" data-dept="{{ category.slug }}" data-dept-tone="{{ category.tone }}">
 <nav class="crumbs" aria-label="مسیر"><a href="{% url 'home' %}">خانه</a><span class="crumbs__sep">/</span><span>{{ category.name }}</span></nav>
 
 <header data-preview-target="category" class="page-head v-dept-hero">
   <div class="v-dept-hero__text">
-  <span class="v-category-icon">{% include 'storefront/category-icon.html' with slug=category.slug %}</span>
+  <span class="v-category-icon">{% include 'storefront/category-icon.html' with department=category only %}</span>
   <h1 data-preview-field="name" class="page-head__title">{{ category.name }}</h1>
   {% comment %}Through the restricted renderer, never as markup: whoever can edit a
   category must not be able to put a script on a page customers pay on. It sits
@@ -28,7 +28,7 @@
   {% endcomment %}
   {% if products %}<p class="small page-head__intro">{{ products|length|fa_digits }} محصول</p>{% endif %}
   </div>
-  <span class="v-dept-art">{% include 'storefront/dept-art.html' with slug=category.slug %}</span>
+  <span class="v-dept-art">{% include 'storefront/dept-art.html' with department=category only %}</span>
 </header>
   {% comment %}Plain links, so it works without a script. The default is the bare address;
   the others add a parameter that the canonical link leaves out. One product has
