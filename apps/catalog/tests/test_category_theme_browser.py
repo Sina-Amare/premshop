@@ -121,20 +121,17 @@ def test_a_long_edited_category_name_fits_the_header(browser, live_server, categ
         assert page.evaluate("document.documentElement.scrollWidth") == width
 
 
-def test_the_phone_category_button_has_one_keyboard_focus_ring(browser, live_server):
+def test_the_phone_category_button_shows_keyboard_focus_with_its_fill(browser, live_server):
     with browser.new_page(viewport={"width": 390, "height": 900}) as page:
         page.goto(live_server.url)
         menu = page.locator(".v-mobile-cats")
         button = menu.locator("summary")
-        border = button.evaluate("node => getComputedStyle(node).borderColor")
+        accent = page.locator(".v-search button").evaluate(
+            "node => getComputedStyle(node).backgroundColor"
+        )
         button.press("Enter")
         expect(menu).to_have_attribute("open", "")
         expect(button).to_be_focused()
-        assert button.evaluate(
-            """(node, border) => {
-                const style = getComputedStyle(node);
-                return style.borderColor === border && style.outlineStyle === "solid" &&
-                    parseFloat(style.outlineWidth) >= 2 && parseFloat(style.outlineOffset) <= 0;
-            }""",
-            border,
-        )
+        expect(button).to_have_css("background-color", accent)
+        expect(button).to_have_css("color", "rgb(255, 255, 255)")
+        expect(button).to_have_css("outline-color", "rgba(0, 0, 0, 0)")

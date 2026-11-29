@@ -1498,16 +1498,20 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .v-header:not(.v-header--compact) .v-search{width:auto;margin-inline-end:100px}
   .v-header:not(.v-header--compact) .v-navline{position:absolute;inset-inline-end:18px;bottom:14px;border:0;background:none}
   .v-header:not(.v-header--compact) .v-navline__inner{display:flex;gap:8px;width:auto;margin:0;padding:0}
-  .v-header:not(.v-header--compact) .v-mobile-cats summary{box-sizing:border-box;justify-content:center;width:44px;height:44px;padding:0;border:1px solid var(--v-line);border-radius:13px;background:#fff;font-size:0;color:var(--v-ink)}
+  .v-header:not(.v-header--compact) .v-mobile-cats summary{box-sizing:border-box;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:13px;background:var(--v-soft);font-size:0;color:var(--v-ink)}
   .v-header:not(.v-header--compact) .v-mobile-cats summary>.v-icon:first-child{width:20px;height:20px}
   .v-header:not(.v-header--compact) .v-mobile-cats summary>.v-icon:last-child{display:none}
   .v-header:not(.v-header--compact) .v-mobile-cats[open] summary{background:var(--v-mint);color:var(--v-accent)}
-  .v-header:not(.v-header--compact) .v-mobile-cats summary:focus-visible{outline-offset:-2px}
+  .v-header:not(.v-header--compact) .v-mobile-cats summary:focus-visible{outline:2px solid transparent;outline-offset:-2px;background:var(--v-accent);color:#fff}
   .v-header:not(.v-header--compact) .v-mobile-cats{position:static}
   .v-header:not(.v-header--compact) .v-mobile-cats nav{inset-inline:auto 0}
   .v-header:not(.v-header--compact) .v-navline .v-support{box-sizing:border-box;display:grid;place-items:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:13px;background:var(--v-mint);color:var(--v-accent)}
   .v-header:not(.v-header--compact) .v-navline .v-support>span{display:none}
   .v-header:not(.v-header--compact) .v-navline .v-support>.v-icon{width:21px;height:21px}
+}
+
+@media(max-width:760px) and (forced-colors:active){
+  .v-header:not(.v-header--compact) .v-mobile-cats summary:focus-visible{outline-color:Highlight}
 }
 
 /* In-place changes (storefront.js): sorted cards glide to their new places, and what else changed fades quickly. */
