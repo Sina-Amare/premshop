@@ -246,6 +246,8 @@ No message carries a credential value or a customer's input ([ADR-0008](decision
 | Messages and logs | No credential value in any message, log or error report. Tracking links are redacted from logs and from error-report URLs. |
 | HTML output | Three bounded entry points may mark a string safe: `render_markdown`, the constant zero-price markup in `fa.py`, and `json_ld`. `apps/core/tests/test_safe_markup.py` refuses any other. Operator Markdown is rendered with raw HTML off, then cleaned by an allowlist. |
 | Uploads | `ReencodedImageField` decodes an image with Pillow, checks its size and pixel count, and stores a redrawn copy under a random name. The uploaded bytes are never stored. |
+
+The panel's campaign banners use the same upload validator. Banner art is redrawn as WebP and bounded by separate phone and desktop byte limits. Scheduled placement uses the current time and the latest eligible start.
 | Malformed input | `RejectNul` answers a NUL byte in the path or query with a 404 before anything queries the database. |
 | Configuration | `config/settings/prod.py` refuses to start without allowed hosts, SMTP credentials, a From address on the shop's domain, an https `SITE_URL`, and valid, distinct encryption keys. |
 | Dependencies | CI runs `pip-audit` and `bandit` on every push. |

@@ -21,7 +21,7 @@ from django.contrib.admin.actions import delete_selected
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import Max, Q, QuerySet
+from django.db.models import Case, IntegerField, Max, Q, QuerySet, Subquery, Value, When
 from django.http import HttpRequest
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -30,7 +30,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import StackedInline, TabularInline
+from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from unfold.decorators import display
 from unfold.forms import PaginationInlineFormSet
 from unfold.widgets import (
@@ -44,6 +44,7 @@ from apps.catalog.admin_preview import PreviewAdminMixin
 from apps.catalog.models import (
     NO_AVAILABLE_PLAN,
     PRICE_FIELDS,
+    Banner,
     Category,
     PageRow,
     Plan,
@@ -236,6 +237,19 @@ class ProductSpecInline(TabularInline):
     hide_ordering_field = True
 
 
+def name_split_datetimes(form: forms.ModelForm, *names: str) -> None:
+    for name in names:
+        if name not in form.fields:
+            continue
+        field = form.fields[name]
+        date, time = cast(forms.SplitDateTimeWidget, field.widget).widgets
+        date.attrs["aria-label"] = gettext("تاریخ %(label)s") % {"label": field.label}
+        time.attrs["aria-label"] = gettext("ساعت %(label)s") % {"label": field.label}
+        if field.help_text:
+            for box in (date, time):
+                box.attrs["aria-describedby"] = f"{form[name].auto_id}_helptext"
+
+
 class PlanForm(forms.ModelForm):
     """A discount's start and its end are a date box and a time box each, and
     the four were named only by their placeholders, «تاریخ» and «ساعت»: a
@@ -253,15 +267,7 @@ class PlanForm(forms.ModelForm):
                 {"plan": self.instance.pk, "stock": self.instance.stock_quantity},
                 salt="catalog.stock",
             )
-        for name in ("promo_starts_at", "promo_ends_at"):
-            if name not in self.fields:
-                continue
-            label = self.fields[name].label
-            date, time = self.fields[name].widget.widgets
-            date.attrs["aria-label"] = gettext("تاریخ %(label)s") % {"label": label}
-            time.attrs["aria-label"] = gettext("ساعت %(label)s") % {"label": label}
-            for box in (date, time):
-                box.attrs["aria-describedby"] = f"{self[name].auto_id}_helptext"
+        name_split_datetimes(self, "promo_starts_at", "promo_ends_at")
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean() or {}
@@ -1029,6 +1035,78 @@ class ProductAdmin(PreviewAdminMixin):
         saved = [*formset.new_objects, *(plan for plan, _fields in formset.changed_objects)]
         for plan in saved:
             warn_if_below_cost(request, plan)
+
+
+class BannerForm(forms.ModelForm):
+    class Meta:
+        widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        name_split_datetimes(self, "starts_at", "ends_at")
+
+
+@admin.register(Banner)
+class BannerAdmin(ModelAdmin):
+    form = BannerForm
+    list_display = ("label", "schedule_status", "starts_at", "ends_at")
+    readonly_fields = ("art_preview",)
+    fields = (
+        "label",
+        "image_alt",
+        "target",
+        ("starts_at", "ends_at"),
+        "phone_image",
+        "desktop_image",
+        "art_preview",
+    )
+    actions = None
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Banner]:
+        now = timezone.now()
+        showing = Banner.scheduled(now).values("pk")[:1]
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                banner_status=Case(
+                    When(starts_at__gt=now, then=Value(0)),
+                    When(pk=Subquery(showing), then=Value(1)),
+                    When(ends_at__gt=now, then=Value(2)),
+                    default=Value(3),
+                    output_field=IntegerField(),
+                )
+            )
+        )
+
+    @admin.display(description=_("وضعیت نمایش"))
+    def schedule_status(self, obj: Banner) -> str:
+        labels = (
+            gettext("زمان‌بندی‌شده"),
+            gettext("در حال نمایش"),
+            gettext("هم‌زمان با بنر دیگر"),
+            gettext("پایان‌یافته"),
+        )
+        return labels[cast(Any, obj).banner_status]
+
+    @admin.display(description=_("پیش‌نمایش تصاویر"))
+    def art_preview(self, obj: Banner | None) -> SafeString | str:
+        if not obj:
+            return ""
+        images = (
+            (obj.phone_image, gettext("تصویر گوشی"), 100),
+            (obj.desktop_image, gettext("تصویر دسکتاپ"), 50),
+        )
+        return format_html_join(
+            "",
+            '<figure class="banner-art-preview"><figcaption>{}</figcaption>'
+            '<a href="{}"><img src="{}" alt="{}" width="200" height="{}"></a></figure>',
+            (
+                (label, file.url, file.url, label, height)
+                for file, label, height in images
+                if file and getattr(file, "_committed", False)
+            ),
+        )
 
 
 @admin.register(Plan)

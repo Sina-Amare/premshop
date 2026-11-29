@@ -2659,3 +2659,69 @@ msgstr "Play video"
 
 msgid "محصول در فهرست این دسته‌بندی‌ها هم دیده می‌شود."
 msgstr "The product also appears in these category listings."
+
+msgid "حجم تصویر نباید از %(size)s مگابایت بیشتر باشد."
+msgstr "The image must be at most %(size)s MiB."
+
+msgid "آدرس باید با / شروع شود و به یکی از صفحه‌های فروشگاه برسد."
+msgstr "Enter a shop path starting with /."
+
+msgid "تصویری با ابعاد %(width)s در %(height)s پیکسل یا همین نسبت بارگذاری کنید."
+msgstr "Upload a %(width)s by %(height)s pixel image or use the same aspect ratio."
+
+msgid "حجم تصویر بعد از فشرده‌سازی هنوز بیشتر از %(size)s کیلوبایت است."
+msgstr "The compressed image is still over %(size)s KiB."
+
+msgid "متن بنر"
+msgstr "Banner text"
+
+msgid "اگر تصویر چیزی به متن بنر اضافه می‌کند، آن را اینجا بنویسید."
+msgstr "Describe anything the image adds to the banner text."
+
+msgid "لینک بنر"
+msgstr "Banner link"
+
+msgid "تصویر گوشی"
+msgstr "Phone image"
+
+msgid "تصویر بدون نوشته باشد. نوشته را در کادر متن بنر وارد کنید."
+msgstr "Use artwork without words. Enter the words in the banner text field."
+
+msgid "تصویر دسکتاپ"
+msgstr "Desktop image"
+
+msgid "شروع نمایش"
+msgstr "Display starts"
+
+msgid "پایان نمایش"
+msgstr "Display ends"
+
+msgid "به وقت تهران"
+msgstr "Tehran time"
+
+msgid "بنر"
+msgstr "Banner"
+
+msgid "بنرها"
+msgstr "Banners"
+
+msgid "پایان نمایش باید بعد از شروع آن باشد."
+msgstr "The end must be after the start."
+
+msgid "وضعیت نمایش"
+msgstr "Display status"
+
+msgid "زمان‌بندی‌شده"
+msgstr "Scheduled"
+
+msgid "در حال نمایش"
+msgstr "Showing"
+
+msgid "هم‌زمان با بنر دیگر"
+msgstr "Superseded"
+
+msgid "پایان‌یافته"
+msgstr "Ended"
+
+msgid "پیش‌نمایش تصاویر"
+msgstr "Image previews"
