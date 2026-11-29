@@ -16,6 +16,7 @@ import sentry_sdk
 import time_machine
 from django.contrib.auth.hashers import MD5PasswordHasher, make_password
 from django.core.cache import cache
+from django.test import Client
 from django.urls import reverse
 from sentry_sdk.transport import Transport
 
@@ -215,7 +216,7 @@ def test_a_refused_request_sends_nothing_and_says_why(client, user):
         client.post(reverse("login-code"), {"phone": user.phone})
     sent_before = len(sms.outbox)
 
-    response = client.post(reverse("login-code"), {"phone": user.phone})
+    response = Client().post(reverse("login-code"), {"phone": user.phone})
 
     assert len(sms.outbox) == sent_before, "a refused request must not still send an SMS"
     assert services.CODE_COOLDOWN in response.content.decode()
@@ -359,9 +360,10 @@ def test_two_spellings_of_a_number_share_one_budget(client, user):
     client.post(reverse("login-code"), {"phone": user.phone})
     sent_before = len(sms.outbox)
 
-    client.post(reverse("login-code"), {"phone": "+98 912 111 2233"})
+    response = Client().post(reverse("login-code"), {"phone": "+98 912 111 2233"})
 
     assert len(sms.outbox) == sent_before, "another spelling must not buy a new budget"
+    assert services.CODE_COOLDOWN in response.content.decode()
 
 
 # --- Error reports -----------------------------------------------------------

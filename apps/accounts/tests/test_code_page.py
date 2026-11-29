@@ -12,6 +12,8 @@ import re
 import time
 
 import pytest
+import time_machine
+from django.core.cache import cache
 from django.urls import reverse
 
 from apps.accounts import otp, services
@@ -54,7 +56,8 @@ def test_the_page_carries_the_expiry_and_the_cooldown(waiting):
 
     left = int(re.search(r'data-expires-in="(\d+)"', body).group(1))
     assert 0 < left <= otp.CODE_TTL_SECONDS, "seconds remaining, not an absolute time"
-    assert f'data-resend-cooldown="{RESEND_COOLDOWN_SECONDS}"' in body
+    cooldown = int(re.search(r'data-resend-cooldown="(\d+)"', body).group(1))
+    assert 0 < cooldown <= RESEND_COOLDOWN_SECONDS
     assert reverse("login-code-resend") in body
 
 
@@ -223,6 +226,38 @@ def test_a_mistyped_number_can_be_corrected_without_retyping_it(waiting, user):
     assert "کد نرسید؟ شماره موبایلتان را بررسی کنید." in body
     assert f'href="{reverse("login-code")}?next=' in body
     assert f'value="{user.phone}"' in waiting.get(reverse("login-code")).content.decode()
+
+
+def test_returning_to_code_entry_keeps_the_original_code_and_timers(client, user):
+    start = reverse("login-code")
+    verify = reverse("login-code-verify")
+    with time_machine.travel("2026-11-29 09:00:00", tick=False) as clock:
+        client.post(start, {"phone": user.phone})
+        original_code = code_from(sms.outbox[-1])
+        clock.shift(30)
+        client.get(start)
+        response = client.post(start, {"phone": "+98 912 111 2233"})
+        assert response.headers["Location"] == verify
+        page = client.get(verify)
+        assert page.context["expires_in"] == 570
+        assert page.context["resend_cooldown"] == 90
+        assert client.post(verify, {"code": original_code}).url == reverse("account")
+    assert len(sms.outbox) == 1
+
+
+def test_checkout_resume_uses_session_even_if_the_cached_code_disappeared(client, user):
+    start = reverse("login-code")
+    fields = {"phone": user.phone, "next": reverse("checkout")}
+    with time_machine.travel("2026-11-29 09:00:00", tick=False) as clock:
+        client.post(start, fields, **JSON)
+        cache.delete(otp._key(user.phone))
+        clock.shift(121)
+        response = client.post(start, fields, **JSON)
+        assert response.json() == {"ok": True, "expires_in": 479, "cooldown": 0, "channel": "sms"}
+        clock.shift(479)
+        response = client.post(start, fields, **JSON)
+        assert response.json()["expires_in"] == otp.CODE_TTL_SECONDS
+    assert len(sms.outbox) == 2
 
 
 # --- The number on the way in, and the account page's email ------------------

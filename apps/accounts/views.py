@@ -30,6 +30,7 @@ PENDING_PHONE_KEY = "accounts.pending_phone"
 PENDING_EXPIRES_KEY = "accounts.pending_expires_at"
 PENDING_NEXT_KEY = "accounts.pending_next"
 PENDING_CHANNEL_KEY = "accounts.pending_channel"
+PENDING_RESEND_AT_KEY = "accounts.pending_resend_at"
 SMS_RESENT_KEY = "accounts.sms_resent"
 # The link token the account page is waiting on, kept server-side rather than in a URL.
 TELEGRAM_LINK_KEY = "accounts.telegram_link"
@@ -73,18 +74,27 @@ def login_code_request(request: HttpRequest) -> HttpResponse:
             return JsonResponse({"ok": True, "next": _safe_next(request)})
         return redirect(_safe_next(request))
 
-    # Back from «تغییر شماره» on the code page: the number the code went
-    # to is already in the field, so a typo is corrected rather than retyped.
+    # Keep the previous choices on return from «تغییر شماره».
     form = PhoneForm(
-        request.POST or None, initial={"phone": request.session.get(PENDING_PHONE_KEY)}
+        request.POST or None,
+        initial={
+            "phone": request.session.get(PENDING_PHONE_KEY),
+            "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
+        },
     )
     status = 400
     if request.method == "POST" and form.is_valid():
         phone = form.cleaned_data["phone"]
+        channel = form.cleaned_data["channel"]
+        # Telegram's delivery status must never decide which page opens.
+        if (
+            phone == request.session.get(PENDING_PHONE_KEY)
+            and channel == request.session.get(PENDING_CHANNEL_KEY)
+            and _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0))
+        ):
+            return _continue_code_request(request)
         try:
-            issued = services.request_login_code(
-                request, phone, channel=form.cleaned_data["channel"]
-            )
+            issued = services.request_login_code(request, phone, channel=channel)
         except services.CodeNotSent as exc:
             if _wants_json(request):
                 return JsonResponse({"ok": False, "error": _as_text(exc)}, status=503)
@@ -94,24 +104,9 @@ def login_code_request(request: HttpRequest) -> HttpResponse:
             form.add_error(None, exc.message)
             status = 429
         else:
-            request.session[PENDING_PHONE_KEY] = phone
-            request.session[PENDING_EXPIRES_KEY] = issued.expires_at
-            request.session[PENDING_CHANNEL_KEY] = issued.channel
+            _remember_code_request(request, phone, issued)
             request.session.pop(SMS_RESENT_KEY, None)
-            # The code flow spans three requests, so the destination rides the
-            # session with the number rather than the URL. It is validated
-            # here, on the way in, and never re-read from the request after.
-            request.session[PENDING_NEXT_KEY] = _safe_next(request)
-            if _wants_json(request):
-                return JsonResponse(
-                    {
-                        "ok": True,
-                        "expires_in": _seconds_left(issued.expires_at),
-                        "cooldown": RESEND_COOLDOWN_SECONDS,
-                        "channel": issued.channel,
-                    }
-                )
-            return redirect("login-code-verify")
+            return _continue_code_request(request)
 
     if request.method == "POST" and _wants_json(request):
         error = next((error for errors in form.errors.values() for error in errors), PAGE_EXPIRED)
@@ -146,6 +141,7 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
                 request.session.pop(PENDING_PHONE_KEY, None)
                 request.session.pop(PENDING_EXPIRES_KEY, None)
                 request.session.pop(PENDING_CHANNEL_KEY, None)
+                request.session.pop(PENDING_RESEND_AT_KEY, None)
                 request.session.pop(SMS_RESENT_KEY, None)
                 destination = request.session.pop(PENDING_NEXT_KEY, None) or reverse("account")
                 if _wants_json(request):
@@ -170,7 +166,7 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
             "form": form,
             "phone": mask_phone(phone),
             "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
-            "resend_cooldown": RESEND_COOLDOWN_SECONDS,
+            "resend_cooldown": _seconds_left(request.session.get(PENDING_RESEND_AT_KEY, 0)),
             "sms_delivery_text": CODE_RESENT if sms_resent else "",
             "next": request.session.get(PENDING_NEXT_KEY) or reverse("account"),
             "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
@@ -181,6 +177,30 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
 
 def _wants_json(request: HttpRequest) -> bool:
     return "application/json" in request.headers.get("Accept", "")
+
+
+def _remember_code_request(request: HttpRequest, phone: str, issued: services.CodeRequest) -> None:
+    request.session[PENDING_PHONE_KEY] = phone
+    request.session[PENDING_EXPIRES_KEY] = issued.expires_at
+    request.session[PENDING_CHANNEL_KEY] = issued.channel
+    request.session[PENDING_RESEND_AT_KEY] = int(time.time()) + RESEND_COOLDOWN_SECONDS
+
+
+def _pending_code_data(request: HttpRequest) -> dict[str, str | int | bool]:
+    return {
+        "ok": True,
+        "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
+        "cooldown": _seconds_left(request.session.get(PENDING_RESEND_AT_KEY, 0)),
+        "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
+    }
+
+
+def _continue_code_request(request: HttpRequest) -> HttpResponse:
+    # Keep the validated destination across form submissions and session rotation.
+    request.session[PENDING_NEXT_KEY] = _safe_next(request)
+    if _wants_json(request):
+        return JsonResponse(_pending_code_data(request))
+    return redirect("login-code-verify")
 
 
 def _as_text(exc: services.CodeNotSent) -> str:
@@ -237,17 +257,13 @@ def login_code_resend(request: HttpRequest) -> HttpResponse:
             return JsonResponse({"ok": False, "error": exc.message}, status=429)
         messages.error(request, exc.message)
         return redirect("login-code-verify")
-    request.session[PENDING_EXPIRES_KEY] = issued.expires_at
-    request.session[PENDING_CHANNEL_KEY] = issued.channel
+    _remember_code_request(request, phone, issued)
     request.session[SMS_RESENT_KEY] = issued.channel == "sms"
     if not _wants_json(request):
         return redirect("login-code-verify")
     return JsonResponse(
         {
-            "ok": True,
-            "expires_in": _seconds_left(issued.expires_at),
-            "cooldown": RESEND_COOLDOWN_SECONDS,
-            "channel": issued.channel,
+            **_pending_code_data(request),
             "sms_notice": CODE_RESENT if issued.channel == "sms" else "",
         }
     )
