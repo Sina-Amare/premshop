@@ -1485,7 +1485,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .v-header:not(.v-header--compact) .v-mobile-cats summary>.v-icon:first-child{width:20px;height:20px}
   .v-header:not(.v-header--compact) .v-mobile-cats summary>.v-icon:last-child{display:none}
   .v-header:not(.v-header--compact) .v-mobile-cats[open] summary{border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
-  .v-header:not(.v-header--compact) .v-mobile-cats nav{right:auto;left:0}
+  .v-header:not(.v-header--compact) .v-mobile-cats{position:static}
+  .v-header:not(.v-header--compact) .v-mobile-cats nav{inset-inline:auto 0}
   .v-header:not(.v-header--compact) .v-navline .v-support{box-sizing:border-box;display:grid;place-items:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:13px;background:var(--v-mint);color:var(--v-accent)}
   .v-header:not(.v-header--compact) .v-navline .v-support>span{display:none}
   .v-header:not(.v-header--compact) .v-navline .v-support>.v-icon{width:21px;height:21px}

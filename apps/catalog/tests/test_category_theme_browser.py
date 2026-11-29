@@ -34,6 +34,8 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, categ
         nav = page.locator(".v-desktop-cats") if width > 1150 else page.locator(".v-mobile-cats")
         if width <= 1150:
             nav.locator("summary").press("Enter")
+            dropdown = nav.locator("nav").bounding_box()
+            assert 0 <= dropdown["x"] <= dropdown["x"] + dropdown["width"] <= width
         links = nav.locator("a[data-dept]")
         expect(links).to_have_count(7)
         expected_links = [f"/c/{slug}/" for slug, *_ in CATEGORIES]
