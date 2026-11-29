@@ -34,6 +34,7 @@ from unfold.admin import StackedInline, TabularInline
 from unfold.decorators import display
 from unfold.forms import PaginationInlineFormSet
 from unfold.widgets import (
+    UnfoldAdminCheckboxSelectMultipleWidget,
     UnfoldAdminSelectWidget,
     UnfoldAdminTextareaWidget,
     UnfoldAdminTextInputWidget,
@@ -50,6 +51,7 @@ from apps.catalog.models import (
     ProductQuestion,
     ProductSection,
     ProductSpec,
+    category_product_count,
     placeholders_in,
 )
 from apps.core.formatting import (
@@ -196,8 +198,14 @@ class ProductForm(forms.ModelForm):
 
     unseen: ClassVar[list[type[PageRow]]] = []
 
+    class Meta:
+        widgets = {"additional_categories": UnfoldAdminCheckboxSelectMultipleWidget}
+
     def clean(self) -> dict[str, Any] | None:
         cleaned = super().clean()
+        main = self.cleaned_data.get("category")
+        if main is not None and main in self.cleaned_data.get("additional_categories", ()):
+            self.add_error("additional_categories", _("دسته‌بندی اصلی را دوباره انتخاب نکنید."))
         product = self.instance
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
             for model in self.unseen:
@@ -596,14 +604,20 @@ class CategoryAdmin(PreviewAdminMixin):
         "slug",
         "description",
         "intro",
+        "icon",
+        "tone",
+        "art",
         "sort_order",
         "seo_title",
         "seo_description",
     ]
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Category]:
+        return super().get_queryset(request).annotate(product_count=category_product_count())
+
     @admin.display(description=_("تعداد محصول"))
     def product_count(self, obj: Category) -> str:
-        return to_persian_digits(obj.products.count())
+        return to_persian_digits(obj.product_count)  # type: ignore[attr-defined]
 
 
 @admin.register(Product)
@@ -637,7 +651,17 @@ class ProductAdmin(PreviewAdminMixin):
     fieldsets = [
         (
             _("مشخصات اصلی"),
-            {"fields": ["name", "slug", "category", "status", "image", "brand_colour"]},
+            {
+                "fields": [
+                    "name",
+                    "slug",
+                    "category",
+                    "additional_categories",
+                    "status",
+                    "image",
+                    "brand_colour",
+                ]
+            },
         ),
         (
             _("تحویل و گارانتی"),

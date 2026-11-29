@@ -87,8 +87,8 @@ def home(request: HttpRequest) -> HttpResponse:
     # Grouped by department rather than one flat grid, which also retired the
     # separate «دسته‌بندی‌ها» block above it: that block and this one listed
     # the same four departments in the same order, four hundred pixels apart.
-    # Costs no query — both sides are already in memory, and a product belongs
-    # to exactly one department.
+    # Costs no query — both sides are already in memory, and the main category
+    # gives each product one home shelf.
     by_category = [(cat, [p for p in featured if p.category_id == cat.id]) for cat in categories]
     by_category = [(cat, items) for cat, items in by_category if items]
     return render(
@@ -128,7 +128,7 @@ def category(request: HttpRequest, slug: str) -> HttpResponse:
     # shared by hand, and a stale link must still show the shelf.
     sort = request.GET.get("sort", "")
     sort = sort if sort in CATEGORY_SORTS else "new"
-    products = list(_for_cards().filter(category=cat).order_by("-created_at", "-pk"))
+    products = list(_for_cards().in_category(cat).order_by("-created_at", "-pk"))
     if sort != "new":
         products = _by_price(products, sort)
     return render(

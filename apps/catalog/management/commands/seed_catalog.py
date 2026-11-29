@@ -81,11 +81,27 @@ def _normalise_mark(svg: bytes, pad: float) -> bytes:
 
 
 CATEGORIES = [
-    ("هوش مصنوعی", "ai", "اشتراک ChatGPT،\u200f Claude و Gemini، روی اکانت خودتان."),
-    ("ابزار توسعه", "dev", "لایسنس و اشتراک ابزارهای برنامه‌نویسی."),
-    ("سرگرمی", "media", "موسیقی و فیلم، روی اکانت خودتان یا اکانت آماده."),
-    ("گیفت کارت", "gift", "گیفت کارت Apple و Google Play آمریکا، تحویل به‌صورت کد."),
+    ("media", "فیلم، سریال و ویدئو", "play", "berry", "cinema"),
+    ("music", "موسیقی", "music", "plum", "headphones"),
+    ("content-creation", "تولید محتوا", "frame", "teal", "studio"),
+    ("ai", "هوش مصنوعی", "ai", "cobalt", "robot"),
+    ("dev", "برنامه‌نویسی", "code", "graphite", "terminal"),
+    ("gaming", "بازی", "game", "olive", "controller"),
+    ("gift", "گیفت کارت", "gift", "forest", "present"),
 ]
+
+ADDITIONAL_CATEGORIES = {
+    "youtube-premium": ("music",),
+    "chatgpt-plus": ("dev",),
+    "claude-pro": ("dev",),
+    "gemini-advanced": ("content-creation", "dev"),
+    "github-copilot": ("ai",),
+    "midjourney": ("ai",),
+    "runway": ("ai",),
+    "playstation-gift-card": ("gift",),
+    "steam-gift-card": ("gift",),
+    "xbox-gift-card": ("gift",),
+}
 
 # name, slug, category, delivery, warranty, hours, short, aliases, specs, plans
 PRODUCTS: list[dict[str, Any]] = [
@@ -164,7 +180,7 @@ PRODUCTS: list[dict[str, Any]] = [
         slug="spotify-premium",
         renewable=True,
         aliases="اسپاتیفای، اسپوتیفای، اسپاتی فای، اسپتیفای، spotify، پریمیوم، پرمیوم",
-        category="media",
+        category="music",
         delivery=T.ON_CUSTOMER_ACCOUNT,
         warranty=W.FULL_PERIOD,
         hours=6,
@@ -243,7 +259,7 @@ PRODUCTS: list[dict[str, Any]] = [
         name="Midjourney",
         slug="midjourney",
         aliases="میدجرنی، میدجورنی، مید جرنی، midjourney",
-        category="ai",
+        category="content-creation",
         delivery=T.READY_ACCOUNT,
         warranty=W.DAYS_7,
         hours=24,
@@ -256,7 +272,7 @@ PRODUCTS: list[dict[str, Any]] = [
         name="Adobe Creative Cloud",
         slug="adobe-cc",
         aliases="ادوبی، ادوب، فتوشاپ، photoshop، adobe، creative cloud، کریتیو کلاد",
-        category="dev",
+        category="content-creation",
         delivery=T.ON_CUSTOMER_ACCOUNT,
         warranty=W.DAYS_7,
         hours=48,
@@ -298,28 +314,28 @@ for index, (name, slug, category, colour, aliases) in enumerate(
     [
         ("Perplexity Pro", "perplexity-pro", "ai", "#20808d", "پرپلکسیتی، پرپلکسیتی پرو"),
         ("Poe", "poe", "ai", "#5d5cde", "چت‌بات پئو"),
-        ("Runway", "runway", "ai", "#343434", "رانوی"),
+        ("Runway", "runway", "content-creation", "#343434", "رانوی"),
         ("Cursor Pro", "cursor-pro", "dev", "#343434", "کرسر، کرسر پرو، برنامه‌نویسی"),
         ("GitHub Pro", "github-pro", "dev", "#24292f", "گیت هاب پرو، گیتهاب پرو، برنامه‌نویسی"),
         ("Replit Core", "replit-core", "dev", "#f26207", "رپلیت، رپلیت کور، برنامه‌نویسی"),
         ("Docker Pro", "docker-pro", "dev", "#2496ed", "داکر، داکر پرو، برنامه‌نویسی"),
-        ("Apple Music", "apple-music", "media", "#fa243c", "اپل موزیک، موسیقی"),
+        ("Apple Music", "apple-music", "music", "#fa243c", "اپل موزیک، موسیقی"),
         ("Disney+", "disney-plus", "media", "#113ccf", "دیزنی پلاس، فیلم"),
         ("Crunchyroll", "crunchyroll", "media", "#f47521", "کرانچی رول، کرانچیرول، انیمه، فیلم"),
-        ("Steam Gift Card", "steam-gift-card", "gift", "#175788", "استیم، کارت هدیه استیم"),
+        ("Steam Gift Card", "steam-gift-card", "gaming", "#175788", "استیم، کارت هدیه استیم"),
         (
             "PlayStation Gift Card",
             "playstation-gift-card",
-            "gift",
+            "gaming",
             "#0070cc",
             "پلی استیشن، پلی‌استیشن",
         ),
-        ("Xbox Gift Card", "xbox-gift-card", "gift", "#107c10", "ایکس باکس، ایکس‌باکس"),
+        ("Xbox Gift Card", "xbox-gift-card", "gaming", "#107c10", "ایکس باکس، ایکس‌باکس"),
         ("Amazon Gift Card", "amazon-gift-card", "gift", "#ff9900", "آمازون، کارت هدیه آمازون"),
     ]
 ):
     base = 350000 + index * 75000
-    gift = category == "gift"
+    gift = category in {"gift", "gaming"}
     EXTENDED_PRODUCTS.append(
         dict(
             name=name,
@@ -384,12 +400,21 @@ class Command(BaseCommand):
             raise CommandError("Refusing to seed a non-DEBUG database.")
         if options["reset"]:
             Product.objects.filter(slug__in=[p["slug"] for p in PRODUCTS]).delete()
-            Category.objects.filter(slug__in=[c[1] for c in CATEGORIES], products=None).delete()
+            Category.objects.filter(
+                slug__in=[c[0] for c in CATEGORIES], products=None, additional_products=None
+            ).delete()
 
         categories = {}
-        for order, (name, slug, description) in enumerate(CATEGORIES):
+        for order, (slug, name, icon, tone, art) in enumerate(CATEGORIES):
             categories[slug], _ = Category.objects.get_or_create(
-                slug=slug, defaults={"name": name, "description": description, "sort_order": order}
+                slug=slug,
+                defaults={
+                    "name": name,
+                    "icon": icon,
+                    "tone": tone,
+                    "art": art,
+                    "sort_order": order,
+                },
             )
 
         now = timezone.now()
@@ -418,6 +443,9 @@ class Command(BaseCommand):
             if not created:
                 continue
             added += 1
+            product.additional_categories.add(
+                *(categories[slug] for slug in ADDITIONAL_CATEGORIES.get(product.slug, ()))
+            )
             if copy:
                 ProductSection.objects.create(
                     product=product, kind="benefits", title=copy["heading"], body=copy["body"]

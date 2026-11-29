@@ -1,17 +1,14 @@
 """Departments used by the storefront header."""
 
-from django.db.models import Count, Q
 from django.http import HttpRequest
 
-from apps.catalog.models import Category, Product
+from apps.catalog.models import Category, category_product_count
 
 
 def navigation(request: HttpRequest) -> dict[str, object]:
     try:
         categories = list(
-            Category.objects.annotate(
-                product_count=Count("products", filter=Q(products__status=Product.Status.ACTIVE))
-            )
+            Category.objects.annotate(product_count=category_product_count(public_only=True))
             .filter(product_count__gt=0)
             .order_by("sort_order", "name")
         )

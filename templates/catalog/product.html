@@ -13,7 +13,7 @@
   <div class="wrap"><span class="badge badge--key">پیش‌نویس</span> این صفحه منتشر نشده است و فقط کارکنان فروشگاه آن را می‌بینند. <a href="{% url 'admin:catalog_product_change' product.pk %}">ویرایش در پنل</a></div>
 </div>
 {% endif %}
-<div class="wrap page v-dept-page" data-dept="{{ product.category.slug }}" style="--brand: {{ product.card_colour }}">
+<div class="wrap page v-dept-page" data-dept="{{ product.category.slug }}" data-dept-tone="{{ product.category.tone }}" style="--brand: {{ product.card_colour }}">
 <nav class="crumbs" aria-label="مسیر"><a href="{% url 'home' %}">خانه</a><span class="crumbs__sep">/</span><a href="{% url 'category' product.category.slug %}">{{ product.category.name }}</a><span class="crumbs__sep">/</span><span><bdi>{{ product.name }}</bdi></span></nav>
 
 <div class="pdp">

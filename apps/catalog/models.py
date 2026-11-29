@@ -29,7 +29,8 @@ from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.files.base import ContentFile
 from django.core.validators import RegexValidator, URLValidator, validate_slug
 from django.db import models, transaction
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
+from django.db.models.expressions import CombinedExpression
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import Truncator, slugify
@@ -259,6 +260,40 @@ class ChecksNameTheirField:
 
 
 class Category(models.Model):
+    class Icon(models.TextChoices):
+        GRID = "grid", _("شبکه")
+        PLAY = "play", _("پخش ویدئو")
+        MUSIC = "music", _("نت موسیقی")
+        FRAME = "frame", _("قاب تصویر")
+        AI = "ai", _("جرقه")
+        CODE = "code", _("کد")
+        GAME = "game", _("دسته‌ی بازی")
+        GIFT = "gift", _("هدیه")
+
+    class Tone(models.TextChoices):
+        GRAPHITE = "graphite", _("زغالی")
+        BERRY = "berry", _("زرشکی")
+        PLUM = "plum", _("بنفش")
+        TEAL = "teal", _("آبی نفتی")
+        COBALT = "cobalt", _("لاجوردی")
+        OLIVE = "olive", _("زیتونی")
+        FOREST = "forest", _("سبز تیره")
+
+    class Art(models.TextChoices):
+        GENERIC = "generic", _("نشان دسته‌بندی")
+        CINEMA = "cinema", _("پخش فیلم")
+        HEADPHONES = "headphones", _("هدفون")
+        STUDIO = "studio", _("میز تدوین")
+        ROBOT = "robot", _("ربات")
+        TERMINAL = "terminal", _("ترمینال")
+        CONTROLLER = "controller", _("دسته‌ی بازی")
+        PRESENT = "present", _("جعبه‌ی هدیه")
+
+    icon = models.CharField(_("آیکون"), max_length=12, choices=Icon, default=Icon.GRID)
+    tone = models.CharField(_("رنگ"), max_length=12, choices=Tone, default=Tone.GRAPHITE)
+    art = models.CharField(_("طرح"), max_length=12, choices=Art, default=Art.GENERIC)
+    taxonomy_rollback = models.JSONField(default=dict, editable=False)
+
     name = models.CharField(_("نام"), max_length=100)
     # allow_unicode for the slugs saved before slugs were Latin; a new or
     # changed slug is held to Latin by clean() (check_slug_is_latin).
@@ -336,8 +371,26 @@ class Category(models.Model):
         check_slug_is_latin(self)
         check_seo_title(self)
 
+    @property
+    def art_template(self) -> str:
+        art = self.art if self.art in self.Art.values else self.Art.GENERIC
+        return f"storefront/category-art/{art}.html"
+
+
+def category_product_count(*, public_only: bool = False) -> CombinedExpression:
+    main = Q(products__status=Product.Status.ACTIVE) if public_only else None
+    additional = Q(additional_products__isnull=False) & ~Q(additional_products__category_id=F("pk"))
+    if public_only:
+        additional &= Q(additional_products__status=Product.Status.ACTIVE)
+    return Count("products", filter=main, distinct=True) + Count(
+        "additional_products", filter=additional, distinct=True
+    )
+
 
 class ProductQuerySet(models.QuerySet["Product"]):
+    def in_category(self, category: Category) -> ProductQuerySet:
+        return self.filter(Q(category=category) | Q(additional_categories=category)).distinct()
+
     def public(self) -> ProductQuerySet:
         """Products for sale, used by listings and purchase validation."""
         return self.filter(status=Product.Status.ACTIVE)
@@ -424,7 +477,16 @@ class Product(ChecksNameTheirField, models.Model):
     )
 
     category = models.ForeignKey(
-        Category, on_delete=models.PROTECT, related_name="products", verbose_name=_("دسته‌بندی")
+        Category,
+        on_delete=models.PROTECT,
+        related_name="products",
+        verbose_name=_("دسته‌بندی اصلی"),
+    )
+    additional_categories = models.ManyToManyField(
+        Category,
+        related_name="additional_products",
+        blank=True,
+        verbose_name=_("دسته‌بندی‌های دیگر"),
     )
     name = models.CharField(_("نام"), max_length=150)
     # Optional on the form: a Latin name gives its own (see clean()). Unicode

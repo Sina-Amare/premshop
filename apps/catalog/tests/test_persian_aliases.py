@@ -50,12 +50,23 @@ def test_persian_brand_spellings_find_the_product(catalog, query, slug):
     assert slug in catalog.search(query).values_list("slug", flat=True)
 
 
-@pytest.mark.parametrize("category", ["gift", "ai", "dev", "media"])
-def test_category_search_finds_every_product(catalog, category):
+@pytest.mark.parametrize(
+    "category, count",
+    [
+        ("media", 4),
+        ("music", 2),
+        ("content-creation", 1),
+        ("ai", 5),
+        ("dev", 6),
+        ("gaming", 3),
+        ("gift", 3),
+    ],
+)
+def test_category_search_finds_every_main_product(catalog, category, count):
     group = Category.objects.get(slug=category)
     expected = set(catalog.filter(category=group).values_list("pk", flat=True))
-    assert len(expected) == 6
-    assert set(catalog.search(group.name).values_list("pk", flat=True)) == expected
+    assert len(expected) == count
+    assert expected <= set(catalog.search(group.name).values_list("pk", flat=True))
 
 
 @pytest.mark.parametrize(
