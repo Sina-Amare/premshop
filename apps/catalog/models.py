@@ -429,21 +429,20 @@ class ProductQuerySet(models.QuerySet["Product"]):
         needle = normalize_for_search(query)
         if not needle:
             return self.none()
+        # search_text holds only the main category's name, so a word may also be a
+        # whole word of a category that lists the product as an additional one.
+        # Whole words only: «وی» never matches inside «برنامه‌نویسی».
+        names = {c.pk: normalize_for_search(c.name).split() for c in Category.objects.only("name")}
+        members = Product.additional_categories.through.objects
         matches = self
         # Bounded: a 100-character query is already capped by the view, and no
         # real search needs more than a handful of words to be precise.
         for word in needle.split()[:8]:
-            matches = matches.filter(search_text__contains=word)
-        # search_text holds only the main category's name. A query that is part of
-        # a category's name also finds what that category lists as an additional
-        # one; as a whole phrase, so «وی پی ان» does not reach «برنامه‌نویسی».
-        listed = [
-            category.pk
-            for category in Category.objects.only("name")
-            if needle in normalize_for_search(category.name)
-        ]
-        if listed:
-            matches = (matches | self.filter(additional_categories__in=listed)).distinct()
+            condition = Q(search_text__contains=word)
+            listed = [pk for pk, words in names.items() if word in words]
+            if listed:
+                condition |= Q(pk__in=members.filter(category__in=listed).values("product_id"))
+            matches = matches.filter(condition)
         if matches.exists():
             return matches
         return (

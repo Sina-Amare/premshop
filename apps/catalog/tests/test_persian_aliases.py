@@ -59,6 +59,17 @@ def test_category_search_finds_every_product(catalog, category):
     assert expected <= set(catalog.search(group.name).values_list("pk", flat=True))
 
 
+def test_category_words_in_any_order_find_every_product_it_lists(catalog):
+    gift = Category.objects.get(slug="gift")
+    expected = set(catalog.in_category(gift).values_list("slug", flat=True))
+    assert expected <= set(catalog.search("کارت گیفت").values_list("slug", flat=True))
+
+
+def test_category_words_beside_a_product_name_find_that_product_exactly(catalog):
+    found = catalog.search("گیفت کارت پلی استیشن")
+    assert list(found.values_list("slug", flat=True)) == ["playstation-gift-card"]
+
+
 @pytest.mark.parametrize(
     "query",
     ["وی پی ان", "فیلترشکن", "ویندوز", "ایرانسل", "اینستاگرام", "آنتی ویروس", "ماکروسافت آفیس"],
