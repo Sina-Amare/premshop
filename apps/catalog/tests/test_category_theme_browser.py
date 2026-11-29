@@ -29,13 +29,20 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, categ
         viewport={"width": width, "height": 900}, reduced_motion="reduce"
     ) as page:
         page.goto(live_server.url)
+        expect(page.locator(".v-hero__chip[data-dept]")).to_have_count(7)
         expect(page.locator(".v-dept-banner[data-dept-tone]")).to_have_count(7)
+        band_links = page.locator("#products .v-dept-more")
+        expect(band_links).to_have_text(["دیدن این دسته"] * 7)
+        assert band_links.evaluate_all(
+            "links => links.every(link => parseFloat(getComputedStyle(link).fontSize) >= 12)"
+        )
         assert page.evaluate("document.documentElement.scrollWidth") == width
         nav = page.locator(".v-desktop-cats") if width > 1150 else page.locator(".v-mobile-cats")
         if width <= 1150:
             nav.locator("summary").press("Enter")
             dropdown = nav.locator("nav").bounding_box()
             assert 0 <= dropdown["x"] <= dropdown["x"] + dropdown["width"] <= width
+        expect(nav.locator('a[href="/#products"]')).to_have_text("همه‌ی محصولات")
         links = nav.locator("a[data-dept]")
         expect(links).to_have_count(7)
         expected_links = [f"/c/{slug}/" for slug, *_ in CATEGORIES]
@@ -112,3 +119,22 @@ def test_a_long_edited_category_name_fits_the_header(browser, live_server, categ
             width,
         )
         assert page.evaluate("document.documentElement.scrollWidth") == width
+
+
+def test_the_phone_category_button_has_one_keyboard_focus_ring(browser, live_server):
+    with browser.new_page(viewport={"width": 390, "height": 900}) as page:
+        page.goto(live_server.url)
+        menu = page.locator(".v-mobile-cats")
+        button = menu.locator("summary")
+        border = button.evaluate("node => getComputedStyle(node).borderColor")
+        button.press("Enter")
+        expect(menu).to_have_attribute("open", "")
+        expect(button).to_be_focused()
+        assert button.evaluate(
+            """(node, border) => {
+                const style = getComputedStyle(node);
+                return style.borderColor === border && style.outlineStyle === "solid" &&
+                    parseFloat(style.outlineWidth) >= 2 && parseFloat(style.outlineOffset) <= 0;
+            }""",
+            border,
+        )

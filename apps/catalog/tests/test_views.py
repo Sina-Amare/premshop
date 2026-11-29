@@ -107,7 +107,6 @@ def test_home_shows_products_without_a_second_category_directory(client, product
     assert "هوش مصنوعی" in body
     assert "۱ محصول" in body, "category counts render in Persian digits"
     assert 'class="v-discover"' not in body
-    assert "v-hero__chip" not in body
     assert "پرفروش‌ترین" not in body
 
 
@@ -818,7 +817,7 @@ def test_every_product_shows_and_the_department_banner_always_links_out(
     client, category, product, monkeypatch
 ):
     sibling = make_product(category, "copilot")
-    link = f'aria-label="همه‌ی محصولات {category.name}"'
+    link = f'aria-label="دیدن این دسته، {category.name}">دیدن این دسته'
     body = client.get(reverse("home")).content.decode()
     catalog = body.split('id="products"', 1)[1].split("v-faq-band", 1)[0]
     assert f'href="/p/{product.slug}/"' in catalog and f'href="/p/{sibling.slug}/"' in catalog

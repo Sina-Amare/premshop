@@ -284,6 +284,22 @@ def test_pointing_at_or_focusing_a_logo_stops_the_turn_and_the_cycle(browser, li
         page.close()
 
 
+def test_a_department_pill_dims_the_other_departments(browser, live_server, catalog):
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        page.locator('.v-hero__chip[data-dept="media"]').hover()
+        expect(page.locator(".po-node.is-dim")).to_have_count(9)
+        expect(page.locator('.po-node[data-dept="media"].is-dim')).to_have_count(0)
+        expect(page.locator(".po-core .po-core__dept")).to_have_text("سرگرمی")
+        assert lit(page) == "Spotify Premium"
+        page.mouse.move(5, 5)
+        expect(page.locator(".po-node.is-dim")).to_have_count(0)
+    finally:
+        page.close()
+
+
 def test_under_reduced_motion_the_orbit_stands_still(browser, live_server, catalog):
     page = browser.new_page(viewport={"width": 1440, "height": 1000}, reduced_motion="reduce")
     stop_time(page)
@@ -466,6 +482,7 @@ def test_the_focused_centre_link_keeps_its_focus_and_its_product(browser, live_s
             format_toman(plan.sale_price, with_unit=False)
         )
         assert page.evaluate(focused) == held
+        page.locator('.v-hero__chip[data-dept="media"]').hover()
         page.locator(".po-node a").nth(5).hover()
         assert page.evaluate(focused) == held
         expect(page.locator(".po-core .po-core__name")).to_have_text(product.name)

@@ -24,7 +24,7 @@
     if (i === lit) core.querySelector('.po-price').replaceWith(price());
   });
   let lit = 0, turn = -Math.PI / 2, last = 0, frame = 0, cycle = 0, check = 0;
-  let size = 0, plates = [], visible = false, pointed = false;
+  let size = 0, plates = [], visible = false, pointed = false, pill = false;
 
   // One rigid constellation: each inner logo sits in a gap between two outer ones, spread
   // over the gaps however many there are, so no name ever crosses another logo.
@@ -71,7 +71,7 @@
     frame = requestAnimationFrame(tick);
   };
   const update = () => {
-    const held = pointed || scene.contains(document.activeElement);
+    const held = pointed || pill || scene.contains(document.activeElement);
     // Below 1200px the card stands still: it changes only for a visitor.
     const live = wide.matches && document.documentElement.dataset.motion === 'on' && visible && !document.hidden && !held;
     if (live && !frame) frame = requestAnimationFrame(tick);
@@ -117,6 +117,22 @@
   core.addEventListener('pointerleave', () => { pointed = false; update(); });
   scene.addEventListener('focusin', update);
   scene.addEventListener('focusout', () => queueMicrotask(update));
+  // A department pill in the copy lights its own services.
+  document.querySelectorAll('.v-hero__chip[data-dept]').forEach(chip => {
+    const first = nodes.findIndex(node => node.dataset.dept === chip.dataset.dept);
+    if (first < 0) return;
+    chip.addEventListener('pointerenter', () => {
+      nodes.forEach(node => node.classList.toggle('is-dim', node.dataset.dept !== chip.dataset.dept));
+      pill = true;
+      show(first);
+      update();
+    });
+    chip.addEventListener('pointerleave', () => {
+      nodes.forEach(node => node.classList.remove('is-dim'));
+      pill = false;
+      update();
+    });
+  });
   document.addEventListener('visibilitychange', update);
   document.addEventListener('storefront:motion', update);
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(scene);

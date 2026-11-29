@@ -116,6 +116,7 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
 .po-core__go .v-icon{width:14px;height:14px}
 .po-nodes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
 .po-node{transition:opacity 250ms}
+.po-node.is-dim{opacity:.25}
 .po-node a{display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--v-text);text-decoration:none}
 .po-node a:focus-visible{outline:none}
 /* Each tile casts a soft shadow of its own brand's colour, so the ring reads as many services. */
@@ -125,6 +126,7 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
 .po-node.is-lit .po-plate,.po-node a:is(:hover,:focus-visible) .po-plate{transform:scale(1.12);border-color:var(--brand);box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 15%,transparent),0 12px 24px -14px var(--brand)}
 .po-node a:focus-visible .po-plate{outline:2px solid var(--v-accent);outline-offset:3px}
 .po-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.v-hero__chip[data-dept]{cursor:default}
 @media(min-width:1200px){
   .v-hero__inner{grid-template-columns:.86fr 1.34fr;gap:40px}
   .po.is-orbit{max-width:640px;padding-block-end:24px}
@@ -179,6 +181,7 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
 .v-hero__inner{padding-block:20px}
 .v-hero h1{font-size:clamp(32px,3.6vw,48px);line-height:1.45;text-wrap:balance}
 .pcard__description{font-size:12px;line-height:1.9;color:var(--v-text);margin:8px 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.v-hero__eyebrow{margin:0 0 10px;font-size:14px;font-weight:600;line-height:1.8;text-wrap:balance;color:var(--v-text)}
 .v-hero__proof{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0 0 26px;padding:0;list-style:none;font-size:13px;line-height:1.8;color:var(--v-text)}
 .v-hero__deal{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:0 0 18px;padding:4px 12px;border-radius:999px;background:var(--v-mint);color:var(--v-accent);font-size:13px;font-weight:600;line-height:1.6}.v-hero__deal:hover{text-decoration:underline}.v-hero__deal .v-icon{flex:none;width:16px;height:16px}
 .v-hero__proof li{display:inline-flex;align-items:center;gap:7px}.v-hero__proof .v-icon{flex:none;width:18px;height:18px;color:var(--v-accent)}
@@ -737,7 +740,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .v-dept-banner:hover .v-dept-more{background:#fff;color:var(--dept,var(--v-ink))}
 .v-dept-banner:hover .v-dept-more .v-icon{transform:translateX(-4px)}
 :is(.v-dept,.v-dept-page) .v-dept-banner .v-dept-more:focus-visible{outline:2px solid #fff;outline-offset:3px}
-@media(max-width:760px){.v-dept-more{font-size:0;gap:0;width:38px;min-height:38px;padding:0;justify-content:center;margin-inline-start:8px}}
+@media(max-width:760px){.v-dept-more{font-size:12px;gap:4px;padding-inline:8px;margin-inline-start:0}.v-dept-more .v-icon{width:13px;height:13px}}
 /* Cards: the art carries the product's own colour, the logo sits as an app icon, and a pointer lifts the card. */
 .pcard{transition:transform 200ms,box-shadow 200ms,border-color 200ms}
 .pcard .pcard__art{background:radial-gradient(130% 100% at 50% 0%,color-mix(in oklab,var(--brand) 30%,white),color-mix(in oklab,var(--brand) 9%,white) 72%)}
@@ -763,6 +766,12 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 :is(.v-dept,.v-dept-page) .v-dept-banner .v-category-heading{flex:none}
 .v-dept-art{min-width:0;justify-content:flex-end}
 .dept-art{max-width:100%}
+@media(max-width:760px){
+  .v-dept .v-section__head.v-dept-banner{height:auto;min-height:84px;padding-block:8px}
+  .v-dept .v-dept-banner .v-category-heading{flex:0 1 auto}
+  .v-dept .v-dept-banner .v-category-heading>div{min-inline-size:0}
+  .v-dept .v-dept-banner .v-dept-art{max-inline-size:56px}
+}
 /* On a phone the icon tile reaches the bottom corner, so the shop's name moves to the free top corner. */
 @media(max-width:760px){.pcard .pcard__shop{inset-block:6px auto}}
 
@@ -1022,12 +1031,20 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 }
 
 /* Hero: the range as department stickers, and the promise with its payoff on a tilted sticker. */
+.v-hero__eyebrow{display:flex;flex-wrap:wrap;align-items:center;gap:9px 7px;max-width:36rem;margin-bottom:20px}
+.v-hero__chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--dept);color:#fff;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap;box-shadow:0 8px 16px -10px var(--dept);rotate:-2deg}
+.v-hero__chip:nth-of-type(even){rotate:2deg}
+.v-hero__chip .v-icon{width:15px;height:15px}
+.v-hero__chip--more{border:1.5px dashed #a9b3c1;background:#fff;color:var(--v-ink);font-weight:600;box-shadow:none;rotate:-1deg}
 .v-hero h1{margin:0 0 20px;font-size:clamp(40px,4.3vw,62px);font-weight:800;line-height:1.35;text-wrap:initial}
 .v-hero__line{display:block}
 .v-hero__line--pay{position:relative;overflow:hidden;width:fit-content;margin:.14em .45em 0 0;padding:0 .3em .06em;border-radius:.18em;background:var(--v-accent);color:#fff;rotate:-2deg;box-shadow:0 .3em .6em -.3em rgb(36 89 211/.75)}
 .v-hero__line--pay::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgb(255 255 255/.32) 50%,transparent 65%);translate:-130% 0;animation:v-sheen 5.5s ease-in-out 1.2s infinite}
 @keyframes v-sheen{0%,72%{translate:-130% 0}100%{translate:130% 0}}
 @media(max-width:760px){
+  .v-hero__eyebrow{gap:8px 5px;margin-bottom:16px}
+  .v-hero__chip{gap:5px;padding:5px 9px;font-size:12px}
+  .v-hero__chip .v-icon{width:13px;height:13px}
   .v-hero h1{margin-bottom:16px;font-size:40px;line-height:1.4}
 }
 @media(max-width:360px){.v-hero h1{font-size:34px}}
@@ -1484,7 +1501,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .v-header:not(.v-header--compact) .v-mobile-cats summary{box-sizing:border-box;justify-content:center;width:44px;height:44px;padding:0;border:1px solid var(--v-line);border-radius:13px;background:#fff;font-size:0;color:var(--v-ink)}
   .v-header:not(.v-header--compact) .v-mobile-cats summary>.v-icon:first-child{width:20px;height:20px}
   .v-header:not(.v-header--compact) .v-mobile-cats summary>.v-icon:last-child{display:none}
-  .v-header:not(.v-header--compact) .v-mobile-cats[open] summary{border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
+  .v-header:not(.v-header--compact) .v-mobile-cats[open] summary{background:var(--v-mint);color:var(--v-accent)}
+  .v-header:not(.v-header--compact) .v-mobile-cats summary:focus-visible{outline-offset:-2px}
   .v-header:not(.v-header--compact) .v-mobile-cats{position:static}
   .v-header:not(.v-header--compact) .v-mobile-cats nav{inset-inline:auto 0}
   .v-header:not(.v-header--compact) .v-navline .v-support{box-sizing:border-box;display:grid;place-items:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:13px;background:var(--v-mint);color:var(--v-accent)}
