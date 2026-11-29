@@ -30,7 +30,7 @@ pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 DETECT = Path(__file__).with_name("phone_layout.js").read_text(encoding="utf-8")
 WIDTHS = (320, 360, 390, 414)
-# Four departments fill the home page's tiles; the long names are the ones that wrap.
+# The long department names exercise wrapping in the header and product bands.
 SHOP = (
     ("ai", "هوش مصنوعی", ("ChatGPT Plus", "Claude Pro")),
     ("dev", "ابزار توسعه", ("JetBrains All Products Pack", "GitHub Copilot")),

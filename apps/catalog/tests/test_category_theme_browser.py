@@ -7,8 +7,8 @@ from apps.catalog.models import Category, Product
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 
-@pytest.mark.parametrize("width", [320, 390, 1001, 1150, 1151, 1440])
-def test_category_themes_fit_the_existing_storefront(browser, live_server, width):
+@pytest.fixture
+def categories():
     for order, (slug, name, icon, tone, art) in enumerate(CATEGORIES):
         category = Category.objects.create(
             slug=slug, name=name, icon=icon, tone=tone, art=art, sort_order=order
@@ -16,9 +16,15 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, width
         Product.objects.create(
             slug=f"product-{slug}", name=f"Service {order}", status="active", category=category
         )
+
+
+@pytest.mark.parametrize("width", [320, 390, 1001, 1150, 1151, 1440])
+def test_category_themes_fit_the_existing_storefront(browser, live_server, categories, width):
     music = Category.objects.get(slug="music")
     video = Product.objects.get(slug="product-media")
     video.additional_categories.add(music)
+    video.brand_colour = "#057a4f"
+    video.save(update_fields=["brand_colour"])
     with browser.new_page(
         viewport={"width": width, "height": 900}, reduced_motion="reduce"
     ) as page:
@@ -27,9 +33,21 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, width
         assert page.evaluate("document.documentElement.scrollWidth") == width
         nav = page.locator(".v-desktop-cats") if width > 1150 else page.locator(".v-mobile-cats")
         if width <= 1150:
-            nav.locator("summary").click()
-        expect(nav.get_by_role("link", name=music.name)).to_be_visible()
-        assert nav.evaluate("node => node.getBoundingClientRect().right") <= width
+            nav.locator("summary").press("Enter")
+        links = nav.locator("a[data-dept]")
+        expect(links).to_have_count(7)
+        expected_links = [f"/c/{slug}/" for slug, *_ in CATEGORIES]
+        assert links.evaluate_all("nodes => nodes.map(node => node.getAttribute('href'))") == (
+            expected_links
+        )
+        for link in links.all():
+            expect(link).to_be_visible()
+
+        for slug, name, *_ in CATEGORIES:
+            page.goto(f"{live_server.url}/c/{slug}/")
+            expect(page.locator("main h1")).to_have_text(name)
+            expect(page.locator(f'main .pcard a[href="/p/product-{slug}/"]').first).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth") == width
 
         page.goto(f"{live_server.url}/c/music/")
         expect(page.locator("h1")).to_have_text(music.name)
@@ -55,5 +73,40 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, width
                 "node => getComputedStyle(node).getPropertyValue('--dept').trim()"
             )
             == "#851d3d"
+        )
+        expect(page.locator(".pdp__head .tile--mono")).to_have_css("color", "rgb(5, 122, 79)")
+        assert "rgb(5, 122, 79)" in page.locator(".pdp__buy .buybox").evaluate(
+            "node => getComputedStyle(node).boxShadow"
+        )
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_long_edited_category_name_fits_the_header(browser, live_server, categories, width):
+    Category.objects.filter(slug="media").update(
+        name=(
+            "فیلم و سریال و برنامه‌های تلویزیونی برای تماشا در خانه، در سفر، کنار خانواده و همراه دوستان"
+        )
+    )
+    Category.objects.filter(slug="content-creation").update(
+        name="تدوین ویدئو، طراحی عکس، موشن و تولید محتوای آموزشی برای شبکه‌های اجتماعی"
+    )
+    with browser.new_page(viewport={"width": width, "height": 900}) as page:
+        page.goto(f"{live_server.url}/c/music/")
+        page.evaluate("document.fonts.ready")
+        nav = page.locator(".v-desktop-cats") if width == 1440 else page.locator(".v-mobile-cats")
+        if width == 390:
+            nav.locator("summary").press("Enter")
+        if width == 1440:
+            row = page.locator(".v-navline__inner").bounding_box()
+            faq = page.locator(".v-help").bounding_box()
+            assert faq["x"] >= row["x"]
+            assert nav.bounding_box()["x"] >= faq["x"] + faq["width"]
+        assert nav.locator("a[data-dept]").evaluate_all(
+            """(links, width) => links.every(link => {
+                const box = link.getBoundingClientRect();
+                return box.left >= 0 && box.right <= width && link.scrollWidth <= link.clientWidth;
+            })""",
+            width,
         )
         assert page.evaluate("document.documentElement.scrollWidth") == width

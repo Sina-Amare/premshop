@@ -100,12 +100,15 @@ def make_product(category, slug, status=Product.Status.ACTIVE, **plan) -> Produc
 # --- Pages render, in every state ------------------------------------------
 
 
-def test_home_renders_categories_and_products(client, product):
+def test_home_shows_products_without_a_second_category_directory(client, product):
     body = client.get(reverse("home")).content.decode()
 
     assert "Claude Pro" in body
     assert "هوش مصنوعی" in body
     assert "۱ محصول" in body, "category counts render in Persian digits"
+    assert 'class="v-discover"' not in body
+    assert "v-hero__chip" not in body
+    assert "پرفروش‌ترین" not in body
 
 
 def test_home_empty_state_is_designed_not_blank(client):
@@ -759,8 +762,8 @@ def test_a_plan_title_on_a_card_is_isolated(client, category):
 
 def test_a_category_intro_is_restricted_markdown_never_markup(client, category, product):
     """Anyone who could edit a category could put a script on a page customers
-    pay on. The intro goes through the restricted renderer, with no heading
-    level free: it sits directly under the page's h1."""
+    pay on. The restricted renderer treats the introduction as prose beneath
+    the products."""
     category.intro = "<script>alert(1)</script> **پررنگ**\n\n### تیتر"
     category.intro_html = "<b>the old column</b>"
     category.save()
@@ -772,6 +775,17 @@ def test_a_category_intro_is_restricted_markdown_never_markup(client, category, 
     assert "<strong>پررنگ</strong>" in body
     assert "<p>تیتر</p>" in body and "<h3>تیتر" not in body
     assert "the old column" not in body
+    assert body.index('class="pcard__name"') < body.index("<strong>پررنگ</strong>")
+
+
+def test_an_empty_category_leads_with_its_empty_state(client):
+    empty = Category.objects.create(name="خالی", slug="empty", description="درباره‌ی این دسته")
+
+    body = client.get(reverse("category", args=[empty.slug])).content.decode()
+
+    assert body.index("فعلاً محصولی در این دسته نداریم") < body.index(
+        "درباره‌ی این دسته", body.index("<main")
+    )
 
 
 def test_a_discount_carries_the_price_it_falls_back_to(client, category):

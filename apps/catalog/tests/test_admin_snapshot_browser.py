@@ -6,7 +6,7 @@ from base64 import b64decode
 import pytest
 from playwright.sync_api import expect
 
-from apps.catalog.models import Plan, ProductSection
+from apps.catalog.models import Plan, Product, ProductSection
 from apps.catalog.tests.test_admin_browser import change_form, with_sections_and_a_question
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
@@ -428,6 +428,21 @@ def test_blank_new_content_row_marks_the_content_position(open_panel, product):
     frame = page.frame_locator(".snapshot-panel iframe")
     expect(frame.locator("[data-preview-target=sections] .snapshot-placeholder")).to_be_visible()
     expect(frame.locator(".snapshot-highlight")).to_have_attribute("data-preview-field", "body")
+
+
+def test_category_preview_highlights_the_intro_after_products(open_panel, product):
+    Product.objects.filter(pk=product.pk).update(status=Product.Status.ACTIVE)
+    page = open_panel(f"/admin/catalog/category/{product.category_id}/change/")
+    page.fill("#id_intro", "راهنمای انتخاب اشتراک")
+    page.locator("[data-snapshot-field=intro]").click()
+    frame = page.frame_locator(".snapshot-panel iframe")
+    intro = frame.locator(".snapshot-highlight")
+    expect(intro).to_have_text("راهنمای انتخاب اشتراک")
+    expect(frame.locator(".grid .pcard")).to_have_count(1)
+    assert intro.evaluate(
+        """node => Boolean(node.compareDocumentPosition(document.querySelector('.grid .pcard'))
+                        & Node.DOCUMENT_POSITION_PRECEDING)"""
+    )
 
 
 @pytest.mark.parametrize("width", [390, 1440])
