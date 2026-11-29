@@ -55,6 +55,11 @@ def test_sign_in_choice_error_and_immediate_sms_switch(
         expect(page.locator("#delivery-sms")).to_be_visible()
         expect(page.locator("#delivery-sms-text")).to_have_text("کد جدید را برایتان پیامک کردیم.")
         expect(page.locator("#sms-form")).to_be_hidden()
+        page.get_by_role("link", name="تغییر شماره", exact=True).click()
+        expect(page.get_by_label("پیامک", exact=True)).to_be_checked()
+        page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
+        expect(page).to_have_url(live_server.url + reverse("login-code-verify"))
+        expect(page.locator("#delivery-sms")).to_be_visible()
         assert len(sms.outbox) == 1 and len(queued) == 1
         page.screenshot(path=str(tmp_path / f"sms-code-{width}.png"), full_page=True)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -108,6 +113,10 @@ def test_checkout_keeps_its_long_cart_through_telegram_and_sms(
         expect(page.locator("#delivery-sms")).to_be_visible()
         expect(page.locator("#delivery-sms-text")).to_have_text("کد جدید را برایتان پیامک کردیم.")
         expect(page.locator("#sms-form")).to_be_hidden()
+        page.get_by_role("button", name="تغییر شماره", exact=True).click()
+        expect(page.get_by_label("پیامک", exact=True)).to_be_checked()
+        page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
+        expect(page.locator("#delivery-sms")).to_be_visible()
         assert len(queued) == 1 and len(sms.outbox) == 1
         expect(page.locator(".otp__cell").first).to_have_value("")
         page.screenshot(path=str(tmp_path / f"checkout-sms-{width}.png"), full_page=True)

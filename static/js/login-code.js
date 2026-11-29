@@ -72,12 +72,9 @@
   // clock. Never from an absolute server time: a customer's clock may be wrong.
   var expiresIn = parseInt(form.getAttribute('data-expires-in'), 10) || 0;
   var expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
-  var cooldownSeconds = parseInt(form.getAttribute('data-resend-cooldown'), 10) || 60;
-  // Never past the code's own end: a page reloaded with 30 seconds left sent
-  // focus, at expiry, to a button still cooling down. One reloaded after its
-  // code expired has nothing to wait for. The server's three-per-15-minutes
-  // limit stays the defence; this is a courtesy.
-  var cooldownUntil = Math.floor(Date.now() / 1000) + Math.min(cooldownSeconds, Math.max(expiresIn, 0));
+  var cooldownSeconds = parseInt(form.getAttribute('data-resend-cooldown'), 10) || 0;
+  // At expiry focus moves to the resend button, which needs to be enabled.
+  var cooldownUntil = Math.floor(Date.now() / 1000) + Math.min(cooldownSeconds, expiresIn);
   var resendPending = false;
 
   function tick() {
@@ -132,7 +129,7 @@
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (data.ok) {
         expiresAt = Math.floor(Date.now() / 1000) + (data.expires_in || 0);
-        cooldownUntil = Math.floor(Date.now() / 1000) + (data.cooldown || cooldownSeconds);
+        cooldownUntil = Math.floor(Date.now() / 1000) + (data.cooldown ?? 120);
         expired = false;
         warned = false;
         clock.classList.replace('badge--neutral', 'badge--time');

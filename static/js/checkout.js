@@ -51,8 +51,8 @@
       button.textContent = left ? `${left.toLocaleString('fa-IR')} ثانیه تا ارسال دوباره` : 'ارسال دوباره‌ی کد';
       if (!left) clearInterval(timer);
     };
+    if (seconds > 0) timer = setInterval(tick, 1000);
     tick();
-    timer = setInterval(tick, 1000);
   }
   for (const form of [phone, code, resend, sms]) {
     form.addEventListener('submit', async (event) => {
@@ -85,6 +85,7 @@
           window.location.assign(window.location.pathname);
           return;
         }
+        phone.elements.channel.value = data.channel;
         phone.hidden = true;
         code.hidden = false;
         resend.hidden = false;
@@ -95,7 +96,7 @@
         delivery.querySelector('#delivery-sms').hidden = data.channel === 'telegram';
         delivery.querySelector('#delivery-telegram').hidden = data.channel !== 'telegram';
         sms.hidden = data.channel !== 'telegram';
-        cooldown(data.cooldown || 120);
+        cooldown(data.cooldown ?? 120);
         code.reset();
         cells().clear();
         cells().focus();

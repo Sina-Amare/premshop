@@ -7,10 +7,11 @@ import re
 import pytest
 import time_machine
 from django.core.cache import cache
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts import otp, tasks
+from apps.accounts import otp, services, tasks
 from apps.accounts.models import User
 from apps.accounts.tests.test_phone_sign_in import send_code
 from apps.core import ratelimit, sms
@@ -151,7 +152,34 @@ def test_exhausted_sms_shop_budget_does_not_block_telegram(client, linked, queue
 
 def test_a_second_telegram_request_has_its_own_cooldown(client, queued):
     assert ask(client).json()["ok"]
-    assert ask(client).status_code == 429
+    response = ask(Client())
+    assert response.status_code == 429
+    assert response.json()["error"] == services.CODE_COOLDOWN
+    assert len(queued) == 1 and not sms.outbox
+
+
+@pytest.mark.parametrize("is_linked", [False, True])
+def test_returning_to_telegram_code_entry_gives_the_same_answer_after_delivery(
+    client, queued, sent, is_linked
+):
+    User.objects.create_user(
+        phone=PHONE,
+        telegram_id=12345 if is_linked else None,
+        telegram_linked_at=timezone.now() if is_linked else None,
+    )
+    with time_machine.travel("2026-11-14 09:00:00", tick=False) as clock:
+        assert ask(client).json()["ok"]
+        deliver(queued[0])
+        assert bool(sent) == is_linked
+        clock.shift(30)
+        assert ask(client).json() == {
+            "ok": True,
+            "expires_in": 570,
+            "cooldown": 90,
+            "channel": "telegram",
+        }
+        form = client.get(reverse("login-code")).context["form"]
+        assert form["channel"].value() == "telegram"
     assert len(queued) == 1 and not sms.outbox
 
 
@@ -318,10 +346,14 @@ def test_queue_waiting_does_not_extend_the_code_deadline(client, linked, queued,
 
 def test_the_sixth_telegram_request_in_an_hour_is_refused(client, queued):
     with time_machine.travel("2026-11-14 09:00:00", tick=False) as clock:
-        for _ in range(5):
-            assert ask(client).json()["ok"]
+        assert ask(client).json()["ok"]
+        for _ in range(4):
             clock.shift(121)
-        assert ask(client).status_code == 429
+            response = client.post(reverse("login-code-resend"), {}, **JSON)
+            assert response.json()["ok"]
+        clock.shift(121)
+        response = client.post(reverse("login-code-resend"), {}, **JSON)
+        assert response.status_code == 429
     assert len(queued) == 5 and not sms.outbox
 
 

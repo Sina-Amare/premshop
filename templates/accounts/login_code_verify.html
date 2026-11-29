@@ -20,9 +20,8 @@ that hidden field, the sixth digit submits by fetch so the cells can flash
 green before the page leaves, a wrong code shakes, clears and refocuses, and
 the resend form is sent by fetch too, so the countdown restarts in place.
 
-The countdown starts from the seconds the server says the code has left, so a
-reload does not restart it. The resend cooldown does restart on a reload; it is
-a courtesy, and the server's limit on codes per number is the defence.
+Both countdowns start from the seconds remaining on the server, so reloading
+or returning from the number form keeps the original deadlines.
 {% endcomment %}
 <form method="post" novalidate id="code-form"
       data-expires-in="{{ expires_in }}"
