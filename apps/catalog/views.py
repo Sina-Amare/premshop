@@ -6,7 +6,7 @@ import random
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import zip_longest
 
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Prefetch
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
 
-from apps.catalog.models import Category, Plan, Product, ProductQuerySet
+from apps.catalog.models import Category, Plan, Product, ProductQuerySet, category_product_count
 from apps.catalog.pricing import effective_price
 from apps.catalog.search import without_filler
 from apps.catalog.seo import breadcrumb_schema, product_breadcrumb, product_metadata, website_schema
@@ -48,9 +48,7 @@ def home(request: HttpRequest) -> HttpResponse:
     # over every active product in the department, which can exceed what the
     # cap below lets onto the page; that is what the link out is for.
     categories = (
-        Category.objects.annotate(
-            product_count=Count("products", filter=Q(products__status=Product.Status.ACTIVE))
-        )
+        Category.objects.annotate(product_count=category_product_count(public_only=True))
         .filter(product_count__gt=0)
         .order_by("sort_order", "name")
     )

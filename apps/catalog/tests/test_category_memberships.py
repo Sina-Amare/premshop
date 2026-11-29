@@ -38,6 +38,18 @@ def test_secondary_listing_uses_public_products_and_main_breadcrumb(client, cata
     assert [(category, rows) for category, rows in home.context["by_category"]] == [(main, [live])]
 
 
+def test_home_band_counts_every_product_its_category_page_lists(client, catalogue):
+    main = catalogue["live"].category
+    music = Category.objects.create(name="Music", slug="music")
+    own = Product.objects.create(slug="own", name="own", status="active", category=music)
+    own.additional_categories.add(main)
+    listed = len(client.get(reverse("category", args=[main.slug])).context["products"])
+    home = client.get(reverse("home"))
+    nav = {category.slug: category.product_count for category in home.context["nav_categories"]}
+    bands = {category.slug: category.product_count for category, _ in home.context["by_category"]}
+    assert bands == nav == {main.slug: listed, "music": 1}
+
+
 def test_panel_saves_memberships_and_rejects_repeating_main(client, operator, catalogue):
     product = catalogue["live"]
     extra = Category.objects.create(name="Music", slug="music")
