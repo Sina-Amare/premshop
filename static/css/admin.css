@@ -177,6 +177,15 @@ input[type="url"],
   object-fit: contain;
 }
 
+.banner-art-preview + .banner-art-preview {
+  margin-block-start: 12px;
+}
+.form-row .banner-art-preview img {
+  max-block-size: none;
+  max-inline-size: 100%;
+  inline-size: 200px;
+}
+
 /* Delete ends up at the far end of the submit row as a consequence of the
    mr-auto flip above, which is the point: Unfold pushes it away from Save
    with a physical margin, and in RTL that unflipped margin would have pushed

@@ -486,6 +486,12 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm("cms.view_page"),
                     },
                     {
+                        "title": _("بنرها"),
+                        "icon": "image",
+                        "link": reverse_lazy("admin:catalog_banner_changelist"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_banner"),
+                    },
+                    {
                         "title": _("سابقه‌ی ارسال ایمیل‌ها"),
                         "icon": "mail",
                         "link": reverse_lazy("admin:core_mailattempt_changelist"),

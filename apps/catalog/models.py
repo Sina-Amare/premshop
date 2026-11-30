@@ -22,7 +22,9 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from typing import Any, ClassVar, cast
+from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import TrigramWordSimilarity
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
@@ -33,6 +35,7 @@ from django.db.models import Count, F, Q
 from django.db.models.expressions import CombinedExpression
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import Truncator, slugify
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -141,7 +144,7 @@ def check_no_typed_discount(row: Product | Plan, *fields: str) -> None:
         raise ValidationError(refused)
 
 
-def validate_image_upload(file: Any) -> None:
+def validate_image_upload(file: Any, *, max_bytes: int = MAX_UPLOAD_BYTES) -> None:
     """PNG, JPEG or WebP, judged by what Pillow reads rather than by the name.
 
     A file already stored is left alone. Every seeded logo is an SVG, and this
@@ -149,8 +152,13 @@ def validate_image_upload(file: Any) -> None:
     """
     if getattr(file, "_committed", True):
         return
-    if file.size > MAX_UPLOAD_BYTES:
-        raise ValidationError(_("حداکثر حجم تصویر ۵ مگابایت است."))
+    if file.size > max_bytes:
+        if max_bytes == MAX_UPLOAD_BYTES:
+            raise ValidationError(_("حداکثر حجم تصویر ۵ مگابایت است."))
+        raise ValidationError(
+            _("حجم تصویر نباید از %(size)s مگابایت بیشتر باشد."),
+            params={"size": to_persian_digits(max_bytes // 1024**2)},
+        )
     try:
         with Image.open(file) as image:
             kind, (width, height) = image.format, image.size
@@ -168,19 +176,18 @@ def validate_image_upload(file: Any) -> None:
         raise ValidationError(_("ابعاد تصویر بیشتر از ۲۵ مگاپیکسل است."))
 
 
-def reencoded(file: Any, max_side: int) -> tuple[ContentFile[bytes], str]:
-    """The upload redrawn to fit `max_side`, in its own format, and a new name.
-
-    Only the colour profile is carried over; EXIF (a photo's location), XMP,
-    comments and text chunks stay behind with the original bytes. The name is
-    random because the uploaded one is the operator's, not the shop's.
-    """
+def oriented_image(file: Any) -> tuple[Image.Image, str, bytes | None]:
     file.seek(0)
     with Image.open(file) as source:
         kind = source.format or ""
         profile = source.info.get("icc_profile")
         # Turned by its EXIF orientation first, or a phone photo lies on its side.
-        image = ImageOps.exif_transpose(source)
+        return ImageOps.exif_transpose(source), kind, profile
+
+
+def reencoded(file: Any, max_side: int) -> tuple[ContentFile[bytes], str]:
+    """The upload redrawn to fit `max_side`, with only its colour profile."""
+    image, kind, profile = oriented_image(file)
     image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     see_through = image.mode in {"RGBA", "LA", "PA"} or "transparency" in image.info
     image = image.convert("RGBA" if see_through and kind != "JPEG" else "RGB")
@@ -220,6 +227,128 @@ class ReencodedImageField(models.ImageField):
         if file and not file._committed:
             file.file, file.name = reencoded(file, self.max_side)
         return super().pre_save(model_instance, add)
+
+
+def validate_banner_target(value: str) -> None:
+    host = urlsplit(settings.SITE_URL).netloc
+    allowed = url_has_allowed_host_and_scheme(value, allowed_hosts={host})
+    if (
+        not allowed
+        or not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+        or any(ord(character) < 33 or ord(character) == 127 for character in value)
+    ):
+        raise ValidationError(_("آدرس باید با / شروع شود و به یکی از صفحه‌های فروشگاه برسد."))
+
+
+class BannerImageField(models.ImageField):
+    def __init__(self, *args: Any, width: int, height: int, kib: int, **kwargs: Any) -> None:
+        self.width = width
+        self.height = height
+        self.kib = kib
+        super().__init__(*args, **kwargs)
+
+    def deconstruct(self) -> Any:
+        name, path, args, kwargs = super().deconstruct()
+        kwargs.update(width=self.width, height=self.height, kib=self.kib)
+        return name, path, args, kwargs
+
+    def formfield(self, **kwargs: Any) -> Any:
+        field: Any = super().formfield(**kwargs)
+        field.widget.attrs["accept"] = "image/png,image/jpeg,image/webp"
+        return field
+
+    def clean(self, value: Any, model_instance: models.Model | None) -> Any:
+        file = super().clean(value, model_instance)
+        self.prepare(file)
+        return file
+
+    def pre_save(self, model_instance: models.Model, add: bool) -> Any:
+        self.prepare(getattr(model_instance, self.attname))
+        return super().pre_save(model_instance, add)
+
+    def prepare(self, file: Any) -> None:
+        if not file or file._committed or getattr(file, "_banner_prepared", False):
+            return
+        validate_image_upload(file, max_bytes=3 * 1024**2)
+        image = oriented_image(file)[0]
+        # Smaller art would be stretched across the slot and look blurred.
+        if image.width < self.width or image.width * self.height != image.height * self.width:
+            raise ValidationError(
+                _("تصویری دست‌کم %(width)s در %(height)s پیکسل و با همین نسبت بارگذاری کنید."),
+                params={
+                    "width": to_persian_digits(self.width),
+                    "height": to_persian_digits(self.height),
+                },
+            )
+        image.thumbnail((self.width, self.height), Image.Resampling.LANCZOS)
+        image = image.convert(
+            "RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
+        )
+        image.info.clear()
+        for quality in (85, 75, 65, 55):
+            out = BytesIO()
+            image.save(out, "WEBP", quality=quality, method=6)
+            if out.tell() <= self.kib * 1024:
+                file.file = ContentFile(out.getvalue())
+                file.name = secrets.token_hex(16) + ".webp"
+                file._banner_prepared = True
+                return
+        raise ValidationError(
+            _("حجم تصویر بعد از فشرده‌سازی هنوز بیشتر از %(size)s کیلوبایت است."),
+            params={"size": to_persian_digits(self.kib)},
+        )
+
+
+class Banner(models.Model):
+    label = models.CharField(_("متن بنر"), max_length=100)
+    image_alt = models.CharField(
+        _("متن جایگزین تصویر"),
+        max_length=180,
+        blank=True,
+        help_text=_("اگر تصویر چیزی به متن بنر اضافه می‌کند، آن را اینجا بنویسید."),
+    )
+    target = models.CharField(_("لینک بنر"), max_length=500, validators=[validate_banner_target])
+    phone_image = BannerImageField(
+        _("تصویر گوشی"),
+        width=800,
+        height=400,
+        kib=120,
+        upload_to="banners/",
+        help_text=_("تصویر بدون نوشته باشد. نوشته را در کادر متن بنر وارد کنید."),
+    )
+    desktop_image = BannerImageField(
+        _("تصویر دسکتاپ"), width=1600, height=400, kib=200, upload_to="banners/"
+    )
+    starts_at = models.DateTimeField(_("شروع نمایش"), help_text=_("به وقت تهران"))
+    ends_at = models.DateTimeField(_("پایان نمایش"), help_text=_("به وقت تهران"))
+
+    class Meta:
+        ordering = ["-starts_at", "-pk"]
+        verbose_name = _("بنر")
+        verbose_name_plural = _("بنرها")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ends_at__gt=F("starts_at")), name="banner_ends_after_start"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.label
+
+    def clean(self) -> None:
+        super().clean()
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError({"ends_at": _("پایان نمایش باید بعد از شروع آن باشد.")})
+
+    @classmethod
+    def scheduled(cls, at: datetime) -> models.QuerySet[Banner]:
+        return cls.objects.filter(starts_at__lte=at, ends_at__gt=at)
+
+    @classmethod
+    def active(cls) -> Banner | None:
+        return cls.scheduled(timezone.now()).first()
 
 
 def validate_source_lines(text: str) -> None:
