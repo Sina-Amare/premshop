@@ -1,7 +1,7 @@
 <a id="home-banner" class="v-wrap v-home-banner" href="{{ banner.target }}">
   <picture>
     <source media="(max-width: 760px)" srcset="{{ banner.phone_image.url }}" width="800" height="400">
-    <img src="{{ banner.desktop_image.url }}" width="1600" height="400" alt="{{ banner.image_alt }}" loading="lazy" decoding="async">
+    <img src="{{ banner.desktop_image.url }}" width="1600" height="400" alt="{{ banner.image_alt }}" loading="eager" decoding="async">
   </picture>
   {% if banner.label or banner.action_label %}
   <span class="v-home-banner__copy">

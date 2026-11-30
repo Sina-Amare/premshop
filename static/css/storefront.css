@@ -196,6 +196,7 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
   --home-banner-ratio: 4;
   position: relative;
   isolation: isolate;
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
   margin-block: clamp(16px, 3vw, 36px);
@@ -214,6 +215,12 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
+}
+.v-home-banner:has(.v-home-banner__copy) picture {
+  /* At high text zoom, extend the dark background before the crop reaches the illustration. */
+  inset-block: 50% auto;
+  block-size: min(100%, calc(110cqi / var(--home-banner-ratio)));
+  translate: 0 -50%;
 }
 .v-home-banner img {
   display: block;

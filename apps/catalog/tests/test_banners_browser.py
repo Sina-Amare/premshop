@@ -157,9 +157,6 @@ def test_home_banner_loads_one_image_without_moving_content(
         assert banner.evaluate(
             "el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'"
         )
-        page.route(target, lambda route: route.fulfill(body="Telegram"))
-        page.keyboard.press("Enter")
-        expect(page).to_have_url(target)
         if not image_only and phone:
             page.set_viewport_size({"width": 320, "height": 900})
             page.add_style_tag(content="html {font-size: 200%;}")
@@ -167,9 +164,15 @@ def test_home_banner_loads_one_image_without_moving_content(
                 const outer = el.getBoundingClientRect();
                 const copy = el.querySelector('.v-home-banner__copy');
                 const inner = copy.getBoundingClientRect();
-                return inner.right <= outer.right && inner.left >= outer.left &&
+                return outer.height > outer.width / 2 &&
+                    inner.right <= outer.right && inner.left >= outer.left &&
                     inner.bottom <= outer.bottom && copy.scrollWidth <= copy.clientWidth + 1 &&
                     document.documentElement.scrollWidth <= innerWidth;
             }""")
+            art = banner.locator("img").bounding_box()
+            assert art["width"] / (2 * art["height"]) >= 0.89
+        page.route(target, lambda route: route.fulfill(body="Telegram"))
+        page.keyboard.press("Enter")
+        expect(page).to_have_url(target)
     finally:
         context.close()
