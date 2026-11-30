@@ -238,13 +238,22 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
   justify-content: center;
   gap: clamp(8px, 1.4vw, 20px);
   padding: clamp(12px, 3vw, 40px) var(--home-banner-pad);
+  --home-banner-fade: 0px;
+  position: relative;
   border-start-end-radius: inherit;
   border-end-end-radius: inherit;
-  /* Keeps the copy readable over any art, and over the illustration when large text shifts it;
-     it fades out inside the padding beside the art, so the words always sit on the full backing. */
-  background: linear-gradient(to left, transparent, rgb(2 22 46 / 80%) var(--home-banner-pad));
   font: 800 clamp(1rem, .6rem + 1.5vw, 2rem)/1.45 var(--font-head);
   overflow-wrap: anywhere;
+}
+.v-home-banner__copy::before {
+  /* Keeps the copy readable over any art, and over the illustration when large text shifts it.
+     It fades out beside the art, so the words always sit on the full backing. */
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * var(--home-banner-fade)) 0 0;
+  border-radius: inherit;
+  background: linear-gradient(to left, transparent, rgb(2 22 46 / 80%) calc(var(--home-banner-fade) + var(--home-banner-pad)));
 }
 .v-home-banner__mark {
   padding-block-end: .12em;
@@ -279,6 +288,10 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
 @media (max-width: 760px) {
   .v-home-banner { --home-banner-ratio: 2; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: #01132a; }
   .v-home-banner__copy { font-size: .9375rem; }
+}
+@media (min-width: 761px) {
+  /* The desktop art leaves room before the illustration for a longer fade. */
+  .v-home-banner__copy { --home-banner-fade: 8cqi; }
 }
 
 @media(min-width:1200px){
