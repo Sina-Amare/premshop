@@ -34,7 +34,7 @@ or returning from the number form keeps the original deadlines.
       {% comment %}Amber while the clock runs, the only amber on the page. Hidden from
       screen readers: read out every second it would talk over the typing, so
       #code-status speaks instead, at one minute left and at expiry.{% endcomment %}
-      <span class="otp__clock badge badge--time" id="code-clock" aria-hidden="true" hidden></span>
+      <span class="otp__clock badge badge--time" id="code-clock" aria-hidden="true" hidden>{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text></span></span>
     </div>
     <p class="sr-only" id="code-status" role="status"></p>
 
@@ -42,8 +42,8 @@ or returning from the number form keeps the original deadlines.
 
     {% include 'accounts/_code_cells.html' %}
 
-    <p class="field__error" id="code-error" role="alert" hidden></p>
-    {% if form.code.errors %}<div id="{{ form.code.auto_id }}_error">{% for error in form.code.errors %}<p class="field__error">{{ error }}</p>{% endfor %}</div>{% endif %}
+    <p class="notice field__error" data-notice="error" id="code-error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
+    {% if form.code.errors %}<div id="{{ form.code.auto_id }}_error">{% for error in form.code.errors %}{% include 'storefront/notice.html' with tone='error' css='field__error' body=error only %}{% endfor %}</div>{% endif %}
   </div>
 
   <button type="submit" class="btn btn--primary btn--block" id="code-submit" data-busy="در حال بررسی…">ورود</button>

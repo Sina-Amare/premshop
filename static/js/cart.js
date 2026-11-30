@@ -5,6 +5,12 @@
   if (!form && !cartPage) return;
   const toast = document.getElementById('cart-toast');
   const announcement = document.getElementById('cart-announcement');
+  const successWord = toast.querySelector('.notice__label').textContent;
+  const announceSuccess = text => { announcement.textContent = successWord + ' ' + text; };
+  const showError = (target, text) => {
+    target.querySelector('[data-notice-body]').textContent = text;
+    target.hidden = false;
+  };
   const positionToast = () => {
     const bottom = document.querySelector('.v-header').getBoundingClientRect().bottom;
     toast.style.setProperty('--toast-top', Math.ceil(Math.max(0, bottom)) + 12 + 'px');
@@ -34,7 +40,7 @@
     Object.assign(toast.querySelector('[data-toast-total]'), {textContent: data.total || '', hidden: !data.total});
     toast.hidden = false;
     positionToast();
-    announcement.textContent = data.message + (data.total ? ' ' + data.total : '');
+    announceSuccess(data.message + (data.total ? ' ' + data.total : ''));
     scheduleHide();
   };
   toast.querySelector('[data-toast-close]').addEventListener('click', () => {
@@ -60,7 +66,7 @@
     }
   });
 
-  const updateCart = async (started, message = 'سبد خرید به‌روز شد.', accepted) => {
+  const updateCart = async (started, message, accepted) => {
     const response = await fetch('/cart/', {cache: 'no-store'});
     if (!response.ok) return false;
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -71,7 +77,7 @@
         (input.dataset.editVersion || '0') !== accepted.version : input.value !== input.defaultValue)
       .map(input => [input.id, input.value]);
     const errors = [...cartPage.querySelectorAll('.cart-line__error:not([hidden])')]
-      .map(error => [error.closest('[data-cart-plan]').dataset.cartPlan, error.textContent]);
+      .map(error => [error.closest('[data-cart-plan]').dataset.cartPlan, error.querySelector('[data-notice-body]').textContent]);
     const active = document.activeElement;
     const focusedLine = active?.closest('[data-cart-plan]');
     const focusId = cartPage.contains(active) ? active.id : '';
@@ -86,7 +92,7 @@
     edited.forEach(([id, value]) => { const input = document.getElementById(id); if (input) input.value = value; });
     errors.forEach(([id, text]) => {
       const error = cartPage.querySelector(`[data-cart-plan="${Number(id)}"] .cart-line__error`);
-      if (error) { error.textContent = text; error.hidden = false; }
+      if (error) showError(error, text);
     });
     cartPage.querySelectorAll('.cart-quantity input[name=quantity]').forEach(updateStepper);
     let target = focusHref !== null ? [...cartPage.querySelectorAll('a[href]')].find(link => link.getAttribute('href') === focusHref) :
@@ -98,7 +104,8 @@
       heading.tabIndex = -1;
       heading.focus({preventScroll: true});
     }
-    announcement.textContent = message;
+    // Only the buyer's own change is a success; a refresh may be the shop's stock-out.
+    if (message) announceSuccess(message); else announcement.textContent = 'سبد خرید به‌روز شد.';
     return true;
   };
   const sync = async (data, forceCart = false, message, accepted) => {
@@ -175,7 +182,7 @@
     const line = action.closest('[data-cart-plan]');
     const planId = Number(line.dataset.cartPlan);
     const error = line.querySelector('.cart-line__error');
-    document.getElementById('cart-action-error')?.remove();
+    document.getElementById('cart-action-error').hidden = true;
     error.hidden = true;
     const body = new FormData(action);
     const quantity = action.querySelector('input[name=quantity]');
@@ -199,16 +206,9 @@
       cartPage.querySelectorAll('button[aria-disabled]').forEach(button => button.removeAttribute('aria-disabled'));
       if (message) {
         await refresh();
-        let target = cartPage.querySelector(`[data-cart-plan="${planId}"] .cart-line__error`);
-        if (!target) {
-          target = document.createElement('p');
-          target.id = 'cart-action-error';
-          target.className = 'wrap cart-notice cart-notice--error';
-          target.setAttribute('role', 'alert');
-          cartPage.before(target);
-        }
-        target.textContent = message;
-        target.hidden = false;
+        const target = cartPage.querySelector(`[data-cart-plan="${planId}"] .cart-line__error`)
+          || document.getElementById('cart-action-error');
+        showError(target, message);
       }
     }
   });
@@ -269,7 +269,7 @@
     form.dataset.pending = 'true';
     button.setAttribute('aria-disabled', 'true');
     form.setAttribute('aria-busy', 'true');
-    const fail = message => { error.textContent = message; error.hidden = false; };
+    const fail = message => showError(error, message);
     try {
       const response = await fetch(form.action, {method: 'POST', body, headers: {Accept: 'application/json'}});
       const data = await response.json();

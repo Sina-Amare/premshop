@@ -12,5 +12,5 @@ reference points at nothing and a screen reader reads neither.
   <label class="field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
   {{ field }}
   {% if field.help_text %}<p class="field__hint" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
-  {% if field.errors %}<div id="{{ field.auto_id }}_error">{% for error in field.errors %}<p class="field__error">{{ error }}</p>{% endfor %}</div>{% endif %}
+  {% if field.errors %}<div id="{{ field.auto_id }}_error">{% for error in field.errors %}{% include 'storefront/notice.html' with tone='error' css='field__error' body=error only %}{% endfor %}</div>{% endif %}
 </div>

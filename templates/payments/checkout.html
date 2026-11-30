@@ -5,14 +5,14 @@
 <div class="wrap cart-page checkout-page">
   <nav class="crumbs" aria-label="مسیر"><a href="{% url 'cart' %}">سبد خرید</a><span class="crumbs__sep">/</span><span>ثبت سفارش</span></nav>
   <header class="cart-heading cart-hero"><span class="cart-hero__icon">{% include 'storefront/icon.html' with name='check' %}</span><h1>ثبت سفارش</h1>{% include 'payments/_hero_art.html' %}</header>
-  {% if error %}<p class="cart-notice cart-notice--error" role="alert" tabindex="-1" data-checkout-error>{{ error }}</p>{% endif %}
-  {% for message in messages %}<p class="cart-notice" role="status">{{ message }}</p>{% endfor %}
+  {% if error %}<p class="notice cart-notice" data-notice="error" role="alert" tabindex="-1" data-checkout-error>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body>{{ error }}</span></p>{% endif %}
+  {% for message in messages %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='cart-notice' live=True only %}{% endfor %}
   {% if checkout_holiday or existing %}
     <section class="checkout-box">
-      {% if checkout_holiday %}<p data-checkout-holiday {% if request.method == 'POST' %}role="alert" tabindex="-1" data-checkout-error{% else %}role="status"{% endif %}>{{ checkout_holiday }}</p>{% endif %}
+      {% if checkout_holiday %}<p class="notice" data-notice="warning" data-checkout-holiday {% if request.method == 'POST' %}role="alert" tabindex="-1" data-checkout-error{% else %}role="status"{% endif %}>{% include 'storefront/notice_cue.html' with tone='warning' only %}<span data-notice-body>{{ checkout_holiday }}</span></p>{% endif %}
       {% if existing %}
         <h2>یک سفارش در انتظار پرداخت دارید</h2>
-        {% if not checkout_holiday %}<p>اول سفارش فعلی را پرداخت یا لغو کنید. محصولات تا آن زمان در سبد خریدتان می‌مانند.</p>{% endif %}
+        {% if not checkout_holiday %}{% include 'storefront/notice.html' with tone='warning' body='اول سفارش فعلی را پرداخت یا لغو کنید. محصولات تا آن زمان در سبد خریدتان می‌مانند.' only %}{% endif %}
         <a class="btn btn--primary" href="{% url 'order-detail' existing.order_number %}">مشاهده‌ی سفارش {{ existing.order_number|fa_digits }}</a>
       {% else %}
         <a class="btn btn--secondary" href="{% url 'cart' %}">بازگشت به سبد خرید</a>
@@ -23,7 +23,8 @@
       <section class="checkout-box checkout-login" data-checkout-login>
         <div class="checkout-login__body">
         <h2>برای ثبت سفارش وارد شوید</h2>
-        <p role="status" data-login-status hidden></p>
+        <div role="status" aria-atomic="true" data-login-status></div>
+        {% include 'storefront/notice_choices.html' only %}
         <form method="post" action="{% url 'login-code' %}" data-inline-phone novalidate>
           {% csrf_token %}<input type="hidden" name="next" value="{% url 'checkout' %}">
           <p class="small">اگر حساب کاربری ندارید، با همین شماره برایتان حساب می‌سازیم.</p>
@@ -32,6 +33,7 @@
           <button class="btn btn--primary" type="submit">دریافت کد ورود</button>
         </form>
         <div data-code-delivery hidden>{% include 'accounts/_code_delivery.html' %}</div>
+        <p class="sr-only" role="status" data-code-said></p>
         <form method="post" action="{% url 'login-code-verify' %}" data-inline-code novalidate hidden>
           {% csrf_token %}{% include 'accounts/_field.html' with field=code_form.code %}
           {% include 'accounts/_code_cells.html' %}
@@ -52,7 +54,7 @@
           </div>
           <div class="checkout-preview__purchase">
             {% if line.quantity > 1 %}<span>تعداد: {{ line.quantity|fa_digits }}</span>{% endif %}
-            {% if line.purchasable %}<div class="checkout-preview__amount">{{ line.line_total|price_html }}</div>{% elif line.unavailable %}<p class="checkout-preview__warning">ناموجود</p>{% else %}<p class="checkout-preview__warning">تعداد را کم کنید.</p>{% endif %}
+            {% if line.purchasable %}<div class="checkout-preview__amount">{{ line.line_total|price_html }}</div>{% elif line.unavailable %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='ناموجود' only %}{% else %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='تعداد را کم کنید.' only %}{% endif %}
           </div>
         </article>
         {% empty %}<p>سبد خرید شما خالی است</p><a href="{% url 'home' %}#products">دیدن محصولات</a>{% endfor %}
@@ -81,11 +83,11 @@
             </ul>
             {% if line.plan.product.usage_notes_shown %}<details><summary>نکات استفاده</summary><div>{{ line.plan.product.usage_notes_shown|markdown:"" }}</div></details>{% endif %}
             {% if line.snapshot.refund_note %}<details><summary>شرایط لغو و بازگشت وجه</summary><div>{{ line.snapshot.refund_note|markdown:"" }}</div></details>{% endif %}
-            {% if line.snapshot.telegram_required %}<p class="checkout-telegram">پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.</p>{% endif %}
+            {% if line.snapshot.telegram_required %}{% include 'storefront/notice.html' with tone='info' css='checkout-telegram' body='پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.' only %}{% endif %}
           </article>
           {% endfor %}
         </section>
-        {% if form.input_fields %}<section class="checkout-box"><h2>اطلاعات فعال‌سازی</h2><p>رمز و کدهای ورود اکانتتان را اینجا وارد نکنید.</p>
+        {% if form.input_fields %}<section class="checkout-box"><h2>اطلاعات فعال‌سازی</h2>{% include 'storefront/notice.html' with tone='warning' body='رمز و کدهای ورود اکانتتان را اینجا وارد نکنید.' only %}
           {% for line, field in form.input_fields %}<div class="checkout-input"><div class="checkout-input__head"><div class="checkout-preview__art" style="--brand: {{ line.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=line.plan.product %}</div><p id="customer_input_{{ line.plan.pk }}_product"><bdi>{{ line.snapshot.name }}</bdi>، <bdi>{{ line.snapshot.plan_title }}</bdi></p></div>{% include 'accounts/_field.html' %}</div>{% endfor %}
         </section>{% endif %}
         <section class="checkout-box"><h2>اطلاعات تماس</h2>{% if request.user.phone %}<p>سفارش با شماره‌ی <bdi dir="ltr">{{ request.user.phone|fa_digits }}</bdi> ثبت می‌شود.</p>{% endif %}{% include 'accounts/_field.html' with field=form.email %}</section>
@@ -99,7 +101,7 @@
           <dl class="checkout-totals"><div><dt>جمع محصولات</dt><dd>{{ quote.purchase.subtotal|price_html }}</dd></div>{% if quote.purchase.code %}<div><dt>تخفیف <bdi>{{ quote.purchase.code.code }}</bdi></dt><dd>{{ quote.purchase.discount|price_html }}</dd></div>{% endif %}</dl>
           <div class="cart-cta{% if purchase.lines|length > 2 %} cart-cta--bar{% endif %}"><div class="cart-summary__grand"><div class="cart-summary__label">مبلغ نهایی سفارش</div><div class="cart-summary__total cart-money">{{ quote.purchase.total|price_html }}</div></div>
           <button class="btn btn--primary" type="submit" name="action" value="checkout">ثبت سفارش</button></div>
-          <p class="small">در این مرحله چیزی پرداخت نمی‌کنید. پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید.</p>
+          {% include 'storefront/notice.html' with tone='info' css='small' body='در این مرحله چیزی پرداخت نمی‌کنید. پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید.' only %}
           {% for legal_page in legal_pages %}{% if legal_page.slug == 'terms' %}<p class="small"><a class="cart-back" href="{{ legal_page.get_absolute_url }}" target="_blank" rel="noopener">قوانین خرید</a></p>{% endif %}{% endfor %}
         {% endif %}
       </aside>{% endif %}
@@ -107,4 +109,4 @@
   {% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/code-cells.js' %}" defer></script><script src="{% static 'js/checkout.js' %}" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/code-cells.js' %}" defer></script><script src="{% static 'js/notice.js' %}" defer></script><script src="{% static 'js/checkout.js' %}" defer></script>{% endblock %}

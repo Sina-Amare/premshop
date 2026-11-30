@@ -5,9 +5,9 @@ from django.template.loader import render_to_string
 
 
 @pytest.mark.parametrize(
-    "level,css,role", [(ERROR, "form-error", "alert"), (SUCCESS, "form-ok", "status")]
+    "level,tone,role", [(ERROR, "error", "alert"), (SUCCESS, "success", "status")]
 )
-def test_account_feedback_distinguishes_refused_mail_from_success(level, css, role):
+def test_account_feedback_distinguishes_refused_mail_from_success(level, tone, role):
     markup = render_to_string(
         "accounts/_account_base.html",
         {
@@ -15,4 +15,5 @@ def test_account_feedback_distinguishes_refused_mail_from_success(level, css, ro
             "csrf_token": "fixture",
         },
     )
-    assert f'<div class="{css}" role="{role}">' in markup
+    assert f'data-notice="{tone}" role="{role}"' in markup
+    assert "ظرفیت ارسال ایمیل پر شده است." in markup

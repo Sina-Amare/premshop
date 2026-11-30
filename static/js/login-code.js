@@ -5,6 +5,8 @@
   var form = document.getElementById('code-form');
   var errorBox = document.getElementById('code-error');
   var clock = document.getElementById('code-clock');
+  var clockText = clock.querySelector('[data-code-clock-text]');
+  var errorText = errorBox.querySelector('[data-notice-body]');
   var status = document.getElementById('code-status');
   var submitButton = document.getElementById('code-submit');
   var resendForm = document.getElementById('resend-form');
@@ -28,7 +30,7 @@
   row.focus();
 
   function showError(text) {
-    errorBox.textContent = text;
+    errorText.textContent = text;
     errorBox.hidden = !text;
   }
 
@@ -83,19 +85,19 @@
     var justExpired = false;
     if (left > 0) {
       var m = Math.floor(left / 60), s = left % 60;
-      clock.textContent = toFa(m) + ':' + toFa(s < 10 ? '0' + s : s) + ' مانده';
+      clockText.textContent = toFa(m) + ':' + toFa(s < 10 ? '0' + s : s) + ' مانده';
       clock.hidden = false;
-      if (left <= 60 && !warned) { warned = true; status.textContent = 'یک دقیقه از اعتبار کد مانده است.'; }
+      if (left <= 60 && !warned) { warned = true; status.textContent = 'هشدار: یک دقیقه از اعتبار کد مانده است.'; }
       if (expired) { expired = false; row.disable(false); }
     } else if (!expired) {
       expired = true;
       justExpired = true;
-      clock.textContent = 'کد منقضی شد';
+      clockText.textContent = 'کد منقضی شد';
       clock.hidden = false;
       clock.classList.replace('badge--time', 'badge--neutral');   // the clock has stopped
       row.disable(true);
       showError('');
-      status.textContent = 'اعتبار کد تمام شد. با «ارسال دوباره» کد جدید بگیرید.';
+      status.textContent = 'هشدار: اعتبار کد تمام شد. با «ارسال دوباره» کد جدید بگیرید.';
       resendButton.classList.replace('btn--ghost', 'btn--primary');
     }
     var wait = cooldownUntil - now;
@@ -142,8 +144,9 @@
         document.getElementById('delivery-telegram').hidden = data.channel !== 'telegram';
         smsForm.hidden = data.channel !== 'telegram';
         if (data.sms_notice) smsDeliveryText.textContent = data.sms_notice;
-        status.textContent = data.channel === 'telegram'
-          ? document.getElementById('delivery-telegram').textContent : smsDeliveryText.textContent;
+        var delivery = document.getElementById(data.channel === 'telegram' ? 'delivery-telegram' : 'delivery-sms');
+        var said = data.channel === 'telegram' ? delivery.querySelector('[data-notice-body]') : smsDeliveryText;
+        status.textContent = delivery.querySelector('.notice__label').textContent + ' ' + said.textContent;
       } else {
         showError(data.error);
         cooldownUntil = Math.floor(Date.now() / 1000) + 5;

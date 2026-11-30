@@ -2,5 +2,5 @@
   <legend class="field__label">{{ field.label }}</legend>
   <div class="auth-channel__choices">{% for option in field %}<label>{{ option.tag }} {{ option.choice_label }}</label>{% endfor %}</div>
   <p class="small auth-intro" id="{{ field.auto_id }}_help">برای دریافت کد در تلگرام باید از قبل آن را از صفحه‌ی حساب کاربری به حساب تلگرامتان متصل کرده باشید.</p>
-  {% for error in field.errors %}<p class="field__error" role="alert">{{ error }}</p>{% endfor %}
+  {% for error in field.errors %}{% include 'storefront/notice.html' with tone='error' css='field__error' body=error live=True only %}{% endfor %}
 </fieldset>

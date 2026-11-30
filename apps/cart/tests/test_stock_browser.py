@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -66,7 +68,9 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         plan.save()
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(page.locator(".cart-line__stock")).to_have_text("ناموجود")
-        expect(page.locator(".cart-line__warning")).to_have_text(
+        # The shop changed the cart, not the buyer: no success word over a stock-out.
+        expect(page.locator("#cart-announcement")).to_have_text("سبد خرید به‌روز شد.")
+        expect(page.locator(".cart-line__warning [data-notice-body]")).to_have_text(
             "برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید."
         )
         expect(page.locator(".cart-line__restock")).to_be_visible()
@@ -76,6 +80,10 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         page.screenshot(path=str(tmp_path / f"unavailable-{width}.png"), full_page=True)
         page.locator(".cart-remove").click()
         expect(page.locator(".cart-empty")).to_be_visible()
+        # The buyer's own removal still opens with the success word.
+        expect(page.locator("#cart-announcement")).to_have_text(
+            re.compile(r"^موفق .+ از سبد خرید حذف شد\.$")
+        )
         plan.stock_quantity = 2
         plan.save()
         other.reload()

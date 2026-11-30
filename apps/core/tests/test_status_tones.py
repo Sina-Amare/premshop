@@ -7,8 +7,10 @@ import re
 from pathlib import Path
 
 import pytest
+from django.template.loader import render_to_string
 
 from apps.core.tests.test_accessibility_browser import contrast
+from apps.orders.status import ICON
 
 CSS = Path(__file__).resolve().parents[3] / "static" / "css"
 # Attention, with us, done, closed, problem: the site keeps the badge names it had.
@@ -119,6 +121,36 @@ def test_each_site_tone_reads_on_its_own_tint(tone):
 def test_each_panel_tone_reads_on_its_own_tint(theme, tone):
     text, tint = panel_tones(theme)[tone]
     assert contrast(rgb(text), rgb(tint)) >= 4.5, (theme, tone, text, tint)
+
+
+@pytest.mark.parametrize(
+    "tone,badge,icon,label,hidden",
+    [
+        ("success", "ok", "check", "موفق", True),
+        ("info", "progress", "info", "اطلاع", True),
+        ("warning", "time", "attention", "هشدار", False),
+        ("error", "danger", "alert", "خطا", False),
+    ],
+)
+def test_site_notices_share_accessible_status_tones(tone, badge, icon, label, hidden):
+    markup = render_to_string("storefront/notice.html", {"tone": tone, "body": "A message"})
+    assert f'data-notice="{tone}"' in markup
+    assert f'href="#i-{icon}"' in markup
+    assert markup.count(label) == 1 and markup.count("A message") == 1
+    assert bool(re.search(r'class="[^"]*notice__label[^"]*sr-only', markup)) is hidden
+    assert icon != ICON["closed"]
+    assert f'id="i-{icon}"' in (
+        CSS.parents[1] / "templates" / "storefront" / "icons.html"
+    ).read_text(encoding="utf-8")
+    source = (CSS / "input.css").read_text(encoding="utf-8")
+    assert re.search(rf'\[data-notice="{tone}"\],\s*\.badge--{badge}\s*\{{', source)
+    text, tint = site_badges()[badge]
+    assert contrast(rgb(text), rgb(tint)) >= 4.5
+
+
+def test_the_problem_triangle_still_marks_late_orders():
+    assert ICON["problem"] == "alert"
+    assert ICON["attention"] == "clock"
 
 
 def test_the_with_us_tone_is_not_the_colour_of_what_can_be_pressed():

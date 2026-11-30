@@ -14,6 +14,7 @@
   const smsDeliveryText = delivery.querySelector('#delivery-sms-text');
   const firstSmsText = smsDeliveryText.textContent;
   const status = root.querySelector('[data-login-status]');
+  const said = root.querySelector('[data-code-said]');
   const edit = root.querySelector('[data-inline-edit]');
   let resendAt = 0;
   let timer;
@@ -22,7 +23,7 @@
   const cells = () => {
     if (!row) {
       row = window.codeCells(code, {
-        onInput: () => { status.hidden = true; },
+        onInput: () => { status.replaceChildren(); },
         onComplete: () => code.requestSubmit(),
       });
       code.querySelector('[data-code-submit]').hidden = true;
@@ -38,7 +39,7 @@
     edit.hidden = true;
     code.reset();
     if (row) row.clear();
-    status.hidden = true;
+    status.replaceChildren();
     phone.querySelector('input[name=phone]').focus();
   });
   function cooldown(seconds) {
@@ -61,8 +62,8 @@
       if (button.disabled) return;
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
-      status.hidden = false;
-      status.textContent = 'در حال بررسی…';
+      window.showNotice(status, 'info', 'در حال بررسی…');
+      said.textContent = '';
       if (form === code) cells().lock();
       try {
         const response = await fetch(form.action, {
@@ -72,7 +73,7 @@
         if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error();
         const data = await response.json();
         if (!data.ok) {
-          status.textContent = data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.';
+          window.showNotice(status, 'error', data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.');
           if (form === code) cells().fail(() => { row.disable(false); row.focus(); });
           return;
         }
@@ -90,18 +91,22 @@
         code.hidden = false;
         resend.hidden = false;
         edit.hidden = false;
-        status.hidden = true;
+        status.replaceChildren();
         delivery.hidden = false;
         smsDeliveryText.textContent = data.sms_notice || firstSmsText;
         delivery.querySelector('#delivery-sms').hidden = data.channel === 'telegram';
         delivery.querySelector('#delivery-telegram').hidden = data.channel !== 'telegram';
         sms.hidden = data.channel !== 'telegram';
+        // Written on every send: a resend to the same channel changes nothing on screen.
+        const shown = delivery.querySelector(data.channel === 'telegram' ? '#delivery-telegram' : '#delivery-sms');
+        said.textContent = shown.querySelector('.notice__label').textContent + ' '
+          + (data.channel === 'telegram' ? shown.querySelector('[data-notice-body]') : smsDeliveryText).textContent;
         cooldown(data.cooldown ?? 120);
         code.reset();
         cells().clear();
         cells().focus();
       } catch {
-        status.textContent = 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.';
+        window.showNotice(status, 'error', 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.');
         if (form === code) cells().fail(() => { row.disable(false); row.focus(); });
       } finally {
         form.removeAttribute('aria-busy');

@@ -82,6 +82,9 @@ Every status, on the site, in the panel, in email and in the bot, takes one of f
 | Closed | Ended, nothing pending: a lapsed payment window, a refund sent | `.badge--neutral` | `--panel-closed-*` | `close` |
 
 The rows are in ranking order: an order leads with its highest-ranked state (`apps/orders/status.py`). A cancellation is the exception: red, yet last, since any other item says more about the order. A pill is a noun phrase of at most four words («در انتظار پرداخت»); a finished state may be one word («تحویل‌شده», «لغوشده»), as the bot already says it. The heading beside a pill states the fact or the action and never repeats it. `apps/core/tests/test_status_tones.py` holds every tone's words at 4.5:1 or more on its tint, in both panel themes, and the cyan apart from cobalt.
+
+Site notices share the badge tints. Success uses `.badge--ok` and the check, information uses `.badge--progress` and the circled i, warning uses `.badge--time` and the attention diamond, and error uses `.badge--danger` and the problem triangle. The clock still marks timing, including attention pills on orders. The cross stays with cancellation and dismissal. Warning and error words are visible. Success and information words are available to screen readers, once per message.
+
 - **The panel** uses the same cobalt on light and dark surfaces (`admin-experience.css`), and its tokens hold the five status tones in both themes. Its loud things are time remaining and what needs the operator.
 
 ## Typography

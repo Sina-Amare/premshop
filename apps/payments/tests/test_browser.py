@@ -59,6 +59,24 @@ def test_checkout_open_in_the_browser_shows_the_holiday_without_losing_the_cart(
         notice = page.locator("[data-checkout-holiday]")
         expect(notice).to_have_attribute("role", "alert")
         expect(notice).to_be_focused()
+        expect(notice).to_have_css("outline-style", "none")
+        time_colour = page.evaluate("""() => {
+            const badge = document.createElement('span');
+            badge.className = 'badge--time';
+            document.body.append(badge);
+            const colour = getComputedStyle(badge).color;
+            badge.remove();
+            return colour;
+        }""")
+        expect(notice).to_have_css("color", time_colour)
+        page.emulate_media(forced_colors="active")
+        expect(notice).to_have_attribute("data-notice", "warning")
+        expect(notice.locator(".notice__label")).to_have_text("هشدار")
+        expect(notice.locator(".notice__label")).to_be_visible()
+        expect(notice.locator("svg use")).to_have_attribute("href", "#i-attention")
+        assert notice.locator("svg").bounding_box()["width"] > 0
+        screenshot(page, "checkout-holiday-forced-colors", width, tmp_path)
+        page.emulate_media(forced_colors="none")
         expect(place).to_have_count(0)
         expect(page.get_by_role("link", name="بازگشت به سبد خرید")).to_be_visible()
         screenshot(page, "checkout-holiday", width, tmp_path)
@@ -245,7 +263,11 @@ def test_inline_invalid_fields_use_persian_errors_in_english_browser(
         page.get_by_label("شماره‌ی موبایل", exact=True).fill("12345")
         page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
         if javascript:
-            expect(page.locator("[data-login-status]")).to_contain_text("۱۱ رقم باشد و با ۰۹")
+            status = page.locator("[data-login-status]")
+            expect(status).to_contain_text("۱۱ رقم باشد و با ۰۹")
+            expect(status.locator("[data-notice]")).to_have_attribute("data-notice", "error")
+            expect(status.locator(".notice__label")).to_have_text("خطا")
+            expect(status.locator("svg use")).to_have_attribute("href", "#i-alert")
             page.get_by_label("شماره‌ی موبایل", exact=True).fill("09121230002")
             page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
             expect(page.locator("[data-inline-code]")).to_be_visible()
@@ -300,7 +322,11 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         screenshot(page, "review", width, tmp_path)
         page.get_by_label("کد تخفیف", exact=True).fill("WRONG")
         page.get_by_role("button", name="اعمال کد تخفیف").click()
-        expect(page.locator("[data-checkout-error]")).to_contain_text("این کد تخفیف درست نیست")
+        refusal = page.locator("[data-checkout-error]")
+        expect(refusal).to_contain_text("این کد تخفیف درست نیست")
+        # Focused for screen readers only: no focus ring drawn over the red bar.
+        expect(refusal).to_be_focused()
+        expect(refusal).to_have_css("outline-style", "none")
         assert not page.get_by_role("button", name="ثبت سفارش", exact=True).count()
         screenshot(page, "discount-error", width, tmp_path)
         page.get_by_role("button", name="حذف کد تخفیف").click()

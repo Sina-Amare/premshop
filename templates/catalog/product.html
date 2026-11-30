@@ -151,7 +151,7 @@
         <button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button>
         <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
         {% endif %}
-        <p class="cart-add-error" role="alert" hidden></p>
+        <p class="notice cart-add-error" data-notice="error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
       </form>
       {% endwith %}
       {% endif %}
