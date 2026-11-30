@@ -230,13 +230,19 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
   object-position: right center;
 }
 .v-home-banner__copy {
+  --home-banner-pad: clamp(12px, 3.5vw, 48px);
   grid-area: 1 / 2 / 2 / 3;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: clamp(8px, 1.4vw, 20px);
-  padding: clamp(12px, 3vw, 40px) clamp(12px, 3.5vw, 48px);
+  padding: clamp(12px, 3vw, 40px) var(--home-banner-pad);
+  border-start-end-radius: inherit;
+  border-end-end-radius: inherit;
+  /* Keeps the copy readable over any art, and over the illustration when large text shifts it;
+     it fades out inside the padding beside the art, so the words always sit on the full backing. */
+  background: linear-gradient(to left, transparent, rgb(2 22 46 / 80%) var(--home-banner-pad));
   font: 800 clamp(1rem, .6rem + 1.5vw, 2rem)/1.45 var(--font-head);
   overflow-wrap: anywhere;
 }

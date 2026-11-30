@@ -1,13 +1,16 @@
+import re
 from datetime import timedelta
+from io import BytesIO
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 from playwright.sync_api import expect
 
 from apps.catalog.models import Banner
 from apps.catalog.tests.test_banners import media as media
-from apps.catalog.tests.test_banners import payload
+from apps.catalog.tests.test_banners import payload, upload
 
 pytestmark = pytest.mark.browser
 
@@ -182,5 +185,73 @@ def test_home_banner_loads_one_image_without_moving_content(
         page.route(target, lambda route: route.fulfill(body="Telegram"))
         page.keyboard.press("Enter")
         expect(page).to_have_url(target)
+    finally:
+        context.close()
+
+
+def luminance(rgb):
+    def linear(channel):
+        channel /= 255
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = (linear(channel) for channel in rgb)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+@pytest.mark.parametrize("width, large_text", [(390, False), (390, True), (1440, False)])
+def test_home_banner_copy_stays_readable_on_light_art(
+    browser, live_server, admin_client, media, width, large_text
+):
+    now = timezone.localtime()
+    start, end = now - timedelta(days=1), now + timedelta(days=1)
+    response = admin_client.post(
+        reverse("admin:catalog_banner_add"),
+        payload(
+            label="برای اطلاع از آخرین تخفیف‌ها و محصولات ویژه، کانال تلگرام ما را دنبال کنید",
+            label_highlight="آخرین تخفیف‌ها",
+            action_label="عضویت در کانال",
+            # White is the brightest art a valid upload can bring.
+            phone_image=upload(colour="white"),
+            desktop_image=upload((1600, 400), colour="white"),
+            starts_at_0=start.date().isoformat(),
+            starts_at_1="12:00:00",
+            ends_at_0=end.date().isoformat(),
+            ends_at_1="12:00:00",
+        ),
+    )
+    assert response.status_code == 302, response.context["adminform"].form.errors
+    campaign = Banner.objects.get()
+    art = {
+        live_server.url + image.url: image.path
+        for image in (campaign.phone_image, campaign.desktop_image)
+    }
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    try:
+        page = context.new_page()
+        page.route(
+            "**/media/banners/*.webp",
+            lambda route: route.fulfill(path=art[route.request.url], content_type="image/webp"),
+        )
+        page.goto(live_server.url + reverse("home"))
+        if large_text:
+            page.add_style_tag(content="html {font-size: 200%;}")
+        banner = page.locator("#home-banner")
+        banner.scroll_into_view_if_needed()
+        expect(banner.locator("img")).to_have_js_property("complete", True)
+        page.evaluate("document.fonts.ready")
+        colours = banner.evaluate(
+            "el => ['.v-home-banner__title', '.v-home-banner__mark']"
+            ".map(selector => getComputedStyle(el.querySelector(selector)).color)"
+        )
+        # Hide the words but keep their boxes, then read what is left behind them.
+        page.add_style_tag(
+            content=".v-home-banner__title, .v-home-banner__mark"
+            " {color: transparent !important; background: none !important}"
+        )
+        behind = Image.open(BytesIO(banner.locator(".v-home-banner__title").screenshot()))
+        brightest = luminance(high for _low, high in behind.convert("RGB").getextrema())
+        for colour in colours:
+            text = luminance(int(value) for value in re.findall(r"\d+", colour)[:3])
+            assert (text + 0.05) / (brightest + 0.05) >= 4.5, (colour, brightest)
     finally:
         context.close()

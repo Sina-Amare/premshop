@@ -18,8 +18,8 @@ START = datetime(2026, 11, 29, 14, 30, tzinfo=UTC)
 END = START + timedelta(hours=2)
 
 
-def upload(size=(800, 400), name="private-original.png"):
-    image = Image.new("RGB", size)
+def upload(size=(800, 400), name="private-original.png", colour="black"):
+    image = Image.new("RGB", size, colour)
     out = BytesIO()
     image.save(out, "PNG")
     return SimpleUploadedFile(name, out.getvalue())
