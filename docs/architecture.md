@@ -124,7 +124,7 @@ A product page is assembled from the content model ([ADR-0028](decisions/0028-pr
 
 Search folds the query and each product's stored `search_text` through the same normaliser, which handles Arabic-keyboard letters, half-spaces and Persian digits. An exact pass runs first, then a trigram word-similarity fallback at 0.45. A search that finds nothing lists the catalogue, so a misspelt name still leads to the product.
 
-Every storefront page has a tested query budget: six queries on the home page, five on a category page and nine on a product page with related products. `config/seo.py` serves the sitemap and `robots.txt`.
+Each storefront listing and product page has a tested query budget. The home page uses one query to read the current campaign and has a budget of nine. `config/seo.py` serves the sitemap and `robots.txt`.
 
 ### Sign-in
 

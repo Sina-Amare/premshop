@@ -22,9 +22,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from typing import Any, ClassVar, cast
-from urllib.parse import urlsplit
 
-from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import TrigramWordSimilarity
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
@@ -229,17 +227,22 @@ class ReencodedImageField(models.ImageField):
         return super().pre_save(model_instance, add)
 
 
+TELEGRAM_PREFIX = "https://t.me/"
+
+
 def validate_banner_target(value: str) -> None:
-    host = urlsplit(settings.SITE_URL).netloc
-    allowed = url_has_allowed_host_and_scheme(value, allowed_hosts={host})
+    shop_path = value.startswith("/") and not value.startswith("//")
+    telegram_link = value.startswith(TELEGRAM_PREFIX)
     if (
-        not allowed
-        or not value.startswith("/")
-        or value.startswith("//")
+        not (shop_path or telegram_link)
+        or not url_has_allowed_host_and_scheme(value, allowed_hosts={"t.me"}, require_https=True)
         or "\\" in value
         or any(ord(character) < 33 or ord(character) == 127 for character in value)
     ):
-        raise ValidationError(_("آدرس باید با / شروع شود و به یکی از صفحه‌های فروشگاه برسد."))
+        raise ValidationError(
+            _("مسیر صفحه‌ی فروشگاه را با %(shop)s یا لینک تلگرام را با %(telegram)s شروع کنید."),
+            params={"shop": "\u2066/\u2069", "telegram": f"\u2066{TELEGRAM_PREFIX}\u2069"},
+        )
 
 
 class BannerImageField(models.ImageField):
@@ -303,6 +306,18 @@ class BannerImageField(models.ImageField):
 
 class Banner(models.Model):
     label = models.CharField(_("متن بنر"), max_length=100)
+    label_highlight = models.CharField(
+        _("کلمه‌های رنگی"),
+        max_length=100,
+        blank=True,
+        help_text=_("عیناً از متن بنر کپی کنید."),
+    )
+    action_label = models.CharField(
+        _("متن دکمه"),
+        max_length=50,
+        blank=True,
+        help_text=_("اگر خالی بماند، بنر دکمه ندارد."),
+    )
     image_alt = models.CharField(
         _("متن جایگزین تصویر"),
         max_length=180,
@@ -316,7 +331,7 @@ class Banner(models.Model):
         height=400,
         kib=120,
         upload_to="banners/",
-        help_text=_("تصویر بدون نوشته باشد. نوشته را در کادر متن بنر وارد کنید."),
+        help_text=_("پیام بنر را در کادر متن بنویسید، نه روی تصویر."),
     )
     desktop_image = BannerImageField(
         _("تصویر دسکتاپ"), width=1600, height=400, kib=200, upload_to="banners/"
@@ -339,8 +354,23 @@ class Banner(models.Model):
 
     def clean(self) -> None:
         super().clean()
+        errors = {}
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
-            raise ValidationError({"ends_at": _("پایان نمایش باید بعد از شروع آن باشد.")})
+            errors["ends_at"] = _("پایان نمایش باید بعد از شروع آن باشد.")
+        if self.label_highlight not in self.label:
+            errors["label_highlight"] = _("این کلمه‌ها در متن بنر نیست.")
+        if errors:
+            raise ValidationError(errors)
+
+    def label_parts(self) -> tuple[str, str, str]:
+        """The label split around its coloured words, where they first appear."""
+        if not self.label_highlight:
+            return self.label, "", ""
+        return self.label.partition(self.label_highlight)
+
+    @property
+    def links_to_telegram(self) -> bool:
+        return self.target.startswith(TELEGRAM_PREFIX)
 
     @classmethod
     def scheduled(cls, at: datetime) -> models.QuerySet[Banner]:

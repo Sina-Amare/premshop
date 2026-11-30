@@ -191,6 +191,109 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
 .v-hero__help:is(:hover,:focus-visible){color:var(--v-hover);background:transparent}
 .v-hero__help .v-icon{width:30px;height:30px;padding:6px;border:1px solid #bdc7d5;border-radius:50%;transition:border-color 140ms}
 .v-hero__help:is(:hover,:focus-visible) .v-icon{border-color:var(--v-accent)}
+
+.v-home-banner {
+  --home-banner-ratio: 4;
+  --home-banner-cyan: #4fd8ff;
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  display: grid;
+  /* The art stands on the right, where reading starts; the copy takes the left. */
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  margin-block: clamp(16px, 3vw, 36px);
+  border-radius: 16px;
+  /* The campaign art's edge colour, seen above and below it when large text makes the banner taller. */
+  background: #041e3e;
+  color: #fff;
+}
+.v-home-banner::before {
+  content: "";
+  grid-area: 1 / 1 / 2 / 3;
+  aspect-ratio: var(--home-banner-ratio);
+}
+.v-home-banner picture {
+  /* At high text zoom, extend the background before the crop reaches the illustration. */
+  position: absolute;
+  z-index: -1;
+  inset: 50% 0 auto;
+  block-size: min(100%, calc(110cqi / var(--home-banner-ratio)));
+  translate: 0 -50%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.v-home-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+}
+.v-home-banner__copy {
+  --home-banner-pad: clamp(12px, 3.5vw, 48px);
+  grid-area: 1 / 2 / 2 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(8px, 1.4vw, 20px);
+  padding: clamp(12px, 3vw, 40px) var(--home-banner-pad);
+  --home-banner-fade: 0px;
+  position: relative;
+  border-start-end-radius: inherit;
+  border-end-end-radius: inherit;
+  font: 800 clamp(1rem, .6rem + 1.5vw, 2rem)/1.45 var(--font-head);
+  overflow-wrap: anywhere;
+}
+.v-home-banner__copy::before {
+  /* Keeps the copy readable over any art, and over the illustration when large text shifts it.
+     It fades out beside the art, so the words always sit on the full backing. */
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * var(--home-banner-fade)) 0 0;
+  border-radius: inherit;
+  background: linear-gradient(to left, transparent, rgb(2 22 46 / 80%) calc(var(--home-banner-fade) + var(--home-banner-pad)));
+}
+.v-home-banner__mark {
+  padding-block-end: .12em;
+  background: linear-gradient(to left, transparent, var(--home-banner-cyan) 20%, var(--home-banner-cyan) 65%, transparent) no-repeat 0 100% / 100% .08em;
+  color: var(--home-banner-cyan);
+}
+.v-home-banner__action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 .45em;
+  max-width: 100%;
+  min-height: 44px;
+  padding: .4em 1em;
+  border-radius: 999px;
+  background: linear-gradient(#86e8ff, #21b6f4);
+  box-shadow: 0 0 24px rgb(33 182 244 / 45%);
+  color: #03172f;
+  font-size: max(.6em, .875rem);
+}
+.v-home-banner__action .v-icon {
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0;
+  padding: 0;
+}
+.v-home-banner:focus-visible {
+  outline: 2px solid var(--v-accent);
+  outline-offset: 4px;
+}
+@media (max-width: 760px) {
+  .v-home-banner { --home-banner-ratio: 2; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: #01132a; }
+  .v-home-banner__copy { font-size: .9375rem; }
+}
+@media (min-width: 761px) {
+  /* The desktop art leaves room before the illustration for a longer fade. */
+  .v-home-banner__copy { --home-banner-fade: 8cqi; }
+}
+
 @media(min-width:1200px){
   .v-hero__inner{padding-block:10px}
 }

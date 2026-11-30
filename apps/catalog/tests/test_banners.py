@@ -5,8 +5,12 @@ from pathlib import Path
 import pytest
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from PIL import Image
+
+from apps.catalog.models import Banner
 
 pytestmark = pytest.mark.django_db
 
@@ -14,8 +18,8 @@ START = datetime(2026, 11, 29, 14, 30, tzinfo=UTC)
 END = START + timedelta(hours=2)
 
 
-def upload(size=(800, 400), name="private-original.png"):
-    image = Image.new("RGB", size)
+def upload(size=(800, 400), name="private-original.png", colour="black"):
+    image = Image.new("RGB", size, colour)
     out = BytesIO()
     image.save(out, "PNG")
     return SimpleUploadedFile(name, out.getvalue())
@@ -50,8 +54,6 @@ def payload(**overrides):
 def test_panel_stores_webp_and_uses_tehran_time(admin_client, media):
     response = admin_client.post(add_url(), payload())
     assert response.status_code == 302, response.context["adminform"].form.errors
-    from apps.catalog.models import Banner
-
     banner = Banner.objects.get()
     assert (banner.starts_at, banner.ends_at) == (START, END)
     assert banner.target == "/c/ai/"
@@ -72,15 +74,102 @@ def test_panel_stores_webp_and_uses_tehran_time(admin_client, media):
             assert (saved.format, saved.size) == ("WEBP", size)
 
 
+def test_panel_saves_a_telegram_campaign(admin_client, media):
+    target = "https://t.me/premshop_announcements"
+    action = "دیدن کانال"
+    response = admin_client.post(add_url(), payload(target=target, action_label=action))
+    assert response.status_code == 302, response.context["adminform"].form.errors
+    banner = Banner.objects.get()
+    assert (banner.target, banner.action_label) == (target, action)
+
+
 @pytest.mark.parametrize(
     "target",
-    ["//evil.com", r"/\evil.com", "https://evil.com", r"https\://evil.com", "javascript:alert(1)"],
+    [
+        "//evil.com",
+        r"/\evil.com",
+        "https://evil.com",
+        r"https\://evil.com",
+        "javascript:alert(1)",
+        "http://t.me/x",
+        "//t.me/x",
+        "https://t.me.evil.com/x",
+        "https://t.me@evil.com/x",
+        "https://evil.com/t.me/x",
+        "https://user@t.me/x",
+        "https://t.me:443/x",
+        "https://t.me",
+        r"https://t.me/\evil.com",
+        "https://t.me/x\ny",
+    ],
 )
 def test_unsafe_targets_are_refused(admin_client, media, target):
     response = admin_client.post(add_url(), payload(target=target))
     assert response.status_code == 200
-    assert "target" in response.context["adminform"].form.errors
+    error = response.context["adminform"].form.errors["target"][0]
+    assert "\u2066https://t.me/\u2069" in error
+    assert not Banner.objects.exists()
     assert not list(media.rglob("*"))
+
+
+@pytest.mark.parametrize(
+    "target, telegram", [("https://t.me/premshop_announcements", True), ("/c/ai/", False)]
+)
+def test_home_colours_the_chosen_words(client, admin_client, media, monkeypatch, target, telegram):
+    label = "برای اطلاع از آخرین تخفیف‌ها، کانال ما را دنبال کنید"
+    response = admin_client.post(
+        add_url(),
+        payload(
+            label=label,
+            label_highlight="آخرین تخفیف‌ها",
+            action_label="عضویت در کانال",
+            target=target,
+        ),
+    )
+    assert response.status_code == 302, response.context["adminform"].form.errors
+    monkeypatch.setattr("apps.catalog.models.timezone.now", lambda: START)
+    body = client.get(reverse("home")).content.decode()
+    banner = body.split('id="home-banner"', 1)[1].split("</a>", 1)[0]
+    assert (
+        'برای اطلاع از <span class="v-home-banner__mark">آخرین تخفیف‌ها</span>'
+        "، کانال ما را دنبال کنید"
+    ) in banner
+    assert ("#i-telegram" in banner) is telegram
+
+
+def test_home_reads_the_schedule_on_every_request(client, admin_client, media, monkeypatch):
+    assert admin_client.post(add_url(), payload(label="Summer")).status_code == 302
+    assert (
+        admin_client.post(
+            add_url(), payload(label="Evening", starts_at_1="19:00:00", ends_at_1="19:30:00")
+        ).status_code
+        == 302
+    )
+    moment = START - timedelta(seconds=1)
+    monkeypatch.setattr("apps.catalog.models.timezone.now", lambda: moment)
+
+    def home():
+        with CaptureQueriesContext(connection) as queries:
+            response = client.get(reverse("home"))
+        assert sum('FROM "catalog_banner"' in query["sql"] for query in queries) == 1
+        return response.content.decode()
+
+    assert 'id="home-banner"' not in home()
+    moment = START
+    body = home()
+    assert body.count('id="home-banner"') == 1
+    assert (
+        body.index('class="v-hero"') < body.index('id="home-banner"') < body.index('id="products"')
+    )
+    assert 'href="/c/ai/"' in body.split('id="home-banner"', 1)[1].split("</a>", 1)[0]
+    assert "Summer" in body and "Evening" not in body
+    moment += timedelta(hours=1)
+    assert home().count('id="home-banner"') == 1
+    assert "Evening" in home() and "Summer" not in home()
+    moment += timedelta(minutes=30)
+    assert "Summer" in home() and "Evening" not in home()
+    moment = END
+    assert 'id="home-banner"' not in home()
 
 
 @pytest.mark.parametrize(
@@ -104,6 +193,8 @@ def test_unsafe_targets_are_refused(admin_client, media, target):
             "۳ مگابایت",
         ),
         (lambda: {"ends_at_1": "18:00:00"}, "ends_at", "بعد از شروع"),
+        (lambda: {"label": "", "image_alt": "دیدن کانال"}, "label", "پر کنید"),
+        (lambda: {"label_highlight": "تخفیف ویژه"}, "label_highlight", "در متن بنر نیست"),
     ],
 )
 def test_invalid_forms_write_no_files(admin_client, media, overrides, field, message):
@@ -170,7 +261,6 @@ def test_panel_schedule_switches_at_the_end_without_a_restart(admin_client, medi
             ).status_code
             == 302
         )
-    from apps.catalog.models import Banner
 
     def statuses():
         changelist = admin_client.get(list_url).context["cl"]

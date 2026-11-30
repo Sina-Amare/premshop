@@ -14,7 +14,14 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
 
-from apps.catalog.models import Category, Plan, Product, ProductQuerySet, category_product_count
+from apps.catalog.models import (
+    Banner,
+    Category,
+    Plan,
+    Product,
+    ProductQuerySet,
+    category_product_count,
+)
 from apps.catalog.pricing import effective_price
 from apps.catalog.search import without_filler
 from apps.catalog.seo import breadcrumb_schema, product_breadcrumb, product_metadata, website_schema
@@ -93,6 +100,7 @@ def home(request: HttpRequest) -> HttpResponse:
         request,
         "catalog/home.html",
         {
+            "banner": Banner.active(),
             "featured": featured,
             "orbit": orbit,
             "discounted": discounted,

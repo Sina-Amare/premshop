@@ -1,0 +1,10 @@
+<a id="home-banner" class="v-wrap v-home-banner" href="{{ banner.target }}">
+  <picture>
+    <source media="(max-width: 760px)" srcset="{{ banner.phone_image.url }}" width="800" height="400">
+    <img src="{{ banner.desktop_image.url }}" width="1600" height="400" alt="{{ banner.image_alt }}" loading="eager" decoding="async">
+  </picture>
+  <span class="v-home-banner__copy">
+    {% with parts=banner.label_parts %}<span class="v-home-banner__title">{{ parts.0 }}{% if parts.1 %}<span class="v-home-banner__mark">{{ parts.1 }}</span>{% endif %}{{ parts.2 }}</span>{% endwith %}
+    {% if banner.action_label %}<span class="v-home-banner__action">{{ banner.action_label }}{% if banner.links_to_telegram %}{% include 'storefront/icon.html' with name='telegram' %}{% endif %}</span>{% endif %}
+  </span>
+</a>

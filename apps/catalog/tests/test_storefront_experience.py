@@ -58,7 +58,7 @@ def test_orbit_takes_the_interleaved_shelfs_first_twelve_in_fixed_queries(client
         response = client.get(reverse("home"))
     # The shelf's first twelve, departments taking turns.
     assert [p.pk for p in response.context["orbit"]] == expected[:12]
-    assert len(queries) == 8  # Includes published legal-page navigation.
+    assert len(queries) == 9  # Includes legal-page navigation and the scheduled banner.
     body = response.content.decode()
     assert body.count('<li class="po-node') == 12
 

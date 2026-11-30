@@ -1053,6 +1053,8 @@ class BannerAdmin(ModelAdmin):
     readonly_fields = ("art_preview",)
     fields = (
         "label",
+        "label_highlight",
+        "action_label",
         "image_alt",
         "target",
         ("starts_at", "ends_at"),
