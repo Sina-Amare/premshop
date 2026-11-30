@@ -35,7 +35,7 @@ def payload(**overrides):
     return {
         "label": "دیدن ابزارهای هوش مصنوعی",
         "image_alt": "",
-        "target": "/catalog/ai/",
+        "target": reverse("category", args=["ai"]),
         "starts_at_0": "2026-11-29",
         "starts_at_1": "18:00:00",
         "ends_at_0": "2026-11-29",
@@ -54,6 +54,7 @@ def test_panel_stores_webp_and_uses_tehran_time(admin_client, media):
 
     banner = Banner.objects.get()
     assert (banner.starts_at, banner.ends_at) == (START, END)
+    assert banner.target == "/c/ai/"
     preview = admin_client.get(reverse("admin:catalog_banner_change", args=[banner.pk]))
     assert b"private-original" not in preview.content
     assert set(media.rglob("*.webp")) == {
@@ -171,18 +172,28 @@ def test_panel_schedule_switches_at_the_end_without_a_restart(admin_client, medi
         )
     from apps.catalog.models import Banner
 
+    def statuses():
+        changelist = admin_client.get(list_url).context["cl"]
+        admin = changelist.model_admin
+        return {row.label: admin.schedule_status(row) for row in changelist.result_list}
+
+    scheduled, showing, hidden, ended = (
+        "زمان‌بندی‌شده",
+        "در حال نمایش",
+        "پنهان پشت بنر دیگر",
+        "پایان‌یافته",
+    )
     moment = START
     monkeypatch.setattr("apps.catalog.models.timezone.now", lambda: moment)
     assert Banner.active().label == "Summer"
-    assert "زمان‌بندی‌شده" in admin_client.get(list_url).content.decode()
+    assert statuses() == {"Summer": showing, "Evening": scheduled, "Latest": scheduled}
     moment += timedelta(hours=1)
     assert Banner.active().label == "Latest"
-    assert "پنهان پشت بنر دیگر" in admin_client.get(list_url).content.decode()
+    assert statuses() == {"Summer": hidden, "Evening": hidden, "Latest": showing}
     moment += timedelta(minutes=30)
     assert Banner.active().label == "Summer"
+    assert statuses() == {"Summer": showing, "Evening": ended, "Latest": ended}
     moment = END
     assert Banner.active() is None
-    panel = admin_client.get(list_url)
-    assert "no-store" in panel["Cache-Control"]
-    assert "پایان‌یافته" in panel.content.decode()
-    assert "در حال نمایش" not in panel.content.decode()
+    assert statuses() == {"Summer": ended, "Evening": ended, "Latest": ended}
+    assert "no-store" in admin_client.get(list_url)["Cache-Control"]
