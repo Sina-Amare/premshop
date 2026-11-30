@@ -24,7 +24,7 @@
         <div class="cart-line__facts">
           {% if line.plan %}<h2><a href="{{ line.plan.product.get_absolute_url }}"><bdi>{{ line.plan.product.name }}</bdi></a></h2><p class="cart-line__details"><span class="cart-line__plan"><bdi>{{ line.plan.title }}</bdi></span>{% if line.plan.product.delivery_type %}، <span>{{ line.plan.product.get_delivery_type_display }}</span>{% endif %}</p><p class="cart-line__delivery">{% include 'storefront/icon.html' with name='clock' %}{{ line.plan.product.delivery_sentence }}</p>
           {% else %}<h2>محصول ناموجود</h2>{% endif %}
-          {% if line.unavailable %}<p class="cart-line__stock">ناموجود</p>{% include 'storefront/notice.html' with tone='warning' css='cart-line__warning' body='برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید.' only %}<a class="cart-line__restock" href="{{ support.telegram_url }}" rel="noopener">از پشتیبانی بپرسید چه زمانی دوباره موجود می‌شود.</a>
+          {% if line.unavailable %}<p class="cart-line__stock">ناموجود</p><p class="notice cart-line__warning" data-notice="warning">{% include 'storefront/notice_cue.html' with tone='warning' only %}<span data-notice-body>برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید.</span></p><a class="cart-line__restock" href="{{ support.telegram_url }}" rel="noopener">از پشتیبانی بپرسید چه زمانی دوباره موجود می‌شود.</a>
           {% elif line.quantity_invalid %}{% include 'storefront/notice.html' with tone='warning' css='cart-line__warning' body='تعداد را کم کنید.' only %}
           {% else %}{% include 'cart/_unit_price.html' %}
           {% endif %}

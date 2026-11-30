@@ -511,6 +511,23 @@
     margin-block-end: var(--spacing-5);
   }
 
+  .notice:not([hidden]) {
+    display: flex; align-items: flex-start; gap: 10px; min-inline-size: 0;
+    padding: 9px 12px; border-style: solid; border-width: 1px;
+    border-inline-start-width: 3px; border-radius: var(--radius-sm);
+    font-size: 14px; line-height: 1.8; overflow-wrap: anywhere;
+  }
+  .notice__cue {
+    display: inline-flex; align-items: center; gap: 5px; flex: none; min-block-size: 1.8em;
+  }
+  .notice__cue svg { inline-size: 18px; block-size: 18px; }
+  .notice__label { font-weight: 700; }
+  .otp__clock.badge--neutral > svg { display: none; }
+  .notice [data-notice-body] { min-inline-size: 0; }
+  .notice.form-feedback { margin-block-end: var(--spacing-5); }
+  .notice.field__error:not([hidden]) { padding: 5px 8px; font-size: 13px; }
+  [data-login-status] [data-notice] { margin-block-end: 12px; }
+
   /* --- Header search --------------------------------------------------------
      A fat field, never an icon. Every Iranian shop measured gives search a
      44px well across the width the layout can spare, with the magnifier at

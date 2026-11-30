@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 import pytest
@@ -133,6 +134,13 @@ def checkout_post(client, buyer, **data):
     )
 
 
+def assert_email_error(body, message):
+    (feedback,) = re.findall(r'<div id="id_email_error">(.*?)</div>', body, re.DOTALL)
+    assert 'data-notice="error"' in feedback
+    assert f"<span data-notice-body>{message}</span>" in feedback
+    assert body.count(message) == 1
+
+
 def test_unreachable_account_gets_one_error_on_a_blank_checkout_email(client, phone_only):
     response = checkout_post(client, phone_only, email="")
 
@@ -140,8 +148,7 @@ def test_unreachable_account_gets_one_error_on_a_blank_checkout_email(client, ph
     assert response.context["form"].errors == {"email": [REQUIRED_ERROR]}
     assert not response.context["error"]
     body = response.content.decode()
-    assert f'<div id="id_email_error"><p class="field__error">{REQUIRED_ERROR}</p>' in body
-    assert body.count(REQUIRED_ERROR) == 1
+    assert_email_error(body, REQUIRED_ERROR)
     assert not Order.objects.exists()
     assert CartItem.objects.get(cart__user=phone_only).quantity == 1
 
@@ -231,8 +238,7 @@ def test_gm_checkout_rejects_the_address_in_its_own_field(client, phone_only, em
     assert response.status_code == 400
     assert response.context["form"].errors == {"email": [GMAIL_ERROR]}
     body = response.content.decode()
-    assert f'<div id="id_email_error"><p class="field__error">{GMAIL_ERROR}</p>' in body
-    assert body.count(GMAIL_ERROR) == 1
+    assert_email_error(body, GMAIL_ERROR)
     phone_only.refresh_from_db()
     assert phone_only.email == "" and not Order.objects.exists()
     assert CartItem.objects.filter(cart__user=phone_only).exists()
@@ -257,8 +263,7 @@ def test_gm_account_rejects_the_address_in_its_own_field(client, phone_only, ema
     assert response.status_code == 200
     assert response.context["profile_form"].errors == {"email": [GMAIL_ERROR]}
     body = response.content.decode()
-    assert f'<div id="id_email_error"><p class="field__error">{GMAIL_ERROR}</p>' in body
-    assert body.count(GMAIL_ERROR) == 1
+    assert_email_error(body, GMAIL_ERROR)
     phone_only.refresh_from_db()
     assert phone_only.email == "saved@gmail.com"
 
