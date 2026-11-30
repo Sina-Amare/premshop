@@ -175,7 +175,9 @@ def test_pending_cart_edit_keeps_focus_and_its_error_is_persistent(
             content_type="application/json",
             body='{"message":"این محصول فعلاً موجود نیست."}',
         )
-        expect(page.locator(".cart-line__error")).to_have_text("این محصول فعلاً موجود نیست.")
+        error = page.locator(".cart-line__error")
+        expect(error.locator("[data-notice-body]")).to_have_text("این محصول فعلاً موجود نیست.")
+        expect(error.locator(".notice__label")).to_have_text("خطا")
         expect(more).to_be_focused()
         page.clock.install()
         page.clock.fast_forward(8000)

@@ -425,4 +425,5 @@ def test_a_placed_order_is_greeted_on_its_own_page(client, buyer, cart):
     quote = quote_checkout(user=buyer)
     data = {"action": "checkout", "quote": quote.token, "checkout_id": uuid.uuid4()}
     page = client.post(reverse("checkout"), data, follow=True).content.decode()
-    assert '<div class="form-ok" role="status">سفارشتان ثبت شد.</div>' in page
+    assert 'data-notice="success" role="status"' in page
+    assert "<span data-notice-body>سفارشتان ثبت شد.</span>" in page

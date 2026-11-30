@@ -80,7 +80,9 @@ def test_pending_add_keeps_focus_and_errors_stay_next_to_the_action(browser, liv
             content_type="application/json",
             body='{"message":"این محصول فعلاً موجود نیست."}',
         )
-        expect(page.locator(".cart-add-error")).to_have_text("این محصول فعلاً موجود نیست.")
+        expect(page.locator(".cart-add-error [data-notice-body]")).to_have_text(
+            "این محصول فعلاً موجود نیست."
+        )
         page.clock.install()
         page.clock.fast_forward(7000)
         expect(page.locator(".cart-add-error")).to_be_visible()

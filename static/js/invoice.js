@@ -6,7 +6,7 @@
   button.hidden = false;
   button.addEventListener('click', async () => {
     button.disabled = true;
-    status.textContent = 'در حال آماده‌سازی تصویر فاکتور…';
+    window.showNotice(status, 'info', 'در حال آماده‌سازی تصویر فاکتور…');
     try {
       const faces = await document.fonts.load('400 26px Vazirmatn');
       await document.fonts.ready;
@@ -92,9 +92,9 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      status.textContent = 'تصویر فاکتور آماده شد.';
+      window.showNotice(status, 'success', 'تصویر فاکتور آماده شد.');
     } catch (_) {
-      status.textContent = 'نتوانستیم تصویر فاکتور را بسازیم. دوباره دانلود را امتحان کنید.';
+      window.showNotice(status, 'error', 'نتوانستیم تصویر فاکتور را بسازیم. دوباره دانلود را امتحان کنید.');
     } finally {
       button.disabled = false;
     }

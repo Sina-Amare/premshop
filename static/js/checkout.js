@@ -22,7 +22,7 @@
   const cells = () => {
     if (!row) {
       row = window.codeCells(code, {
-        onInput: () => { status.hidden = true; },
+        onInput: () => { status.replaceChildren(); },
         onComplete: () => code.requestSubmit(),
       });
       code.querySelector('[data-code-submit]').hidden = true;
@@ -38,7 +38,7 @@
     edit.hidden = true;
     code.reset();
     if (row) row.clear();
-    status.hidden = true;
+    status.replaceChildren();
     phone.querySelector('input[name=phone]').focus();
   });
   function cooldown(seconds) {
@@ -61,8 +61,7 @@
       if (button.disabled) return;
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
-      status.hidden = false;
-      status.textContent = 'در حال بررسی…';
+      window.showNotice(status, 'info', 'در حال بررسی…');
       if (form === code) cells().lock();
       try {
         const response = await fetch(form.action, {
@@ -72,7 +71,7 @@
         if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error();
         const data = await response.json();
         if (!data.ok) {
-          status.textContent = data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.';
+          window.showNotice(status, 'error', data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.');
           if (form === code) cells().fail(() => { row.disable(false); row.focus(); });
           return;
         }
@@ -90,7 +89,7 @@
         code.hidden = false;
         resend.hidden = false;
         edit.hidden = false;
-        status.hidden = true;
+        status.replaceChildren();
         delivery.hidden = false;
         smsDeliveryText.textContent = data.sms_notice || firstSmsText;
         delivery.querySelector('#delivery-sms').hidden = data.channel === 'telegram';
@@ -101,7 +100,7 @@
         cells().clear();
         cells().focus();
       } catch {
-        status.textContent = 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.';
+        window.showNotice(status, 'error', 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.');
         if (form === code) cells().fail(() => { row.disable(false); row.focus(); });
       } finally {
         form.removeAttribute('aria-busy');

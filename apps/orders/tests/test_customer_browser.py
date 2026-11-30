@@ -70,7 +70,12 @@ def test_order_journey_invoice_png_tracking_and_whole_cancellation(
             assert buyer.email not in repr(image.info) and order.tracking_token not in repr(
                 image.info
             )
-        expect(page.locator("[data-invoice-status]")).to_have_text("تصویر فاکتور آماده شد.")
+        status = page.locator("[data-invoice-status]")
+        expect(status.locator("[data-notice]")).to_have_attribute("data-notice", "success")
+        expect(status.locator("[data-notice-body]")).to_have_text("تصویر فاکتور آماده شد.")
+        expect(status.locator(".notice__label")).to_have_class("notice__label sr-only")
+        assert status.aria_snapshot().count("موفق") == 1
+        capture(page, "invoice-success", width, tmp_path)
         page.get_by_role("link", name="بازگشت به سفارش").click()
         page.locator("summary").filter(has_text="لغو سفارش").click()
         page.get_by_role("button", name="بله، لغو سفارش").click()
@@ -122,7 +127,9 @@ def test_long_mixed_language_invoice_export_keeps_every_line_within_browser_limi
             assert image.width > 300 and image.height > 5000
             assert image.width * image.height <= 16777216
             assert image.height < 32767
-        expect(page.locator("[data-invoice-status]")).to_have_text("تصویر فاکتور آماده شد.")
+        expect(page.locator("[data-invoice-status] [data-notice-body]")).to_have_text(
+            "تصویر فاکتور آماده شد."
+        )
     finally:
         context.close()
 
@@ -137,9 +144,10 @@ def test_font_failure_keeps_html_and_offers_an_export_retry(browser, live_server
     try:
         page.goto(live_server.url + reverse("order-invoice", args=[order.order_number]))
         page.get_by_role("button", name="دانلود تصویر فاکتور").click()
-        expect(page.locator("[data-invoice-status]")).to_contain_text(
-            "دوباره دانلود را امتحان کنید"
-        )
+        status = page.locator("[data-invoice-status]")
+        expect(status).to_contain_text("دوباره دانلود را امتحان کنید")
+        expect(status.locator(".notice__label")).to_have_text("خطا")
+        expect(status.locator("svg use")).to_have_attribute("href", "#i-alert")
         expect(page.get_by_role("button", name="دانلود تصویر فاکتور")).to_be_enabled()
         expect(page.locator("[data-order-total]")).to_contain_text("۲۰۰,۰۰۰")
         assert not downloads

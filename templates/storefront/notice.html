@@ -1,0 +1,4 @@
+<p class="notice{% if css %} {{ css }}{% endif %}" data-notice="{{ tone|default:'info' }}"{% if live %} role="{% if tone == 'error' %}alert{% else %}status{% endif %}"{% endif %}>
+  {% include 'storefront/notice_cue.html' with tone=tone only %}
+  <span data-notice-body>{{ body }}</span>
+</p>

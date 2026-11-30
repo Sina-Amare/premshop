@@ -1,0 +1,11 @@
+<span class="notice__cue"{% if decorative %} aria-hidden="true"{% endif %}>
+{% if tone == "success" %}
+  {% include 'storefront/icon.html' with name='check' only %}<span class="notice__label sr-only">موفق</span>
+{% elif tone == "warning" %}
+  {% include 'storefront/icon.html' with name='attention' only %}<span class="notice__label">هشدار</span>
+{% elif tone == "error" %}
+  {% include 'storefront/icon.html' with name='alert' only %}<span class="notice__label">خطا</span>
+{% else %}
+  {% include 'storefront/icon.html' with name='info' only %}<span class="notice__label sr-only">اطلاع</span>
+{% endif %}
+</span>

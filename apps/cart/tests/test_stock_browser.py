@@ -66,7 +66,7 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         plan.save()
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(page.locator(".cart-line__stock")).to_have_text("ناموجود")
-        expect(page.locator(".cart-line__warning")).to_have_text(
+        expect(page.locator(".cart-line__warning [data-notice-body]")).to_have_text(
             "برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید."
         )
         expect(page.locator(".cart-line__restock")).to_be_visible()

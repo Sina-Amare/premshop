@@ -2,11 +2,13 @@
 {% block title %}فاکتور سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block content %}<h1>فاکتور سفارش</h1>
 <p>شماره‌ی سفارش: {{ order.order_number|fa_digits }}</p><p>تاریخ ثبت: {{ order.created_at|jalali }}</p>
-<p><span class="badge badge--{{ lead.badge }}">{% include 'storefront/icon.html' with name=lead.icon %}{{ lead.label }}</span></p>{% if invoice_data.paid %}<p>{{ invoice_data.paid }}</p>{% endif %}{% if notice %}<p class="order-warning">{{ notice }}</p>{% endif %}
+<p><span class="badge badge--{{ lead.badge }}">{% include 'storefront/icon.html' with name=lead.icon %}{{ lead.label }}</span></p>{% if invoice_data.paid %}<p>{{ invoice_data.paid }}</p>{% endif %}{% if notice %}{% include 'storefront/notice.html' with tone='warning' css='order-warning' body=notice only %}{% endif %}
 {% for line in invoice_data.lines %}<article class="order-line invoice-line"><div><h2><bdi>{{ line.name }}</bdi></h2><p><bdi>{{ line.plan }}</bdi></p><p>وضعیت: {{ line.status }}</p><p>تعداد: {{ line.quantity }}</p><p>قیمت واحد: {{ line.price }}</p></div><p class="invoice-line__amount">جمع این محصول<strong>{{ line.amount }}</strong></p></article>{% endfor %}
 <dl class="order-totals"><div><dt>جمع محصولات</dt><dd>{{ invoice_data.subtotal }}</dd></div>{% if order.discount_amount %}<div><dt>تخفیف</dt><dd>{{ invoice_data.discount }}</dd></div>{% endif %}<div class="order-total" data-order-total><dt>مبلغ نهایی سفارش</dt><dd>{{ invoice_data.total }}</dd></div></dl>
 <div class="order-actions"><button type="button" class="btn btn--primary" data-invoice-download hidden>دانلود تصویر فاکتور</button><a href="{% url 'order-detail' order.order_number %}">بازگشت به سفارش</a></div>
-<p role="status" data-invoice-status></p><noscript><p>برای دانلود تصویر فاکتور، جاوااسکریپت مرورگر را روشن کنید.</p></noscript>
+<div role="status" aria-atomic="true" data-invoice-status></div>
+{% include 'storefront/notice_choices.html' with success=True only %}
+<noscript>{% include 'storefront/notice.html' with tone='info' body='برای دانلود تصویر فاکتور، جاوااسکریپت مرورگر را روشن کنید.' only %}</noscript>
 {{ invoice_data|json_script:"invoice-data" }}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/invoice.js' %}" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/notice.js' %}" defer></script><script src="{% static 'js/invoice.js' %}" defer></script>{% endblock %}

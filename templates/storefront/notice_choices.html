@@ -1,0 +1,5 @@
+<template>
+  {% include 'storefront/notice.html' with tone='info' only %}
+  {% include 'storefront/notice.html' with tone='error' only %}
+  {% if success %}{% include 'storefront/notice.html' with tone='success' only %}{% endif %}
+</template>
