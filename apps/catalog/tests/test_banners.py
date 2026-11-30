@@ -112,26 +112,29 @@ def test_unsafe_targets_are_refused(admin_client, media, target):
     assert not list(media.rglob("*"))
 
 
-def test_image_only_banner_requires_alternative_text(admin_client, media):
-    response = admin_client.post(add_url(), payload(label="", action_label="", image_alt=" "))
-    assert response.status_code == 200
-    assert "image_alt" in response.context["adminform"].form.errors
-    assert not Banner.objects.exists()
-    assert not list(media.rglob("*"))
-
-
-def test_image_only_banner_has_a_name_in_list_and_history(admin_client, media):
-    alt = "عضویت در کانال تلگرام برای خبرهای فروشگاه"
-    response = admin_client.post(add_url(), payload(label="", image_alt=alt))
+@pytest.mark.parametrize(
+    "target, telegram", [("https://t.me/premshop_announcements", True), ("/c/ai/", False)]
+)
+def test_home_colours_the_chosen_words(client, admin_client, media, monkeypatch, target, telegram):
+    label = "برای اطلاع از آخرین تخفیف‌ها، کانال ما را دنبال کنید"
+    response = admin_client.post(
+        add_url(),
+        payload(
+            label=label,
+            label_highlight="آخرین تخفیف‌ها",
+            action_label="عضویت در کانال",
+            target=target,
+        ),
+    )
     assert response.status_code == 302, response.context["adminform"].form.errors
-    banner = Banner.objects.get()
-    assert str(banner) == alt
-    change = reverse("admin:catalog_banner_change", args=[banner.pk])
-    changelist = admin_client.get(reverse("admin:catalog_banner_changelist")).content.decode()
-    assert f">{alt}</a>" in changelist and change in changelist
-    history = admin_client.get(reverse("admin:catalog_banner_history", args=[banner.pk]))
-    assert history.context["action_list"][0].object_repr == alt
-    assert alt in history.content.decode()
+    monkeypatch.setattr("apps.catalog.models.timezone.now", lambda: START)
+    body = client.get(reverse("home")).content.decode()
+    banner = body.split('id="home-banner"', 1)[1].split("</a>", 1)[0]
+    assert (
+        'برای اطلاع از <span class="v-home-banner__mark">آخرین تخفیف‌ها</span>'
+        "، کانال ما را دنبال کنید"
+    ) in banner
+    assert ("#i-telegram" in banner) is telegram
 
 
 def test_home_reads_the_schedule_on_every_request(client, admin_client, media, monkeypatch):
@@ -190,6 +193,8 @@ def test_home_reads_the_schedule_on_every_request(client, admin_client, media, m
             "۳ مگابایت",
         ),
         (lambda: {"ends_at_1": "18:00:00"}, "ends_at", "بعد از شروع"),
+        (lambda: {"label": "", "image_alt": "دیدن کانال"}, "label", "پر کنید"),
+        (lambda: {"label_highlight": "تخفیف ویژه"}, "label_highlight", "در متن بنر نیست"),
     ],
 )
 def test_invalid_forms_write_no_files(admin_client, media, overrides, field, message):

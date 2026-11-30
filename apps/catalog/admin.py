@@ -1049,10 +1049,11 @@ class BannerForm(forms.ModelForm):
 @admin.register(Banner)
 class BannerAdmin(ModelAdmin):
     form = BannerForm
-    list_display = ("__str__", "schedule_status", "starts_at", "ends_at")
+    list_display = ("label", "schedule_status", "starts_at", "ends_at")
     readonly_fields = ("art_preview",)
     fields = (
         "label",
+        "label_highlight",
         "action_label",
         "image_alt",
         "target",

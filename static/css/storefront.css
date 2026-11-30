@@ -194,14 +194,17 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
 
 .v-home-banner {
   --home-banner-ratio: 4;
+  --home-banner-cyan: #4fd8ff;
   position: relative;
   isolation: isolate;
   container-type: inline-size;
   display: grid;
-  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  /* The art stands on the right, where reading starts; the copy takes the left. */
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
   margin-block: clamp(16px, 3vw, 36px);
   border-radius: 16px;
-  background: #06172c;
+  /* The campaign art's edge colour, seen above and below it when large text makes the banner taller. */
+  background: #041e3e;
   color: #fff;
 }
 .v-home-banner::before {
@@ -210,59 +213,68 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
   aspect-ratio: var(--home-banner-ratio);
 }
 .v-home-banner picture {
+  /* At high text zoom, extend the background before the crop reaches the illustration. */
   position: absolute;
   z-index: -1;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-}
-.v-home-banner:has(.v-home-banner__copy) picture {
-  /* At high text zoom, extend the dark background before the crop reaches the illustration. */
-  inset-block: 50% auto;
+  inset: 50% 0 auto;
   block-size: min(100%, calc(110cqi / var(--home-banner-ratio)));
   translate: 0 -50%;
+  overflow: hidden;
+  border-radius: inherit;
 }
 .v-home-banner img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: left center;
+  object-position: right center;
 }
 .v-home-banner__copy {
-  grid-area: 1 / 1 / 2 / 2;
+  grid-area: 1 / 2 / 2 / 3;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: clamp(6px, 1vw, 16px);
-  padding: clamp(12px, 3vw, 40px) clamp(10px, 3vw, 40px);
-  border-start-start-radius: inherit;
-  border-end-start-radius: inherit;
-  background: linear-gradient(to left, #06172c 65%, #06172cea 94%, transparent);
-  font-size: 1.375rem;
-  font-weight: 700;
-  line-height: 1.45;
+  gap: clamp(8px, 1.4vw, 20px);
+  padding: clamp(12px, 3vw, 40px) clamp(12px, 3.5vw, 48px);
+  font: 800 clamp(1rem, .6rem + 1.5vw, 2rem)/1.45 var(--font-head);
   overflow-wrap: anywhere;
+}
+.v-home-banner__mark {
+  padding-block-end: .12em;
+  background: linear-gradient(to left, transparent, var(--home-banner-cyan) 20%, var(--home-banner-cyan) 65%, transparent) no-repeat 0 100% / 100% .08em;
+  color: var(--home-banner-cyan);
 }
 .v-home-banner__action {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
+  gap: 0 .45em;
+  max-width: 100%;
   min-height: 44px;
-  padding: .4em .85em;
-  border-radius: 8px;
-  background: var(--v-light);
-  color: var(--v-ink);
-  font-size: .8em;
+  padding: .4em 1em;
+  border-radius: 999px;
+  background: linear-gradient(#86e8ff, #21b6f4);
+  box-shadow: 0 0 24px rgb(33 182 244 / 45%);
+  color: #03172f;
+  font-size: max(.6em, .875rem);
+}
+.v-home-banner__action .v-icon {
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0;
+  padding: 0;
 }
 .v-home-banner:focus-visible {
   outline: 2px solid var(--v-accent);
   outline-offset: 4px;
 }
 @media (max-width: 760px) {
-  .v-home-banner { --home-banner-ratio: 2; }
+  .v-home-banner { --home-banner-ratio: 2; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: #01132a; }
   .v-home-banner__copy { font-size: .9375rem; }
 }
+
 @media(min-width:1200px){
   .v-hero__inner{padding-block:10px}
 }

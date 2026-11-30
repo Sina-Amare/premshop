@@ -37,19 +37,15 @@ def test_banner_panel_on_phone_and_desktop(
 
         page.goto(live_server.url + add_path)
         expect(page).to_have_url(live_server.url + add_path)
-        expect(page.get_by_text("اگر نوشته داخل تصویر است", exact=False)).to_be_visible()
-        expect(
-            page.get_by_text("اگر خالی بماند، روی بنر دکمه‌ای نمایش داده نمی‌شود.")
-        ).to_be_visible()
+        expect(page.get_by_text("پیام بنر را در کادر متن بنویسید، نه روی تصویر.")).to_be_visible()
+        expect(page.get_by_text("اگر خالی بماند، بنر دکمه ندارد.")).to_be_visible()
+        expect(page.get_by_text("عیناً از متن بنر کپی کنید.")).to_be_visible()
         expect(page.locator("#id_target")).to_have_attribute("dir", "ltr")
         page.locator("#id_target").fill("//example.com")
         page.locator("#banner_form").evaluate(
             "(form) => { form.noValidate = true; form.requestSubmit(); }"
         )
         expect(page.get_by_text("مسیر صفحه‌ی فروشگاه را با", exact=False)).to_be_visible()
-        expect(
-            page.get_by_text("پیام تصویر و مقصد لینک را در متن جایگزین بنویسید.")
-        ).to_be_visible()
         page.screenshot(path=str(tmp_path / f"banner-invalid-{width}.png"), full_page=True)
 
         label = "دیدن اشتراک‌های هوش مصنوعی و ابزارهای برنامه‌نویسی"
@@ -83,11 +79,11 @@ def test_banner_panel_on_phone_and_desktop(
 
 
 @pytest.mark.parametrize("width, phone", [(390, True), (1440, False)])
-@pytest.mark.parametrize("image_only", [False, True])
 def test_home_banner_loads_one_image_without_moving_content(
-    browser, live_server, admin_client, media, width, phone, image_only
+    browser, live_server, admin_client, media, width, phone
 ):
     label = "برای خبرهای تازه‌ی فروشگاه و تخفیف‌های این هفته، کانال تلگرام را دنبال کنید"
+    highlight = "تخفیف‌های این هفته"
     action = "دیدن کانال"
     target = "https://t.me/premshop_announcements"
     now = timezone.localtime()
@@ -95,9 +91,9 @@ def test_home_banner_loads_one_image_without_moving_content(
     response = admin_client.post(
         reverse("admin:catalog_banner_add"),
         payload(
-            label="" if image_only else label,
-            action_label="" if image_only else action,
-            image_alt=f"{label}، {action}" if image_only else "",
+            label=label,
+            label_highlight=highlight,
+            action_label=action,
             target=target,
             starts_at_0=start.date().isoformat(),
             starts_at_1="12:00:00",
@@ -121,19 +117,31 @@ def test_home_banner_loads_one_image_without_moving_content(
             banner.scroll_into_view_if_needed()
         expect(banner).to_be_visible()
         expect(page.locator("a#home-banner, #home-banner a")).to_have_count(1)
-        expect(banner).to_have_accessible_name(f"{label}{'،' if image_only else ''} {action}")
+        expect(banner).to_have_accessible_name(f"{label} {action}")
         expect(banner).to_have_attribute("href", target)
-        expect(banner.get_by_text(label, exact=True)).to_have_count(int(not image_only))
-        expect(banner.get_by_text(action, exact=True)).to_have_count(int(not image_only))
+        expect(banner.get_by_text(label, exact=True)).to_have_count(1)
+        expect(banner.get_by_text(action, exact=True)).to_have_count(1)
+        expect(banner.locator(".v-home-banner__action use")).to_have_attribute(
+            "href", "#i-telegram"
+        )
         page.evaluate("document.fonts.ready")
+        # The art stands on the right, so the copy keeps to the left side, and
+        # the chosen words and the button read at a size a phone can use.
+        assert banner.evaluate("""el => {
+            const outer = el.getBoundingClientRect();
+            const copy = el.querySelector('.v-home-banner__copy').getBoundingClientRect();
+            const mark = getComputedStyle(el.querySelector('.v-home-banner__mark'));
+            const title = getComputedStyle(el.querySelector('.v-home-banner__title'));
+            const button = getComputedStyle(el.querySelector('.v-home-banner__action'));
+            return copy.right <= outer.left + outer.width * 0.56 &&
+                mark.color !== title.color && parseFloat(button.fontSize) >= 14;
+        }""")
         expect(banner.locator("img")).to_have_js_property("complete", False)
         before = banner.evaluate(
             "el => [el.offsetHeight, document.querySelector('#products').offsetTop]"
         )
         ratio = 2 if phone else 4
         assert before[0] >= banner.bounding_box()["width"] / ratio - 1
-        if image_only:
-            assert before[0] <= banner.bounding_box()["width"] / ratio + 1
         assert len(held) == 1
         held[0].fulfill(path=selected.path, content_type="image/webp")
         expect(banner.locator("img")).to_have_js_property("complete", True)
@@ -157,7 +165,7 @@ def test_home_banner_loads_one_image_without_moving_content(
         assert banner.evaluate(
             "el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'"
         )
-        if not image_only and phone:
+        if phone:
             page.set_viewport_size({"width": 320, "height": 900})
             page.add_style_tag(content="html {font-size: 200%;}")
             assert banner.evaluate("""el => {
