@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -78,6 +80,10 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         page.screenshot(path=str(tmp_path / f"unavailable-{width}.png"), full_page=True)
         page.locator(".cart-remove").click()
         expect(page.locator(".cart-empty")).to_be_visible()
+        # The buyer's own removal still opens with the success word.
+        expect(page.locator("#cart-announcement")).to_have_text(
+            re.compile(r"^موفق .+ از سبد خرید حذف شد\.$")
+        )
         plan.stock_quantity = 2
         plan.save()
         other.reload()
