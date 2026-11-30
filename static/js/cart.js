@@ -66,7 +66,7 @@
     }
   });
 
-  const updateCart = async (started, message = 'سبد خرید به‌روز شد.', accepted) => {
+  const updateCart = async (started, message, accepted) => {
     const response = await fetch('/cart/', {cache: 'no-store'});
     if (!response.ok) return false;
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -104,7 +104,8 @@
       heading.tabIndex = -1;
       heading.focus({preventScroll: true});
     }
-    announceSuccess(message);
+    // Only the buyer's own change is a success; a refresh may be the shop's stock-out.
+    if (message) announceSuccess(message); else announcement.textContent = 'سبد خرید به‌روز شد.';
     return true;
   };
   const sync = async (data, forceCart = false, message, accepted) => {

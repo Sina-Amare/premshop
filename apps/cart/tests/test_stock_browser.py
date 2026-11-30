@@ -66,6 +66,8 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         plan.save()
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(page.locator(".cart-line__stock")).to_have_text("ناموجود")
+        # The shop changed the cart, not the buyer: no success word over a stock-out.
+        expect(page.locator("#cart-announcement")).to_have_text("سبد خرید به‌روز شد.")
         expect(page.locator(".cart-line__warning [data-notice-body]")).to_have_text(
             "برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید."
         )
