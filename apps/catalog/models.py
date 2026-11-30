@@ -22,9 +22,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from typing import Any, ClassVar, cast
-from urllib.parse import urlsplit
 
-from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import TrigramWordSimilarity
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
@@ -230,16 +228,17 @@ class ReencodedImageField(models.ImageField):
 
 
 def validate_banner_target(value: str) -> None:
-    host = urlsplit(settings.SITE_URL).netloc
-    allowed = url_has_allowed_host_and_scheme(value, allowed_hosts={host})
+    shop_path = value.startswith("/") and not value.startswith("//")
+    telegram_link = value.startswith("https://t.me/")
     if (
-        not allowed
-        or not value.startswith("/")
-        or value.startswith("//")
+        not (shop_path or telegram_link)
+        or not url_has_allowed_host_and_scheme(value, allowed_hosts={"t.me"}, require_https=True)
         or "\\" in value
         or any(ord(character) < 33 or ord(character) == 127 for character in value)
     ):
-        raise ValidationError(_("آدرس باید با / شروع شود و به یکی از صفحه‌های فروشگاه برسد."))
+        raise ValidationError(
+            _("مسیر صفحه‌ی فروشگاه را با / یا لینک تلگرام را با https://t.me/ شروع کنید.")
+        )
 
 
 class BannerImageField(models.ImageField):
@@ -302,7 +301,13 @@ class BannerImageField(models.ImageField):
 
 
 class Banner(models.Model):
-    label = models.CharField(_("متن بنر"), max_length=100)
+    label = models.CharField(_("متن بنر"), max_length=100, blank=True)
+    action_label = models.CharField(
+        _("متن دکمه"),
+        max_length=50,
+        blank=True,
+        help_text=_("اگر خالی بماند، روی بنر دکمه‌ای نمایش داده نمی‌شود."),
+    )
     image_alt = models.CharField(
         _("متن جایگزین تصویر"),
         max_length=180,
@@ -316,7 +321,7 @@ class Banner(models.Model):
         height=400,
         kib=120,
         upload_to="banners/",
-        help_text=_("تصویر بدون نوشته باشد. نوشته را در کادر متن بنر وارد کنید."),
+        help_text=_("اگر نوشته داخل تصویر است، متن بنر و متن دکمه را خالی بگذارید."),
     )
     desktop_image = BannerImageField(
         _("تصویر دسکتاپ"), width=1600, height=400, kib=200, upload_to="banners/"
@@ -335,12 +340,17 @@ class Banner(models.Model):
         ]
 
     def __str__(self) -> str:
-        return self.label
+        return self.label or self.image_alt or self.action_label
 
     def clean(self) -> None:
         super().clean()
+        errors = {}
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
-            raise ValidationError({"ends_at": _("پایان نمایش باید بعد از شروع آن باشد.")})
+            errors["ends_at"] = _("پایان نمایش باید بعد از شروع آن باشد.")
+        if not (self.label.strip() or self.action_label.strip() or self.image_alt.strip()):
+            errors["image_alt"] = _("پیام تصویر و مقصد لینک را در متن جایگزین بنویسید.")
+        if errors:
+            raise ValidationError(errors)
 
     @classmethod
     def scheduled(cls, at: datetime) -> models.QuerySet[Banner]:

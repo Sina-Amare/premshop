@@ -2663,8 +2663,8 @@ msgstr "The product also appears in these category listings."
 msgid "حجم تصویر نباید از %(size)s مگابایت بیشتر باشد."
 msgstr "The image must be at most %(size)s MiB."
 
-msgid "آدرس باید با / شروع شود و به یکی از صفحه‌های فروشگاه برسد."
-msgstr "Enter a shop path starting with /."
+msgid "مسیر صفحه‌ی فروشگاه را با / یا لینک تلگرام را با https://t.me/ شروع کنید."
+msgstr "Start a shop path with / or a Telegram link with https://t.me/."
 
 msgid "تصویری دست‌کم %(width)s در %(height)s پیکسل و با همین نسبت بارگذاری کنید."
 msgstr "Upload an image of at least %(width)s by %(height)s pixels with the same aspect ratio."
@@ -2675,6 +2675,15 @@ msgstr "The compressed image is still over %(size)s KiB."
 msgid "متن بنر"
 msgstr "Banner text"
 
+msgid "متن دکمه"
+msgstr "Button text"
+
+msgid "اگر خالی بماند، روی بنر دکمه‌ای نمایش داده نمی‌شود."
+msgstr "Leave blank to show the banner without a button."
+
+msgid "پیام تصویر و مقصد لینک را در متن جایگزین بنویسید."
+msgstr "Use the alternative text to describe the image's message and where the link goes."
+
 msgid "اگر تصویر چیزی به متن بنر اضافه می‌کند، آن را اینجا بنویسید."
 msgstr "Describe anything the image adds to the banner text."
 
@@ -2684,8 +2693,8 @@ msgstr "Banner link"
 msgid "تصویر گوشی"
 msgstr "Phone image"
 
-msgid "تصویر بدون نوشته باشد. نوشته را در کادر متن بنر وارد کنید."
-msgstr "Use artwork without words. Enter the words in the banner text field."
+msgid "اگر نوشته داخل تصویر است، متن بنر و متن دکمه را خالی بگذارید."
+msgstr "If the text is part of the artwork, leave the banner and button text blank."
 
 msgid "تصویر دسکتاپ"
 msgstr "Desktop image"
