@@ -1084,7 +1084,7 @@ class BannerAdmin(ModelAdmin):
         labels = (
             gettext("زمان‌بندی‌شده"),
             gettext("در حال نمایش"),
-            gettext("هم‌زمان با بنر دیگر"),
+            gettext("پنهان پشت بنر دیگر"),
             gettext("پایان‌یافته"),
         )
         return labels[cast(Any, obj).banner_status]

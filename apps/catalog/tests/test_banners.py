@@ -177,7 +177,7 @@ def test_panel_schedule_switches_at_the_end_without_a_restart(admin_client, medi
     assert "زمان‌بندی‌شده" in admin_client.get(list_url).content.decode()
     moment += timedelta(hours=1)
     assert Banner.active().label == "Latest"
-    assert "هم‌زمان با بنر دیگر" in admin_client.get(list_url).content.decode()
+    assert "پنهان پشت بنر دیگر" in admin_client.get(list_url).content.decode()
     moment += timedelta(minutes=30)
     assert Banner.active().label == "Summer"
     moment = END

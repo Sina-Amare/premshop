@@ -2717,8 +2717,8 @@ msgstr "Scheduled"
 msgid "در حال نمایش"
 msgstr "Showing"
 
-msgid "هم‌زمان با بنر دیگر"
-msgstr "Superseded"
+msgid "پنهان پشت بنر دیگر"
+msgstr "Hidden behind another banner"
 
 msgid "پایان‌یافته"
 msgstr "Ended"
