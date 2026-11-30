@@ -74,9 +74,10 @@ def dead_links(client, html: str) -> list[str]:
     dead = []
     for href in parser.hrefs:
         if urlsplit(href).scheme in {"http", "https"}:
-            # The one place the shop sends a buyer off-site; a draft message
-            # in the query does not change where it goes.
-            if urlsplit(href)._replace(query="").geturl() != support.details()["telegram_url"]:
+            # The places the shop sends a buyer off-site: support and the
+            # channel; a draft message in the query does not change where it goes.
+            reviewed = {support.details()["telegram_url"], support.details()["channel_url"]}
+            if urlsplit(href)._replace(query="").geturl() not in reviewed:
                 dead.append(f"{href}: an external link nobody reviewed")
         elif href.startswith("mailto:"):
             # The support address is the one mail link the shop prints.
