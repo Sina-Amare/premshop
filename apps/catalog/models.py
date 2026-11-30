@@ -273,9 +273,10 @@ class BannerImageField(models.ImageField):
             return
         validate_image_upload(file, max_bytes=3 * 1024**2)
         image = oriented_image(file)[0]
-        if image.width * self.height != image.height * self.width:
+        # Smaller art would be stretched across the slot and look blurred.
+        if image.width < self.width or image.width * self.height != image.height * self.width:
             raise ValidationError(
-                _("تصویری با ابعاد %(width)s در %(height)s پیکسل یا همین نسبت بارگذاری کنید."),
+                _("تصویری دست‌کم %(width)s در %(height)s پیکسل و با همین نسبت بارگذاری کنید."),
                 params={
                     "width": to_persian_digits(self.width),
                     "height": to_persian_digits(self.height),

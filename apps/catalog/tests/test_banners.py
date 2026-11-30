@@ -87,6 +87,7 @@ def test_unsafe_targets_are_refused(admin_client, media, target):
     [
         (lambda: {"phone_image": upload((500, 400))}, "phone_image", "۸۰۰ در ۴۰۰"),
         (lambda: {"desktop_image": upload((800, 400))}, "desktop_image", "۱۶۰۰ در ۴۰۰"),
+        (lambda: {"phone_image": upload((400, 200))}, "phone_image", "دست‌کم ۸۰۰ در ۴۰۰"),
         (
             lambda: {"phone_image": SimpleUploadedFile("private-original.svg", b"<svg/>")},
             "phone_image",

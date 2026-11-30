@@ -2666,8 +2666,8 @@ msgstr "The image must be at most %(size)s MiB."
 msgid "آدرس باید با / شروع شود و به یکی از صفحه‌های فروشگاه برسد."
 msgstr "Enter a shop path starting with /."
 
-msgid "تصویری با ابعاد %(width)s در %(height)s پیکسل یا همین نسبت بارگذاری کنید."
-msgstr "Upload a %(width)s by %(height)s pixel image or use the same aspect ratio."
+msgid "تصویری دست‌کم %(width)s در %(height)s پیکسل و با همین نسبت بارگذاری کنید."
+msgstr "Upload an image of at least %(width)s by %(height)s pixels with the same aspect ratio."
 
 msgid "حجم تصویر بعد از فشرده‌سازی هنوز بیشتر از %(size)s کیلوبایت است."
 msgstr "The compressed image is still over %(size)s KiB."
