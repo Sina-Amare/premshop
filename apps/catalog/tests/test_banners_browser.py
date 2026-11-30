@@ -46,7 +46,7 @@ def test_banner_panel_on_phone_and_desktop(
         page.locator("#banner_form").evaluate(
             "(form) => { form.noValidate = true; form.requestSubmit(); }"
         )
-        expect(page.get_by_text("مسیر صفحه‌ی فروشگاه را با /", exact=False)).to_be_visible()
+        expect(page.get_by_text("مسیر صفحه‌ی فروشگاه را با", exact=False)).to_be_visible()
         expect(
             page.get_by_text("پیام تصویر و مقصد لینک را در متن جایگزین بنویسید.")
         ).to_be_visible()

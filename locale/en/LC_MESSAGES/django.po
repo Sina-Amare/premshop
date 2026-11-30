@@ -2663,8 +2663,9 @@ msgstr "The product also appears in these category listings."
 msgid "حجم تصویر نباید از %(size)s مگابایت بیشتر باشد."
 msgstr "The image must be at most %(size)s MiB."
 
-msgid "مسیر صفحه‌ی فروشگاه را با / یا لینک تلگرام را با https://t.me/ شروع کنید."
-msgstr "Start a shop path with / or a Telegram link with https://t.me/."
+#, python-format
+msgid "مسیر صفحه‌ی فروشگاه را با %(shop)s یا لینک تلگرام را با %(telegram)s شروع کنید."
+msgstr "Start a shop path with %(shop)s or a Telegram link with %(telegram)s."
 
 msgid "تصویری دست‌کم %(width)s در %(height)s پیکسل و با همین نسبت بارگذاری کنید."
 msgstr "Upload an image of at least %(width)s by %(height)s pixels with the same aspect ratio."

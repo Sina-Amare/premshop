@@ -229,7 +229,8 @@ class ReencodedImageField(models.ImageField):
 
 def validate_banner_target(value: str) -> None:
     shop_path = value.startswith("/") and not value.startswith("//")
-    telegram_link = value.startswith("https://t.me/")
+    telegram_prefix = "https://t.me/"
+    telegram_link = value.startswith(telegram_prefix)
     if (
         not (shop_path or telegram_link)
         or not url_has_allowed_host_and_scheme(value, allowed_hosts={"t.me"}, require_https=True)
@@ -237,7 +238,8 @@ def validate_banner_target(value: str) -> None:
         or any(ord(character) < 33 or ord(character) == 127 for character in value)
     ):
         raise ValidationError(
-            _("مسیر صفحه‌ی فروشگاه را با / یا لینک تلگرام را با https://t.me/ شروع کنید.")
+            _("مسیر صفحه‌ی فروشگاه را با %(shop)s یا لینک تلگرام را با %(telegram)s شروع کنید."),
+            params={"shop": "\u2066/\u2069", "telegram": f"\u2066{telegram_prefix}\u2069"},
         )
 
 

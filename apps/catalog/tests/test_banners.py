@@ -106,7 +106,8 @@ def test_panel_saves_a_telegram_campaign(admin_client, media):
 def test_unsafe_targets_are_refused(admin_client, media, target):
     response = admin_client.post(add_url(), payload(target=target))
     assert response.status_code == 200
-    assert "target" in response.context["adminform"].form.errors
+    error = response.context["adminform"].form.errors["target"][0]
+    assert "\u2066https://t.me/\u2069" in error
     assert not Banner.objects.exists()
     assert not list(media.rglob("*"))
 
