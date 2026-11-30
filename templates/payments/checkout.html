@@ -32,9 +32,8 @@
           {% include 'accounts/_code_channel.html' with field=phone_form.channel %}
           <button class="btn btn--primary" type="submit">دریافت کد ورود</button>
         </form>
-        <div role="status" aria-atomic="true">
-          <div data-code-delivery hidden>{% include 'accounts/_code_delivery.html' %}</div>
-        </div>
+        <div data-code-delivery hidden>{% include 'accounts/_code_delivery.html' %}</div>
+        <p class="sr-only" role="status" data-code-said></p>
         <form method="post" action="{% url 'login-code-verify' %}" data-inline-code novalidate hidden>
           {% csrf_token %}{% include 'accounts/_field.html' with field=code_form.code %}
           {% include 'accounts/_code_cells.html' %}

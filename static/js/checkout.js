@@ -14,6 +14,7 @@
   const smsDeliveryText = delivery.querySelector('#delivery-sms-text');
   const firstSmsText = smsDeliveryText.textContent;
   const status = root.querySelector('[data-login-status]');
+  const said = root.querySelector('[data-code-said]');
   const edit = root.querySelector('[data-inline-edit]');
   let resendAt = 0;
   let timer;
@@ -62,6 +63,7 @@
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
       window.showNotice(status, 'info', 'در حال بررسی…');
+      said.textContent = '';
       if (form === code) cells().lock();
       try {
         const response = await fetch(form.action, {
@@ -95,6 +97,10 @@
         delivery.querySelector('#delivery-sms').hidden = data.channel === 'telegram';
         delivery.querySelector('#delivery-telegram').hidden = data.channel !== 'telegram';
         sms.hidden = data.channel !== 'telegram';
+        // Written on every send: a resend to the same channel changes nothing on screen.
+        const shown = delivery.querySelector(data.channel === 'telegram' ? '#delivery-telegram' : '#delivery-sms');
+        said.textContent = shown.querySelector('.notice__label').textContent + ' '
+          + (data.channel === 'telegram' ? shown.querySelector('[data-notice-body]') : smsDeliveryText).textContent;
         cooldown(data.cooldown ?? 120);
         code.reset();
         cells().clear();

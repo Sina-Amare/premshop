@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from django.conf import settings
 from django.test import Client
@@ -13,7 +15,7 @@ from apps.accounts.tests.test_telegram_codes import PHONE, code_from, deliver
 from apps.accounts.tests.test_telegram_codes import linked as linked
 from apps.accounts.tests.test_telegram_codes import queued as queued
 from apps.accounts.tests.test_telegram_codes import sent as sent
-from apps.core import sms
+from apps.core import ratelimit, sms
 from apps.core.tests.test_accessibility_browser import axe
 from apps.orders.tests.conftest import plan as plan
 
@@ -126,6 +128,53 @@ def test_checkout_keeps_its_long_cart_through_telegram_and_sms(
         expect(page.locator("[name=email]")).to_be_visible()
         expect(page).to_have_url(live_server.url + reverse("checkout"))
         expect(page.get_by_text(plan.title, exact=True)).to_be_visible()
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_checkout_announces_a_second_telegram_send(
+    browser, live_server, width, linked, queued, plan
+):
+    client = Client()
+    client.post(reverse("cart-add"), {"plan": plan.pk})
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    context.add_cookies(
+        [
+            {
+                "name": settings.SESSION_COOKIE_NAME,
+                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
+                "url": live_server.url,
+            }
+        ]
+    )
+    page = context.new_page()
+    page.clock.install()
+    try:
+        page.goto(live_server.url + reverse("checkout"))
+        page.get_by_label("تلگرام", exact=True).check()
+        page.get_by_label("شماره‌ی موبایل", exact=True).fill(PHONE)
+        page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
+        expect(page.locator("#delivery-telegram")).to_be_visible()
+        said = page.locator("[data-code-said]")
+        expect(said).to_have_attribute("role", "status")
+        expect(said).to_have_text(re.compile(r"^اطلاع اگر حساب تلگرامتان"))
+        # The visible notice does not change on a resend, so the spoken line must be
+        # emptied and written again for a screen reader to hear the second send.
+        page.evaluate("""() => {
+            const said = document.querySelector('[data-code-said]');
+            window.saidLog = [];
+            new MutationObserver(() => window.saidLog.push(said.textContent))
+                .observe(said, {childList: true, characterData: true, subtree: true});
+        }""")
+        # The page's clock is fake and the server's is not, so its cooldown is lifted here.
+        page.clock.fast_forward("02:01")
+        ratelimit.reset(ratelimit.TELEGRAM_CODE_COOLDOWN, PHONE)
+        page.get_by_role("button", name="ارسال دوباره‌ی کد", exact=True).click()
+        page.wait_for_function("() => window.saidLog.length >= 2")
+        log = page.evaluate("window.saidLog")
+        assert log[0] == "" and log[-1].startswith("اطلاع اگر حساب تلگرامتان"), log
+        assert len(queued) == 2
     finally:
         context.close()
 
