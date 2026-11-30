@@ -684,7 +684,8 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .checkout-login{justify-self:stretch;max-inline-size:none}
 .checkout-login__body{margin-inline:0}
 
-/* States: the alert takes focus for screen readers, and that must not paint a blue box over a red bar. */
+/* States: the alert takes focus for screen readers, and that must not paint a blue box over its tone's bar. */
+[data-checkout-error]:focus{outline:none}
 .cart-notice{max-inline-size:40rem}
 .cart-layout:not(:has(>.cart-summary)){grid-template-columns:minmax(0,1fr)}
 .cart-layout:not(:has(>.cart-summary))>.checkout-fields,.checkout-page>.checkout-box{max-inline-size:40rem}

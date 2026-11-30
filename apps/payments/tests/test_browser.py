@@ -59,6 +59,7 @@ def test_checkout_open_in_the_browser_shows_the_holiday_without_losing_the_cart(
         notice = page.locator("[data-checkout-holiday]")
         expect(notice).to_have_attribute("role", "alert")
         expect(notice).to_be_focused()
+        expect(notice).to_have_css("outline-style", "none")
         time_colour = page.evaluate("""() => {
             const badge = document.createElement('span');
             badge.className = 'badge--time';
@@ -321,7 +322,11 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         screenshot(page, "review", width, tmp_path)
         page.get_by_label("کد تخفیف", exact=True).fill("WRONG")
         page.get_by_role("button", name="اعمال کد تخفیف").click()
-        expect(page.locator("[data-checkout-error]")).to_contain_text("این کد تخفیف درست نیست")
+        refusal = page.locator("[data-checkout-error]")
+        expect(refusal).to_contain_text("این کد تخفیف درست نیست")
+        # Focused for screen readers only: no focus ring drawn over the red bar.
+        expect(refusal).to_be_focused()
+        expect(refusal).to_have_css("outline-style", "none")
         assert not page.get_by_role("button", name="ثبت سفارش", exact=True).count()
         screenshot(page, "discount-error", width, tmp_path)
         page.get_by_role("button", name="حذف کد تخفیف").click()
