@@ -15,6 +15,17 @@ def test_delivery_code_is_a_whole_selectable_value_in_the_body_only():
     assert "<script" not in html.lower()
 
 
+def test_every_email_heading_has_the_same_style():
+    import re
+
+    styles = {
+        name: re.search(r"<h1 style=\"([^\"]*)\"", render_email(name, context)[2])
+        for name, context in EMAIL_PREVIEWS.items()
+    }
+    assert all(styles.values()), [name for name, found in styles.items() if not found]
+    assert len({found.group(1) for found in styles.values() if found}) == 1
+
+
 def test_only_the_live_delivery_notice_has_a_preview():
     assert "delivery_completed" in EMAIL_PREVIEWS
     assert "item_delivered" not in EMAIL_PREVIEWS
