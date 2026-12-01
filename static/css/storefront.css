@@ -833,7 +833,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
   :is(.v-dept,.v-dept-page) .v-dept-banner .v-category-heading>div>p{font-size:12px}
   .dept-art{height:62px}
 }
-@media(max-width:370px){.v-dept-art{display:none}}
+@media(max-width:370px){.v-dept-art{display:none}.v-dept-hero .v-dept-art{display:flex;flex:0 1 auto;min-width:0}.v-dept-hero .dept-art{width:100%;height:auto;max-height:42px}}
 /* The whole banner opens the department: its one link stretches over it. */
 :is(.v-dept,.v-dept-page) .v-dept-banner{transition:box-shadow 200ms,transform 200ms}
 .v-dept-more{flex:none;display:inline-flex;align-items:center;gap:8px;margin-inline-start:18px;min-height:40px;padding:6px 16px;border-radius:999px;background:rgb(255 255 255/.14);box-shadow:inset 0 0 0 1px rgb(255 255 255/.3);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;transition:background 160ms,color 160ms}
@@ -1245,7 +1245,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .acct__main .order-card--summary{padding:0 16px 14px;border-radius:16px}
   .acct__main .order-card--summary>.order-heading{margin:0 -16px 10px;padding:12px 16px}
 }
-@media(max-width:370px){.acct-art{display:none}}
+@media(max-width:370px){.acct-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:58px}}
 
 /* Offer emoji on white badges: crisp (no filter, no rotation) and kept inside the banner while they bob. */
 .v-offer-emoji{display:grid;place-items:center;width:38px;height:38px;top:var(--y);border-radius:50%;background:#fff;box-shadow:0 8px 18px -8px rgb(0 0 0/.45);font-size:20px;filter:none;animation:offer-bob var(--t) ease-in-out infinite}
@@ -1389,7 +1389,11 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .cart-summary{padding:0 16px 18px;border-radius:16px}
   .cart-summary>h2{margin:0 -16px 14px;padding:13px 16px;font-size:17px}
 }
-@media(max-width:420px){.cart-art{display:none}}
+/* On a phone the count goes under the title, so the art keeps the room between it and the back arrow. */
+@media(max-width:420px){
+  .cart-hero h1{flex-direction:column;align-items:flex-start;gap:2px}
+  .cart-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:58px}
+}
 @media(max-width:760px){.cart-heading.cart-hero{flex-wrap:nowrap}}
 
 /* Checkout: the same banner and panels as the cart; each box opens on a header strip. */
@@ -1447,7 +1451,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .auth-card .auth-channel__choices label:hover{border-color:color-mix(in oklab,var(--v-accent) 45%,white)}
 .auth-card .auth-channel__choices label:has(input:checked){border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
 .auth-card .auth-channel__choices input{width:18px;height:18px;margin:0;accent-color:var(--v-accent)}
-@media(max-width:360px){.auth-hero{margin-inline:-16px;padding-inline:14px}.auth-art{display:none}}
+@media(max-width:360px){.auth-hero{margin-inline:-16px;padding-inline:14px}.auth-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:60px}}
 
 /* Per-item timing and placement live here, not in style attributes: the storefront ships no inline style but `--brand`. */
 .dept-art__spark--2{animation-delay:-.7s}.dept-art__spark--3{animation-delay:-1.3s}
