@@ -895,6 +895,7 @@ class OrderLine:
     plan: Plan
     quantity: int
     customer_input: str | None = field(default=None, repr=False)
+    renews_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -904,6 +905,7 @@ class PricedLine:
     customer_input: str = field(repr=False)
     price: Decimal
     snapshot: dict[str, Any]
+    renews_id: int | None = None
 
     @property
     def amount(self) -> Decimal:
@@ -1127,7 +1129,9 @@ def _price(
         price = _money(effective_price(plan, at=at))
         _money(plan.cost_price)
         subtotal = _money(subtotal + price * line.quantity)
-        prepared.append(PricedLine(plan, line.quantity, value.strip(), price, _snapshot(plan)))
+        prepared.append(
+            PricedLine(plan, line.quantity, value.strip(), price, _snapshot(plan), line.renews_id)
+        )
     discount, snapshot = _discount(code, user_id, prepared, at)
     purchase = Purchase(
         tuple(prepared), subtotal, code, _money(discount), snapshot, _policy_snapshot()
@@ -1170,6 +1174,25 @@ def quote_order(*, user: User, lines: Sequence[OrderLine], discount_code: str = 
 
 
 CHECKOUT_EMAIL_REQUIRED = "ایمیل Gmail خود را وارد کنید."
+RENEWAL_CLOSED = "این اشتراک فعلاً تمدید نمی‌شود."
+
+
+def _check_renewals(account: User, lines: Sequence[OrderLine]) -> None:
+    """A cart row is the buyer's word: each renewal must name one delivered, renewable item
+    of this buyer's, on the same plan."""
+    renewing = [line for line in lines if line.renews_id is not None]
+    if not renewing:
+        return
+    valid = set(
+        OrderItem.objects.filter(
+            pk__in=[line.renews_id for line in renewing],
+            order__user=account,
+            status=OrderItem.Status.DELIVERED,
+            plan__product__renewable=True,
+        ).values_list("pk", "plan_id")
+    )
+    if any(line.quantity != 1 or (line.renews_id, line.plan.pk) not in valid for line in renewing):
+        raise ValidationError(RENEWAL_CLOSED)
 
 
 def checkout_email_required(account: User) -> bool:
@@ -1282,6 +1305,7 @@ def place_order(
     if name and (code is None or code.code != name):
         raise ValidationError("این کد تخفیف درست نیست.")
     purchase = _price(user_id=account.pk, lines=lines, plans=plans, code=code, at=at)
+    _check_renewals(account, lines)
     current_terms = purchase.terms_digest() if isinstance(expected_terms, str) else purchase.terms()
     if expected_terms is not None and current_terms != expected_terms:
         raise ValidationError(
@@ -1343,6 +1367,7 @@ def place_order(
                     else None
                 ),
                 stock_debited=debited,
+                renews_id=line.renews_id,
             )
             OrderItemEvent.objects.create(
                 order_item=item,

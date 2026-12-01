@@ -17,6 +17,8 @@ from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
 from apps.catalog.pricing import effective_price
 from apps.core.formatting import to_persian_digits
+from apps.orders.models import OrderItem
+from apps.orders.services import RENEWAL_CLOSED
 
 GUEST_CART_ID = "guest_cart_id"
 GUEST_PREVIOUS_EXPIRY = "guest_cart_previous_expiry"
@@ -79,8 +81,9 @@ def _available_plan(plan_id: int) -> Plan:
     return plan
 
 
-def _validate_quantity(plan: Plan, quantity: int) -> None:
-    limit = 1 if plan.requires_customer_input else plan.max_quantity
+def _validate_quantity(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
+    # A renewal extends one account, so its line is one item.
+    limit = 1 if plan.requires_customer_input or renewing else plan.max_quantity
     if type(quantity) is not int or quantity < 1:
         raise ValidationError("تعداد خرید باید دست‌کم یک باشد.")
     if quantity > limit:
@@ -95,8 +98,8 @@ def _capacity(plan: Plan) -> int:
     return min(plan.max_quantity, plan.stock_quantity)
 
 
-def _check_stock(plan: Plan, quantity: int) -> None:
-    _validate_quantity(plan, quantity)
+def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
+    _validate_quantity(plan, quantity, renewing=renewing)
     available = _capacity(plan)
     if quantity > available:
         if not available:
@@ -114,7 +117,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
     _available_plan(plan_id)
     item = cart.items.filter(plan_id=plan_id).first()
     new_quantity = quantity + (item.quantity if item else 0)
-    _check_stock(plan, new_quantity)
+    _check_stock(plan, new_quantity, renewing=bool(item and item.renews_id))
     if item:
         item.quantity = new_quantity
         item.save(update_fields=["quantity"])
@@ -135,12 +138,51 @@ def set_quantity(request: HttpRequest, *, plan_id: int, quantity: int) -> None:
         plan = Plan.objects.select_for_update().get(pk=plan_id)
         _available_plan(plan_id)
         if item := cart.items.filter(plan_id=plan_id).first():
-            _check_stock(plan, quantity)
+            _check_stock(plan, quantity, renewing=bool(item.renews_id))
             item.quantity = quantity
             item.save(update_fields=["quantity"])
             _touch(request, cart)
             return
     raise ValidationError("این مورد از سبد خرید حذف شده است.")
+
+
+def renewable(item: OrderItem) -> bool:
+    """When an order item offers renewal: delivered, its product ticked renewable, and its
+    same plan on sale and in stock as the cart counts it."""
+    plan = item.plan
+    return (
+        item.status == OrderItem.Status.DELIVERED
+        and plan.product.renewable
+        and plan.product.is_public
+        and plan.is_available
+        and _capacity(plan) > 0
+    )
+
+
+@transaction.atomic
+def renew(request: HttpRequest, *, item_id: int) -> CartItem:
+    """Put the renewed item's plan in the buyer's cart as one line marked with that item.
+
+    shortcut: a line of the same plan already in the cart becomes the renewal at one item;
+    a cart with both a new purchase and a renewal of one plan needs two lines per plan."""
+    cart = cast(Cart, _locked_cart(request, create=True))
+    item = (
+        OrderItem.objects.select_related("plan__product")
+        .filter(pk=item_id, order__user_id=request.user.pk)
+        .first()
+    )
+    if item is None:
+        raise PermissionDenied
+    item.plan = (
+        Plan.objects.select_for_update(of=("self",)).select_related("product").get(pk=item.plan_id)
+    )
+    if not renewable(item):
+        raise ValidationError(RENEWAL_CLOSED)
+    line, _ = CartItem.objects.update_or_create(
+        cart=cart, plan=item.plan, defaults={"quantity": 1, "renews": item}
+    )
+    _touch(request, cart)
+    return line
 
 
 @transaction.atomic
@@ -165,6 +207,10 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
     if guest is None:
         return False
     account = next((cart for cart in carts if cart.user_id == user.pk), None)
+    # A guest cart's renewal of an item that is not this buyer's is dropped, not carried.
+    guest.items.exclude(renews__isnull=True).exclude(renews__order__user_id=user.pk).update(
+        renews=None
+    )
     guest_items = list(guest.items.order_by("pk"))
     plans = {
         plan.pk: plan
@@ -177,7 +223,8 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
         plan = plans[item.plan_id]
         existing = account.items.filter(plan_id=item.plan_id).first() if account else None
         quantity = item.quantity + (existing.quantity if existing else 0)
-        limit = 1 if plan.requires_customer_input else plan.max_quantity
+        renewing = (existing or item).renews_id is not None
+        limit = 1 if plan.requires_customer_input or renewing else plan.max_quantity
         reduced |= quantity > limit
         quantity = min(quantity, limit)
         if existing:
@@ -319,6 +366,8 @@ def cart_summary(cart: Cart | None) -> CartSummary:
     for item in items:
         plan = plans.get(item.plan_id)
         capacity = _capacity(plan) if plan else 0
+        if item.renews_id:
+            capacity = min(capacity, 1)
         unavailable = plan is None or not plan.is_available or capacity == 0
         invalid = bool(plan and item.quantity > capacity)
         price = effective_price(plan) if plan else Decimal(0)

@@ -257,6 +257,17 @@ class OrderItem(models.Model):
     actual_cost = MoneyField(
         verbose_name=_("قیمت تأمین واقعی"), null=True, blank=True, editable=False
     )
+    # The purchase this one extends. PROTECT: items are never deleted, and a renewal that
+    # lost its link would leave the operator renewing an unknown account.
+    renews = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="renewals",
+        verbose_name=_("تمدید"),
+    )
     created_at = models.DateTimeField(_("زمان ثبت"), auto_now_add=True)
 
     class Meta:

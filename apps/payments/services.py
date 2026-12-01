@@ -228,7 +228,7 @@ def _cart_digest(cart: Cart, items: list[CartItem]) -> str:
             [
                 cart.pk,
                 cart.updated_at.isoformat(),
-                [[item.pk, item.plan_id, item.quantity] for item in items],
+                [[item.pk, item.plan_id, item.quantity, item.renews_id] for item in items],
             ]
         ).encode()
     ).hexdigest()
@@ -259,7 +259,7 @@ def quote_checkout(*, user: User, discount_code: str = "") -> CheckoutQuote:
         raise ValidationError("سبد خرید شما خالی است.")
     purchase = quote_order(
         user=account,
-        lines=[OrderLine(item.plan, item.quantity) for item in items],
+        lines=[OrderLine(item.plan, item.quantity, renews_id=item.renews_id) for item in items],
         discount_code=discount_code,
     )
     payload = {
@@ -386,7 +386,10 @@ def checkout(
     order = place_order(
         user=account,
         lines=[
-            OrderLine(item.plan, item.quantity, inputs.get(str(item.plan_id))) for item in items
+            OrderLine(
+                item.plan, item.quantity, inputs.get(str(item.plan_id)), renews_id=item.renews_id
+            )
+            for item in items
         ],
         email=email,
         discount_code=payload["code"],

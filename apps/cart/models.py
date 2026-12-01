@@ -33,6 +33,10 @@ class CartItem(models.Model):
     cart = models.ForeignKey(Cart, related_name="items", on_delete=models.CASCADE)
     plan = models.ForeignKey("catalog.Plan", on_delete=models.PROTECT)
     quantity = models.PositiveSmallIntegerField(default=1)
+    # A cart holds intentions: losing the mark loses nothing that placement does not re-check.
+    renews = models.ForeignKey(
+        "orders.OrderItem", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     added_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
