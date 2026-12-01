@@ -111,6 +111,7 @@ def test_a_stale_form_is_explained_on_the_page_and_changes_nothing(client, owner
     response = client.post(page(), {"action": "end", "step": "confirm", "expected": first.pk})
     body = response.content.decode()
     assert response.status_code == 400 and 'role="alert"' in body
+    assert 'class="delivery-error holiday-error" data-panel-notice="error"' in body
     assert "تعطیلی دیگری شروع شده است." in body
     assert "تعطیلات تمام شد و برگشتیم." not in body
     assert Holiday.objects.filter(ended_at=None).count() == 1

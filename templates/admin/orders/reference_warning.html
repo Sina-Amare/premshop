@@ -1,3 +1,5 @@
 {% load i18n fa %}
-{% if duplicates %}<p class="order-reference-warning">{% translate "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. تراکنش را در حساب بانکی بررسی کنید." %}
-{% for pk, number in duplicates.items %}<a href="{% url 'admin:orders_order_change' pk %}">{{ number|fa_digits }}</a>{% if not forloop.last %}، {% endif %}{% endfor %}</p>{% endif %}
+{% if duplicates %}<p class="order-reference-warning" data-panel-notice="warning">
+{% include "admin/notice_cue.html" with tone="warning" only %}
+<span class="panel-notice__body">{% translate "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. تراکنش را در حساب بانکی بررسی کنید." %}
+{% for pk, number in duplicates.items %}<a href="{% url 'admin:orders_order_change' pk %}">{{ number|fa_digits }}</a>{% if not forloop.last %}، {% endif %}{% endfor %}</span></p>{% endif %}

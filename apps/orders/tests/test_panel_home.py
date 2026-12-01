@@ -53,7 +53,7 @@ def test_the_queue_raises_the_expiry_check_only_when_something_is_wrong(
     assert "آخرین بررسی مهلت پرداخت" in healthy.split('class="order-queue-as-of"', 1)[1][:600]
     UnpaidExpirySweep.objects.update(last_success_at=timezone.now() - timedelta(hours=1))
     stale = client.get(queue).content.decode()
-    assert '<section class="order-expiry" data-tone="problem"' in stale
+    assert '<section class="order-expiry" data-tone="problem" data-panel-notice="error"' in stale
     assert "بررسی خودکار بیش از ۳ دقیقه است که اجرا نشده" in stale
 
 

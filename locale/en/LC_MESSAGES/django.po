@@ -2741,3 +2741,15 @@ msgstr "Ended"
 
 msgid "پیش‌نمایش تصاویر"
 msgstr "Image previews"
+
+msgid "موفق"
+msgstr "Success"
+
+msgid "اطلاع"
+msgstr "Information"
+
+msgid "هشدار"
+msgstr "Warning"
+
+msgid "خطا"
+msgstr "Error"

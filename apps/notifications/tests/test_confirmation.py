@@ -198,14 +198,14 @@ def test_all_smtp_failures_take_the_six_attempt_ladder(plan, monkeypatch, failur
 def test_quota_stops_tick_and_shared_cooldown_covers_arrivals_and_retries(
     plan, settings, missing_baseline
 ):
-    if missing_baseline:
-        settings.EMAIL_QUOTA_RESET_DATE = ""
-    else:
-        settings.EMAIL_QUOTA_STARTING_USAGE = 900
-    for number in range(3):
-        another_order(plan, number)
-    services.discover_confirmations()
     with time_machine.travel(timezone.now(), tick=False) as clock:
+        reset_date = timezone.now().date().replace(day=1).isoformat()
+        settings.EMAIL_QUOTA_RESET_DATE = "" if missing_baseline else reset_date
+        if not missing_baseline:
+            settings.EMAIL_QUOTA_STARTING_USAGE = 900
+        for number in range(3):
+            another_order(plan, number)
+        services.discover_confirmations()
         later = Notification.objects.last()
         later.next_attempt_at = timezone.now() + timedelta(minutes=1)
         later.save(update_fields=["next_attempt_at"])
@@ -221,7 +221,7 @@ def test_quota_stops_tick_and_shared_cooldown_covers_arrivals_and_retries(
             clock.shift(60)
             assert services.send_due_notifications() == 0
         assert MailAttempt.objects.count() == 1
-        settings.EMAIL_QUOTA_RESET_DATE = "2026-11-01"
+        settings.EMAIL_QUOTA_RESET_DATE = reset_date
         settings.EMAIL_QUOTA_STARTING_USAGE = 0
         clock.shift(60)
         assert services.send_due_notifications() == 4

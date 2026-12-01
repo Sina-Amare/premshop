@@ -87,6 +87,8 @@ Site notices share the badge tints. Success uses `.badge--ok` and the check, inf
 
 - **The panel** uses the same cobalt on light and dark surfaces (`admin-experience.css`), and its tokens hold the five status tones in both themes. Its loud things are time remaining and what needs the operator.
 
+Panel notices use `--panel-done-*` for success, `--panel-progress-*` for information, `--panel-attention-*` for warning and `--panel-problem-*` for error. They use the site's four notice icons and the same words. «هشدار» and «خطا» are visible. Screen readers get «موفق» and «اطلاع» once per message. The holiday banner keeps its pause icon with the information tint. The panel's problem pills use the same triangle as error notices, with a cross for cancellation.
+
 ## Typography
 
 Estedad sets headings and price figures; Vazirmatn sets everything else. Both are self-hosted and subset ([development](development.md#front-end-assets)).

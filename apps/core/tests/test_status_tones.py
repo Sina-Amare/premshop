@@ -3,19 +3,40 @@ the panel's light and dark themes, and the "with us" tone stays apart from cobal
 which marks what can be pressed. Every value is read from the stylesheets."""
 
 import colorsys
+import hashlib
 import re
 from pathlib import Path
 
 import pytest
+import unfold
+from django.contrib.messages import constants
+from django.contrib.messages.storage.base import Message
 from django.template.loader import render_to_string
+from django.urls import reverse
+from playwright.sync_api import expect
 
+from apps.catalog.tests.test_admin import catalogue as catalogue
+from apps.catalog.tests.test_admin import change_url, form_of, plan_prefix
 from apps.core.tests.test_accessibility_browser import contrast
+from apps.orders.models import UnpaidExpirySweep
+from apps.orders.services import OrderLine
 from apps.orders.status import ICON
+from apps.orders.tests.conftest import buyer as buyer
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
+from apps.orders.tests.conftest import plan as plan
+from apps.orders.tests.test_customer_browser import context_for
+from apps.orders.tests.test_paid_cancellation import paid_order
 
 CSS = Path(__file__).resolve().parents[3] / "static" / "css"
 # Attention, with us, done, closed, problem: the site keeps the badge names it had.
 SITE_TONES = ("time", "progress", "ok", "neutral", "danger")
 PANEL_TONES = ("attention", "progress", "done", "closed", "problem")
+PANEL_NOTICES = {
+    "success": ("done", "check", "موفق", True),
+    "info": ("progress", "info", "اطلاع", True),
+    "warning": ("attention", "attention", "هشدار", False),
+    "error": ("problem", "alert", "خطا", False),
+}
 
 
 def hex_tokens(text: str) -> dict[str, str]:
@@ -146,6 +167,151 @@ def test_site_notices_share_accessible_status_tones(tone, badge, icon, label, hi
     assert re.search(rf'\[data-notice="{tone}"\],\s*\.badge--{badge}\s*\{{', source)
     text, tint = site_badges()[badge]
     assert contrast(rgb(text), rgb(tint)) >= 4.5
+
+
+@pytest.mark.parametrize("tone", PANEL_NOTICES)
+def test_unfold_flashes_have_panel_cues(tone):
+    _, icon, word, spoken_only = PANEL_NOTICES[tone]
+    level = getattr(constants, tone.upper())
+    markup = render_to_string(
+        "unfold/helpers/messages.html",
+        {
+            "messages": [Message(level, "A message")],
+            "DEFAULT_MESSAGE_LEVELS": constants.DEFAULT_LEVELS,
+        },
+    )
+    assert f'data-panel-notice="{tone}"' in markup
+    assert f'href="#i-{icon}"' in markup
+    assert markup.count(word) == markup.count("A message") == 1
+    assert bool(re.search(r'class="[^"]*panel-notice__label[^"]*sr-only', markup)) is spoken_only
+
+
+def test_unfold_error_helper_keeps_its_validation_markup():
+    markup = render_to_string(
+        "unfold/helpers/messages/error.html", {"errors": ["First error", "Second error"]}
+    )
+    assert 'class="errornote ' in markup
+    assert "First error" in markup and "Second error" in markup
+    assert "panel-notice" not in markup
+
+
+# templates/unfold/helpers/messages.html copies this version of Unfold's loop, so an
+# upgrade that changes the original must be read into the copy before it ships.
+UNFOLD_MESSAGE_LOOP_SHA256 = "8b9c5423166ee26bfa751e2e671ad210857fd09e49570bb877f7a383980e9089"
+
+
+def test_unfold_message_loop_is_the_one_our_copy_follows():
+    original = Path(unfold.__file__).parent / "templates/unfold/helpers/messages.html"
+    digest = hashlib.sha256(original.read_bytes()).hexdigest()
+    assert digest == UNFOLD_MESSAGE_LOOP_SHA256, (
+        "Unfold changed its message loop: compare it with templates/unfold/helpers/"
+        f"messages.html, then pin {digest}"
+    )
+
+
+def assert_panel_notice(notice, tone, *, icon=None):
+    """Read the colours that survive the browser's cascade on each notice."""
+    token, default_icon, word, spoken_only = PANEL_NOTICES[tone]
+    expect(notice).to_have_attribute("data-panel-notice", tone)
+    label = notice.locator(".panel-notice__label")
+    expect(label).to_have_text(word)
+    assert label.evaluate("el => el.classList.contains('sr-only')") is spoken_only
+    if spoken_only:
+        expect(label).to_have_css("position", "absolute")
+        expect(label).to_have_css("clip-path", "inset(50%)")
+    if icon == "pause_circle":
+        expect(notice.locator('[aria-hidden="true"]')).to_have_text(icon)
+    else:
+        use = notice.locator("svg use")
+        expect(use).to_have_attribute("href", f"#i-{default_icon}")
+        assert use.evaluate(
+            "el => document.getElementById(el.getAttribute('href').slice(1)) !== null"
+        )
+    body = notice.locator(".panel-notice__body")
+    bg, tint = notice.evaluate(
+        "(el, token) => {const css = getComputedStyle(el);"
+        "return [css.backgroundColor, css.getPropertyValue(`--panel-${token}-bg`).trim()];}",
+        token,
+    )
+    assert bg == rgb(tint)
+    for words in [label, body, *body.locator("h2, p, a").all()]:
+        colour = words.evaluate("el => getComputedStyle(el).color")
+        assert contrast(colour, bg) >= 4.5, (tone, words.inner_text(), colour, bg)
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("width,theme", [(390, "light"), (1440, "dark")])
+def test_a_cost_warning_and_a_save_draw_their_own_tones(
+    browser, live_server, admin_user, client, catalogue, width, theme
+):
+    client.force_login(admin_user)
+    product = catalogue["live"]
+    path = change_url(product)
+    data = form_of(client, path)
+    data[f"{plan_prefix(data, product.plans.get())}-cost_price"] = ["300000"]
+    response = client.post(path, data)
+    assert response.status_code == 302
+    context = context_for(browser, live_server, admin_user, width)
+    context.add_cookies(
+        [
+            {"name": name, "value": morsel.value, "url": live_server.url}
+            for name, morsel in client.cookies.items()
+            if morsel.value
+        ]
+    )
+    page = context.new_page()
+    try:
+        page.emulate_media(color_scheme=theme)
+        url = live_server.url + reverse("admin:catalog_product_changelist")
+        page.goto(url)
+        expect(page).to_have_url(url)
+        expect(page.locator("#changelist")).to_be_visible()
+        if theme == "dark":
+            expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
+        warning = page.locator('[data-panel-notice="warning"]')
+        expect(warning).to_contain_text("زیر قیمت خرید")
+        assert_panel_notice(warning, "warning")
+        success = page.locator('[data-panel-notice="success"]')
+        expect(success).to_contain_text("ذخیره شد")
+        assert_panel_notice(success, "success")
+    finally:
+        context.close()
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("width,theme", [(390, "dark"), (1440, "light")])
+def test_reconciliation_and_a_stale_worker_draw_their_own_tones(
+    browser, live_server, admin_user, buyer, plan, width, theme
+):
+    first, _ = paid_order(buyer, admin_user, [OrderLine(plan, 1)])
+    second, _ = paid_order(buyer, admin_user, [OrderLine(plan, 1)])
+    UnpaidExpirySweep.objects.all().delete()
+    context = context_for(browser, live_server, admin_user, width)
+    page = context.new_page()
+    try:
+        page.emulate_media(color_scheme=theme)
+        url = live_server.url + reverse("admin:orders_order_reconciliation")
+        page.goto(url)
+        expect(page).to_have_url(url)
+        expect(page.locator("#reconciliation-title")).to_be_visible()
+        if theme == "dark":
+            expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
+        notices = page.locator(".order-reference-warning")
+        expect(notices).to_have_count(2)
+        for notice, order in zip(notices.all(), (second, first), strict=True):
+            assert_panel_notice(notice, "warning")
+            expect(notice.locator("a")).to_have_attribute(
+                "href", reverse("admin:orders_order_change", args=[order.pk])
+            )
+        url = live_server.url + reverse("admin:orders_order_changelist")
+        page.goto(url)
+        expect(page).to_have_url(url)
+        expect(page.locator(".order-queue-tabs")).to_be_visible()
+        assert_panel_notice(page.locator(".order-expiry"), "error")
+    finally:
+        context.close()
 
 
 def test_the_problem_triangle_still_marks_late_orders():
