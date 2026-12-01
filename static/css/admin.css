@@ -53,7 +53,7 @@
    games. Vazirmatn carries Latin too, so a product named "ChatGPT Plus" and
    the Persian around it are set in one family. */
 :root {
-  --font-sans: "Vazirmatn", "Microsoft Sans Serif", Arial, sans-serif;
+  --font-sans: "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
 }
 
 /* --- Persian typography (docs/design-language.md) ------------------------- */

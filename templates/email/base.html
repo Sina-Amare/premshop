@@ -2,7 +2,7 @@
 Email layout, not a web page. Outlook on Windows renders with Word's engine,
 so layout is <table>; Gmail and Outlook strip @font-face, so the brand faces
 cannot travel and the stack below names every Persian family an Iranian
-machine plausibly carries, and uses Windows system faces when a Persian face is absent;
+machine plausibly carries, then the system faces that draw Persian at reading size;
 most clients block remote images, so
 the wordmark is set in type. Critical styles are inline because Gmail's
 mobile app strips <style> for accounts it does not host.
@@ -51,13 +51,13 @@ Reasoning and the audit behind it: ADR-0023, amendment 2026-09-18.
       <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;background-color:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px;">
 
         <tr>
-          <td class="pad" style="padding:17px 36px 15px 36px;background-color:#EEF2FF;border-bottom:1px solid #DCE4FC;border-radius:10px 10px 0 0;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam','SF Arabic','Noto Sans Arabic','Microsoft Sans Serif',Calibri,Arial,'Noto Naskh Arabic',sans-serif;">
+          <td class="pad" style="padding:17px 36px 15px 36px;background-color:#EEF2FF;border-bottom:1px solid #DCE4FC;border-radius:10px 10px 0 0;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;">
             <div dir="ltr" style="font-size:19px;font-weight:bold;line-height:1.5;color:#172554;direction:ltr;unicode-bidi:isolate;">PremShop</div>
           </td>
         </tr>
 
         <tr>
-          <td class="pad" style="padding:22px 36px 30px 36px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam','SF Arabic','Noto Sans Arabic','Microsoft Sans Serif',Calibri,Arial,'Noto Naskh Arabic',sans-serif;font-size:18px;line-height:1.9;color:#292524;">
+          <td class="pad" style="padding:22px 36px 30px 36px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:18px;line-height:1.9;color:#292524;">
             {% block content %}{% endblock %}
           </td>
         </tr>
@@ -70,7 +70,7 @@ Reasoning and the audit behind it: ADR-0023, amendment 2026-09-18.
          and lands on the far side of the address.{% endcomment %}
       <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;">
         <tr>
-          <td class="pad" align="center" style="padding:18px 36px 0 36px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam','SF Arabic','Noto Sans Arabic','Microsoft Sans Serif',Calibri,Arial,'Noto Naskh Arabic',sans-serif;font-size:13px;line-height:1.85;color:#57534E;">
+          <td class="pad" align="center" style="padding:18px 36px 0 36px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:13px;line-height:1.85;color:#57534E;">
             {% block footer %}
               <div>پشتیبانی در تلگرام</div>
               <div dir="ltr"><a href="{{ support.telegram_url }}" style="color:#2459D3;text-decoration:none;">{{ support.telegram }}</a></div>
