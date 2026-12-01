@@ -18,5 +18,5 @@ font stack because Outlook's Word engine does not inherit it into a nested table
   <tr><td colspan="2" style="padding:11px 16px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;"><div style="font-size:13px;line-height:1.6;color:#71717A;">{% if products|length > 1 %}محصولات{% else %}محصول{% endif %}: </div><div style="font-size:15px;line-height:1.8;color:#18181B;">{% if product_name %}{{ product_name|bdi }}، {{ plan_title|bdi }}{% else %}{% for name in products %}{{ name|bdi }}{% if not forloop.last %}، {% endif %}{% endfor %}{% endif %}</div></td></tr>
 {% endif %}
 </table>
-{% include "email/_button.html" with url=order_url label="مشاهده‌ی سفارش" %}
+{% include "email/_button.html" with url=order_url label=button_label|default:"مشاهده‌ی سفارش" %}
 </div>

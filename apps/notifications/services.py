@@ -31,13 +31,20 @@ def _order_url(order_number: int) -> str:
     return settings.SITE_URL.rstrip("/") + reverse("order-detail", args=[order_number])
 
 
-def _order_button(order: Order) -> list[list[dict[str, str]]]:
+def _order_button(row: Notification) -> list[list[dict[str, str]]]:
     # A row keeps only its text, so a notice's button is built as it is sent.
-    text = f"{emoji.ORDER} مشاهده‌ی سفارش"
-    return [[{"text": text, "url": _order_url(order.order_number), "style": "primary"}]]
+    text, url = f"{emoji.ORDER} مشاهده‌ی سفارش", _order_url(row.order.order_number)
+    if row.template_name == Notification.Template.RENEWAL:
+        text, url = f"{emoji.ORDER} تمدید اشتراک", url + _renew_anchor(row.dedupe_key)
+    return [[{"text": text, "url": url, "style": "primary"}]]
 
 
-def _key(template_name: str, occurrence_id: int, user_id: int, channel: str) -> str:
+def _renew_anchor(key: str) -> str:
+    """The order page's renewal control for the item a reminder's key names first."""
+    return "#renew-" + key.split(":")[1].split("-")[0]
+
+
+def _key(template_name: str, occurrence_id: int | str, user_id: int, channel: str) -> str:
     return f"{template_name}:{occurrence_id}:user:{user_id}:{channel}"
 
 
@@ -84,7 +91,7 @@ def drop_superseded_delay_notices() -> int:
 
 def enqueue_event(
     template_name: str,
-    occurrence_id: int,
+    occurrence_id: int | str,
     order_id: int,
     *,
     item_id: int | None = None,
@@ -96,8 +103,8 @@ def enqueue_event(
     ):
         raise ValueError("Unknown order notification")
     if template_name == "customer_claim":
-        return _enqueue_customer_claim(occurrence_id, order_id, item_id)
-    if template_name == Notification.Template.DELAY and _superseded(occurrence_id):
+        return _enqueue_customer_claim(int(occurrence_id), order_id, item_id)
+    if template_name == Notification.Template.DELAY and _superseded(int(occurrence_id)):
         return None
     order = Order.objects.values(
         "user_id",
@@ -128,6 +135,10 @@ def enqueue_event(
     if template_name in ("item_cancelled", "item_refunded"):
         refund = getattr(items[0], "refund", None) if item_id is not None else None
         context["amount"] = refund.amount if refund is not None else 0
+    if template_name == Notification.Template.RENEWAL:
+        context["order_url"] += f"#renew-{items[0].pk}"
+        context["ends_on"] = items[0].expires_at
+        context["ends_today"] = items[0].expires_at == timezone.localdate()
     # The state the message reports, in the site's words: its item's, or for a message about
     # the whole order, the state the order leads with.
     now = timezone.now()
@@ -264,6 +275,34 @@ def _enqueue_customer_claim(
     except Exception as error:  # noqa: BLE001 - the minute run retries the saved alert
         logger.warning("Claim sender not queued event=%s error=%s", event_id, type(error).__name__)
     return row
+
+
+def queue_renewal_reminders() -> int:
+    """The daily run, on the Tehran date: a renewable subscription a week before it ends and
+    on its last day. The key holds the item, the end date and the days ahead, so a rerun or a
+    second worker finds the rows already there."""
+    today = timezone.localdate()
+    queued = 0
+    for days in (7, 0):
+        due = OrderItem.objects.filter(
+            status=OrderItem.Status.DELIVERED,
+            plan__product__renewable=True,
+            expires_at=today + timedelta(days=days),
+        ).order_by("pk")
+        for item_id, order_id, ends in due.values_list("pk", "order_id", "expires_at"):
+            occurrence = f"{item_id}-{ends:%Y%m%d}-{days}"
+            try:
+                queued += (
+                    enqueue_event(
+                        Notification.Template.RENEWAL, occurrence, order_id, item_id=item_id
+                    )
+                    is not None
+                )
+            except Exception as error:  # noqa: BLE001 - one item must not hold back the rest
+                logger.error(
+                    "Renewal reminder failed item=%s error=%s", item_id, type(error).__name__
+                )
+    return queued
 
 
 def discover_customer_claims() -> int:
@@ -549,7 +588,7 @@ def send_due_telegram() -> int:
             else:
                 try:
                     telegram.send_message(
-                        current, row.text_body, buttons=_order_button(row.order), rich=True
+                        current, row.text_body, buttons=_order_button(row), rich=True
                     )
                 except telegram.TelegramError as error:
                     row.last_error_class = f"TelegramError {error.status or 'network'}"

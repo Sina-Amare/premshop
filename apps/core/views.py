@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -208,6 +208,15 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
             ("item_cancelled", "refund_owed"),
             ("item_refunded", "refunded"),
         )
+    },
+    "renewal_reminder": {
+        "order_number": 14050217,
+        "order_url": "https://premshop.ir/account/orders/14050217/#renew-31",
+        "product_name": "YouTube Premium",
+        "plan_title": "یک ماهه",
+        "ends_on": date(2026, 12, 8),
+        "ends_today": False,
+        "pill_state": "delivered",
     },
     "telegram_changed": {
         "state": "linked",

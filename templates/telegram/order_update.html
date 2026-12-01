@@ -5,8 +5,10 @@
 <tr><th>{{ e.PRODUCT }} {% if products|length > 1 %}محصولات{% else %}محصول{% endif %}</th><td>{{ products|join:" و " }}</td></tr>{% endif %}{% if template_name == "payment_confirmed" or template_name == "item_refunded" or template_name == "item_cancelled" and amount %}
 <tr><th>{{ e.AMOUNT }} {% if template_name == "item_cancelled" %}مبلغ بازگشت وجه{% else %}مبلغ{% endif %}</th><td>{{ amount|toman_plain }} تومان</td></tr>{% elif template_name == "supply_delayed" and due_at %}
 <tr><th>{{ e.DEADLINE }} زمان تحویل جدید</th><td>تا {{ due_at|jalali }}، ساعت {{ due_at|date:"H:i"|fa_digits }}</td></tr>{% elif template_name == "input_reminder" or template_name == "input_final_warning" %}
-<tr><th>{{ e.DEADLINE }} مهلت ارسال اطلاعات</th><td>تا پایان {{ due_at|jalali }}</td></tr>{% endif %}
-</table>{% if template_name == "delivery_completed" %}
+<tr><th>{{ e.DEADLINE }} مهلت ارسال اطلاعات</th><td>تا پایان {{ due_at|jalali }}</td></tr>{% elif template_name == "renewal_reminder" %}
+<tr><th>{{ e.DEADLINE }} پایان اشتراک</th><td>{{ ends_on|jalali }}</td></tr>{% endif %}
+</table>{% if template_name == "renewal_reminder" %}
+<p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p>{% endif %}{% if template_name == "delivery_completed" %}
 <p>برای دیدن اطلاعات تحویل، در صفحه‌ی سفارش کد را به ایمیل یا با پیامک بگیرید و همان‌جا وارد کنید.</p>{% endif %}{% if template_name == "replacement_rejected" %}
 <p>برای اطلاع از دلیل، به {{ support.telegram }} پیام بدهید.</p>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
 <p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p>{% endif %}{% if template_name == "input_requested" %}
