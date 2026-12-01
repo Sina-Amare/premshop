@@ -143,6 +143,24 @@ def enqueue_event(
     email_key = _key(template_name, occurrence_id, order["user_id"], "email")
     telegram_key = _key(template_name, occurrence_id, order["user_id"], "telegram")
     always_email = template_name == Notification.Template.REFUND
+    chat_text = None
+    if settings.TELEGRAM_BOT_TOKEN:
+        try:
+            chat_text = render_to_string(
+                "telegram/order_update.html",
+                {
+                    **context,
+                    "subject": subject,
+                    "template_name": template_name,
+                    "icon": emoji.for_product(items[0].product_snapshot.get("name", "")),
+                    "e": emoji,
+                    "support": support.details(),
+                },
+            ).strip()
+        except Exception as error:  # noqa: BLE001 - a Telegram problem must never cost the email
+            logger.error(
+                "telegram notice not rendered order=%s error=%s", order_id, type(error).__name__
+            )
     with transaction.atomic():
         buyer = (
             User.objects.select_for_update(no_key=True)
@@ -151,12 +169,7 @@ def enqueue_event(
         )
         row = Notification.objects.filter(dedupe_key=email_key).first()
         chat = Notification.objects.filter(dedupe_key=telegram_key).first()
-        if (
-            chat is None
-            and (row is None or always_email)
-            and settings.TELEGRAM_BOT_TOKEN
-            and buyer["telegram_id"]
-        ):
+        if chat is None and (row is None or always_email) and chat_text and buyer["telegram_id"]:
             chat, _ = Notification.objects.get_or_create(
                 dedupe_key=telegram_key,
                 defaults={
@@ -164,17 +177,7 @@ def enqueue_event(
                     "template_name": template_name,
                     "channel": Notification.Channel.TELEGRAM,
                     "chat_id": buyer["telegram_id"],
-                    "text_body": render_to_string(
-                        "telegram/order_update.html",
-                        {
-                            **context,
-                            "subject": subject,
-                            "template_name": template_name,
-                            "icon": emoji.for_product(items[0].product_snapshot.get("name", "")),
-                            "e": emoji,
-                            "support": support.details(),
-                        },
-                    ).strip(),
+                    "text_body": chat_text,
                 },
             )
         recipient = order["placement_email"] or buyer["email"]

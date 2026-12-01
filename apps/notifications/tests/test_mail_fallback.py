@@ -46,6 +46,21 @@ def test_refund_email_does_not_wait_for_telegram(buyer, plan, telegram):
     assert Notification.objects.filter(template_name="item_refunded", channel="telegram").exists()
 
 
+@pytest.mark.parametrize("name", ["input_reminder", "item_refunded"])
+def test_a_telegram_render_failure_never_costs_the_email(buyer, plan, telegram, monkeypatch, name):
+    real = services.render_to_string
+
+    def broken(template, *args, **kwargs):
+        if template.startswith("telegram/"):
+            raise ValueError("telegram template broke")
+        return real(template, *args, **kwargs)
+
+    monkeypatch.setattr(services, "render_to_string", broken)
+    row = enqueue(buyer, plan, name=name)
+    assert row.status == "pending"
+    assert not Notification.objects.filter(channel="telegram").exists()
+
+
 def test_telegram_success_before_the_deadline_retires_mail(buyer, plan, telegram):
     row = enqueue(buyer, plan)
     assert row.status == "held"
