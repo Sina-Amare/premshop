@@ -18,6 +18,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
+from apps.cart.services import renewable
 from apps.catalog.models import Product
 from apps.core import ratelimit
 from apps.core.formatting import format_jalali, format_toman, mask_phone, to_persian_digits
@@ -168,6 +169,7 @@ def _render_detail(
             "delivery_error": delivery_error,
             "input_requests": input_requests,
             "review_items": _review_items(summary["order"], review_error),
+            "renewals": [item for item in items if renewable(item)],
             "has_site_input": any(row["can_submit"] for row in input_requests),
             "is_holiday": is_holiday,
             "holiday_delivery": (

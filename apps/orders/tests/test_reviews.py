@@ -210,7 +210,8 @@ def test_review_table_migration_reverses_with_a_review(buyer, plan, operator):
     try:
         executor.migrate([previous])
         assert "orders_review" not in connection.introspection.table_names()
-        item.refresh_from_db()
+        # Only a column that existed at 0024: later fields are not in that schema.
+        item.refresh_from_db(fields=["delivered_at"])
         assert item.delivered_at
     finally:
         MigrationExecutor(connection).migrate(nodes)
