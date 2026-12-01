@@ -1,7 +1,7 @@
 """On a phone the cart band keeps its art, the goods dropping into the basket (owner, 2026-12-01).
 
-Hiding the art at phone widths left the back arrow floating in the middle of the band. On a
-phone the way back to the products moves under the last item and the art takes the band's end.
+Hiding the art at phone widths left the back arrow floating in the middle of the band. The way
+back to the products sits under the last item, at every width, and the art takes the band's end.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def test_the_cart_band_keeps_its_art_on_a_phone(browser, live_server, shop):  # 
             expect(page.locator(".v-cart__count")).to_be_visible()
             page.goto(live_server.url + "/cart/")
             expect(page.locator(".cart-hero .cart-art")).to_be_visible()
-            expect(page.locator(".cart-hero .cart-back")).to_be_hidden()
+            expect(page.locator(".cart-back")).to_have_count(1)
             expect(page.locator(".cart-lines .cart-back")).to_be_visible()
             found = page.evaluate(BOXES)
             assert found["art"] >= 100, (width, found)
@@ -47,7 +47,7 @@ def test_the_cart_band_keeps_its_art_on_a_phone(browser, live_server, shop):  # 
             context.close()
 
 
-def test_the_desktop_band_keeps_its_labelled_back_link(browser, live_server, shop):  # noqa: F811
+def test_on_a_desktop_the_back_link_sits_under_the_items(browser, live_server, shop):  # noqa: F811
     context = context_for(browser, live_server, 1440, None)
     page = context.new_page()
     try:
@@ -56,7 +56,8 @@ def test_the_desktop_band_keeps_its_labelled_back_link(browser, live_server, sho
         page.locator(".buybox button[type=submit]:visible").first.click()
         expect(page.locator(".v-cart__count")).to_be_visible()
         page.goto(live_server.url + "/cart/")
-        expect(page.locator(".cart-hero .cart-back")).to_have_text("بازگشت به محصولات")
-        expect(page.locator(".cart-lines .cart-back")).to_be_hidden()
+        expect(page.locator(".cart-back")).to_have_count(1)
+        expect(page.locator(".cart-lines .cart-back")).to_have_text("بازگشت به محصولات")
+        expect(page.locator(".cart-hero .cart-art")).to_be_visible()
     finally:
         context.close()

@@ -1353,9 +1353,6 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .cart-hero h1{color:#fff}
 .cart-hero .cart-heading__count{padding:3px 12px;border-radius:999px;background:rgb(255 255 255/.16);box-shadow:inset 0 0 0 1px rgb(255 255 255/.28);color:#fff;font-weight:600}
 .cart-art{display:block;flex-shrink:1;min-width:0;width:auto;max-width:40%;height:96px;margin-inline-start:auto}
-.cart-hero .cart-back{flex:none;min-height:40px;padding:6px 16px;border-radius:999px;background:rgb(255 255 255/.14);box-shadow:inset 0 0 0 1px rgb(255 255 255/.3);color:#fff;font-weight:600;transition:background 160ms,color 160ms}
-.cart-hero .cart-back:hover{background:#fff;color:var(--v-accent)}
-.cart-hero .cart-back:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .cart-art :is(.cart-art__drop,.cart-art__cart){transform-box:fill-box}
 .cart-art__drop{opacity:0;animation:cart-drop-1 5s ease-in infinite}
 .cart-art__drop--2{animation-name:cart-drop-2}
@@ -1382,19 +1379,14 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .cart-hero h1{font-size:21px;gap:8px}
   .cart-hero .cart-heading__count{padding:2px 9px;font-size:12px}
   .cart-art{height:62px}
-  .cart-hero .cart-back{width:38px;min-height:38px;padding:0;justify-content:center;font-size:0;gap:0}
   .cart-line,.cart-line+.cart-line{grid-template-columns:52px minmax(0,1fr) auto;border-radius:16px}
   .cart-line__art,.cart-line__art .pcard__art{width:52px;height:52px;border-radius:14px}
   .cart-line__art .pcard__art img{width:32px;height:32px}
   .cart-summary{padding:0 16px 18px;border-radius:16px}
   .cart-summary>h2{margin:0 -16px 14px;padding:13px 16px;font-size:17px}
 }
-/* On a phone the way back to the products sits under the last item, and the band keeps its art. */
-.cart-back--below{display:none}
-@media(max-width:760px){
-  .cart-hero .cart-back{display:none}
-  .cart-back--below{display:inline-flex;justify-self:start;padding-inline:4px}
-}
+/* The way back to the products sits under the last item, so the band keeps its art. */
+.cart-lines>.cart-back{justify-self:start;padding-inline:4px}
 @media(max-width:420px){
   .cart-hero h1{flex-direction:column;align-items:flex-start;gap:2px}
   .cart-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:58px}
@@ -1575,7 +1567,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 
 /* Every pill a person taps is at least 44px tall. */
 .cart-remove,.cart-summary .cart-back,.checkout-box .cart-back,.buybox__note a,.sort__link{min-height:44px}
-@media(max-width:760px){.cart-hero .cart-back{width:44px;min-height:44px}.sort__link{min-height:44px}}
+@media(max-width:760px){.sort__link{min-height:44px}}
 /* Labels on tinted tiles and panels keep AA contrast. */
 .acct-panel--me .fact__k,.pdp__facts .fact__k{color:var(--v-text)}
 #resend-form.otp__resend{background:#fff}
