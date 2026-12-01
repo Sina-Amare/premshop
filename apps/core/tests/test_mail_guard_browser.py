@@ -1,7 +1,9 @@
 from datetime import UTC, datetime
+from io import BytesIO
 
 import pytest
 from django.urls import reverse
+from PIL import Image
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
@@ -12,6 +14,31 @@ from apps.core.tests.test_status_tones import assert_panel_notice
 from apps.orders.tests.test_customer_browser import context_for
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+
+def icon_ink(pill) -> float:
+    """Share of the pill's 14px icon box, at its inline start, drawn off its own tint.
+
+    The triangle is a CSS mask, so a broken mask leaves the box empty while the
+    computed style still names it."""
+    edge, width = pill.evaluate(
+        "el => {const css = getComputedStyle(el);"
+        " return [parseFloat(css.borderRightWidth) + parseFloat(css.paddingRight),"
+        " el.getBoundingClientRect().width];}"
+    )
+    image = Image.open(BytesIO(pill.screenshot())).convert("RGB")
+    scale = image.width / width
+    start, side = image.width - round(edge * scale), round(14 * scale)
+    x, y = start + round(2 * scale), image.height // 2
+    tint = image.crop((x, y, x + 1, y + 1)).tobytes()
+    # Only the centred square: the pill's own border lines would count as ink.
+    top = (image.height - side) // 2
+    pixels = image.crop((start - side, top, start, top + side)).tobytes()
+    drawn = [
+        sum(abs(a - b) for a, b in zip(pixels[i : i + 3], tint, strict=True)) > 90
+        for i in range(0, len(pixels), 3)
+    ]
+    return sum(drawn) / len(drawn)
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -61,6 +88,7 @@ def test_mail_panel_states_and_private_address_search(
                 '#panel-problem-icon")'
             )
             expect(page.locator("#panel-problem-icon use")).to_have_attribute("href", "#i-alert")
+            assert icon_ink(pill) > 0.05
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.evaluate("document.fonts.ready")
