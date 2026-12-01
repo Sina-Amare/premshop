@@ -201,3 +201,40 @@ def test_the_detector_reports_each_kind_of_defect(browser):
         "page wider than the screen",
     ):
         assert any(finding.startswith(kind) for finding in found), (kind, found)
+
+
+# Every frame of the card shuffle on the "other products" band: each card's box beside the heading.
+SHUFFLE = """() => {
+  const band = document.querySelector('.v-more-banner');
+  const range = document.createRange();
+  range.selectNodeContents(band.querySelector('h2'));
+  const text = range.getBoundingClientRect();
+  const cards = [...band.querySelectorAll('.v-shuffle__card')];
+  const crossing = [];
+  for (let t = 0; t < 8000; t += 200) {
+    for (const card of cards) {
+      card.getAnimations().forEach(a => { a.pause(); a.currentTime = t; });
+      const r = card.getBoundingClientRect();
+      if (r.width && r.right > text.left && r.left < text.right) crossing.push([t, Math.round(r.right), Math.round(text.left)]);
+    }
+  }
+  return {shown: cards.some(c => c.getBoundingClientRect().width > 0), crossing};
+}"""
+
+
+def test_the_shuffled_cards_never_cross_the_band_heading(browser, live_server, shop):
+    # The cards slide a fixed distance; on a phone their box is narrower than that distance.
+    shown = []
+    for width in (*WIDTHS, 375):
+        context = context_for(browser, live_server, width, None)
+        page = context.new_page()
+        try:
+            page.goto(live_server.url + "/p/jetbrains-all-products-pack/")
+            found = page.evaluate(SHUFFLE)
+            assert not found["crossing"], (width, found["crossing"][:3])
+            if found["shown"]:
+                shown.append(width)
+        finally:
+            context.close()
+    # A width where the art is hidden proves nothing about the cards.
+    assert 390 in shown, shown

@@ -1105,6 +1105,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   100%{transform:translateX(0) rotate(-10deg);z-index:5}
 }
 @media(max-width:760px){.v-shuffle{--card:42px;--step:26px;height:76px}.v-shuffle__card{border-radius:12px}}
+/* Below 420px the band leaves the art less room than the cards travel, so they slide a shorter way. */
+@media(max-width:420px){.v-shuffle{--card:36px;--step:14px}}
 
 /* Offers, in tune with the department banners: same size, corners and flat colour with one soft light, painted in the system's amber; only its art is its own. */
 .v-offers-band{background:#fffaf5;border-block:1px solid #fbe3d1;padding-block:48px 56px}
