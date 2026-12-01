@@ -2783,3 +2783,6 @@ msgstr "The shop and SMTP2GO show different cycle start dates."
 
 msgid "ظرفیت ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم."
 msgstr "SMTP2GO has reached its monthly limit. Only security emails will still be attempted."
+
+msgid "تمدید"
+msgstr "Renewal"

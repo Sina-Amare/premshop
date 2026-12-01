@@ -124,6 +124,10 @@ def _owes_refund() -> Exists:
     )
 
 
+def _has_renewal() -> Exists:
+    return Exists(OrderItem.objects.filter(order_id=OuterRef("pk"), renews__isnull=False))
+
+
 def queue_overview(user: Any) -> list[dict[str, Any]]:
     """The order work the panel's home counts, by order, each linked to the tab that holds it.
     A count of nothing reads grey, so colour marks only work that exists."""
@@ -179,7 +183,7 @@ def queue_tab(request: HttpRequest) -> str:
     if request.GET.get("q", "").strip():
         return "all"
     value = request.GET.get("tab", "queued")
-    tabs = {*_QUEUE_STATES, "all"}
+    tabs = {*_QUEUE_STATES, "renewals", "all"}
     # Refunds answer only an operator who may see refunds, whatever link was followed.
     if request.user.has_perm("payments.view_refund"):
         tabs.add("refunds")
@@ -831,7 +835,16 @@ class OrderAdmin(ModelAdmin):
             expires, cost = item.expires_at, 0
         else:
             days = item.product_snapshot.get("duration_days")
-            expires = timezone.localdate() + timedelta(days=days) if days else None
+            start = timezone.localdate()
+            # A renewal continues the renewed subscription while it still runs.
+            renewed_end = (
+                OrderItem.objects.filter(pk=item.renews_id)
+                .values_list("expires_at", flat=True)
+                .first()
+            )
+            if renewed_end and renewed_end >= start:
+                start = renewed_end
+            expires = start + timedelta(days=days) if days else None
             cost = int(item.cost_snapshot)
         form = DeliveryForm(
             request.POST if request.method == "POST" else None,
@@ -976,7 +989,9 @@ class OrderAdmin(ModelAdmin):
             ("queued", _("در صف انجام")),
             ("waiting", _("منتظر اطلاعات مشتری")),
             ("claims", _("درخواست تعویض")),
+            ("renewals", _("تمدید")),
         ]
+        flags["renewals"] = _has_renewal()
         if request.user.has_perm("payments.view_refund"):
             flags["refunds"] = _owes_refund()
             names.append(("refunds", _("بازپرداخت")))
@@ -1073,7 +1088,9 @@ class OrderAdmin(ModelAdmin):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Order]:
         queryset = super().get_queryset(request)
-        items = OrderItem.objects.defer("customer_input").select_related("plan__product", "refund")
+        items = OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
+            "plan__product", "refund", "renews"
+        )
         tab_filters = False
         if request.resolver_match and request.resolver_match.url_name == "orders_order_changelist":
             tab = queue_tab(request)
@@ -1089,6 +1106,10 @@ class OrderAdmin(ModelAdmin):
                         filter=Q(items__refund__status=Refund.Status.OWED),
                     )
                 ).order_by("queue_first", "pk")
+            elif tab == "renewals":
+                tab_filters = True
+                items = items.filter(renews__isnull=False)
+                queryset = queryset.filter(_has_renewal())
             elif tab in _QUEUE_STATES:
                 state = _QUEUE_STATES[tab]
                 tab_filters = True
