@@ -333,3 +333,29 @@ def test_customer_delivery_states_fit_and_do_not_leak(
             ).to_have_count(0)
     finally:
         context.close()
+
+
+def test_the_emailed_button_fills_the_code_in_and_leaves_it_out_of_the_address(
+    browser, https_server, buyer, plan, operator, mailoutbox
+):
+    """The code rides after '#', which the browser never sends; the page fills it in once."""
+    order, _ = delivered(buyer, plan, operator)
+    context, _ = customer_context(browser, https_server, buyer, 390)
+    page = context.new_page()
+    detail = https_server + reverse("order-detail", args=[order.order_number])
+    seen = []
+    page.on("request", lambda request: seen.append(request.url))
+    try:
+        page.goto(detail)
+        page.get_by_role("button", name="فرستادن کد به ایمیل").click()
+        expect(page.locator("#order-delivery [role=status]")).to_be_visible()
+        code = code_from_mail()
+        # The email's button opens a fresh page, as a tap in the mail app does.
+        opened = context.new_page()
+        opened.on("request", lambda request: seen.append(request.url))
+        opened.goto(detail + "#code=" + code)
+        expect(opened.locator("#order-delivery .form-ok")).to_contain_text("کد تأیید شد.")
+        assert "#code=" not in opened.url
+        assert not [url for url in seen if code in url]
+    finally:
+        context.close()

@@ -234,17 +234,18 @@ def test_every_font_stack_names_platform_faces_after_vazirmatn(name):
         assert faces[0] == "Vazirmatn", f"the brand face must be preferred: {stack}"
         assert faces[-1] in {"sans-serif", "serif"}, f"no generic family at the end: {stack}"
         assert len(faces) >= 5, f"too few fallbacks to cover every platform: {stack}"
-        assert {"Vazir", "IRANSans", "-apple-system", "Tahoma", "Arial"} <= set(faces)
-        # Without a Persian face installed, Apple's system face and Tahoma draw Persian at
-        # reading size; Arial and Microsoft Sans Serif draw it small and cramped. Segoe UI is
-        # out at the owner's word (2026-12-01).
+        assert {"Vazir", "IRANSans", "-apple-system", "Segoe UI", "Tahoma", "Arial"} <= set(faces)
+        # Without a Persian face installed, Apple's system face, then Segoe UI on Windows 10
+        # and 11 (the owner's pick for desktop Gmail, 2026-12-01), then Tahoma draw Persian at
+        # reading size; Arial and Microsoft Sans Serif draw it small and cramped.
         assert (
             faces.index("Vazir")
             < faces.index("-apple-system")
+            < faces.index("Segoe UI")
             < faces.index("Tahoma")
             < faces.index("Arial")
         )
-        assert "Microsoft Sans Serif" not in faces and "Segoe UI" not in faces
+        assert "Microsoft Sans Serif" not in faces
 
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
