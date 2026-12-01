@@ -16,7 +16,7 @@
 {% endif %}
 {% if mail_quota.provider_enabled %}
 {% if mail_quota.provider_read_at %}
-<p>{% translate "شمارش ماهانه‌ی SMTP2GO:" %} {{ mail_quota.provider_used|fa_digits }} {% translate "از" %} {{ mail_quota.provider_allowance|fa_digits }} · {% translate "آخرین خواندن:" %} {{ mail_quota.provider_read_at|jalali }} {{ mail_quota.provider_read_at|time:"H:i"|fa_digits }}</p>
+<p>{% translate "شمارش ماهانه‌ی SMTP2GO:" %} <bdi>{{ mail_quota.provider_used|fa_digits }}</bdi> {% translate "از" %} {{ mail_quota.provider_allowance|fa_digits }} · {% translate "آخرین خواندن:" %} {{ mail_quota.provider_read_at|jalali }} {{ mail_quota.provider_read_at|time:"H:i"|fa_digits }}</p>
 {% endif %}
 {% if mail_quota.provider_error == "gap" %}<p>{% translate "تعداد ایمیل‌های ثبت‌شده در فروشگاه و SMTP2GO بیش از ۵ گیرنده اختلاف دارد." %}</p>
 {% elif mail_quota.provider_error == "failed" %}<p>{% translate "آخرین تلاش برای خواندن شمارش SMTP2GO ناموفق بود." %}</p>

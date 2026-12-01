@@ -119,3 +119,22 @@ def test_local_count_wins_and_previous_cycle_does_not_carry(monkeypatch, setting
         send("payment_confirmed")
     with travel(datetime(2027, 1, 2, tzinfo=UTC), tick=False):
         assert send("payment_confirmed") == 1
+
+
+def test_the_provider_count_keeps_its_place_after_the_latin_name():
+    # Persian digits right after "SMTP2GO:" join its left-to-right run and land on the
+    # wrong side of the name and its colon; isolated, the count reads after them.
+    from django.template.loader import render_to_string
+
+    now = datetime.now(UTC)
+    quota = {
+        **dict.fromkeys(("daily", "monthly"), 0),
+        **dict.fromkeys(("daily_reset", "monthly_reset", "provider_read_at"), now),
+        "daily_limit": 200,
+        "monthly_limit": 1000,
+        "provider_enabled": True,
+        "provider_used": 28,
+        "provider_allowance": 1000,
+    }
+    html = render_to_string("admin/mail_quota_notice.html", {"tone": "info", "mail_quota": quota})
+    assert "SMTP2GO:" in html and "<bdi>۲۸</bdi>" in html
