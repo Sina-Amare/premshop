@@ -86,8 +86,8 @@ def test_a_delay_after_the_holiday_still_goes(buyer, plan, operator, both_channe
     a_holiday_comes_and_goes(operator)
     act(orders.delay_supply, item, operator, hours=2, note=NOTE)
     Notification.objects.exclude(template_name="supply_delayed").update(status="sent")
-    assert send_all() == 2
-    assert len(mail.outbox) == 1 and len(both_channels.sent) == 1
+    assert send_all() == 1
+    assert not mail.outbox and len(both_channels.sent) == 1
 
 
 def test_a_notice_created_after_a_later_event_has_no_rows(buyer, plan, operator):

@@ -167,8 +167,9 @@ def test_a_refused_send_now_leaves_the_notice_to_the_minute_run(
     linked(buyer)
     with caplog.at_level(logging.WARNING, logger="apps.notifications.services"):
         services.enqueue_event("payment_confirmed", 65, placed(buyer, plan).pk)
-    # Both rows are saved and the minute run sends them: only the head start is lost.
-    assert Notification.objects.filter(status="pending").count() == 2
+    # Both rows are saved for the minute run, with only Telegram immediately due.
+    assert Notification.objects.get(channel="telegram").status == "pending"
+    assert Notification.objects.get(channel="email").status == "held"
     assert [r.levelname for r in caplog.records if r.name == services.logger.name] == ["WARNING"]
 
 
@@ -264,8 +265,9 @@ def test_the_email_quota_wait_leaves_telegram_alone(queued, telegram, monkeypatc
         raise MailQuotaExceeded
 
     monkeypatch.setattr(services, "send_templated_email", full)
+    services.discover_confirmations()
     services.send_due_notifications()
-    email = Notification.objects.get(channel="email")
+    email = Notification.objects.get(template_name="purchase_confirmation")
     assert email.next_attempt_at > timezone.now() + timedelta(minutes=14)
     queued.refresh_from_db()
     assert queued.next_attempt_at <= timezone.now()
@@ -275,6 +277,9 @@ def test_the_email_quota_wait_leaves_telegram_alone(queued, telegram, monkeypatc
     send_order_notifications.call_local()
     queued.refresh_from_db()
     assert queued.status == "sent"
-    assert set(Notification.objects.filter(channel="email").values_list("status", flat=True)) == {
-        "pending"
-    }
+    email.refresh_from_db()
+    assert email.status == "pending"
+    assert (
+        Notification.objects.get(template_name=queued.template_name, channel="email").status
+        == "skipped"
+    )

@@ -20,6 +20,8 @@ class Notification(models.Model):
 
     class Status(models.TextChoices):
         PENDING = "pending", _("در انتظار")
+        HELD = "held", _("در انتظار نتیجه‌ی تلگرام")
+        SKIPPED = "skipped", _("نیازی به ارسال نبود")
         SENT = "sent", _("ارسال‌شده")
         FAILED = "failed", _("ناموفق")
 
@@ -90,7 +92,7 @@ class Notification(models.Model):
                 name="notification_template_valid",
             ),
             models.CheckConstraint(
-                condition=Q(status__in=["pending", "sent", "failed"]),
+                condition=Q(status__in=["pending", "held", "skipped", "sent", "failed"]),
                 name="notification_status_valid",
             ),
             models.CheckConstraint(
