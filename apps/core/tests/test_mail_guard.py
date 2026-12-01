@@ -145,6 +145,18 @@ def test_attempt_cleanup_keeps_the_last_90_days():
     assert not MailAttempt.objects.exists()
 
 
+def test_provider_readings_are_kept_90_days_too():
+    """A reading lands every five minutes, about 105,000 rows a year."""
+    from apps.core.models import MailCycleReading
+    from apps.core.tasks import clean_mail_attempts
+
+    now = datetime.now(UTC)
+    for started in (now - timedelta(days=91), now):
+        MailCycleReading.objects.create(started_at=started, read_at=started, outcome="failed")
+    clean_mail_attempts.call_local()
+    assert list(MailCycleReading.objects.values_list("started_at", flat=True)) == [now]
+
+
 def test_the_mail_list_and_its_page_print_the_service_code_in_persian(client, django_user_model):
     from apps.core.models import MailAttempt
 

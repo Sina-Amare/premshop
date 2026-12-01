@@ -13,12 +13,12 @@ def clean_expired_sessions() -> None:
 
 @db_periodic_task(crontab(hour="3", minute="15"))
 def clean_mail_attempts() -> int:
-    from apps.core.models import MailAttempt
+    from apps.core.models import MailAttempt, MailCycleReading
 
-    deleted, _ = MailAttempt.objects.filter(
-        created_at__lt=timezone.now() - timedelta(days=90)
-    ).delete()
-    return deleted
+    cutoff = timezone.now() - timedelta(days=90)
+    deleted, _ = MailAttempt.objects.filter(created_at__lt=cutoff).delete()
+    readings, _ = MailCycleReading.objects.filter(started_at__lt=cutoff).delete()
+    return deleted + readings
 
 
 @db_periodic_task(crontab(minute="*/5"))
