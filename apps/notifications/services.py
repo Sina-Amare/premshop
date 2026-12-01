@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.cart.services import renewable
 from apps.catalog.models import Product
 from apps.core import support, telegram
 from apps.core import telegram_emoji as emoji
@@ -293,9 +294,15 @@ def queue_renewal_reminders() -> int:
                 expires_at=today + timedelta(days=days),
             )
             .exclude(pk__in=renewed_items().values("pk"))
+            .defer("customer_input")
+            .select_related("plan__product")
             .order_by("pk")
         )
-        for item_id, order_id, ends in due.values_list("pk", "order_id", "expires_at"):
+        # The message links to the order page's renewal button, so it waits on the same test.
+        for item in due:
+            if not renewable(item):
+                continue
+            item_id, order_id, ends = item.pk, item.order_id, item.expires_at
             occurrence = f"{item_id}-{ends:%Y%m%d}-{days}"
             try:
                 queued += (

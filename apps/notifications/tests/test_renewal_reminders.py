@@ -74,6 +74,15 @@ def test_no_reminder_for_a_product_that_cannot_be_renewed(buyer, plan, operator)
     assert not reminders().exists()
 
 
+@pytest.mark.parametrize("change", [{"is_available": False}, {"stock_quantity": 0}])
+def test_no_reminder_while_the_order_page_offers_no_renewal(buyer, plan, operator, change):
+    renewable(plan)
+    delivered(buyer, plan, operator)
+    type(plan).objects.filter(pk=plan.pk).update(**change)
+    run_on(ENDS)
+    assert not reminders().exists()
+
+
 @pytest.mark.parametrize(
     "status, reason",
     [
