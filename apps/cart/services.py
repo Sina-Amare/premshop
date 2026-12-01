@@ -170,9 +170,7 @@ def renew(request: HttpRequest, *, item_id: int) -> CartItem:
         raise PermissionDenied
     cart = cast(Cart, _locked_cart(request, create=True))
     item = (
-        OrderItem.objects.select_related("plan__product")
-        .filter(pk=item_id, order__user_id=user_id)
-        .first()
+        OrderItem.objects.defer("customer_input").filter(pk=item_id, order__user_id=user_id).first()
     )
     if item is None:
         raise PermissionDenied
