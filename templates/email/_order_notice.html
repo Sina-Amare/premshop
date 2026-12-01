@@ -9,5 +9,5 @@
     </td>
   </tr>
 </table>
-{% include "email/_button.html" with url=order_url label="مشاهده‌ی سفارش" %}
+{% include "email/_button.html" with url=order_url label=button_label|default:"مشاهده‌ی سفارش" %}
 </div>

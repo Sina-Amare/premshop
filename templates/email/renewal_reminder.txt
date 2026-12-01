@@ -1,0 +1,10 @@
+{% load fa order_tones %}PremShop
+{% if ends_today %}امروز روز آخر اشتراک است{% else %}یک هفته تا پایان اشتراک{% endif %}
+محصول: {{ product_name }}، {{ plan_title }}
+شماره‌ی سفارش: {{ order_number|fa_digits }}
+{% if pill_state %}وضعیت: {{ pill_state|state_label }}
+{% endif %}اشتراک شما تا {{ ends_on|jalali }} فعال است. اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.
+تمدید اشتراک:
+{{ order_url }}
+
+پشتیبانی در تلگرام: {{ support.telegram }}

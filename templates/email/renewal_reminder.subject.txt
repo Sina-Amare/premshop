@@ -1,0 +1,1 @@
+{% load fa %}اشتراک {{ product_name }} {% if ends_today %}امروز{% else %}{{ ends_on|jalali }}{% endif %} تمام می‌شود
