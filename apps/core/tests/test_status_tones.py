@@ -20,6 +20,7 @@ from apps.orders.models import UnpaidExpirySweep
 from apps.orders.services import OrderLine
 from apps.orders.status import ICON
 from apps.orders.tests.conftest import buyer as buyer
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
 from apps.orders.tests.conftest import plan as plan
 from apps.orders.tests.test_customer_browser import context_for
 from apps.orders.tests.test_paid_cancellation import paid_order
