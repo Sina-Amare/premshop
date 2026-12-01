@@ -716,9 +716,7 @@ LAST_WORDS = """() => {
 
 
 @pytest.mark.parametrize("width", [390, 1151, 1440])
-def test_the_faq_intro_keeps_its_closing_verb_with_the_word_before_it(
-    browser, live_server, width
-):
+def test_the_faq_intro_keeps_its_closing_verb_with_the_word_before_it(browser, live_server, width):
     page = browser.new_page(viewport={"width": width, "height": 900})
     try:
         page.goto(live_server.url + "/faq/")
@@ -726,5 +724,25 @@ def test_the_faq_intro_keeps_its_closing_verb_with_the_word_before_it(
         assert page.evaluate(STYLED)
         email, verb = page.evaluate(LAST_WORDS)
         assert abs(email - verb) < 2, (email, verb)
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width", [1151, 1440])
+def test_the_request_card_keeps_its_button_label_on_one_line(
+    browser, live_server, discounted, width
+):
+    page = browser.new_page(viewport={"width": width, "height": 900})
+    try:
+        page.goto(live_server.url + "/c/fun/")
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate(STYLED)
+        # The label's words, by the line each is drawn on.
+        tops = page.locator(".grid > .v-request .v-hero__help").evaluate(
+            "el => { const range = document.createRange();"
+            " range.selectNodeContents(el.lastChild);"
+            " return [...range.getClientRects()].map(rect => Math.round(rect.top)); }"
+        )
+        assert len(set(tops)) == 1, tops
     finally:
         page.close()

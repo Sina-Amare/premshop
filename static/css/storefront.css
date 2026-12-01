@@ -1513,7 +1513,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .v-request .v-hero__help{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border:0;border-radius:999px;background:var(--v-accent);color:#fff;font-size:14px;font-weight:700;box-shadow:0 12px 24px -16px var(--v-accent);transition:background-color 140ms ease-out}
 .v-request .v-hero__help:hover{background:#1d4bb8;color:#fff}
 .v-request .v-hero__help .v-icon{width:18px;height:18px;color:#fff}
-.grid>.v-request{flex-direction:column;justify-content:center;margin:0;text-align:center}
+.grid>.v-request{flex-direction:column;justify-content:center;margin:0;padding-inline:14px;text-align:center}
+.grid>.v-request p{text-wrap:balance}
 .v-request-band{padding-block:40px 48px}
 .v-request-band .v-request{flex-wrap:nowrap}
 .v-request-band .v-request p{flex:1;font-size:21px}
@@ -1527,7 +1528,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .v-request-band .v-request p{font-size:17px}
 }
 .v-request a.v-hero__help .v-icon{flex:none;width:18px;height:18px;color:#fff}
-.grid>.v-request a.v-hero__help{width:100%;justify-content:center;padding-inline:12px;line-height:1.5}
+.grid>.v-request a.v-hero__help{width:100%;justify-content:center;padding-inline:12px;font-size:13px;line-height:1.5}
 @media(max-width:760px){.grid>.v-request a.v-hero__help{padding-block:8px;font-size:12px}.grid>.v-request a.v-hero__help .v-icon{display:none}}
 .v-request a.v-hero__help .v-icon{padding:0;border:0}
 
