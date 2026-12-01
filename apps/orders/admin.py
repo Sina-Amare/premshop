@@ -124,8 +124,15 @@ def _owes_refund() -> Exists:
     )
 
 
+# A renewal is the operator's work from payment until delivery; after that it is history.
+_RENEWAL_WORK = {
+    "renews__isnull": False,
+    "status__in": [_QUEUE_STATES["queued"], _QUEUE_STATES["waiting"]],
+}
+
+
 def _has_renewal() -> Exists:
-    return Exists(OrderItem.objects.filter(order_id=OuterRef("pk"), renews__isnull=False))
+    return Exists(OrderItem.objects.filter(order_id=OuterRef("pk"), **_RENEWAL_WORK))
 
 
 def queue_overview(user: Any) -> list[dict[str, Any]]:
@@ -1110,7 +1117,7 @@ class OrderAdmin(ModelAdmin):
                 ).order_by("queue_first", "pk")
             elif tab == "renewals":
                 tab_filters = True
-                items = items.filter(renews__isnull=False)
+                items = items.filter(**_RENEWAL_WORK)
                 queryset = queryset.filter(_has_renewal())
             elif tab in _QUEUE_STATES:
                 state = _QUEUE_STATES[tab]

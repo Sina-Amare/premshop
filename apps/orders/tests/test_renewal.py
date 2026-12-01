@@ -203,6 +203,17 @@ def test_the_queue_has_a_renewal_tab_with_the_renewed_end_date(client, operator,
     assert "tab=renewals" in client.get(reverse("admin:orders_order_changelist")).content.decode()
 
 
+def test_the_renewal_tab_holds_only_renewals_still_to_deliver(client, operator, renewal):
+    deliver(renewal, operator, expires_at=timezone.localdate() + timedelta(days=40))
+    client.force_login(operator)
+    page = client.get(reverse("admin:orders_order_changelist"), {"tab": "renewals"})
+    assert reverse("admin:orders_order_change", args=[renewal.order_id]) not in (
+        page.content.decode()
+    )
+    counts = {tab["name"]: tab["count"] for tab in page.context["queue_tabs"]}
+    assert counts["renewals"] == 0
+
+
 def expiry_offered(client, operator, item):
     client.force_login(operator)
     page = client.get(reverse("admin:orders_order_deliver", args=[item.order_id, item.pk]))
