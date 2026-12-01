@@ -2,12 +2,14 @@ from apps.core.email import render_email
 from apps.core.views import EMAIL_PREVIEWS
 
 
-def test_delivery_code_is_a_whole_selectable_value_in_the_body_only():
+def test_delivery_code_leads_the_subject_and_is_one_selectable_value_in_the_body():
+    # Gmail and iOS offer their own copy control for a code they find in the subject; the
+    # code works only in the signed-in session that asked for it, for ten minutes.
     code = "039271"
     subject, text, html = render_email(
         "delivery_code", {**EMAIL_PREVIEWS["delivery_code"], "code": code}
     )
-    assert code not in subject
+    assert subject.startswith(code + " ")
     assert code in text.splitlines()
     assert "user-select:all" in html
     assert 'dir="ltr"' in html

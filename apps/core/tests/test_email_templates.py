@@ -60,6 +60,8 @@ def test_every_template_renders_all_three_parts(name):
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
 def test_a_subject_prints_its_numbers_in_persian_digits(name):
     subject, _, _ = render_email(name, EMAIL_PREVIEWS[name])
+    # The delivery code is the one Latin number: it is typed or pasted exactly as sent.
+    subject = subject.replace(str(EMAIL_PREVIEWS[name].get("code", "")), "", 1)
     assert not any(char in "0123456789" for char in subject), subject
 
 
