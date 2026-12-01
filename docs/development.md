@@ -14,7 +14,6 @@ How to set up, run, test and build PremShop. How the code is organised is in [ar
 - [Front-end assets](#front-end-assets)
 - [Translations](#translations)
 - [Production image](#production-image)
-- [Private notes backup](#private-notes-backup)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
