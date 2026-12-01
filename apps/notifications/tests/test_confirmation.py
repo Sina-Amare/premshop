@@ -25,7 +25,7 @@ from apps.orders.models import Order
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("seeded_pages")]
 
 
 def another_order(plan, index):

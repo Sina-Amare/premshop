@@ -8,7 +8,7 @@ from django.db import connection
 from apps.cms.models import Page
 from apps.core.content import PLACEHOLDER
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("seeded_pages")]
 
 
 def test_initial_content_is_private_and_the_refund_draft_cannot_be_published():

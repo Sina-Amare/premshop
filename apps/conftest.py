@@ -244,3 +244,24 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if "browser" in getattr(item, "fixturenames", ()):
             item.add_marker(pytest.mark.browser)
+
+
+@pytest.fixture
+def seeded_pages():
+    """The pages these tests read come from the cms data migrations, and a transactional
+    test that ran earlier on the same worker empties the database, those rows included.
+    Replay the migrations' data steps, in order, when the pages are gone."""
+    from django.apps import apps
+    from django.db.migrations.loader import MigrationLoader
+    from django.db.migrations.operations import RunPython
+
+    from apps.cms.models import Page
+
+    if Page.objects.exists():
+        return
+    loader = MigrationLoader(connection)
+    with connection.schema_editor(atomic=False) as editor:
+        for key in sorted(k for k in loader.disk_migrations if k[0] == "cms"):
+            for operation in loader.disk_migrations[key].operations:
+                if isinstance(operation, RunPython):
+                    operation.code(apps, editor)
