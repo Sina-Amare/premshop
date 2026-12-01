@@ -279,7 +279,7 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
     background:var(--notice-bg);
     color:var(--notice-text);
 }
-.panel-flash,.order-reference-warning,.holiday-error,.order-expiry,[data-mail-quota]{
+.panel-flash,.order-reference-warning,.holiday-error,.order-expiry{
     display:flex;
     align-items:flex-start;
     gap:8px;
@@ -301,4 +301,6 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 }
 .panel-notice__body{min-inline-size:0;overflow-wrap:anywhere;line-height:1.75}
 html body .panel-notice__body a{color:inherit;text-decoration:underline}
-@media(max-width:520px){:is([data-mail-quota],.order-expiry){flex-direction:column;gap:4px}}
+[data-mail-quota] :is(.panel-notice__body,.panel-notice__cue){line-height:inherit}
+[data-mail-quota] h2{display:flex;align-items:center;gap:8px}
+@media(max-width:520px){.order-expiry{flex-direction:column;gap:4px}}

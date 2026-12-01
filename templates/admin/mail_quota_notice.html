@@ -1,8 +1,7 @@
 {% load i18n fa %}
 <section role="status" data-mail-quota data-panel-notice="{{ tone }}">
-{% include "admin/notice_cue.html" with tone=tone only %}
 <div class="panel-notice__body">
-<h2>{% translate "وضعیت ارسال ایمیل" %}</h2>
+<h2>{% include "admin/notice_cue.html" with tone=tone only %} {% translate "وضعیت ارسال ایمیل" %}</h2>
 {% if mail_quota.unavailable %}
 <p>{% translate "تعداد ایمیل‌های ارسالی خوانده نشد. تا رفع مشکل فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم. تنظیمات و اتصال پایگاه داده را بررسی کنید." %}</p>
 {% else %}
