@@ -31,3 +31,11 @@ def test_every_email_heading_has_the_same_style():
 def test_only_the_live_delivery_notice_has_a_preview():
     assert "delivery_completed" in EMAIL_PREVIEWS
     assert "item_delivered" not in EMAIL_PREVIEWS
+
+
+def test_receipt_specs_read_as_label_and_value_rows_like_the_lines_around_them():
+    # A bare <dl> takes the mail client's default indent: the value sat 40px in, on a line
+    # of its own, while every other fact in the terms is one "label: value" row.
+    html = render_email("purchase_confirmation", EMAIL_PREVIEWS["purchase_confirmation"])[2]
+    assert "<dd" not in html
+    assert '<p style="margin:0;">مدت: ۳۰ روز</p>' in html

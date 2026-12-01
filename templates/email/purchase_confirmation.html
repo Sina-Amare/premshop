@@ -32,7 +32,7 @@ cannot change (ADR-0010). What the buyer needs now leads; the frozen terms follo
 {% if line.facts.delivery_note %}<div>{{ line.facts.delivery_note|markdown:"45" }}</div>{% elif line.facts.delivery_hours %}<p style="margin:0;">تحویل تا {{ line.facts.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت</p>{% endif %}
 {% if line.warranty %}<p style="margin:0;">گارانتی: {{ line.warranty }}</p>{% endif %}
 {% if line.facts.telegram_required %}<p style="margin:0;">پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.</p>{% endif %}
-{% if line.facts.specs %}<dl>{% for spec in line.facts.specs %}<dt>{{ spec.title|bdi }}</dt><dd>{{ spec.value|bdi }}</dd>{% endfor %}</dl>{% endif %}
+{% for spec in line.facts.specs %}<p style="margin:0;">{{ spec.title|bdi }}: {{ spec.value|bdi }}</p>{% endfor %}
 {% if line.facts.usage_notes %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">نکات استفاده</h4><div>{{ line.facts.usage_notes|markdown:"56" }}</div>{% endif %}
 {% if line.facts.refund_note %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">شرایط لغو و بازگشت وجه</h4><div>{{ line.facts.refund_note|markdown:"56" }}</div>{% endif %}
 {% if line.facts.full_description %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">توضیحات محصول</h4><div>{{ line.facts.full_description|markdown:"56" }}</div>{% endif %}
