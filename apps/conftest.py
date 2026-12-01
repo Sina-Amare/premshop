@@ -247,7 +247,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture
-def seeded_pages():
+def seeded_pages() -> None:
     """The pages these tests read come from the cms data migrations, and a transactional
     test that ran earlier on the same worker empties the database, those rows included.
     Replay the migrations' data steps, in order, when the pages are gone."""
