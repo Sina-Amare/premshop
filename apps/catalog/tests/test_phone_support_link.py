@@ -214,13 +214,15 @@ def test_a_wide_screen_keeps_the_header_it_had(browser, live_server, shop, width
         if width == 1440:
             shoot(page, url, tmp_path / "home-1440.png")
         # What this step added is out of the picture at this width: without it, the same pixels.
-        before = header.screenshot()
+        # Both shots wait for the web font and hold animations, or a late font tells them apart.
+        page.evaluate("document.fonts.ready")
+        before = header.screenshot(animations="disabled")
         page.evaluate(
             "document.querySelectorAll('.v-navline .v-support, .v-mobile-cats__faq')"
             ".forEach(added => added.remove())"
         )
         assert page.locator(".v-mobile-cats__faq").count() == 0
-        assert header.screenshot() == before
+        assert header.screenshot(animations="disabled") == before
     finally:
         page.close()
 

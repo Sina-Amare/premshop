@@ -11,7 +11,11 @@ from apps.orders.tests.test_customer_browser import context_for
 from apps.orders.tests.test_purchase_record import offer as offer
 from apps.orders.tests.test_purchase_record import policies as policies
 
-pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.browser,
+    pytest.mark.usefixtures("seeded_pages"),
+]
 
 
 def fonts_in_place(page):
