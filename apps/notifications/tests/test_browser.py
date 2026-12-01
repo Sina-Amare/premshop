@@ -28,7 +28,10 @@ def test_confirmation_long_content_and_panel_states(
     try:
         page.set_content(html)
         expect(page.locator("h1")).to_contain_text("ثبت شد")
-        expect(page.get_by_text("پایان شرایط", exact=False)).to_be_visible()
+        # However long the saved terms, the receipt carries none of them and links to the
+        # order page's fold instead (owner, 2026-12-01).
+        expect(page.get_by_text("پایان شرایط", exact=False)).to_have_count(0)
+        expect(page.get_by_role("link", name="شرایط هنگام خرید")).to_be_visible()
         assert not page.locator("details").count()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"confirmation-long-{width}.png"), full_page=True)
