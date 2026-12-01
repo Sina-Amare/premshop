@@ -989,7 +989,7 @@ svg.stars--big{inline-size:150px;block-size:30px}
 .v-page-hero{position:relative;overflow:hidden;padding:38px 42px;border-radius:24px;color:#fff;background:radial-gradient(circle at 8% 120%,rgb(255 255 255/.17),transparent 50%),var(--v-accent)}
 .v-page-hero>:not(.v-page-hero__mark){position:relative;z-index:1}
 .v-page-hero .page-head__title{font-size:40px;line-height:1.4;color:#fff}
-.v-page-hero .page-head__intro{max-width:40rem;font-size:17px;line-height:1.95;color:rgb(255 255 255/.9)}
+.v-page-hero .page-head__intro{max-width:40rem;font-size:17px;line-height:1.95;color:rgb(255 255 255/.9);text-wrap:balance}
 .v-page-hero .page-head__intro a{color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:5px}
 .v-page-hero__mark{position:absolute;inset-inline-end:46px;inset-block-start:50%;transform:translateY(-50%) rotate(-10deg);font:800 210px/1 var(--font-head);color:rgb(255 255 255/.15);pointer-events:none}
 .v-page-hero__mark .v-icon{display:block;width:160px;height:160px}
