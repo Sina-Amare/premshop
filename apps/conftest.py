@@ -264,4 +264,5 @@ def seeded_pages() -> None:
         for key in sorted(k for k in loader.disk_migrations if k[0] == "cms"):
             for operation in loader.disk_migrations[key].operations:
                 if isinstance(operation, RunPython):
-                    operation.code(apps, editor)
+                    # The current registry stands in for the historical one, as the tests do.
+                    operation.code(apps, editor)  # type: ignore[arg-type]
