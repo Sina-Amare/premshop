@@ -287,3 +287,11 @@ def test_panel_schedule_switches_at_the_end_without_a_restart(admin_client, medi
     assert Banner.active() is None
     assert statuses() == {"Summer": ended, "Evening": ended, "Latest": ended}
     assert "no-store" in admin_client.get(list_url)["Cache-Control"]
+
+
+def test_the_panel_lists_the_schedule_in_the_persian_calendar(admin_client, media):
+    assert admin_client.post(add_url(), payload()).status_code == 302
+    html = admin_client.get(reverse("admin:catalog_banner_changelist")).content.decode()
+    assert "۸ آذر ۱۴۰۵، ۱۸:۰۰" in html
+    assert "۸ آذر ۱۴۰۵، ۲۰:۰۰" in html
+    assert "نوامبر" not in html
