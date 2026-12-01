@@ -36,9 +36,10 @@ def another_order(plan, index):
 @pytest.mark.parametrize(
     "destination", [r"\/contact/", "&#47;contact/", "&sol;contact/", "&#x2f;contact/"]
 )
-def test_encoded_frozen_product_and_policy_links_are_absolute(
+def test_frozen_texts_stay_on_the_order_and_out_of_the_receipt(
     buyer, plan, policies, settings, destination
 ):
+    # The receipt points to the order page's saved terms instead (owner, 2026-12-01).
     settings.SITE_URL = "https://shop.example.test"
     source = f"[contact]({destination})"
     Product.objects.filter(pk=plan.product_id).update(full_description=source)
@@ -46,8 +47,8 @@ def test_encoded_frozen_product_and_policy_links_are_absolute(
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
     services.discover_confirmations()
     row = Notification.objects.get()
-    assert row.text_body.count("https://shop.example.test/contact/") == 2
-    assert row.html_body.count('href="https://shop.example.test/contact/"') == 2
+    for body in (row.text_body, row.html_body):
+        assert "contact" not in body and "#order-conditions" in body
     order.refresh_from_db()
     assert order.policy_snapshot["terms"]["body"] == source
     assert order.items.get().product_snapshot["full_description"] == source
@@ -79,20 +80,19 @@ def test_discovery_freezes_address_and_full_text_without_sensitive_fields(
     assert row.recipient == "buyer@example.test" == order.placement_email
     for part in (row.text_body, row.html_body):
         for value in (
-            "Saved",
-            "Product",
+            "https://shop.example.test" + reverse("order-detail", args=[order.order_number]),
+            "#order-conditions",
+            "در انتظار پرداخت",
+        ):
+            assert value in part
+        # The frozen texts stay on the order page; the receipt only points there.
+        for value in (
             "Saved usage",
             "Saved refund",
             "Saved delivery",
             "Saved section",
-            "Saved section body",
             "Saved terms",
             "https://shop.example.test/refunds/",
-            "https://shop.example.test" + reverse("order-detail", args=[order.order_number]),
-            "در انتظار پرداخت",
-        ):
-            assert value in part
-        for value in (
             "INPUT-SENTINEL",
             "987654321",
             "CURRENT-PRODUCT",
@@ -100,8 +100,6 @@ def test_discovery_freezes_address_and_full_text_without_sensitive_fields(
             "changed@example.test",
         ):
             assert value not in part
-    assert "[contact](<https://shop.example.test/contact/?a=1&b=2>)" in row.text_body
-    assert 'href="https://shop.example.test/contact/?a=1&amp;b=2"' in row.html_body
     assert "<details" not in row.html_body and "<script" not in row.html_body
     assert "۲" in row.text_body and "۴۰۰,۰۰۰" in row.text_body
     order.refresh_from_db()
@@ -300,7 +298,7 @@ def test_concurrent_discovery_has_one_unique_row(plan):
     assert sum(results) == 1 and Notification.objects.count() == 1
 
 
-def test_oversized_saved_conditions_are_complete_and_snapshot_links_do_not_change(
+def test_oversized_saved_conditions_stay_whole_on_the_order_and_out_of_the_receipt(
     buyer, plan, policies
 ):
     body = "متن کامل شرایط خرید. " * 8000 + "END-SAVED-TEXT"
@@ -308,8 +306,8 @@ def test_oversized_saved_conditions_are_complete_and_snapshot_links_do_not_chang
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
     services.discover_confirmations()
     row = Notification.objects.get()
-    assert len(row.html_body.encode()) > 102 * 1024
-    assert body in row.text_body and "END-SAVED-TEXT" in row.html_body
+    assert len(row.html_body.encode()) < 102 * 1024, "Gmail clips a message past 102 KB"
+    assert "END-SAVED-TEXT" not in row.text_body and "END-SAVED-TEXT" not in row.html_body
     order.refresh_from_db()
     assert order.policy_snapshot["terms"]["body"] == body
 

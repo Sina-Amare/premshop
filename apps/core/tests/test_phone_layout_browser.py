@@ -201,3 +201,91 @@ def test_the_detector_reports_each_kind_of_defect(browser):
         "page wider than the screen",
     ):
         assert any(finding.startswith(kind) for finding in found), (kind, found)
+
+
+# Every frame of the card shuffle on the "other products" band: each card's box beside the heading.
+SHUFFLE = """() => {
+  const band = document.querySelector('.v-more-banner');
+  const range = document.createRange();
+  range.selectNodeContents(band.querySelector('h2'));
+  const text = range.getBoundingClientRect();
+  const cards = [...band.querySelectorAll('.v-shuffle__card')];
+  const crossing = [];
+  for (let t = 0; t < 8000; t += 200) {
+    for (const card of cards) {
+      card.getAnimations().forEach(a => { a.pause(); a.currentTime = t; });
+      const r = card.getBoundingClientRect();
+      if (r.width && r.right > text.left && r.left < text.right) crossing.push([t, Math.round(r.right), Math.round(text.left)]);
+    }
+  }
+  return {shown: cards.some(c => c.getBoundingClientRect().width > 0), crossing};
+}"""
+
+
+def test_the_shuffled_cards_never_cross_the_band_heading(browser, live_server, shop):
+    # The cards slide a fixed distance; on a phone their box is narrower than that distance.
+    shown = []
+    for width in (*WIDTHS, 375):
+        context = context_for(browser, live_server, width, None)
+        page = context.new_page()
+        try:
+            page.goto(live_server.url + "/p/jetbrains-all-products-pack/")
+            found = page.evaluate(SHUFFLE)
+            assert not found["crossing"], (width, found["crossing"][:3])
+            if found["shown"]:
+                shown.append(width)
+        finally:
+            context.close()
+    # A width where the art is hidden proves nothing about the cards.
+    assert 390 in shown, shown
+
+
+# Each checkout panel's heading strip, measured against the panel that clips it.
+STRIPS = """() => [...document.querySelectorAll('.checkout-box>h2')].map(h => {
+  const box = h.parentElement.getBoundingClientRect(), r = h.getBoundingClientRect();
+  return {text: h.textContent.trim(), above: Math.round(box.top - r.top), outside: Math.round(Math.max(box.left - r.left, r.right - box.right))};
+})"""
+
+
+def test_every_checkout_heading_strip_sits_inside_its_panel(browser, live_server, shop):
+    customer = User.objects.create_user(
+        "customer@example.test", phone="09121230001", is_verified=True
+    )
+    for width in WIDTHS:
+        context = context_for(browser, live_server, width, customer)
+        page = context.new_page()
+        try:
+            if width == WIDTHS[0]:
+                page.goto(live_server.url + "/p/chatgpt-plus/")
+                page.locator(".buybox label:has(input[type=radio])").first.click()
+                page.locator(".buybox button[type=submit]:visible").first.click()
+                expect(page.locator(".v-cart__count")).to_be_visible()
+            assert page.goto(live_server.url + "/checkout/").status == 200
+            strips = page.evaluate(STRIPS)
+            assert len(strips) >= 2, strips
+            assert all(s["above"] <= 0 and s["outside"] <= 0 for s in strips), (width, strips)
+        finally:
+            context.close()
+
+
+def test_the_order_card_button_keeps_clear_of_the_total_when_it_wraps(
+    browser, live_server, shop, settings
+):
+    # The paid order encrypts its details, so the test brings its own key.
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
+    customer = User.objects.create_user(
+        "customer@example.test", phone="09121230001", is_verified=True
+    )
+    operator = User.objects.create_superuser("operator@example.test")
+    paid_order(customer, operator, [services.OrderLine(shop.plans.get(), 1)])
+    context = context_for(browser, live_server, 320, customer)
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + "/account/orders/")
+        total = page.locator(".order-card__foot .order-total").first.bounding_box()
+        button = page.locator(".order-card__foot>a").first.bounding_box()
+        # At 320px the button drops under the total; a pill needs air above it.
+        assert button["y"] >= total["y"] + total["height"] + 8, (total, button)
+    finally:
+        context.close()

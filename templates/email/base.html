@@ -2,7 +2,8 @@
 Email layout, not a web page. Outlook on Windows renders with Word's engine,
 so layout is <table>; Gmail and Outlook strip @font-face, so the brand faces
 cannot travel and the stack below names every Persian family an Iranian
-machine plausibly carries, Tahoma last; most clients block remote images, so
+machine plausibly carries, then the system faces that draw Persian at reading size;
+most clients block remote images, so
 the wordmark is set in type. Critical styles are inline because Gmail's
 mobile app strips <style> for accounts it does not host.
 
@@ -30,50 +31,49 @@ Reasoning and the audit behind it: ADR-0023, amendment 2026-09-18.
   }
   @media only screen and (max-width:600px) {
     .container { width:100% !important; }
-    .pad       { padding-left:24px !important; padding-right:24px !important; }
-    .code      { font-size:30px !important; }
+    .pad       { padding-left:20px !important; padding-right:20px !important; }
+    .code      { font-size:32px !important; }
   }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:#FAFAF9;">
+<body style="margin:0;padding:0;background-color:#F4F4F5;">
 
 {# Inbox preview line: shown beside the subject before the message is opened. #}
-<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#FAFAF9;">
+<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F4F4F5;">
   {% block preheader %}{% endblock %}
   &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847;
 </div>
 
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background-color:#FAFAF9;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background-color:#F4F4F5;">
   <tr>
-    <td align="center" style="padding:48px 12px 32px 12px;">
+    <td align="center" style="padding:28px 12px 32px 12px;">
 
-      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:560px;max-width:560px;background-color:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px;">
-
-        {# Masthead. The teal rule is the accent's first of at most three appearances. #}
+      {# The wordmark heads the message on the page, not inside the card: it is the letterhead. #}
+      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;">
         <tr>
-          <td class="pad" style="padding:36px 40px 0 40px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;">
-            <div style="font-size:17px;font-weight:bold;line-height:1.5;color:#1C1917;direction:ltr;unicode-bidi:isolate;">PremShop</div>
-            <div style="height:2px;width:26px;background-color:#2459D3;border-radius:2px;font-size:0;line-height:0;margin-top:10px;">&nbsp;</div>
+          <td align="center" style="padding:0 0 16px 0;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;">
+            <div dir="ltr" style="font-size:21px;font-weight:bold;line-height:1.4;color:#172554;direction:ltr;unicode-bidi:isolate;">PremShop</div>
           </td>
         </tr>
+      </table>
 
+      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;background-color:#FFFFFF;border:1px solid #E4E4E7;border-radius:16px;border-collapse:separate;">
         <tr>
-          <td class="pad" style="padding:26px 40px 40px 40px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:16px;line-height:1.95;color:#57534E;">
+          <td class="pad" style="padding:30px 32px 32px 32px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:16px;font-weight:600;line-height:1.9;color:#27272A;">
             {% block content %}{% endblock %}
           </td>
         </tr>
-
       </table>
 
       {% comment %}Footer sits outside the card: it is the letterhead, not part of the message.
          Label and address are on separate lines rather than joined by a colon:
          a colon between a Persian word and a Latin address flips sides under bidi
          and lands on the far side of the address.{% endcomment %}
-      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:560px;max-width:560px;">
+      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;">
         <tr>
-          <td class="pad" align="center" style="padding:28px 40px 0 40px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:12px;line-height:2;color:#78716C;">
+          <td class="pad" align="center" style="padding:20px 32px 0 32px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:13px;line-height:1.9;color:#52525B;">
             {% block footer %}
-              <div style="color:#78716C;">پشتیبانی در تلگرام</div>
+              <div>پشتیبانی در تلگرام</div>
               <div dir="ltr"><a href="{{ support.telegram_url }}" style="color:#2459D3;text-decoration:none;">{{ support.telegram }}</a></div>
               <div dir="ltr" style="margin-top:2px;">premshop.ir</div>
             {% endblock %}

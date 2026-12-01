@@ -28,16 +28,31 @@ class PanelSite(UnfoldAdminSite):
         if request.user.is_active and request.user.is_staff:
             try:
                 totals = email_log.usage()
-                context["mail_quota"] = {
-                    **totals,
-                    "daily_remaining": max(0, 200 - totals["daily"]),
-                    "monthly_remaining": max(0, 1000 - totals["monthly"]),
-                    "warning": totals["daily"] >= 160 or totals["monthly"] >= 800,
-                    "reserve": totals["daily"] >= 180 or totals["monthly"] >= 900,
-                    "exhausted": totals["daily"] >= 200 or totals["monthly"] >= 1000,
-                }
+                context["mail_quota"] = totals
+                if totals.get("unavailable"):
+                    totals["error"] = True
+                    return context
+                daily, monthly = totals["daily"], totals["monthly_brake"]
+                daily_limit, monthly_limit = email_log.DAILY_LIMIT, email_log.MONTHLY_LIMIT
+                exhausted = daily >= daily_limit or totals["monthly"] >= monthly_limit
+                provider_full = not exhausted and monthly >= monthly_limit
+                totals.update(
+                    daily_limit=daily_limit,
+                    monthly_limit=monthly_limit,
+                    daily_remaining=max(0, daily_limit - daily),
+                    monthly_remaining=max(0, monthly_limit - monthly),
+                    warning=daily >= daily_limit * 0.8 or monthly >= monthly_limit * 0.8,
+                    reserve=daily >= daily_limit - email_log.DAILY_RESERVE
+                    or monthly >= monthly_limit - email_log.MONTHLY_RESERVE,
+                    exhausted=exhausted,
+                    provider_full=provider_full,
+                    error=exhausted or provider_full or bool(totals.get("provider_error")),
+                    show_reading=totals.get("provider_enabled")
+                    and request.resolver_match is not None
+                    and request.resolver_match.url_name == "core_mailattempt_changelist",
+                )
             except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
-                context["mail_quota"] = {"warning": True, "unavailable": True}
+                context["mail_quota"] = {"error": True, "unavailable": True}
         return context
 
     def has_permission(self, request: HttpRequest) -> bool:

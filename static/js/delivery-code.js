@@ -53,6 +53,13 @@
       });
     }
     form.addEventListener('submit', function (e) { e.preventDefault(); submit(); });
+    // The code email's button opens this page with '#code=<digits>': read once, wiped from the
+    // address so it stays out of history, and filled in, which sends it.
+    var handed = /^#code=(\d{6})$/.exec(location.hash);
+    if (handed) {
+      history.replaceState(null, '', location.pathname + location.search + '#order-delivery');
+      row.fill(handed[1]);
+    }
   }
   start();
   document.addEventListener('content:replaced', start);

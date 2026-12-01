@@ -37,13 +37,17 @@ def test_payment_preview_describes_the_order_without_a_single_item():
 
 
 @pytest.mark.parametrize("has_policies", [True, False])
-def test_receipt_shows_the_policy_heading_with_saved_pages(has_policies):
+def test_the_receipt_points_to_the_saved_terms_and_carries_none(has_policies):
+    """The order page keeps the frozen terms; the receipt links there (owner, 2026-12-01)."""
     context = dict(EMAIL_PREVIEWS["purchase_confirmation"])
     if not has_policies:
         context["policies"] = []
     _, text, html = render_email("purchase_confirmation", context)
     for part in (text, html):
-        assert ("قوانین و راه‌های تماس هنگام خرید" in part) is has_policies
+        assert "#order-conditions" in part
+        assert "قوانین و راه‌های تماس هنگام خرید" not in part
+        for page in EMAIL_PREVIEWS["purchase_confirmation"]["policies"]:
+            assert page["body"] not in part
 
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
@@ -57,10 +61,11 @@ def test_every_template_renders_all_three_parts(name):
     assert 'dir="rtl"' in html
 
 
-# item_delivered is the old delivery message, which no code sends any more.
-@pytest.mark.parametrize("name", sorted(set(EMAIL_PREVIEWS) - {"item_delivered"}))
+@pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
 def test_a_subject_prints_its_numbers_in_persian_digits(name):
     subject, _, _ = render_email(name, EMAIL_PREVIEWS[name])
+    # The delivery code is the one Latin number: it is typed or pasted exactly as sent.
+    subject = subject.replace(str(EMAIL_PREVIEWS[name].get("code", "")), "", 1)
     assert not any(char in "0123456789" for char in subject), subject
 
 
@@ -106,6 +111,13 @@ def test_email_fallback_layout_remains_readable(browser, name, width, tmp_path):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert not requests
         page.screenshot(path=str(tmp_path / f"email-{name}-{width}.png"), full_page=True)
+        page.emulate_media(color_scheme="dark")
+        expect(page.locator("h1")).to_be_visible()
+        page.screenshot(path=str(tmp_path / f"email-{name}-{width}-dark.png"), full_page=True)
+        # Client colour inversion has no common CSS API. This records a full inversion
+        # while the real-client pass checks the transformations each inbox applies.
+        page.add_style_tag(content="html { filter: invert(1); }")
+        page.screenshot(path=str(tmp_path / f"email-{name}-{width}-inverted.png"), full_page=True)
     finally:
         context.close()
 
@@ -161,7 +173,7 @@ def test_a_newline_in_the_context_cannot_inject_a_header():
 
 def test_order_delivery_never_carries_the_credentials_themselves():
     """ADR-0008: the link is the sanctioned convenience; values never travel by email."""
-    _, text, html = render_email("item_delivered", EMAIL_PREVIEWS["item_delivered"])
+    _, text, html = render_email("delivery_completed", EMAIL_PREVIEWS["delivery_completed"])
 
     for part in (text, html):
         assert "password" not in part.lower()
@@ -210,13 +222,7 @@ def test_no_template_anywhere_uses_a_multiline_hash_comment():
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
 def test_every_font_stack_names_platform_faces_after_vazirmatn(name):
-    """Emails load no web font, so Vazirmatn shows only where it is installed.
-
-    Every declaration must still name a platform face after it.
-    Tahoma may appear only as the last resort: leading with it is what produced the
-    first rejected draft, and a stack is decided by what comes first, not by what
-    is present.
-    """
+    """Installed Persian fonts lead, with verified fallbacks for each platform."""
     import re
 
     _, _, html = render_email(name, EMAIL_PREVIEWS[name])
@@ -228,8 +234,18 @@ def test_every_font_stack_names_platform_faces_after_vazirmatn(name):
         assert faces[0] == "Vazirmatn", f"the brand face must be preferred: {stack}"
         assert faces[-1] in {"sans-serif", "serif"}, f"no generic family at the end: {stack}"
         assert len(faces) >= 5, f"too few fallbacks to cover every platform: {stack}"
-        if "Tahoma" in faces:
-            assert faces.index("Tahoma") >= len(faces) - 3, f"Tahoma too early: {stack}"
+        assert {"Vazir", "IRANSans", "-apple-system", "Segoe UI", "Tahoma", "Arial"} <= set(faces)
+        # Without a Persian face installed, Apple's system face, then Segoe UI on Windows 10
+        # and 11 (the owner's pick for desktop Gmail, 2026-12-01), then Tahoma draw Persian at
+        # reading size; Arial and Microsoft Sans Serif draw it small and cramped.
+        assert (
+            faces.index("Vazir")
+            < faces.index("-apple-system")
+            < faces.index("Segoe UI")
+            < faces.index("Tahoma")
+            < faces.index("Arial")
+        )
+        assert "Microsoft Sans Serif" not in faces
 
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
@@ -249,52 +265,13 @@ def test_tracking_is_zero_everywhere(name):
         assert value.strip() == "0", f"unexpected tracking on Persian text: {value}"
 
 
-@pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
-def test_the_stack_names_the_persian_faces_iranian_machines_actually_carry(name):
-    """Regression: the stack asked only for 'Vazirmatn'.
-
-    An audit of the owner's Windows machine found Vazir.ttf and six weights of
-    IRANSans installed — and the family name inside Vazir.ttf is 'Vazir', because
-    the project was renamed and older installs register the old name. A family
-    name that matches nothing does not error, it falls through in silence, so two
-    rounds of "make it softer" landed on Segoe UI and changed nothing on screen.
-    """
-    import re
-
-    _, _, html = render_email(name, EMAIL_PREVIEWS[name])
-
-    for stack in re.findall(r"font-family:([^;]+);", html):
-        faces = [face.strip().strip("'\"") for face in stack.split(",")]
-        for required in ("Vazirmatn", "Vazir", "IRANSans"):
-            assert required in faces, f"{required} missing from: {stack}"
-        assert faces.index("Vazir") < faces.index(
-            "Segoe UI"
-        ), "a Persian face must outrank Segoe UI"
-
-
-def test_the_delivery_message_carries_the_logged_in_fallback_link():
-    """ADR-0008 constraint 6, and the ADR says omitting any constraint reopens it.
-
-    The magic link is a bearer capability with a 72-hour life. A customer who opens
-    the mail on a phone days later, or who has already spent the single use, needs a
-    route that does not depend on the token — otherwise the message is a dead end on
-    the one thing they paid for.
-    """
-    _, text, html = render_email("item_delivered", EMAIL_PREVIEWS["item_delivered"])
+def test_the_delivery_notice_points_to_the_signed_in_order_page():
+    context = EMAIL_PREVIEWS["delivery_completed"]
+    _, text, html = render_email("delivery_completed", context)
 
     for part in (text, html):
-        assert EMAIL_PREVIEWS["item_delivered"]["delivery_url"] in part
-        assert EMAIL_PREVIEWS["item_delivered"]["order_url"] in part
-
-
-def test_the_delivery_link_lifetime_matches_the_adr():
-    """ADR-0008 settles 72 hours. The first draft invented 48 and nobody would have
-    noticed until a customer was told the wrong number."""
-    assert EMAIL_PREVIEWS["item_delivered"]["link_ttl_hours"] == 72
-
-    _, text, html = render_email("item_delivered", EMAIL_PREVIEWS["item_delivered"])
-    for part in (text, html):
-        assert "۷۲" in part
+        assert context["order_url"] in part
+        assert "/d/preview-token" not in part
 
 
 @pytest.mark.parametrize("name", ["telegram_changed"])

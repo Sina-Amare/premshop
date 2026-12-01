@@ -16,6 +16,10 @@ from django.utils.translation import gettext_lazy as _
 logger = logging.getLogger(__name__)
 PROTECTED = {"telegram_changed", "sms_budget", "delivery_code"}
 COUNTED = ["in_flight", "accepted", "uncertain"]
+DAILY_LIMIT, MONTHLY_LIMIT = 200, 1000
+DAILY_RESERVE, MONTHLY_RESERVE = 20, 100
+PROVIDER_GAP = 5
+PROVIDER_MAX_AGE = timedelta(minutes=15)
 
 
 class MailQuotaExceeded(Exception):
@@ -76,12 +80,91 @@ def _usage(cursor: Any, now: datetime) -> dict[str, Any]:
         "monthly": monthly + baseline,
         "daily_reset": first_daily + timedelta(hours=24) if first_daily else now,
         "monthly_reset": end,
+        "monthly_start": start,
+    }
+
+
+def local_count_at(at: datetime, cycle_start: datetime) -> int | None:
+    start, _, baseline = _month(at)
+    if start != cycle_start:
+        return None
+    with _cursor() as cursor:
+        cursor.execute(
+            "SELECT COUNT(*) FROM core_mailattempt "
+            "WHERE status = ANY(%s) AND created_at >= %s AND created_at < %s",
+            [COUNTED, start, at],
+        )
+        return int(cursor.fetchone()[0]) + baseline
+
+
+def _provider_total(cursor: Any, month_start: datetime) -> int:
+    if not settings.SMTP2GO_API_KEY:
+        return 0
+    cursor.execute(
+        "SELECT used, started_at FROM core_mailcyclereading "
+        "WHERE cycle_start = %s AND used IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1",
+        [month_start],
+    )
+    row = cursor.fetchone()
+    if row is None:
+        return 0
+    used, started = row
+    # Reserve against the snapshot plus traffic that might not have reached it yet.
+    cursor.execute(
+        "SELECT COUNT(*) FROM core_mailattempt WHERE status = ANY(%s) AND created_at >= %s",
+        [COUNTED, started],
+    )
+    return int(used + cursor.fetchone()[0])
+
+
+def _provider_status(cursor: Any, now: datetime, month_start: datetime | None) -> dict[str, Any]:
+    if not settings.SMTP2GO_API_KEY:
+        return {}
+    cursor.execute(
+        "SELECT outcome FROM core_mailcyclereading ORDER BY started_at DESC, id DESC LIMIT 1"
+    )
+    latest = cursor.fetchone()
+    cursor.execute(
+        "SELECT used, allowance, local_used, read_at, cycle_start FROM core_mailcyclereading "
+        "WHERE used IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1"
+    )
+    successful = cursor.fetchone()
+    used, allowance, local, read_at, start = successful or (None, None, None, None, None)
+    if latest and latest[0] == "failed":
+        error = "failed"
+    elif read_at is None or now - read_at >= PROVIDER_MAX_AGE:
+        error = "stale"
+    elif start != month_start:
+        error = "cycle"
+    elif local is not None and abs(used - local) > PROVIDER_GAP:
+        error = "gap"
+    else:
+        error = ""
+    return {
+        "provider_enabled": True,
+        "provider_used": used,
+        "provider_allowance": allowance,
+        "provider_read_at": read_at,
+        "provider_cycle_start": start,
+        "provider_error": error,
     }
 
 
 def usage() -> dict[str, Any]:
+    now = timezone.now()
     with _cursor() as cursor:
-        return _usage(cursor, timezone.now())
+        try:
+            totals = _usage(cursor, now)
+        except ValueError, TypeError:
+            return {"unavailable": True, **_provider_status(cursor, now, None)}
+        provider = _provider_status(cursor, now, totals["monthly_start"])
+        return {
+            **totals,
+            **provider,
+            "monthly_brake": max(
+                totals["monthly"], _provider_total(cursor, totals["monthly_start"])
+            ),
+        }
 
 
 def reserve(name: str, recipients: list[str]) -> list[int]:
@@ -99,6 +182,10 @@ def reserve(name: str, recipients: list[str]) -> list[int]:
         # shortcut: concurrent senders can overshoot, use atomic reservations if volume requires them.
         try:
             totals = _usage(cursor, now)
+            if name not in PROTECTED:
+                totals["monthly"] = max(
+                    totals["monthly"], _provider_total(cursor, totals["monthly_start"])
+                )
         except Exception as error:  # noqa: BLE001 — a bad baseline must not hide security sends
             accounting_error(error)
             if name in PROTECTED:
@@ -109,7 +196,10 @@ def reserve(name: str, recipients: list[str]) -> list[int]:
                 [timezone.now(), ids],
             )
             raise MailQuotaExceeded from None
-        daily, monthly = (200, 1000) if name in PROTECTED else (180, 900)
+        daily, monthly = DAILY_LIMIT, MONTHLY_LIMIT
+        if name not in PROTECTED:
+            daily -= DAILY_RESERVE
+            monthly -= MONTHLY_RESERVE
         if totals["daily"] > daily or totals["monthly"] > monthly:
             cursor.execute(
                 "UPDATE core_mailattempt SET status = 'blocked', completed_at = %s "

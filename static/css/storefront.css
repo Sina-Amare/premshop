@@ -833,7 +833,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
   :is(.v-dept,.v-dept-page) .v-dept-banner .v-category-heading>div>p{font-size:12px}
   .dept-art{height:62px}
 }
-@media(max-width:370px){.v-dept-art{display:none}}
+@media(max-width:370px){.v-dept-art{display:none}.v-dept-hero .v-dept-art{display:flex;flex:0 1 auto;min-width:0}.v-dept-hero .dept-art{width:100%;height:auto;max-height:48px}}
 /* The whole banner opens the department: its one link stretches over it. */
 :is(.v-dept,.v-dept-page) .v-dept-banner{transition:box-shadow 200ms,transform 200ms}
 .v-dept-more{flex:none;display:inline-flex;align-items:center;gap:8px;margin-inline-start:18px;min-height:40px;padding:6px 16px;border-radius:999px;background:rgb(255 255 255/.14);box-shadow:inset 0 0 0 1px rgb(255 255 255/.3);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;transition:background 160ms,color 160ms}
@@ -877,7 +877,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
   .v-dept .v-section__head.v-dept-banner{height:auto;min-height:84px;padding-block:8px}
   .v-dept .v-dept-banner .v-category-heading{flex:0 1 auto}
   .v-dept .v-dept-banner .v-category-heading>div{min-inline-size:0}
-  .v-dept .v-dept-banner .v-dept-art{max-inline-size:56px}
+  .v-dept .v-dept-banner .v-dept-art{max-inline-size:72px}
 }
 /* On a phone the icon tile reaches the bottom corner, so the shop's name moves to the free top corner. */
 @media(max-width:760px){.pcard .pcard__shop{inset-block:6px auto}}
@@ -904,7 +904,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .sort__link[aria-current]{border-color:transparent;background:var(--dept,var(--v-ink));color:#fff}
 @media(max-width:760px){
   .v-dept-hero{gap:10px;padding:12px;border-radius:14px}
-  .v-dept-hero .dept-art{height:42px;max-inline-size:58px}
+  .v-dept-hero .dept-art{height:52px;max-inline-size:76px}
   .v-dept-hero .v-category-icon{width:34px;height:34px;border-radius:9px}
   .v-dept-hero .v-category-icon .v-icon{width:20px;height:20px}
   .v-dept-hero .page-head__title{font-size:22px}
@@ -990,6 +990,7 @@ svg.stars--big{inline-size:150px;block-size:30px}
 .v-page-hero>:not(.v-page-hero__mark){position:relative;z-index:1}
 .v-page-hero .page-head__title{font-size:40px;line-height:1.4;color:#fff}
 .v-page-hero .page-head__intro{max-width:40rem;font-size:17px;line-height:1.95;color:rgb(255 255 255/.9)}
+@media(min-width:761px){.v-page-hero .page-head__intro{text-wrap:balance}.v-page-hero .page-head__intro a{display:inline-block}}
 .v-page-hero .page-head__intro a{color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:5px}
 .v-page-hero__mark{position:absolute;inset-inline-end:46px;inset-block-start:50%;transform:translateY(-50%) rotate(-10deg);font:800 210px/1 var(--font-head);color:rgb(255 255 255/.15);pointer-events:none}
 .v-page-hero__mark .v-icon{display:block;width:160px;height:160px}
@@ -1105,6 +1106,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   100%{transform:translateX(0) rotate(-10deg);z-index:5}
 }
 @media(max-width:760px){.v-shuffle{--card:42px;--step:26px;height:76px}.v-shuffle__card{border-radius:12px}}
+/* Below 420px the band leaves the art less room than the cards travel, so they slide a shorter way. */
+@media(max-width:420px){.v-shuffle{--card:36px;--step:14px}}
 
 /* Offers, in tune with the department banners: same size, corners and flat colour with one soft light, painted in the system's amber; only its art is its own. */
 .v-offers-band{background:#fffaf5;border-block:1px solid #fbe3d1;padding-block:48px 56px}
@@ -1225,6 +1228,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .acct__main .order-card--summary{padding:0 24px 18px;overflow:hidden;border-radius:20px;transition:box-shadow 180ms,border-color 180ms}
 .acct__main .order-card--summary:hover{border-color:color-mix(in oklab,var(--v-accent) 35%,white);box-shadow:0 18px 36px -30px var(--v-accent)}
 .acct__main .order-card--summary>.order-heading{align-items:center;margin:0 -24px 12px;padding:14px 24px;border-bottom:1px solid color-mix(in oklab,var(--v-accent) 16%,white);background:color-mix(in oklab,var(--v-accent) 7%,white)}
+/* The pill keeps the text link's -8px block margins, so a wrapped row needs the extra gap. */
+.acct__main .order-card__foot{row-gap:16px}
 .acct__main .order-card__foot>a:not(.btn){padding:0 18px;border-radius:999px;background:var(--v-mint);font-weight:700}
 .acct__main .order-card__foot>a:not(.btn):hover{background:var(--v-accent);color:#fff}
 
@@ -1245,7 +1250,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .acct__main .order-card--summary{padding:0 16px 14px;border-radius:16px}
   .acct__main .order-card--summary>.order-heading{margin:0 -16px 10px;padding:12px 16px}
 }
-@media(max-width:370px){.acct-art{display:none}}
+@media(max-width:370px){.acct-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:58px}}
 
 /* Offer emoji on white badges: crisp (no filter, no rotation) and kept inside the banner while they bob. */
 .v-offer-emoji{display:grid;place-items:center;width:38px;height:38px;top:var(--y);border-radius:50%;background:#fff;box-shadow:0 8px 18px -8px rgb(0 0 0/.45);font-size:20px;filter:none;animation:offer-bob var(--t) ease-in-out infinite}
@@ -1353,9 +1358,6 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .cart-hero h1{color:#fff}
 .cart-hero .cart-heading__count{padding:3px 12px;border-radius:999px;background:rgb(255 255 255/.16);box-shadow:inset 0 0 0 1px rgb(255 255 255/.28);color:#fff;font-weight:600}
 .cart-art{display:block;flex-shrink:1;min-width:0;width:auto;max-width:40%;height:96px;margin-inline-start:auto}
-.cart-hero .cart-back{flex:none;min-height:40px;padding:6px 16px;border-radius:999px;background:rgb(255 255 255/.14);box-shadow:inset 0 0 0 1px rgb(255 255 255/.3);color:#fff;font-weight:600;transition:background 160ms,color 160ms}
-.cart-hero .cart-back:hover{background:#fff;color:var(--v-accent)}
-.cart-hero .cart-back:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .cart-art :is(.cart-art__drop,.cart-art__cart){transform-box:fill-box}
 .cart-art__drop{opacity:0;animation:cart-drop-1 5s ease-in infinite}
 .cart-art__drop--2{animation-name:cart-drop-2}
@@ -1382,14 +1384,18 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .cart-hero h1{font-size:21px;gap:8px}
   .cart-hero .cart-heading__count{padding:2px 9px;font-size:12px}
   .cart-art{height:62px}
-  .cart-hero .cart-back{width:38px;min-height:38px;padding:0;justify-content:center;font-size:0;gap:0}
   .cart-line,.cart-line+.cart-line{grid-template-columns:52px minmax(0,1fr) auto;border-radius:16px}
   .cart-line__art,.cart-line__art .pcard__art{width:52px;height:52px;border-radius:14px}
   .cart-line__art .pcard__art img{width:32px;height:32px}
   .cart-summary{padding:0 16px 18px;border-radius:16px}
   .cart-summary>h2{margin:0 -16px 14px;padding:13px 16px;font-size:17px}
 }
-@media(max-width:420px){.cart-art{display:none}}
+/* The way back to the products sits under the last item, so the band keeps its art. */
+.cart-lines>.cart-back{justify-self:start;padding-inline:4px}
+@media(max-width:420px){
+  .cart-hero h1{flex-direction:column;align-items:flex-start;gap:2px}
+  .cart-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:58px}
+}
 @media(max-width:760px){.cart-heading.cart-hero{flex-wrap:nowrap}}
 
 /* Checkout: the same banner and panels as the cart; each box opens on a header strip. */
@@ -1403,7 +1409,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .cart-summary .cart-back:hover{background:var(--v-accent);color:#fff}
 @media(max-width:760px){
   .checkout-box>h2:first-child{margin:-18px -18px 14px;padding:13px 18px;font-size:17px}
-  .checkout-box:has(>.checkout-item)>h2{padding:13px 18px}
+  /* The products panel has no padding to pull back from, so its strip keeps no negative margin. */
+  .checkout-box:has(>.checkout-item)>h2{margin:0;padding:13px 18px}
   .cart-summary .checkout-summary-heading{margin:0 -16px 14px;padding:10px 12px 10px 16px}
 }
 
@@ -1447,7 +1454,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .auth-card .auth-channel__choices label:hover{border-color:color-mix(in oklab,var(--v-accent) 45%,white)}
 .auth-card .auth-channel__choices label:has(input:checked){border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
 .auth-card .auth-channel__choices input{width:18px;height:18px;margin:0;accent-color:var(--v-accent)}
-@media(max-width:360px){.auth-hero{margin-inline:-16px;padding-inline:14px}.auth-art{display:none}}
+@media(max-width:360px){.auth-hero{margin-inline:-16px;padding-inline:14px}.auth-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:60px}}
 
 /* Per-item timing and placement live here, not in style attributes: the storefront ships no inline style but `--brand`. */
 .dept-art__spark--2{animation-delay:-.7s}.dept-art__spark--3{animation-delay:-1.3s}
@@ -1507,7 +1514,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .v-request .v-hero__help{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border:0;border-radius:999px;background:var(--v-accent);color:#fff;font-size:14px;font-weight:700;box-shadow:0 12px 24px -16px var(--v-accent);transition:background-color 140ms ease-out}
 .v-request .v-hero__help:hover{background:#1d4bb8;color:#fff}
 .v-request .v-hero__help .v-icon{width:18px;height:18px;color:#fff}
-.grid>.v-request{flex-direction:column;justify-content:center;margin:0;text-align:center}
+.grid>.v-request{flex-direction:column;justify-content:center;margin:0;padding-inline:14px;text-align:center}
+.grid>.v-request p{text-wrap:balance}
 .v-request-band{padding-block:40px 48px}
 .v-request-band .v-request{flex-wrap:nowrap}
 .v-request-band .v-request p{flex:1;font-size:21px}
@@ -1521,7 +1529,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .v-request-band .v-request p{font-size:17px}
 }
 .v-request a.v-hero__help .v-icon{flex:none;width:18px;height:18px;color:#fff}
-.grid>.v-request a.v-hero__help{width:100%;justify-content:center;padding-inline:12px;line-height:1.5}
+.grid>.v-request a.v-hero__help{width:100%;justify-content:center;padding-inline:12px;font-size:13px;line-height:1.5}
 @media(max-width:760px){.grid>.v-request a.v-hero__help{padding-block:8px;font-size:12px}.grid>.v-request a.v-hero__help .v-icon{display:none}}
 .v-request a.v-hero__help .v-icon{padding:0;border:0}
 
@@ -1566,7 +1574,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 
 /* Every pill a person taps is at least 44px tall. */
 .cart-remove,.cart-summary .cart-back,.checkout-box .cart-back,.buybox__note a,.sort__link{min-height:44px}
-@media(max-width:760px){.cart-hero .cart-back{width:44px;min-height:44px}.sort__link{min-height:44px}}
+@media(max-width:760px){.sort__link{min-height:44px}}
 /* Labels on tinted tiles and panels keep AA contrast. */
 .acct-panel--me .fact__k,.pdp__facts .fact__k{color:var(--v-text)}
 #resend-form.otp__resend{background:#fff}

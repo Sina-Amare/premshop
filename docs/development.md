@@ -56,6 +56,7 @@ Settings come from the environment (`config/settings/{base,dev,prod}.py`), with 
 | `ADMIN_PATH` | Production only: the panel's path, one segment ending in a slash, never `admin/`. Development and tests serve the panel at `/admin/` |
 | `FIELD_ENCRYPTION_KEY`, `FIELD_ENCRYPTION_KEY_FALLBACKS` | The key for encrypted columns, and retired keys that must stay readable |
 | `EMAIL_*`, `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, `SUPPORT_EMAIL` | The SMTP relay and the shop's addresses |
+| `SMTP2GO_API_KEY` | Read-only key for SMTP2GO’s monthly cycle endpoint |
 | `EMAIL_QUOTA_RESET_DATE`, `EMAIL_QUOTA_STARTING_USAGE` | Align mail accounting with the provider's billing period |
 | `OPERATOR_ALERT_EMAIL` | Recipient of customer claim alerts; blank sends none and logs a warning. Configuring it lets the worker discover unsent claims |
 | `SMS_BACKEND`, `SMS_IR_API_KEY`, `SMS_IR_TEMPLATE_ID`, `SMS_IR_DELIVERY_TEMPLATE_ID`, `SMS_IR_LINE_NUMBER` | Sign-in and delivery codes by SMS through SMS.ir; a delivery code needs its own template or the line, never the sign-in template. `fake` sends nothing and is what the tests use; a key needs the approved template's id or the account's sending line |

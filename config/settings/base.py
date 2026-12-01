@@ -254,6 +254,7 @@ EMAIL_USE_TLS = not EMAIL_USE_SSL
 # Django's default is None — no timeout at all. An Iran-to-Europe SMTP connection
 # that blackholes would otherwise pin a web worker forever on the login path.
 EMAIL_TIMEOUT = int(env("EMAIL_TIMEOUT", "10"))
+SMTP2GO_API_KEY = env("SMTP2GO_API_KEY")
 EMAIL_QUOTA_RESET_DATE = env("EMAIL_QUOTA_RESET_DATE")
 EMAIL_QUOTA_STARTING_USAGE = env("EMAIL_QUOTA_STARTING_USAGE", "0")
 

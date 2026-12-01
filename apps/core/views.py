@@ -147,7 +147,11 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "at": datetime(2026, 11, 17, 11, 2, tzinfo=UTC),
         "panel_url": "https://premshop.ir/admin/orders/order/17/change/",
     },
-    "delivery_code": {"code": "539271", "order_number": 14050217},
+    "delivery_code": {
+        "code": "539271",
+        "order_number": 14050217,
+        "order_url": "https://premshop.ir/account/orders/14050217/",
+    },
     "purchase_confirmation": {
         "order_number": 14050217,
         "created_at": datetime(2026, 11, 3, 11, 2, tzinfo=UTC),
@@ -208,16 +212,6 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
             ("item_cancelled", "refund_owed"),
             ("item_refunded", "refunded"),
         )
-    },
-    "item_delivered": {
-        "order_number": "PS-1405-0217",
-        # A ready account: Claude Pro is activated on the customer's own and
-        # has no login details to deliver, which this mail says it has.
-        "product_name": "اکانت یک‌ماهه‌ی Netflix",
-        "amount": Decimal("1450000"),
-        "delivery_url": "https://premshop.ir/d/preview-token",
-        "link_ttl_hours": 72,  # ADR-0008 settles this; the first draft invented 48
-        "order_url": "https://premshop.ir/orders/PS-1405-0217",
     },
     "telegram_changed": {
         "state": "linked",

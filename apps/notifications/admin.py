@@ -44,6 +44,7 @@ class NotificationAdmin(ModelAdmin):
     def status_pill(self, obj: Notification) -> str:
         tones: dict[str, str] = {
             Notification.Status.PENDING: "progress",
+            Notification.Status.HELD: "progress",
             Notification.Status.SENT: "done",
             Notification.Status.FAILED: "problem",
         }
@@ -67,12 +68,11 @@ class NotificationAdmin(ModelAdmin):
 
     @admin.display(description=_("تلاش بعدی"))
     def next_send(self, obj: Notification) -> str:
-        if obj.status != "pending":
-            return "—"
-        sweep = ConfirmationSweep.objects.filter(pk=1).first()
         due = obj.next_attempt_at
-        if sweep and sweep.quota_wait_until and sweep.quota_wait_until > timezone.now():
-            due = max(due, sweep.quota_wait_until) if due else sweep.quota_wait_until
+        if obj.status == Notification.Status.PENDING and obj.channel == Notification.Channel.EMAIL:
+            sweep = ConfirmationSweep.objects.filter(pk=1).first()
+            if sweep and sweep.quota_wait_until and sweep.quota_wait_until > timezone.now():
+                due = max(due, sweep.quota_wait_until) if due else sweep.quota_wait_until
         return (
             format_jalali(due) + "، " + to_persian_digits(timezone.localtime(due).strftime("%H:%M"))
             if due

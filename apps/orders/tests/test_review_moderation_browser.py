@@ -54,6 +54,17 @@ def test_moderation_from_the_panel_home_through_history(
         page.goto(live_server.url + home)
         check("home-pending", home, home_tile)
         expect(home_tile).to_contain_text("۱")
+        # The review makes eight work tiles: none sits alone on a row, and each row's
+        # counts share one line however its labels wrap.
+        rows: dict[float, list[float]] = {}
+        for tile, count in page.locator(".panel-work .panel-stats strong").evaluate_all(
+            "els => els.map(el => [el.parentElement.getBoundingClientRect().top,"
+            " el.getBoundingClientRect().top])"
+        ):
+            rows.setdefault(tile, []).append(count)
+        assert sum(map(len, rows.values())) == 8, rows
+        assert all(len(counts) > 1 for counts in rows.values()), rows
+        assert all(max(counts) - min(counts) < 1 for counts in rows.values()), rows
         home_tile.press("Enter")
         link = page.get_by_role("link", name=product_name)
         check("queue-pending", queue, link)

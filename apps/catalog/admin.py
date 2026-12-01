@@ -11,7 +11,7 @@ database can never disagree; models.ChecksNameTheirField files each message).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, ClassVar, cast
 
@@ -1049,7 +1049,7 @@ class BannerForm(forms.ModelForm):
 @admin.register(Banner)
 class BannerAdmin(ModelAdmin):
     form = BannerForm
-    list_display = ("label", "schedule_status", "starts_at", "ends_at")
+    list_display = ("label", "schedule_status", "starts", "ends")
     readonly_fields = ("art_preview",)
     fields = (
         "label",
@@ -1090,6 +1090,20 @@ class BannerAdmin(ModelAdmin):
             gettext("پایان‌یافته"),
         )
         return labels[cast(Any, obj).banner_status]
+
+    # Read like every other moment in the panel; the form's date boxes stay Gregorian.
+    @admin.display(description=_("شروع نمایش"), ordering="starts_at")
+    def starts(self, obj: Banner) -> str:
+        return self.moment(obj.starts_at)
+
+    @admin.display(description=_("پایان نمایش"), ordering="ends_at")
+    def ends(self, obj: Banner) -> str:
+        return self.moment(obj.ends_at)
+
+    @staticmethod
+    def moment(at: datetime) -> str:
+        local = timezone.localtime(at)
+        return f"{format_jalali(local)}، {to_persian_digits(local.strftime('%H:%M'))}"
 
     @admin.display(description=_("پیش‌نمایش تصاویر"))
     def art_preview(self, obj: Banner | None) -> SafeString | str:

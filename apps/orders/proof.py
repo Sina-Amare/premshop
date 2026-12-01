@@ -6,9 +6,11 @@ import time
 from datetime import datetime
 from typing import cast
 
+from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.urls import reverse
 from django.utils.crypto import salted_hmac
 from django.utils.html import format_html
 
@@ -146,7 +148,12 @@ def request_code(
             sent = send_templated_email(
                 "delivery_code",
                 to=[to],
-                context={"code": code, "order_number": order.order_number},
+                context={
+                    "code": code,
+                    "order_number": order.order_number,
+                    "order_url": settings.SITE_URL.rstrip("/")
+                    + reverse("order-detail", args=[order.order_number]),
+                },
             )
         except Exception:  # noqa: BLE001 — transport errors can include a recipient or message
             raise ValidationError(UNSENT) from None

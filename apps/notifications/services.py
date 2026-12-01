@@ -24,6 +24,7 @@ from apps.orders.models import Order, OrderItem, OrderItemEvent
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
+_FALLBACK_DELAY = timedelta(minutes=15)
 
 
 def _order_url(order_number: int) -> str:
@@ -70,7 +71,8 @@ def drop_superseded_delay_notices() -> int:
     dropped = 0
     with transaction.atomic():
         pending = Notification.objects.select_for_update(skip_locked=True).filter(
-            template_name=Notification.Template.DELAY, status=Notification.Status.PENDING
+            template_name=Notification.Template.DELAY,
+            status__in=[Notification.Status.PENDING, Notification.Status.HELD],
         )
         for row in pending:
             if _superseded(_occurrence(row.dedupe_key)):
@@ -99,8 +101,6 @@ def enqueue_event(
         return None
     order = Order.objects.values(
         "user_id",
-        "user__email",
-        "user__telegram_id",
         "placement_email",
         "order_number",
         "total_amount",
@@ -139,45 +139,65 @@ def enqueue_event(
             for one in items
         ]
     )
-    recipient = order["placement_email"] or order["user__email"]
     subject, text, html = render_email(template_name, context)
-    # A customer who signed in by phone and gave no email hears through Telegram, or
-    # from the order page.
-    row = None
-    if recipient:
-        row, _ = Notification.objects.get_or_create(
-            dedupe_key=_key(template_name, occurrence_id, order["user_id"], "email"),
-            defaults={
-                "order_id": order_id,
-                "template_name": template_name,
-                "recipient": recipient,
-                "subject": subject,
-                "text_body": text,
-                "html_body": html,
-            },
+    email_key = _key(template_name, occurrence_id, order["user_id"], "email")
+    telegram_key = _key(template_name, occurrence_id, order["user_id"], "telegram")
+    always_email = template_name == Notification.Template.REFUND
+    chat_text = None
+    if settings.TELEGRAM_BOT_TOKEN:
+        try:
+            chat_text = render_to_string(
+                "telegram/order_update.html",
+                {
+                    **context,
+                    "subject": subject,
+                    "template_name": template_name,
+                    "icon": emoji.for_product(items[0].product_snapshot.get("name", "")),
+                    "e": emoji,
+                    "support": support.details(),
+                },
+            ).strip()
+        except Exception as error:  # noqa: BLE001 - a Telegram problem must never cost the email
+            logger.error(
+                "telegram notice not rendered order=%s error=%s", order_id, type(error).__name__
+            )
+    with transaction.atomic():
+        buyer = (
+            User.objects.select_for_update(no_key=True)
+            .values("email", "telegram_id")
+            .get(pk=order["user_id"])
         )
-    # After the email row, so a Telegram problem can never cost the email.
-    if settings.TELEGRAM_BOT_TOKEN and order["user__telegram_id"]:
-        Notification.objects.get_or_create(
-            dedupe_key=_key(template_name, occurrence_id, order["user_id"], "telegram"),
-            defaults={
-                "order_id": order_id,
-                "template_name": template_name,
-                "channel": Notification.Channel.TELEGRAM,
-                "chat_id": order["user__telegram_id"],
-                "text_body": render_to_string(
-                    "telegram/order_update.html",
-                    {
-                        **context,
-                        "subject": subject,
-                        "template_name": template_name,
-                        "icon": emoji.for_product(items[0].product_snapshot.get("name", "")),
-                        "e": emoji,
-                        "support": support.details(),
-                    },
-                ).strip(),
-            },
-        )
+        row = Notification.objects.filter(dedupe_key=email_key).first()
+        chat = Notification.objects.filter(dedupe_key=telegram_key).first()
+        if chat is None and (row is None or always_email) and chat_text and buyer["telegram_id"]:
+            chat, _ = Notification.objects.get_or_create(
+                dedupe_key=telegram_key,
+                defaults={
+                    "order_id": order_id,
+                    "template_name": template_name,
+                    "channel": Notification.Channel.TELEGRAM,
+                    "chat_id": buyer["telegram_id"],
+                    "text_body": chat_text,
+                },
+            )
+        recipient = order["placement_email"] or buyer["email"]
+        if row is None and recipient and (chat is None or always_email or chat.status == "pending"):
+            row, _ = Notification.objects.get_or_create(
+                dedupe_key=email_key,
+                defaults={
+                    "order_id": order_id,
+                    "template_name": template_name,
+                    "recipient": recipient,
+                    "subject": subject,
+                    "text_body": text,
+                    "html_body": html,
+                    **(
+                        {"status": "held", "next_attempt_at": chat.created_at + _FALLBACK_DELAY}
+                        if chat is not None and not always_email
+                        else {}
+                    ),
+                },
+            )
     # Send now instead of at the next minute's run, which stays the retry. Imported here
     # because the tasks module imports this one.
     from apps.notifications.tasks import send_order_notifications
@@ -464,6 +484,35 @@ def send_due_notifications() -> int:
             row.save()
 
 
+def _finish_fallback(row: Notification, status: Notification.Status, now: datetime) -> int:
+    return Notification.objects.filter(
+        dedupe_key=row.dedupe_key.removesuffix(":telegram") + ":email",
+        status=Notification.Status.HELD,
+    ).update(
+        status=status,
+        next_attempt_at=now if status == Notification.Status.PENDING else None,
+        last_error_class="superseded" if status == Notification.Status.FAILED else "",
+    )
+
+
+def release_due_fallbacks() -> int:
+    now = timezone.now()
+    keys = Notification.objects.filter(
+        status=Notification.Status.HELD, next_attempt_at__lte=now
+    ).values_list("dedupe_key", flat=True)
+    released = 0
+    for key in list(keys):
+        with transaction.atomic():
+            row = (
+                Notification.objects.select_for_update(skip_locked=True)
+                .filter(dedupe_key=key.removesuffix(":email") + ":telegram")
+                .first()
+            )
+            if row is not None:
+                released += _finish_fallback(row, Notification.Status.PENDING, now)
+    return released
+
+
 def send_due_telegram() -> int:
     if not settings.TELEGRAM_BOT_TOKEN:
         return 0
@@ -490,6 +539,7 @@ def send_due_telegram() -> int:
             if row.template_name == Notification.Template.DELAY and _stale_delay(row):
                 _drop(row)
                 row.save()
+                _finish_fallback(row, Notification.Status.FAILED, timezone.now())
                 continue
             row.attempts += 1
             row.last_attempt_at = timezone.now()
@@ -514,7 +564,11 @@ def send_due_telegram() -> int:
                         + timedelta(seconds=max(_DELAYS[row.attempts - 1], error.retry_after or 0))
                     )
                 else:
-                    row.status, row.sent_at, row.next_attempt_at = "sent", row.last_attempt_at, None
+                    row.status, row.sent_at, row.next_attempt_at = "sent", timezone.now(), None
                     row.last_error_class = ""
                     sent += 1
             row.save()
+            if row.status in (Notification.Status.SENT, Notification.Status.FAILED):
+                release = row.sent_at is None or row.sent_at >= row.created_at + _FALLBACK_DELAY
+                status = Notification.Status.PENDING if release else Notification.Status.SKIPPED
+                _finish_fallback(row, status, timezone.now())

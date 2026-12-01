@@ -5,6 +5,7 @@ from apps.notifications.services import (
     discover_confirmations,
     discover_customer_claims,
     drop_superseded_delay_notices,
+    release_due_fallbacks,
     send_due_notifications,
     send_due_telegram,
 )
@@ -15,4 +16,5 @@ def send_order_notifications() -> int:
     discover_confirmations()
     discover_customer_claims()
     drop_superseded_delay_notices()
+    release_due_fallbacks()
     return send_due_notifications() + send_due_telegram()
