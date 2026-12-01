@@ -75,6 +75,8 @@ window.codeCells = function (form, options) {
   return {
     cells: cells,
     clear: clear,
+    // A whole code at once, as the code email's button hands it over; a full code sends itself.
+    fill: function (digits) { clear(); fill(digits.replace(/\D/g, '').slice(0, cells.length), 0); },
     focus: function () { cells[0].focus(); },
     disable: function (off) { cells.forEach(function (c) { c.disabled = off; }); },
     // While the code is checked: no cursor, and no stale selection under the green.

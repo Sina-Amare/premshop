@@ -9,6 +9,8 @@
     <span dir="ltr" class="code" style="display:block;direction:ltr;unicode-bidi:isolate;-webkit-user-select:all;user-select:all;background-color:#EEF2FF;color:#172554;border:1px solid #C7D2FE;border-radius:12px;padding:14px 20px;font-size:36px;font-weight:bold;line-height:1.35;white-space:nowrap;text-align:center;">{{ code }}</span>
   </td></tr>
 </table>
-<p><strong style="color:#78350F;">اعتبار کد: ۱۰ دقیقه.</strong> این کد را به کسی ندهید.</p>
+{# After '#', which a browser never sends: the order page reads the code from there once. #}
+{% with "#code="|add:code as fragment %}{% include "email/_button.html" with url=order_url|add:fragment label="وارد کردن کد" %}{% endwith %}
+<p style="margin-top:18px;"><strong style="color:#78350F;">اعتبار کد: ۱۰ دقیقه.</strong> این کد را به کسی ندهید.</p>
 <p style="margin:0;font-size:13px;line-height:1.8;color:#71717A;">اگر خودتان این کد را نخواسته‌اید، ممکن است کس دیگری وارد حساب کاربری‌تان شده باشد. به پشتیبانی پیام بدهید.</p>
 {% endblock %}
