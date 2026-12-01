@@ -11,35 +11,8 @@
 مشاهده‌ی سفارش:
 {{ order_url }}
 
+شرایط هنگام خرید در صفحه‌ی سفارش ذخیره شده است:
+{{ order_url }}#order-conditions
 
-شرایط این خرید
-متن زیر همان شرایطی است که هنگام ثبت سفارش روی سایت بود. این ایمیل را برای سوابق خودتان نگه دارید.
-
-{% for line in lines %}محصول: {{ line.facts.name }}، {{ line.facts.plan_title }}
-تعداد: {{ line.quantity|fa_digits }}
-قیمت واحد: {{ line.price|toman_plain }} تومان
-جمع: {{ line.amount|toman_plain }} تومان
-{% if line.facts.duration_days %}مدت: {{ line.facts.duration_days|fa_digits }} روز
-{% endif %}{% if line.delivery %}روش تحویل: {{ line.delivery }}
-{% endif %}{% if line.facts.delivery_note %}{{ line.facts.delivery_note }}
-{% elif line.facts.delivery_hours %}تحویل تا {{ line.facts.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت
-{% endif %}{% if line.warranty %}گارانتی: {{ line.warranty }}
-{% endif %}{% if line.facts.telegram_required %}پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.
-{% endif %}{% for spec in line.facts.specs %}{{ spec.title }}: {{ spec.value }}
-{% endfor %}{% if line.facts.usage_notes %}نکات استفاده
-{{ line.facts.usage_notes }}
-{% endif %}{% if line.facts.refund_note %}شرایط لغو و بازگشت وجه
-{{ line.facts.refund_note }}
-{% endif %}{% if line.facts.full_description %}توضیحات محصول
-{{ line.facts.full_description }}
-{% endif %}{% for section in line.facts.sections %}{{ section.title }}
-{{ section.body }}
-{% endfor %}
-{% endfor %}جمع محصولات: {{ subtotal|toman_plain }} تومان
-
-{% if policies %}قوانین و راه‌های تماس هنگام خرید
-{% for page in policies %}{{ page.title }}
-{{ page.body }}
-
-{% endfor %}{% endif %}پشتیبانی در تلگرام
+پشتیبانی در تلگرام
 {{ support.telegram }}

@@ -37,13 +37,17 @@ def test_payment_preview_describes_the_order_without_a_single_item():
 
 
 @pytest.mark.parametrize("has_policies", [True, False])
-def test_receipt_shows_the_policy_heading_with_saved_pages(has_policies):
+def test_the_receipt_points_to_the_saved_terms_and_carries_none(has_policies):
+    """The order page keeps the frozen terms; the receipt links there (owner, 2026-12-01)."""
     context = dict(EMAIL_PREVIEWS["purchase_confirmation"])
     if not has_policies:
         context["policies"] = []
     _, text, html = render_email("purchase_confirmation", context)
     for part in (text, html):
-        assert ("قوانین و راه‌های تماس هنگام خرید" in part) is has_policies
+        assert "#order-conditions" in part
+        assert "قوانین و راه‌های تماس هنگام خرید" not in part
+        for page in EMAIL_PREVIEWS["purchase_confirmation"]["policies"]:
+            assert page["body"] not in part
 
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))

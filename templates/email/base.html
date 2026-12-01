@@ -29,10 +29,6 @@ Reasoning and the audit behind it: ADR-0023, amendment 2026-09-18.
   a[x-apple-data-detectors], .unstyle-auto-detected-links a, .aBn {
     color:inherit !important; text-decoration:none !important; border-bottom:0 !important;
   }
-  /* Operator-written terms arrive as bare paragraphs and lists; the default 1em gaps
-     split each heading from its text. A client that drops this keeps those gaps. */
-  .terms div > p, .terms div > ul, .terms div > ol { margin:6px 0 0 0; }
-  .terms div > :first-child { margin-top:0; }
   @media only screen and (max-width:600px) {
     .container { width:100% !important; }
     .pad       { padding-left:22px !important; padding-right:22px !important; }

@@ -1,9 +1,9 @@
-{% extends "email/base.html" %}{% load fa richtext %}
+{% extends "email/base.html" %}{% load fa %}
 {% block title %}ثبت سفارش {{ order_number|fa_digits }}{% endblock %}
 {% block preheader %}وضعیت هنگام ثبت سفارش: در انتظار پرداخت{% endblock %}
 {% block content %}
-{% comment %}The buyer's copy of the terms they bought under, which a later edit on the site
-cannot change (ADR-0010). What the buyer needs now leads; the frozen terms follow below a rule.{% endcomment %}
+{% comment %}The terms the buyer bought under stay frozen on the order page; the receipt points
+there rather than carrying them (owner, 2026-12-01; ADR-0010).{% endcomment %}
 <div style="overflow-wrap:anywhere;word-break:break-word;">
 <h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">سفارش {{ order_number|fa_digits }} ثبت شد</h1>
 <p>اگر هنوز پرداخت نکرده‌اید، برای پرداخت {{ total_amount|toman_plain }} تومان طبق راهنمای صفحه‌ی سفارش در تلگرام به پشتیبانی پیام بدهید. سفارشی که تا ۲۴ ساعت پس از ثبت پرداخت نشود، لغو می‌شود.</p>
@@ -19,30 +19,6 @@ cannot change (ADR-0010). What the buyer needs now leads; the frozen terms follo
   </tr>
 </table>
 {% include "email/_button.html" with url=order_url label="مشاهده‌ی سفارش" %}
-<div class="terms" style="border-top:1px solid #E7E5E4;margin-top:32px;padding-top:18px;font-size:14px;line-height:1.85;color:#57534E;">
-<h2 style="margin:0 0 4px 0;font-size:17px;font-weight:bold;line-height:1.6;color:#292524;">شرایط این خرید</h2>
-<p style="margin:0 0 14px 0;">متن زیر همان شرایطی است که هنگام ثبت سفارش روی سایت بود. این ایمیل را برای سوابق خودتان نگه دارید.</p>
-{% for line in lines %}
-<h3 style="margin:18px 0 4px 0;font-size:15px;font-weight:bold;color:#292524;">{{ line.facts.name|bdi }}</h3>
-<p style="margin:0;">{{ line.facts.plan_title|bdi }}، تعداد: {{ line.quantity|fa_digits }}</p>
-<p style="margin:0;">قیمت واحد: {{ line.price|toman_plain }} تومان، جمع: {{ line.amount|toman_plain }} تومان</p>
-{% if line.facts.duration_days %}<p style="margin:0;">مدت: {{ line.facts.duration_days|fa_digits }} روز</p>{% endif %}
-<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">شرایط زمان خرید</h4>
-{% if line.delivery %}<p style="margin:0;">روش تحویل: {{ line.delivery }}</p>{% endif %}
-{% if line.facts.delivery_note %}<div>{{ line.facts.delivery_note|markdown:"45" }}</div>{% elif line.facts.delivery_hours %}<p style="margin:0;">تحویل تا {{ line.facts.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت</p>{% endif %}
-{% if line.warranty %}<p style="margin:0;">گارانتی: {{ line.warranty }}</p>{% endif %}
-{% if line.facts.telegram_required %}<p style="margin:0;">پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.</p>{% endif %}
-{% for spec in line.facts.specs %}<p style="margin:0;">{{ spec.title|bdi }}: {{ spec.value|bdi }}</p>{% endfor %}
-{% if line.facts.usage_notes %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">نکات استفاده</h4><div>{{ line.facts.usage_notes|markdown:"56" }}</div>{% endif %}
-{% if line.facts.refund_note %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">شرایط لغو و بازگشت وجه</h4><div>{{ line.facts.refund_note|markdown:"56" }}</div>{% endif %}
-{% if line.facts.full_description %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">توضیحات محصول</h4><div>{{ line.facts.full_description|markdown:"56" }}</div>{% endif %}
-{% for section in line.facts.sections %}{% if section.title %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">{{ section.title|bdi }}</h4>{% endif %}<div>{{ section.body|markdown:"56" }}</div>{% endfor %}
-{% endfor %}
-<p style="margin:18px 0 0 0;">جمع محصولات: {{ subtotal|toman_plain }} تومان</p>
-{% if policies %}
-<h3 style="margin:18px 0 4px 0;font-size:15px;font-weight:bold;color:#292524;">قوانین و راه‌های تماس هنگام خرید</h3>
-{% for page in policies %}<h4 style="margin:12px 0 2px 0;font-size:14px;font-weight:bold;color:#44403C;">{{ page.title|bdi }}</h4><div>{{ page.body|markdown:"45" }}</div>{% endfor %}
-{% endif %}
-</div>
+<p style="margin:18px 0 0 0;font-size:14px;color:#57534E;"><a href="{{ order_url }}#order-conditions" style="color:#2459D3;">شرایط هنگام خرید</a> در صفحه‌ی سفارش ذخیره شده است.</p>
 </div>
 {% endblock %}

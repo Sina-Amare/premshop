@@ -1,10 +1,6 @@
-from copy import deepcopy
-
 import pytest
 
-from apps.core.email import render_email
 from apps.core.richtext import absolute_markdown_links, render_markdown
-from apps.core.views import EMAIL_PREVIEWS
 
 
 @pytest.mark.parametrize(
@@ -19,17 +15,11 @@ from apps.core.views import EMAIL_PREVIEWS
         "/contact/(x)",
     ],
 )
-def test_decoded_site_links_are_absolute_in_both_email_parts(settings, destination):
+def test_decoded_site_links_become_absolute(settings, destination):
     settings.SITE_URL = "https://shop.example.test"
     source = f"[contact]({destination})"
     rewritten = absolute_markdown_links(source)
     assert 'href="https://shop.example.test/contact/' in render_markdown(rewritten)
-    data = deepcopy(EMAIL_PREVIEWS["purchase_confirmation"])
-    data["lines"][0]["facts"]["full_description"] = rewritten
-    data["policies"][0]["body"] = rewritten
-    _, text, html = render_email("purchase_confirmation", data)
-    assert text.count("https://shop.example.test/contact/") == 2
-    assert html.count('href="https://shop.example.test/contact/') == 2
     assert source == f"[contact]({destination})"
 
 
