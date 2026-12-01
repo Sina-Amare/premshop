@@ -19,3 +19,10 @@ def clean_mail_attempts() -> int:
         created_at__lt=timezone.now() - timedelta(days=90)
     ).delete()
     return deleted
+
+
+@db_periodic_task(crontab(minute="*/5"))
+def read_mail_cycle() -> None:
+    from apps.core.mail_cycle import poll
+
+    poll()

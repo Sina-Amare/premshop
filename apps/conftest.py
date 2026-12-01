@@ -138,6 +138,7 @@ def clean_mail_accounting(
 ) -> Iterator[None]:
     from apps.core import email_log
 
+    settings.SMTP2GO_API_KEY = ""
     settings.EMAIL_QUOTA_RESET_DATE = ""
     settings.EMAIL_QUOTA_STARTING_USAGE = 0
     used = False

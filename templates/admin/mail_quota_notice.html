@@ -5,13 +5,24 @@
 {% if mail_quota.unavailable %}
 <p>{% translate "تعداد ایمیل‌های ارسالی خوانده نشد. تا رفع مشکل فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم. تنظیمات و اتصال پایگاه داده را بررسی کنید." %}</p>
 {% else %}
-<p>{% translate "۲۴ ساعت گذشته:" %} {{ mail_quota.daily|fa_digits }} {% translate "از" %} {% translate "۲۰۰" %} · {% translate "دوره‌ی ماهانه:" %} {{ mail_quota.monthly|fa_digits }} {% translate "از" %} {% translate "۱٬۰۰۰" %}</p>
+<p>{% translate "۲۴ ساعت گذشته:" %} {{ mail_quota.daily|fa_digits }} {% translate "از" %} {{ mail_quota.daily_limit|fa_digits }} · {% translate "شمارش ماهانه‌ی فروشگاه:" %} {{ mail_quota.monthly|fa_digits }} {% translate "از" %} {{ mail_quota.monthly_limit|fa_digits }}</p>
 <p>{% translate "ظرفیت باقی‌مانده:" %} {{ mail_quota.daily_remaining|fa_digits }} {% translate "روزانه" %} · {{ mail_quota.monthly_remaining|fa_digits }} {% translate "ماهانه" %}</p>
 {% if mail_quota.exhausted %}<p>{% translate "ارسال ایمیل به سقف مجاز رسیده و تا آزاد شدن ظرفیت متوقف است." %}</p>
+{% elif mail_quota.provider_full %}<p>{% translate "ظرفیت ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم." %}</p>
 {% elif mail_quota.reserve %}<p>{% translate "ظرفیت باقی‌مانده برای ایمیل‌های امنیتی نگه داشته شده و ایمیل‌های سفارش تا آزاد شدن ظرفیت منتظر می‌مانند." %}</p>
 {% endif %}
 <p>{% translate "آزاد شدن اولین ظرفیت روزانه:" %} {{ mail_quota.daily_reset|jalali }} {{ mail_quota.daily_reset|time:"H:i"|fa_digits }}</p>
 <p>{% translate "شروع دوره‌ی بعدی:" %} {{ mail_quota.monthly_reset|jalali }}</p>
+{% endif %}
+{% if mail_quota.provider_enabled %}
+{% if mail_quota.provider_read_at %}
+<p>{% translate "شمارش ماهانه‌ی SMTP2GO:" %} {{ mail_quota.provider_used|fa_digits }} {% translate "از" %} {{ mail_quota.provider_allowance|fa_digits }} · {% translate "آخرین خواندن:" %} {{ mail_quota.provider_read_at|jalali }} {{ mail_quota.provider_read_at|time:"H:i"|fa_digits }}</p>
+{% endif %}
+{% if mail_quota.provider_error == "gap" %}<p>{% translate "تعداد ایمیل‌های ثبت‌شده در فروشگاه و SMTP2GO بیش از ۵ گیرنده اختلاف دارد." %}</p>
+{% elif mail_quota.provider_error == "failed" %}<p>{% translate "آخرین تلاش برای خواندن شمارش SMTP2GO ناموفق بود." %}</p>
+{% elif mail_quota.provider_error == "stale" %}<p>{% translate "شمارش به‌روز SMTP2GO در دسترس نیست." %}</p>
+{% elif mail_quota.provider_error == "cycle" %}<p>{% translate "تاریخ شروع دوره در فروشگاه و SMTP2GO یکی نیست." %}</p>
+{% endif %}
 {% endif %}
 {% if perms.core.view_mailattempt %}<a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}
 </div>

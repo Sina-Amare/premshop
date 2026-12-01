@@ -11,8 +11,8 @@
 {% if perms.orders.change_holiday %}<a class="holiday-banner-link" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
 </section>
 {% endif %}
-{% if mail_quota.warning %}
-{% if mail_quota.exhausted or mail_quota.unavailable %}{% include "admin/mail_quota_notice.html" with tone="error" %}
-{% else %}{% include "admin/mail_quota_notice.html" with tone="warning" %}{% endif %}
+{% if mail_quota.error %}{% include "admin/mail_quota_notice.html" with tone="error" %}
+{% elif mail_quota.warning %}{% include "admin/mail_quota_notice.html" with tone="warning" %}
+{% elif mail_quota.show_reading %}{% include "admin/mail_quota_notice.html" with tone="info" %}
 {% endif %}
 {% endblock %}

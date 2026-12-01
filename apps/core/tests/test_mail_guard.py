@@ -41,7 +41,7 @@ def test_lower_priority_mail_cannot_spend_the_reserve(settings):
 
     settings.EMAIL_QUOTA_STARTING_USAGE = 900
     with pytest.raises(MailQuotaExceeded):
-        send("item_delivered")
+        send("delivery_completed")
     assert not mail.outbox
     assert MailAttempt.objects.get().status == "blocked"
 
@@ -210,10 +210,10 @@ def test_daily_reserve_and_exact_24_hour_expiry():
             ]
         )
         with pytest.raises(MailQuotaExceeded):
-            send("item_delivered")
+            send("delivery_completed")
         assert send("telegram_changed") == 1
     with time_machine.travel(at + timedelta(hours=24), tick=False):
-        assert send("item_delivered") == 1
+        assert send("delivery_completed") == 1
 
 
 def test_the_baseline_expires_at_the_next_actual_monthly_boundary(settings):

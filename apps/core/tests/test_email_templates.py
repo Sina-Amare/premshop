@@ -57,8 +57,7 @@ def test_every_template_renders_all_three_parts(name):
     assert 'dir="rtl"' in html
 
 
-# item_delivered is the old delivery message, which no code sends any more.
-@pytest.mark.parametrize("name", sorted(set(EMAIL_PREVIEWS) - {"item_delivered"}))
+@pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
 def test_a_subject_prints_its_numbers_in_persian_digits(name):
     subject, _, _ = render_email(name, EMAIL_PREVIEWS[name])
     assert not any(char in "0123456789" for char in subject), subject
@@ -106,6 +105,13 @@ def test_email_fallback_layout_remains_readable(browser, name, width, tmp_path):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert not requests
         page.screenshot(path=str(tmp_path / f"email-{name}-{width}.png"), full_page=True)
+        page.emulate_media(color_scheme="dark")
+        expect(page.locator("h1")).to_be_visible()
+        page.screenshot(path=str(tmp_path / f"email-{name}-{width}-dark.png"), full_page=True)
+        # Client colour inversion has no common CSS API. This records a full inversion
+        # while the real-client pass checks the transformations each inbox applies.
+        page.add_style_tag(content="html { filter: invert(1); }")
+        page.screenshot(path=str(tmp_path / f"email-{name}-{width}-inverted.png"), full_page=True)
     finally:
         context.close()
 
@@ -161,7 +167,7 @@ def test_a_newline_in_the_context_cannot_inject_a_header():
 
 def test_order_delivery_never_carries_the_credentials_themselves():
     """ADR-0008: the link is the sanctioned convenience; values never travel by email."""
-    _, text, html = render_email("item_delivered", EMAIL_PREVIEWS["item_delivered"])
+    _, text, html = render_email("delivery_completed", EMAIL_PREVIEWS["delivery_completed"])
 
     for part in (text, html):
         assert "password" not in part.lower()
@@ -272,29 +278,13 @@ def test_the_stack_names_the_persian_faces_iranian_machines_actually_carry(name)
         ), "a Persian face must outrank Segoe UI"
 
 
-def test_the_delivery_message_carries_the_logged_in_fallback_link():
-    """ADR-0008 constraint 6, and the ADR says omitting any constraint reopens it.
-
-    The magic link is a bearer capability with a 72-hour life. A customer who opens
-    the mail on a phone days later, or who has already spent the single use, needs a
-    route that does not depend on the token — otherwise the message is a dead end on
-    the one thing they paid for.
-    """
-    _, text, html = render_email("item_delivered", EMAIL_PREVIEWS["item_delivered"])
+def test_the_delivery_notice_points_to_the_signed_in_order_page():
+    context = EMAIL_PREVIEWS["delivery_completed"]
+    _, text, html = render_email("delivery_completed", context)
 
     for part in (text, html):
-        assert EMAIL_PREVIEWS["item_delivered"]["delivery_url"] in part
-        assert EMAIL_PREVIEWS["item_delivered"]["order_url"] in part
-
-
-def test_the_delivery_link_lifetime_matches_the_adr():
-    """ADR-0008 settles 72 hours. The first draft invented 48 and nobody would have
-    noticed until a customer was told the wrong number."""
-    assert EMAIL_PREVIEWS["item_delivered"]["link_ttl_hours"] == 72
-
-    _, text, html = render_email("item_delivered", EMAIL_PREVIEWS["item_delivered"])
-    for part in (text, html):
-        assert "۷۲" in part
+        assert context["order_url"] in part
+        assert "/d/preview-token" not in part
 
 
 @pytest.mark.parametrize("name", ["telegram_changed"])

@@ -32,3 +32,5 @@ The relay remains SMTP2GO with the verified `@premshop.ir` sender. The original 
 **Amendment — 2026-11-12: the reserve after one way in per account.** Customers no longer have a password (ADR-0012, 2026-11-12), so recovery codes, sign-in alerts and password-change notices are no longer sent. Sign-in codes and Telegram link notices are the mail that may use the reserve.
 
 **Amendment — 2026-11-12: codes by SMS.** Sign-in codes go by SMS ([ADR-0031](0031-sign-in-by-phone.md)), so the reserve covers Telegram link notices and the operator's alert that a day's SMS ran high.
+
+**Amended 2026-12-01 — reconcile SMTP2GO's monthly count.** The worker reads the email-cycle report every five minutes with a key limited to that endpoint. The panel shows both counts and the last read time. It flags a failed or stale read, different cycle starts, or more than five recipients of difference. Ordinary mail uses the larger of the local total and the last matching-cycle provider count plus subsequent local reservations. Protected mail uses its local thresholds. The 24-hour brake stays local. SMTP2GO may queue traffic beyond its daily ceiling, which can outlast a one-time code.

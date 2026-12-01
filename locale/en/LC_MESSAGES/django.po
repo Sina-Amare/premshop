@@ -2753,3 +2753,33 @@ msgstr "Warning"
 
 msgid "خطا"
 msgstr "Error"
+
+msgid "در انتظار نتیجه‌ی تلگرام"
+msgstr "Waiting for Telegram"
+
+msgid "نیازی به ارسال نبود"
+msgstr "Send not needed"
+
+msgid "شمارش ماهانه‌ی فروشگاه:"
+msgstr "Shop monthly count:"
+
+msgid "شمارش ماهانه‌ی SMTP2GO:"
+msgstr "SMTP2GO monthly count:"
+
+msgid "آخرین خواندن:"
+msgstr "Last read:"
+
+msgid "تعداد ایمیل‌های ثبت‌شده در فروشگاه و SMTP2GO بیش از ۵ گیرنده اختلاف دارد."
+msgstr "The shop and SMTP2GO differ by more than five recipients."
+
+msgid "آخرین تلاش برای خواندن شمارش SMTP2GO ناموفق بود."
+msgstr "The last SMTP2GO read failed."
+
+msgid "شمارش به‌روز SMTP2GO در دسترس نیست."
+msgstr "A current SMTP2GO count is unavailable."
+
+msgid "تاریخ شروع دوره در فروشگاه و SMTP2GO یکی نیست."
+msgstr "The shop and SMTP2GO show different cycle start dates."
+
+msgid "ظرفیت ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم."
+msgstr "SMTP2GO has reached its monthly limit. Only security emails will still be attempted."

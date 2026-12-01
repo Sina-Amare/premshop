@@ -279,7 +279,7 @@ def test_every_email_speaks_written_persian_in_both_halves():
         )
         if found:
             bad[name] = found
-    assert {"item_delivered", "telegram_changed", "sms_budget"} <= set(EMAIL_PREVIEWS)
+    assert {"delivery_completed", "telegram_changed", "sms_budget"} <= set(EMAIL_PREVIEWS)
     assert not bad
 
 

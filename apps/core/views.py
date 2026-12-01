@@ -209,16 +209,6 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
             ("item_refunded", "refunded"),
         )
     },
-    "item_delivered": {
-        "order_number": "PS-1405-0217",
-        # A ready account: Claude Pro is activated on the customer's own and
-        # has no login details to deliver, which this mail says it has.
-        "product_name": "اکانت یک‌ماهه‌ی Netflix",
-        "amount": Decimal("1450000"),
-        "delivery_url": "https://premshop.ir/d/preview-token",
-        "link_ttl_hours": 72,  # ADR-0008 settles this; the first draft invented 48
-        "order_url": "https://premshop.ir/orders/PS-1405-0217",
-    },
     "telegram_changed": {
         "state": "linked",
         "telegram": "@premshop_customer",

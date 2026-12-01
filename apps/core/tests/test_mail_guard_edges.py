@@ -79,7 +79,7 @@ def test_other_mail_waits_when_the_baseline_cannot_be_trusted(settings, reset, u
     settings.EMAIL_QUOTA_RESET_DATE = reset
     settings.EMAIL_QUOTA_STARTING_USAGE = usage
     with pytest.raises(MailQuotaExceeded):
-        send("item_delivered")
+        send("delivery_completed")
     assert not mail.outbox
     assert MailAttempt.objects.get().status == "blocked"
 
@@ -90,7 +90,7 @@ def test_other_mail_waits_when_bookkeeping_is_down(monkeypatch):
 
     monkeypatch.setattr(email_log, "reserve", fail)
     with pytest.raises(MailQuotaExceeded):
-        send("item_delivered")
+        send("delivery_completed")
     assert not mail.outbox
 
 

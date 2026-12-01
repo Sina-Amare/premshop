@@ -44,3 +44,23 @@ class MailAttempt(models.Model):
 
     def __str__(self) -> str:
         return f"{self.template} · {self.pk}"
+
+
+class MailCycleReading(models.Model):
+    class Outcome(models.TextChoices):
+        READ = "read"
+        FAILED = "failed"
+
+    started_at = models.DateTimeField(db_index=True)
+    read_at = models.DateTimeField()
+    cycle_start = models.DateTimeField(null=True)
+    used = models.PositiveIntegerField(null=True)
+    allowance = models.PositiveIntegerField(null=True)
+    local_used = models.PositiveIntegerField(null=True)
+    outcome = models.CharField(max_length=6, choices=Outcome, default=Outcome.READ)
+
+    class Meta:
+        indexes = [models.Index(fields=["cycle_start", "-started_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.read_at.isoformat()} · {self.outcome}"

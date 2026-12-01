@@ -7,9 +7,11 @@ works once copied out of a text-only client. The HTML half keeps its escaping.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from html import unescape
 
 import pytest
 from django.core import mail
+from django.utils.html import strip_tags
 
 from apps.core import support
 from apps.core.email import render_email, send_templated_email
@@ -32,19 +34,19 @@ def test_both_parts_point_to_telegram_support(name):
 def test_the_delivery_message_keeps_its_link_name_and_subject_intact(settings):
     settings.EMAIL_QUOTA_RESET_DATE = datetime.now(UTC).date().replace(day=1).isoformat()
     context = {
-        **EMAIL_PREVIEWS["item_delivered"],
+        **EMAIL_PREVIEWS["delivery_completed"],
         "order_number": "PS-1&2",
         "product_name": PRODUCT,
-        "delivery_url": LINK,
+        "order_url": LINK,
     }
 
-    send_templated_email("item_delivered", to=["customer@example.test"], context=context)
+    send_templated_email("delivery_completed", to=["customer@example.test"], context=context)
 
     message = mail.outbox[0]
-    assert message.subject == "سفارش PS-1&2 آماده است"
+    assert "PS-۱&۲" in message.subject
     assert PRODUCT in message.body
     assert LINK in message.body
     html = message.alternatives[0][0]
-    assert "Tom&#x27;s AT&amp;T &lt;Plus&gt;" in html
+    assert PRODUCT in unescape(strip_tags(html)).replace("\u200e", "").replace("\u200f", "")
     assert PRODUCT not in html
     assert 'href="https://premshop.ir/d/x?a=1&amp;b=2"' in html
