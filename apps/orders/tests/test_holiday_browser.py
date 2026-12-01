@@ -8,6 +8,7 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
+from apps.core.tests.test_status_tones import assert_panel_notice
 from apps.orders.tests.test_queue_admin import make_order
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -60,11 +61,15 @@ def test_a_holiday_from_start_to_end_by_keyboard(
         check(holiday_page, "در تعطیلی")
         expect(page.get_by_text("ثبت سفارش بسته است", exact=True)).to_be_visible()
         page.screenshot(path=tmp_path / f"holiday-open-{width}.png")
-        expect(page.locator("[data-holiday-banner]")).to_be_visible()
+        banner = page.locator("[data-holiday-banner]")
+        assert_panel_notice(banner, "info", icon="pause_circle")
         queue = live_server.url + reverse("admin:orders_order_changelist")
         page.goto(queue)
         check(queue, "در تعطیلی، ")
-        expect(page.locator("[data-holiday-banner]")).to_be_visible()
+        page.emulate_media(color_scheme="dark")
+        page.reload()
+        expect(page.locator("html.dark")).to_have_count(1)
+        assert_panel_notice(banner, "info", icon="pause_circle")
         deliver = live_server.url + reverse("admin:orders_order_deliver", args=[order.pk, item.pk])
         page.goto(deliver)
         check(deliver, "تا پایان تعطیلی نمی‌گذرد")

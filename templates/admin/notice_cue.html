@@ -1,0 +1,19 @@
+{% load i18n %}
+<span class="panel-notice__cue">
+{% if holiday %}
+    <span class="material-symbols-outlined" aria-hidden="true">pause_circle</span>
+    <span class="panel-notice__label sr-only">{% translate "اطلاع" %}</span>
+{% elif tone == "success" %}
+    {% include "storefront/icon.html" with name="check" only %}
+    <span class="panel-notice__label sr-only">{% translate "موفق" %}</span>
+{% elif tone == "info" %}
+    {% include "storefront/icon.html" with name="info" only %}
+    <span class="panel-notice__label sr-only">{% translate "اطلاع" %}</span>
+{% elif tone == "warning" %}
+    {% include "storefront/icon.html" with name="attention" only %}
+    <span class="panel-notice__label">{% translate "هشدار" %}</span>
+{% elif tone == "error" %}
+    {% include "storefront/icon.html" with name="alert" only %}
+    <span class="panel-notice__label">{% translate "خطا" %}</span>
+{% endif %}
+</span>

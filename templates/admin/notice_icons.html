@@ -1,0 +1,9 @@
+{% include "storefront/icons.html" %}
+{% comment %}Panel pills draw their cue in CSS, so the mask references the same triangle as the notices.{% endcomment %}
+<svg class="icon-library" aria-hidden="true">
+    <defs>
+        <mask id="panel-problem-icon" maskContentUnits="objectBoundingBox">
+            <use href="#i-alert" width="1" height="1" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></use>
+        </mask>
+    </defs>
+</svg>

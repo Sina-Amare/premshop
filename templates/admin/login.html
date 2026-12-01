@@ -22,6 +22,7 @@ arrow points the way a Persian reader moves.
     {% translate "ورود به پنل مدیریت" as heading %}
     {% include "unfold/helpers/unauthenticated_title.html" with title=heading subtitle=site_title %}
 
+    {% if messages %}{% include "admin/notice_icons.html" %}{% endif %}
     {% include "unfold/helpers/messages.html" %}
 
     {% if form.non_field_errors %}

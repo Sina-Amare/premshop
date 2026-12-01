@@ -8,6 +8,7 @@ from apps.accounts.models import User
 from apps.core.email_log import fingerprint
 from apps.core.formatting import format_jalali
 from apps.core.models import MailAttempt
+from apps.core.tests.test_status_tones import assert_panel_notice
 from apps.orders.tests.test_customer_browser import context_for
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -47,16 +48,28 @@ def test_mail_panel_states_and_private_address_search(
         if state == "empty":
             expect(page.locator("[data-mail-quota]")).to_have_count(0)
         else:
-            expect(page.locator("[data-mail-quota]")).to_be_visible()
+            quota = page.locator("[data-mail-quota]")
+            tone = "error" if state in ("exhausted", "unavailable") else "warning"
+            assert_panel_notice(quota, tone)
             expect(page.get_by_text("کد بازیابی رمز عبور", exact=True).first).to_be_visible()
             expect(page.locator(".field-requested_at").first).to_contain_text(
                 format_jalali(datetime.now(UTC))
             )
             assert page.locator(".field-status_pill").first.evaluate("el => el.clientWidth >= 140")
+            pill = page.locator('.panel-pill[data-tone="problem"]:visible').first
+            assert pill.evaluate("el => getComputedStyle(el, '::before').maskImage").endswith(
+                '#panel-problem-icon")'
+            )
+            expect(page.locator("#panel-problem-icon use")).to_have_attribute("href", "#i-alert")
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.evaluate("document.fonts.ready")
         page.screenshot(path=str(tmp_path / f"mail-{state}-{width}.png"), full_page=True)
+        if state != "empty":
+            page.emulate_media(color_scheme="dark")
+            page.reload()
+            expect(page.locator("html.dark")).to_have_count(1)
+            assert_panel_notice(quota, tone)
         page.locator("#searchbar").fill("buyer@example.test")
         page.locator("#changelist-search button").click()
         expect(page).to_have_url(live_server.url + path + "?q=" + fingerprint("buyer@example.test"))

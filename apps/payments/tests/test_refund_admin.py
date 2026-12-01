@@ -178,6 +178,7 @@ def test_duplicates_warn_after_a_valid_save_without_refusing_it(
         assert Payment.objects.get(order=unpaid).status == "verified"
     assert response.status_code == 200
     assert any(message.level_tag == "warning" for message in response.context["messages"])
+    assert 'class="panel-flash" data-panel-notice="warning"' in response.content.decode()
 
 
 def test_private_transfer_facts_never_appear_in_customer_projections(client, owed, operator, buyer):
