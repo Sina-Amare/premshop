@@ -216,13 +216,7 @@ def test_no_template_anywhere_uses_a_multiline_hash_comment():
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
 def test_every_font_stack_names_platform_faces_after_vazirmatn(name):
-    """Emails load no web font, so Vazirmatn shows only where it is installed.
-
-    Every declaration must still name a platform face after it.
-    Tahoma may appear only as the last resort: leading with it is what produced the
-    first rejected draft, and a stack is decided by what comes first, not by what
-    is present.
-    """
+    """Installed Persian fonts lead, with verified fallbacks for each platform."""
     import re
 
     _, _, html = render_email(name, EMAIL_PREVIEWS[name])
@@ -234,8 +228,14 @@ def test_every_font_stack_names_platform_faces_after_vazirmatn(name):
         assert faces[0] == "Vazirmatn", f"the brand face must be preferred: {stack}"
         assert faces[-1] in {"sans-serif", "serif"}, f"no generic family at the end: {stack}"
         assert len(faces) >= 5, f"too few fallbacks to cover every platform: {stack}"
-        if "Tahoma" in faces:
-            assert faces.index("Tahoma") >= len(faces) - 3, f"Tahoma too early: {stack}"
+        assert {"Vazir", "IRANSans", "SF Arabic", "Noto Sans Arabic", "Arial"} <= set(faces)
+        assert faces.index("SF Arabic") < faces.index("Arial")
+        assert (
+            faces.index("Noto Sans Arabic")
+            < faces.index("Microsoft Sans Serif")
+            < faces.index("Arial")
+        )
+        assert "Segoe UI" not in faces and "Tahoma" not in faces
 
 
 @pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
@@ -253,29 +253,6 @@ def test_tracking_is_zero_everywhere(name):
 
     for value in spaced:
         assert value.strip() == "0", f"unexpected tracking on Persian text: {value}"
-
-
-@pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
-def test_the_stack_names_the_persian_faces_iranian_machines_actually_carry(name):
-    """Regression: the stack asked only for 'Vazirmatn'.
-
-    An audit of the owner's Windows machine found Vazir.ttf and six weights of
-    IRANSans installed — and the family name inside Vazir.ttf is 'Vazir', because
-    the project was renamed and older installs register the old name. A family
-    name that matches nothing does not error, it falls through in silence, so two
-    rounds of "make it softer" landed on Segoe UI and changed nothing on screen.
-    """
-    import re
-
-    _, _, html = render_email(name, EMAIL_PREVIEWS[name])
-
-    for stack in re.findall(r"font-family:([^;]+);", html):
-        faces = [face.strip().strip("'\"") for face in stack.split(",")]
-        for required in ("Vazirmatn", "Vazir", "IRANSans"):
-            assert required in faces, f"{required} missing from: {stack}"
-        assert faces.index("Vazir") < faces.index(
-            "Segoe UI"
-        ), "a Persian face must outrank Segoe UI"
 
 
 def test_the_delivery_notice_points_to_the_signed_in_order_page():
