@@ -1,0 +1,7 @@
+{% extends "email/base.html" %}{% load fa %}
+{% block title %}{% if ends_today %}امروز روز آخر اشتراک است{% else %}یک هفته تا پایان اشتراک{% endif %}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if ends_today %}امروز روز آخر اشتراک است{% else %}یک هفته تا پایان اشتراک{% endif %}</h1>
+<p>اشتراک شما تا {{ ends_on|jalali }} فعال است. اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p>
+{% include "email/_order_notice.html" with button_label="تمدید اشتراک" %}
+{% endblock %}

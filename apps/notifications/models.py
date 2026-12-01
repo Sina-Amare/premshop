@@ -17,6 +17,7 @@ class Notification(models.Model):
         CANCELLATION = "item_cancelled", _("لغو خرید")
         REFUND = "item_refunded", _("واریز بازپرداخت")
         CLAIM = "customer_claim", _("درخواست تعویض مشتری")
+        RENEWAL = "renewal_reminder", _("یادآوری تمدید")
 
     class Status(models.TextChoices):
         PENDING = "pending", _("در انتظار")
@@ -87,6 +88,7 @@ class Notification(models.Model):
                         "item_cancelled",
                         "item_refunded",
                         "customer_claim",
+                        "renewal_reminder",
                     ]
                 ),
                 name="notification_template_valid",

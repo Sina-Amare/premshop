@@ -1,8 +1,9 @@
 from collections.abc import Callable
 
 from django import forms
-from django.core.exceptions import ValidationError
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
@@ -180,3 +181,17 @@ def quantity(request: HttpRequest) -> HttpResponse:
 @require_POST
 def remove(request: HttpRequest) -> HttpResponse:
     return _change(request, services.remove_from_cart)
+
+
+@never_cache
+@login_required
+@require_POST
+def renew(request: HttpRequest, item_id: int) -> HttpResponse:
+    try:
+        services.renew(request, item_id=item_id)
+    except PermissionDenied:
+        # Another buyer's item reads as no item at all.
+        raise Http404 from None
+    except ValidationError as exc:
+        return _page(request, error=" ".join(exc.messages), status=400)
+    return redirect("cart")

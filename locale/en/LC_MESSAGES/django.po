@@ -1991,6 +1991,9 @@ msgstr "Final reminder"
 msgid "یادآوری اطلاعات"
 msgstr "Information reminder"
 
+msgid "یادآوری تمدید"
+msgstr "Renewal reminder"
+
 msgid "آخرین یادآوری اطلاعات"
 msgstr "Final information reminder"
 
@@ -2783,3 +2786,6 @@ msgstr "The shop and SMTP2GO show different cycle start dates."
 
 msgid "ظرفیت ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم."
 msgstr "SMTP2GO has reached its monthly limit. Only security emails will still be attempted."
+
+msgid "تمدید"
+msgstr "Renewal"
