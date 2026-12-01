@@ -3,10 +3,12 @@ the panel's light and dark themes, and the "with us" tone stays apart from cobal
 which marks what can be pressed. Every value is read from the stylesheets."""
 
 import colorsys
+import hashlib
 import re
 from pathlib import Path
 
 import pytest
+import unfold
 from django.contrib.messages import constants
 from django.contrib.messages.storage.base import Message
 from django.template.loader import render_to_string
@@ -191,6 +193,20 @@ def test_unfold_error_helper_keeps_its_validation_markup():
     assert 'class="errornote ' in markup
     assert "First error" in markup and "Second error" in markup
     assert "panel-notice" not in markup
+
+
+# templates/unfold/helpers/messages.html copies this version of Unfold's loop, so an
+# upgrade that changes the original must be read into the copy before it ships.
+UNFOLD_MESSAGE_LOOP_SHA256 = "8b9c5423166ee26bfa751e2e671ad210857fd09e49570bb877f7a383980e9089"
+
+
+def test_unfold_message_loop_is_the_one_our_copy_follows():
+    original = Path(unfold.__file__).parent / "templates/unfold/helpers/messages.html"
+    digest = hashlib.sha256(original.read_bytes()).hexdigest()
+    assert digest == UNFOLD_MESSAGE_LOOP_SHA256, (
+        "Unfold changed its message loop: compare it with templates/unfold/helpers/"
+        f"messages.html, then pin {digest}"
+    )
 
 
 def assert_panel_notice(notice, tone, *, icon=None):
