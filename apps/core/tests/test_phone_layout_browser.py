@@ -268,7 +268,12 @@ def test_every_checkout_heading_strip_sits_inside_its_panel(browser, live_server
             context.close()
 
 
-def test_the_order_card_button_keeps_clear_of_the_total_when_it_wraps(browser, live_server, shop):
+def test_the_order_card_button_keeps_clear_of_the_total_when_it_wraps(
+    browser, live_server, shop, settings
+):
+    # The paid order encrypts its details, so the test brings its own key.
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
     customer = User.objects.create_user(
         "customer@example.test", phone="09121230001", is_verified=True
     )
