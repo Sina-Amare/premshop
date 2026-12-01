@@ -54,6 +54,7 @@ def test_tabs_counts_urgency_search_and_mixed_orders(client, operator, buyer, pl
         "queued": 3,
         "waiting": 1,
         "claims": 0,
+        "renewals": 0,
         "refunds": 0,
     }
     for tab, expected in [("unpaid", [unpaid]), ("waiting", [waiting])]:
@@ -67,6 +68,7 @@ def test_tabs_counts_urgency_search_and_mixed_orders(client, operator, buyer, pl
             "queued": 1,
             "waiting": 0,
             "claims": 0,
+            "renewals": 0,
             "refunds": 0,
         }
     # A search looks through every order, whatever tab it starts from.

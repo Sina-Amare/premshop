@@ -841,6 +841,8 @@ class OrderAdmin(ModelAdmin):
                 OrderItem.objects.filter(pk=item.renews_id)
                 .values_list("expires_at", flat=True)
                 .first()
+                if item.renews_id
+                else None
             )
             if renewed_end and renewed_end >= start:
                 start = renewed_end

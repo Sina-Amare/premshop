@@ -18,7 +18,7 @@ from apps.catalog.models import Plan, Product
 from apps.catalog.pricing import effective_price
 from apps.core.formatting import to_persian_digits
 from apps.orders.models import OrderItem
-from apps.orders.services import RENEWAL_CLOSED
+from apps.orders.services import RENEWAL_CLOSED, renewed_items
 
 GUEST_CART_ID = "guest_cart_id"
 GUEST_PREVIOUS_EXPIRY = "guest_cart_previous_expiry"
@@ -156,6 +156,7 @@ def renewable(item: OrderItem) -> bool:
         and plan.product.is_public
         and plan.is_available
         and _capacity(plan) > 0
+        and not renewed_items().filter(pk=item.pk).exists()
     )
 
 
@@ -165,10 +166,12 @@ def renew(request: HttpRequest, *, item_id: int) -> CartItem:
 
     shortcut: a line of the same plan already in the cart becomes the renewal at one item;
     a cart with both a new purchase and a renewal of one plan needs two lines per plan."""
+    if (user_id := request.user.pk) is None:
+        raise PermissionDenied
     cart = cast(Cart, _locked_cart(request, create=True))
     item = (
         OrderItem.objects.select_related("plan__product")
-        .filter(pk=item_id, order__user_id=request.user.pk)
+        .filter(pk=item_id, order__user_id=user_id)
         .first()
     )
     if item is None:

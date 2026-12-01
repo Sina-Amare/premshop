@@ -1177,6 +1177,13 @@ CHECKOUT_EMAIL_REQUIRED = "ایمیل Gmail خود را وارد کنید."
 RENEWAL_CLOSED = "این اشتراک فعلاً تمدید نمی‌شود."
 
 
+def renewed_items() -> QuerySet[OrderItem]:
+    """Items a standing purchase already renews: the next renewal extends that newer item,
+    so the old one would only count the same days twice."""
+    ended = [OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED]
+    return OrderItem.objects.filter(renewals__in=OrderItem.objects.exclude(status__in=ended))
+
+
 def _check_renewals(account: User, lines: Sequence[OrderLine]) -> None:
     """A cart row is the buyer's word: each renewal must name one delivered, renewable item
     of this buyer's, on the same plan."""
@@ -1189,7 +1196,9 @@ def _check_renewals(account: User, lines: Sequence[OrderLine]) -> None:
             order__user=account,
             status=OrderItem.Status.DELIVERED,
             plan__product__renewable=True,
-        ).values_list("pk", "plan_id")
+        )
+        .exclude(pk__in=renewed_items())
+        .values_list("pk", "plan_id")
     )
     if any(line.quantity != 1 or (line.renews_id, line.plan.pk) not in valid for line in renewing):
         raise ValidationError(RENEWAL_CLOSED)

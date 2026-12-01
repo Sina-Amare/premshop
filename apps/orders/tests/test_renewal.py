@@ -226,3 +226,22 @@ def test_a_renewal_ending_today_continues_from_today(client, operator, renewal):
     OrderItem.objects.filter(pk=renewal.renews_id).update(expires_at=timezone.localdate())
     end = timezone.localdate() + timedelta(days=30)
     assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
+
+
+def test_an_item_already_renewed_offers_no_second_renewal_of_the_same_days(
+    client, operator, renewal
+):
+    renewed = renewal.renews
+    assert f'id="renew-{renewed.pk}"' not in detail(client, renewed).content.decode()
+    with pytest.raises(ValidationError):
+        services.place_order(
+            user=renewed.order.user, lines=[OrderLine(renewed.plan, 1, renews_id=renewed.pk)]
+        )
+
+
+def test_a_cancelled_renewal_gives_the_offer_back(client, operator, renewal):
+    OrderItem.objects.filter(pk=renewal.pk).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.OPERATOR
+    )
+    renewed = renewal.renews
+    assert f'id="renew-{renewed.pk}"' in detail(client, renewed).content.decode()

@@ -58,6 +58,7 @@ def test_cart_contains_only_identity_plan_quantity_and_timestamps(plan):
         "cart",
         "plan",
         "quantity",
+        "renews",
         "added_at",
     }
     cart = get_cart(request)
