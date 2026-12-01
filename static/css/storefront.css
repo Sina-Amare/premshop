@@ -1227,6 +1227,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .acct__main .order-card--summary{padding:0 24px 18px;overflow:hidden;border-radius:20px;transition:box-shadow 180ms,border-color 180ms}
 .acct__main .order-card--summary:hover{border-color:color-mix(in oklab,var(--v-accent) 35%,white);box-shadow:0 18px 36px -30px var(--v-accent)}
 .acct__main .order-card--summary>.order-heading{align-items:center;margin:0 -24px 12px;padding:14px 24px;border-bottom:1px solid color-mix(in oklab,var(--v-accent) 16%,white);background:color-mix(in oklab,var(--v-accent) 7%,white)}
+/* The pill keeps the text link's -8px block margins, so a wrapped row needs the extra gap. */
+.acct__main .order-card__foot{row-gap:16px}
 .acct__main .order-card__foot>a:not(.btn){padding:0 18px;border-radius:999px;background:var(--v-mint);font-weight:700}
 .acct__main .order-card__foot>a:not(.btn):hover{background:var(--v-accent);color:#fff}
 

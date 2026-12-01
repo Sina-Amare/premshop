@@ -266,3 +266,21 @@ def test_every_checkout_heading_strip_sits_inside_its_panel(browser, live_server
             assert all(s["above"] <= 0 and s["outside"] <= 0 for s in strips), (width, strips)
         finally:
             context.close()
+
+
+def test_the_order_card_button_keeps_clear_of_the_total_when_it_wraps(browser, live_server, shop):
+    customer = User.objects.create_user(
+        "customer@example.test", phone="09121230001", is_verified=True
+    )
+    operator = User.objects.create_superuser("operator@example.test")
+    paid_order(customer, operator, [services.OrderLine(shop.plans.get(), 1)])
+    context = context_for(browser, live_server, 320, customer)
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + "/account/orders/")
+        total = page.locator(".order-card__foot .order-total").first.bounding_box()
+        button = page.locator(".order-card__foot>a").first.bounding_box()
+        # At 320px the button drops under the total; a pill needs air above it.
+        assert button["y"] >= total["y"] + total["height"] + 8, (total, button)
+    finally:
+        context.close()
