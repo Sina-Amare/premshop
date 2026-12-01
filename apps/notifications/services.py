@@ -21,6 +21,7 @@ from apps.core.richtext import absolute_markdown_links
 from apps.notifications.models import ConfirmationSweep, Notification
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
+from apps.orders.services import renewed_items
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
@@ -284,11 +285,16 @@ def queue_renewal_reminders() -> int:
     today = timezone.localdate()
     queued = 0
     for days in (7, 0):
-        due = OrderItem.objects.filter(
-            status=OrderItem.Status.DELIVERED,
-            plan__product__renewable=True,
-            expires_at=today + timedelta(days=days),
-        ).order_by("pk")
+        # An item a standing purchase already renews is not ending for the buyer.
+        due = (
+            OrderItem.objects.filter(
+                status=OrderItem.Status.DELIVERED,
+                plan__product__renewable=True,
+                expires_at=today + timedelta(days=days),
+            )
+            .exclude(pk__in=renewed_items().values("pk"))
+            .order_by("pk")
+        )
         for item_id, order_id, ends in due.values_list("pk", "order_id", "expires_at"):
             occurrence = f"{item_id}-{ends:%Y%m%d}-{days}"
             try:

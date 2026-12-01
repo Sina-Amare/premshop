@@ -171,3 +171,15 @@ def test_the_reminder_migration_reverses_with_a_reminder_row(buyer, plan, operat
         MigrationExecutor(connection).migrate(leaves)
     run_on(ENDS)
     assert reminders().count() == 1
+
+
+def test_a_subscription_already_renewed_gets_no_reminder(buyer, plan, operator):
+    # The newer purchase extends the account; reminding about the old end date would ask
+    # the buyer to pay for the same days twice.
+    renewable(plan)
+    _, item = delivered(buyer, plan, operator)
+    with tehran(2026, 11, 20):
+        _, renewal = queued(buyer, plan, operator)
+    OrderItem.objects.filter(pk=renewal.pk).update(renews=item)
+    run_on(date(2026, 12, 1))
+    assert not reminders().exists()
