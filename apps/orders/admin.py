@@ -1098,7 +1098,7 @@ class OrderAdmin(ModelAdmin):
     def get_queryset(self, request: HttpRequest) -> QuerySet[Order]:
         queryset = super().get_queryset(request)
         items = OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
-            "plan__product", "refund", "renews"
+            "plan__product", "refund", "renews__order"
         )
         tab_filters = False
         if request.resolver_match and request.resolver_match.url_name == "orders_order_changelist":

@@ -10,7 +10,7 @@ from apps.accounts.models import User
 from apps.cart.models import Cart, CartItem
 from apps.cart.services import merge_carts
 from apps.catalog.models import Plan, Product
-from apps.core.formatting import format_jalali
+from apps.core.formatting import format_jalali, to_persian_digits
 from apps.orders import services
 from apps.orders.models import OrderItem
 from apps.orders.services import OrderLine
@@ -201,6 +201,13 @@ def test_the_queue_has_a_renewal_tab_with_the_renewed_end_date(client, operator,
     assert reverse("admin:orders_order_change", args=[plain.pk]) not in html
     assert format_jalali(renewal.renews.expires_at) in html
     assert "tab=renewals" in client.get(reverse("admin:orders_order_changelist")).content.decode()
+
+
+def test_the_renewal_row_names_the_purchase_it_renews(client, operator, renewal):
+    client.force_login(operator)
+    html = client.get(reverse("admin:orders_order_changelist"), {"tab": "renewals"}).content
+    number = to_persian_digits(renewal.renews.order.order_number)
+    assert f"سفارش {number}" in html.decode()
 
 
 def test_the_renewal_tab_holds_only_renewals_still_to_deliver(client, operator, renewal):
