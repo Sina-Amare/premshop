@@ -1,7 +1,7 @@
 {% extends "email/base.html" %}{% load fa %}
 {% block title %}{% if product_name %}خرید لغو شد{% else %}سفارش لغو شد{% endif %}{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">{% if product_name %}خرید لغو شد{% else %}سفارش لغو شد{% endif %}</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if product_name %}خرید لغو شد{% else %}سفارش لغو شد{% endif %}</h1>
 {% if cancel_reason == "input_timeout" %}<p>اطلاعات فعال‌سازی این محصول را تا ۲۱ روز پس از درخواست دریافت نکردیم.</p>
 {% elif cancel_reason == "supply_failure" %}<p>نتوانستیم این محصول را تهیه کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p>
 {% elif cancel_reason == "warranty_refund" %}<p>نتوانستیم این محصول را تعویض کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p>

@@ -1,7 +1,7 @@
 {% extends "email/base.html" %}{% load fa %}
 {% block title %}یادآوری ارسال اطلاعات فعال‌سازی{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">یادآوری ارسال اطلاعات فعال‌سازی</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">یادآوری ارسال اطلاعات فعال‌سازی</h1>
 <p>اطلاعات فعال‌سازی را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در پاسخ به این ایمیل.</p>
 <p>اگر تا پایان {{ due_at|jalali }} اطلاعات فعال‌سازی به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p>
 {% include "email/_order_notice.html" %}

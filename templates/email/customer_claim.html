@@ -1,7 +1,7 @@
 {% extends "email/base.html" %}{% load fa %}
 {% block title %}درخواست تعویض مشتری{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">درخواست تعویض مشتری</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">درخواست تعویض مشتری</h1>
 <p>شماره‌ی سفارش: {{ order_number|fa_digits }}</p>
 <p>محصول: <bdi>{{ product_name }}</bdi></p>
 <p>دلیل درخواست: {{ reason }}</p>

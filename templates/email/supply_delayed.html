@@ -1,7 +1,7 @@
 {% extends "email/base.html" %}{% load fa %}
 {% block title %}زمان تحویل تغییر کرد{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">زمان تحویل تغییر کرد</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">زمان تحویل تغییر کرد</h1>
 <p>تا {{ due_at|jalali }}، ساعت {{ due_at|date:"H:i"|fa_digits }} تحویل می‌دهیم. بابت تأخیر در تحویل عذرخواهی می‌کنیم.</p>
 {% include "email/_order_notice.html" %}
 {% endblock %}

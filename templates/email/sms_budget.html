@@ -2,7 +2,7 @@
 {% block title %}پیامک‌های ورود{% endblock %}
 {% block preheader %}پیامک‌های کد ورود به {{ sent|fa_digits }} رسید.{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">پیامک‌های کد ورود به {{ sent|fa_digits }} رسید</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">پیامک‌های کد ورود به {{ sent|fa_digits }} رسید</h1>
 <p style="font-size:16px;line-height:1.95;color:#57534E;">تا {{ at|jalali }}، ساعت {{ at|time:"H:i"|fa_digits }}، {{ sent|fa_digits }} پیامک کد ورود فرستادیم. با رسیدن به {{ ceiling|fa_digits }} ارسال، پیامک کد ورود تا پایان همان بازه‌ی ۲۴ ساعته متوقف می‌شود.</p>
 <p style="font-size:16px;line-height:1.95;color:#57534E;">جزئیات ارسال را در پنل SMS.ir ببینید.</p>
 {% endblock %}

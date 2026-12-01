@@ -2,13 +2,13 @@
 {% block title %}کد نمایش اطلاعات تحویل{% endblock %}
 {% block preheader %}این کد تا ۱۰ دقیقه معتبر است.{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 14px;font-size:23px;font-weight:bold;line-height:1.5;color:#172554;">کد نمایش اطلاعات تحویل</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">کد نمایش اطلاعات تحویل</h1>
 <p>این کد را در صفحه‌ی سفارش {{ order_number|fa_digits }} وارد کنید.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" dir="rtl">
-  <tr><td align="center" style="padding:8px 0;">
-    <span dir="ltr" class="code" style="display:inline-block;direction:ltr;unicode-bidi:isolate;-webkit-user-select:all;user-select:all;background-color:#EEF2FF;color:#172554;border:1px solid #C7D2FE;border-radius:10px;padding:12px 30px;font-size:36px;font-weight:bold;line-height:1.35;white-space:nowrap;">{{ code }}</span>
+  <tr><td align="center" style="padding:6px 0 14px 0;">
+    <span dir="ltr" class="code" style="display:block;direction:ltr;unicode-bidi:isolate;-webkit-user-select:all;user-select:all;background-color:#EEF2FF;color:#172554;border:1px solid #C7D2FE;border-radius:12px;padding:14px 20px;font-size:36px;font-weight:bold;line-height:1.35;white-space:nowrap;text-align:center;">{{ code }}</span>
   </td></tr>
 </table>
 <p><strong style="color:#78350F;">اعتبار کد: ۱۰ دقیقه.</strong> این کد را به کسی ندهید.</p>
-<p>اگر خودتان این کد را نخواسته‌اید، ممکن است کس دیگری وارد حساب کاربری‌تان شده باشد. به پشتیبانی پیام بدهید.</p>
+<p style="margin:0;font-size:13px;line-height:1.8;color:#71717A;">اگر خودتان این کد را نخواسته‌اید، ممکن است کس دیگری وارد حساب کاربری‌تان شده باشد. به پشتیبانی پیام بدهید.</p>
 {% endblock %}

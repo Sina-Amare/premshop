@@ -31,37 +31,38 @@ Reasoning and the audit behind it: ADR-0023, amendment 2026-09-18.
   }
   @media only screen and (max-width:600px) {
     .container { width:100% !important; }
-    .pad       { padding-left:22px !important; padding-right:22px !important; }
-    .code      { font-size:34px !important; }
+    .pad       { padding-left:20px !important; padding-right:20px !important; }
+    .code      { font-size:32px !important; }
   }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:#FAFAF9;">
+<body style="margin:0;padding:0;background-color:#F4F4F5;">
 
 {# Inbox preview line: shown beside the subject before the message is opened. #}
-<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#FAFAF9;">
+<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F4F4F5;">
   {% block preheader %}{% endblock %}
   &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847;
 </div>
 
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background-color:#FAFAF9;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background-color:#F4F4F5;">
   <tr>
-    <td align="center" style="padding:32px 12px 28px 12px;">
+    <td align="center" style="padding:28px 12px 32px 12px;">
 
-      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;background-color:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px;">
-
+      {# The wordmark heads the message on the page, not inside the card: it is the letterhead. #}
+      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;">
         <tr>
-          <td class="pad" style="padding:17px 36px 15px 36px;background-color:#EEF2FF;border-bottom:1px solid #DCE4FC;border-radius:10px 10px 0 0;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;">
-            <div dir="ltr" style="font-size:19px;font-weight:bold;line-height:1.5;color:#172554;direction:ltr;unicode-bidi:isolate;text-align:right;">PremShop</div>
+          <td align="center" style="padding:0 0 16px 0;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;">
+            <div dir="ltr" style="font-size:21px;font-weight:bold;line-height:1.4;color:#172554;direction:ltr;unicode-bidi:isolate;">PremShop</div>
           </td>
         </tr>
+      </table>
 
+      <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;background-color:#FFFFFF;border:1px solid #E4E4E7;border-radius:16px;border-collapse:separate;">
         <tr>
-          <td class="pad" style="padding:22px 36px 30px 36px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:18px;line-height:1.9;color:#292524;">
+          <td class="pad" style="padding:30px 32px 32px 32px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:15px;line-height:1.9;color:#3F3F46;">
             {% block content %}{% endblock %}
           </td>
         </tr>
-
       </table>
 
       {% comment %}Footer sits outside the card: it is the letterhead, not part of the message.
@@ -70,7 +71,7 @@ Reasoning and the audit behind it: ADR-0023, amendment 2026-09-18.
          and lands on the far side of the address.{% endcomment %}
       <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:100%;max-width:560px;">
         <tr>
-          <td class="pad" align="center" style="padding:18px 36px 0 36px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:13px;line-height:1.85;color:#57534E;">
+          <td class="pad" align="center" style="padding:20px 32px 0 32px;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:13px;line-height:1.9;color:#52525B;">
             {% block footer %}
               <div>پشتیبانی در تلگرام</div>
               <div dir="ltr"><a href="{{ support.telegram_url }}" style="color:#2459D3;text-decoration:none;">{{ support.telegram }}</a></div>
