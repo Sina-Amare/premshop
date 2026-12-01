@@ -238,3 +238,31 @@ def test_the_shuffled_cards_never_cross_the_band_heading(browser, live_server, s
             context.close()
     # A width where the art is hidden proves nothing about the cards.
     assert 390 in shown, shown
+
+
+# Each checkout panel's heading strip, measured against the panel that clips it.
+STRIPS = """() => [...document.querySelectorAll('.checkout-box>h2')].map(h => {
+  const box = h.parentElement.getBoundingClientRect(), r = h.getBoundingClientRect();
+  return {text: h.textContent.trim(), above: Math.round(box.top - r.top), outside: Math.round(Math.max(box.left - r.left, r.right - box.right))};
+})"""
+
+
+def test_every_checkout_heading_strip_sits_inside_its_panel(browser, live_server, shop):
+    customer = User.objects.create_user(
+        "customer@example.test", phone="09121230001", is_verified=True
+    )
+    for width in WIDTHS:
+        context = context_for(browser, live_server, width, customer)
+        page = context.new_page()
+        try:
+            if width == WIDTHS[0]:
+                page.goto(live_server.url + "/p/chatgpt-plus/")
+                page.locator(".buybox label:has(input[type=radio])").first.click()
+                page.locator(".buybox button[type=submit]:visible").first.click()
+                expect(page.locator(".v-cart__count")).to_be_visible()
+            assert page.goto(live_server.url + "/checkout/").status == 200
+            strips = page.evaluate(STRIPS)
+            assert len(strips) >= 2, strips
+            assert all(s["above"] <= 0 and s["outside"] <= 0 for s in strips), (width, strips)
+        finally:
+            context.close()

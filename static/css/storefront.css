@@ -1406,7 +1406,8 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .cart-summary .cart-back:hover{background:var(--v-accent);color:#fff}
 @media(max-width:760px){
   .checkout-box>h2:first-child{margin:-18px -18px 14px;padding:13px 18px;font-size:17px}
-  .checkout-box:has(>.checkout-item)>h2{padding:13px 18px}
+  /* The products panel has no padding to pull back from, so its strip keeps no negative margin. */
+  .checkout-box:has(>.checkout-item)>h2{margin:0;padding:13px 18px}
   .cart-summary .checkout-summary-heading{margin:0 -16px 14px;padding:10px 12px 10px 16px}
 }
 
