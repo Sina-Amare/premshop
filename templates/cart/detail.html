@@ -51,6 +51,7 @@
         <p class="notice cart-line__error" data-notice="error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
       </article>
     {% endfor %}
+    <a href="{% url 'home' %}#products" class="cart-back cart-back--below">{% include 'storefront/icon.html' with name='arrow' %}<span>بازگشت به محصولات</span></a>
     </section>
     <aside class="cart-summary" aria-label="جمع سبد خرید">
       <h2>خلاصه‌ی سبد</h2>
