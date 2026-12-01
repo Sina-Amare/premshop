@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead
 from io import BytesIO
 
 import pytest
@@ -49,16 +50,22 @@ def test_a_successful_poll_records_the_snapshot(monkeypatch):
     assert email_log.usage()["provider_error"] == ""
 
 
-@pytest.mark.parametrize("failure", ["invalid", "timeout"])
+@pytest.mark.parametrize("failure", ["invalid", "timeout", "cut"])
 def test_failed_poll_records_no_key_or_raw_response(monkeypatch, caplog, failure):
     if failure == "invalid":
         respond(monkeypatch, used="raw-reply-marker local-key-marker")
     else:
+        # A reply cut mid-body raises http.client's own error, which is not an OSError.
+        error = (
+            TimeoutError("raw-reply-marker local-key-marker")
+            if failure == "timeout"
+            else IncompleteRead(b"raw-reply-marker local-key-marker")
+        )
 
-        def timeout(*args, **kwargs):
-            raise TimeoutError("raw-reply-marker local-key-marker")
+        def broken(*args, **kwargs):
+            raise error
 
-        monkeypatch.setattr(mail_cycle, "urlopen", timeout)
+        monkeypatch.setattr(mail_cycle, "urlopen", broken)
     mail_cycle.poll()
     stored = repr(list(MailCycleReading.objects.values()))
     for marker in ("raw-reply-marker", "local-key-marker"):

@@ -3,6 +3,7 @@
 import json
 import logging
 from datetime import UTC, datetime
+from http.client import HTTPException
 from urllib.request import Request, urlopen
 
 from django.conf import settings
@@ -37,7 +38,7 @@ def poll() -> None:
     started = timezone.now()
     try:
         start, used, allowance = _fetch(key)
-    except OSError, ValueError, TypeError, KeyError, OverflowError:
+    except OSError, HTTPException, ValueError, TypeError, KeyError, OverflowError:
         logger.warning("SMTP2GO cycle read failed")
         MailCycleReading.objects.create(
             started_at=started, read_at=timezone.now(), outcome=MailCycleReading.Outcome.FAILED
