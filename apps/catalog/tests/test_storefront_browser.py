@@ -711,7 +711,9 @@ LAST_WORDS = """() => {
         range.setEnd(text, start + word.length);
         return range.getBoundingClientRect().top;
     };
-    return [top('ایمیل'), top('بزنید')];
+    const chip = intro.querySelector('a[href^="mailto:"]');
+    const lines = new Set([...chip.getClientRects()].map(rect => Math.round(rect.top)));
+    return [top('ایمیل'), top('بزنید'), lines.size];
 }"""
 
 
@@ -722,8 +724,10 @@ def test_the_faq_intro_keeps_its_closing_verb_with_the_word_before_it(browser, l
         page.goto(live_server.url + "/faq/")
         page.evaluate("document.fonts.ready")
         assert page.evaluate(STYLED)
-        email, verb = page.evaluate(LAST_WORDS)
+        email, verb, chip = page.evaluate(LAST_WORDS)
         assert abs(email - verb) < 2, (email, verb)
+        # The address is one chip, never a border on one line and the address on the next.
+        assert chip == 1, chip
     finally:
         page.close()
 
