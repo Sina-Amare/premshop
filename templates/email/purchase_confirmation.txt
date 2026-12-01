@@ -1,10 +1,19 @@
 {% load fa %}سفارش {{ order_number|fa_digits }} ثبت شد
 
-وضعیت هنگام ثبت: در انتظار پرداخت
 اگر هنوز پرداخت نکرده‌اید، برای پرداخت {{ total_amount|toman_plain }} تومان طبق راهنمای صفحه‌ی سفارش در تلگرام به پشتیبانی پیام بدهید. سفارشی که تا ۲۴ ساعت پس از ثبت پرداخت نشود، لغو می‌شود.
+
+وضعیت هنگام ثبت: در انتظار پرداخت
 تاریخ ثبت: {{ created_at|jalali }}، ساعت {{ created_at|time:"H:i"|fa_digits }}
+{% for line in lines %}محصول: {{ line.facts.name }}، {{ line.facts.plan_title }}{% if line.quantity > 1 %}، تعداد: {{ line.quantity|fa_digits }}{% endif %}
+{% endfor %}{% if discount_amount %}تخفیف: {{ discount_amount|toman_plain }} تومان
+{% endif %}مبلغ نهایی سفارش: {{ total_amount|toman_plain }} تومان
+
 مشاهده‌ی سفارش:
 {{ order_url }}
+
+
+شرایط این خرید
+متن زیر همان شرایطی است که هنگام ثبت سفارش روی سایت بود. این ایمیل را برای سوابق خودتان نگه دارید.
 
 {% for line in lines %}محصول: {{ line.facts.name }}، {{ line.facts.plan_title }}
 تعداد: {{ line.quantity|fa_digits }}
@@ -27,8 +36,6 @@
 {{ section.body }}
 {% endfor %}
 {% endfor %}جمع محصولات: {{ subtotal|toman_plain }} تومان
-{% if discount_amount %}تخفیف: {{ discount_amount|toman_plain }} تومان
-{% endif %}مبلغ نهایی سفارش: {{ total_amount|toman_plain }} تومان
 
 {% if policies %}قوانین و راه‌های تماس هنگام خرید
 {% for page in policies %}{{ page.title }}
