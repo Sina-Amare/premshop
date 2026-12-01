@@ -235,3 +235,12 @@ def queries_for(client: Any) -> Callable[..., tuple[int, Any]]:
         return len(queries), response
 
     return count
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # A test that takes the Chromium fixture is a browser test whether or not its file says
+    # so, and the quick check's -m "not browser" must leave it out. Runs before -m selects.
+    for item in items:
+        if "browser" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.browser)

@@ -2,7 +2,8 @@
 
 Otherwise the flush that empties the database races it: TRUNCATE deadlocks against
 the request's own queries, or the request writes after the flush and its row is
-waiting in the next test. The two tests run in file order; the second one fails.
+waiting in the next test. The two tests run in file order on one worker (`--dist loadgroup`);
+the second one fails.
 """
 
 import threading
@@ -16,7 +17,10 @@ from django.urls import path
 from apps.catalog.models import Category
 from config import urls
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.xdist_group("live-server-teardown"),
+]
 
 arrived, finished = threading.Event(), threading.Event()
 outcome: list[str] = []
