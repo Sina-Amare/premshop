@@ -87,7 +87,7 @@ DJANGO_SETTINGS_MODULE = "config.settings.dev"
 python_files = ["test_*.py"]
 # The live server on 127.0.0.1, not localhost: Chromium tries ::1 first, and on
 # Windows each refused connection there costs about 300ms before it falls back.
-addopts = "--strict-markers --tb=short --liveserver=127.0.0.1"
+addopts = "--strict-markers --tb=short --liveserver=127.0.0.1 --dist loadgroup"
 markers = [
     "browser: drives the real page in Playwright Chromium; skips without one unless REQUIRE_BROWSER is set",
 ]

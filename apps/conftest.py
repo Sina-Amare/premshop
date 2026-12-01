@@ -236,3 +236,34 @@ def queries_for(client: Any) -> Callable[..., tuple[int, Any]]:
         return len(queries), response
 
     return count
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # A test that takes the Chromium fixture is a browser test whether or not its file says
+    # so, and the quick check's -m "not browser" must leave it out. Runs before -m selects.
+    for item in items:
+        if "browser" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.browser)
+
+
+@pytest.fixture
+def seeded_pages() -> None:
+    """The pages these tests read come from the cms data migrations, and a transactional
+    test that ran earlier on the same worker empties the database, those rows included.
+    Replay the migrations' data steps, in order, when the pages are gone."""
+    from django.apps import apps
+    from django.db.migrations.loader import MigrationLoader
+    from django.db.migrations.operations import RunPython
+
+    from apps.cms.models import Page
+
+    if Page.objects.exists():
+        return
+    loader = MigrationLoader(connection)
+    with connection.schema_editor(atomic=False) as editor:
+        for key in sorted(k for k in loader.disk_migrations if k[0] == "cms"):
+            for operation in loader.disk_migrations[key].operations:
+                if isinstance(operation, RunPython):
+                    # The current registry stands in for the historical one, as the tests do.
+                    operation.code(apps, editor)  # type: ignore[arg-type]

@@ -14,7 +14,6 @@ How to set up, run, test and build PremShop. How the code is organised is in [ar
 - [Front-end assets](#front-end-assets)
 - [Translations](#translations)
 - [Production image](#production-image)
-- [Private notes backup](#private-notes-backup)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -193,16 +192,6 @@ bash deploy/rehearse.sh premshop:<commit> <commit>
 - **`deploy/rehearse.sh`** drives `scripts/deploy.py` the way the runbooks do, as the Compose project `premshop-rehearsal` on ports 8543 and 8180: a first deploy; a deploy of a broken image, which must return to the previous one by itself; a deploy refused because its compose file changes `db` and `redis`, with the database untouched and no backup taken; a deploy carrying a changed nginx file, then a rollback; a restore into fresh volumes, which must decrypt the seeded input with the right key and keep the site closed under a wrong one; and a restore of a backup taken before any order, which must fail without `--allow-empty`.
 
 A stack kept running reads one environment file outside the repository, given with `--env-file`: every variable `prod.py` requires, including `ADMIN_PATH`; `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, in hex, because Compose puts them into URLs unescaped; `PREMSHOP_IMAGE`; `PREMSHOP_TLS_DIR`, holding `fullchain.pem` and `privkey.pem`; and `PREMSHOP_ENV_FILE`, the file's own path. `deploy/smoke.sh` is the worked example. HSTS starts at one hour with preload off.
-
-## Private notes backup
-
-`docs-local/` is a git-ignored folder of private business notes with its own git history. `scripts/backup_docs_local.py` backs it up after every commit made in it, through a post-commit hook that `python scripts/backup_docs_local.py setup` installs.
-
-- **What a backup is:** a git bundle of the folder's whole history, encrypted with gpg (AES-256) under a passphrase kept in `~/.premshop-backup/passphrase` and, off the laptop, in a password manager and on paper. The script strips a byte-order mark from the passphrase file and refuses one shorter than 20 characters.
-- **Where it goes:** the `docs-local-backup` branch of this repository, one commit replaced each time, holding no workflow files so it starts no CI; and a local folder that keeps the last five, whose path is read from `~/.premshop-backup/mirror` (default `~/premshop-backups`). The local copy protects against a mistake inside the folder; the GitHub copy is the one that survives a lost laptop.
-- **Checks:** before copying, the script confirms that the file decrypts to the bundle and that a wrong passphrase does not open it. A failure prints `BACKUP FAILED` with the reason; the next successful backup catches up, since each holds the whole history. Uncommitted edits are not in a backup.
-- **Restore drill:** `python scripts/backup_docs_local.py verify` restores from the published branch into an empty folder with an empty home directory and decrypts every local copy. `verify --ask` prompts for the passphrase instead of reading the stored file, which is the only way to test the copies kept off the laptop. Run it after changing anything about the backup.
-- **Passphrase exposure:** a force-push retracts nothing on GitHub; every replaced backup commit stays fetchable by its hash. One leaked passphrase therefore exposes the whole archive history, and a new passphrase protects only the backups made after it.
 
 ## Troubleshooting
 

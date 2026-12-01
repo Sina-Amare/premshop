@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 from apps.catalog.models import Product
 from apps.catalog.tests.test_technical_seo import product as product
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.browser]
 
 
 @pytest.mark.parametrize("width", [390, 1440])
