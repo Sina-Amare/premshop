@@ -18,7 +18,8 @@ URL = "https://api.smtp2go.com/v3/stats/email_cycle"
 def _fetch(key: str) -> tuple[datetime, int, int]:
     request = Request(URL, data=b"{}", headers={"Content-Type": "application/json"})
     request.add_unredirected_header("X-Smtp2go-Api-Key", key)
-    with urlopen(request, timeout=8) as response:  # noqa: S310 — fixed HTTPS endpoint
+    # The URL is fixed HTTPS, and redirects never carry the API key.
+    with urlopen(request, timeout=8) as response:  # noqa: S310  # nosec B310
         data = json.loads(response.read(16384))["data"]
     start = datetime.fromisoformat(data["cycle_start"])
     used, allowance = data["cycle_used"], data["cycle_max"]
