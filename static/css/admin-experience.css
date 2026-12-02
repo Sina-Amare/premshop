@@ -343,3 +343,5 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
   .report-table td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
   .report-table td::before{content:attr(data-label);color:var(--panel-text);font-size:13px}
 }
+/* A read-only field's link (an order on a message page) was #3769dd on dark grey, 3.4:1. */
+html.dark .readonly a{color:var(--panel-accent)}
