@@ -23,7 +23,7 @@
   </dl>
   <div class="report-scroll"><table class="report-table">
     <thead><tr><th scope="col">{% translate "محصول" %}</th><th scope="col">{% translate "وضعیت" %}</th><th scope="col">{% translate "بازپرداخت" %}</th></tr></thead>
-    <tbody>{% for item in items %}<tr><td>{{ item.purchase }}</td><td>{{ item.status }}</td><td>{{ item.refund }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for item in items %}<tr><td data-label="{% translate 'محصول' %}">{{ item.purchase }}</td><td data-label="{% translate 'وضعیت' %}">{{ item.status }}</td><td data-label="{% translate 'بازپرداخت' %}">{{ item.refund }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 <section class="order-history" aria-labelledby="support-customer-title">
@@ -38,7 +38,7 @@
 <section class="order-history" aria-labelledby="support-payment-title">
   <header><h2 id="support-payment-title">{% translate "پرداخت" %}</h2></header>
   {% for payment in payments %}<dl class="report-facts">
-    <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|toman }}</dd></div>
+    <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|toman_plain }} {% translate "تومان" %}</dd></div>
     <div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ payment.verified_at|jalali }}، {{ payment.verified_at|date:'H:i'|fa_digits }}</dd></div>
     <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></dd></div>
     {% if payment.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi>{{ payment.matched_by }}</bdi></dd></div>{% endif %}

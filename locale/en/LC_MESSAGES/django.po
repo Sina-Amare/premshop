@@ -2967,3 +2967,6 @@ msgstr "Last 30 days"
 
 msgid "از ابتدا"
 msgstr "From the start"
+
+msgid "بدون شماره و ایمیل"
+msgstr "No number or email"

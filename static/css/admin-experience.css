@@ -336,3 +336,10 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 .report-table :is(th,td){padding:10px 12px;border-block-end:1px solid var(--panel-line);text-align:start;vertical-align:middle}
 .report-table thead th{color:var(--panel-text);font-size:13px;font-weight:600;white-space:nowrap}
 .report-table td{color:var(--panel-ink)}
+/* On a phone each row is a small card of label and value, so no figure breaks mid-number. */
+@media(max-width:600px){
+  .report-table thead{display:none}
+  .report-table tr{display:grid;gap:6px;padding-block:12px;border-block-end:1px solid var(--panel-line)}
+  .report-table td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
+  .report-table td::before{content:attr(data-label);color:var(--panel-text);font-size:13px}
+}

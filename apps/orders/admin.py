@@ -625,7 +625,10 @@ class OrderAdmin(ModelAdmin):
             group["rows"] = [
                 {
                     "order": order,
-                    "customer": self.customer(order),
+                    # An account whose number moved away has neither left to show.
+                    "customer": (
+                        self.customer(order) if str(order.user) else _("بدون شماره و ایمیل")
+                    ),
                     "amount": self.amount(order),
                     "placed": self.placed(order),
                     "states": self.item_states(order),

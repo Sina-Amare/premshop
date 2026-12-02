@@ -437,6 +437,17 @@ UNFOLD = {
                         "title": _("سفارش‌ها"),
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:orders_order_changelist"),
+                        # Unfold lights every item whose link the address starts with, so the
+                        # order pages with a sidebar item of their own would light this one too.
+                        "active": lambda request: request.path.startswith(
+                            str(reverse_lazy("admin:orders_order_changelist"))
+                        )
+                        and not request.path.startswith(
+                            tuple(
+                                str(reverse_lazy(f"admin:orders_order_{name}"))
+                                for name in ("support_lookup", "report", "holiday")
+                            )
+                        ),
                     },
                     {
                         # A customer's support identifier in, their order out.
