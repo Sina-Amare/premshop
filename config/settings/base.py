@@ -402,6 +402,7 @@ UNFOLD = {
     "SCRIPTS": [
         lambda request: static("js/admin.js"),
         lambda request: static("js/admin-experience.js"),
+        lambda request: static("js/input-format.js"),
     ],
     # The first page counts the catalogue and lists what needs the operator.
     "DASHBOARD_CALLBACK": "apps.catalog.dashboard.dashboard_callback",

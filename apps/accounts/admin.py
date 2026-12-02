@@ -42,6 +42,12 @@ class PanelLoginForm(AuthenticationForm):
     sign in by phone, the account's username.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["username"].widget.attrs.update(
+            {"inputmode": "tel", "dir": "ltr", "data-format": "phone"}
+        )
+
     def clean(self) -> dict[str, Any]:
         typed = self.cleaned_data.get("username", "")
         try:
@@ -71,6 +77,13 @@ admin.site.login_form = PanelLoginForm
 
 
 class UserForm(forms.ModelForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if "phone" in self.fields:
+            self.fields["phone"].widget.attrs.update(
+                {"inputmode": "tel", "dir": "ltr", "data-format": "phone"}
+            )
+
     def clean_phone(self) -> str | None:
         # One normal form, as the database insists; blank is no number at all.
         return normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None

@@ -33,7 +33,9 @@ class ManualPaymentForm(forms.Form):
         max_digits=12,
         decimal_places=0,
         min_value=Decimal(1),
-        widget=forms.TextInput(attrs={"inputmode": "numeric", "dir": "ltr"}),
+        widget=forms.TextInput(
+            attrs={"inputmode": "numeric", "dir": "ltr", "data-format": "amount"}
+        ),
     )
     bank_ref = forms.CharField(
         label=_("شماره‌ی پیگیری بانک"),
@@ -59,7 +61,10 @@ class JalaliDateField(forms.Field):
 
 
 class ReconciliationForm(forms.Form):
-    day = JalaliDateField(label=_("روز (شمسی)"), widget=forms.TextInput(attrs={"dir": "ltr"}))
+    day = JalaliDateField(
+        label=_("روز (شمسی)"),
+        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "date"}),
+    )
 
 
 class RefundTransferForm(ManualPaymentForm):
@@ -71,15 +76,23 @@ class RefundTransferForm(ManualPaymentForm):
         label=_("چهار رقم آخر مقصد"),
         regex=r"^\d{4}$",
         max_length=4,
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "autocomplete": "off"}),
+        widget=forms.TextInput(
+            attrs={
+                "dir": "ltr",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+                "data-format": "digits",
+            }
+        ),
     )
     bank_date = JalaliDateField(
-        label=_("تاریخ واریز (شمسی)"), widget=forms.TextInput(attrs={"dir": "ltr"})
+        label=_("تاریخ واریز (شمسی)"),
+        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "date"}),
     )
     bank_time = forms.TimeField(
         label=_("ساعت واریز (تهران، با ثانیه)"),
         input_formats=["%H:%M:%S"],
-        widget=forms.TextInput(attrs={"dir": "ltr"}),
+        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "time"}),
     )
     field_order = [
         "refund_ids",
@@ -130,7 +143,13 @@ class CheckoutForm(forms.Form):
         max_length=32,
         required=False,
         widget=forms.TextInput(
-            attrs={"class": "field__input", "dir": "ltr", "autocomplete": "off"}
+            attrs={
+                "class": "field__input",
+                "dir": "ltr",
+                "autocomplete": "off",
+                "autocapitalize": "characters",
+                "data-format": "code",
+            }
         ),
     )
     email = forms.EmailField(
@@ -143,7 +162,12 @@ class CheckoutForm(forms.Form):
         ),
         error_messages={"invalid": GMAIL_ERROR},
         widget=forms.EmailInput(
-            attrs={"class": "field__input", "dir": "ltr", "autocomplete": "email"}
+            attrs={
+                "class": "field__input",
+                "dir": "ltr",
+                "autocomplete": "email",
+                "data-format": "email",
+            }
         ),
     )
 

@@ -39,6 +39,7 @@ class PhoneForm(ChannelForm):
                 "inputmode": "tel",
                 "autocomplete": "tel",
                 "dir": "ltr",
+                "data-format": "phone",
             }
         ),
     )
@@ -61,6 +62,7 @@ class CodeForm(forms.Form):
                 "inputmode": "numeric",
                 "dir": "ltr",
                 "maxlength": "6",
+                "data-format": "digits",
             }
         ),
     )
@@ -98,6 +100,7 @@ class ProfileForm(forms.ModelForm):
                 "autocomplete": "email",
                 "inputmode": "email",
                 "dir": "ltr",
+                "data-format": "email",
             }
         ),
     )

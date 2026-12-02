@@ -369,14 +369,23 @@ class DeliveryForm(forms.Form):
         required=False,
         max_length=10,
         help_text=_("تاریخ شمسی، مثل ۱۴۰۵/۰۹/۱۵. خالی = اشتراک بی‌پایان."),
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "autocomplete": "off"}),
+        widget=forms.TextInput(
+            attrs={
+                "dir": "ltr",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+                "data-format": "date",
+            }
+        ),
     )
     actual_cost = forms.DecimalField(
         label=_("قیمت تأمین واقعی (تومان)"),
         max_digits=12,
         decimal_places=0,
         min_value=0,
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric"}),
+        widget=forms.TextInput(
+            attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "digits"}
+        ),
     )
 
     def __init__(
@@ -1326,6 +1335,10 @@ class OrderAdmin(ModelAdmin):
 class DiscountForm(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        if "code" in self.fields:
+            self.fields["code"].widget.attrs.update(
+                {"dir": "ltr", "autocapitalize": "characters", "data-format": "code"}
+            )
         self.fields["value"].label = _("میزان تخفیف")
         self.fields["scope"].label = _("روی کدام محصولات")
         self.fields["value"].help_text = _("تخفیف درصدی به درصد، تخفیف ثابت به تومان.")

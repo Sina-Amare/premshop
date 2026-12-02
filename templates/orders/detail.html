@@ -65,7 +65,7 @@
 {% if row.can_submit %}<form data-in-place method="post" action="{% url 'order-input-submit' order.order_number row.item.pk %}">
 {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ row.item.latest_event_id }}">
 <div class="field"><label class="field__label" for="customer-input-{{ row.item.pk }}">{{ row.item.product_snapshot.customer_input_label }}</label>
-<input class="field__input" id="customer-input-{{ row.item.pk }}" name="customer_input" type="{% if row.item.product_snapshot.input_type == 'email' %}email{% else %}text{% endif %}" maxlength="{% if row.item.product_snapshot.input_type == 'email' %}254{% else %}150{% endif %}" dir="auto" autocomplete="off" spellcheck="false" required{% if row.last_day %} aria-describedby="input-deadline-{{ row.item.pk }}"{% endif %}></div>
+<input class="field__input" id="customer-input-{{ row.item.pk }}" name="customer_input" type="{% if row.item.product_snapshot.input_type == 'email' %}email{% else %}text{% endif %}" maxlength="{% if row.item.product_snapshot.input_type == 'email' %}254" dir="ltr" data-format="email"{% else %}150" dir="auto"{% endif %} autocomplete="off" spellcheck="false" required{% if row.last_day %} aria-describedby="input-deadline-{{ row.item.pk }}"{% endif %}></div>
 <button type="submit" class="btn btn--primary">ثبت اطلاعات</button>
 </form>{% elif has_site_input or card.state != 'awaiting_input' %}<p>اطلاعات این محصول را همراه شماره‌ی سفارش{% if support_identifier %} و شناسه‌ی پشتیبانی{% endif %} در تلگرام برای پشتیبانی بفرستید.</p>{% endif %}
 </div>{% endfor %}</div>{% endif %}

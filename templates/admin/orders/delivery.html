@@ -31,7 +31,7 @@
         <p>{% translate "مهلت تحویل" %}: {{ item.due_at|jalali }}، {{ item.due_at|date:"H:i"|fa_digits }}</p>
         <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'delay' %}" class="order-payment-form" autocomplete="off">
           {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
-          <div><label for="delay-hours">{% translate "چند ساعت دیرتر (۱ تا ۷۲)" %}</label><input id="delay-hours" name="hours" type="text" inputmode="numeric" dir="ltr" maxlength="3" required></div>
+          <div><label for="delay-hours">{% translate "چند ساعت دیرتر (۱ تا ۷۲)" %}</label><input id="delay-hours" name="hours" type="text" inputmode="numeric" dir="ltr" maxlength="3" data-format="digits" required></div>
           <div><label for="delay-note">{% translate "دلیل تأخیر" %}</label><textarea id="delay-note" name="note" rows="2" maxlength="2000" required></textarea><p class="delivery-help">{% translate "فقط در سابقه‌ی سفارش می‌ماند. مشتری زمان جدید تحویل را می‌بیند، نه این دلیل را." %}</p></div>
           <button type="submit" class="order-input-action">{% translate "ثبت تأخیر تأمین" %}</button>
         </form>
