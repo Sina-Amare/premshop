@@ -481,22 +481,30 @@ UNFOLD = {
                         "title": _("کدهای تخفیف"),
                         "icon": "local_offer",
                         "link": reverse_lazy("admin:orders_discountcode_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "orders.view_discountcode"
+                        ),
                     },
                     {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_product"),
                     },
                     {
                         # The one view of every price and margin side by side.
                         "title": capfirst(_("پلن‌ها و قیمت‌ها")),
                         "icon": "sell",
                         "link": reverse_lazy("admin:catalog_plan_changelist"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_plan"),
                     },
                     {
                         "title": capfirst(_("دسته‌بندی‌ها")),
                         "icon": "category",
                         "link": reverse_lazy("admin:catalog_category_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "catalog.view_category"
+                        ),
                     },
                     {
                         "title": _("صفحه‌های فروشگاه"),
@@ -536,6 +544,7 @@ UNFOLD = {
                         "title": _("کاربران"),
                         "icon": "person",
                         "link": reverse_lazy("admin:accounts_user_changelist"),
+                        "permission": lambda request: request.user.has_perm("accounts.view_user"),
                     },
                 ],
             },

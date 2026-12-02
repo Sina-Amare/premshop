@@ -40,6 +40,40 @@ def test_a_permission_error_is_a_persian_page(client):
     assert not [word for word in ENGLISH if word in body]
 
 
+def test_a_refused_panel_page_leads_staff_back_to_the_panel(client):
+    """Staff without a permission reach this page from inside the panel; the
+    shop's product list is no way back for them."""
+    staff = User.objects.create_user("limited@example.test", "x", is_staff=True)
+    client.force_login(staff)
+
+    response = client.get(reverse("admin:orders_order_report"))
+    body = response.content.decode()
+
+    assert response.status_code == 403
+    assert f'href="{reverse("admin:index")}"' in body
+    assert "بازگشت به پنل مدیریت" in body
+
+
+def test_the_sidebar_lists_only_what_the_staff_member_may_open(client):
+    from django.contrib.auth.models import Permission
+
+    staff = User.objects.create_user("orders@example.test", "x", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename="view_order"))
+    client.force_login(staff)
+
+    body = client.get(reverse("admin:index")).content.decode()
+
+    for link in (
+        "catalog_product",
+        "catalog_plan",
+        "catalog_category",
+        "orders_discountcode",
+        "accounts_user",
+    ):
+        assert f'href="{reverse(f"admin:{link}_changelist")}"' not in body, link
+    assert f'href="{reverse("admin:orders_order_changelist")}"' in body
+
+
 def test_a_stale_form_is_a_persian_page_with_a_way_back(db):
     """A form whose token went stale, most often across a sign-in in another
     tab. Django's own page is English and talks about referers to someone who
