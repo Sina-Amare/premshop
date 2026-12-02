@@ -590,9 +590,14 @@ class OrderAdmin(ModelAdmin):
                     }
                     for item in items
                 ],
-                payments=order.payments.filter(status=Payment.Status.VERIFIED)
-                .select_related("matched_by")
-                .order_by("verified_at"),
+                # As on the order page: the bank reference is for who may see payments.
+                payments=(
+                    order.payments.filter(status=Payment.Status.VERIFIED)
+                    .select_related("matched_by")
+                    .order_by("verified_at")
+                    if request.user.has_perm("payments.view_payment")
+                    else None
+                ),
             )
         return _private(
             render(request, "admin/orders/support_lookup.html", context), referrer="same-origin"

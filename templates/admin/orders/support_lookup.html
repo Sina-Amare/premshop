@@ -35,7 +35,7 @@
     <div><dt>{% translate "حساب" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>
   </dl>
 </section>
-<section class="order-history" aria-labelledby="support-payment-title">
+{% if payments is not None %}<section class="order-history" aria-labelledby="support-payment-title">
   <header><h2 id="support-payment-title">{% translate "پرداخت" %}</h2></header>
   {% for payment in payments %}<dl class="report-facts">
     <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|toman_plain }} {% translate "تومان" %}</dd></div>
@@ -43,6 +43,6 @@
     <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></dd></div>
     {% if payment.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi>{{ payment.matched_by }}</bdi></dd></div>{% endif %}
   </dl>{% empty %}<p class="report-note">{% translate "پرداخت تأییدشده‌ای برای این سفارش ثبت نشده است." %}</p>{% endfor %}
-</section>
+</section>{% endif %}
 {% endif %}
 {% endblock %}

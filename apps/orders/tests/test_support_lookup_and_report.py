@@ -50,6 +50,20 @@ def test_lookup_says_plainly_when_nothing_matches(client, operator, buyer, plan)
     assert client.get(reverse("admin:orders_order_support_lookup")).status_code == 200
 
 
+def test_lookup_shows_the_payment_only_to_who_may_see_payments(client, buyer, plan):
+    from django.contrib.auth.models import Permission
+
+    order, _items = paid_order(
+        buyer, User.objects.create_superuser("payer@example.test"), [OrderLine(plan, 1)]
+    )
+    reader = User.objects.create_user("reader@example.test", is_staff=True)
+    reader.user_permissions.add(Permission.objects.get(codename="view_order"))
+    client.force_login(reader)
+    body = lookup(client, order.support_identifier.support_token).content.decode()
+    assert "این شناسه مال سفارش" in body
+    assert "شماره‌ی پیگیری بانک" not in body and "order-bank-reference" not in body
+
+
 def test_lookup_and_report_need_the_order_permission(client):
     client.force_login(User.objects.create_user("staff@example.test", is_staff=True))
     assert lookup(client, "ABCD EFGH JKMN").status_code == 403
