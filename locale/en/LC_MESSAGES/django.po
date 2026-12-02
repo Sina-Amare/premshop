@@ -2970,3 +2970,6 @@ msgstr "From the start"
 
 msgid "بدون شماره و ایمیل"
 msgstr "No number or email"
+
+msgid "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود، چون سفارش به آن وابسته است."
+msgstr "To switch the code off, untick this. A code an order used is not deleted, because the order depends on it."

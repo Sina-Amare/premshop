@@ -1457,6 +1457,10 @@ class DiscountForm(forms.ModelForm):
         )
         self.fields["valid_from"].help_text = _("خالی = از همین حالا")
         self.fields["valid_until"].help_text = _("خالی = بدون پایان")
+        self.fields["is_active"].help_text = _(
+            "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود،"
+            " چون سفارش به آن وابسته است."
+        )
 
     def clean_code(self) -> str:
         code = str(self.cleaned_data["code"]).strip().upper()
@@ -1549,4 +1553,10 @@ class DiscountAdmin(ModelAdmin):
         super().save_model(request, obj, form, change)
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return False
+        # A code an order used stays with that order's record; one never used can go.
+        return (
+            obj is not None
+            and super().has_delete_permission(request, obj)
+            and not Order.objects.filter(discount_code=obj).exists()
+            and not DiscountRedemption.objects.filter(discount_code=obj).exists()
+        )

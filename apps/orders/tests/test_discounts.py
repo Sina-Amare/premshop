@@ -138,6 +138,20 @@ def test_operator_can_create_normalized_coupon_and_history_stays_read_only(clien
     assert (
         client.post(reverse("admin:orders_discountcode_delete", args=[code.pk])).status_code == 403
     )
+    # The used code's page says why it stays and how to switch it off.
+    assert "پاک نمی‌شود" in client.get(change).content.decode()
+
+
+def test_a_code_no_order_used_can_be_deleted(client):
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+    code = DiscountCode.objects.create(code="UNUSED", kind="fixed", value=1000)
+    delete = reverse("admin:orders_discountcode_delete", args=[code.pk])
+    assert (
+        delete
+        in client.get(reverse("admin:orders_discountcode_change", args=[code.pk])).content.decode()
+    )
+    assert client.post(delete, {"post": "yes"}).status_code == 302
+    assert not DiscountCode.objects.filter(pk=code.pk).exists()
 
 
 @pytest.mark.parametrize("field", ["value", "max_uses", "per_user_limit", "min_order_amount"])
