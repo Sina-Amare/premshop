@@ -56,29 +56,50 @@ MAX_AMOUNT = Decimal("999999999999")
 logger = logging.getLogger(__name__)
 
 
-def match_support_token(*, order_id: int, actor: User, support_token: str) -> bool:
+def _support_reader(actor: User) -> None:
     if not (
         actor.is_active
         and actor.is_staff
         and (actor.has_perm("orders.view_order") or actor.has_perm("orders.change_order"))
     ):
         raise PermissionDenied
-    identifier = OrderSupportIdentifier.objects.get(order_id=order_id)
-    if len(support_token) > 64:
-        return False
-    pasted = to_latin_digits(support_token).upper()
+
+
+def parse_support_token(typed: str) -> str | None:
+    """The identifier in what the operator typed or pasted, as stored; None when none is."""
+    if len(typed) > 64:
+        return None
+    pasted = to_latin_digits(typed).upper()
     token = re.sub(r"[\s-]", "", pasted)
-    if not re.fullmatch(f"[{SUPPORT_ALPHABET}]{{12}}", token):
-        # The customer's copied line («سفارش …، شناسه‌ی پشتیبانی XXXX XXXX XXXX»): its one
-        # grouped token, which the line's words keep apart from the order number.
-        group = f"[{SUPPORT_ALPHABET}]{{4}}"
-        found = re.findall(
-            f"(?<![{SUPPORT_ALPHABET}])(?:{group} ){{2}}{group}(?![{SUPPORT_ALPHABET}])", pasted
-        )
-        if len(found) != 1:
-            return False
-        token = found[0].replace(" ", "")
-    return constant_time_compare(identifier.support_token, token)
+    if re.fullmatch(f"[{SUPPORT_ALPHABET}]{{12}}", token):
+        return token
+    # The customer's copied line («سفارش …، شناسه‌ی پشتیبانی XXXX XXXX XXXX»): its one
+    # grouped token, which the line's words keep apart from the order number.
+    group = f"[{SUPPORT_ALPHABET}]{{4}}"
+    found = re.findall(
+        f"(?<![{SUPPORT_ALPHABET}])(?:{group} ){{2}}{group}(?![{SUPPORT_ALPHABET}])", pasted
+    )
+    return found[0].replace(" ", "") if len(found) == 1 else None
+
+
+def match_support_token(*, order_id: int, actor: User, support_token: str) -> bool:
+    _support_reader(actor)
+    identifier = OrderSupportIdentifier.objects.get(order_id=order_id)
+    token = parse_support_token(support_token)
+    return token is not None and constant_time_compare(identifier.support_token, token)
+
+
+def find_support_order(*, actor: User, token: str, orders: QuerySet[Order]) -> Order | None:
+    """The order, among those the operator may see, whose identifier is `token`."""
+    _support_reader(actor)
+    # shortcut: identifiers are encrypted at rest, so each is decrypted and compared in turn;
+    # add a keyed-hash column to look one up when orders reach the tens of thousands.
+    for identifier in (
+        OrderSupportIdentifier.objects.filter(order__in=orders).select_related("order").iterator()
+    ):
+        if constant_time_compare(identifier.support_token, token):
+            return identifier.order
+    return None
 
 
 @transaction.atomic

@@ -44,6 +44,7 @@ from apps.core.formatting import (
 )
 from apps.core.ratelimit import client_ip
 from apps.orders import holiday
+from apps.orders import report as order_report
 from apps.orders import status as order_status
 from apps.orders.models import (
     ClaimDetail,
@@ -68,11 +69,13 @@ from apps.orders.services import (
     delay_supply,
     deliver_item,
     delivery_content,
+    find_support_order,
     input_escalation_cutoff,
     input_timeout_day,
     match_support_token,
     open_claim,
     operator_claim_reasons,
+    parse_support_token,
     receive_input,
     refund_amount,
     reject_claim,
@@ -83,7 +86,7 @@ from apps.orders.services import (
     reveal_customer_input,
     reveal_delivery,
 )
-from apps.payments.models import Refund
+from apps.payments.models import Payment, Refund
 
 admin.site.register(Review, ReviewAdmin)
 
@@ -535,7 +538,101 @@ class OrderAdmin(ModelAdmin):
                 self.admin_site.admin_view(self.holiday_view),
                 name="orders_order_holiday",
             ),
+            path(
+                "support/",
+                self.admin_site.admin_view(self.support_lookup_view),
+                name="orders_order_support_lookup",
+            ),
+            path(
+                "report/",
+                self.admin_site.admin_view(self.report_view),
+                name="orders_order_report",
+            ),
         ] + super().get_urls()
+
+    @method_decorator(sensitive_post_parameters("support_token"))
+    def support_lookup_view(self, request: HttpRequest) -> HttpResponse:
+        """A support identifier in, its order out: the order, the customer, the payment.
+        What was typed is never echoed, and a miss says why it might have missed."""
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        outcome, order = "", None
+        if request.method == "POST":
+            token = parse_support_token(request.POST.get("support_token", ""))
+            if token is None:
+                outcome = "invalid"
+            else:
+                order = find_support_order(
+                    actor=cast(User, request.user), token=token, orders=self.get_queryset(request)
+                )
+                outcome = "missing" if order is None else "found"
+        context: dict[str, Any] = {
+            **self.admin_site.each_context(request),
+            "opts": self.opts,
+            "title": _("جستجوی شناسه‌ی پشتیبانی"),
+            "outcome": outcome,
+        }
+        if order is not None:
+            inline = OrderItemInline(Order, self.admin_site)
+            items = order.items.defer("customer_input").select_related("refund", "order")
+            context.update(
+                order=order,
+                placed=self.placed(order),
+                amount=self.amount(order),
+                discount=self.discount(order),
+                items=[
+                    {
+                        "purchase": inline.purchase(item),
+                        "status": inline.status_pill(item),
+                        "refund": inline.refund_state(item),
+                    }
+                    for item in items
+                ],
+                payments=order.payments.filter(status=Payment.Status.VERIFIED)
+                .select_related("matched_by")
+                .order_by("verified_at"),
+            )
+        return _private(
+            render(request, "admin/orders/support_lookup.html", context), referrer="same-origin"
+        )
+
+    def report_view(self, request: HttpRequest) -> HttpResponse:
+        """The shop on one page: work waiting, a period's money, its orders by state."""
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        user = cast(User, request.user)
+        key = request.GET.get("period", "")
+        key = key if key in order_report.PERIODS else order_report.DEFAULT_PERIOD
+        start = order_report.period_start(key, timezone.now())
+        orders = self.get_queryset(request)
+        sees_money = user.has_perms(["payments.view_payment", "payments.view_refund"])
+        context: dict[str, Any] = {
+            **self.admin_site.each_context(request),
+            "opts": self.opts,
+            "title": _("گزارش سفارش‌ها"),
+            "periods": [(name, label) for name, (label, _days) in order_report.PERIODS.items()],
+            "period": key,
+            "start": start,
+            "work": queue_overview(user),
+            "money": order_report.money(start, orders) if sees_money else None,
+            "groups": order_report.grouped_orders(start, orders),
+            "products": order_report.top_products(start, orders),
+            "row_limit": order_report.GROUP_ROWS,
+        }
+        for group in context["groups"]:
+            group["rows"] = [
+                {
+                    "order": order,
+                    "customer": self.customer(order),
+                    "amount": self.amount(order),
+                    "placed": self.placed(order),
+                    "states": self.item_states(order),
+                }
+                for order in group.pop("orders")
+            ]
+        return _private(render(request, "admin/orders/report.html", context))
 
     def holiday_view(self, request: HttpRequest) -> HttpResponse:
         """State, what pressing would do, a confirm step, then the record of past holidays."""

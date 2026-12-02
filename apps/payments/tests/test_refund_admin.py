@@ -148,7 +148,11 @@ def test_daily_page_is_read_only_validates_jalali_dates_and_is_linked_from_navig
     assert response.status_code == 200 and "no-store" in response["Cache-Control"]
     assert response.context["payment_total"] == response.context["owed_total"] == order.total_amount
     assert response.context["sent_total"] == 0
-    assert report_url() in client.get(reverse("admin:index")).content.decode()
+    # Reached from the order report, beside the money it checks; the report is in the sidebar.
+    assert report_url() in client.get(reverse("admin:orders_order_report")).content.decode()
+    assert (
+        reverse("admin:orders_order_report") in client.get(reverse("admin:index")).content.decode()
+    )
     assert client.post(report_url()).status_code == 405
     for day in ["not-a-date", "1405/13/32", "9999/12/30"]:
         assert client.get(report_url(), {"day": day}).status_code == 400
@@ -251,7 +255,7 @@ def test_new_forms_follow_the_panel_language(client, owed, operator):
     client.force_login(operator)
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     assert "Record refund transfer" in client.get(url(order)).content.decode()
-    assert "Daily reconciliation" in client.get(report_url()).content.decode()
+    assert "Match a day with the bank account" in client.get(report_url()).content.decode()
 
 
 def test_the_report_and_reference_links_respect_the_admin_queryset(

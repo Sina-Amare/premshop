@@ -439,6 +439,20 @@ UNFOLD = {
                         "link": reverse_lazy("admin:orders_order_changelist"),
                     },
                     {
+                        # A customer's support identifier in, their order out.
+                        "title": _("جستجوی شناسه‌ی پشتیبانی"),
+                        "icon": "person_search",
+                        "link": reverse_lazy("admin:orders_order_support_lookup"),
+                        "permission": lambda request: request.user.has_perm("orders.view_order"),
+                    },
+                    {
+                        # The bank-matching day view is reached from here, beside the money.
+                        "title": _("گزارش سفارش‌ها"),
+                        "icon": "monitoring",
+                        "link": reverse_lazy("admin:orders_order_report"),
+                        "permission": lambda request: request.user.has_perm("orders.view_order"),
+                    },
+                    {
                         "title": _("بررسی نظرها"),
                         "icon": "rate_review",
                         "link": reverse_lazy("admin:orders_review_changelist"),
@@ -450,14 +464,6 @@ UNFOLD = {
                         "link": reverse_lazy("admin:orders_order_holiday"),
                         "permission": lambda request: request.user.has_perm(
                             "orders.change_holiday"
-                        ),
-                    },
-                    {
-                        "title": _("تطبیق روزانه"),
-                        "icon": "account_balance",
-                        "link": reverse_lazy("admin:orders_order_reconciliation"),
-                        "permission": lambda request: request.user.has_perms(
-                            ["orders.view_order", "payments.view_payment", "payments.view_refund"]
                         ),
                     },
                     {

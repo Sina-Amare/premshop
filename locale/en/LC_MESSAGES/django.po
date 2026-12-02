@@ -2837,3 +2837,133 @@ msgstr "Back to users"
 #, python-format
 msgid "از %(start)s"
 msgstr "Since %(start)s"
+
+#, python-format
+msgid "%(count)s سفارش"
+msgstr "%(count)s orders"
+
+#, python-format
+msgid "%(shown)s سفارش تازه‌تر را می‌بینید؛ بقیه در فهرست سفارش‌ها هستند."
+msgstr "You see the %(shown)s newest orders; the rest are in the order list."
+
+#, python-format
+msgid "این شناسه مال سفارش %(number)s است."
+msgstr "This identifier belongs to order %(number)s."
+
+msgid "باز کردن حساب مشتری"
+msgstr "Open the customer's account"
+
+msgid "باز کردن صفحه‌ی سفارش"
+msgstr "Open the order page"
+
+#, python-format
+msgid "بازپرداخت واریزشده، %(count)s مورد"
+msgstr "Refunds sent, %(count)s"
+
+msgid "بازگشت به گزارش سفارش‌ها"
+msgstr "Back to the order report"
+
+#, python-format
+msgid "بدهی بازپرداخت، %(count)s مورد، تا امروز"
+msgstr "Refunds owed, %(count)s, as of today"
+
+msgid "برای مطمئن شدن از درستی پول‌ها، پرداخت‌ها و بازپرداخت‌های هر روز را با گردش همان روز حساب بانکی مقایسه کنید."
+msgstr "To be sure the money is right, compare each day's payments and refunds with that day's bank account statement."
+
+msgid "تطبیق یک روز با حساب بانکی"
+msgstr "Match a day with the bank account"
+
+msgid "تعداد فروش"
+msgstr "Sold"
+
+msgid "ثبت نشده"
+msgstr "Not given"
+
+msgid "جستجوی شناسه‌ی پشتیبانی"
+msgstr "Support identifier lookup"
+
+msgid "حساب"
+msgstr "Account"
+
+msgid "خالص، دریافتی منهای بازپرداخت"
+msgstr "Net, received minus refunds"
+
+msgid "در این دوره سفارشی در این دسته نیست."
+msgstr "No orders in this group for this period."
+
+msgid "در این دوره چیزی فروخته نشده است."
+msgstr "Nothing was sold in this period."
+
+msgid "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی."
+msgstr "No support identifier was found in this text. An identifier is 12 Latin letters and digits, in three groups of four."
+
+#, python-format
+msgid "دریافتی، %(count)s پرداخت"
+msgstr "Received, %(count)s payments"
+
+msgid "شماره‌ی موبایل"
+msgstr "Mobile number"
+
+msgid "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود."
+msgstr "Enter the identifier the customer sent, or paste their whole message. The order with this identifier is shown here, with its customer and payment."
+
+msgid "شناسه‌ی پشتیبانی"
+msgstr "Support identifier"
+
+msgid "غیرفعال"
+msgstr "Inactive"
+
+msgid "مبلغ فروش"
+msgstr "Sales"
+
+msgid "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. شناسه‌ی فعلی را از صفحه‌ی سفارشش بخواهید."
+msgstr "No order has this identifier. The customer may have mistyped it or replaced it; ask for the current one from their order page."
+
+msgid "وصل است"
+msgstr "Linked"
+
+msgid "وصل نیست"
+msgstr "Not linked"
+
+msgid "پرداخت تأییدشده‌ای برای این سفارش ثبت نشده است."
+msgstr "No verified payment is recorded for this order."
+
+msgid "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده‌اند. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز مشتری باید اینجا یک پرداخت داشته باشد و هر برداشت یک بازپرداخت. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود."
+msgstr "The payments and refunds recorded for one day. Compare them with that day's bank account statement: every customer transfer should have a payment here and every withdrawal a refund. A repeated bank reference is flagged."
+
+msgid "پرفروش‌ها"
+msgstr "Best sellers"
+
+msgid "پول این دوره"
+msgstr "Money this period"
+
+msgid "پیدا کردن سفارش"
+msgstr "Find the order"
+
+#, python-format
+msgid "کار باز امروز، پول این دوره و سفارش‌هایی که از %(day)s ثبت شده‌اند، دسته به دسته. هر شماره به صفحه‌ی خودش می‌رود."
+msgstr "Open work today, this period's money and the orders placed since %(day)s, group by group. Each number opens its own page."
+
+msgid "کار باز امروز، پول و همه‌ی سفارش‌ها از ابتدا، دسته به دسته. هر شماره به صفحه‌ی خودش می‌رود."
+msgstr "Open work today, the money and every order from the start, group by group. Each number opens its own page."
+
+msgid "کار باز، همین حالا"
+msgstr "Open work, right now"
+
+msgid "گزارش سفارش‌ها"
+msgstr "Order report"
+
+msgid "دوره‌ی گزارش"
+msgstr "Report period"
+
+msgid "امروز"
+msgstr "Today"
+
+msgid "۷ روز اخیر"
+msgstr "Last 7 days"
+
+msgid "۳۰ روز اخیر"
+msgstr "Last 30 days"
+
+msgid "از ابتدا"
+msgstr "From the start"

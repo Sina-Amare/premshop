@@ -3,7 +3,8 @@
 {% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
 {% block content %}
 <section class="order-history" aria-labelledby="reconciliation-title">
-  <header><h2 id="reconciliation-title">{% translate "تطبیق روزانه" %}</h2></header>
+  <header class="report-head"><h2 id="reconciliation-title">{% translate "تطبیق یک روز با حساب بانکی" %}</h2><a class="order-input-action" href="{% url 'admin:orders_order_report' %}">{% translate "بازگشت به گزارش سفارش‌ها" %}</a></header>
+  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده‌اند. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز مشتری باید اینجا یک پرداخت داشته باشد و هر برداشت یک بازپرداخت. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
   <form method="get" class="order-payment-form" novalidate>
     <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>
     <button type="submit" class="order-input-action">{% translate "نمایش روز" %}</button>

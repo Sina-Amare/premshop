@@ -1,0 +1,74 @@
+import pytest
+from django.urls import reverse
+
+from apps.accounts.models import User
+from apps.core.formatting import format_toman, to_persian_digits
+from apps.orders.services import OrderLine, place_order
+from apps.orders.tests.test_paid_cancellation import paid_order
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def operator(client):
+    user = User.objects.create_superuser("report-operator@example.test")
+    client.force_login(user)
+    return user
+
+
+def lookup(client, typed):
+    return client.post(reverse("admin:orders_order_support_lookup"), {"support_token": typed})
+
+
+def test_lookup_opens_the_order_from_its_identifier_or_the_customers_line(
+    client, operator, buyer, plan
+):
+    place_order(user=User.objects.create_user("other@example.test"), lines=[OrderLine(plan, 1)])
+    order, _items = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    identifier = order.support_identifier
+    number = to_persian_digits(order.order_number)
+    for typed in (
+        identifier.support_token,
+        identifier.support_token.lower(),
+        f"سفارش {number}، شناسه‌ی پشتیبانی {identifier.grouped_token}",
+    ):
+        response = lookup(client, typed)
+        body = response.content.decode()
+        assert response.status_code == 200
+        assert f"این شناسه مال سفارش {number} است." in body
+        assert reverse("admin:orders_order_change", args=[order.pk]) in body
+        assert reverse("admin:accounts_user_change", args=[buyer.pk]) in body
+        assert format_toman(order.total_amount) in body and "سرویس نمونه" in body
+        # The identifier is proof the customer holds; the page never shows it back.
+        assert identifier.support_token not in body and identifier.grouped_token not in body
+
+
+def test_lookup_says_plainly_when_nothing_matches(client, operator, buyer, plan):
+    place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    assert "هیچ سفارشی این شناسه را ندارد." in lookup(client, "ABCD EFGH JKMN").content.decode()
+    assert "در این متن شناسه‌ی پشتیبانی پیدا نکردیم." in lookup(client, "سلام").content.decode()
+    assert client.get(reverse("admin:orders_order_support_lookup")).status_code == 200
+
+
+def test_lookup_and_report_need_the_order_permission(client):
+    client.force_login(User.objects.create_user("staff@example.test", is_staff=True))
+    assert lookup(client, "ABCD EFGH JKMN").status_code == 403
+    assert client.get(reverse("admin:orders_order_report")).status_code == 403
+
+
+def test_report_groups_orders_and_counts_the_periods_money(client, operator, buyer, plan):
+    unpaid = place_order(
+        user=User.objects.create_user("other@example.test"), lines=[OrderLine(plan, 1)]
+    )
+    paid, _items = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    response = client.get(reverse("admin:orders_order_report"), {"period": "today"})
+    assert response.status_code == 200
+    groups = {group["key"]: group for group in response.context["groups"]}
+    assert [row["order"] for row in groups["unpaid"]["rows"]] == [unpaid]
+    assert [row["order"] for row in groups["current"]["rows"]] == [paid]
+    money = response.context["money"]
+    assert money["received"] == {"total": paid.total_amount, "count": 1}
+    assert money["net"] == paid.total_amount
+    assert response.context["products"][0]["count"] == 1
+    # An unknown period falls back to the default rather than failing.
+    assert client.get(reverse("admin:orders_order_report"), {"period": "x"}).status_code == 200

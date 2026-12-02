@@ -197,7 +197,7 @@ class PaymentOrderAdmin(OrderAdmin):
             {
                 **self.admin_site.each_context(request),
                 "opts": self.opts,
-                "title": _("تطبیق روزانه"),
+                "title": _("تطبیق یک روز با حساب بانکی"),
                 "form": form,
                 **report,
             },
