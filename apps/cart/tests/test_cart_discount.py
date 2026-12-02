@@ -50,7 +50,7 @@ def test_promoted_line_strikes_its_list_price_and_the_summary_states_the_saving(
         '<del class="price__was"><span class="sr-only">قیمت قبلی </span>۲۰۰,۰۰۰</del>' in promoted
     )
     assert '<span class="price__num">۱۵۰,۰۰۰</span>' in promoted
-    assert 'class="badge badge--time deadline"' in promoted
+    assert 'class="deadline"' in promoted
     assert "price__was" not in _line(body, regular)
     summary = body.split('<aside class="cart-summary"', 1)[1]
     assert summary.index("cart-summary__saving") < summary.index("cart-summary__total")

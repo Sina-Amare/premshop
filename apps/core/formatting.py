@@ -69,8 +69,7 @@ def format_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
 def format_clock(seconds: int) -> str:
     """Hours, minutes and seconds left, the hours uncapped: «۱۴۸:۴۴:۰۶».
 
-    A storefront discount counts down this way even with days to go, by the
-    owner's choice (docs/design-language.md). The hour field is padded even
+    A discount's clock shows it after its whole days (format_offer_clock). The hour field is padded even
     at zero. «۰۸:۴۰» alone could be read as eight hours and forty minutes,
     and «۰:۰۸:۴۰» reads as a stray digit; «۰۰:۰۸:۴۰» is unambiguous and is
     the shape Iranian shops use.
@@ -78,6 +77,14 @@ def format_clock(seconds: int) -> str:
     hours, rest = divmod(max(0, int(seconds)), 3600)
     minutes, secs = divmod(rest, 60)
     return to_persian_digits(f"{hours:02d}:{minutes:02d}:{secs:02d}")
+
+
+def format_offer_clock(seconds: int) -> str:
+    """A discount's time left: whole days, then the ticking clock, «۶ روز و ۰۵:۰۸:۴۴»;
+    under a day, the clock alone. static/js/deadlines.js draws the same shape."""
+    days, rest = divmod(max(0, int(seconds)), 86400)
+    clock = format_clock(rest)
+    return f"{to_persian_digits(days)} روز و {clock}" if days else clock
 
 
 def format_countdown(seconds: int) -> str:

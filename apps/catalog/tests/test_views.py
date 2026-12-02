@@ -403,7 +403,7 @@ def test_a_promotional_price_strikes_its_original_on_the_card_and_the_page(clien
         prices = PRICE_COMPONENT.findall(body)
         assert prices, "the displayed prices were read"
         for markup in prices:
-            assert "badge--time" not in markup, "the figure itself is never amber"
+            assert "deadline" not in markup, "the figure itself is never amber"
 
 
 def test_prices_render_persian_digits_and_ascii_thousands_separator(client, product):
@@ -580,8 +580,8 @@ def test_a_discount_with_a_deadline_shows_how_long_is_left(client, category):
 
     for url in (reverse("home"), reverse("product", args=[obj.slug])):
         body = client.get(url).content.decode()
-        assert "badge--time" in body, url
-        assert "مانده" in body, url
+        assert 'class="deadline"' in body, url
+        assert "تا پایان تخفیف" in body, url
         # Rendered by the server, so it is right with JavaScript off, and the
         # seconds travel beside it so the browser can tick without trusting
         # its own clock against the server's.
@@ -597,7 +597,7 @@ def test_a_discount_without_a_deadline_shows_no_clock(client, category):
 
     body = client.get(reverse("product", args=[obj.slug])).content.decode()
 
-    assert "badge--time" not in body
+    assert "deadline__time" not in body
     assert "۹۰,۰۰۰" in body, "the discount itself is still on the page"
 
 
@@ -610,19 +610,19 @@ def test_a_deadline_that_has_passed_is_neither_a_price_nor_a_clock(client, categ
 
     body = client.get(reverse("product", args=[obj.slug])).content.decode()
 
-    assert "badge--time" not in body
+    assert "deadline__time" not in body
     assert "۹۰,۰۰۰" not in body, "an expired promotion is not a price"
     assert "۲۰۰,۰۰۰" in body, "the sale price is what is charged"
 
 
-def test_a_long_discount_still_ticks_in_hours_minutes_and_seconds(client, category):
+def test_a_long_discount_counts_whole_days_then_a_ticking_clock(client, category):
     obj = make_product(category, "long", promo_price=Decimal("90000"))
     obj.plans.update(promo_ends_at=timezone.now() + timedelta(days=17, hours=4, minutes=30))
 
     body = client.get(reverse("product", args=[obj.slug])).content.decode()
 
-    badges = re.findall(r'class="badge badge--time deadline"[^>]*>([^<]*)<', body)
-    assert badges and all(re.fullmatch(r"۴۱۲:[۰-۹]{2}:[۰-۹]{2} مانده", b) for b in badges)
+    clocks = re.findall(r'class="deadline__time">([^<]*)<', body)
+    assert clocks and all(re.fullmatch(r"۱۷ روز و ۰۴:[۰-۹]{2}:[۰-۹]{2}", c) for c in clocks)
 
 
 # --- Search ---------------------------------------------------------------------

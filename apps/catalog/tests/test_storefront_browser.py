@@ -81,7 +81,7 @@ def test_the_discount_clock_counts_down(browser, live_server, discounted):
         page.goto(f"{live_server.url}/p/netflix/")
         badge = page.locator(".deadline").first
         first = badge.text_content()
-        assert "مانده" in first
+        assert "تا پایان تخفیف" in first
         assert "۰۱:5" in first.replace("۵", "5"), first
 
         page.wait_for_timeout(2100)
@@ -301,7 +301,9 @@ def test_at_zero_a_card_leads_with_the_plan_that_is_cheapest_then(browser, live_
         page.goto(f"{live_server.url}/c/fun/")
         card = page.locator(".pcard").first
         assert card.locator(".price__num").text_content() == "۳۱۲,۰۰۰", "positive control"
-        assert card.locator(".pcard__from bdi").text_content() == "۱ ماهه"
+        # The discount line names the plan, so the price under it does not repeat it.
+        assert card.locator(".pcard__deal bdi").text_content() == "۱ ماهه"
+        assert card.locator(".pcard__from").count() == 0
 
         page.clock.fast_forward("02:00:00")
 
