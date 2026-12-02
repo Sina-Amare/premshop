@@ -1000,6 +1000,8 @@ svg.stars--big{inline-size:150px;block-size:30px}
 .v-page-hero--light .page-head__intro a{color:var(--v-accent)}
 .v-page-hero--light .v-page-hero__mark{color:color-mix(in oklab,var(--v-accent) 16%,transparent)}
 .qa{display:grid;gap:12px;overflow:visible;border:0;border-radius:0}
+/* Each column stacks on its own, so an opened answer moves only the cards below it. */
+.qa__col{display:grid;gap:12px;align-content:start}
 .qa__item,.qa__item+.qa__item{overflow:hidden;border:1px solid var(--v-line);border-radius:16px;background:#fff;transition:border-color 160ms,box-shadow 160ms}
 .qa__item:hover{border-color:color-mix(in oklab,var(--v-accent) 40%,white)}
 .qa__item[open]{border-color:var(--v-accent);box-shadow:0 16px 32px -22px var(--v-accent)}
