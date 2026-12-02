@@ -191,3 +191,27 @@ document.addEventListener('DOMContentLoaded', () => {
     update();
   }
 });
+
+// On a phone a list reads as cards, so each cell carries its column's name for the CSS to show.
+document.addEventListener('DOMContentLoaded', () => {
+  for (const table of document.querySelectorAll('#result_list')) {
+    const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    for (const row of table.querySelectorAll('tbody tr')) {
+      [...row.children].forEach((cell, index) => {
+        if (heads[index]) cell.dataset.label = heads[index];
+      });
+    }
+  }
+});
+
+// An icon-only link (the «+» beside a list's title) said only «add» to a screen reader; its
+// tooltip already holds the action in Persian.
+document.addEventListener('DOMContentLoaded', () => {
+  for (const link of document.querySelectorAll('a[title]:not([aria-label])')) {
+    const icon = link.querySelector('.material-symbols-outlined');
+    if (icon && link.textContent.trim() === icon.textContent.trim()) {
+      link.setAttribute('aria-label', link.title);
+      icon.setAttribute('aria-hidden', 'true');
+    }
+  }
+});

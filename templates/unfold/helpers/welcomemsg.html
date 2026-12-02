@@ -4,7 +4,7 @@ Unfold's header, with two changes: the sidebar toggle is a named button a
 keyboard can reach (Unfold's was a bare icon), and «نمایش همه» goes to the
 list's own "everything" view where it has one, such as the orders' «همه» tab.
 {% endcomment %}
-<div class="flex flex-row grow font-semibold items-center min-w-0 mr-3">
+<div class="panel-heading flex flex-row grow font-semibold items-center min-w-0 mr-3">
     {% if is_nav_sidebar_enabled and not is_popup %}
         <button type="button" class="panel-menu-toggle cursor-pointer flex flex-row items-center" aria-label="{% translate 'منو' %}" x-on:click="sidebarToggle()">
             <span class="material-symbols-outlined">

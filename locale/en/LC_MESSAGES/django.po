@@ -680,7 +680,6 @@ msgstr "Enter a color such as #10a37f."
 msgid "برای زمینه‌ی کارت یک رنگ مثل #10a37f وارد کنید یا برای زمینه‌ی خنثی خالی بگذارید."
 msgstr "Card background color, such as #10a37f. Leave blank for a neutral background."
 
-
 msgid "مدیریت فروشگاه"
 msgstr "Store management"
 
@@ -913,7 +912,7 @@ msgid "جمع نهایی"
 msgstr "Total"
 
 msgid "روی کدام محصولات"
-msgstr "Scope"
+msgstr "Eligible products"
 
 msgid "در صف تحویل"
 msgstr "Queued"
@@ -1187,9 +1186,6 @@ msgstr "Enter zero or a greater number."
 
 msgid "میزان تخفیف"
 msgstr "Discount value"
-
-msgid "روی کدام محصولات"
-msgstr "Eligible products"
 
 msgid "حذف محصولات انتخاب‌شده"
 msgstr "Delete selected products"
@@ -1567,7 +1563,7 @@ msgid "تاریخ پایان اشتراک گذشته است."
 msgstr "The subscription end date has passed."
 
 msgid "تحویل محصول"
-msgstr "Deliver item"
+msgstr "Product delivered"
 
 msgid "ثبت تحویل"
 msgstr "Record delivery"
@@ -1666,7 +1662,7 @@ msgid "دلیل رد درخواست"
 msgstr "Reason for rejecting"
 
 msgid "رد درخواست تعویض"
-msgstr "Reject the claim"
+msgstr "Replacement rejected"
 
 msgid "رد درخواست تعویض قبلاً ثبت شده و یادداشت این فرم ذخیره نشد."
 msgstr "The claim was already rejected, and this form's note was not saved."
@@ -1883,12 +1879,6 @@ msgstr "Payment confirmed"
 
 msgid "درخواست اطلاعات"
 msgstr "Information requested"
-
-msgid "تحویل محصول"
-msgstr "Product delivered"
-
-msgid "رد درخواست تعویض"
-msgstr "Replacement rejected"
 
 msgid "تغییر مهلت تحویل"
 msgstr "Delivery deadline changed"
@@ -2189,7 +2179,6 @@ msgstr "Nearest deadline"
 msgid "نزدیک‌ترین مهلت پس از پایان (تخمینی)"
 msgstr "Nearest deadline after the end (estimate)"
 
-
 msgid "حداکثر حجم تصویر ۵ مگابایت است."
 msgstr "The maximum image size is 5 MB."
 
@@ -2255,7 +2244,6 @@ msgstr "Page summary for search results and link previews."
 
 msgid "برای انتشار دوباره"
 msgstr "To publish again"
-
 
 msgid "اول مبلغ را از حساب بانکی واریز کنید، بعد مشخصات واریز را اینجا ثبت کنید. اطلاعات ثبت‌شده را نمی‌توان تغییر داد."
 msgstr "Make the transfer from your bank account first, then record its details here. The saved details cannot be changed."
@@ -2328,7 +2316,6 @@ msgstr "We deleted the delivery details at the end of their retention period. Th
 
 msgid "رد درخواست"
 msgstr "Reject request"
-
 
 msgid "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید."
 msgstr "The item's status changed. Reopen the page."
@@ -2992,5 +2979,17 @@ msgstr "SMS budget warning"
 msgid "برای این سفارش هنوز چیزی ثبت نشده است."
 msgstr "Nothing has been recorded for this order yet."
 
-msgid "منو"
-msgstr "Menu"
+msgid "پلن جدید را در صفحه‌ی هر محصول، در بخش «پلن‌ها»، اضافه کنید."
+msgstr "Add a new plan on its product's page, in the Plans section."
+
+msgid "ترتیب دسته‌بندی‌ها را با کشیدن ردیف‌ها عوض کنید و «ذخیره» را بزنید."
+msgstr "Drag the rows to change the order of categories, then press Save."
+
+msgid "صفحه‌های فروشگاه ثابت‌اند و فقط متنشان اینجا ویرایش می‌شود."
+msgstr "The shop's pages are a fixed set; only their text is edited here."
+
+msgid "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی سرور ساخته می‌شوند، نه اینجا."
+msgstr "Signing in to the panel needs a password, and each section has its own permission. Both are set up on the server for now, not here."
+
+msgid "خانه"
+msgstr "Home"

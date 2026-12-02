@@ -83,6 +83,12 @@ class UserForm(forms.ModelForm):
             self.fields["phone"].widget.attrs.update(
                 {"inputmode": "tel", "dir": "ltr", "data-format": "phone"}
             )
+        if "is_staff" in self.fields:
+            # The switch alone opens nothing: the panel signs in by password only.
+            self.fields["is_staff"].help_text = _(
+                "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی"
+                " سرور ساخته می‌شوند، نه اینجا."
+            )
 
     def clean_phone(self) -> str | None:
         # One normal form, as the database insists; blank is no number at all.

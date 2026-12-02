@@ -434,6 +434,12 @@ UNFOLD = {
                 "separator": False,
                 "items": [
                     {
+                        # Only the logo led back to the panel's first page.
+                        "title": _("خانه"),
+                        "icon": "home",
+                        "link": reverse_lazy("admin:index"),
+                    },
+                    {
                         "title": _("سفارش‌ها"),
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:orders_order_changelist"),

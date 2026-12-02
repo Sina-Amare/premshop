@@ -18,6 +18,9 @@ class PageAdmin(ModelAdmin):
     search_fields = ("title", "body")
     fields = ("address", "title", "body", "description", "is_published", "modified")
     actions = None
+    # The list has no add or delete: the shop's pages are a fixed set.
+    list_before_template = "admin/list_note.html"
+    list_note = _("صفحه‌های فروشگاه ثابت‌اند و فقط متنشان اینجا ویرایش می‌شود.")
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

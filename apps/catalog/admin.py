@@ -206,7 +206,9 @@ class ProductForm(forms.ModelForm):
         cleaned = super().clean()
         main = self.cleaned_data.get("category")
         if main is not None and main in self.cleaned_data.get("additional_categories", ()):
-            self.add_error("additional_categories", _("دسته‌بندی اصلی را در «دسته‌بندی‌های دیگر» تکرار نکنید."))
+            self.add_error(
+                "additional_categories", _("دسته‌بندی اصلی را در «دسته‌بندی‌های دیگر» تکرار نکنید.")
+            )
         product = self.instance
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
             for model in self.unseen:
@@ -606,7 +608,9 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
     if plan.is_available and loss > 0:
         messages.warning(
             request,
-            gettext("پلن «%(plan)s» زیر قیمت تأمین فروخته می‌شود و با هر فروش %(loss)s ضرر می‌کنید.")
+            gettext(
+                "پلن «%(plan)s» زیر قیمت تأمین فروخته می‌شود و با هر فروش %(loss)s ضرر می‌کنید."
+            )
             % {"plan": plan, "loss": format_toman(loss)},
         )
 
@@ -614,6 +618,8 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
 @admin.register(Category)
 class CategoryAdmin(PreviewAdminMixin):
     list_display = ["name", "slug", "product_count"]
+    list_before_template = "admin/list_note.html"
+    list_note = _("ترتیب دسته‌بندی‌ها را با کشیدن ردیف‌ها عوض کنید و «ذخیره» را بزنید.")
     # Dragged like specs and plans, where the number box was a full-width
     # input with no label of its own. Unfold adds the hidden field.
     ordering_field = "sort_order"
@@ -1149,6 +1155,9 @@ class PlanAdmin(PreviewAdminMixin):
     """Prices, stock and availability across the catalogue."""
 
     form = PlanForm
+    # The list has no add button: a plan belongs to a product.
+    list_before_template = "admin/list_note.html"
+    list_note = _("پلن جدید را در صفحه‌ی هر محصول، در بخش «پلن‌ها»، اضافه کنید.")
     list_display = [
         "plan",
         "price",
