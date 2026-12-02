@@ -126,7 +126,7 @@ def test_reconciliation_item_links_open_for_view_only_staff(client, owed):
     client.force_login(staff)
     response = client.get(report_url())
     assert response.status_code == 200
-    links = re.findall(r'<a href="([^"]+)">آیتم ', response.content.decode())
+    links = re.findall(r'<a href="([^"]+)">محصول ', response.content.decode())
     assert len(links) == order.items.count()
     assert all(client.get(link).status_code == 200 for link in links)
 

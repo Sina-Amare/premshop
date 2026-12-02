@@ -113,7 +113,7 @@ class RefundTransferForm(ManualPaymentForm):
         cast(forms.TypedMultipleChoiceField, self.fields["refund_ids"]).choices = [
             (
                 row.pk,
-                _("آیتم %(item)s · %(amount)s · %(status)s")
+                _("محصول %(item)s · %(amount)s · %(status)s")
                 % {
                     "item": f"{to_persian_digits(places[row.order_item_id])} · \u2068{row.order_item.product_snapshot.get('name', '')}\u2069، \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
                     "amount": format_toman(row.amount),

@@ -433,7 +433,7 @@ def test_publishing_is_in_the_products_history(client, operator, catalogue):
 
     published = history_of(draft)
     unpublished = history_of(live)
-    assert len(published) == 1 and "فعال" in published[0].get_change_message()
+    assert len(published) == 1 and "منتشرشده" in published[0].get_change_message()
     assert len(unpublished) == 1 and "پیش‌نویس" in unpublished[0].get_change_message()
     assert published[0].user == operator
     page = client.get(reverse("admin:catalog_product_history", args=[draft.pk]))
@@ -580,7 +580,7 @@ def test_a_plan_rule_is_reported_under_its_own_field(client, operator, catalogue
     body = response.content.decode()
     error = re.search(rf'<ul class="errorlist" id="id_{prefix}-promo_price_error">(.*?)</ul>', body)
     assert error, "the rule is not under the promotion field"
-    assert "قیمت با تخفیف باید بیشتر از صفر و کمتر از قیمت فروش باشد." in error.group(1)
+    assert "قیمت تخفیفی باید بیشتر از صفر و کمتر از قیمت فروش باشد." in error.group(1)
 
 
 def test_a_failed_save_says_so_in_persian(client, operator, catalogue):
@@ -624,7 +624,7 @@ def test_saving_a_plan_below_cost_warns(client, operator, catalogue):
     response = client.post(change_url(product), data, follow=True)
 
     warnings = [str(m) for m in response.context["messages"] if m.level_tag == "warning"]
-    assert warnings and "زیر قیمت خرید" in warnings[0], warnings
+    assert warnings and "زیر قیمت تأمین" in warnings[0], warnings
 
 
 def test_a_price_change_keeps_the_old_and_the_new_price(client, operator, catalogue):
@@ -1253,7 +1253,7 @@ def test_the_english_sidebar_and_path_are_english(client, english):
         for word in re.findall(r"<(?:h2|span)\b[^>]*>\s*([^<]+?)\s*<", sidebar)
         if not re.fullmatch(r"[a-z0-9_]+", word)
     ]
-    assert {"Shop", "Products", "Plans and prices", "Categories", "Customers", "Users"} <= set(
+    assert {"Shop", "Products", "Plans and prices", "Categories", "Accounts", "Users"} <= set(
         words
     ), words
     assert not [word for word in words if PERSIAN_LETTER.search(word)], words
@@ -1287,7 +1287,7 @@ def test_the_english_product_list_is_english(client, english, catalogue):
     options = re.findall(r'<select name="action".*?</select>', body, re.S)[0]
     assert not PERSIAN_LETTER.search(re.sub(r"<[^>]+>", "", options)), options
     badges = re.findall(r'<span class="panel-pill"[^>]*>\s*([^<]+?)\s*</span>', body)
-    assert {"Active", "Draft", "Unavailable"} <= set(badges), badges
+    assert {"Published", "Draft", "Unavailable"} <= set(badges), badges
 
 
 # --- The content model on the product form -----------------------------------

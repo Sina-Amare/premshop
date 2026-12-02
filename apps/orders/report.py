@@ -28,6 +28,13 @@ PERIODS: dict[str, tuple[Any, int | None]] = {
 DEFAULT_PERIOD = "7"
 # A group shows its newest orders; the rest stay a click away in the order list.
 GROUP_ROWS = 50
+# The customer's tabs group the orders; the panel names them in its own words.
+GROUP_LABELS = {
+    "unpaid": _("منتظر پرداخت"),
+    "current": _("در جریان"),
+    "delivered": _("تحویل‌داده‌شده"),
+    "cancelled": _("لغوشده"),
+}
 SOLD = (
     OrderItem.Status.AWAITING_INPUT,
     OrderItem.Status.QUEUED,
@@ -90,7 +97,7 @@ def grouped_orders(start: datetime | None, orders: QuerySet[Order]) -> list[dict
     return [
         {
             "key": key,
-            "label": order_status.TABS[key][0],
+            "label": GROUP_LABELS[key],
             "count": len(rows),
             "orders": rows[:GROUP_ROWS],
         }

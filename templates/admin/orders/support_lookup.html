@@ -9,8 +9,8 @@
     <button type="submit" class="order-input-action">{% translate "پیدا کردن سفارش" %}</button>
   </form>
   {% if outcome == "invalid" %}<p class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
-  {% elif outcome == "missing" %}<p class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. شناسه‌ی فعلی را از صفحه‌ی سفارشش بخواهید." %}</p>
-  {% elif outcome == "found" %}<p class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|fa_digits %}این شناسه مال سفارش {{ number }} است.{% endblocktranslate %}</p>
+  {% elif outcome == "missing" %}<p class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. از مشتری بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>
+  {% elif outcome == "found" %}<p class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|fa_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
   <p class="report-note">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>{% endif %}
 </section>
 {% if order %}
@@ -27,12 +27,12 @@
   </table></div>
 </section>
 <section class="order-history" aria-labelledby="support-customer-title">
-  <header class="report-head"><h2 id="support-customer-title">{% translate "مشتری" %}</h2><a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب مشتری" %}</a></header>
+  <header class="report-head"><h2 id="support-customer-title">{% translate "مشتری" %}</h2><a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب کاربری مشتری" %}</a></header>
   <dl class="report-facts">
     <div><dt>{% translate "شماره‌ی موبایل" %}</dt><dd>{% if order.user.phone %}<bdi dir="ltr">{{ order.user.phone|fa_digits }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
     <div><dt>{% translate "ایمیل" %}</dt><dd>{% if order.user.email %}<bdi dir="ltr">{{ order.user.email }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
     <div><dt>{% translate "تلگرام" %}</dt><dd>{% if order.user.telegram_username %}<bdi dir="ltr">@{{ order.user.telegram_username }}</bdi>{% elif order.user.telegram_id %}{% translate "وصل است" %}{% else %}{% translate "وصل نیست" %}{% endif %}</dd></div>
-    <div><dt>{% translate "حساب" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>
+    <div><dt>{% translate "حساب کاربری" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>
   </dl>
 </section>
 {% if payments is not None %}<section class="order-history" aria-labelledby="support-payment-title">

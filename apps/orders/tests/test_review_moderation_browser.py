@@ -101,11 +101,11 @@ def test_moderation_from_the_panel_home_through_history(
         stale.screenshot(path=str(tmp_path / f"detail-stale-{width}.png"), full_page=True)
         stale.close()
 
-        reason = page.get_by_label("دلیل پنهان‌کردن نظر")
+        reason = page.get_by_label("دلیل پنهان کردن نظر")
         reason.focus()
         reason.press("End")
         expect(reason).to_have_value("private_information")
-        hide = page.get_by_role("button", name="پنهان‌کردن نظر")
+        hide = page.get_by_role("button", name="پنهان کردن نظر")
         hide.press("Enter")
         check("detail-hidden", detail, page.get_by_text("نظر پنهان شد.", exact=True))
         expect(hide).to_have_count(0)

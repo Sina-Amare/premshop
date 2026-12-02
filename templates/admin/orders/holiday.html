@@ -4,14 +4,14 @@
 {% block content %}
 <section class="order-history holiday-page" aria-labelledby="holiday-title">
   <header class="holiday-head">
-    <h2 id="holiday-title">{% translate "تعطیلی" %}</h2>
+    <h2 id="holiday-title">{% translate "تعطیلی فروشگاه" %}</h2>
     {% if facts.opened %}
       <span class="panel-pill" data-tone="progress" data-icon="pause">{% translate "در تعطیلی" %}</span>
     {% else %}
       <span class="panel-pill" data-tone="done">{% translate "تحویل طبق روال" %}</span>
     {% endif %}
   </header>
-  <p class="holiday-lead">{% translate "زمان تعطیلی جزو مهلت تحویل حساب نمی‌شود، ولی مهلت فرستادن اطلاعات مشتری در تعطیلی هم می‌گذرد." %}</p>
+  <p class="holiday-lead">{% translate "زمان تعطیلی جزو مهلت تحویل حساب نمی‌شود، ولی مهلت فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد." %}</p>
   {% if error %}<div role="alert" class="delivery-error holiday-error" data-panel-notice="error">
     {% include "admin/notice_cue.html" with tone="error" only %}
     <p class="panel-notice__body">{{ error }}</p>

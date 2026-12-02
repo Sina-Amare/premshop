@@ -35,7 +35,7 @@ def test_lookup_opens_the_order_from_its_identifier_or_the_customers_line(
         response = lookup(client, typed)
         body = response.content.decode()
         assert response.status_code == 200
-        assert f"این شناسه مال سفارش {number} است." in body
+        assert f"این شناسه‌ی سفارش {number} است." in body
         assert reverse("admin:orders_order_change", args=[order.pk]) in body
         assert reverse("admin:accounts_user_change", args=[buyer.pk]) in body
         assert format_toman(order.total_amount) in body and "سرویس نمونه" in body
@@ -60,7 +60,7 @@ def test_lookup_shows_the_payment_only_to_who_may_see_payments(client, buyer, pl
     reader.user_permissions.add(Permission.objects.get(codename="view_order"))
     client.force_login(reader)
     body = lookup(client, order.support_identifier.support_token).content.decode()
-    assert "این شناسه مال سفارش" in body
+    assert "این شناسه‌ی سفارش" in body
     assert "شماره‌ی پیگیری بانک" not in body and "order-bank-reference" not in body
 
 

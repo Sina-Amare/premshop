@@ -50,7 +50,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
 
     try:
         page.goto(live_server.url + listing)
-        check("empty", "در صف انجام")
+        check("empty", "در صف تحویل")
         assert page.locator("#result_list tbody tr").count() == 0
         expect(page.get_by_text("فعلاً سفارشی در این فهرست نیست.", exact=True)).to_be_visible()
         plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
@@ -116,7 +116,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         expect(page.locator("#result_list tbody tr")).to_have_count(1)
         assert "tab=queued" in page.url and "q=queue-paging" in page.url
         expect(page.locator('.order-queue-pagination [aria-current="page"]')).to_have_text("۲")
-        check("pagination", "در صف انجام")
+        check("pagination", "در صف تحویل")
         assert not errors
     finally:
         context.close()

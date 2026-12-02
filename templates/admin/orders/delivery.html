@@ -3,14 +3,14 @@
 {% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
 {% block content %}
 <section class="order-history" aria-labelledby="delivery-title">
-  <header><h2 id="delivery-title">{{ title }}، {% translate "سفارش" %} {{ order.order_number|fa_digits }}، {% translate "آیتم" %} {{ item_number|fa_digits }}</h2></header>
+  <header><h2 id="delivery-title">{{ title }}، {% translate "سفارش" %} {{ order.order_number|fa_digits }}، {% translate "محصول" %} {{ item_number|fa_digits }}</h2></header>
   <div class="order-purchase"><bdi>{{ item.product_snapshot.name }}</bdi><span><bdi>{{ item.product_snapshot.plan_title }}</bdi></span></div>
   <div class="delivery-columns">
     <section aria-labelledby="delivery-customer-title">
       <h3 id="delivery-customer-title">{% translate "مشتری" %}</h3>
       <p><bdi dir="ltr" class="order-customer">{{ order.user }}</bdi></p>
       {% if item.product_snapshot.requires_customer_input %}<form method="post" action="{% url 'admin:orders_order_reveal_customer_input' order.pk item.pk %}">{% csrf_token %}<button type="submit" class="order-input-action" data-customer-input-reveal>{% translate "نمایش اطلاعات" %}</button></form>{% endif %}
-      {% if mode == "deliver" %}<form method="post" action="{% url 'admin:orders_order_input_action' order.pk item.pk 'request' %}">{% csrf_token %}<button type="submit" name="expected_event_id" value="{{ event_id }}" class="order-input-action">{% translate "ثبت درخواست اطلاعات" %}</button></form>{% endif %}
+      {% if mode == "deliver" %}<form method="post" action="{% url 'admin:orders_order_input_action' order.pk item.pk 'request' %}">{% csrf_token %}<button type="submit" name="expected_event_id" value="{{ event_id }}" class="order-input-action">{% translate "درخواست اطلاعات از مشتری" %}</button></form>{% endif %}
     </section>
     <section aria-labelledby="delivery-payment-title">
       <h3 id="delivery-payment-title">{% translate "پرداخت" %}</h3>
@@ -48,7 +48,7 @@
   {% elif mode == "replace" %}
     <p class="delivery-claim">{% translate "دلیل درخواست تعویض" %}: {{ claim_reason|default:claim_note }}</p>
     {% if claim_reason and claim_note %}<p>{{ claim_note }}</p>{% endif %}
-    {% if claim_telegram %}<p>{% translate "آیدی تلگرام مشتری" %}: <a href="https://t.me/{{ claim_telegram }}" rel="noopener noreferrer"><bdi dir="ltr">@{{ claim_telegram }}</bdi></a></p>{% endif %}
+    {% if claim_telegram %}<p>{% translate "نام کاربری تلگرام مشتری" %}: <a href="https://t.me/{{ claim_telegram }}" rel="noopener noreferrer"><bdi dir="ltr">@{{ claim_telegram }}</bdi></a></p>{% endif %}
     {% if claim_has_detail %}<form method="post" action="{% url 'admin:orders_order_reveal_claim_detail' order.pk item.pk %}">{% csrf_token %}<button type="submit" class="order-input-action">{% translate "نمایش توضیح مشتری" %}</button></form>{% endif %}
     <p>{% translate "ثبت‌کننده" %}: {{ claim_actor }}</p>
   {% endif %}
@@ -90,9 +90,9 @@
       </form>
     {% endif %}
   {% elif item.status == "QUEUED" and item.sla_paused_at %}
-    <p>{% translate "مهلت تحویل" %}: {% translate "متوقف" %}</p>
+    <p>{% translate "مهلت تحویل" %}: {% translate "در تعطیلی" %}</p>
   {% elif mode != "claim" %}
-    <p>{% translate "این محصول در صف انجام نیست." %} {% translate "وضعیت" %}: {{ item.get_status_display }}</p>
+    <p>{% translate "این محصول در صف تحویل نیست." %} {% translate "وضعیت" %}: {{ item.get_status_display }}</p>
   {% endif %}
   {% if cancel_options %}
     <h3 id="cancel-title" class="delivery-reject">{% translate "لغو و بازپرداخت" %}</h3>
@@ -103,7 +103,7 @@
 <p class="delivery-help">{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این مبلغ تا ثبت واریز، «در انتظار واریز» می‌ماند." %}</p>{% else %}<p>{% translate "مبلغ بازپرداخت: ندارد." %}</p>
 <p class="delivery-help">{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود." %}</p>{% endif %}
       <div><label for="cancel-note">{% translate "توضیح لغو" %}</label><textarea id="cancel-note" name="note" rows="2" maxlength="2000" required></textarea><p class="delivery-help">{% translate "این توضیح فقط در سابقه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند." %}</p></div>
-      <button data-danger type="submit" class="order-input-action">{% if cancel_options.0.2 %}{% translate "لغو و ثبت بازپرداخت" %}{% else %}{% translate "لغو بدون بازپرداخت" %}{% endif %}</button>
+      <button data-danger type="submit" class="order-input-action">{% if cancel_options.0.2 %}{% translate "لغو و ثبت بدهی بازپرداخت" %}{% else %}{% translate "لغو بدون بازپرداخت" %}{% endif %}</button>
     </form>
   {% elif cancel_refusal %}
     <p class="delivery-claim">{{ cancel_refusal }}</p>

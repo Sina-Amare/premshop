@@ -4,7 +4,7 @@
 {% block content %}
 <section class="order-history" aria-labelledby="reconciliation-title">
   <header class="report-head"><h2 id="reconciliation-title">{% translate "تطبیق یک روز با حساب بانکی" %}</h2><a class="order-input-action" href="{% url 'admin:orders_order_report' %}">{% translate "بازگشت به گزارش سفارش‌ها" %}</a></header>
-  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده‌اند. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز مشتری باید اینجا یک پرداخت داشته باشد و هر برداشت یک بازپرداخت. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
+  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده‌اند. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداخت این صفحه یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
   <form method="get" class="order-payment-form" novalidate>
     <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>
     <button type="submit" class="order-input-action">{% translate "نمایش روز" %}</button>
@@ -30,9 +30,9 @@
   <header><h2 id="reconciliation-refunds">{% translate "بازپرداخت‌ها" %}</h2></header>
   {% if refunds %}<p>{% translate "هر ردیف برای یک محصول است. یک واریز می‌تواند بازپرداخت چند محصول از همان سفارش را پوشش دهد." %}</p>{% endif %}
   {% for row in refunds %}{% with refund=row.refund %}<article class="saved-purchase">
-    <h3><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|fa_digits }}</a>، <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "آیتم" %} {{ item_numbers|item_place:refund.order_item_id|fa_digits }}</a>، {{ refund.amount|toman }}</h3>
-    {% if row.owed_today %}<p><span class="order-status" data-tone="attention">{% translate "ثبت بدهی" %}</span></p>{% endif %}
-    {% if row.sent_today %}<p><span class="order-status" data-tone="done">{% translate "واریز" %}</span></p>{% endif %}
+    <h3><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|fa_digits }}</a>، <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|fa_digits }}</a>، {{ refund.amount|toman }}</h3>
+    {% if row.owed_today %}<p><span class="order-status" data-tone="attention">{% translate "بدهی در این روز ثبت شد" %}</span></p>{% endif %}
+    {% if row.sent_today %}<p><span class="order-status" data-tone="done">{% translate "در این روز واریز شد" %}</span></p>{% endif %}
     <p>{% translate "زمان ثبت بدهی" %}: {{ refund.created_at|jalali }}، {{ refund.created_at|date:'H:i:s'|fa_digits }}، {% if refund.created_by %}<bdi>{{ refund.created_by }}</bdi>{% else %}{% translate "سیستم" %}{% endif %}</p>
     {% if refund.executed_at %}
     <p>{% translate "زمان واریز" %}: {{ refund.executed_at|jalali }}، {{ refund.executed_at|date:'H:i:s'|fa_digits }}، <bdi>{{ refund.executed_by }}</bdi></p>

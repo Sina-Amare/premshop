@@ -59,7 +59,7 @@ class DiscountCode(models.Model):
     )
     products = models.ManyToManyField("catalog.Product", verbose_name=_("محصولات"), blank=True)
     max_uses = models.PositiveIntegerField(_("حداکثر تعداد استفاده"), null=True, blank=True)
-    used_count = models.PositiveIntegerField(_("تعداد استفاده‌ی فعال"), default=0)
+    used_count = models.PositiveIntegerField(_("تعداد استفاده، بدون سفارش‌های لغوشده"), default=0)
     per_user_limit = models.PositiveIntegerField(
         _("حداکثر استفاده برای هر مشتری"), null=True, blank=True
     )
@@ -146,7 +146,7 @@ class Order(models.Model):
     placement_phone = models.CharField(
         _("شماره‌ی موبایل زمان خرید"), max_length=20, blank=True, default="", editable=False
     )
-    subtotal = MoneyField(verbose_name=_("جمع اقلام"))
+    subtotal = MoneyField(verbose_name=_("جمع محصولات"))
     discount_code = models.ForeignKey(DiscountCode, on_delete=models.PROTECT, null=True, blank=True)
     discount_amount = MoneyField(verbose_name=_("تخفیف"), default=0)
     total_amount = MoneyField(verbose_name=_("جمع نهایی"))
@@ -194,19 +194,19 @@ class OrderSupportIdentifier(models.Model):
 class OrderItem(models.Model):
     class Status(models.TextChoices):
         PENDING_PAYMENT = "PENDING_PAYMENT", _("منتظر پرداخت")
-        QUEUED = "QUEUED", _("در صف انجام")
+        QUEUED = "QUEUED", _("در صف تحویل")
         AWAITING_INPUT = "AWAITING_INPUT", _("منتظر اطلاعات مشتری")
-        DELIVERED = "DELIVERED", _("تحویل داده شده")
+        DELIVERED = "DELIVERED", _("تحویل‌داده‌شده")
         REPLACEMENT_REQUESTED = "REPLACEMENT_REQUESTED", _("درخواست تعویض")
-        CANCELLED = "CANCELLED", _("لغو شده")
-        REFUNDED = "REFUNDED", _("بازپرداخت شده")
+        CANCELLED = "CANCELLED", _("لغوشده")
+        REFUNDED = "REFUNDED", _("بازپرداخت‌شده")
 
     class CancelReason(models.TextChoices):
         EXPIRED_UNPAID = "expired_unpaid", _("مهلت پرداخت تمام شده")
         CUSTOMER_BEFORE_PAYMENT = "customer_before_payment", _("درخواست مشتری پیش از پرداخت")
         CUSTOMER_AFTER_PAYMENT = "customer_after_payment", _("درخواست مشتری پس از پرداخت")
         SUPPLY_FAILURE = "supply_failure", _("تأمین نشد")
-        INPUT_TIMEOUT = "input_timeout", _("اطلاعات مشتری دریافت نشده")
+        INPUT_TIMEOUT = "input_timeout", _("اطلاعات فعال‌سازی دریافت نشده")
         WARRANTY_REFUND = "warranty_refund", _("بازپرداخت گارانتی")
         OPERATOR = "operator", _("پشتیبانی لغو کرد")
 
@@ -235,7 +235,7 @@ class OrderItem(models.Model):
         _("مهلت تحویل"), null=True, blank=True, editable=False, db_index=True
     )
     input_received_at = models.DateTimeField(
-        _("زمان دریافت اطلاعات مشتری"), null=True, blank=True, editable=False
+        _("زمان دریافت اطلاعات فعال‌سازی"), null=True, blank=True, editable=False
     )
     input_requested_at = models.DateTimeField(
         _("زمان درخواست اطلاعات"), null=True, blank=True, editable=False
@@ -271,8 +271,8 @@ class OrderItem(models.Model):
     created_at = models.DateTimeField(_("زمان ثبت"), auto_now_add=True)
 
     class Meta:
-        verbose_name = _("آیتم سفارش")
-        verbose_name_plural = _("آیتم‌های سفارش")
+        verbose_name = _("محصول سفارش")
+        verbose_name_plural = _("محصولات سفارش")
         ordering = ["pk"]
         constraints = [
             models.CheckConstraint(
@@ -384,7 +384,7 @@ class CredentialAccessLog(models.Model):
         CUSTOMER = "customer", _("مشتری")
 
     class Target(models.TextChoices):
-        CUSTOMER_INPUT = "customer_input", _("اطلاعات مشتری")
+        CUSTOMER_INPUT = "customer_input", _("اطلاعات فعال‌سازی")
         DELIVERY = "delivery", _("اطلاعات تحویل")
         CLAIM_DETAIL = "claim_detail", _("توضیح درخواست تعویض")
 
@@ -560,7 +560,7 @@ class ClaimDetail(models.Model):
         OrderItemEvent, on_delete=models.CASCADE, related_name="claim_detail"
     )
     text = EncryptedTextField(_("توضیح مشتری"), null=True, blank=True)
-    telegram = models.CharField(_("آیدی تلگرام مشتری"), max_length=32, blank=True, default="")
+    telegram = models.CharField(_("نام کاربری تلگرام مشتری"), max_length=32, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:
@@ -611,7 +611,7 @@ class DiscountRedemption(models.Model):
     order = models.OneToOneField(Order, verbose_name=_("سفارش"), on_delete=models.PROTECT)
     amount = MoneyField(verbose_name=_("مبلغ تخفیف"))
     created_at = models.DateTimeField(_("زمان استفاده"), auto_now_add=True)
-    released_at = models.DateTimeField(_("زمان آزادسازی"), null=True, blank=True, editable=False)
+    released_at = models.DateTimeField(_("زمان آزاد شدن استفاده"), null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = _("استفاده از کد تخفیف")

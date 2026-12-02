@@ -135,7 +135,7 @@ def test_both_histories_name_the_product_and_plan_and_never_the_input(client, bu
     named = "<bdi>سرویس نمونه</bdi>، <bdi>یک ماهه</bdi>"
     assert OrderItemEvent.objects.filter(order_item=item).exists()
     assert named in timeline and named in access
-    number, database_id = "آیتم ۱،", f"آیتم {to_persian_digits(item.pk)}،"
+    number, database_id = "محصول ۱،", f"محصول {to_persian_digits(item.pk)}،"
     assert item.pk != 1, "positive control: the id differs from the place"
     assert number in timeline and number in access
     assert database_id not in timeline and database_id not in access

@@ -22,13 +22,13 @@
       <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
         {% csrf_token %}
         <input type="hidden" name="expected_status" value="{{ review.status }}">
-        <label for="review-hide-reason">{% translate "دلیل پنهان‌کردن نظر" %}</label>
+        <label for="review-hide-reason">{% translate "دلیل پنهان کردن نظر" %}</label>
         <select id="review-hide-reason" name="reason" required>
           <option value="">—</option>
           {% for value, label in hide_reasons %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
         </select>
         <p class="delivery-help">{% translate "نظر پنهان‌شده دوباره منتشر نمی‌شود." %}</p>
-        <button data-danger type="submit" name="decision" value="hide" class="order-input-action">{% translate "پنهان‌کردن نظر" %}</button>
+        <button data-danger type="submit" name="decision" value="hide" class="order-input-action">{% translate "پنهان کردن نظر" %}</button>
       </form>
     </div>
   {% endif %}

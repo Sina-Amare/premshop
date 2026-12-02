@@ -206,7 +206,7 @@ class ProductForm(forms.ModelForm):
         cleaned = super().clean()
         main = self.cleaned_data.get("category")
         if main is not None and main in self.cleaned_data.get("additional_categories", ()):
-            self.add_error("additional_categories", _("دسته‌بندی اصلی را دوباره انتخاب نکنید."))
+            self.add_error("additional_categories", _("دسته‌بندی اصلی را در «دسته‌بندی‌های دیگر» تکرار نکنید."))
         product = self.instance
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
             for model in self.unseen:
@@ -319,6 +319,8 @@ def stock_levels(obj: Plan) -> str:
 
 class PlanInline(StackedInline):
     model = Plan
+    # The section on the product page; the plans list is «پلن‌ها و قیمت‌ها».
+    verbose_name_plural = _("پلن‌ها")
     form = PlanForm
     formset = ProductRowsFormSet
     extra = 1
@@ -353,9 +355,9 @@ class PlanInline(StackedInline):
                 ]
             },
         ),
-        (_("تخفیف"), {"fields": ["promo_price", ("promo_starts_at", "promo_ends_at")]}),
+        (_("قیمت تخفیفی"), {"fields": ["promo_price", ("promo_starts_at", "promo_ends_at")]}),
         (
-            _("اطلاعات مشتری و تأمین"),
+            _("اطلاعات فعال‌سازی و تأمین‌کننده"),
             {
                 "fields": [
                     ("input_type", "telegram_required"),
@@ -445,8 +447,25 @@ class StaleFactsFilter(admin.SimpleListFilter):
         )
 
 
+class PromoFilter(admin.SimpleListFilter):
+    """The plans the home page counts under «پلن با قیمت تخفیفی»."""
+
+    title = _("قیمت تخفیفی")
+    parameter_name = "promo"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
+        return [("running", _("در جریان، روی سایت"))]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Plan]) -> QuerySet[Plan]:
+        if self.value() != "running":
+            return queryset
+        # Through effective_price, the one price rule, like the home page's count.
+        live = queryset.filter(product__in=Product.objects.public()).select_related(None)
+        return queryset.filter(pk__in=[plan.pk for plan in live if plan.promotion_is_active])
+
+
 class StalePriceFilter(admin.SimpleListFilter):
-    title = _("تأیید قیمت")
+    title = _("بررسی قیمت")
     parameter_name = "price_checked"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
@@ -587,7 +606,7 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
     if plan.is_available and loss > 0:
         messages.warning(
             request,
-            gettext("پلن «%(plan)s» زیر قیمت خرید فروخته می‌شود: %(loss)s زیان در هر فروش.")
+            gettext("پلن «%(plan)s» زیر قیمت تأمین فروخته می‌شود و با هر فروش %(loss)s ضرر می‌کنید.")
             % {"plan": plan, "loss": format_toman(loss)},
         )
 
@@ -693,7 +712,7 @@ class ProductAdmin(PreviewAdminMixin):
         ),
         (_("نام‌های جستجو"), {"fields": ["aliases"], "classes": ["collapse"]}),
         (
-            _("عنوان و توضیح سئو"),
+            _("نمایش در نتایج جستجو"),
             {"fields": ["seo_title", "seo_description"], "classes": ["collapse"]},
         ),
     ]
@@ -731,7 +750,7 @@ class ProductAdmin(PreviewAdminMixin):
         glance where a word in a column is not."""
         return obj.status, obj.get_status_display()
 
-    @admin.display(description=_("تخفیف"))
+    @admin.display(description=_("قیمت تخفیفی"))
     def promo_left(self, obj: Product) -> str:
         """How long the soonest-ending discount has, across every plan on sale.
 
@@ -905,7 +924,7 @@ class ProductAdmin(PreviewAdminMixin):
             '<span class="panel-date">{}</span>', format_jalali(obj.facts_checked_on)
         )
 
-    @admin.display(description=_("به‌روزرسانی"), ordering="updated_at")
+    @admin.display(description=_("آخرین ویرایش"), ordering="updated_at")
     def updated(self, obj: Product) -> str:
         """Jalali, like every other date this shop shows. The admin was
         printing «۱۸ اکتبر ۲۰۲۶» at an operator who works in Mehr and Aban —
@@ -1138,13 +1157,14 @@ class PlanAdmin(PreviewAdminMixin):
         "promo_window",
         "price_checked",
         "is_available",
+        "product_status",
     ]
     readonly_fields = ["stock_levels"]
     stock_levels = staticmethod(stock_levels)
     fieldsets = [
         (None, {"fields": ["product", ("title", "duration_days")]}),
         (_("قیمت"), {"fields": [("cost_price", "sale_price")]}),
-        (_("تخفیف"), {"fields": ["promo_price", ("promo_starts_at", "promo_ends_at")]}),
+        (_("قیمت تخفیفی"), {"fields": ["promo_price", ("promo_starts_at", "promo_ends_at")]}),
         (
             _("موجودی و تعداد"),
             {
@@ -1157,12 +1177,12 @@ class PlanAdmin(PreviewAdminMixin):
             },
         ),
         (
-            _("اطلاعات مشتری و تأمین"),
+            _("اطلاعات فعال‌سازی و تأمین‌کننده"),
             {"fields": ["input_type", "telegram_required", "customer_input_label", "supplier_url"]},
         ),
         (_("ترتیب نمایش"), {"fields": ["sort_order"]}),
     ]
-    list_filter = ["is_available", "product__category", StalePriceFilter]
+    list_filter = ["is_available", "product__category", PromoFilter, StalePriceFilter]
     actions = ["confirm_prices"]
     search_fields = ["title"]
     list_select_related = ["product"]
@@ -1180,10 +1200,15 @@ class PlanAdmin(PreviewAdminMixin):
         count = queryset.update(price_confirmed_at=timezone.now())
         messages.success(
             request,
-            gettext("قیمت %(count)s پلن تأیید شد.") % {"count": to_persian_digits(count)},
+            gettext("بررسی قیمت %(count)s پلن ثبت شد.") % {"count": to_persian_digits(count)},
         )
 
-    @admin.display(description=_("تأیید قیمت"), ordering="price_confirmed_at")
+    # A plan in stock under a product that is not selling is not for sale either.
+    @display(description=_("وضعیت محصول"), ordering="product__status", label=STATUS_VARIANTS)
+    def product_status(self, obj: Plan) -> tuple[str, str]:
+        return obj.product.status, obj.product.get_status_display()
+
+    @admin.display(description=_("بررسی قیمت"), ordering="price_confirmed_at")
     def price_checked(self, obj: Plan) -> str:
         if obj.price_confirmed_at is None:
             return "—"
@@ -1230,7 +1255,7 @@ class PlanAdmin(PreviewAdminMixin):
             )
         return format_html('<span class="panel-amount">{}</span> ({}٪)', figure, share)
 
-    @admin.display(description=_("تخفیف"))
+    @admin.display(description=_("قیمت تخفیفی"))
     def promo_window(self, obj: Plan) -> str:
         if not obj.promotion_is_active:
             return "—"

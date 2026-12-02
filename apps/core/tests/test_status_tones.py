@@ -270,7 +270,7 @@ def test_a_cost_warning_and_a_save_draw_their_own_tones(
         if theme == "dark":
             expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
         warning = page.locator('[data-panel-notice="warning"]')
-        expect(warning).to_contain_text("زیر قیمت خرید")
+        expect(warning).to_contain_text("زیر قیمت تأمین")
         assert_panel_notice(warning, "warning")
         success = page.locator('[data-panel-notice="success"]')
         expect(success).to_contain_text("ذخیره شد")

@@ -13,7 +13,7 @@ class Payment(models.Model):
         GATEWAY = "gateway", _("درگاه")
 
     class Status(models.TextChoices):
-        CREATED = "created", _("ثبت‌شده")
+        CREATED = "created", _("پرداخت‌نشده")
         INITIATED = "initiated", _("در حال پرداخت")
         VERIFIED = "verified", _("تأییدشده")
         FAILED = "failed", _("ناموفق")
@@ -79,7 +79,7 @@ class Refund(models.Model):
 
     class Status(models.TextChoices):
         OWED = "owed", _("در انتظار واریز")
-        EXECUTED = "executed", _("واریز ثبت شد")
+        EXECUTED = "executed", _("واریزشده")
 
     class Destination(models.TextChoices):
         CARD = "card", _("کارت")
@@ -89,7 +89,7 @@ class Refund(models.Model):
         "orders.OrderItem",
         on_delete=models.PROTECT,
         related_name="refund",
-        verbose_name=_("آیتم سفارش"),
+        verbose_name=_("محصول سفارش"),
     )
     amount = MoneyField(verbose_name=_("مبلغ بازپرداخت"))
     status = models.CharField(

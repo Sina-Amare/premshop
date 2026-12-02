@@ -615,7 +615,7 @@ class ProductQuerySet(models.QuerySet["Product"]):
 class Product(ChecksNameTheirField, models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", _("پیش‌نویس")
-        ACTIVE = "active", _("فعال")
+        ACTIVE = "active", _("منتشرشده")
         UNAVAILABLE = "unavailable", _("ناموجود")
 
     class DeliveryType(models.TextChoices):
@@ -802,7 +802,7 @@ class Product(ChecksNameTheirField, models.Model):
         max_length=16,
         choices=Status.choices,
         default=Status.DRAFT,
-        help_text=_("محصول را روی «فعال» بگذارید تا در فهرست فروشگاه نمایش داده شود."),
+        help_text=_("محصول منتشرشده در فهرست فروشگاه دیده می‌شود."),
     )
     # Maintained on save, never edited by hand. See search.py for what it folds.
     search_text = models.TextField(editable=False, blank=True, default="")
@@ -1135,7 +1135,7 @@ class ProductSpec(PageRow):
 
 class Plan(ChecksNameTheirField, PageRow):
     class InputType(models.TextChoices):
-        UNREVIEWED = "unreviewed", _("بررسی‌نشده")
+        UNREVIEWED = "unreviewed", _("مشخص‌نشده")
         NONE = "none", _("بدون نیاز به اطلاعات")
         EMAIL = "email", _("ایمیل")
         USERNAME = "username", _("نام کاربری")
@@ -1151,12 +1151,12 @@ class Plan(ChecksNameTheirField, PageRow):
         help_text=_("خالی = بدون تاریخ پایان، مثل گیفت کارت یا لایسنس دائمی."),
     )  # null: never expires
     cost_price = MoneyField(
-        verbose_name=_("قیمت خرید"),
+        verbose_name=_("قیمت تأمین"),
         help_text=_("فقط در پنل، برای محاسبه‌ی سود فروش."),
     )  # operator-only; snapshotted at order time
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
     promo_price = MoneyField(
-        verbose_name=_("قیمت تخفیفی"),
+        verbose_name=_("قیمت تخفیفی (تومان)"),
         null=True,
         blank=True,
         help_text=_("باید از قیمت فروش کمتر باشد."),
@@ -1178,7 +1178,7 @@ class Plan(ChecksNameTheirField, PageRow):
         null=True,
         blank=True,
         help_text=_(
-            "خالی = نامحدود. ثبت سفارش کمش می‌کند و لغو پیش از پرداخت یا لغو ۲۱ روزه زیادش می‌کند."
+            "خالی = نامحدود. با هر سفارش کم و با لغو پیش از پرداخت یا لغو خودکار زیاد می‌شود."
         ),
     )
     is_available = models.BooleanField(
@@ -1207,14 +1207,14 @@ class Plan(ChecksNameTheirField, PageRow):
         _("نیاز به تلگرام برای فعال‌سازی"),
         null=True,
         blank=True,
-        choices=[(None, _("بررسی‌نشده")), (True, _("لازم است")), (False, _("لازم نیست"))],
+        choices=[(None, _("مشخص‌نشده")), (True, _("لازم است")), (False, _("لازم نیست"))],
         help_text=_(
             "با «لازم است»، پس از پرداخت از مشتری اطلاعات خواسته می‌شود و مهلت تحویل تا دریافتش"
             " شروع نمی‌شود."
         ),
     )
     requires_customer_input = models.BooleanField(
-        _("نیاز به اطلاعات مشتری"),
+        _("نیاز به اطلاعات فعال‌سازی"),
         default=False,
         help_text=_("برای فعال‌سازی چیزی از مشتری لازم است؟"),
     )
@@ -1239,7 +1239,7 @@ class Plan(ChecksNameTheirField, PageRow):
     # When someone last stood behind this price: set by any change to a price
     # and by the panel's «قیمت‌ها را امروز بررسی کردم» for its review filters.
     price_confirmed_at = models.DateTimeField(
-        _("تأیید قیمت"), null=True, blank=True, editable=False
+        _("بررسی قیمت"), null=True, blank=True, editable=False
     )
 
     PAGE_TEXT: ClassVar[tuple[str, ...]] = ("title", "customer_input_label")
@@ -1258,7 +1258,7 @@ class Plan(ChecksNameTheirField, PageRow):
 
     class Meta:
         verbose_name = _("پلن")
-        verbose_name_plural = _("پلن‌ها")
+        verbose_name_plural = _("پلن‌ها و قیمت‌ها")
         ordering = ["sort_order", "id"]
         constraints = [
             models.CheckConstraint(

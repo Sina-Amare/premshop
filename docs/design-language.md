@@ -334,7 +334,7 @@ A conversational FAQ answer still states money, time and warranty exactly: its c
 | Nothing found | «پیدا نکردیم» | «پیدا نشد», «رو نداریم» |
 | Search | «جستجو» | |
 | Support hours | «هر روز، ساعت ۱۰ تا ۲۲» | «هر روز ۱۰ تا ۲۲», «بین ساعت ۱۰ تا ۲۲» |
-| The panel's sections | «فروشگاه», «مشتریان» | «کاتالوگ», «حساب‌ها» |
+| The panel's sections | «فروشگاه», «حساب‌ها» (customers and staff alike) | «کاتالوگ», «مشتریان» for a group that also holds staff |
 | An item in the panel | «مورد» | «رکورد» |
 | New (password, code, item) | «جدید» | «تازه» |
 | Add | «افزودن» | «اضافه کردن», «ایجاد», «ساختن» |

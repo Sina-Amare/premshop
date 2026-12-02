@@ -117,7 +117,7 @@ def test_both_models_accept_view_or_change(client, input_order, order_permission
     response = client.post(reveal_url(input_order))
     assert response.status_code == 200
     assert VALUE in response.content.decode()
-    assert "آیتم ۱" in response.content.decode()
+    assert "محصول ۱" in response.content.decode()
     assert models.CredentialAccessLog.objects.get().user_id == staff.pk
 
 
@@ -525,7 +525,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         assert sent.value.headers["content-encoding"] == "identity"
         expect(page.locator("[data-revealed-input]")).to_have_text(long_value)
         assert page.url.endswith(url)
-        expect(page.locator("#input-reveal-title")).to_contain_text("اطلاعات مشتری")
+        expect(page.locator("#input-reveal-title")).to_contain_text("اطلاعات فعال‌سازی")
         assert (
             page.get_by_role("link", name="بازگشت به سفارش", exact=True).bounding_box()["height"]
             >= 44

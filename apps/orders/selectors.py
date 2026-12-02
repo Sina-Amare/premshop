@@ -68,7 +68,7 @@ def current_unpaid_order(user: User) -> Order | None:
 
 
 def item_numbers(order_ids: Iterable[int]) -> dict[int, int]:
-    """Each item's place in its order, from 1: the panel's «آیتم n», where a database id would
+    """Each item's place in its order, from 1: the panel's «محصول n», where a database id would
     mean nothing to the operator. Items are never added to a placed order, so a place holds."""
     numbers: dict[int, int] = {}
     count: Counter[int] = Counter()

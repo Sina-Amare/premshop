@@ -470,7 +470,7 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
                     },
                     {
-                        "title": _("تعطیلی"),
+                        "title": _("تعطیلی فروشگاه"),
                         "icon": "pause_circle",
                         "link": reverse_lazy("admin:orders_order_holiday"),
                         "permission": lambda request: request.user.has_perm(
@@ -529,7 +529,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": _("مشتریان"),
+                "title": _("حساب‌ها"),
                 "separator": True,
                 "items": [
                     {

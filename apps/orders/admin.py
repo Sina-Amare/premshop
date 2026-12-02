@@ -168,7 +168,7 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
     tiles = [
         ("late", _("دیر شده"), "problem", f"{queue}?tab=queued"),
         ("stale", _("بیش از ۷ روز منتظر اطلاعات"), "problem", f"{queue}?tab=waiting"),
-        ("queued", _("در صف انجام"), "progress", f"{queue}?tab=queued"),
+        ("queued", _("در صف تحویل"), "progress", f"{queue}?tab=queued"),
         ("claims", _("درخواست تعویض"), "progress", f"{queue}?tab=claims"),
         ("waiting", _("منتظر اطلاعات مشتری"), "attention", f"{queue}?tab=waiting"),
         ("unpaid", _("منتظر پرداخت"), "attention", f"{queue}?tab=unpaid"),
@@ -296,7 +296,7 @@ class OrderItemInline(TabularInline):
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
 
-    @admin.display(description=_("اطلاعات مشتری"))
+    @admin.display(description=_("اطلاعات فعال‌سازی"))
     def input_reveal(self, obj: OrderItem) -> str:
         if not obj.product_snapshot.get("requires_customer_input"):
             return "—"
@@ -709,7 +709,7 @@ class OrderAdmin(ModelAdmin):
             {
                 **self.admin_site.each_context(request),
                 "opts": self.opts,
-                "title": _("تعطیلی"),
+                "title": _("تعطیلی فروشگاه"),
                 "facts": facts,
                 "elapsed": (
                     format_countdown(int(facts["elapsed"].total_seconds()))
@@ -905,7 +905,7 @@ class OrderAdmin(ModelAdmin):
                 )
             }
         else:
-            template, title = "admin/orders/input_reveal.html", _("اطلاعات مشتری")
+            template, title = "admin/orders/input_reveal.html", _("اطلاعات فعال‌سازی")
             context = {
                 "input_value": reveal_customer_input(
                     order_id=order_id, item_id=item_id, actor=actor, ip=ip
@@ -1109,7 +1109,7 @@ class OrderAdmin(ModelAdmin):
         }
         names = [
             ("unpaid", _("منتظر پرداخت")),
-            ("queued", _("در صف انجام")),
+            ("queued", _("در صف تحویل")),
             ("waiting", _("منتظر اطلاعات مشتری")),
             ("claims", _("درخواست تعویض")),
             ("renewals", _("تمدید")),
@@ -1117,7 +1117,7 @@ class OrderAdmin(ModelAdmin):
         flags["renewals"] = _has_renewal()
         if request.user.has_perm("payments.view_refund"):
             flags["refunds"] = _owes_refund()
-            names.append(("refunds", _("بازپرداخت")))
+            names.append(("refunds", _("بازپرداخت در انتظار واریز")))
         counts = base.aggregate(**{name: Count("pk", filter=flag) for name, flag in flags.items()})
         tabs = []
         for name, label in (*names, ("all", _("همه‌ی سفارش‌ها"))):
@@ -1317,7 +1317,7 @@ class OrderAdmin(ModelAdmin):
                     if paused and item.status == OrderItem.Status.QUEUED:
                         text = str(_("در تعطیلی")) + "، " + text
                     elif paused:
-                        text = str(_("متوقف")) + "، " + text
+                        text = str(_("متوقف تا دریافت اطلاعات")) + "، " + text
                 elif item.status == OrderItem.Status.QUEUED:
                     text = str(_("مهلت ثبت نشده است"))
             refund = getattr(item, "refund", None)
@@ -1372,7 +1372,7 @@ class OrderAdmin(ModelAdmin):
     def amount(self, obj: Order) -> str:
         return format_toman(obj.total_amount)
 
-    @admin.display(description=_("جمع اقلام"))
+    @admin.display(description=_("جمع محصولات"))
     def subtotal_amount(self, obj: Order) -> str:
         return format_toman(obj.subtotal)
 
@@ -1382,7 +1382,7 @@ class OrderAdmin(ModelAdmin):
             return str(_("بدون تخفیف"))
         return format_toman(obj.discount_amount, with_unit=False) + " تومان"
 
-    @admin.display(description=_("وضعیت آیتم‌ها"))
+    @admin.display(description=_("وضعیت محصولات"))
     def item_states(self, obj: Order) -> str:
         states = dict.fromkeys(
             (order_status.item_tone(item), item.status, item.get_status_display())
@@ -1421,7 +1421,7 @@ class OrderAdmin(ModelAdmin):
                     format_html(
                         "<bdi>{}</bdi>، <bdi>{}</bdi>", event.item_name or "", event.item_plan or ""
                     ),
-                    _("آیتم %(number)s")
+                    _("محصول %(number)s")
                     % {"number": to_persian_digits(numbers[event.order_item_id])},
                     event.get_actor_display(),
                     (
@@ -1505,7 +1505,7 @@ class RedemptionInline(TabularInline):
     def used(self, obj: DiscountRedemption) -> str:
         return format_jalali(obj.created_at)
 
-    @admin.display(description=_("زمان آزادسازی"))
+    @admin.display(description=_("زمان آزاد شدن استفاده"))
     def released(self, obj: DiscountRedemption) -> str:
         return format_jalali(obj.released_at) if obj.released_at else "—"
 
@@ -1527,7 +1527,7 @@ class DiscountAdmin(ModelAdmin):
             return to_persian_digits(obj.value) + " " + _("درصد")
         return format_toman(obj.value)
 
-    @admin.display(description=_("تعداد استفاده‌ی فعال"))
+    @admin.display(description=_("تعداد استفاده، بدون سفارش‌های لغوشده"))
     def active_uses(self, obj: DiscountCode) -> str:
         return to_persian_digits(obj.used_count)
 
