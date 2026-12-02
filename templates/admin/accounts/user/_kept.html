@@ -1,0 +1,9 @@
+{% load i18n %}{# A customer with orders stays: the orders are the shop's purchase record. #}
+<div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
+    <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">{% if one %}{% translate "این حساب حذف نمی‌شود، چون این موردها به آن وابسته‌اند و سابقه‌ی فروشگاه‌اند:" %}{% else %}{% translate "این حساب‌ها حذف نمی‌شوند، چون این موردها به آن‌ها وابسته‌اند و سابقه‌ی فروشگاه‌اند:" %}{% endif %}</p>
+    <div class="border-base-200 border-t p-4 dark:border-base-800">
+        <ul class="leading-relaxed">{% for obj in blockers %}<li>{{ obj }}</li>{% endfor %}</ul>
+    </div>
+    <p class="border-base-200 border-t p-4 dark:border-base-800">{% translate "حساب غیرفعال نمی‌تواند وارد شود. حسابی را که هنوز فعال است، با برداشتن تیک «فعال» در صفحه‌ی همان کاربر ببندید. برای ندیدن حساب‌های بسته، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید." %}</p>
+    <p class="border-base-200 border-t p-4 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-400" href="{% url 'admin:accounts_user_changelist' %}">{% translate "بازگشت به کاربران" %}</a></p>
+</div>

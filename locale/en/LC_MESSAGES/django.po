@@ -2789,3 +2789,47 @@ msgstr "SMTP2GO has reached its monthly limit. Only security emails will still b
 
 msgid "تمدید"
 msgstr "Renewal"
+
+msgid "ارسال ایمیل"
+msgstr "Email sending"
+
+msgid "ایمیل‌ها عادی ارسال می‌شوند."
+msgstr "Emails are going out normally."
+
+msgid "شمارش فروشگاه و SMTP2GO بیش از ۵ ایمیل با هم فرق دارد."
+msgstr "The shop's count and SMTP2GO's differ by more than 5 emails."
+
+msgid "آخرین خواندن شمارش SMTP2GO ناموفق بود."
+msgstr "The last reading of SMTP2GO's count failed."
+
+msgid "شمارش SMTP2GO به‌روز نیست."
+msgstr "SMTP2GO's count is out of date."
+
+#, python-format
+msgid "ماه SMTP2GO از %(provider)s شروع شده، ولی فروشگاه آن را از %(shop)s حساب می‌کند."
+msgstr "SMTP2GO's month started on %(provider)s, but the shop counts it from %(shop)s."
+
+msgid "۲۴ ساعت گذشته"
+msgstr "Last 24 hours"
+
+msgid "این ماه"
+msgstr "This month"
+
+msgid "خوانده نشده"
+msgstr "Not read yet"
+
+#, python-format
+msgid "ظرفیت روزانه از %(day)s، ساعت %(hour)s آزاد می‌شود و ماه بعد از %(month)s شروع می‌شود."
+msgstr "Daily capacity frees up on %(day)s at %(hour)s, and the next month starts on %(month)s."
+
+msgid "این حساب حذف نمی‌شود، چون این موردها به آن وابسته‌اند و سابقه‌ی فروشگاه‌اند:"
+msgstr "This account is not deleted, because these depend on it and are the shop's record:"
+
+msgid "این حساب‌ها حذف نمی‌شوند، چون این موردها به آن‌ها وابسته‌اند و سابقه‌ی فروشگاه‌اند:"
+msgstr "These accounts are not deleted, because these depend on them and are the shop's record:"
+
+msgid "حساب غیرفعال نمی‌تواند وارد شود. حسابی را که هنوز فعال است، با برداشتن تیک «فعال» در صفحه‌ی همان کاربر ببندید. برای ندیدن حساب‌های بسته، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید."
+msgstr "An inactive account cannot sign in. Close an account that is still active by unticking Active on that user's page. To hide closed accounts, set the Active filter on the user list to Yes."
+
+msgid "بازگشت به کاربران"
+msgstr "Back to users"
