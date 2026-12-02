@@ -122,7 +122,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         ]
 
     def __str__(self) -> str:
-        return self.get_username()
+        # An account whose number moved away may have neither; a blank name is a blank link.
+        return self.get_username() or str(_("بدون شماره و ایمیل"))
 
     def get_username(self) -> str:
         # Wherever Django or the panel names an account: its number, or the email
