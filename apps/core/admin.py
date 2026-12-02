@@ -46,10 +46,16 @@ def _shown(name: str, label: Any) -> Callable[[Any], str]:
 
 @admin.register(MailAttempt)
 class MailAttemptAdmin(ModelAdmin):
-    list_display = ("requested_at", "status_pill", "template", "smtp_shown", "error_type")
+    list_display = ("requested_at", "status_pill", "template", "smtp_shown")
     list_filter = ("status", "template")
     search_fields = ("recipient_hash",)
-    fields = readonly_fields = detail_fields(MailAttempt, {"id": _("شناسه")})
+    # The recipient's fingerprint and the raw exception class stay stored for debugging; an
+    # admin can neither read nor act on them.
+    fields = readonly_fields = tuple(
+        field
+        for field in detail_fields(MailAttempt, {"id": _("شناسه")})
+        if field not in ("recipient_hash", "error_type")
+    )
     change_list_template = "admin/core/mailattempt/change_list.html"
     actions = None
 

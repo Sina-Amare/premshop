@@ -14,12 +14,29 @@ class MailAttempt(models.Model):
     template = models.CharField(
         _("نوع ایمیل"),
         max_length=64,
+        # Every email the shop sends (core.views.EMAIL_PREVIEWS), the order ones named as in
+        # the order messages; the first five are older kinds that earlier rows may carry.
         choices=[
             ("otp_code", _("کد ورود")),
             ("password_reset", _("کد بازیابی رمز عبور")),
             ("signin_alert", _("خبر ورود با کد")),
             ("password_changed", _("خبر تغییر رمز عبور")),
             ("item_delivered", _("خبر تحویل سفارش")),
+            ("purchase_confirmation", _("ثبت سفارش")),
+            ("payment_confirmed", _("تأیید پرداخت")),
+            ("input_requested", _("درخواست اطلاعات")),
+            ("input_reminder", _("یادآوری اطلاعات")),
+            ("input_final_warning", _("آخرین یادآوری اطلاعات")),
+            ("delivery_completed", _("تحویل محصول")),
+            ("delivery_code", _("کد دیدن اطلاعات تحویل")),
+            ("customer_claim", _("درخواست تعویض مشتری")),
+            ("replacement_rejected", _("رد درخواست تعویض")),
+            ("supply_delayed", _("تغییر مهلت تحویل")),
+            ("item_cancelled", _("لغو خرید")),
+            ("item_refunded", _("واریز بازپرداخت")),
+            ("renewal_reminder", _("یادآوری تمدید")),
+            ("telegram_changed", _("خبر تغییر تلگرام")),
+            ("sms_budget", _("هشدار سقف پیامک")),
         ],
     )
     recipient_hash = models.CharField(_("اثر انگشت گیرنده"), max_length=64, db_index=True)
@@ -43,7 +60,7 @@ class MailAttempt(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.template} · {self.pk}"
+        return f"{self.get_template_display()} {self.pk}"
 
 
 class MailCycleReading(models.Model):

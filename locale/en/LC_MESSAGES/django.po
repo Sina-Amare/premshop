@@ -2979,3 +2979,12 @@ msgstr "Transferred this day"
 
 msgid "متوقف تا دریافت اطلاعات"
 msgstr "Stopped until the details arrive"
+
+msgid "کد دیدن اطلاعات تحویل"
+msgstr "Delivery details code"
+
+msgid "خبر تغییر تلگرام"
+msgstr "Telegram change notice"
+
+msgid "هشدار سقف پیامک"
+msgstr "SMS budget warning"
