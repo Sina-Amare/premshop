@@ -28,6 +28,6 @@
 <p class="mail-quota__when">{% blocktranslate with day=mail_quota.daily_reset|jalali hour=mail_quota.daily_reset|time:"H:i"|fa_digits month=mail_quota.monthly_reset|jalali %}ظرفیت روزانه از {{ day }}، ساعت {{ hour }} آزاد می‌شود و ماه بعد از {{ month }} شروع می‌شود.{% endblocktranslate %}</p>
 {% endif %}
 {% endif %}
-{% if perms.core.view_mailattempt %}<a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}
+{% if perms.core.view_mailattempt and request.resolver_match.url_name != "core_mailattempt_changelist" %}<a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}
 </div>
 </section>

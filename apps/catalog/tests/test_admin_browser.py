@@ -680,7 +680,8 @@ def test_the_sign_in_page_has_no_serious_accessibility_violation(browser, live_s
     try:
         page = context.new_page()
         page.goto(f"{live_server.url}/admin/login/")
-        page.fill("input[name=username]", "nobody@example.test")
+        # Staff sign in by number, and the field keeps only what a number can hold.
+        page.fill("input[name=username]", "09120000000")
         page.fill("input[name=password]", "wrong")
         with page.expect_navigation():
             page.click("button[type=submit]")

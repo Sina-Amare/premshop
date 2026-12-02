@@ -195,7 +195,12 @@ document.addEventListener('DOMContentLoaded', () => {
 // On a phone a list reads as cards, so each cell carries its column's name for the CSS to show.
 document.addEventListener('DOMContentLoaded', () => {
   for (const table of document.querySelectorAll('#result_list')) {
-    const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    // The title alone: a sortable header also holds its sort icons, whose names are text.
+    const heads = [...table.querySelectorAll('thead th')].map((th) => {
+      const title = th.cloneNode(true);
+      title.querySelectorAll('.material-symbols-outlined').forEach((icon) => icon.remove());
+      return title.textContent.trim();
+    });
     for (const row of table.querySelectorAll('tbody tr')) {
       [...row.children].forEach((cell, index) => {
         if (heads[index]) cell.dataset.label = heads[index];
