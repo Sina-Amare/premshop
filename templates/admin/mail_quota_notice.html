@@ -21,7 +21,7 @@
 <thead><tr><td></td><th scope="col">{% translate "فروشگاه" %}</th>{% if mail_quota.provider_enabled %}<th scope="col">SMTP2GO</th>{% endif %}</tr></thead>
 <tbody>
 <tr><th scope="row">{% translate "۲۴ ساعت گذشته" %}</th><td>{{ mail_quota.daily|fa_digits }} {% translate "از" %} {{ mail_quota.daily_limit|fa_digits }}</td>{% if mail_quota.provider_enabled %}<td></td>{% endif %}</tr>
-<tr><th scope="row">{% translate "این ماه" %}</th><td>{{ mail_quota.monthly|fa_digits }} {% translate "از" %} {{ mail_quota.monthly_limit|fa_digits }}</td>{% if mail_quota.provider_enabled %}<td>{% if mail_quota.provider_read_at %}<bdi>{{ mail_quota.provider_used|fa_digits }}</bdi> {% translate "از" %} {{ mail_quota.provider_allowance|fa_digits }}{% else %}{% translate "خوانده نشده" %}{% endif %}</td>{% endif %}</tr>
+<tr><th scope="row">{% if mail_quota.monthly_start %}{% blocktranslate with start=mail_quota.monthly_start|jalali %}از {{ start }}{% endblocktranslate %}{% else %}{% translate "این ماه" %}{% endif %}</th><td>{{ mail_quota.monthly|fa_digits }} {% translate "از" %} {{ mail_quota.monthly_limit|fa_digits }}</td>{% if mail_quota.provider_enabled %}<td>{% if mail_quota.provider_read_at %}<bdi>{{ mail_quota.provider_used|fa_digits }}</bdi> {% translate "از" %} {{ mail_quota.provider_allowance|fa_digits }}{% else %}{% translate "خوانده نشده" %}{% endif %}</td>{% endif %}</tr>
 </tbody>
 </table>
 {% if mail_quota.warning or mail_quota.reserve or mail_quota.exhausted or mail_quota.provider_full %}

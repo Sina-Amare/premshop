@@ -2833,3 +2833,7 @@ msgstr "An inactive account cannot sign in. Close an account that is still activ
 
 msgid "بازگشت به کاربران"
 msgstr "Back to users"
+
+#, python-format
+msgid "از %(start)s"
+msgstr "Since %(start)s"
