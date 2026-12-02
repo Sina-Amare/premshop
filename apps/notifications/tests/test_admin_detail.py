@@ -73,6 +73,23 @@ def test_a_message_page_shows_its_text_and_only_its_channels_fields(client, oper
     assert "گفت‌وگوی تلگرام" not in body and "buyer@example.test" in body
 
 
+def test_a_message_text_with_markup_in_it_is_shown_as_text(client, operator):
+    order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
+    row = Notification.objects.create(
+        order=order,
+        dedupe_key=f"order:{order.pk}:hostile:telegram",
+        template_name=Notification.Template.values[0],
+        channel=Notification.Channel.TELEGRAM,
+        chat_id=1,
+        text_body="a < b & <img src=x onerror=alert(1)> &lt;script&gt;",
+        next_attempt_at=timezone.now(),
+    )
+    url = reverse("admin:notifications_notification_change", args=[row.pk])
+    body = client.get(url).content.decode()
+    assert "onerror" not in body and "<img src=x" not in body
+    assert "a &lt; b &amp;" in body and "&amp;lt;script&amp;gt;" in body
+
+
 def test_a_mail_attempts_page_dates_its_moments_in_jalali(client, operator):
     attempt = MailAttempt.objects.create(
         template="password_reset",

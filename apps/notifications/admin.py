@@ -60,7 +60,8 @@ class NotificationAdmin(ModelAdmin):
     @admin.display(description=_("متن پیام"))
     def message_text(self, obj: Notification) -> str:
         # As the customer read it: the Telegram markup and email tags gone, the lines kept.
-        return linebreaksbr(strip_tags(obj.text_body))
+        # Escaped after stripping: what is left of a message is text, never markup.
+        return linebreaksbr(strip_tags(obj.text_body), autoescape=True)
 
     actions = None
     list_select_related = ("order",)
