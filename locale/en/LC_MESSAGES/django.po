@@ -2988,3 +2988,9 @@ msgstr "Telegram change notice"
 
 msgid "هشدار سقف پیامک"
 msgstr "SMS budget warning"
+
+msgid "برای این سفارش هنوز چیزی ثبت نشده است."
+msgstr "Nothing has been recorded for this order yet."
+
+msgid "منو"
+msgstr "Menu"

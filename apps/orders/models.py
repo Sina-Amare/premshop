@@ -611,7 +611,9 @@ class DiscountRedemption(models.Model):
     order = models.OneToOneField(Order, verbose_name=_("سفارش"), on_delete=models.PROTECT)
     amount = MoneyField(verbose_name=_("مبلغ تخفیف"))
     created_at = models.DateTimeField(_("زمان استفاده"), auto_now_add=True)
-    released_at = models.DateTimeField(_("زمان آزاد شدن استفاده"), null=True, blank=True, editable=False)
+    released_at = models.DateTimeField(
+        _("زمان آزاد شدن استفاده"), null=True, blank=True, editable=False
+    )
 
     class Meta:
         verbose_name = _("استفاده از کد تخفیف")

@@ -234,6 +234,9 @@ def _next_step(
 
 
 class OrderChangeList(ChangeList):
+    # The header's «نمایش همه»: a bare "?" opens the default tab, the delivery queue.
+    show_all_query = "tab=all"
+
     def get_ordering(self, request: HttpRequest, queryset: QuerySet[Order]) -> Any:
         if "o" not in request.GET and queue_tab(request) != "all":
             return queryset.query.order_by
@@ -1431,6 +1434,8 @@ class OrderAdmin(ModelAdmin):
                 for event in events
             ),
         )
+        if not rows:
+            return str(_("برای این سفارش هنوز چیزی ثبت نشده است."))
         return format_html('<ol class="order-timeline">{}</ol>', rows)
 
 
