@@ -9,11 +9,15 @@ from django.utils.functional import SimpleLazyObject
 from apps.catalog.models import Category, Product, category_product_count
 
 
+DIRECTORY_SIZE = 12
+
+
 def directory(categories: Sequence[Category]) -> list[dict[str, object]]:
-    """Every department with its public products by name: the header's «همه‌ی محصولات»
-    menu, so a visitor sees what the shop sells by its logos without searching."""
-    # shortcut: lists every public product, right for tens; past a few hundred, list departments,
-    # their categories and a few brands each, and leave the full lists to the category pages.
+    """Every department with up to twelve of its public products by name: the header's
+    «همه‌ی محصولات» menu, so a visitor sees what the shop sells by its logos without
+    searching. The department's page lists the rest."""
+    # shortcut: reads every public product's name and logo to pick twelve a department, cheap
+    # for a few thousand; past that, rank them in SQL, and by sales once there are enough.
     # One query on every storefront page: the extra departments come aggregated, not prefetched.
     products = sorted(
         Product.objects.public()
@@ -28,7 +32,7 @@ def directory(categories: Sequence[Category]) -> list[dict[str, object]]:
         for pk in homes & groups.keys():
             groups[pk].append(product)
     return [
-        {"category": category, "products": groups[category.pk]}
+        {"category": category, "products": groups[category.pk][:DIRECTORY_SIZE]}
         for category in categories
         if groups[category.pk]
     ]

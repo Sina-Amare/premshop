@@ -1,8 +1,12 @@
-{% comment %}
-Every department with its products, by logo and name: the «همه‌ی محصولات» menu on wide
-screens and the categories menu on narrow ones. A visitor who would never type a name still
-recognises the brand. Logos are lazy, so a closed menu fetches none.
-{% endcomment %}<div class="v-directory">{% for group in nav_directory %}<div class="v-directory__group">
-<a class="v-directory__dept" href="{% url 'category' group.category.slug %}" data-dept="{{ group.category.slug }}" data-dept-tone="{{ group.category.tone }}"{% if current_category == group.category.slug %} aria-current="page"{% endif %}>{% include 'storefront/category-icon.html' with department=group.category only %}{{ group.category.name }}</a>
-<ul class="v-directory__list">{% for product in group.products %}<li><a href="{% url 'product' product.slug %}"><span class="v-directory__logo" aria-hidden="true">{% if product.image %}<img src="{{ product.image.url }}" alt="" width="18" height="18" loading="lazy" decoding="async">{% else %}{{ product.name|slice:":1" }}{% endif %}</span><bdi>{{ product.name }}</bdi></a></li>{% endfor %}</ul>
-</div>{% endfor %}</div>
+{% load fa %}{% comment %}
+«همه‌ی محصولات» on wide screens and the categories menu on narrow ones: departments down one
+side, the chosen one's products as logo tiles beside them, so the menu stays one screen tall
+however many departments there are. The script turns the hidden list into tabs; without it
+every department shows, one under the other. Logos are lazy, so a closed menu fetches none.
+`prefix` keeps the two copies' ids apart.
+{% endcomment %}<div class="v-directory" data-directory>
+<div class="v-directory__tabs" role="tablist" aria-orientation="vertical" aria-label="دسته‌ها" hidden>{% for group in nav_directory %}{% with cat=group.category %}<button type="button" role="tab" id="{{ prefix }}-tab-{{ cat.slug }}" aria-controls="{{ prefix }}-{{ cat.slug }}" aria-selected="false" tabindex="-1" data-dept-tone="{{ cat.tone }}"{% if current_category == cat.slug %} data-current{% endif %}>{% include 'storefront/category-icon.html' with department=cat only %}<span>{{ cat.name }}</span><small>{{ cat.product_count|fa_digits }}</small></button>{% endwith %}{% endfor %}</div>
+{% for group in nav_directory %}{% with cat=group.category %}<section class="v-directory__group" id="{{ prefix }}-{{ cat.slug }}" data-dept-tone="{{ cat.tone }}">
+<a class="v-directory__dept" href="{% url 'category' cat.slug %}"{% if current_category == cat.slug %} aria-current="page"{% endif %}>{% include 'storefront/category-icon.html' with department=cat only %}<span>{{ cat.name }}</span><small>همه‌ی {{ cat.product_count|fa_digits }} محصول{% include 'storefront/icon.html' with name='arrow' %}</small></a>
+<ul class="v-directory__list">{% for product in group.products %}<li><a class="v-directory__tile" href="{% url 'product' product.slug %}"><span class="v-directory__logo" aria-hidden="true">{% if product.image %}<img src="{{ product.image.url }}" alt="" width="30" height="30" loading="lazy" decoding="async">{% else %}{{ product.name|slice:":1" }}{% endif %}</span><bdi>{{ product.name }}</bdi></a></li>{% endfor %}</ul>
+</section>{% endwith %}{% endfor %}</div>
