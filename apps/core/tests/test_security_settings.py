@@ -68,6 +68,8 @@ def test_security_headers_present(production, client, settings):
     ):
         assert cookie["secure"] and cookie["httponly"], cookie.key
         assert cookie["samesite"] == "Lax", cookie.key
+    # The panel's own address, whatever ADMIN_PATH names it, so the browser sends it nowhere else.
+    assert signed_in.cookies[PANEL_COOKIE]["path"] == reverse("admin:index") != "/admin/"
 
 
 @pytest.mark.django_db
