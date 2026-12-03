@@ -728,10 +728,13 @@
               color: var(--color-time-text); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .deadline > svg { inline-size: 14px; block-size: 14px; flex: none; }
   .deadline__time { font-weight: 700; white-space: nowrap; }
-  /* On the product page it is a strip across the discounted plan, under its price. */
-  .plan__promotion .deadline { display: flex; flex-basis: 100%; padding: 7px 10px; border-radius: 8px;
-                               background: color-mix(in oklab, var(--color-time) 10%, var(--color-ground)); }
-  .plan__promotion .deadline__time { margin-inline-start: auto; }
+  /* On the product page the discount and its clock share one strip under the price, so a
+     discounted plan stays one row taller, not two; the chip beside it already names what ends. */
+  .plan__promotion:has(> .deadline) { padding-block: 2px; padding-inline: 2px 10px; border-radius: 8px;
+                                      background: color-mix(in oklab, var(--color-time) 10%, var(--color-ground)); }
+  .plan__promotion:has(> .deadline) > .badge { padding-block: 0; }
+  .plan__promotion .deadline { margin-inline-start: auto; }
+  .plan__promotion .deadline__label { display: none; }
   @media (max-width: 1000px) {
     .grid:has(> .pcard), .shelf .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
