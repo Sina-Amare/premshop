@@ -4,10 +4,13 @@ import pytest
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import connection
+from django.http import HttpResponse
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import translation
 
 from apps.accounts.models import User
+from apps.cms import admin as cms_admin
 from apps.cms.models import Page
 
 pytestmark = pytest.mark.django_db
@@ -105,6 +108,22 @@ def test_no_one_else_opens_the_panels_preview(client, page, role):
 
     assert response.status_code in (302, 403)
     assert "مبلغ پرداختی را کامل برمی‌گردانیم" not in response.content.decode()
+
+
+def test_the_panels_preview_renders_in_the_shops_language(client, settings, page, monkeypatch):
+    """The panel may be in English; the page it previews is the shop's, in Persian."""
+    rendered_in = []
+
+    def page_response(request, obj):
+        rendered_in.append(translation.get_language())
+        return HttpResponse()
+
+    monkeypatch.setattr(cms_admin, "page_response", page_response)
+    client.force_login(staff("view_page"))
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+
+    assert client.get(saved_page(page)).status_code == 200
+    assert rendered_in == [settings.LANGUAGE_CODE]
 
 
 def test_staff_preview_cannot_be_reused_by_anonymous_visitors(client, page):

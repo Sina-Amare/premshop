@@ -145,7 +145,11 @@ def test_the_panels_preview_is_in_the_shops_language(client, shop):
     client.force_login(operator())
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
 
-    assert "پیش‌نویس" in client.get(saved_page("draft")).content.decode()
+    body = client.get(saved_page("draft")).content.decode()
+
+    # A choice label with an English translation, unlike the page's own Persian text.
+    assert "اکانت آماده" in body
+    assert "Ready-made account" not in body
 
 
 def test_a_published_page_is_not_a_preview_even_in_the_panel(client, shop):
