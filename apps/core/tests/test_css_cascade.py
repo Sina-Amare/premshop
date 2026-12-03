@@ -44,6 +44,8 @@ qa__item
 qa__q
 tile--lg
 tile--mono
+deadline__label
+pcard__price
 acct
 acct__form--spaced
 acct__hint
