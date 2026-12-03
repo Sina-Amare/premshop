@@ -27,12 +27,13 @@
   </table></div>
 </section>
 <section class="order-history" aria-labelledby="support-customer-title">
-  <header class="report-head"><h2 id="support-customer-title">{% translate "مشتری" %}</h2><a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب کاربری مشتری" %}</a></header>
-  <dl class="report-facts">
+  <header class="report-head"><h2 id="support-customer-title">{% translate "مشتری" %}</h2>{% if sees_account %}<a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب کاربری مشتری" %}</a>{% endif %}</header>
+  <dl class="report-facts">{% if sees_account %}
     <div><dt>{% translate "شماره‌ی موبایل" %}</dt><dd>{% if order.user.phone %}<bdi dir="ltr">{{ order.user.phone|fa_digits }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
     <div><dt>{% translate "ایمیل" %}</dt><dd>{% if order.user.email %}<bdi dir="ltr">{{ order.user.email }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
     <div><dt>{% translate "تلگرام" %}</dt><dd>{% if order.user.telegram_username %}<bdi dir="ltr">@{{ order.user.telegram_username }}</bdi>{% elif order.user.telegram_id %}{% translate "وصل است" %}{% else %}{% translate "وصل نیست" %}{% endif %}</dd></div>
-    <div><dt>{% translate "حساب کاربری" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>
+    <div><dt>{% translate "حساب کاربری" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>{% else %}
+    <div><dt>{% translate "حساب کاربری" %}</dt><dd><bdi>{{ order.user|fa_digits }}</bdi></dd></div>{% endif %}
   </dl>
 </section>
 {% if payments is not None %}<section class="order-history" aria-labelledby="support-payment-title">

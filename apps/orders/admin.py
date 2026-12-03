@@ -593,7 +593,9 @@ class OrderAdmin(ModelAdmin):
                     }
                     for item in items
                 ],
-                # As on the order page: the bank reference is for who may see payments.
+                # As on the order page: the account's name for anyone, its contacts for who may
+                # see accounts, and the bank reference for who may see payments.
+                sees_account=request.user.has_perm("accounts.view_user"),
                 payments=(
                     order.payments.filter(status=Payment.Status.VERIFIED)
                     .select_related("matched_by")

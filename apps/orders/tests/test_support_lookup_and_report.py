@@ -64,6 +64,32 @@ def test_lookup_shows_the_payment_only_to_who_may_see_payments(client, buyer, pl
     assert "شماره‌ی پیگیری بانک" not in body and "order-bank-reference" not in body
 
 
+def test_lookup_shows_the_customers_contacts_only_to_who_may_see_accounts(client, plan):
+    from django.contrib.auth.models import Permission
+
+    customer = User.objects.create_user(
+        "secret.mail@example.test", phone="09121112233", telegram_username="secret_handle"
+    )
+    order, _items = paid_order(
+        customer, User.objects.create_superuser("payer@example.test"), [OrderLine(plan, 1)]
+    )
+    reader = User.objects.create_user(phone="09125554433", is_staff=True)
+    reader.user_permissions.add(Permission.objects.get(codename="view_order"))
+    client.force_login(reader)
+    account = reverse("admin:accounts_user_change", args=[customer.pk])
+    body = lookup(client, order.support_identifier.support_token).content.decode()
+    # The order page names the account and nothing more; the lookup shows no more than it.
+    assert to_persian_digits(str(customer)) in body
+    for hidden in ("secret.mail@example.test", "secret_handle", account):
+        assert hidden not in body, hidden
+    reader.user_permissions.add(Permission.objects.get(codename="view_user"))
+    reader = User.objects.get(pk=reader.pk)
+    client.force_login(reader)
+    body = lookup(client, order.support_identifier.support_token).content.decode()
+    for shown in ("secret.mail@example.test", "secret_handle", account):
+        assert shown in body, shown
+
+
 def test_lookup_and_report_need_the_order_permission(client):
     client.force_login(User.objects.create_user("staff@example.test", is_staff=True))
     assert lookup(client, "ABCD EFGH JKMN").status_code == 403
