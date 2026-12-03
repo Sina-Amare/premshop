@@ -72,18 +72,55 @@
     return s;
   }
 
-  function hint(field, show, text) {
+  function setInvalid(field, invalid) {
+    if (invalid) {
+      if (!field.hasAttribute('aria-invalid')) {
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('data-format-invalid', '');
+      }
+    } else if (field.hasAttribute('data-format-invalid')) {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('data-format-invalid');
+    }
+  }
+
+  function makeIcon(id) {
+    if (!document.getElementById(id)) return null;
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'field__format-hint__icon');
+    svg.setAttribute('aria-hidden', 'true');
+    var use = document.createElementNS(ns, 'use');
+    use.setAttribute('href', '#' + id);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function hint(field, show, text, tone) {
+    var kind = tone || 'warning';
     var note = field.nextElementSibling;
     if (!(note && note.hasAttribute('data-keyboard-hint'))) {
-      if (!show) return;
+      if (!show) {
+        setInvalid(field, false);
+        return;
+      }
       note = document.createElement('p');
-      note.className = 'small';
-      note.setAttribute('data-keyboard-hint', '');
-      note.setAttribute('role', 'status');
+      note.className = 'field__format-hint';
+      var icon = makeIcon(kind === 'error' ? 'i-alert' : 'i-attention');
+      if (icon) note.appendChild(icon);
+      var body = document.createElement('span');
+      body.setAttribute('data-hint-body', '');
+      note.appendChild(body);
       field.insertAdjacentElement('afterend', note);
     }
-    if (text) note.textContent = text;
+    note.setAttribute('data-keyboard-hint', kind);
+    note.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    if (text) {
+      var target = note.querySelector('[data-hint-body]') || note;
+      target.textContent = text;
+    }
     note.hidden = !show;
+    setInvalid(field, show && kind === 'error');
   }
 
   function caretOf(field) {
@@ -125,7 +162,7 @@
         if (valid || !whole) hint(field, false);
         else if ((type === 'insertFromPaste' || type === 'insertFromDrop') && whole.trim()) {
           var compact = latinDigits(whole).replace(PHONE_SEPARATORS, '');
-          hint(field, true, MOBILE_SHAPE.test(compact) ? PHONE_PREFIX_HINT : PHONE_HINT);
+          hint(field, true, MOBILE_SHAPE.test(compact) ? PHONE_PREFIX_HINT : PHONE_HINT, 'error');
         }
         if (whole !== typed) field.value = whole;
         return;
@@ -134,7 +171,7 @@
       if (!MOBILE_PREFIX.test(candidate)) {
         var restored = prev ? prev.value : trimPhone(candidate);
         var msg = SHAPE_PREFIX.test(candidate) ? PHONE_PREFIX_HINT : PHONE_HINT;
-        hint(field, !(MOBILE.test(restored) && candidate.length > restored.length), msg);
+        hint(field, !(MOBILE.test(restored) && candidate.length > restored.length), msg, 'error');
         field.value = restored;
         if (prev && prev.start != null) setRange(field, prev.start, prev.end);
         else setRange(field, restored.length);
@@ -142,7 +179,7 @@
       }
       hint(field, false);
     }
-    if (LATIN[kind]) hint(field, /[^\x00-\x7F]/.test(latinDigits(typed)), KEYBOARD_HINT);
+    if (LATIN[kind]) hint(field, /[^\x00-\x7F]/.test(latinDigits(typed)), KEYBOARD_HINT, 'warning');
     var value = clean(kind, typed);
     if (value === typed) return;
     var caret = caretOf(field);
