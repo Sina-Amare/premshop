@@ -243,10 +243,15 @@ def test_the_admin_opens_the_saved_page_for_preview(client, page):
     change = reverse("admin:cms_page_change", args=[page.pk])
     body = client.get(change).content.decode()
     assert f'href="{saved_page(page)}"' in body
+    # A draft's own address is a 404 until it is published, so nothing links there.
+    assert 'href="/refunds/"' not in body
+    assert "/refunds/" in body
     assert 'name="slug"' not in body
     # Once published, the page's link is its public address.
     Page.objects.filter(pk=page.pk).update(is_published=True)
-    assert saved_page(page) not in client.get(change).content.decode()
+    published = client.get(change).content.decode()
+    assert saved_page(page) not in published
+    assert 'href="/refunds/"' in published
 
 
 def test_routes_are_limited_to_the_five_pages(client):

@@ -77,7 +77,11 @@ class PageAdmin(ModelAdmin):
     @admin.display(description=_("آدرس صفحه"))
     def address(self, obj: Page) -> SafeString:
         url = obj.get_absolute_url()
-        return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', url, url)
+        address = format_html('<bdi dir="ltr">{}</bdi>', url)
+        # A draft's address is a 404 until it is published; its preview is in the object tools.
+        if self.view_on_site(obj) != url:
+            return address
+        return format_html('<a href="{}">{}</a>', url, address)
 
     @admin.display(description=_("آخرین ویرایش"), ordering="updated_at")
     def modified(self, obj: Page | None) -> str:
