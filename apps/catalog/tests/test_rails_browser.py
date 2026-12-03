@@ -10,7 +10,7 @@ from apps.catalog.models import Category, Plan, Product
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 
-def test_offers_stay_still_after_focus_leaves_and_advance_manually(browser, live_server):
+def test_offers_hold_while_a_key_is_in_them_and_advance_manually(browser, live_server):
     category = Category.objects.create(name="محصولات", slug="services")
     for i in range(8):
         product = Product.objects.create(
@@ -31,13 +31,13 @@ def test_offers_stay_still_after_focus_leaves_and_advance_manually(browser, live
         rail = page.locator("[data-rail]").first
         rail.scroll_into_view_if_needed()
         rail.locator("[data-rail-next]").focus()
+        assert rail.locator("[data-rail-next]").evaluate("e => e.matches(':focus-visible')")
         page.mouse.move(0, 0)
         track = rail.locator("[data-rail-track]")
         before = track.evaluate("e=>e.scrollLeft")
         page.clock.fast_forward(13000)
-        assert track.evaluate("e=>e.scrollLeft") == before
-        page.evaluate("document.activeElement.blur()")
-        page.clock.fast_forward(13000)
+        # A smooth scroll would start after the timers ran; give one the time to show.
+        page.wait_for_timeout(600)
         assert track.evaluate("e=>e.scrollLeft") == before
         rail.locator("[data-rail-next]").click()
         page.clock.run_for(500)

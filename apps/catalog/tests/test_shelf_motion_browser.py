@@ -1,4 +1,4 @@
-"""Manual shelves stay still; the orbit moves on its own and resumes after a visitor."""
+"""Rails and the orbit move on their own, hold for a visitor, and never under reduced motion."""
 
 import pytest
 from playwright.sync_api import expect
@@ -30,32 +30,32 @@ def catalog():
             )
 
 
-def test_the_offers_shelf_waits_for_the_visitor_after_focus_leaves(browser, live_server, catalog):
+def test_a_rail_moves_on_its_own_and_holds_while_pointed_at_or_moved(browser, live_server, catalog):
     page = browser.new_page(viewport={"width": 1440, "height": 2000})
     try:
         page.goto(live_server.url + "/")
         expect(page.locator("[data-hero-toggle],[data-rail-toggle]")).to_have_count(0)
-        # Every department is a grid now; the offers are the one shelf left.
-        expect(page.locator("[data-rail]")).to_have_count(1)
-        rail = page.locator("[data-rail]")
-        rail.scroll_into_view_if_needed()
-        page.mouse.move(0, 0)
+        # The offers and each department: every row on the page moves.
+        expect(page.locator("[data-rail][data-rail-auto]")).to_have_count(3)
+        rail = page.locator("[data-rail]").first
         track = rail.locator("[data-rail-track]")
-        rail.locator("[data-rail-next]").focus()
-        before = track.evaluate("e=>e.scrollLeft")
-        page.evaluate("document.activeElement.blur()")
-        page.wait_for_timeout(6300)
-        assert track.evaluate("e=>e.scrollLeft") == before
-        rail.locator("[data-rail-next]").click()
-        page.wait_for_function(
-            'Math.abs(document.querySelector("[data-rail-track]").scrollLeft)>50'
+        page.mouse.move(0, 0)
+        track.evaluate(
+            "e => new Promise((done, fail) => { const at = e.scrollLeft;"
+            " setTimeout(() => fail(new Error('the rail never moved')), 15000);"
+            " setInterval(() => { if (Math.abs(e.scrollLeft - at) > 50) done(); }, 100); })"
         )
-        track.evaluate("e=>e.scrollTo({left:-e.scrollWidth,behavior:'instant'})")
-        expect(rail.locator("[data-rail-next]")).to_be_disabled()
-        page.evaluate("document.activeElement.blur()")
-        page.wait_for_timeout(1000)
-        assert abs(track.evaluate("e=>e.scrollLeft")) > 50
-        assert track.locator(".pcard").count() == 8
+        rail.locator(".v-section__head").hover()
+        page.wait_for_timeout(800)
+        held = track.evaluate("e=>e.scrollLeft")
+        page.wait_for_timeout(6000)
+        assert track.evaluate("e=>e.scrollLeft") == held, "pointed at, a rail holds"
+        rail.locator("[data-rail-prev]").click()
+        page.mouse.move(0, 0)
+        page.wait_for_timeout(800)
+        moved = track.evaluate("e=>e.scrollLeft")
+        page.wait_for_timeout(6000)
+        assert track.evaluate("e=>e.scrollLeft") == moved, "moved by a visitor, it waits longer"
     finally:
         page.close()
 
@@ -97,11 +97,9 @@ def test_manual_browsing_resumes_motion_without_a_settings_menu(browser, live_se
         page.close()
 
 
-@pytest.mark.parametrize("width,reduction", [(390, "no-preference"), (1440, "reduce")])
-def test_phone_and_reduced_motion_shelves_do_not_advance(
-    browser, live_server, catalog, width, reduction
-):
-    page = browser.new_page(viewport={"width": width, "height": 1000}, reduced_motion=reduction)
+@pytest.mark.parametrize("width", [390, 1440])
+def test_reduced_motion_shelves_do_not_advance(browser, live_server, catalog, width):
+    page = browser.new_page(viewport={"width": width, "height": 1000}, reduced_motion="reduce")
     try:
         page.goto(live_server.url + "/")
         rail = page.locator("[data-rail]").first

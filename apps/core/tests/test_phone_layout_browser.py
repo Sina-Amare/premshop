@@ -203,6 +203,28 @@ def test_the_detector_reports_each_kind_of_defect(browser):
         assert any(finding.startswith(kind) for finding in found), (kind, found)
 
 
+TILES = """<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<style>body{margin:0;font:16px sans-serif}
+.box{display:flex;flex-direction:column;align-items:center;width:70px;background:#eee}</style>
+</head><body>
+<a class="box" href="#a"><svg width="30" height="30" aria-hidden="true"></svg><bdi>JetBrains All Products Pack</bdi></a>
+<button class="box"><svg width="30" height="30" aria-hidden="true"></svg><span>ورود و ثبت‌نام</span></button>
+</body></html>"""
+
+
+def test_a_tile_may_wrap_its_caption_and_a_button_may_not(browser):
+    """A name under a logo wraps as an app name under its icon does; a button's label
+    laid out the same way is still a broken label."""
+    page = browser.new_page(viewport={"width": 390, "height": 900})
+    try:
+        page.set_content(TILES)
+        found = [f for f in page.evaluate(DETECT) if f.startswith("label broken over two lines")]
+    finally:
+        page.close()
+
+    assert len(found) == 1 and found[0].startswith("label broken over two lines: button"), found
+
+
 # Every frame of the card shuffle on the "other products" band: each card's box beside the heading.
 SHUFFLE = """() => {
   const band = document.querySelector('.v-more-banner');

@@ -33,8 +33,10 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, categ
         expect(page.locator(".v-dept-banner[data-dept-tone]")).to_have_count(7)
         band_links = page.locator("#products .v-dept-more")
         expect(band_links).to_have_text(["دیدن این دسته"] * 7)
+        # Readable where it shows its words; on a phone it is an arrow named for screen readers.
         assert band_links.evaluate_all(
-            "links => links.every(link => parseFloat(getComputedStyle(link).fontSize) >= 12)"
+            "links => links.every(link => { const size = parseFloat(getComputedStyle(link).fontSize);"
+            " return size >= 12 || (size === 0 && link.getAttribute('aria-label')); })"
         )
         assert page.evaluate("document.documentElement.scrollWidth") == width
         nav = page.locator(".v-desktop-cats") if width > 1150 else page.locator(".v-mobile-cats")
@@ -62,8 +64,17 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, categ
         assert links.evaluate_all("nodes => nodes.map(node => node.getAttribute('href'))") == (
             expected_links
         )
-        for link in links.all():
-            expect(link).to_be_visible()
+        if width > 1150:
+            for link in links.all():
+                expect(link).to_be_visible()
+        else:
+            # Departments are tabs: each opens its own section and the link to its page.
+            tabs = nav.locator("[role=tab]")
+            expect(tabs).to_have_count(7)
+            for tab, link in zip(tabs.all(), links.all(), strict=True):
+                tab.click()
+                expect(tab).to_have_attribute("aria-selected", "true")
+                expect(link).to_be_visible()
 
         for slug, name, *_ in CATEGORIES:
             page.goto(f"{live_server.url}/c/{slug}/")
@@ -124,13 +135,21 @@ def test_a_long_edited_category_name_fits_the_header(browser, live_server, categ
             faq = page.locator(".v-help").bounding_box()
             assert faq["x"] >= row["x"]
             assert nav.bounding_box()["x"] >= faq["x"] + faq["width"]
-        assert nav.locator(":scope > a[data-dept], .v-directory__dept").evaluate_all(
-            """(links, width) => links.every(link => {
+        # Only what shows: a closed menu lays its links out in no width at all.
+        fits = """(links, width) => {
+            const shown = links.filter(link => link.checkVisibility());
+            return shown.length > 0 && shown.every(link => {
                 const box = link.getBoundingClientRect();
                 return box.left >= 0 && box.right <= width && link.scrollWidth <= link.clientWidth;
-            })""",
-            width,
-        )
+            });
+        }"""
+        assert nav.locator(":scope > a[data-dept], .v-directory__dept").evaluate_all(fits, width)
+        # The long names fit in the menu too, each department's link once its tab is chosen.
+        if width == 1440:
+            nav.locator(".v-all-menu summary").press("Enter")
+        for slug in ("media", "content-creation"):
+            nav.locator(f'[role=tab][aria-controls$="-{slug}"]').click()
+            assert nav.locator(f'.v-directory__dept[href="/c/{slug}/"]').evaluate_all(fits, width)
         assert page.evaluate("document.documentElement.scrollWidth") == width
 
 

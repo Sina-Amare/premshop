@@ -23,24 +23,25 @@ def products():
 
 
 @pytest.mark.parametrize("width", [320, 390, 760])
-def test_phone_category_shows_every_card_in_two_columns(browser, live_server, products, width):
+def test_a_phone_department_is_one_row_that_scrolls_inside_its_panel(
+    browser, live_server, products, width
+):
+    """Every product is in the row, two whole cards and the edge of a third in view; the
+    row scrolls inside its panel and never widens the page."""
     page = browser.new_page(viewport={"width": width, "height": 900})
     try:
         page.goto(live_server.url + "/")
         page.wait_for_function(STYLED)
         page.evaluate("() => document.fonts.ready")
         section = page.locator(".v-category-section").first
-        cards = section.locator(".pcard:visible")
+        cards = section.locator(".pcard")
         expect(cards).to_have_count(8)
         boxes = [card.bounding_box() for card in cards.all()]
-        assert abs(boxes[0]["y"] - boxes[1]["y"]) < 1
-        assert boxes[2]["y"] > boxes[0]["y"]
-        # Every card is already here, so the department needs no link out and no rail.
-        expect(section.locator(".v-view-all")).to_have_count(0)
-        expect(section.locator("[data-rail-track]")).to_have_count(0)
-        for card in cards.all():
-            art = card.locator(".pcard__art").bounding_box()
-            assert abs(art["width"] / art["height"] - 16 / 9) < 0.03
+        assert all(abs(box["y"] - boxes[0]["y"]) < 1 for box in boxes)
+        assert all(0 <= box["x"] and box["x"] + box["width"] <= width for box in boxes[:2])
+        track = section.locator("[data-rail-track]")
+        assert track.evaluate("el => el.scrollWidth > el.clientWidth")
+        expect(section.locator(".v-dept-more")).to_have_count(1)
         assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
     finally:
         page.close()
