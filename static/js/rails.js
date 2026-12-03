@@ -34,7 +34,16 @@
         panels[i].hidden = !on;
       });
       if (focus) tabs[chosen].focus();
+      reveal();
     };
+    // Keeps the chosen department in sight inside its own list, without moving the page.
+    const reveal = () => {
+      const tab = list.querySelector('[aria-selected=true]');
+      if (!tab) return;
+      const box = list.getBoundingClientRect(), item = tab.getBoundingClientRect();
+      if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top - (box.height - item.height) / 2;
+    };
+    directory.closest('details')?.addEventListener('toggle', reveal);
     panels.forEach((panel, i) => {
       panel.setAttribute('role', 'tabpanel');
       panel.setAttribute('aria-labelledby', tabs[i].id);
@@ -141,39 +150,30 @@
     document.fonts.ready.then(sync);
     sync();
 
-    // A rail marked data-rail-auto moves on a card every few seconds and rewinds at the end.
-    // It holds while pointed at, while a key has moved focus into it, off screen and in a
-    // hidden tab; a touch on it or the pause button stops it (WCAG 2.2.2), and it never
-    // moves under reduced motion.
-    const play = root.hasAttribute('data-rail-auto') && root.querySelector('[data-rail-play]');
-    if (!play) return;
-    const PAUSE = 4500;
-    let stopped = false, pointed = false, focused = false, seen = false;
-    let quiet = performance.now() + index * 900; // rails take turns instead of moving as one
-    const rest = () => { quiet = performance.now(); };
-    const show = () => {
-      play.hidden = reduced.matches;
-      play.toggleAttribute('data-stopped', stopped);
-      play.setAttribute('aria-label', stopped ? 'ادامه‌ی چرخش خودکار' : 'توقف چرخش خودکار');
-    };
-    const stop = () => { stopped = true; show(); };
-    play.addEventListener('click', () => { stopped = !stopped; rest(); show(); });
+    // A rail marked data-rail-auto moves on a card every few seconds and rewinds at the end. It
+    // holds while pointed at or touched, while a key has moved focus into it, off screen and in a
+    // hidden tab, waits longer once a visitor has moved it, and never moves under reduced motion.
+    // It has no pause button: the owner's call, as for the orbit.
+    if (!root.hasAttribute('data-rail-auto')) return;
+    const STEP = 4500, AFTER_VISITOR = 9000;
+    let pointed = false, touched = false, focused = false, seen = false;
+    let due = performance.now() + STEP + index * 900; // rails take turns instead of moving as one
+    const wait = delay => { due = Math.max(due, performance.now() + delay); };
     root.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') pointed = true; });
-    root.addEventListener('pointerleave', () => { pointed = false; rest(); });
-    root.addEventListener('focusin', event => { focused = event.target !== play && event.target.matches(':focus-visible'); });
-    root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget)) { focused = false; rest(); } });
-    root.addEventListener('pointerdown', event => {
-      if (event.pointerType !== 'mouse' && !play.contains(event.target)) stop();
+    root.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') { pointed = false; wait(STEP); } });
+    root.addEventListener('pointerdown', event => { if (event.pointerType !== 'mouse') touched = true; });
+    for (const type of ['pointerup', 'pointercancel']) root.addEventListener(type, event => {
+      if (event.pointerType !== 'mouse') { touched = false; wait(AFTER_VISITOR); }
     });
-    track.addEventListener('wheel', event => { if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) stop(); }, {passive:true});
-    track.addEventListener('scroll', rest, {passive:true});
-    new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; rest(); }, {threshold:.5}).observe(track);
-    reduced.addEventListener('change', show);
-    show();
+    controls.addEventListener('click', () => wait(AFTER_VISITOR));
+    root.addEventListener('focusin', event => { focused = event.target.matches(':focus-visible'); });
+    root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget)) { focused = false; wait(STEP); } });
+    track.addEventListener('scroll', () => wait(STEP), {passive:true});
+    new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) wait(2500); }, {threshold:.5}).observe(track);
     setInterval(() => {
-      if (stopped || pointed || focused || !seen || document.hidden || reduced.matches) return;
-      if (maximum() < 3 || performance.now() - quiet < PAUSE) return;
-      rest();
+      if (pointed || touched || focused || !seen || document.hidden || reduced.matches) return;
+      if (maximum() < 3 || performance.now() < due) return;
+      due = performance.now() + STEP;
       if (position() >= maximum() - 3) moveTo(0); else step(1);
     }, 250);
   });
