@@ -1,7 +1,10 @@
 // A field marked data-format keeps only what it can hold, as it is typed: Persian
 // and Arabic digits become Latin ones, anything else the field can never take is
 // dropped, and a letter typed on a Persian keyboard where Latin is needed shows a
-// hint. The server checks everything again; this spares the customer a refused form.
+// hint. An email or a username loses only what is not Latin and its outer spaces:
+// dropping a space or a colon from a paste («Sina <sina@…>», a t.me link) would glue
+// it into another valid address, so the paste stays for the server to refuse.
+// The server checks everything again; this spares the customer a refused form.
 // One listener on the document also covers a form that in-place.js has just put
 // on the page. Storefront and panel share it.
 (function () {
@@ -12,8 +15,8 @@
     phone: /[^0-9+]/g,
     date: /[^0-9\/]/g,
     time: /[^0-9:]/g,
-    email: /[^A-Za-z0-9.!#$%&'*+\/=?^_`{|}~@-]/g,
-    username: /[^A-Za-z0-9_@]/g,
+    email: /[^\x20-\x7E]/g,
+    username: /[^\x20-\x7E]/g,
     code: /[^A-Za-z0-9]/g
   };
   var LATIN = {email: true, username: true, code: true};
@@ -31,6 +34,7 @@
     s = latinDigits(s);
     if (kind === 'date') s = s.replace(/[-.]/g, '/');
     s = s.replace(DROP[kind], '');
+    if (kind === 'email' || kind === 'username') s = s.trim();
     if (kind === 'phone') s = s.charAt(0) + s.slice(1).replace(/\+/g, '');
     if (kind === 'code') s = s.toUpperCase();
     if (kind === 'amount') s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
