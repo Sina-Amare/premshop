@@ -21,14 +21,29 @@
     code: /[^A-Za-z0-9]/g
   };
   var LATIN = {email: true, username: true, code: true};
-  // The rule normalize_mobile_phone applies on the server.
+  // The rule normalize_mobile_phone applies on the server, plus every valid prefix while typing.
   var MOBILE = /^(?:\+98|0098|98)?0?(9\d{9})$/;
+  var MOBILE_PREFIX = /^(?:\+(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?|0(?:9\d{0,9}|0(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?)?|9(?:8(?:09\d{0,9}|9\d{0,9})|\d{0,9}))?$/;
+  var PHONE_SEPARATORS = /[\s()\-\p{Cf}]/gu;
+  var KEYBOARD_HINT = 'کیبورد را انگلیسی کنید.';
+  var PHONE_HINT = 'شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.';
+  var lastPhone = new WeakMap();
 
   function latinDigits(s) {
     return s.replace(/[۰-۹٠-٩]/g, function (d) {
       var i = FA.indexOf(d);
       return String(i < 0 ? AR.indexOf(d) : i);
     });
+  }
+
+  function normalizePhone(s) {
+    var compact = latinDigits(s).replace(PHONE_SEPARATORS, '');
+    return MOBILE.test(compact) ? compact.replace(MOBILE, '0$1') : s;
+  }
+
+  function trimPhone(s) {
+    while (s && !MOBILE_PREFIX.test(s)) s = s.slice(0, -1);
+    return s;
   }
 
   function clean(kind, s) {
@@ -46,7 +61,7 @@
     return s;
   }
 
-  function hint(field, show) {
+  function hint(field, show, text) {
     var note = field.nextElementSibling;
     if (!(note && note.hasAttribute('data-keyboard-hint'))) {
       if (!show) return;
@@ -54,9 +69,9 @@
       note.className = 'small';
       note.setAttribute('data-keyboard-hint', '');
       note.setAttribute('role', 'status');
-      note.textContent = 'کیبورد را انگلیسی کنید.';
       field.insertAdjacentElement('afterend', note);
     }
+    if (text) note.textContent = text;
     note.hidden = !show;
   }
 
@@ -64,18 +79,56 @@
     try { return field.selectionStart; } catch (e) { return null; }
   }
 
+  function selectionEndOf(field) {
+    try { return field.selectionEnd; } catch (e) { return null; }
+  }
+
+  function setRange(field, start, end) {
+    try { field.setSelectionRange(start, end == null ? start : end); } catch (e) { /* an email field has no caret to set */ }
+  }
+
+  document.addEventListener('beforeinput', function (event) {
+    var field = event.target;
+    if (field.getAttribute && field.getAttribute('data-format') === 'phone') {
+      lastPhone.set(field, {value: field.value, start: caretOf(field), end: selectionEndOf(field)});
+    }
+  });
+
   document.addEventListener('input', function (event) {
     var field = event.target;
     var kind = field.getAttribute && field.getAttribute('data-format');
     if (!DROP[kind]) return;
     var typed = field.value;
-    if (LATIN[kind]) hint(field, /[^\x00-\x7F]/.test(latinDigits(typed)));
-    var value = clean(kind, typed);
-    // A paste or an autofill arrives whole, so a number in any spelling is set right at once;
-    // while it is typed, "98…" could still be the start of +98.
-    if (kind === 'phone' && !/^(insertText|delete)/.test(event.inputType || '')) {
-      value = value.replace(MOBILE, '0$1');
+    var type = event.inputType || '';
+    if (kind === 'phone') {
+      var prev = lastPhone.get(field);
+      lastPhone.delete(field);
+      if (/^delete/.test(type)) {
+        if (!typed || MOBILE_PREFIX.test(latinDigits(typed))) hint(field, false);
+        return;
+      }
+      var isTyping = (type === 'insertText' && (event.data || '').length === 1) || type === 'insertCompositionText';
+      if (!isTyping) {
+        var whole = normalizePhone(typed);
+        var valid = MOBILE.test(whole);
+        if (valid || !whole) hint(field, false);
+        else if ((type === 'insertFromPaste' || type === 'insertFromDrop') && whole.trim()) hint(field, true, PHONE_HINT);
+        if (whole !== typed) field.value = whole;
+        return;
+      }
+      var candidate = clean('phone', typed);
+      if (!MOBILE_PREFIX.test(candidate)) {
+        var restored = prev ? prev.value : trimPhone(candidate);
+        hint(field, !(MOBILE.test(restored) && candidate.length > restored.length), PHONE_HINT);
+        field.value = restored;
+        if (prev && prev.start != null) setRange(field, prev.start, prev.end);
+        else setRange(field, restored.length);
+        return;
+      }
+      hint(field, false);
     }
+    if (LATIN[kind]) hint(field, /[^\x00-\x7F]/.test(latinDigits(typed)), KEYBOARD_HINT);
+    var value = clean(kind, typed);
     if (value === typed) return;
     var caret = caretOf(field);
     var kept = caret == null ? 0 : clean(kind, typed.slice(0, caret)).replace(/,/g, '').length;
@@ -86,13 +139,19 @@
     for (var seen = 0; at < value.length && seen < kept; at++) {
       if (value.charAt(at) !== ',') seen++;
     }
-    try { field.setSelectionRange(at, at); } catch (e) { /* an email field has no caret to set */ }
+    setRange(field, at);
   });
 
   document.addEventListener('change', function (event) {
     var field = event.target;
     if (field.getAttribute && field.getAttribute('data-format') === 'phone') {
-      field.value = field.value.replace(MOBILE, '0$1');
+      field.value = normalizePhone(field.value);
     }
+  });
+
+  document.addEventListener('submit', function (event) {
+    var fields = event.target.querySelectorAll && event.target.querySelectorAll('[data-format="phone"]');
+    if (!fields) return;
+    for (var i = 0; i < fields.length; i++) hint(fields[i], false);
   });
 })();
