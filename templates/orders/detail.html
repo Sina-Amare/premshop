@@ -82,9 +82,10 @@
 </section>
 {% if renewals %}<section class="card order-card" id="order-renew" aria-labelledby="order-renew-title">
 <h2 id="order-renew-title">تمدید اشتراک</h2>
-{% for item in renewals %}<form id="renew-{{ item.pk }}" method="post" action="{% url 'cart-renew' item.pk %}">{% csrf_token %}
-<p><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi>{% if item.expires_at %}، اعتبار تا {{ item.expires_at|jalali }}{% endif %}</p>
-<button class="btn btn--primary" type="submit">تمدید</button>
+{% for item in renewals %}<form class="order-renew" id="renew-{{ item.pk }}" method="post" action="{% url 'cart-renew' item.pk %}">{% csrf_token %}
+<div class="checkout-preview__art" style="--brand: {{ item.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=item.plan.product %}</div>
+<div class="order-renew__facts"><h3 id="renew-name-{{ item.pk }}"><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h3>{% if item.expires_at %}<p>{% include 'storefront/icon.html' with name='clock' %}اعتبار تا {{ item.expires_at|jalali }}</p>{% endif %}</div>
+<button class="btn btn--primary" type="submit" aria-describedby="renew-name-{{ item.pk }}">تمدید{% include 'storefront/icon.html' with name='arrow' %}</button>
 </form>{% endfor %}
 </section>{% endif %}
 {% include "orders/_reviews.html" %}
