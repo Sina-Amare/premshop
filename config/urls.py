@@ -14,12 +14,12 @@ from apps.core import views as core_views
 from config import seo
 
 
-def staff_or_debug(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
-    """A review page, not part of the shop: a 404 for anyone else in production."""
+def debug_only(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """A review page, not part of the shop: a 404 in production."""
 
     @wraps(view)
     def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if not (settings.DEBUG or request.user.is_staff):
+        if not settings.DEBUG:
             raise Http404
         return view(request, *args, **kwargs)
 
@@ -42,7 +42,7 @@ urlpatterns = [
     # raises NoReverseMatch the moment SHOW_LANGUAGES is on.
     path("i18n/", include("django.conf.urls.i18n")),
     # The design system rendered, for review. Not linked from the shop.
-    path("styleguide/", staff_or_debug(core_views.styleguide), name="styleguide"),
+    path("styleguide/", debug_only(core_views.styleguide), name="styleguide"),
     path("healthz", core_views.healthz, name="healthz"),
     # Development-only email previews; the view itself 404s when DEBUG is off.
     path("dev/emails/", core_views.email_preview, name="email-previews"),

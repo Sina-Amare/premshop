@@ -1,13 +1,13 @@
 from io import BytesIO
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 from playwright.sync_api import expect
 
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.services import OrderLine, place_order
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -19,15 +19,7 @@ def context_for(browser, live_server, buyer, width, *, javascript=True):
     context = browser.new_context(
         viewport={"width": width, "height": 1000}, java_script_enabled=javascript
     )
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     return context
 
 

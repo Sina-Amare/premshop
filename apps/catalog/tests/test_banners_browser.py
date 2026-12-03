@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 from apps.catalog.models import Banner
 from apps.catalog.tests.test_banners import media as media
 from apps.catalog.tests.test_banners import payload, upload
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = pytest.mark.browser
 
@@ -22,15 +23,7 @@ def test_banner_panel_on_phone_and_desktop(
     list_path = reverse("admin:catalog_banner_changelist")
     add_path = reverse("admin:catalog_banner_add")
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": admin_client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(admin_client, live_server.url))
     page = context.new_page()
     try:
         page.goto(live_server.url + list_path)

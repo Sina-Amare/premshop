@@ -152,16 +152,10 @@ def test_a_nul_in_the_session_cookie_never_reaches_the_database(client, settings
 
 
 class TestStyleguide:
-    def test_is_hidden_from_visitors_in_production(self, client, settings):
+    def test_is_hidden_in_production(self, client, settings):
         settings.DEBUG = False
 
         assert client.get(reverse("styleguide")).status_code == 404
-
-    def test_is_open_to_staff(self, client, settings):
-        settings.DEBUG = False
-        client.force_login(User.objects.create_user("op@example.test", is_staff=True))
-
-        assert client.get(reverse("styleguide")).status_code == 200
 
     def test_is_open_in_development(self, client, settings):
         settings.DEBUG = True

@@ -321,5 +321,8 @@ def test_panel_list_does_not_expose_attempts_to_customers_or_unprivileged_staff(
     assert client.get(url).status_code == 302
     user.is_staff = True
     user.save(update_fields=["is_staff"])
+    # A customer's session never opens the panel; staff sign in there.
+    assert client.get(url).status_code == 302
+    client.force_login(user)
     assert client.get(url).status_code == 403
     assert client.post(url, {"recipient": "buyer@example.test"}).status_code == 403

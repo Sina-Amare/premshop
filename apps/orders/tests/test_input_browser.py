@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.tests.test_input_clock import event_id, purchase
 from apps.orders.tests.test_input_clock import operator as operator
 
@@ -24,11 +25,7 @@ def test_operator_input_cycle_and_customer_handoff(
     )
     context.add_cookies(
         [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            },
+            *browser_cookies(client, live_server.url),
             {"name": settings.LANGUAGE_COOKIE_NAME, "value": language, "url": live_server.url},
         ]
     )
@@ -90,15 +87,7 @@ def test_operator_input_cycle_and_customer_handoff(
         # A new waiting episode exercises the customer's handoff prompt.
         page.get_by_role("button", name=request, exact=True).click()
         client.force_login(buyer)
-        context.add_cookies(
-            [
-                {
-                    "name": settings.SESSION_COOKIE_NAME,
-                    "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        context.add_cookies(browser_cookies(client, live_server.url))
         customer = reverse("order-detail", args=[order.order_number])
         page.goto(live_server.url + customer)
         prompt = "اطلاعات فعال‌سازی، شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام برای پشتیبانی بفرستید."

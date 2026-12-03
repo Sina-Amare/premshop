@@ -3,6 +3,7 @@
 import os
 import threading
 from collections.abc import Callable, Iterator
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,35 @@ def shop_language() -> Iterator[None]:
     translation.activate(settings.LANGUAGE_CODE)
     yield
     translation.deactivate()
+
+
+@pytest.fixture(autouse=True)
+def staff_sign_in_at_the_panel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test client's sign-in files a staff account's session under the panel's cookie, as
+    the panel's own sign-in does, and anyone else's under the shop's, as a code does: staff
+    have no way into the shop's side (apps/core/middleware.py)."""
+    from django.contrib.auth import login
+    from django.http import HttpRequest
+    from django.test.client import ClientMixin
+
+    from apps.core.middleware import PANEL_COOKIE
+
+    shop_login = ClientMixin._login  # type: ignore[attr-defined]
+
+    def sign_in(self: Any, user: Any, backend: str | None = None) -> None:
+        if not user.is_staff:
+            shop_login(self, user, backend)
+            return
+        request = HttpRequest()
+        cookie = self.cookies.get(PANEL_COOKIE)
+        request.session = import_module(settings.SESSION_ENGINE).SessionStore(
+            cookie.value if cookie else None
+        )
+        login(request, user, backend)
+        request.session.save()
+        self.cookies[PANEL_COOKIE] = request.session.session_key
+
+    monkeypatch.setattr(ClientMixin, "_login", sign_in)
 
 
 class Answering(threading.Condition):

@@ -160,7 +160,8 @@ MIDDLEWARE = [
     "apps.core.middleware.CacheUnavailableMiddleware",
     # Before anything reads the path or the query string.
     "apps.core.middleware.RejectNul",
-    "django.contrib.sessions.middleware.SessionMiddleware",
+    # Django's, with the panel's session in a cookie of its own (ADR-0033).
+    "apps.core.middleware.SessionPerSide",
     # Before the locale middleware, so the negotiation it runs never sees a
     # browser's Accept-Language unless the operator has actually chosen one,
     # and never sees the panel's choice outside the panel.
@@ -171,7 +172,8 @@ MIDDLEWARE = [
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Django's, with no staff account ever signed in on the shop's side.
+    "apps.core.middleware.AuthenticationPerSide",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

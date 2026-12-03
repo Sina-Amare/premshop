@@ -5,6 +5,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from apps.catalog.models import Product
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -59,15 +60,7 @@ def test_cart_polling_never_replaces_checkout_or_discards_typed_values(
         client.force_login(buyer)
     client.post(reverse("cart-add"), {"plan": plan.pk})
     context = browser.new_context()
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     polls = []
     page.on(

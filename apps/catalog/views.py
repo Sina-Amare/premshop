@@ -164,13 +164,17 @@ def category(request: HttpRequest, slug: str) -> HttpResponse:
 
 
 def product(request: HttpRequest, slug: str) -> HttpResponse:
-    may_preview = request.user.is_staff and request.user.has_perm("catalog.view_product")
+    return product_page(request, slug)
+
+
+def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> HttpResponse:
+    """A product's page; with `draft`, a saved draft's as well, for the panel's preview."""
     shown = _for_cards(Product.objects.filter(slug=slug)).prefetch_related(
         "specs", "sections", "questions"
     )
     obj = next(shown.public_pages(), None)
     public = obj is not None
-    if obj is None and may_preview:
+    if obj is None and draft:
         obj = shown.filter(status=Product.Status.DRAFT).first()
     if obj is None:
         raise Http404
@@ -213,8 +217,7 @@ def product(request: HttpRequest, slug: str) -> HttpResponse:
         },
     )
     if obj.status == Product.Status.DRAFT:
-        # The preview is on the public address, so nothing between here and the
-        # browser may keep it for whoever asks for that address next.
+        # Nothing between here and the operator's browser keeps an unpublished page.
         patch_cache_control(response, private=True, no_store=True)
     return response
 

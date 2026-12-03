@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Plan
 from apps.core.formatting import to_persian_digits
+from apps.core.tests.test_panel_session import browser_cookies, panel_session
 from apps.orders import models, services
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -236,7 +237,7 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
     client.get(detail)
     token = client.cookies[settings.CSRF_COOKIE_NAME].value
     assert client.post(url).status_code == 403
-    Session.objects.filter(session_key=client.session.session_key).update(
+    Session.objects.filter(session_key=panel_session(client).session_key).update(
         expire_date=timezone.now() - timedelta(seconds=1)
     )
     response = client.post(url, {"csrfmiddlewaretoken": token})
@@ -495,15 +496,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         java_script_enabled=javascript,
         extra_http_headers={"Accept-Encoding": "gzip"},
     )
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
     url = reveal_url(input_order)

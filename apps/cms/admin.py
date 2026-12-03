@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+from typing import Any
+
+from django.conf import settings
 from django.contrib import admin
-from django.http import HttpRequest
+from django.core.exceptions import PermissionDenied
+from django.http import Http404, HttpRequest, HttpResponse
+from django.urls import path, reverse
+from django.utils import translation
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.cms.models import Page
+from apps.cms.views import page_response
 from apps.core.formatting import format_jalali
 
 
@@ -39,8 +46,33 @@ class PageAdmin(ModelAdmin):
     def has_delete_permission(self, request: HttpRequest, obj: Page | None = None) -> bool:
         return False
 
+    def get_urls(self) -> Any:
+        return [
+            path(
+                "<path:object_id>/saved/",
+                self.admin_site.admin_view(self.saved_page),
+                name="cms_page_saved",
+            ),
+            *super().get_urls(),
+        ]
+
+    def saved_page(self, request: HttpRequest, object_id: str) -> HttpResponse:
+        """The saved page as the shop would show it: a draft's preview, at the panel's
+        address, since the shop never signs in an operator."""
+        obj = self.get_object(request, object_id)
+        if obj is None:
+            raise Http404
+        if not self.has_view_permission(request, obj):
+            raise PermissionDenied
+        # The panel may be in English; the page is the shop's.
+        with translation.override(settings.LANGUAGE_CODE):
+            return page_response(request, obj)
+
     def view_on_site(self, obj: Page) -> str:
-        return obj.get_absolute_url()
+        # The stored state, not one a refused save left on the instance.
+        if Page.objects.filter(pk=obj.pk, is_published=True).exists():
+            return obj.get_absolute_url()
+        return reverse("admin:cms_page_saved", args=[obj.pk])
 
     @admin.display(description=_("آدرس صفحه"))
     def address(self, obj: Page) -> SafeString:

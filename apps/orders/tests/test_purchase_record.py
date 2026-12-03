@@ -187,6 +187,7 @@ def test_saved_conditions_are_owner_only_and_panel_can_inspect_another_customer(
     detail = reverse("order-detail", args=[order.order_number])
     panel = reverse("admin:orders_order_change", args=[order.pk])
     for account, url in ((buyer, detail), (operator, panel)):
+        client.logout()
         client.force_login(account)
         settings.FIELD_ENCRYPTION_KEY = ""
         response = client.get(url)
@@ -206,7 +207,8 @@ def test_saved_conditions_are_owner_only_and_panel_can_inspect_another_customer(
         assert "پاسخ خارج از قرارداد" not in body
         assert 'name="policy_snapshot"' not in body
         assert "no-store" in response["Cache-Control"]
-    assert client.get(detail).status_code == 404
+    # The shop never signs an operator in: a visitor, sent to sign in.
+    assert client.get(detail).status_code == 302
     assert client.post(panel, {"policy_snapshot": "{}"}).status_code == 403
     client.force_login(User.objects.create_user("staff@example.test", is_staff=True))
     assert client.get(panel).status_code == 403

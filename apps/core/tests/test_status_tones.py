@@ -18,6 +18,7 @@ from playwright.sync_api import expect
 from apps.catalog.tests.test_admin import catalogue as catalogue
 from apps.catalog.tests.test_admin import change_url, form_of, plan_prefix
 from apps.core.tests.test_accessibility_browser import contrast
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import UnpaidExpirySweep
 from apps.orders.services import OrderLine
 from apps.orders.status import ICON
@@ -253,13 +254,7 @@ def test_a_cost_warning_and_a_save_draw_their_own_tones(
     response = client.post(path, data)
     assert response.status_code == 302
     context = context_for(browser, live_server, admin_user, width)
-    context.add_cookies(
-        [
-            {"name": name, "value": morsel.value, "url": live_server.url}
-            for name, morsel in client.cookies.items()
-            if morsel.value
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         page.emulate_media(color_scheme=theme)

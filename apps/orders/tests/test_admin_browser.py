@@ -1,10 +1,10 @@
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.services import OrderLine, cancel_unpaid_item, place_order
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -18,15 +18,7 @@ def test_order_panel_empty_populated_and_long_history(
     client = Client()
     client.force_login(operator)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -108,15 +100,7 @@ def test_discount_editor_errors_creation_and_read_only_usage(
     client = Client()
     client.force_login(operator)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         url = reverse("admin:orders_discountcode_add")

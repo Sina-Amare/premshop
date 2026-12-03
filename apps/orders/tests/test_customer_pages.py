@@ -89,16 +89,21 @@ def test_detail_groups_frozen_category_facts_and_represents_order_total_once(cli
     assert "در انتظار پرداخت" in body and "هنوز پرداخت نشده" not in body
 
 
+@pytest.mark.parametrize("staff, status", [(False, 404), (True, 302)])
 @pytest.mark.parametrize("endpoint", ["order-detail", "order-invoice", "order-cancel"])
-def test_another_customer_and_staff_receive_no_order_details(client, buyer, plan, endpoint):
+def test_another_customer_and_staff_receive_no_order_details(
+    client, buyer, plan, endpoint, staff, status
+):
+    """Another customer gets a 404; staff are never signed in on the shop, so the
+    shop sends them to its sign-in like any visitor."""
     order = purchase(buyer, plan)
-    stranger = User.objects.create_user("staff@example.test", is_staff=True)
+    stranger = User.objects.create_user("stranger@example.test", is_staff=staff)
     client.force_login(stranger)
     url = reverse(endpoint, args=[order.order_number])
     response = (
         client.post(url, {"confirm": "yes"}) if endpoint == "order-cancel" else client.get(url)
     )
-    assert response.status_code == 404
+    assert response.status_code == status
     assert to_persian_digits(order.order_number) not in response.content.decode()
     assert order.tracking_token not in response.content.decode()
     assert order.items.get().status == OrderItem.Status.PENDING_PAYMENT

@@ -135,8 +135,9 @@ def test_customer_detail_and_replacement_require_ownership_post_confirmation_and
     assert client.get(detail).status_code == 302
     assert client.post(replace).status_code == 302
     client.force_login(operator)
-    assert client.get(detail).status_code == 404
-    assert client.post(replace).status_code == 404
+    # The shop never signs an operator in: a visitor, sent to sign in.
+    assert client.get(detail).status_code == 302
+    assert client.post(replace).status_code == 302
     client.force_login(buyer)
     response = client.get(detail)
     assert order.support_identifier.grouped_token in response.content.decode()
@@ -191,6 +192,7 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
             client.post(url, {"support_token": order.support_identifier.support_token}).status_code
             == 403
         )
+    client.logout()
     client.force_login(buyer)
     assert client.post(
         url, {"support_token": order.support_identifier.support_token}

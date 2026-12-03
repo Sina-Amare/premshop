@@ -4,6 +4,7 @@ import pytest
 
 from apps.accounts.models import User
 from apps.core.email import render_email
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.core.views import EMAIL_PREVIEWS
 from apps.notifications.models import Notification
 from apps.notifications.services import discover_confirmations
@@ -37,15 +38,7 @@ def test_confirmation_long_content_and_panel_states(
         page.screenshot(path=str(tmp_path / f"confirmation-long-{width}.png"), full_page=True)
         operator = User.objects.create_superuser("operator@example.test", "fixture-passphrase-792!")
         client.force_login(operator)
-        context.add_cookies(
-            [
-                {
-                    "name": "sessionid",
-                    "value": client.cookies["sessionid"].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/admin/notifications/notification/")
         expect(page).to_have_url(live_server.url + "/admin/notifications/notification/")
         expect(page.get_by_role("heading", name="چیزی پیدا نکردیم")).to_be_visible()
@@ -128,9 +121,7 @@ def test_notification_panel_types_and_states(
     operator = User.objects.create_superuser("operator@example.test", "fixture-passphrase-792!")
     client.force_login(operator)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [{"name": "sessionid", "value": client.cookies["sessionid"].value, "url": live_server.url}]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         panel = live_server.url + "/admin/notifications/notification/"

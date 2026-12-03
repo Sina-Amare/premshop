@@ -9,6 +9,7 @@ from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
 from apps.cms.models import Page
 from apps.core import sms
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders import holiday
 from apps.orders.models import Order
 from apps.orders.tests.test_customer_browser import context_for
@@ -389,15 +390,7 @@ def test_long_checkout_without_consent_and_empty_cart_remain_readable(
     cart = Cart.objects.create(user=buyer)
     CartItem.objects.create(cart=cart, plan=plan)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("checkout"))

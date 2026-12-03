@@ -4,11 +4,18 @@ from pathlib import Path
 import pytest
 from django.conf import settings
 from django.test import Client
+from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.cms.models import Page
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
+
+
+def saved(slug: str) -> str:
+    """A draft's preview, at the panel's address."""
+    return reverse("admin:cms_page_saved", args=[Page.objects.get(slug=slug).pk])
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -25,19 +32,11 @@ def test_complete_legal_drafts_and_descriptions_render_privately(
     context = browser.new_context(
         viewport={"width": width, "height": 900}, java_script_enabled=javascript
     )
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     try:
         page = context.new_page()
         for slug, draft in migration.DRAFTS.items():
-            url = live_server.url + f"/{slug}/"
+            url = live_server.url + saved(slug)
             response = page.goto(url)
             assert response.status == 200
             assert page.url == url
@@ -122,19 +121,11 @@ def test_drafts_and_long_persian_are_readable_without_javascript(browser, live_s
     context = browser.new_context(
         viewport={"width": width, "height": 900}, java_script_enabled=False
     )
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     try:
         page = context.new_page()
         for slug in Page.Slug.values:
-            url = live_server.url + f"/{slug}/"
+            url = live_server.url + saved(slug)
             response = page.goto(url)
             assert response.status == 200
             assert page.url == url
@@ -155,7 +146,7 @@ def test_drafts_and_long_persian_are_readable_without_javascript(browser, live_s
                 assert page.locator(".legal-page__support").is_visible()
             else:
                 assert page.get_by_text("متن این صفحه هنوز نوشته نشده است.").is_visible()
-        page.goto(live_server.url + "/refunds/")
+        page.goto(live_server.url + saved("refunds"))
         page.keyboard.press("Tab")
         assert page.locator(":focus").count() == 1
         assert page.locator(":focus").evaluate("el => getComputedStyle(el).outlineStyle") != "none"
@@ -179,18 +170,10 @@ def test_refund_preview_has_no_serious_accessibility_violations(browser, live_se
     client = Client()
     client.force_login(operator)
     context = browser.new_context(viewport={"width": 390, "height": 900})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     try:
         page = context.new_page()
-        assert page.goto(live_server.url + "/refunds/").status == 200
+        assert page.goto(live_server.url + saved("refunds")).status == 200
         page.add_script_tag(path=str(Path(settings.BASE_DIR) / "node_modules/axe-core/axe.min.js"))
         result = page.evaluate("async () => await axe.run(document)")
         assert result["passes"]

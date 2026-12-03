@@ -1,9 +1,9 @@
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import Delivery, OrderItem
 from apps.orders.tests.test_delivery import queued
 from apps.orders.tests.test_input_clock import operator as operator
@@ -18,15 +18,7 @@ def keyboard_page(browser, live_server, operator, width):
     context = browser.new_context(
         viewport={"width": width, "height": 1000}, java_script_enabled=False
     )
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     return context, context.new_page()
 
 

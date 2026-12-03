@@ -16,15 +16,17 @@ from decimal import Decimal
 from typing import Any, ClassVar, cast
 
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected
 from django.core import signing
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.db.models import Case, IntegerField, Max, Q, QuerySet, Subquery, Value, When
-from django.http import HttpRequest
+from django.http import Http404, HttpRequest, HttpResponse
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
+from django.urls import path, reverse
 from django.utils import timezone, translation
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
@@ -55,6 +57,7 @@ from apps.catalog.models import (
     category_product_count,
     placeholders_in,
 )
+from apps.catalog.views import product_page
 from apps.core.formatting import (
     format_countdown,
     format_jalali,
@@ -722,6 +725,34 @@ class ProductAdmin(PreviewAdminMixin):
             {"fields": ["seo_title", "seo_description"], "classes": ["collapse"]},
         ),
     ]
+
+    def get_urls(self) -> Any:
+        return [
+            path(
+                "<path:object_id>/saved/",
+                self.admin_site.admin_view(self.saved_page),
+                name="catalog_product_saved",
+            ),
+            *super().get_urls(),
+        ]
+
+    def saved_page(self, request: HttpRequest, object_id: str) -> HttpResponse:
+        """The saved product as its page shows it: a draft's preview, at the panel's
+        address, since the shop never signs in an operator."""
+        obj = self.get_object(request, object_id)
+        if obj is None:
+            raise Http404
+        if not self.has_view_permission(request, obj):
+            raise PermissionDenied
+        # The panel may be in English; the page is the shop's.
+        with translation.override(settings.LANGUAGE_CODE):
+            return product_page(request, obj.slug, draft=True)
+
+    def view_on_site(self, obj: Product) -> str:
+        # The stored status, not one a refused save left on the instance.
+        if obj.is_live_in_db():
+            return obj.get_absolute_url()
+        return reverse("admin:catalog_product_saved", args=[obj.pk])
 
     @display(description=_("محصول"), header=True, ordering="name")
     def product(self, obj: Product) -> list[Any]:

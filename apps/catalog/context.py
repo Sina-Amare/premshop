@@ -8,7 +8,6 @@ from django.utils.functional import SimpleLazyObject
 
 from apps.catalog.models import Category, Product, category_product_count
 
-
 DIRECTORY_SIZE = 12
 
 

@@ -2,6 +2,8 @@
 
 **Status:** Accepted · 2026-10-20
 
+**Amendment — 2026-12-03: drafts are previewed in the panel.** Point 6 no longer holds. The shop never signs an operator in ([ADR-0033](0033-panel-and-shop-sessions.md)), so a saved draft is previewed at the panel's address (`admin:catalog_product_saved`), still under the «پیش‌نویس» band, with `noindex` and `private, no-store`. Its own address is a 404 for everyone.
+
 **Amendment — 2026-10-31: unavailable pages and product addresses.** `public()` and `is_public` still mean for sale. The `public_pages()` queryset iterator is used only by product detail and sitemap: it includes active products and unavailable products with no `publish_problems()`. Incomplete unavailable products remain 404 for everyone and absent from the sitemap; their panel form shows the reasons. Eligible unavailable pages retain their description, breadcrumb data, canonical address, share image and normal caching, without draft preview state or noindex. Buying is disabled and sale listings exclude them; cart/order validation is unchanged. Draft preview permissions and private/no-store/noindex remain.
 
 Product slugs are read-only in the panel while active or unavailable. Returning a product to draft allows its slug to change again; this avoids publication-history state and migrations, but renaming that draft can break its old URL. No redirect is promised. `/sitemap.xml` combines canonical catalog and published CMS pages through URL configuration, without a catalog/CMS import between the apps; it emits `<loc>` only. `/robots.txt` allows every crawler, with one group per named bot plus a wildcard fallback. Meaningful-change dates are deferred until hundreds of pages or evidence of stale pages in Search Console.

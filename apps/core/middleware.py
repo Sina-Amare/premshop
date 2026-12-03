@@ -1,15 +1,27 @@
-"""Honest pages instead of tracebacks, and the panel's language."""
+"""Honest pages instead of tracebacks, the panel's language, and its own session."""
 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
+from functools import cache
+from typing import Any, cast
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.contrib.auth import get_user
+from django.contrib.auth.middleware import AuthenticationMiddleware
+from django.contrib.auth.models import AnonymousUser
+from django.contrib.sessions.backends.base import UpdateError
+from django.contrib.sessions.exceptions import SessionInterrupted
+from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
-from django.urls import reverse
-from django.utils.cache import patch_cache_control
+from django.urls import Resolver404, resolve, reverse
+from django.utils.cache import patch_cache_control, patch_vary_headers
+from django.utils.functional import SimpleLazyObject
+from django.utils.http import http_date
 from redis.exceptions import RedisError
 
 from apps.core import support
@@ -142,8 +154,108 @@ class PersianUnlessChosen:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        if not request.path.startswith(reverse("admin:index")):
+        if not on_panel(request):
             request.COOKIES.pop(settings.LANGUAGE_COOKIE_NAME, None)
         if settings.LANGUAGE_COOKIE_NAME not in request.COOKIES:
             request.META.pop("HTTP_ACCEPT_LANGUAGE", None)
         return self.get_response(request)
+
+
+# The panel and the shop each keep their own session, side by side in one browser: the
+# panel's lives in a cookie of its own, which the browser sends only to the panel's address,
+# so signing in there signs nobody in on the shop. A path is no wall inside one origin (a
+# script on a shop page could still reach the panel's pages), so the panel moves to an
+# address of its own at deployment (ADR-0033).
+PANEL_COOKIE = "panel_session"
+
+
+def on_panel(request: HttpRequest) -> bool:
+    """Whether the request goes to the panel. Routing decides, not the address alone, so a
+    shop page under the panel's address would still run with the shop's session."""
+    if not request.path.startswith(reverse("admin:index")):
+        return False
+    try:
+        return resolve(request.path_info).namespace == "admin"
+    except Resolver404:
+        return False
+
+
+class SessionPerSide(SessionMiddleware):
+    """Django's session middleware, with the panel's session under its own cookie."""
+
+    def process_request(self, request: HttpRequest) -> None:
+        name = PANEL_COOKIE if on_panel(request) else settings.SESSION_COOKIE_NAME
+        request.session = self.SessionStore(request.COOKIES.get(name))
+
+    def process_response(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:
+        # Django's own, with the cookie's name and path chosen for the side.
+        try:
+            accessed = request.session.accessed
+            modified = request.session.modified
+            empty = request.session.is_empty()
+        except AttributeError:
+            return response
+        if on_panel(request):
+            name, path = PANEL_COOKIE, reverse("admin:index")
+        else:
+            name, path = settings.SESSION_COOKIE_NAME, settings.SESSION_COOKIE_PATH
+        if name in request.COOKIES and empty:
+            response.delete_cookie(
+                name,
+                path=path,
+                domain=settings.SESSION_COOKIE_DOMAIN,
+                samesite=settings.SESSION_COOKIE_SAMESITE,
+            )
+            need_vary_cookie = True
+        else:
+            need_vary_cookie = accessed
+            if (modified or settings.SESSION_SAVE_EVERY_REQUEST) and not empty:
+                if request.session.get_expire_at_browser_close():
+                    max_age, expires = None, None
+                else:
+                    max_age = request.session.get_expiry_age()
+                    expires = http_date(time.time() + max_age)
+                if response.status_code < 500:
+                    try:
+                        request.session.save()
+                    except UpdateError as error:
+                        raise SessionInterrupted(
+                            "The request's session was deleted before the request completed."
+                        ) from error
+                    response.set_cookie(
+                        name,
+                        cast(str, request.session.session_key),
+                        max_age=max_age,
+                        expires=expires,
+                        domain=settings.SESSION_COOKIE_DOMAIN,
+                        path=path,
+                        secure=settings.SESSION_COOKIE_SECURE,
+                        httponly=settings.SESSION_COOKIE_HTTPONLY,
+                        samesite=settings.SESSION_COOKIE_SAMESITE,
+                    )
+                    need_vary_cookie = True
+        if need_vary_cookie:
+            patch_vary_headers(response, ("Cookie",))
+        return response
+
+
+class AuthenticationPerSide(AuthenticationMiddleware):
+    """The shop never runs a request as an operator. Staff sign in only at the panel, so a
+    staff account's session on the shop's side is one from before the panel had its own
+    cookie, or a customer's made staff since: it is ended, and the request is a visitor's."""
+
+    def process_request(self, request: HttpRequest) -> None:
+        super().process_request(request)
+        if on_panel(request):
+            return
+
+        @cache
+        def shop_user() -> Any:
+            user = get_user(request)
+            if getattr(user, "is_staff", False):
+                request.session.flush()
+                return AnonymousUser()
+            return user
+
+        request.user = cast(Any, SimpleLazyObject(shop_user))
+        request.auser = sync_to_async(shop_user)

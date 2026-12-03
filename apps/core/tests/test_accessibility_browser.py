@@ -27,6 +27,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Category, Plan, Product
 from apps.core import ratelimit
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders import services
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import act, pay
@@ -111,10 +112,7 @@ def context_for(browser, live_server, width: int, user: User | None):
     if user:
         client = Client()
         client.force_login(user)
-        cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
-        context.add_cookies(
-            [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-        )
+        context.add_cookies(browser_cookies(client, live_server.url))
     return context
 
 

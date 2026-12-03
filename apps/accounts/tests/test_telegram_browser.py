@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from apps.accounts import telegram as links
 from apps.accounts.models import User
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -21,9 +22,7 @@ def test_linking_shows_the_bot_link_and_the_typed_fallback(
     settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
     client.force_login(User.objects.create_user("telegram-ui@example.test"))
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [{"name": "sessionid", "value": client.cookies["sessionid"].value, "url": live_server.url}]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     account = live_server.url + reverse("account")
     try:
@@ -60,9 +59,7 @@ def test_linking_works_where_the_browser_names_no_submitter(browser, live_server
     settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
     client.force_login(User.objects.create_user("telegram-old@example.test"))
     context = browser.new_context(viewport={"width": 390, "height": 1000})
-    context.add_cookies(
-        [{"name": "sessionid", "value": client.cookies["sessionid"].value, "url": live_server.url}]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("account"))
@@ -80,9 +77,7 @@ def test_a_refused_email_is_focused_where_it_is_said(browser, live_server, clien
 
     client.force_login(User.objects.create_user("profile-error@example.test"))
     context = browser.new_context(viewport={"width": 390, "height": 1000})
-    context.add_cookies(
-        [{"name": "sessionid", "value": client.cookies["sessionid"].value, "url": live_server.url}]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("account"))
@@ -106,9 +101,7 @@ def test_the_page_shows_the_link_once_the_bot_confirms_it(browser, live_server, 
     settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
     client.force_login(User.objects.create_user("telegram-wait@example.test"))
     context = browser.new_context(viewport={"width": 390, "height": 1000})
-    context.add_cookies(
-        [{"name": "sessionid", "value": client.cookies["sessionid"].value, "url": live_server.url}]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("account"))
