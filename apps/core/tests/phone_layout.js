@@ -132,8 +132,11 @@
       }
     }
     // A label inside a button, pill or tab broken over two lines. Inline links in a sentence wrap
-    // with it, so only controls that are boxes of their own count.
-    if (el.matches('a, button, summary, .badge') && s.display !== 'inline' &&
+    // with it, so only controls that are boxes of their own count; so does a link laid out as a
+    // tile, its name a caption under its logo, as app names sit under their icons.
+    const tile = el.matches('a') && s.display.endsWith('flex') && s.flexDirection.startsWith('column') &&
+      el.querySelector(':scope > img, :scope > svg, :scope > [aria-hidden="true"]');
+    if (el.matches('a, button, summary, .badge') && s.display !== 'inline' && !tile &&
         (!clear(s.backgroundColor) || s.backgroundImage !== 'none' ||
          ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(s[`border${k}Width`]) > 0))) {
       const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

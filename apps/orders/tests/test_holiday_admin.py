@@ -258,7 +258,7 @@ def test_the_delivery_link_and_page_agree_for_a_stopped_item(client, owner, buye
     assert f"{link}>تحویل</a>" not in order_body
     assert f"{link}>لغو و بازپرداخت</a>" in order_body
     body = client.get(url).content.decode()
-    assert "این محصول در صف انجام نیست" not in body
+    assert "این محصول در صف تحویل نیست" not in body
     assert 'name="step" value="preview"' not in body
     begin(owner)
     assert f"{link}>تحویل</a>" in client.get(order_url).content.decode()

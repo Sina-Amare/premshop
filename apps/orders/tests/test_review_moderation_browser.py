@@ -1,9 +1,9 @@
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_review_moderation import HOME_LABEL, panel_url, review_for
 
@@ -17,15 +17,7 @@ def test_moderation_from_the_panel_home_through_history(
     client = Client()
     client.force_login(operator)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     queue = panel_url()
     home = reverse("admin:index")
@@ -101,11 +93,11 @@ def test_moderation_from_the_panel_home_through_history(
         stale.screenshot(path=str(tmp_path / f"detail-stale-{width}.png"), full_page=True)
         stale.close()
 
-        reason = page.get_by_label("دلیل پنهان‌کردن نظر")
+        reason = page.get_by_label("دلیل پنهان کردن نظر")
         reason.focus()
         reason.press("End")
         expect(reason).to_have_value("private_information")
-        hide = page.get_by_role("button", name="پنهان‌کردن نظر")
+        hide = page.get_by_role("button", name="پنهان کردن نظر")
         hide.press("Enter")
         check("detail-hidden", detail, page.get_by_text("نظر پنهان شد.", exact=True))
         expect(hide).to_have_count(0)

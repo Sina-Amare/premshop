@@ -306,13 +306,9 @@ main :is(.prose,.rich) a:any-link:hover{border-color:var(--v-accent);background:
 .v-track.is-draggable::-webkit-scrollbar{display:none}
 .v-rail-controls button{width:44px;height:44px}
 .v-view-all{min-height:44px;font-size:13px}
-/* The home page's departments are grids that show every card: four across, three on a
-   narrow window, two on a phone. A rail hid all but four behind its arrows. */
-.v-category-section .v-track{grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-columns:auto;overflow:visible;scroll-snap-type:none;padding:0}
-@media(max-width:1150px){.v-category-section .v-track{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .v-category-section .pcard__cat{display:none}
 @media(max-width:760px){
-  .v-category-section .v-track{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-columns:auto;gap:12px;overflow:visible;scroll-snap-type:none;padding:0}
+  .v-category-section .v-track{grid-auto-columns:calc((100% - 12px)/2);gap:12px}
   .v-category-section .v-track .pcard__art,.v-offers-band .v-track .pcard__art{aspect-ratio:8/5}
   .v-category-section .pcard__body,.v-category-section .pcard__foot{padding:10px}
   .v-category-section .v-track .pcard__name{font-size:15px;line-height:1.7}
@@ -757,10 +753,8 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 /* On a phone's two-column grid the discount tag sat on the logo: the art starts below it. */
 @media(max-width:760px){.grid .pcard__art,.v-category-section .v-track .pcard__art{padding-block-start:24px}}
 /* Each department is a band of its own, opened by a banner in the department's colour with a small loop of what it sells. */
-.v-catalog{padding-block:0}
-.v-dept{padding-block:48px 56px;border-top:1px solid var(--v-line)}
-.v-dept:nth-child(odd),.v-offers-band+.v-catalog>.v-dept:nth-child(even){background:var(--v-soft)}
-.v-offers-band+.v-catalog>.v-dept:nth-child(odd){background:none}
+.v-catalog{padding-block:14px 0}
+.v-dept{padding-block:14px}
 .v-catalog+.v-faq-band{margin-top:0}
 :is(.v-dept,.v-dept-page) :is(.v-section__head,.v-dept-head).v-dept-banner{position:relative;overflow:hidden;height:112px;margin-bottom:26px;padding:0 28px 0 18px;border:0;border-radius:16px;justify-content:flex-start;color:#fff;background:radial-gradient(circle at 15% 50%,rgb(255 255 255/.16),transparent 45%),var(--dept,var(--v-ink))}
 :root{
@@ -921,7 +915,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__head .tile--lg.tile--mono{font-size:40px;color:var(--brand,var(--v-accent))}
 .pdp__head .pdp__title{font-size:36px}
 .pdp__head .badge--neutral{border-color:transparent;background:rgb(255 255 255/.82)}
-.pdp__lead{font-size:18px;line-height:1.95;color:var(--v-ink)}
+.pdp__lead{max-inline-size:34em;margin:8px 0 0;font-size:17px;line-height:1.9;color:var(--v-ink);text-wrap:balance}
 .pdp__facts.answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
 .pdp__facts .fact,.pdp__facts .fact+.fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:16px 18px;border:1px solid color-mix(in oklab,var(--dept,var(--v-accent)) 20%,white);border-radius:16px;background:color-mix(in oklab,var(--dept,var(--v-accent)) 7%,white)}
 .pdp__facts .fact::after{display:none}
@@ -976,11 +970,15 @@ svg.stars--big{inline-size:150px;block-size:30px}
 }
 .pdp__buy .buybox{border-radius:20px;box-shadow:inset 0 5px 0 var(--brand,var(--v-accent)),0 26px 50px -30px color-mix(in oklab,var(--brand,var(--v-accent)) 60%,transparent)}
 @media(max-width:760px){
-  .pdp__head{gap:16px;padding:20px 18px;border-radius:18px}
-  .pdp__head .tile--lg{width:72px;height:72px;border-radius:20px}
-  .pdp__head .tile--lg img{width:44px;height:44px}
+  /* The logo and name share a row; the line and the chips take the card's full width below. */
+  .pdp__head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 14px;padding:20px 18px;border-radius:18px}
+  .pdp__head>div{display:contents}
+  .pdp__head>div>*{position:relative;z-index:1;grid-column:1/-1}
+  .pdp__head>div>.pdp__title{grid-column:2}
+  .pdp__head .tile--lg{width:60px;height:60px;border-radius:18px}
+  .pdp__head .tile--lg img{width:36px;height:36px}
   .pdp__head .pdp__title{font-size:26px}
-  .pdp__lead{font-size:16px}
+  .pdp__lead{margin-block-start:14px;font-size:15px}
   .pdp__section{padding:0 18px 20px;border-radius:16px}
   .pdp__h2{margin:0 -18px 18px;padding:14px 18px;font-size:18px}
 }
@@ -1000,6 +998,8 @@ svg.stars--big{inline-size:150px;block-size:30px}
 .v-page-hero--light .page-head__intro a{color:var(--v-accent)}
 .v-page-hero--light .v-page-hero__mark{color:color-mix(in oklab,var(--v-accent) 16%,transparent)}
 .qa{display:grid;gap:12px;overflow:visible;border:0;border-radius:0}
+/* Each column stacks on its own, so an opened answer moves only the cards below it. */
+.qa__col{display:grid;gap:12px;align-content:start}
 .qa__item,.qa__item+.qa__item{overflow:hidden;border:1px solid var(--v-line);border-radius:16px;background:#fff;transition:border-color 160ms,box-shadow 160ms}
 .qa__item:hover{border-color:color-mix(in oklab,var(--v-accent) 40%,white)}
 .qa__item[open]{border-color:var(--v-accent);box-shadow:0 16px 32px -22px var(--v-accent)}
@@ -1670,4 +1670,123 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 @media(max-width:359px){
   /* The wordmark yields first, as in the compact header, so «ورود | ثبت‌نام» stays whole. */
   .v-header .v-brand span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+}
+
+/* «همه‌ی محصولات»: departments down one side and the chosen one's products as logo tiles
+   beside them, one click from any page. Wide screens open it as a panel under the bar; narrow
+   ones in the categories menu. Without the script every department shows, one under another. */
+.v-navline{position:relative}
+.v-all-menu>summary{list-style:none;cursor:pointer}
+.v-all-menu>summary::-webkit-details-marker{display:none}
+.v-all-menu>summary>.v-icon:last-child{width:12px;height:12px;transform:rotate(90deg);transition:transform 160ms}
+.v-all-menu[open]>summary{color:var(--v-accent)}
+.v-all-menu[open]>summary>.v-icon:last-child{transform:rotate(-90deg)}
+.v-all-menu__panel{position:absolute;inset-inline:0;top:100%;z-index:60;max-height:calc(100vh - var(--hdr-h,160px) - 16px);overflow-y:auto;overscroll-behavior:contain;padding-block:24px 8px;border-block:1px solid var(--v-line);background:#fff;box-shadow:0 28px 40px -28px #20252e50}
+.v-directory{display:grid;gap:22px}
+.v-directory.is-tabbed{grid-template-columns:250px minmax(0,1fr);gap:0 28px;align-items:start}
+.v-directory__tabs{display:flex;flex-direction:column;gap:3px;max-height:calc(100vh - var(--hdr-h,160px) - 64px);overflow-y:auto;overscroll-behavior:contain;padding-inline-end:14px;border-inline-end:1px solid var(--v-line)}
+.v-directory__tabs [role=tab]{display:flex;align-items:center;gap:11px;min-height:50px;padding:6px 10px;border:0;border-radius:14px;background:none;font:inherit;font-size:14px;font-weight:600;line-height:1.5;color:var(--v-ink);text-align:start;cursor:pointer;transition:background 140ms,color 140ms}
+.v-directory__tabs [role=tab]>.v-icon{box-sizing:border-box;flex:none;width:34px;height:34px;padding:8px;border-radius:11px;background:color-mix(in oklab,var(--dept) 12%,#fff);color:var(--dept);transition:background 140ms,color 140ms}
+.v-directory__tabs [role=tab]>span{flex:1;min-width:0}
+.v-directory__tabs small{flex:none;min-width:26px;padding:1px 8px;border-radius:999px;background:var(--v-soft);font-size:12px;font-weight:600;color:var(--v-text);text-align:center}
+.v-directory__tabs [role=tab]:hover{background:var(--v-soft)}
+.v-directory__tabs [role=tab][aria-selected=true]{background:color-mix(in oklab,var(--dept) 9%,#fff);color:var(--dept)}
+.v-directory__tabs [aria-selected=true]>.v-icon{background:var(--dept);color:#fff}
+.v-directory__tabs [aria-selected=true] small{background:#fff;color:var(--dept)}
+.v-directory__tabs [role=tab]:focus-visible{outline:2px solid var(--dept);outline-offset:-2px}
+.v-directory__group{min-width:0}
+.v-directory section>.v-directory__dept{display:flex;flex-wrap:wrap;align-items:center;gap:6px 11px;margin-block-end:14px;padding:8px 10px 8px 16px;border-radius:16px;background:color-mix(in oklab,var(--dept) 9%,#fff);font-size:16px;font-weight:700;line-height:1.5;color:var(--dept);white-space:normal;transition:background 140ms,color 140ms}
+.v-directory section>.v-directory__dept>.v-icon{box-sizing:border-box;flex:none;width:34px;height:34px;padding:8px;border-radius:11px;background:var(--dept);color:#fff}
+.v-directory__dept small{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;font-size:13px;font-weight:600}
+.v-directory__dept small .v-icon{width:14px;height:14px}
+.v-directory section>.v-directory__dept:hover{background:var(--dept);color:#fff}
+.v-directory section>.v-directory__dept:hover>.v-icon{background:rgb(255 255 255/.18)}
+.v-directory__list{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.v-directory li>.v-directory__tile{display:flex;flex-direction:column;align-items:center;gap:9px;height:100%;padding:16px 8px 13px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px var(--v-line);font-size:13px;font-weight:500;line-height:1.5;color:var(--v-ink);text-align:center;white-space:normal;overflow-wrap:anywhere;transition:box-shadow 160ms,transform 160ms}
+.v-directory li>.v-directory__tile:hover{background:#fff;color:var(--v-ink);box-shadow:inset 0 0 0 1.5px var(--dept),0 12px 22px -16px var(--dept);transform:translateY(-2px)}
+.v-directory li>.v-directory__tile:focus-visible{outline:2px solid var(--dept);outline-offset:2px}
+.v-directory__logo{display:grid;place-items:center;flex:none;width:50px;height:50px;border-radius:15px;background:#fff;box-shadow:0 0 0 1px var(--v-line),0 8px 16px -12px #20252e66;font-size:19px;font-weight:700;color:var(--dept)}
+.v-directory__logo img{width:30px;height:30px;object-fit:contain}
+.v-mobile-cats nav{width:min(400px,calc(100vw - 24px));max-height:min(76vh,640px);overflow-y:auto;overscroll-behavior:contain;padding:8px}
+.v-mobile-cats .v-directory.is-tabbed{grid-template-columns:92px minmax(0,1fr);gap:0 10px}
+.v-mobile-cats .v-directory__tabs{padding-inline-end:6px}
+/* With the tabs, the menu is one fixed height and each column scrolls on its own. */
+.v-mobile-cats nav:has(.v-directory.is-tabbed){display:flex;flex-direction:column;height:min(78vh,640px);max-height:none;overflow:hidden}
+.v-mobile-cats .v-directory.is-tabbed{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.v-mobile-cats .v-directory.is-tabbed>*{max-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.v-mobile-cats .v-directory.is-tabbed>*::-webkit-scrollbar{display:none}
+.v-mobile-cats nav .v-mobile-cats__faq{flex:none}
+.v-mobile-cats .v-directory__tabs [role=tab]{flex-direction:column;justify-content:center;gap:5px;min-height:76px;padding:8px 4px;font-size:12px;line-height:1.45;text-align:center}
+.v-mobile-cats .v-directory__tabs [role=tab]>span{flex:none}
+.v-mobile-cats .v-directory__tabs small{display:none}
+.v-mobile-cats .v-directory section>.v-directory__dept{gap:4px 8px;margin-block-end:10px;padding:6px 8px 6px 10px;border-radius:13px;font-size:14px}
+.v-mobile-cats .v-directory section>.v-directory__dept>.v-icon{width:28px;height:28px;padding:6px;border-radius:9px}
+.v-mobile-cats .v-directory__dept small{font-size:12px}
+.v-mobile-cats .v-directory__list{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.v-mobile-cats .v-directory li>.v-directory__tile{gap:6px;min-height:44px;padding:10px 4px 9px;border-radius:13px;font-size:12px;line-height:1.45}
+.v-mobile-cats .v-directory__logo{width:40px;height:40px;border-radius:12px}
+.v-mobile-cats .v-directory__logo img{width:24px;height:24px}
+
+/* Home sections: each a panel of its own, tinted with its colour and set apart from the next by
+   the page, holding one row that moves on by itself; arrows and a meter sit under it, and a last card leads to the department's other products. */
+.v-offers-band{background:none;border:0;padding-block:28px 0}
+.v-offers-band>.v-section{--dept:#c2410c}
+:is(.v-offers-band,.v-dept)>.v-section{padding:14px 14px 18px;border-radius:30px;background:linear-gradient(180deg,color-mix(in oklab,var(--dept) 11%,#fff),color-mix(in oklab,var(--dept) 3%,#fff) 72%);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--dept) 18%,#fff),0 34px 48px -44px color-mix(in oklab,var(--dept) 70%,transparent)}
+.v-offers-band .v-section__head.v-offer-banner,.v-dept .v-section__head.v-dept-banner{margin-bottom:18px;border-radius:20px}
+:is(.v-offers-band,.v-dept) .v-track{padding-block:2px 4px}
+:is(.v-offers-band,.v-dept) .pcard{border-color:color-mix(in oklab,var(--dept) 16%,#fff)}
+.v-rail-foot{display:flex;align-items:center;gap:16px;margin-top:14px;padding-inline:4px}
+.v-rail-foot .v-rail-meter{flex:1;margin:0}
+.v-rail-foot .v-rail-controls{margin:0}
+:is(.v-offers-band,.v-dept) .v-rail-meter{background:color-mix(in oklab,var(--dept) 16%,#fff)}
+:is(.v-offers-band,.v-dept) .v-rail-meter span{background:var(--dept)}
+.v-rail-foot .v-rail-controls button{border-color:color-mix(in oklab,var(--dept) 24%,#fff);background:#fff;color:var(--dept)}
+.v-rail-foot .v-rail-controls button:hover:not(:disabled){border-color:var(--dept);background:var(--dept);color:#fff}
+.v-rail-controls button:focus-visible{outline:2px solid var(--dept,var(--v-accent));outline-offset:2px}
+.v-offer-banner .v-rail-controls button:focus-visible{outline-color:#fff}
+.v-track>.v-rail-more{scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:100%;padding:22px 16px;border:1.5px dashed color-mix(in oklab,var(--dept) 40%,#fff);border-radius:18px;background:rgb(255 255 255/.7);color:var(--dept);text-align:center;transition:background 160ms,border-color 160ms}
+.v-rail-more__icon{display:grid;place-items:center;width:58px;height:58px;border-radius:18px;background:var(--dept);color:#fff;box-shadow:0 14px 24px -14px var(--dept)}
+.v-rail-more__icon .v-icon{width:28px;height:28px}
+.v-rail-more b{font-size:18px;line-height:1.5;color:var(--v-ink)}
+.v-rail-more>span:last-child{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+.v-rail-more>span:last-child .v-icon{width:15px;height:15px;transition:transform 160ms}
+.v-track>.v-rail-more:hover{border-color:var(--dept);background:#fff}
+.v-rail-more:hover>span:last-child .v-icon{transform:translateX(-4px)}
+.v-track>.v-rail-more:focus-visible{outline:2px solid var(--dept);outline-offset:2px}
+@media(max-width:760px){
+  /* On a phone the panels nearly reach the screen's edges and the row runs to the panel's, so
+     two cards fit with the edge of a third; a card keeps its logo, name, delivery, price and
+     way in, and leaves the longer description to its page. */
+  .v-offers-band{padding-block:16px 0}
+  .v-dept{padding-block:8px}
+  :is(.v-offers-band,.v-dept)>.v-section{width:calc(100% - 16px);padding:8px 0 12px;border-radius:24px}
+  .v-offers-band .v-section__head.v-offer-banner,.v-dept .v-section__head.v-dept-banner{margin-inline:8px}
+  :is(.v-offers-band,.v-dept) .v-track{grid-auto-columns:calc((100% - 20px)/2.12);gap:10px;padding-inline:10px;scroll-padding-inline:10px}
+  :is(.v-offers-band,.v-dept) .v-rail-foot{padding-inline:12px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__description{display:none}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__body,:is(.v-offers-band,.v-dept) .v-track .pcard__foot{padding:10px 11px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__name{font-size:14px;line-height:1.6}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__terms{margin-top:4px;font-size:11px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__foot .price__num{font-size:16px}
+  :is(.v-offers-band,.v-dept) .pcard .pcard__quick{gap:6px;margin:0 9px 9px;min-height:38px;font-size:12px}
+  /* The countdown keeps its ticking clock on one line; its words would only repeat the badge. */
+  :is(.v-offers-band,.v-dept) .v-track .pcard__promotion .deadline{gap:4px;padding:3px 6px;font-size:10.5px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__promotion .deadline__label{display:none}
+  /* The struck price takes a line of its own, so «از ۷۸۵٬۰۰۰ تومان» never breaks. */
+  :is(.v-offers-band,.v-dept) .v-track .pcard__price{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 4px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__price .price__cur{margin:0}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__price .price{display:contents}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__price .price__was{order:-1;flex-basis:100%;font-size:12px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__deal{font-size:11px;line-height:1.6}
+  /* The discount tag sits in the art's top corner and the logo starts below it. */
+  :is(.v-offers-band,.v-dept) .v-track .pcard__art{aspect-ratio:auto;height:112px;padding-block:30px 8px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__art img{max-inline-size:60px;max-block-size:60px}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__offer{inset-block-start:7px;inset-inline-start:7px;padding:0 6px;font-size:10px}
+  /* The banner's link keeps its arrow and its label for screen readers, leaving the name room. */
+  .v-dept .v-dept-more{width:38px;min-height:38px;padding:0;gap:0;justify-content:center;font-size:0}
+  .v-dept .v-dept-more .v-icon{width:16px;height:16px}
+  .v-offers-band .v-section__head.v-offer-banner,.v-dept .v-section__head.v-dept-banner{margin-bottom:12px;border-radius:15px}
+  .v-rail-foot{gap:10px;margin-top:10px}
+  .v-rail-more b{font-size:15px}
+  .v-rail-more__icon{width:46px;height:46px;border-radius:14px}
 }

@@ -12,6 +12,7 @@ from django.test import override_settings
 from django.urls import clear_url_caches, reverse
 
 import config.urls
+from apps.core.middleware import PANEL_COOKIE
 from apps.core.tests.test_site_url import PRODUCTION, load_prod
 
 PASSWORD = "a long enough passphrase"  # noqa: S105 — a fixture value, not a credential
@@ -63,10 +64,12 @@ def test_security_headers_present(production, client, settings):
     assert signed_in.status_code == 302
     for cookie in (
         form.cookies[settings.CSRF_COOKIE_NAME],
-        signed_in.cookies[settings.SESSION_COOKIE_NAME],
+        signed_in.cookies[PANEL_COOKIE],
     ):
         assert cookie["secure"] and cookie["httponly"], cookie.key
         assert cookie["samesite"] == "Lax", cookie.key
+    # The panel's own address, whatever ADMIN_PATH names it, so the browser sends it nowhere else.
+    assert signed_in.cookies[PANEL_COOKIE]["path"] == reverse("admin:index") != "/admin/"
 
 
 @pytest.mark.django_db

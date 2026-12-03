@@ -8,6 +8,7 @@ from django.test import Client
 from apps.cart.models import Cart, CartItem
 from apps.cart.services import GUEST_CART_ID
 from apps.core import sms
+from apps.core.middleware import PANEL_COOKIE
 
 pytestmark = pytest.mark.django_db
 
@@ -79,20 +80,29 @@ def test_logout_does_not_expose_account_cart_to_the_next_visitor(client, buyer, 
     assert CartItem.objects.get().quantity == 1
 
 
-@pytest.mark.parametrize("login", ["code", "admin"])
-def test_failed_merge_leaves_the_original_guest_session_usable(client, buyer, plan, login):
+def test_failed_merge_leaves_the_original_guest_session_usable(client, buyer, plan):
     client.post("/cart/add/", {"plan": plan.pk})
     original_key = client.session.session_key
-    if login == "admin":
-        buyer.is_staff = True
-        buyer.save(update_fields=["is_staff"])
-        url, data = "/admin/login/", {"username": buyer.phone, "password": "CartPassword!2026"}
-    else:
-        client.post("/login/code/", {"phone": buyer.phone})
-        url, data = "/login/code/verify/", {"code": mailed_code()}
+    client.post("/login/code/", {"phone": buyer.phone})
     with patch("apps.cart.signals.merge_carts", side_effect=RuntimeError("merge failed")):
         with pytest.raises(RuntimeError):
-            client.post(url, data)
+            client.post("/login/code/verify/", {"code": mailed_code()})
+    assert client.session.session_key == original_key
+    assert client.session[GUEST_CART_ID] == Cart.objects.get().pk
+    assert client.get("/cart/").context["cart"].lines[0].quantity == 1
+
+
+def test_the_panel_sign_in_leaves_the_shops_guest_cart_alone(client, buyer, plan):
+    """The panel's sign-in opens a session of its own, so the shop's guest cart is
+    neither merged into an operator's account nor lost."""
+    client.post("/cart/add/", {"plan": plan.pk})
+    original_key = client.session.session_key
+    buyer.is_staff = True
+    buyer.save(update_fields=["is_staff"])
+
+    client.post("/admin/login/", {"username": buyer.phone, "password": "CartPassword!2026"})
+
+    assert PANEL_COOKIE in client.cookies
     assert client.session.session_key == original_key
     assert client.session[GUEST_CART_ID] == Cart.objects.get().pk
     assert client.get("/cart/").context["cart"].lines[0].quantity == 1

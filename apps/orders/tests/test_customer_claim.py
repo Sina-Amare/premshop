@@ -214,7 +214,8 @@ def test_claim_post_is_owned_csrf_protected_and_validates_without_echoing_prose(
     order, item = delivered(buyer, plan, operator)
     client = Client()
     client.force_login(operator)
-    assert client.post(url(order, item)).status_code == 404
+    # The shop never signs an operator in: a visitor, sent to sign in.
+    assert client.post(url(order, item)).status_code == 302
     client.force_login(buyer)
     assert client.get(url(order, item)).status_code == 405
     strict = Client(enforce_csrf_checks=True)

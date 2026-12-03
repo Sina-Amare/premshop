@@ -70,3 +70,8 @@ def jalali_numeric(value: datetime | date | None) -> str:
 @register.filter(name="clock")
 def clock(seconds: int | None) -> str:
     return "" if seconds is None else formatting.format_clock(seconds)
+
+
+@register.filter(name="offer_clock")
+def offer_clock(seconds: int | None) -> str:
+    return "" if seconds is None else formatting.format_offer_clock(seconds)

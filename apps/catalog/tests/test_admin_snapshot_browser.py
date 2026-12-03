@@ -179,7 +179,7 @@ def test_plan_guidance_applies_to_costs_and_supplier_links(open_panel, product):
 
 def test_title_error_requires_removing_the_store_name(open_panel, product):
     page = open_panel(change_form(product))
-    page.locator(".panel-section-jumps a").filter(has_text="عنوان و توضیح سئو").click()
+    page.locator(".panel-section-jumps a").filter(has_text="نمایش در نتایج جستجو").click()
     page.fill("#id_seo_title", "PremShop Plus")
     with page.expect_navigation():
         page.locator("#submit-row button[name=_continue]").click()
@@ -357,7 +357,7 @@ def test_empty_field_preview_marks_its_real_position(open_panel, product, field)
     region = (
         "#before-buying"
         if field in {"refund_note", "usage_notes"}
-        else ("[data-preview-target=facts]" if field == "renewable" else ".pdp__main")
+        else ("[data-preview-target=facts]" if field == "renewable" else ".pdp__head")
     )
     expect(frame.locator(region).locator(".snapshot-placeholder")).to_have_count(1)
 

@@ -303,4 +303,60 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 html body .panel-notice__body a{color:inherit;text-decoration:underline}
 [data-mail-quota] :is(.panel-notice__body,.panel-notice__cue){line-height:inherit}
 [data-mail-quota] h2{display:flex;align-items:center;gap:8px}
+[data-mail-quota] .mail-quota__state{font-weight:600}
+/* A dark page gets the browser's dark list for a select, but each option kept
+   Unfold's light-theme ink, dark slate on dark grey. */
+html.dark select option{color:#f3f4f6;background-color:#1f2937}
+[data-mail-quota] .mail-quota__table{margin-block:6px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+[data-mail-quota] .mail-quota__table :is(th,td){padding:2px 0;padding-inline-end:28px;text-align:start;white-space:nowrap}
+[data-mail-quota] .mail-quota__table thead th{font-weight:600}
+[data-mail-quota] .mail-quota__table tbody th{font-weight:400}
 @media(max-width:520px){.order-expiry{flex-direction:column;gap:4px}}
+/* The order report and the support lookup: one plain page each, read top to bottom. */
+.report-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.report-lead,.report-note{margin-block:14px;color:var(--panel-text);line-height:1.9;max-inline-size:62rem}
+.report-note a,.report-table a{color:var(--panel-accent);text-decoration:underline}
+.report-result{margin-block:16px;padding:12px 16px;border:1px solid var(--panel-line);border-radius:8px;font-weight:600;line-height:1.9}
+.report-result[data-tone=problem]{border-color:var(--panel-problem-line);background:var(--panel-problem-bg);color:var(--panel-problem-text)}
+.report-result[data-tone=done]{border-color:var(--panel-done-line);background:var(--panel-done-bg);color:var(--panel-done-text)}
+.report-periods{display:flex;flex-wrap:wrap;gap:6px}
+.report-periods a{display:inline-flex;align-items:center;min-block-size:40px;padding-inline:14px;border:1px solid var(--panel-line);border-radius:999px;color:var(--panel-text)}
+.report-periods a[aria-current]{border-color:var(--panel-accent);background:var(--panel-accent);color:var(--panel-surface);font-weight:600}
+.report-count{color:var(--panel-text);font-size:13px}
+.report-block{margin-block-start:24px}
+.report-money>div{display:flex;flex-direction:column;gap:6px;padding:16px 18px;background:var(--panel-surface);border:1px solid var(--panel-line);border-radius:8px;color:var(--panel-text);font-size:13px}
+.report-money>div[data-tone=attention]{border-color:var(--panel-attention-line);background:var(--panel-attention-bg)}
+.report-money>div[data-tone=attention] strong{color:var(--panel-attention-text)}
+.report-money strong{font-size:22px}
+.report-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:12px 24px;margin-block:16px}
+.report-facts dt{color:var(--panel-text);font-size:13px}
+.report-facts dd{margin:0;color:var(--panel-ink);font-weight:600}
+.report-scroll{overflow-x:auto;margin-block:8px 16px}
+.report-table{inline-size:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.report-table :is(th,td){padding:10px 12px;border-block-end:1px solid var(--panel-line);text-align:start;vertical-align:middle}
+.report-table thead th{color:var(--panel-text);font-size:13px;font-weight:600;white-space:nowrap}
+.report-table td{color:var(--panel-ink)}
+/* On a phone each row is a small card of label and value, so no figure breaks mid-number. */
+@media(max-width:600px){
+  .report-table thead{display:none}
+  .report-table tr{display:grid;gap:6px;padding-block:12px;border-block-end:1px solid var(--panel-line)}
+  .report-table td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
+  .report-table td::before{content:attr(data-label);color:var(--panel-text);font-size:13px}
+}
+/* A read-only field's link (an order on a message page) was #3769dd on dark grey, 3.4:1. */
+html.dark .readonly a{color:var(--panel-accent)}
+/* Phones: a list's rows become cards of name and value, so no column hides off the edge, and
+   the header keeps only the page's own name; the order list keeps its own phone layout. */
+@media(max-width:600px){
+  body.change-list:not(.model-order) #result_list thead{display:none}
+  body.change-list:not(.model-order) #result_list :is(tbody,tr){display:block}
+  body.change-list:not(.model-order) #result_list tr{padding:10px 12px;border-block-end:1px solid var(--panel-line)}
+  body.change-list:not(.model-order) #result_list :is(td,th){display:flex;justify-content:space-between;align-items:flex-start;gap:12px;inline-size:auto;padding:4px 0;border:0;text-align:start;white-space:normal}
+  body.change-list:not(.model-order) #result_list :is(td,th)[data-label]::before{content:attr(data-label);flex:none;color:var(--panel-text);font-size:12px}
+  .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined{display:none}
+}
+.panel-list-note{margin-block:0 12px;color:var(--panel-text);line-height:1.9}
+/* Light-mode placeholders («تاریخ», «ساعت», «جستجو») read at 2.6:1 and under; this gray is 4.8:1. */
+html:not(.dark) :is(input,textarea)::placeholder{color:#6b7280;opacity:1}
+/* The product page runs past ten thousand pixels: its section links stay in reach. */
+@media(min-width:901px){.panel-section-jumps{position:sticky;top:0;z-index:20;background:var(--panel-surface)}}

@@ -57,7 +57,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | `core` | Shared infrastructure: the encrypted field, email sending and mail accounting, SMS sending, the rate limiter, Persian formatting filters, the restricted Markdown renderer, support details, middleware, error pages, the health check and the panel's admin site. |
 | `accounts` | The `User` model with the mobile number as identity, sign-in by SMS or linked Telegram code, the panel's password sign-in, and the account page. |
 | `catalog` | Categories, products, plans, page sections and questions; the price function, search, the publishing rule, the storefront pages, SEO and the catalogue editor in the panel. |
-| `cms` | Five legal and information pages, with drafts and staff previews ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
+| `cms` | Five legal and information pages, with drafts previewed in the panel ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
 | `cart` | Persistent guest and account carts, the merge at sign-in and the guest-cart purge. |
 | `orders` | Orders, items, their history, discount codes and redemptions: placement, cancellation and expiry, the customer order pages, public tracking, the invoice, the staff reveal of customer input, and the operator's delivery of account details. |
 | `payments` | Checkout, payment/refund records, operator-only manual confirmation and recording completed refund transfers through the order editor, and daily reconciliation. The gateway is not built yet. |
@@ -120,7 +120,7 @@ Each of these concerns has exactly one path through the code. A second path is a
 | `/faq/` | Frequently asked questions |
 | `/<slug>/` | A published legal or information page |
 
-A product page is assembled from the content model ([ADR-0028](decisions/0028-product-page-content-model.md)): facts the shop commits to live in fields, prose lives in ordered sections of six kinds (each drawn by `templates/catalog/sections/<kind>.html`), and questions are their own rows. A draft is a 404, except for staff with `catalog.view_product`, who see it as a preview marked `noindex` and `no-store`.
+A product page is assembled from the content model ([ADR-0028](decisions/0028-product-page-content-model.md)): facts the shop commits to live in fields, prose lives in ordered sections of six kinds (each drawn by `templates/catalog/sections/<kind>.html`), and questions are their own rows. A draft is a 404 for everyone. Staff with `catalog.view_product` preview a saved draft at the panel's address, marked `noindex` and `no-store`.
 
 Search folds the query and each product's stored `search_text` through the same normaliser, which handles Arabic-keyboard letters, half-spaces and Persian digits. An exact pass runs first, then a trigram word-similarity fallback at 0.45. A search that finds nothing lists the catalogue, so a misspelt name still leads to the product.
 
@@ -130,13 +130,15 @@ Each storefront listing and product page has a tested query budget. The home pag
 
 `/login/` is one flow for signing in and registering, with a mobile number and a six-digit code sent by SMS through SMS.ir (`core.sms`), or through a previously linked Telegram account (`accounts.telegram_codes`, [ADR-0031](decisions/0031-sign-in-by-phone.md)). SMS is the default and the registration route. Telegram requests get a conditional acknowledgement for every number and are delivered by the worker without exposing link eligibility. The number is the account's identity; email is an optional address for order mail. A customer signs in by code and has no password, and staff sign in only at the panel, with a password. A right code for a staff account gets the wrong-code answer, and the panel admits only a session its own password sign-in opened, so a code session stays out even on an account made staff later.
 
+The panel and the shop keep separate sessions ([ADR-0033](decisions/0033-panel-and-shop-sessions.md)). The panel's session lives in a cookie of its own, sent only to the panel's address, so signing in there signs nobody in on the shop, and signing out of one side leaves the other. The shop never runs a request as an operator: it ends any staff account's session it finds and serves the request as a visitor's (`core.middleware`).
+
 - **Codes** are stored hashed in Redis for ten minutes, with their deadline beside them. Each guess increments an attempt counter before the code is compared, and the code is spent by the one delete that removes it, so two requests carrying the right code cannot both sign in.
 - **Rate limits** on SMS apply per number and per IP address: one request per number every two minutes, five an hour and ten accepted sends a day, and per network ten requests an hour and twenty accepted sends a day. Telegram has separate two-minute/five-per-hour number limits and ten requests per network/hour, with no daily allowance. Its request never blocks the immediate SMS switch. The panel and both code channels share verification-attempt budgets.
 - **The shop's day of SMS** holds 300 accepted sends, because every message is paid for: the operator is emailed at the 100th, and past the ceiling no SMS code goes out until the window turns. Linked customers can still choose Telegram.
 - **Telegram delivery** preserves the previous live code until the provider accepts a replacement. A request and its captured link generation must still match before activation and verification. Successful sign-in queues deletion of the consumed message; neither sending nor deletion calls Telegram inside that sign-in request. Failure cannot undo a completed login.
 - **Redis failure** turns into a Persian 503 page. Sign-in never fails open, because that would allow unlimited guesses at a six-digit code.
 
-Signing in rotates the session and merges the visitor's guest cart into the account's (`cart.signals`, on `user_logged_in`), so every sign-in path gets the merge without asking for it.
+Signing in rotates the session and merges the visitor's guest cart into the account's (`cart.signals`, on `user_logged_in`), so every sign-in path gets the merge without asking for it. The panel's sign-in opens its own session, so it leaves a guest cart where it was.
 
 ### Cart
 

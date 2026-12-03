@@ -16,11 +16,12 @@
       {% include "catalog/_deadline.html" with plan=offer %}
     </div>
     {% endfor %}
-    {% for step in product|card_price_steps %}
+    {% with lead=product.discounted_plans.0 %}{% for step in product|card_price_steps %}
       {% if not forloop.first %}<template data-card-price data-left="{{ step.left }}">{% endif %}
-      {% include "catalog/_card_price.html" %}
+      {# The discount line above already names the plan it leads with. #}
+      {% if forloop.first and lead.pk == step.plan.pk %}{% include "catalog/_card_price.html" with named=True %}{% else %}{% include "catalog/_card_price.html" %}{% endif %}
       {% if not forloop.first %}</template>{% endif %}
-    {% empty %}<span class="badge badge--neutral">ناموجود</span>{% endfor %}
+    {% empty %}<span class="badge badge--neutral">ناموجود</span>{% endfor %}{% endwith %}
   </div>
 </a>
 {% if quick_plan_products %}<button type="button" class="pcard__quick" data-quick-open="{{ product.pk }}" aria-label="گزینه‌های خرید: {{ product.name }}" aria-haspopup="dialog" aria-controls="quick-plans" hidden>گزینه‌های خرید{% include 'storefront/icon.html' with name='arrow' %}</button>{% endif %}

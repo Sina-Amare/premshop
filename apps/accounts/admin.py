@@ -42,6 +42,12 @@ class PanelLoginForm(AuthenticationForm):
     sign in by phone, the account's username.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["username"].widget.attrs.update(
+            {"inputmode": "tel", "dir": "ltr", "data-format": "phone"}
+        )
+
     def clean(self) -> dict[str, Any]:
         typed = self.cleaned_data.get("username", "")
         try:
@@ -71,6 +77,19 @@ admin.site.login_form = PanelLoginForm
 
 
 class UserForm(forms.ModelForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if "phone" in self.fields:
+            self.fields["phone"].widget.attrs.update(
+                {"inputmode": "tel", "dir": "ltr", "data-format": "phone"}
+            )
+        if "is_staff" in self.fields:
+            # The switch alone opens nothing: the panel signs in by password only.
+            self.fields["is_staff"].help_text = _(
+                "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی"
+                " سرور ساخته می‌شوند، نه اینجا."
+            )
+
     def clean_phone(self) -> str | None:
         # One normal form, as the database insists; blank is no number at all.
         return normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
@@ -79,7 +98,7 @@ class UserForm(forms.ModelForm):
 @admin.register(User)
 class UserAdmin(ModelAdmin):
     form = UserForm
-    list_display = ["phone", "email", "is_verified", "joined", "is_active", "is_staff"]
+    list_display = ["number", "email", "is_verified", "joined", "is_active", "is_staff"]
     list_filter = ["is_verified", "is_active", "is_staff"]
     search_fields = ["phone", "email"]
     ordering = ["-date_joined"]
@@ -101,6 +120,11 @@ class UserAdmin(ModelAdmin):
             changed |= {"password", "is_verified"}
         if changed:
             obj.save(update_fields=changed)
+
+    # The row's link: with no number, the account's own name, so the row can still be opened.
+    @admin.display(description=_("شماره‌ی موبایل"), ordering="phone")
+    def number(self, obj: User) -> str:
+        return obj.phone or ("—" if obj.email else str(obj))
 
     @admin.display(description=_("تاریخ عضویت"), ordering="date_joined")
     def joined(self, obj: User) -> str:

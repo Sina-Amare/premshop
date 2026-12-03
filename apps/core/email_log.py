@@ -84,9 +84,19 @@ def _usage(cursor: Any, now: datetime) -> dict[str, Any]:
     }
 
 
+def _same_cycle(provider_start: datetime | None, month_start: datetime | None) -> bool:
+    # By day: until a new cycle's first send, SMTP2GO reports its start as the moment
+    # of each reading, later on the same day the shop's month starts.
+    return (
+        provider_start is not None
+        and month_start is not None
+        and provider_start.date() == month_start.date()
+    )
+
+
 def local_count_at(at: datetime, cycle_start: datetime) -> int | None:
     start, _, baseline = _month(at)
-    if start != cycle_start:
+    if not _same_cycle(cycle_start, start):
         return None
     with _cursor() as cursor:
         cursor.execute(
@@ -101,9 +111,9 @@ def _provider_total(cursor: Any, month_start: datetime) -> int:
     if not settings.SMTP2GO_API_KEY:
         return 0
     cursor.execute(
-        "SELECT used, started_at FROM core_mailcyclereading "
-        "WHERE cycle_start = %s AND used IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1",
-        [month_start],
+        "SELECT used, started_at FROM core_mailcyclereading WHERE cycle_start >= %s "
+        "AND cycle_start < %s AND used IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1",
+        [month_start, month_start + timedelta(days=1)],
     )
     row = cursor.fetchone()
     if row is None:
@@ -134,7 +144,7 @@ def _provider_status(cursor: Any, now: datetime, month_start: datetime | None) -
         error = "failed"
     elif read_at is None or now - read_at >= PROVIDER_MAX_AGE:
         error = "stale"
-    elif start != month_start:
+    elif not _same_cycle(start, month_start):
         error = "cycle"
     elif local is not None and abs(used - local) > PROVIDER_GAP:
         error = "gap"

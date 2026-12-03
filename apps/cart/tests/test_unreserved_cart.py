@@ -11,6 +11,7 @@ from apps.cart.tests.test_services import request_for
 from apps.catalog.admin import stock_levels
 from apps.catalog.models import Plan
 from apps.core import support
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = pytest.mark.django_db
 
@@ -113,15 +114,7 @@ def test_quantity_changes_and_removal_update_in_place(browser, live_server, clie
     Plan.objects.filter(pk=other.pk).update(is_available=False)
     page = browser.new_page(viewport={"width": 390, "height": 900})
     try:
-        page.context.add_cookies(
-            [
-                {
-                    "name": "sessionid",
-                    "value": client.cookies["sessionid"].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        page.context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/cart/")
         navigations = []
         page.on("framenavigated", lambda frame: navigations.append(frame.url))
@@ -152,15 +145,7 @@ def test_pending_cart_edit_keeps_focus_and_its_error_is_persistent(
     page = browser.new_page()
     held = []
     try:
-        page.context.add_cookies(
-            [
-                {
-                    "name": "sessionid",
-                    "value": client.cookies["sessionid"].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        page.context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/cart/")
         page.route("**/cart/quantity/", lambda route: held.append(route))
         more = page.locator('[name=step][value="1"]')
@@ -197,15 +182,7 @@ def test_successful_step_accepts_server_quantity_but_keeps_later_edits(
     page = browser.new_page()
     held = []
     try:
-        page.context.add_cookies(
-            [
-                {
-                    "name": "sessionid",
-                    "value": client.cookies["sessionid"].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        page.context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/cart/")
         page.route("**/cart/quantity/", lambda route: held.append(route))
         quantity = page.locator(".cart-quantity input[name=quantity]")
@@ -240,15 +217,7 @@ def test_minus_corrects_a_selection_above_current_stock(
     Plan.objects.filter(pk=plan.pk).update(stock_quantity=1)
     page = browser.new_page(java_script_enabled=javascript)
     try:
-        page.context.add_cookies(
-            [
-                {
-                    "name": "sessionid",
-                    "value": client.cookies["sessionid"].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        page.context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/cart/")
         expect(page.locator(".cart-summary__blocked")).to_be_visible()
         page.locator(".cart-stepper button").filter(has_text="−").click()

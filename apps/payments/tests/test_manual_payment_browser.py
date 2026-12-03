@@ -8,6 +8,7 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import Order
 from apps.orders.services import OrderLine, place_order
 
@@ -24,15 +25,7 @@ def test_operator_records_payment_and_customer_sees_queue(
     client = Client()
     client.force_login(operator)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     context.add_cookies(
         [{"name": settings.LANGUAGE_COOKIE_NAME, "value": language, "url": live_server.url}]
     )
@@ -43,7 +36,7 @@ def test_operator_records_payment_and_customer_sees_queue(
     reference_label = "شماره‌ی پیگیری بانک" if language == "fa" else "Bank reference"
     history_label = "پرداخت‌های سفارش" if language == "fa" else "Order payments"
     mismatch = (
-        "با مبلغ نهایی سفارش برابر باشد"
+        "با جمع نهایی سفارش برابر باشد"
         if language == "fa"
         else "The amount received must match the order total."
     )
@@ -79,15 +72,7 @@ def test_operator_records_payment_and_customer_sees_queue(
         expect(page.get_by_role("link", name=action, exact=True)).to_have_count(0)
         shot("confirmed", detail, history_label)
         client.force_login(buyer)
-        context.add_cookies(
-            [
-                {
-                    "name": settings.SESSION_COOKIE_NAME,
-                    "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                    "url": live_server.url,
-                }
-            ]
-        )
+        context.add_cookies(browser_cookies(client, live_server.url))
         customer = reverse("order-detail", args=[order.order_number])
         page.goto(live_server.url + customer)
         expect(page.locator("#order-next .badge")).to_have_text("در حال آماده‌سازی")
@@ -109,15 +94,7 @@ def test_payment_actions_follow_eligibility_on_long_and_empty_orders(
     client = Client()
     client.force_login(operator)
     context = browser.new_context(viewport={"width": width, "height": 1000})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     original = order.items.get().product_snapshot
     try:

@@ -6,7 +6,8 @@ import random
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import zip_longest
 
-from django.db.models import Prefetch
+from django.db.models import F, Prefetch, Window
+from django.db.models.functions import RowNumber
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -31,7 +32,7 @@ from apps.orders.models import Review
 SEARCH_RESULT_CAP = 50
 SUGGESTION_CAP = 5
 SUGGESTION_MIN_LENGTH = 2
-HOME_PRODUCT_CAP = 24
+HOME_RAIL_SIZE = 12
 ORBIT_SIZE = 12  # eight on the outer ring, four on the inner
 CATEGORY_SORTS = ("new", "cheap", "expensive")
 
@@ -59,12 +60,21 @@ def home(request: HttpRequest) -> HttpResponse:
         .filter(product_count__gt=0)
         .order_by("sort_order", "name")
     )
-    # Every active product, newest first. The cap was eight while the home
-    # page also carried a separate shelf of marks; now that the shelf is the
-    # hero, a count that says ۱۰ over a grid of eight is just a page
-    # contradicting itself. The cap comes back the moment the catalogue is
-    # bigger than one screen of scrolling, with paging behind it.
-    featured = _for_cards().order_by("-created_at")[:HOME_PRODUCT_CAP]
+    # Each department's rail: its newest products, ranked within the department
+    # in the same query, so a large department never crowds a small one off the
+    # page. The rest are a click away on the department's page.
+    featured = list(
+        _for_cards()
+        .annotate(
+            rank=Window(
+                RowNumber(),
+                partition_by=F("category_id"),
+                order_by=[F("created_at").desc(), F("pk").desc()],
+            )
+        )
+        .filter(rank__lte=HOME_RAIL_SIZE)
+        .order_by("-created_at", "-pk")
+    )
     # The shelf is every service the shop stocks, departments taking turns, in
     # one flat query; the hero's orbit shows its first twelve.
     index = list(Product.objects.public().order_by("created_at", "id").only("category_id"))
@@ -154,13 +164,17 @@ def category(request: HttpRequest, slug: str) -> HttpResponse:
 
 
 def product(request: HttpRequest, slug: str) -> HttpResponse:
-    may_preview = request.user.is_staff and request.user.has_perm("catalog.view_product")
+    return product_page(request, slug)
+
+
+def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> HttpResponse:
+    """A product's page; with `draft`, a saved draft's as well, for the panel's preview."""
     shown = _for_cards(Product.objects.filter(slug=slug)).prefetch_related(
         "specs", "sections", "questions"
     )
     obj = next(shown.public_pages(), None)
     public = obj is not None
-    if obj is None and may_preview:
+    if obj is None and draft:
         obj = shown.filter(status=Product.Status.DRAFT).first()
     if obj is None:
         raise Http404
@@ -203,8 +217,7 @@ def product(request: HttpRequest, slug: str) -> HttpResponse:
         },
     )
     if obj.status == Product.Status.DRAFT:
-        # The preview is on the public address, so nothing between here and the
-        # browser may keep it for whoever asks for that address next.
+        # Nothing between here and the operator's browser keeps an unpublished page.
         patch_cache_control(response, private=True, no_store=True)
     return response
 

@@ -15,7 +15,7 @@ class Page(models.Model):
         TERMS = "terms", _("قوانین خرید")
         REFUNDS = "refunds", _("لغو سفارش و بازگشت وجه")
         PRIVACY = "privacy", _("حریم خصوصی")
-        ABOUT = "about", _("درباره ما")
+        ABOUT = "about", _("درباره‌ی ما")
         CONTACT = "contact", _("تماس با ما")
 
     slug = models.SlugField(_("آدرس صفحه"), max_length=20, unique=True, choices=Slug.choices)
@@ -40,7 +40,7 @@ class Page(models.Model):
 
     class Meta:
         verbose_name = _("صفحه")
-        verbose_name_plural = _("صفحه‌ها")
+        verbose_name_plural = _("صفحه‌های فروشگاه")
         ordering = ("pk",)
         permissions = [("publish_page", "انتشار صفحه")]
         constraints = [

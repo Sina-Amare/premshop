@@ -41,6 +41,7 @@ from apps.catalog.models import (
     ProductSpec,
 )
 from apps.core import ratelimit
+from apps.core.tests.test_panel_session import panel_session
 
 pytestmark = pytest.mark.django_db
 
@@ -433,7 +434,7 @@ def test_publishing_is_in_the_products_history(client, operator, catalogue):
 
     published = history_of(draft)
     unpublished = history_of(live)
-    assert len(published) == 1 and "فعال" in published[0].get_change_message()
+    assert len(published) == 1 and "منتشرشده" in published[0].get_change_message()
     assert len(unpublished) == 1 and "پیش‌نویس" in unpublished[0].get_change_message()
     assert published[0].user == operator
     page = client.get(reverse("admin:catalog_product_history", args=[draft.pk]))
@@ -580,7 +581,7 @@ def test_a_plan_rule_is_reported_under_its_own_field(client, operator, catalogue
     body = response.content.decode()
     error = re.search(rf'<ul class="errorlist" id="id_{prefix}-promo_price_error">(.*?)</ul>', body)
     assert error, "the rule is not under the promotion field"
-    assert "قیمت با تخفیف باید بیشتر از صفر و کمتر از قیمت فروش باشد." in error.group(1)
+    assert "قیمت تخفیفی باید بیشتر از صفر و کمتر از قیمت فروش باشد." in error.group(1)
 
 
 def test_a_failed_save_says_so_in_persian(client, operator, catalogue):
@@ -624,7 +625,7 @@ def test_saving_a_plan_below_cost_warns(client, operator, catalogue):
     response = client.post(change_url(product), data, follow=True)
 
     warnings = [str(m) for m in response.context["messages"] if m.level_tag == "warning"]
-    assert warnings and "زیر قیمت خرید" in warnings[0], warnings
+    assert warnings and "زیر قیمت تأمین" in warnings[0], warnings
 
 
 def test_a_price_change_keeps_the_old_and_the_new_price(client, operator, catalogue):
@@ -909,7 +910,7 @@ def test_the_panel_refuses_the_eleventh_attempt_even_with_the_right_password(cli
         {"username": PANEL_PHONE, "password": PASSWORD, "next": "/admin/"},
     )
 
-    assert "_auth_user_id" not in client.session
+    assert "_auth_user_id" not in panel_session(client)
     assert services.TOO_MANY_ATTEMPTS in response.content.decode()
 
 
@@ -924,7 +925,7 @@ def test_the_panel_refuses_a_network_that_spent_its_budget(client, staff_account
         {"username": PANEL_PHONE, "password": PASSWORD, "next": "/admin/"},
     )
 
-    assert "_auth_user_id" not in client.session
+    assert "_auth_user_id" not in panel_session(client)
     assert services.TOO_MANY_FROM_NETWORK in response.content.decode()
 
 
@@ -938,11 +939,11 @@ def test_a_wrong_guess_never_buys_time_at_the_panel(client, staff_account):
         for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times - 1):
             panel_login(client, "wrong")
         panel_login(client, PASSWORD)
-        assert "_auth_user_id" not in client.session, "the eleventh attempt got in"
+        assert "_auth_user_id" not in panel_session(client), "the eleventh attempt got in"
 
         clock.shift(61)
         panel_login(client, PASSWORD)
-        assert "_auth_user_id" in client.session
+        assert "_auth_user_id" in panel_session(client)
 
 
 def test_the_panel_counts_per_number_whatever_its_spelling(client, staff_account):
@@ -951,7 +952,7 @@ def test_the_panel_counts_per_number_whatever_its_spelling(client, staff_account
 
     panel_login(client, PASSWORD)
 
-    assert "_auth_user_id" not in client.session
+    assert "_auth_user_id" not in panel_session(client)
 
 
 def test_the_panel_accepts_the_number_in_any_spelling(client, staff_account):
@@ -960,7 +961,7 @@ def test_the_panel_accepts_the_number_in_any_spelling(client, staff_account):
     )
 
     assert response.status_code == 302
-    assert client.session.get("_auth_user_id") == str(staff_account.pk)
+    assert panel_session(client).get("_auth_user_id") == str(staff_account.pk)
 
 
 def test_only_a_real_sign_in_clears_the_budget(client, staff_account):
@@ -973,7 +974,7 @@ def test_only_a_real_sign_in_clears_the_budget(client, staff_account):
 
     panel_login(client, PASSWORD)
 
-    assert "_auth_user_id" not in client.session
+    assert "_auth_user_id" not in panel_session(client)
 
 
 def test_signing_in_at_the_panel_clears_the_budget(client, staff_account):
@@ -1015,11 +1016,15 @@ def test_the_sign_in_boxes_keep_unfolds_styling(client):
         assert box and "border-base-200" in box.group(0), box
 
 
-def test_a_signed_in_customer_is_told_in_persian_why_the_panel_refused(client):
+def test_an_account_no_longer_staff_is_told_in_persian_why_the_panel_refused(client):
     """Django's own Persian: «…customer@example.testوارد شده اید. ولی اجازه
-    مشاهده صفحه فوق را نداریدو…»."""
-    customer = User.objects.create_user("customer@example.test", PASSWORD, phone="09127770002")
-    client.force_login(customer)
+    مشاهده صفحه فوق را نداریدو…». Only the panel's own sign-in reaches its page,
+    so the account is one taken off the staff while signed in."""
+    account = User.objects.create_user(
+        "customer@example.test", PASSWORD, phone="09127770002", is_staff=True
+    )
+    client.force_login(account)
+    User.objects.filter(pk=account.pk).update(is_staff=False)
 
     body = client.post(
         reverse("admin:login"), {"username": "09127770002", "password": PASSWORD}
@@ -1253,7 +1258,7 @@ def test_the_english_sidebar_and_path_are_english(client, english):
         for word in re.findall(r"<(?:h2|span)\b[^>]*>\s*([^<]+?)\s*<", sidebar)
         if not re.fullmatch(r"[a-z0-9_]+", word)
     ]
-    assert {"Shop", "Products", "Plans and prices", "Categories", "Customers", "Users"} <= set(
+    assert {"Shop", "Products", "Plans and prices", "Categories", "Accounts", "Users"} <= set(
         words
     ), words
     assert not [word for word in words if PERSIAN_LETTER.search(word)], words
@@ -1287,7 +1292,7 @@ def test_the_english_product_list_is_english(client, english, catalogue):
     options = re.findall(r'<select name="action".*?</select>', body, re.S)[0]
     assert not PERSIAN_LETTER.search(re.sub(r"<[^>]+>", "", options)), options
     badges = re.findall(r'<span class="panel-pill"[^>]*>\s*([^<]+?)\s*</span>', body)
-    assert {"Active", "Draft", "Unavailable"} <= set(badges), badges
+    assert {"Published", "Draft", "Unavailable"} <= set(badges), badges
 
 
 # --- The content model on the product form -----------------------------------
@@ -1321,7 +1326,8 @@ def test_the_form_refuses_to_publish_without_usage_notes(client, operator, catal
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
     # The form holds the refused «فعال»; the page it links to is still a preview.
-    assert page_link(body, "پیش‌نمایش نسخه‌ی ذخیره‌شده")
+    preview = reverse("admin:catalog_product_saved", args=[draft.pk])
+    assert page_link(body, "پیش‌نمایش نسخه‌ی ذخیره‌شده") == preview
 
 
 def test_not_applicable_publishes_from_the_form(client, operator, catalogue):
@@ -1603,14 +1609,21 @@ def page_link(body: str, label: str) -> str:
     "slug, label", [("draft", "پیش‌نمایش نسخه‌ی ذخیره‌شده"), ("live", "صفحه‌ی ذخیره‌شده در سایت")]
 )
 def test_the_product_form_links_to_the_page(client, operator, catalogue, slug, label):
-    """A draft's address shows staff a preview and everyone else a 404."""
-    body = client.get(change_url(catalogue[slug])).content.decode()
+    """A draft opens in the panel's preview, a live product at its own address."""
+    product = catalogue[slug]
+    body = client.get(change_url(product)).content.decode()
 
-    response = client.get(page_link(body, label))
+    link = page_link(body, label)
 
-    assert response.status_code == 302
-    assert response["Location"].endswith(f"/p/{slug}/")
-    assert client.get(response["Location"]).status_code == 200
+    expected = (
+        reverse("admin:catalog_product_saved", args=[product.pk])
+        if slug == "draft"
+        else f"/p/{slug}/"
+    )
+    assert link == expected
+    response = client.get(link)
+    assert response.status_code == 200
+    assert product.name in response.content.decode()
 
 
 def test_an_unavailable_product_offers_no_page_to_open(client, operator, catalogue):

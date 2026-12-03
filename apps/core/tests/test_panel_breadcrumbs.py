@@ -2,6 +2,8 @@ import re
 
 import pytest
 from django.conf import settings
+from django.contrib import admin
+from django.urls import reverse
 
 from apps.accounts.models import User
 
@@ -19,6 +21,9 @@ def test_every_sidebar_page_names_its_sidebar_group_as_its_breadcrumbs_root(clie
             response = client.get(str(item["link"]))
             assert response.status_code == 200, item["link"]
             root = CRUMB.search(response.content.decode())
-            assert root and root[1] == str(group["title"]), (item["link"], root and root[1])
+            # «خانه» is the panel's root, so its crumb is the panel's own name.
+            home = str(item["link"]) == reverse("admin:index")
+            expected = str(admin.site.index_title) if home else str(group["title"])
+            assert root and root[1] == expected, (item["link"], root and root[1])
             pages += 1
     assert pages >= 10, "positive control: the sidebar's pages were walked"

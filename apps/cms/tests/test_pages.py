@@ -4,10 +4,13 @@ import pytest
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import connection
+from django.http import HttpResponse
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import translation
 
 from apps.accounts.models import User
+from apps.cms import admin as cms_admin
 from apps.cms.models import Page
 
 pytestmark = pytest.mark.django_db
@@ -70,11 +73,15 @@ def test_a_draft_is_private_even_with_a_preview_parameter(client, page, role, qu
     assert "مبلغ پرداختی را کامل برمی‌گردانیم" not in response.content.decode()
 
 
-def test_only_authorized_staff_can_preview_at_the_public_address(client, settings, page):
+def saved_page(page: Page) -> str:
+    return reverse("admin:cms_page_saved", args=[page.pk])
+
+
+def test_only_authorized_staff_can_preview_in_the_panel(client, settings, page):
     settings.SITE_URL = "https://premshop.ir"
     client.force_login(staff("view_page"))
 
-    response = client.get(page.get_absolute_url())
+    response = client.get(saved_page(page))
     body = response.content.decode()
 
     assert response.status_code == 200
@@ -83,16 +90,47 @@ def test_only_authorized_staff_can_preview_at_the_public_address(client, setting
     assert '<meta name="robots" content="noindex">' in body
     assert response["X-Robots-Tag"] == "noindex, nofollow"
     assert {"private", "no-store"} <= set(response["Cache-Control"].split(", "))
-    assert "Cookie" in response["Vary"]
     assert 'rel="canonical"' not in body
     assert 'property="og:url"' not in body
+    assert client.get(page.get_absolute_url()).status_code == 404
     assert "مبلغ پرداختی را کامل برمی‌گردانیم" not in client.get(reverse("home")).content.decode()
+
+
+@pytest.mark.parametrize("role", ["anonymous", "customer-with-permission", "staff"])
+def test_no_one_else_opens_the_panels_preview(client, page, role):
+    if role != "anonymous":
+        user = staff("view_page") if role == "customer-with-permission" else staff()
+        user.is_staff = role == "staff"
+        user.save()
+        client.force_login(user)
+
+    response = client.get(saved_page(page))
+
+    assert response.status_code in (302, 403)
+    assert "مبلغ پرداختی را کامل برمی‌گردانیم" not in response.content.decode()
+
+
+def test_the_panels_preview_renders_in_the_shops_language(client, settings, page, monkeypatch):
+    """The panel may be in English; the page it previews is the shop's, in Persian."""
+    rendered_in = []
+
+    def page_response(request, obj):
+        rendered_in.append(translation.get_language())
+        return HttpResponse()
+
+    monkeypatch.setattr(cms_admin, "page_response", page_response)
+    client.force_login(staff("view_page"))
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+
+    assert client.get(saved_page(page)).status_code == 200
+    assert rendered_in == [settings.LANGUAGE_CODE]
 
 
 def test_staff_preview_cannot_be_reused_by_anonymous_visitors(client, page):
     client.force_login(staff("view_page"))
-    assert client.get(page.get_absolute_url()).status_code == 200
+    assert client.get(saved_page(page)).status_code == 200
     client.logout()
+    assert client.get(saved_page(page)).status_code == 302
     assert client.get(page.get_absolute_url()).status_code == 404
 
 
@@ -125,7 +163,7 @@ def test_operator_markdown_cannot_run_scripts(client, page):
     page.save()
     client.force_login(staff("view_page"))
 
-    body = client.get(page.get_absolute_url()).content.decode()
+    body = client.get(saved_page(page)).content.decode()
 
     assert "<script>alert(1)</script>" not in body
     assert 'href="javascript:' not in body
@@ -202,9 +240,18 @@ def test_authorized_publisher_can_publish_complete_content(client, page):
 
 def test_the_admin_opens_the_saved_page_for_preview(client, page):
     client.force_login(staff("view_page", "change_page"))
-    body = client.get(reverse("admin:cms_page_change", args=[page.pk])).content.decode()
-    assert page.get_absolute_url() in body
+    change = reverse("admin:cms_page_change", args=[page.pk])
+    body = client.get(change).content.decode()
+    assert f'href="{saved_page(page)}"' in body
+    # A draft's own address is a 404 until it is published, so nothing links there.
+    assert 'href="/refunds/"' not in body
+    assert "/refunds/" in body
     assert 'name="slug"' not in body
+    # Once published, the page's link is its public address.
+    Page.objects.filter(pk=page.pk).update(is_published=True)
+    published = client.get(change).content.decode()
+    assert saved_page(page) not in published
+    assert 'href="/refunds/"' in published
 
 
 def test_routes_are_limited_to_the_five_pages(client):

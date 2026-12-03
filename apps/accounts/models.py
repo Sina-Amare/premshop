@@ -80,7 +80,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         null=True,
         blank=True,
         help_text=_(
-            "با تغییر شماره، کاربر بی‌رمز از همه‌ی دستگاه‌ها خارج می‌شود. خالی = ورود ممکن نیست."
+            "با تغییر شماره، کاربری که رمز عبور ندارد از همه‌ی دستگاه‌ها خارج می‌شود. خالی = ورود ممکن نیست."
         ),
     )
 
@@ -122,7 +122,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         ]
 
     def __str__(self) -> str:
-        return self.get_username()
+        # An account whose number moved away may have neither; a blank name is a blank link.
+        return self.get_username() or str(_("بدون شماره و ایمیل"))
 
     def get_username(self) -> str:
         # Wherever Django or the panel names an account: its number, or the email

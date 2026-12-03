@@ -10,6 +10,7 @@ import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth.models import Permission
 from django.contrib.messages import get_messages
+from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.core.signals import got_request_exception
@@ -478,7 +479,8 @@ def test_preview_carries_values_only_inside_the_form(client, buyer, plan, operat
     assert response.headers["Referrer-Policy"] == "same-origin"
     assert not models.Delivery.objects.exists()
     assert list(get_messages(response.wsgi_request)) == []
-    assert VALUE not in repr(dict(client.session.items()))
+    # Every stored session, the panel's included: the operator's is under its own cookie.
+    assert not any(VALUE in repr(row.get_decoded()) for row in Session.objects.all())
     assert not any(VALUE.encode() in raw for raw in cache._cache.values())
     edit = client.post(delivery_url(item), form_data(item, "edit"))
     assert re.search(rf'name="value_1" value="{VALUE}"', edit.content.decode())

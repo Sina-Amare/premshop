@@ -136,7 +136,7 @@ def test_the_checks_reach_the_admin_form_in_persian(product):
     p = Plan(product=product, title="x", cost_price=1, sale_price=1000, promo_price=1000)
     with pytest.raises(ValidationError) as excinfo:
         p.full_clean()
-    assert "قیمت با تخفیف" in str(excinfo.value)
+    assert "قیمت تخفیفی" in str(excinfo.value)
 
 
 # --- The rest of data-model §3's CHECKs --------------------------------------

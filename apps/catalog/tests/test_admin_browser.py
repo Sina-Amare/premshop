@@ -31,6 +31,7 @@ from apps.catalog.models import (
 )
 from apps.core.formatting import format_jalali, format_toman
 from apps.core.tests.test_accessibility_browser import RUN_AXE, contrast
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -48,15 +49,12 @@ def open_panel(browser: Browser, live_server) -> Iterator[Callable[..., Page]]:
     operator = User.objects.create_superuser("operator@example.test")
     client = Client()
     client.force_login(operator)
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
     contexts = []
 
     def open_page(path: str, width: int = DESKTOP, height: int = 900) -> Page:
         context = browser.new_context(viewport={"width": width, "height": height})
         contexts.append(context)
-        context.add_cookies(
-            [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-        )
+        context.add_cookies(browser_cookies(client, live_server.url))
         page = context.new_page()
         page.set_default_timeout(QUICK)
         page.set_default_navigation_timeout(LOAD)
@@ -680,7 +678,8 @@ def test_the_sign_in_page_has_no_serious_accessibility_violation(browser, live_s
     try:
         page = context.new_page()
         page.goto(f"{live_server.url}/admin/login/")
-        page.fill("input[name=username]", "nobody@example.test")
+        # Staff sign in by number, and the field keeps only what a number can hold.
+        page.fill("input[name=username]", "09120000000")
         page.fill("input[name=password]", "wrong")
         with page.expect_navigation():
             page.click("button[type=submit]")

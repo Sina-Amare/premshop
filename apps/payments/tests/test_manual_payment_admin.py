@@ -166,6 +166,7 @@ def test_customer_sees_queue_without_reference_on_any_public_projection(
     client.force_login(operator)
     detail = reverse("admin:orders_order_change", args=[order.pk])
     assert reference in client.get(detail).content.decode()
+    client.logout()
     client.force_login(buyer)
     for name, args in (
         ("order-detail", [order.order_number]),

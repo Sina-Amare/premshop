@@ -133,7 +133,7 @@ def test_the_panels_password_rules_speak_the_shops_words(client, new, expected):
 
 def test_saving_the_account_page_writes_only_its_own_column(client):
     """A stale account form must not write back a password hash changed meanwhile."""
-    client.force_login(User.objects.create_user("operator@example.test", PASSWORD, is_staff=True))
+    client.force_login(User.objects.create_user("customer@example.test", phone=CUSTOMER))
 
     with CaptureQueriesContext(connection) as queries:
         client.post(reverse("account"), {"email": "operator@gmail.com"})

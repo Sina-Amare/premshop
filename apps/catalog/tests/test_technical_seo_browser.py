@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from apps.catalog.models import Product
 from apps.catalog.tests.test_technical_seo import product as product
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db, pytest.mark.browser]
 
@@ -54,15 +55,7 @@ def test_panel_shows_slug_editability_and_unavailable_page_reasons(
         product.name = "Adobe Creative Cloud"
     product.save()
     context = browser.new_context(viewport={"width": width, "height": 1100})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": admin_client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(admin_client, live_server.url))
     page = context.new_page()
     try:
         path = reverse("admin:catalog_product_change", args=[product.pk])

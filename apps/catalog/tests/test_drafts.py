@@ -3,10 +3,10 @@
 Every visitor-facing query goes through `Product.objects.public()`. These
 tests hold each road a product can take onto a page: the home page, its
 department, a search for it, a search miss, the suggestions under
-another product, and its own URL. The one exception is the operator's
-preview: a draft's own address opens for staff who may view products, marked
-as a draft, kept out of the index and out of every cache. `?preview=1` is
-tried on every road, so no parameter opens one for anyone else.
+another product, and its own URL, for the operator as well. The operator
+previews a saved draft at the panel's address instead, marked as a draft,
+kept out of the index and out of every cache. `?preview=1` is tried on every
+road, so no parameter opens one for anyone.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from django.conf import settings
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
@@ -105,18 +106,20 @@ def test_a_draft_is_on_no_page(visitor, shop, road, preview):
     assert "Hiddendept" not in body, url
 
 
-@pytest.mark.parametrize("visitor", ["anonymous", "customer", "staff"], indirect=True)
 @pytest.mark.parametrize("preview", ["", "?preview=1"])
 @pytest.mark.parametrize("slug", ["draft", "draft-two"])
 def test_a_draft_has_no_address(visitor, shop, slug, preview):
     assert visitor.get(reverse("product", args=[slug]) + preview).status_code == 404
 
 
-def test_the_operator_previews_a_draft_at_its_own_address(client, shop):
-    draft = Product.objects.get(slug="draft")
+def saved_page(slug: str) -> str:
+    return reverse("admin:catalog_product_saved", args=[Product.objects.get(slug=slug).pk])
+
+
+def test_the_operator_previews_a_saved_draft_in_the_panel(client, shop):
     client.force_login(operator())
 
-    response = client.get(draft.get_absolute_url())
+    response = client.get(saved_page("draft"))
     body = response.content.decode()
 
     assert response.status_code == 200
@@ -124,19 +127,38 @@ def test_the_operator_previews_a_draft_at_its_own_address(client, shop):
     assert 'class="badge badge--key">پیش‌نویس</span>' in body
     assert '<meta name="robots" content="noindex">' in body
     assert 'rel="canonical"' not in body
-    # The same address will be the public page: no cache may keep this one.
     assert {"private", "no-store"} <= {
         part.strip() for part in response["Cache-Control"].split(",")
     }
 
 
-def test_a_published_page_is_not_a_preview_even_for_the_operator(client, shop):
+@pytest.mark.parametrize("visitor", ["anonymous", "customer", "staff"], indirect=True)
+def test_no_one_else_opens_the_panels_preview(visitor, shop):
+    response = visitor.get(saved_page("draft"))
+
+    assert response.status_code in (302, 403)
+    assert DRAFT_NAME not in response.content.decode()
+
+
+def test_the_panels_preview_is_in_the_shops_language(client, shop):
+    """The panel may be in English; the page it previews is the shop's, in Persian."""
+    client.force_login(operator())
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+
+    body = client.get(saved_page("draft")).content.decode()
+
+    # A choice label with an English translation, unlike the page's own Persian text.
+    assert "اکانت آماده" in body
+    assert "Ready-made account" not in body
+
+
+def test_a_published_page_is_not_a_preview_even_in_the_panel(client, shop):
     client.force_login(operator())
 
-    response = client.get(reverse("product", args=["live"]))
+    response = client.get(saved_page("live"))
 
+    assert response.status_code == 200
     assert "پیش‌نویس" not in response.content.decode()
-    assert "no-store" not in response.get("Cache-Control", "")
 
 
 def test_an_unavailable_product_stays_hidden_even_from_the_operator(client, shop):
@@ -145,6 +167,7 @@ def test_an_unavailable_product_stays_hidden_even_from_the_operator(client, shop
     client.force_login(operator())
 
     assert client.get(reverse("product", args=["draft"])).status_code == 404
+    assert client.get(saved_page("draft")).status_code == 404
 
 
 def test_the_same_roads_carry_a_published_product(client, shop):

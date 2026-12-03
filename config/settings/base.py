@@ -160,7 +160,8 @@ MIDDLEWARE = [
     "apps.core.middleware.CacheUnavailableMiddleware",
     # Before anything reads the path or the query string.
     "apps.core.middleware.RejectNul",
-    "django.contrib.sessions.middleware.SessionMiddleware",
+    # Django's, with the panel's session in a cookie of its own (ADR-0033).
+    "apps.core.middleware.SessionPerSide",
     # Before the locale middleware, so the negotiation it runs never sees a
     # browser's Accept-Language unless the operator has actually chosen one,
     # and never sees the panel's choice outside the panel.
@@ -171,7 +172,8 @@ MIDDLEWARE = [
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Django's, with no staff account ever signed in on the shop's side.
+    "apps.core.middleware.AuthenticationPerSide",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -402,6 +404,7 @@ UNFOLD = {
     "SCRIPTS": [
         lambda request: static("js/admin.js"),
         lambda request: static("js/admin-experience.js"),
+        lambda request: static("js/input-format.js"),
     ],
     # The first page counts the catalogue and lists what needs the operator.
     "DASHBOARD_CALLBACK": "apps.catalog.dashboard.dashboard_callback",
@@ -433,9 +436,44 @@ UNFOLD = {
                 "separator": False,
                 "items": [
                     {
+                        # Only the logo led back to the panel's first page.
+                        "title": _("خانه"),
+                        "icon": "home",
+                        "link": reverse_lazy("admin:index"),
+                    },
+                    {
                         "title": _("سفارش‌ها"),
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:orders_order_changelist"),
+                        # Unfold lights every item whose link the address starts with, so the
+                        # order pages with a sidebar item of their own would light this one too.
+                        "active": lambda request: request.path.startswith(
+                            str(reverse_lazy("admin:orders_order_changelist"))
+                        )
+                        and not request.path.startswith(
+                            tuple(
+                                str(reverse_lazy(f"admin:orders_order_{name}"))
+                                for name in ("support_lookup", "report", "holiday")
+                            )
+                        ),
+                    },
+                    {
+                        # A customer's support identifier in, their order out.
+                        "title": _("جستجوی شناسه‌ی پشتیبانی"),
+                        "icon": "person_search",
+                        "link": reverse_lazy("admin:orders_order_support_lookup"),
+                        # The page admits view or change rights, as the order list does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
+                    },
+                    {
+                        # The bank-matching day view is reached from here, beside the money.
+                        "title": _("گزارش سفارش‌ها"),
+                        "icon": "monitoring",
+                        "link": reverse_lazy("admin:orders_order_report"),
+                        # The page admits view or change rights, as the order list does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
                     },
                     {
                         "title": _("بررسی نظرها"),
@@ -444,7 +482,7 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
                     },
                     {
-                        "title": _("تعطیلی"),
+                        "title": _("تعطیلی فروشگاه"),
                         "icon": "pause_circle",
                         "link": reverse_lazy("admin:orders_order_holiday"),
                         "permission": lambda request: request.user.has_perm(
@@ -452,33 +490,33 @@ UNFOLD = {
                         ),
                     },
                     {
-                        "title": _("تطبیق روزانه"),
-                        "icon": "account_balance",
-                        "link": reverse_lazy("admin:orders_order_reconciliation"),
-                        "permission": lambda request: request.user.has_perms(
-                            ["orders.view_order", "payments.view_payment", "payments.view_refund"]
-                        ),
-                    },
-                    {
                         "title": _("کدهای تخفیف"),
                         "icon": "local_offer",
                         "link": reverse_lazy("admin:orders_discountcode_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "orders.view_discountcode"
+                        ),
                     },
                     {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_product"),
                     },
                     {
                         # The one view of every price and margin side by side.
                         "title": capfirst(_("پلن‌ها و قیمت‌ها")),
                         "icon": "sell",
                         "link": reverse_lazy("admin:catalog_plan_changelist"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_plan"),
                     },
                     {
                         "title": capfirst(_("دسته‌بندی‌ها")),
                         "icon": "category",
                         "link": reverse_lazy("admin:catalog_category_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "catalog.view_category"
+                        ),
                     },
                     {
                         "title": _("صفحه‌های فروشگاه"),
@@ -511,13 +549,14 @@ UNFOLD = {
                 ],
             },
             {
-                "title": _("مشتریان"),
+                "title": _("حساب‌ها"),
                 "separator": True,
                 "items": [
                     {
                         "title": _("کاربران"),
                         "icon": "person",
                         "link": reverse_lazy("admin:accounts_user_changelist"),
+                        "permission": lambda request: request.user.has_perm("accounts.view_user"),
                     },
                 ],
             },

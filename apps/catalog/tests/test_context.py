@@ -24,4 +24,6 @@ def test_navigation_failure_does_not_break_error_rendering(rf):
     with patch.object(
         Category.objects, "annotate", side_effect=RuntimeError("database unavailable")
     ):
-        assert navigation(rf.get("/")) == {"nav_categories": []}
+        result = navigation(rf.get("/"))
+        assert result["nav_categories"] == []
+        assert list(result["nav_directory"]) == []

@@ -2,6 +2,8 @@
 
 **Status:** Accepted · 2026-10-29
 
+**Amendment — 2026-12-03: previews in the panel.** Staff with `cms.view_page` preview a saved page at the panel's address (`admin:cms_page_saved`), not at its eventual address. That address is a 404 until the page is published, because the shop never signs an operator in ([ADR-0033](0033-panel-and-shop-sessions.md)).
+
 **Context.** Legal copy must be read in the storefront before it becomes a public commitment. A staff flag alone does not authorize access to unpublished content.
 
 **Decision.** `cms.Page` holds the five legal/information pages in restricted Markdown through the existing core renderer. Its five URLs are fixed; editing a saved page cannot change its address. The app imports core only, and product questions remain in catalog.

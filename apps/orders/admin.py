@@ -44,6 +44,7 @@ from apps.core.formatting import (
 )
 from apps.core.ratelimit import client_ip
 from apps.orders import holiday
+from apps.orders import report as order_report
 from apps.orders import status as order_status
 from apps.orders.models import (
     ClaimDetail,
@@ -68,11 +69,13 @@ from apps.orders.services import (
     delay_supply,
     deliver_item,
     delivery_content,
+    find_support_order,
     input_escalation_cutoff,
     input_timeout_day,
     match_support_token,
     open_claim,
     operator_claim_reasons,
+    parse_support_token,
     receive_input,
     refund_amount,
     reject_claim,
@@ -83,7 +86,7 @@ from apps.orders.services import (
     reveal_customer_input,
     reveal_delivery,
 )
-from apps.payments.models import Refund
+from apps.payments.models import Payment, Refund
 
 admin.site.register(Review, ReviewAdmin)
 
@@ -165,7 +168,7 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
     tiles = [
         ("late", _("دیر شده"), "problem", f"{queue}?tab=queued"),
         ("stale", _("بیش از ۷ روز منتظر اطلاعات"), "problem", f"{queue}?tab=waiting"),
-        ("queued", _("در صف انجام"), "progress", f"{queue}?tab=queued"),
+        ("queued", _("در صف تحویل"), "progress", f"{queue}?tab=queued"),
         ("claims", _("درخواست تعویض"), "progress", f"{queue}?tab=claims"),
         ("waiting", _("منتظر اطلاعات مشتری"), "attention", f"{queue}?tab=waiting"),
         ("unpaid", _("منتظر پرداخت"), "attention", f"{queue}?tab=unpaid"),
@@ -231,6 +234,9 @@ def _next_step(
 
 
 class OrderChangeList(ChangeList):
+    # The header's «نمایش همه»: a bare "?" opens the default tab, the delivery queue.
+    show_all_query = "tab=all"
+
     def get_ordering(self, request: HttpRequest, queryset: QuerySet[Order]) -> Any:
         if "o" not in request.GET and queue_tab(request) != "all":
             return queryset.query.order_by
@@ -293,7 +299,7 @@ class OrderItemInline(TabularInline):
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
 
-    @admin.display(description=_("اطلاعات مشتری"))
+    @admin.display(description=_("اطلاعات فعال‌سازی"))
     def input_reveal(self, obj: OrderItem) -> str:
         if not obj.product_snapshot.get("requires_customer_input"):
             return "—"
@@ -369,14 +375,23 @@ class DeliveryForm(forms.Form):
         required=False,
         max_length=10,
         help_text=_("تاریخ شمسی، مثل ۱۴۰۵/۰۹/۱۵. خالی = اشتراک بی‌پایان."),
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "autocomplete": "off"}),
+        widget=forms.TextInput(
+            attrs={
+                "dir": "ltr",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+                "data-format": "date",
+            }
+        ),
     )
     actual_cost = forms.DecimalField(
         label=_("قیمت تأمین واقعی (تومان)"),
         max_digits=12,
         decimal_places=0,
         min_value=0,
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric"}),
+        widget=forms.TextInput(
+            attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "digits"}
+        ),
     )
 
     def __init__(
@@ -526,7 +541,121 @@ class OrderAdmin(ModelAdmin):
                 self.admin_site.admin_view(self.holiday_view),
                 name="orders_order_holiday",
             ),
+            path(
+                "support/",
+                self.admin_site.admin_view(self.support_lookup_view),
+                name="orders_order_support_lookup",
+            ),
+            path(
+                "report/",
+                self.admin_site.admin_view(self.report_view),
+                name="orders_order_report",
+            ),
         ] + super().get_urls()
+
+    @method_decorator(sensitive_post_parameters("support_token"))
+    def support_lookup_view(self, request: HttpRequest) -> HttpResponse:
+        """A support identifier in, its order out: the order, the customer, the payment.
+        What was typed is never echoed, and a miss says why it might have missed."""
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        outcome, order = "", None
+        if request.method == "POST":
+            token = parse_support_token(request.POST.get("support_token", ""))
+            if token is None:
+                outcome = "invalid"
+            else:
+                try:
+                    order = find_support_order(
+                        actor=cast(User, request.user),
+                        token=token,
+                        orders=self.get_queryset(request),
+                    )
+                except ImproperlyConfigured:
+                    # As the per-order check: an identifier that cannot be decrypted is no answer.
+                    outcome = "unavailable"
+                else:
+                    outcome = "missing" if order is None else "found"
+        context: dict[str, Any] = {
+            **self.admin_site.each_context(request),
+            "opts": self.opts,
+            "title": _("جستجوی شناسه‌ی پشتیبانی"),
+            "outcome": outcome,
+        }
+        if order is not None:
+            inline = OrderItemInline(Order, self.admin_site)
+            items = order.items.defer("customer_input").select_related("refund", "order")
+            context.update(
+                order=order,
+                placed=self.placed(order),
+                amount=self.amount(order),
+                discount=self.discount(order),
+                items=[
+                    {
+                        "purchase": inline.purchase(item),
+                        "status": inline.status_pill(item),
+                        "refund": inline.refund_state(item),
+                    }
+                    for item in items
+                ],
+                # As on the order page: the account's name for anyone, its contacts for who may
+                # see accounts, and the bank reference for who may see payments.
+                sees_account=request.user.has_perm("accounts.view_user"),
+                payments=(
+                    order.payments.filter(status=Payment.Status.VERIFIED)
+                    .select_related("matched_by")
+                    .order_by("verified_at")
+                    if request.user.has_perm("payments.view_payment")
+                    else None
+                ),
+            )
+        return _private(
+            render(
+                request,
+                "admin/orders/support_lookup.html",
+                context,
+                status=503 if outcome == "unavailable" else 200,
+            ),
+            referrer="same-origin",
+        )
+
+    def report_view(self, request: HttpRequest) -> HttpResponse:
+        """The shop on one page: work waiting, a period's money, its orders by state."""
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        user = cast(User, request.user)
+        key = request.GET.get("period", "")
+        key = key if key in order_report.PERIODS else order_report.DEFAULT_PERIOD
+        start = order_report.period_start(key, timezone.now())
+        orders = self.get_queryset(request)
+        sees_money = user.has_perms(["payments.view_payment", "payments.view_refund"])
+        context: dict[str, Any] = {
+            **self.admin_site.each_context(request),
+            "opts": self.opts,
+            "title": _("گزارش سفارش‌ها"),
+            "periods": [(name, label) for name, (label, _days) in order_report.PERIODS.items()],
+            "period": key,
+            "start": start,
+            "work": queue_overview(user),
+            "money": order_report.money(start, orders) if sees_money else None,
+            "groups": order_report.grouped_orders(start, orders),
+            "products": order_report.top_products(start, orders),
+            "row_limit": order_report.GROUP_ROWS,
+        }
+        for group in context["groups"]:
+            group["rows"] = [
+                {
+                    "order": order,
+                    "customer": self.customer(order),
+                    "amount": self.amount(order),
+                    "placed": self.placed(order),
+                    "states": self.item_states(order),
+                }
+                for order in group.pop("orders")
+            ]
+        return _private(render(request, "admin/orders/report.html", context))
 
     def holiday_view(self, request: HttpRequest) -> HttpResponse:
         """State, what pressing would do, a confirm step, then the record of past holidays."""
@@ -595,7 +724,7 @@ class OrderAdmin(ModelAdmin):
             {
                 **self.admin_site.each_context(request),
                 "opts": self.opts,
-                "title": _("تعطیلی"),
+                "title": _("تعطیلی فروشگاه"),
                 "facts": facts,
                 "elapsed": (
                     format_countdown(int(facts["elapsed"].total_seconds()))
@@ -791,7 +920,7 @@ class OrderAdmin(ModelAdmin):
                 )
             }
         else:
-            template, title = "admin/orders/input_reveal.html", _("اطلاعات مشتری")
+            template, title = "admin/orders/input_reveal.html", _("اطلاعات فعال‌سازی")
             context = {
                 "input_value": reveal_customer_input(
                     order_id=order_id, item_id=item_id, actor=actor, ip=ip
@@ -995,7 +1124,7 @@ class OrderAdmin(ModelAdmin):
         }
         names = [
             ("unpaid", _("منتظر پرداخت")),
-            ("queued", _("در صف انجام")),
+            ("queued", _("در صف تحویل")),
             ("waiting", _("منتظر اطلاعات مشتری")),
             ("claims", _("درخواست تعویض")),
             ("renewals", _("تمدید")),
@@ -1003,7 +1132,7 @@ class OrderAdmin(ModelAdmin):
         flags["renewals"] = _has_renewal()
         if request.user.has_perm("payments.view_refund"):
             flags["refunds"] = _owes_refund()
-            names.append(("refunds", _("بازپرداخت")))
+            names.append(("refunds", _("بازپرداخت در انتظار واریز")))
         counts = base.aggregate(**{name: Count("pk", filter=flag) for name, flag in flags.items()})
         tabs = []
         for name, label in (*names, ("all", _("همه‌ی سفارش‌ها"))):
@@ -1203,7 +1332,7 @@ class OrderAdmin(ModelAdmin):
                     if paused and item.status == OrderItem.Status.QUEUED:
                         text = str(_("در تعطیلی")) + "، " + text
                     elif paused:
-                        text = str(_("متوقف")) + "، " + text
+                        text = str(_("متوقف تا دریافت اطلاعات")) + "، " + text
                 elif item.status == OrderItem.Status.QUEUED:
                     text = str(_("مهلت ثبت نشده است"))
             refund = getattr(item, "refund", None)
@@ -1258,7 +1387,7 @@ class OrderAdmin(ModelAdmin):
     def amount(self, obj: Order) -> str:
         return format_toman(obj.total_amount)
 
-    @admin.display(description=_("جمع اقلام"))
+    @admin.display(description=_("جمع محصولات"))
     def subtotal_amount(self, obj: Order) -> str:
         return format_toman(obj.subtotal)
 
@@ -1268,7 +1397,7 @@ class OrderAdmin(ModelAdmin):
             return str(_("بدون تخفیف"))
         return format_toman(obj.discount_amount, with_unit=False) + " تومان"
 
-    @admin.display(description=_("وضعیت آیتم‌ها"))
+    @admin.display(description=_("وضعیت محصولات"))
     def item_states(self, obj: Order) -> str:
         states = dict.fromkeys(
             (order_status.item_tone(item), item.status, item.get_status_display())
@@ -1307,7 +1436,7 @@ class OrderAdmin(ModelAdmin):
                     format_html(
                         "<bdi>{}</bdi>، <bdi>{}</bdi>", event.item_name or "", event.item_plan or ""
                     ),
-                    _("آیتم %(number)s")
+                    _("محصول %(number)s")
                     % {"number": to_persian_digits(numbers[event.order_item_id])},
                     event.get_actor_display(),
                     (
@@ -1320,12 +1449,18 @@ class OrderAdmin(ModelAdmin):
                 for event in events
             ),
         )
+        if not rows:
+            return str(_("برای این سفارش هنوز چیزی ثبت نشده است."))
         return format_html('<ol class="order-timeline">{}</ol>', rows)
 
 
 class DiscountForm(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        if "code" in self.fields:
+            self.fields["code"].widget.attrs.update(
+                {"dir": "ltr", "autocapitalize": "characters", "data-format": "code"}
+            )
         self.fields["value"].label = _("میزان تخفیف")
         self.fields["scope"].label = _("روی کدام محصولات")
         self.fields["value"].help_text = _("تخفیف درصدی به درصد، تخفیف ثابت به تومان.")
@@ -1339,6 +1474,10 @@ class DiscountForm(forms.ModelForm):
         )
         self.fields["valid_from"].help_text = _("خالی = از همین حالا")
         self.fields["valid_until"].help_text = _("خالی = بدون پایان")
+        self.fields["is_active"].help_text = _(
+            "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود،"
+            " چون سفارش به آن وابسته است."
+        )
 
     def clean_code(self) -> str:
         code = str(self.cleaned_data["code"]).strip().upper()
@@ -1383,7 +1522,7 @@ class RedemptionInline(TabularInline):
     def used(self, obj: DiscountRedemption) -> str:
         return format_jalali(obj.created_at)
 
-    @admin.display(description=_("زمان آزادسازی"))
+    @admin.display(description=_("زمان آزاد شدن استفاده"))
     def released(self, obj: DiscountRedemption) -> str:
         return format_jalali(obj.released_at) if obj.released_at else "—"
 
@@ -1405,7 +1544,7 @@ class DiscountAdmin(ModelAdmin):
             return to_persian_digits(obj.value) + " " + _("درصد")
         return format_toman(obj.value)
 
-    @admin.display(description=_("تعداد استفاده‌ی فعال"))
+    @admin.display(description=_("تعداد استفاده، بدون سفارش‌های لغوشده"))
     def active_uses(self, obj: DiscountCode) -> str:
         return to_persian_digits(obj.used_count)
 
@@ -1431,4 +1570,10 @@ class DiscountAdmin(ModelAdmin):
         super().save_model(request, obj, form, change)
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return False
+        # A code an order used stays with that order's record; one never used can go.
+        return (
+            obj is not None
+            and super().has_delete_permission(request, obj)
+            and not Order.objects.filter(discount_code=obj).exists()
+            and not DiscountRedemption.objects.filter(discount_code=obj).exists()
+        )

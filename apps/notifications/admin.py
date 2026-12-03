@@ -1,8 +1,11 @@
+from typing import Any
+
 from django.contrib import admin
 from django.db.models import QuerySet
 from django.http import HttpRequest
+from django.template.defaultfilters import linebreaksbr
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, strip_tags
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
@@ -32,9 +35,34 @@ class NotificationAdmin(ModelAdmin):
         "smtp_shown",
     )
     list_filter = ("status", "channel", "template_name")
-    fields = readonly_fields = detail_fields(
-        Notification, {"id": _("شناسه"), "dedupe_key": _("کلید یکتای پیام")}
+    # The dedupe key is plumbing; a channel's fields show only on that channel's messages.
+    _SHOWN = tuple(
+        field
+        for field in detail_fields(Notification, {"id": _("شناسه")})
+        if field not in ("dedupe_key", "text_body")
     )
+    _EMAIL_ONLY = ("subject", "html_body", "smtp_code_shown")
+    _TELEGRAM_ONLY = ("chat_id",)
+
+    def get_fields(self, request: HttpRequest, obj: Notification | None = None) -> Any:
+        hidden = (
+            self._EMAIL_ONLY
+            if obj is not None and obj.channel == Notification.Channel.TELEGRAM
+            else self._TELEGRAM_ONLY
+        )
+        return tuple(
+            field for field in self._SHOWN if getattr(field, "__name__", field) not in hidden
+        ) + ("message_text",)
+
+    def get_readonly_fields(self, request: HttpRequest, obj: Notification | None = None) -> Any:
+        return self.get_fields(request, obj)
+
+    @admin.display(description=_("متن پیام"))
+    def message_text(self, obj: Notification) -> str:
+        # As the customer read it: the Telegram markup and email tags gone, the lines kept.
+        # Escaped after stripping: what is left of a message is text, never markup.
+        return linebreaksbr(strip_tags(obj.text_body), autoescape=True)
+
     actions = None
     list_select_related = ("order",)
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
@@ -17,6 +16,7 @@ from apps.accounts.tests.test_telegram_codes import queued as queued
 from apps.accounts.tests.test_telegram_codes import sent as sent
 from apps.core import ratelimit, sms
 from apps.core.tests.test_accessibility_browser import axe
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.tests.conftest import plan as plan
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -82,15 +82,7 @@ def test_checkout_keeps_its_long_cart_through_telegram_and_sms(
     client = Client()
     client.post(reverse("cart-add"), {"plan": plan.pk, "quantity": 2})
     context = browser.new_context(viewport={"width": width, "height": 900})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("checkout"))
@@ -139,15 +131,7 @@ def test_checkout_announces_a_second_telegram_send(
     client = Client()
     client.post(reverse("cart-add"), {"plan": plan.pk})
     context = browser.new_context(viewport={"width": width, "height": 900})
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     page.clock.install()
     try:

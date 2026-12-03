@@ -18,6 +18,7 @@ from django.urls import reverse
 from apps.accounts import otp, services, views
 from apps.accounts.models import User
 from apps.core import ratelimit, sms
+from apps.core.tests.test_panel_session import panel_session
 
 pytestmark = pytest.mark.django_db
 
@@ -237,7 +238,7 @@ def test_the_panel_signs_staff_in_by_phone_and_password(client):
 
     client.post(reverse("admin:login"), {"username": "0912 345 6789", "password": PASSWORD})
 
-    assert "_auth_user_id" in client.session
+    assert "_auth_user_id" in panel_session(client)
 
 
 def test_the_panel_does_not_take_an_email_for_a_username(client):
@@ -245,7 +246,7 @@ def test_the_panel_does_not_take_an_email_for_a_username(client):
 
     client.post(reverse("admin:login"), {"username": "operator@example.test", "password": PASSWORD})
 
-    assert "_auth_user_id" not in client.session
+    assert "_auth_user_id" not in panel_session(client)
 
 
 def test_the_bot_names_the_account_by_its_half_hidden_number():

@@ -128,6 +128,11 @@ def press(data, *, chat_type="private", telegram_id=555, username="buyer_tg"):
     }
 
 
+def last_sent(bot):
+    """The bot's last message, past the deletion of the customer's own command."""
+    return next(call for call in reversed(bot) if call[0] != "deleteMessage")
+
+
 def linked(user, telegram_id=555, username="buyer_tg"):
     User.objects.filter(pk=user.pk).update(
         telegram_id=telegram_id, telegram_username=username, telegram_linked_at=timezone.now()
@@ -137,7 +142,7 @@ def linked(user, telegram_id=555, username="buyer_tg"):
 def test_start_shows_the_masked_email_and_keeps_the_token(bot, user):
     token = links.start_link(user)
     links.handle_update(start(f"/start {token}"))
-    method, payload = bot[-1]
+    method, payload = last_sent(bot)
     assert method == "sendRichMessage" and payload["chat_id"] == 555
     assert f"<b>{emoji.ACCOUNT} حساب کاربری:</b> <code>b•••@example.test</code>" in body(payload)
     assert user.email not in body(payload)
@@ -300,7 +305,7 @@ def test_a_telegram_linked_elsewhere_moves_and_its_old_account_is_told(bot, user
 @pytest.mark.parametrize("text", ["/start", "سلام، سفارشم کی می‌رسد؟"])
 def test_anything_else_gets_a_pointer_to_the_account_page(bot, user, settings, text):
     links.handle_update(start(text))
-    method, payload = bot[-1]
+    method, payload = last_sent(bot)
     assert method == "sendRichMessage"
     buttons = payload["reply_markup"]["inline_keyboard"]
     framed(body(payload), buttons)
@@ -317,6 +322,15 @@ def test_anything_else_gets_a_pointer_to_the_account_page(bot, user, settings, t
         [{"text": f"{emoji.BUY} خرید از سایت", "url": settings.SITE_URL + reverse("home")}],
     ]
     assert User.objects.get(pk=user.pk).telegram_id is None
+
+
+def test_a_repeated_start_leaves_one_pointer_and_no_commands(bot, user):
+    links.handle_update(start("/start"))
+    links.handle_update(start("/start"))
+    sent = [method for method, _ in bot if method == "sendRichMessage"]
+    deleted = sorted(payload["message_id"] for method, payload in bot if method == "deleteMessage")
+    # Both commands (message 10) go, and the first pointer (99) once the second is sent.
+    assert len(sent) == 2 and deleted == [10, 10, 99]
 
 
 def test_the_waiting_page_can_ask_whether_the_link_went_through(bot, client, user):
@@ -552,7 +566,7 @@ def test_start_isolates_the_half_hidden_number_left_to_right(bot, user):
     User.objects.filter(pk=user.pk).update(phone="09123456789")
     user.refresh_from_db()
     links.handle_update(start(f"/start {links.start_link(user)}"))
-    text = body(bot[-1][1])
+    text = body(last_sent(bot)[1])
     assert "\N{LEFT-TO-RIGHT ISOLATE}۰۹۱۲•••۶۷۸۹\N{POP DIRECTIONAL ISOLATE}" in text
     assert "09123456789" not in text
 
@@ -561,6 +575,6 @@ def test_start_names_no_account_that_has_neither_number_nor_email(bot, user):
     token = links.start_link(user)
     User.objects.filter(pk=user.pk).update(phone=None, email="")
     links.handle_update(start(f"/start {token}"))
-    payload = bot[-1][1]
+    payload = last_sent(bot)[1]
     framed(body(payload), payload["reply_markup"]["inline_keyboard"], success=True)
     assert "<code>" not in body(payload) and "•••" not in body(payload)

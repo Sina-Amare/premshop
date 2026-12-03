@@ -1,7 +1,6 @@
 from datetime import timedelta
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -9,6 +8,7 @@ from playwright.sync_api import expect
 
 from apps.accounts.models import User
 from apps.core.formatting import to_persian_digits
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.tests.test_queue_admin import make_order
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -25,15 +25,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
     context = browser.new_context(
         viewport={"width": width, "height": 1000}, java_script_enabled=javascript
     )
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     listing = reverse("admin:orders_order_changelist")
     errors = []
@@ -50,7 +42,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
 
     try:
         page.goto(live_server.url + listing)
-        check("empty", "در صف انجام")
+        check("empty", "در صف تحویل")
         assert page.locator("#result_list tbody tr").count() == 0
         expect(page.get_by_text("فعلاً سفارشی در این فهرست نیست.", exact=True)).to_be_visible()
         plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
@@ -116,7 +108,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         expect(page.locator("#result_list tbody tr")).to_have_count(1)
         assert "tab=queued" in page.url and "q=queue-paging" in page.url
         expect(page.locator('.order-queue-pagination [aria-current="page"]')).to_have_text("۲")
-        check("pagination", "در صف انجام")
+        check("pagination", "در صف تحویل")
         assert not errors
     finally:
         context.close()

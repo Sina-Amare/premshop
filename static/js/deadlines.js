@@ -17,10 +17,12 @@
   var toFa = function (n) { return String(n).replace(/\d/g, function (d) { return FA[+d]; }); };
   var pad = function (n) { return n < 10 ? '0' + n : String(n); };
 
-  // The same shape the server renders (core.formatting.format_clock): hours
-  // keep counting past a day.
+  // The same shape the server renders (core.formatting.format_offer_clock):
+  // whole days, then the ticking clock; under a day, the clock alone.
   function text(left) {
-    return toFa(pad(Math.floor(left / 3600))) + ':' + toFa(pad(Math.floor((left % 3600) / 60))) + ':' + toFa(pad(left % 60));
+    var days = Math.floor(left / 86400), rest = left % 86400;
+    var clock = toFa(pad(Math.floor(rest / 3600))) + ':' + toFa(pad(Math.floor((rest % 3600) / 60))) + ':' + toFa(pad(rest % 60));
+    return days ? toFa(days) + ' روز و ' + clock : clock;
   }
 
   function register() {
@@ -75,7 +77,8 @@
       if (!el.isConnected) return false;
       var left = el.endsAt - now;
       if (left <= 0) { end(el); return false; }
-      if (el.classList.contains('deadline')) el.textContent = text(left) + ' مانده';
+      var time = el.classList.contains('deadline') && el.querySelector('.deadline__time');
+      if (time) time.textContent = text(left);
       return true;
     });
     if (!timed.length) { clearInterval(timer); timer = null; }

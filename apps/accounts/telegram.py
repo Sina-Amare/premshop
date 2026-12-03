@@ -259,31 +259,38 @@ def _messaged(message: dict[str, Any]) -> None:
     command, _, token = str(message.get("text") or "").partition(" ")
     token = token.strip()
     user = link_owner(token) if command == "/start" and token else None
+    linked = None if token else User.objects.filter(telegram_id=chat_id, is_active=True).first()
+    # Messages spend the presses' budget: each costs queries and Telegram calls, and a
+    # scripted /start loop would keep the one poll loop from other customers.
+    if not ratelimit.hit(ratelimit.TELEGRAM_PANEL_PRESSES, str(chat_id)):
+        return
     if user is not None:
         # The bot's one green button: the customer's own yes.
         button = {"text": CONFIRM_BUTTON, "callback_data": f"link:{token}", "style": "success"}
-        telegram.send_message(
-            chat_id,
-            CONFIRM.format(account=_account_line(user)),
-            buttons=[[button]],
-            rich=True,
-        )
+        _send_screen(chat_id, (CONFIRM.format(account=_account_line(user)), [[button]]))
     elif command == "/start" and token:
-        text, buttons = _expired()
-        telegram.send_message(chat_id, text, buttons=buttons, rich=True)
-    elif (linked := User.objects.filter(telegram_id=chat_id, is_active=True).first()) is not None:
-        # Messages spend the presses' budget: a panel costs queries and Telegram calls, and
-        # a scripted /start loop would keep the one poll loop from other customers.
-        if not ratelimit.hit(ratelimit.TELEGRAM_PANEL_PRESSES, str(chat_id)):
-            return
+        _send_screen(chat_id, _expired())
+    elif linked is not None:
         _open_panel(chat_id, linked)
-        if command.startswith("/"):
-            # The customer's own command goes too: the chat keeps the panel and the notices.
-            with suppress(telegram.TelegramError):
-                telegram.delete_message(chat_id, int(message["message_id"]))
     else:
-        text, buttons = _pointer()
-        telegram.send_message(chat_id, text, buttons=buttons, rich=True)
+        _send_screen(chat_id, _pointer())
+    if command.startswith("/"):
+        # The customer's own command goes too: the chat keeps one screen and the notices.
+        with suppress(telegram.TelegramError):
+            telegram.delete_message(chat_id, int(message["message_id"]))
+
+
+def _send_screen(chat_id: int, screen: Screen) -> None:
+    """Before a chat is linked it keeps one screen (the pointer, an expired link, the
+    confirmation): a new one retires the last, as a linked chat's panel does."""
+    text, buttons = screen
+    sent = telegram.send_message(chat_id, text, buttons=buttons, rich=True)
+    key = f"telegram-screen:{chat_id}"
+    previous = cache.get(key)
+    # Telegram deletes a bot's message only within 48 hours; past that _retire strips buttons.
+    cache.set(key, sent["message_id"], timeout=48 * 3600)
+    if previous:
+        _retire(chat_id, previous)
 
 
 def _show(callback: dict[str, Any], chat_id: int, message_id: int, screen: Screen) -> None:

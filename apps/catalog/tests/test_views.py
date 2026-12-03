@@ -22,10 +22,11 @@ pytestmark = pytest.mark.django_db
 # for: at 15, a query per plan on the product page still fit.
 # Includes one bounded query for published legal-page links (zero or five pages),
 # and one for the product's published reviews, however many there are.
-PRODUCT_PAGE_QUERY_BUDGET = 10
-CATEGORY_PAGE_QUERY_BUDGET = 5
+# Every storefront page also pays one for the header's «همه‌ی محصولات» menu.
+PRODUCT_PAGE_QUERY_BUDGET = 11
+CATEGORY_PAGE_QUERY_BUDGET = 6
 # The orbit costs two queries, and the scheduled banner costs one.
-HOME_PAGE_QUERY_BUDGET = 9
+HOME_PAGE_QUERY_BUDGET = 10
 
 
 @pytest.fixture
@@ -403,7 +404,7 @@ def test_a_promotional_price_strikes_its_original_on_the_card_and_the_page(clien
         prices = PRICE_COMPONENT.findall(body)
         assert prices, "the displayed prices were read"
         for markup in prices:
-            assert "badge--time" not in markup, "the figure itself is never amber"
+            assert "deadline" not in markup, "the figure itself is never amber"
 
 
 def test_prices_render_persian_digits_and_ascii_thousands_separator(client, product):
@@ -469,20 +470,20 @@ def test_an_empty_department_gets_no_heading(client, category, product):
     assert "خالی" not in body
 
 
-def test_a_department_the_cap_cut_off_gets_no_heading(client, category, product, monkeypatch):
-    """The grid is capped and the department list is not, so once the
-    catalogue outgrows one screen a department can have products and still
-    have nothing to show here. A heading over an empty grid is the visible
-    form of that."""
-    monkeypatch.setattr("apps.catalog.views.HOME_PRODUCT_CAP", 1)
-    make_product(Category.objects.create(name="گیفت کارت", slug="gift"), "steam-gift")
+def test_each_rail_shows_its_departments_newest_and_none_is_crowded_out(
+    client, category, product, monkeypatch
+):
+    """Each rail is ranked within its own department, so a department full of new
+    products never pushes an older, smaller one off the page."""
+    monkeypatch.setattr("apps.catalog.views.HOME_RAIL_SIZE", 1)
+    gift = Category.objects.create(name="گیفت کارت", slug="gift", sort_order=1)
+    make_product(gift, "steam-gift")
+    make_product(category, "copilot")
 
     response = client.get(reverse("home"))
-    body = response.content.decode()
 
-    shown = list(response.context["featured"])
-    assert len(shown) == 1
-    assert shelf_headings(body) == [shown[0].category.name]
+    assert sorted(p.slug for p in response.context["featured"]) == ["copilot", "steam-gift"]
+    assert shelf_headings(response.content.decode()) == [category.name, gift.name]
 
 
 def test_product_page_suggests_other_products(client, category, product):
@@ -580,8 +581,8 @@ def test_a_discount_with_a_deadline_shows_how_long_is_left(client, category):
 
     for url in (reverse("home"), reverse("product", args=[obj.slug])):
         body = client.get(url).content.decode()
-        assert "badge--time" in body, url
-        assert "مانده" in body, url
+        assert 'class="deadline"' in body, url
+        assert "تا پایان تخفیف" in body, url
         # Rendered by the server, so it is right with JavaScript off, and the
         # seconds travel beside it so the browser can tick without trusting
         # its own clock against the server's.
@@ -597,7 +598,7 @@ def test_a_discount_without_a_deadline_shows_no_clock(client, category):
 
     body = client.get(reverse("product", args=[obj.slug])).content.decode()
 
-    assert "badge--time" not in body
+    assert "deadline__time" not in body
     assert "۹۰,۰۰۰" in body, "the discount itself is still on the page"
 
 
@@ -610,19 +611,19 @@ def test_a_deadline_that_has_passed_is_neither_a_price_nor_a_clock(client, categ
 
     body = client.get(reverse("product", args=[obj.slug])).content.decode()
 
-    assert "badge--time" not in body
+    assert "deadline__time" not in body
     assert "۹۰,۰۰۰" not in body, "an expired promotion is not a price"
     assert "۲۰۰,۰۰۰" in body, "the sale price is what is charged"
 
 
-def test_a_long_discount_still_ticks_in_hours_minutes_and_seconds(client, category):
+def test_a_long_discount_counts_whole_days_then_a_ticking_clock(client, category):
     obj = make_product(category, "long", promo_price=Decimal("90000"))
     obj.plans.update(promo_ends_at=timezone.now() + timedelta(days=17, hours=4, minutes=30))
 
     body = client.get(reverse("product", args=[obj.slug])).content.decode()
 
-    badges = re.findall(r'class="badge badge--time deadline"[^>]*>([^<]*)<', body)
-    assert badges and all(re.fullmatch(r"۴۱۲:[۰-۹]{2}:[۰-۹]{2} مانده", b) for b in badges)
+    clocks = re.findall(r'class="deadline__time">([^<]*)<', body)
+    assert clocks and all(re.fullmatch(r"۱۷ روز و ۰۴:[۰-۹]{2}:[۰-۹]{2}", c) for c in clocks)
 
 
 # --- Search ---------------------------------------------------------------------
@@ -821,6 +822,9 @@ def test_every_product_shows_and_the_department_banner_always_links_out(
     body = client.get(reverse("home")).content.decode()
     catalog = body.split('id="products"', 1)[1].split("v-faq-band", 1)[0]
     assert f'href="/p/{product.slug}/"' in catalog and f'href="/p/{sibling.slug}/"' in catalog
-    assert "data-rail" not in catalog and catalog.count(link) == 1
-    monkeypatch.setattr("apps.catalog.views.HOME_PRODUCT_CAP", 1)
-    assert client.get(reverse("home")).content.decode().count(link) == 1
+    assert catalog.count("data-rail ") == 1 and catalog.count(link) == 1
+    # A rail shorter than its department still links out, once.
+    monkeypatch.setattr("apps.catalog.views.HOME_RAIL_SIZE", 1)
+    capped = client.get(reverse("home")).content.decode()
+    assert f'href="/p/{product.slug}/"' not in capped.split('id="products"', 1)[1]
+    assert capped.count(link) == 1

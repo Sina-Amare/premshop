@@ -148,7 +148,8 @@ def test_on_a_small_phone_nothing_in_the_row_wraps_or_overflows(browser, live_se
             const wrapped = [], outside = [];
             const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
             for (let node; (node = walker.nextNode());) {
-              if (!node.textContent.trim() || !node.parentElement.getClientRects().length) continue;
+              // Only what shows: a closed menu lays its text out in no width at all.
+              if (!node.textContent.trim() || !node.parentElement.checkVisibility()) continue;
               const range = document.createRange();
               range.selectNodeContents(node);
               if (new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1)

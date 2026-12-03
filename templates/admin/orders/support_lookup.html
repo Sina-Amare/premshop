@@ -1,0 +1,50 @@
+{% extends "admin/base_site.html" %}
+{% load i18n fa %}
+{% block content %}
+<section class="order-history" aria-labelledby="support-lookup-title">
+  <header><h2 id="support-lookup-title">{% translate "جستجوی شناسه‌ی پشتیبانی" %}</h2></header>
+  <p class="report-lead">{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود." %}</p>
+  <form method="post" class="order-payment-form" novalidate>{% csrf_token %}
+    <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus></div>
+    <button type="submit" class="order-input-action">{% translate "پیدا کردن سفارش" %}</button>
+  </form>
+  {% if outcome == "invalid" %}<p class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
+  {% elif outcome == "missing" %}<p class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. از مشتری بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>
+  {% elif outcome == "unavailable" %}<p class="report-result" data-tone="problem">{% translate "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." %}</p>
+  {% elif outcome == "found" %}<p class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|fa_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
+  <p class="report-note">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>{% endif %}
+</section>
+{% if order %}
+<section class="order-history" aria-labelledby="support-order-title">
+  <header class="report-head"><h2 id="support-order-title">{% translate "سفارش" %} {{ order.order_number|fa_digits }}</h2><a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "باز کردن صفحه‌ی سفارش" %}</a></header>
+  <dl class="report-facts">
+    <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ placed }}</dd></div>
+    <div><dt>{% translate "جمع نهایی" %}</dt><dd>{{ amount }}</dd></div>
+    <div><dt>{% translate "تخفیف" %}</dt><dd>{{ discount }}</dd></div>
+  </dl>
+  <div class="report-scroll"><table class="report-table">
+    <thead><tr><th scope="col">{% translate "محصول" %}</th><th scope="col">{% translate "وضعیت" %}</th><th scope="col">{% translate "بازپرداخت" %}</th></tr></thead>
+    <tbody>{% for item in items %}<tr><td data-label="{% translate 'محصول' %}">{{ item.purchase }}</td><td data-label="{% translate 'وضعیت' %}">{{ item.status }}</td><td data-label="{% translate 'بازپرداخت' %}">{{ item.refund }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="order-history" aria-labelledby="support-customer-title">
+  <header class="report-head"><h2 id="support-customer-title">{% translate "مشتری" %}</h2>{% if sees_account %}<a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب کاربری مشتری" %}</a>{% endif %}</header>
+  <dl class="report-facts">{% if sees_account %}
+    <div><dt>{% translate "شماره‌ی موبایل" %}</dt><dd>{% if order.user.phone %}<bdi dir="ltr">{{ order.user.phone|fa_digits }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
+    <div><dt>{% translate "ایمیل" %}</dt><dd>{% if order.user.email %}<bdi dir="ltr">{{ order.user.email }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
+    <div><dt>{% translate "تلگرام" %}</dt><dd>{% if order.user.telegram_username %}<bdi dir="ltr">@{{ order.user.telegram_username }}</bdi>{% elif order.user.telegram_id %}{% translate "وصل است" %}{% else %}{% translate "وصل نیست" %}{% endif %}</dd></div>
+    <div><dt>{% translate "حساب کاربری" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>{% else %}
+    <div><dt>{% translate "حساب کاربری" %}</dt><dd><bdi>{{ order.user|fa_digits }}</bdi></dd></div>{% endif %}
+  </dl>
+</section>
+{% if payments is not None %}<section class="order-history" aria-labelledby="support-payment-title">
+  <header><h2 id="support-payment-title">{% translate "پرداخت" %}</h2></header>
+  {% for payment in payments %}<dl class="report-facts">
+    <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ payment.verified_at|jalali }}، {{ payment.verified_at|date:'H:i'|fa_digits }}</dd></div>
+    <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></dd></div>
+    {% if payment.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi>{{ payment.matched_by }}</bdi></dd></div>{% endif %}
+  </dl>{% empty %}<p class="report-note">{% translate "پرداخت تأییدشده‌ای برای این سفارش ثبت نشده است." %}</p>{% endfor %}
+</section>{% endif %}
+{% endif %}
+{% endblock %}

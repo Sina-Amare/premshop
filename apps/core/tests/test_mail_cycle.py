@@ -80,6 +80,8 @@ def test_failed_poll_records_no_key_or_raw_response(monkeypatch, caplog, failure
         ("2026-12-02 00:00:00+00:00", 28, 0, "gap"),
         ("2026-12-02 00:00:00+00:00", 22, 15, "stale"),
         ("2026-12-01 00:00:00+00:00", 22, 0, "cycle"),
+        # A new cycle before its first send: SMTP2GO gives the reading's own time.
+        ("2026-12-02 09:53:40+00:00", 22, 0, ""),
     ],
 )
 def test_independent_provider_error_states(client, monkeypatch, start, used, elapsed, error):
@@ -137,4 +139,4 @@ def test_the_provider_count_keeps_its_place_after_the_latin_name():
         "provider_allowance": 1000,
     }
     html = render_to_string("admin/mail_quota_notice.html", {"tone": "info", "mail_quota": quota})
-    assert "SMTP2GO:" in html and "<bdi>۲۸</bdi>" in html
+    assert '<th scope="col">SMTP2GO</th>' in html and "<bdi>۲۸</bdi>" in html

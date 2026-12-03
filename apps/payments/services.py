@@ -61,7 +61,7 @@ def _payment_order(order_id: int) -> Order:
 
 def _received_amount(amount: Decimal, expected: Decimal) -> None:
     if not isinstance(amount, Decimal) or not amount.is_finite() or amount != expected:
-        raise ValidationError(_("مبلغ دریافتی باید با مبلغ نهایی سفارش برابر باشد."))
+        raise ValidationError(_("مبلغ دریافتی باید با جمع نهایی سفارش برابر باشد."))
 
 
 def _bank_reference(bank_ref: str) -> str:
