@@ -109,6 +109,19 @@ def test_an_unreadable_identifier_says_checking_is_not_possible_now(client, oper
     assert "هیچ سفارشی این شناسه را ندارد." not in response.content.decode()
 
 
+@pytest.mark.parametrize("codename", ["view_order", "change_order"])
+def test_the_sidebar_offers_the_lookup_and_report_to_whoever_may_open_them(client, codename):
+    from django.contrib.auth.models import Permission
+
+    staff = User.objects.create_user(f"{codename}@example.test", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename=codename))
+    client.force_login(staff)
+    home = client.get(reverse("admin:index")).content.decode()
+    for page in ("admin:orders_order_support_lookup", "admin:orders_order_report"):
+        assert client.get(reverse(page)).status_code == 200
+        assert f'href="{reverse(page)}"' in home, page
+
+
 def test_lookup_and_report_need_the_order_permission(client):
     client.force_login(User.objects.create_user("staff@example.test", is_staff=True))
     assert lookup(client, "ABCD EFGH JKMN").status_code == 403

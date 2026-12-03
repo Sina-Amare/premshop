@@ -460,14 +460,18 @@ UNFOLD = {
                         "title": _("جستجوی شناسه‌ی پشتیبانی"),
                         "icon": "person_search",
                         "link": reverse_lazy("admin:orders_order_support_lookup"),
-                        "permission": lambda request: request.user.has_perm("orders.view_order"),
+                        # The page admits view or change rights, as the order list does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
                     },
                     {
                         # The bank-matching day view is reached from here, beside the money.
                         "title": _("گزارش سفارش‌ها"),
                         "icon": "monitoring",
                         "link": reverse_lazy("admin:orders_order_report"),
-                        "permission": lambda request: request.user.has_perm("orders.view_order"),
+                        # The page admits view or change rights, as the order list does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
                     },
                     {
                         "title": _("بررسی نظرها"),
