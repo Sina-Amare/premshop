@@ -10,6 +10,7 @@
   </form>
   {% if outcome == "invalid" %}<p class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
   {% elif outcome == "missing" %}<p class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. از مشتری بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>
+  {% elif outcome == "unavailable" %}<p class="report-result" data-tone="problem">{% translate "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." %}</p>
   {% elif outcome == "found" %}<p class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|fa_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
   <p class="report-note">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>{% endif %}
 </section>

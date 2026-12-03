@@ -567,10 +567,17 @@ class OrderAdmin(ModelAdmin):
             if token is None:
                 outcome = "invalid"
             else:
-                order = find_support_order(
-                    actor=cast(User, request.user), token=token, orders=self.get_queryset(request)
-                )
-                outcome = "missing" if order is None else "found"
+                try:
+                    order = find_support_order(
+                        actor=cast(User, request.user),
+                        token=token,
+                        orders=self.get_queryset(request),
+                    )
+                except ImproperlyConfigured:
+                    # As the per-order check: an identifier that cannot be decrypted is no answer.
+                    outcome = "unavailable"
+                else:
+                    outcome = "missing" if order is None else "found"
         context: dict[str, Any] = {
             **self.admin_site.each_context(request),
             "opts": self.opts,
@@ -605,7 +612,13 @@ class OrderAdmin(ModelAdmin):
                 ),
             )
         return _private(
-            render(request, "admin/orders/support_lookup.html", context), referrer="same-origin"
+            render(
+                request,
+                "admin/orders/support_lookup.html",
+                context,
+                status=503 if outcome == "unavailable" else 200,
+            ),
+            referrer="same-origin",
         )
 
     def report_view(self, request: HttpRequest) -> HttpResponse:

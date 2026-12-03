@@ -90,6 +90,25 @@ def test_lookup_shows_the_customers_contacts_only_to_who_may_see_accounts(client
         assert shown in body, shown
 
 
+def test_an_unreadable_identifier_says_checking_is_not_possible_now(client, operator, plan):
+    from django.db import connection
+
+    from apps.orders.models import OrderSupportIdentifier
+
+    order = place_order(user=User.objects.create_user("a@example.test"), lines=[OrderLine(plan, 1)])
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"UPDATE {OrderSupportIdentifier._meta.db_table} SET support_token = %s"
+            " WHERE order_id = %s",
+            ["gAAAAAbroken", order.pk],
+        )
+    client.raise_request_exception = False
+    response = lookup(client, "ABCD EFGH JKMN")
+    assert response.status_code == 503
+    assert "بررسی شناسه فعلاً ممکن نیست." in response.content.decode()
+    assert "هیچ سفارشی این شناسه را ندارد." not in response.content.decode()
+
+
 def test_lookup_and_report_need_the_order_permission(client):
     client.force_login(User.objects.create_user("staff@example.test", is_staff=True))
     assert lookup(client, "ABCD EFGH JKMN").status_code == 403
