@@ -34,6 +34,8 @@ SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "input-format.js"
         ("phone", "0098 938 516 5679", "09385165679"),
         ("phone", "0912abc3456789", "0912abc3456789"),
         ("phone", "09941911533999", "09941911533999"),
+        ("phone", "09888888888", "09888888888"),
+        ("phone", "+98 988 888 8888", "+98 988 888 8888"),
         ("phone", "123", "123"),
     ],
 )
@@ -48,29 +50,48 @@ def test_a_formatted_field_never_glues_a_paste_into_another_value(browser, kind,
         page.close()
 
 
+FORMAT_HINT = "شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود."
+PREFIX_HINT = "پیش‌شماره‌ی موبایل درست نیست."
+
+
 @pytest.mark.parametrize(
-    ("typed", "kept", "hint_visible"),
+    ("typed", "kept", "expected_hint"),
     [
-        ("09941911533999", "09941911533", False),
-        ("093851656790", "09385165679", False),
-        ("۰۹۹۴۱۹۱۱۵۳۳۹", "09941911533", False),
-        ("0994-191-15339", "09941911533", False),
-        ("99419115339", "9941911533", False),
-        ("9899419115339", "989941911533", False),
-        ("98099419115339", "9809941911533", False),
-        ("+9899419115339", "+989941911533", False),
-        ("+98099419115339", "+9809941911533", False),
-        ("009899419115339", "00989941911533", False),
-        ("0098099419115339", "009809941911533", False),
-        ("1234124222222222222", "", True),
-        ("02122334455", "0", True),
-        ("+1234", "+", True),
-        ("000123", "00", True),
-        ("00994", "009", True),
-        ("00981", "0098", True),
+        ("09941911533999", "09941911533", None),
+        ("093851656790", "09385165679", None),
+        ("090012345679", "09001234567", None),
+        ("092312345679", "09231234567", None),
+        ("094112345679", "09411234567", None),
+        ("099812345679", "09981234567", None),
+        ("099912345679", "09991234567", None),
+        ("۰۹۹۴۱۹۱۱۵۳۳۹", "09941911533", None),
+        ("0994-191-15339", "09941911533", None),
+        ("99419115339", "9941911533", None),
+        ("9899419115339", "989941911533", None),
+        ("98099419115339", "9809941911533", None),
+        ("+9899419115339", "+989941911533", None),
+        ("+98099419115339", "+9809941911533", None),
+        ("009899419115339", "00989941911533", None),
+        ("0098099419115339", "009809941911533", None),
+        ("1234124222222222222", "", FORMAT_HINT),
+        ("02122334455", "0", FORMAT_HINT),
+        ("+1234", "+", FORMAT_HINT),
+        ("000123", "00", FORMAT_HINT),
+        ("00994", "009", FORMAT_HINT),
+        ("00981", "0098", FORMAT_HINT),
+        ("09888888888", "09", PREFIX_HINT),
+        ("09555555555", "09", PREFIX_HINT),
+        ("09666666666", "09", PREFIX_HINT),
+        ("09777777777", "09", PREFIX_HINT),
+        ("0906", "090", PREFIX_HINT),
+        ("0924", "092", PREFIX_HINT),
+        ("0942", "094", PREFIX_HINT),
+        ("0997", "099", PREFIX_HINT),
+        ("+9898", "+989", PREFIX_HINT),
+        ("988", "98", PREFIX_HINT),
     ],
 )
-def test_phone_typing_keeps_only_iranian_mobile_prefixes(browser, typed, kept, hint_visible):
+def test_phone_typing_keeps_only_iranian_mobile_prefixes(browser, typed, kept, expected_hint):
     page = browser.new_page()
     try:
         page.set_content('<input type="tel" maxlength="32" data-format="phone">')
@@ -81,9 +102,9 @@ def test_phone_typing_keeps_only_iranian_mobile_prefixes(browser, typed, kept, h
             page.keyboard.insert_text(ch)
         assert field.input_value() == kept
         hint = page.locator("[data-keyboard-hint]")
-        assert (hint.count() > 0 and hint.is_visible()) is hint_visible
-        if hint_visible:
-            assert hint.text_content() == "شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود."
+        assert (hint.count() > 0 and hint.is_visible()) is (expected_hint is not None)
+        if expected_hint is not None:
+            assert hint.text_content() == expected_hint
     finally:
         page.close()
 

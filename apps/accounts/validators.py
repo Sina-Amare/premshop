@@ -19,6 +19,11 @@ from django.core.exceptions import ValidationError
 from apps.core.formatting import to_persian_digits
 
 _MOBILE_FORMAT = "شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود."
+_MOBILE_PREFIX = "پیش‌شماره‌ی موبایل درست نیست."
+# Allocated Iranian mobile prefixes (0900-0905, 091x, 0920-0923, 093x, 0941, 0990-0996, 0998-0999);
+# keep in sync with static/js/input-format.js.
+# shortcut: operator prefix list is hardcoded, update when CRA allocates a new 09xx block.
+_MOBILE_CORE = re.compile(r"9(?:0[0-5]|[13][0-9]|2[0-3]|41|9[0-689])[0-9]{7}")
 
 PERSIAN_TO_ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
@@ -43,6 +48,8 @@ def normalize_mobile_phone(value: str) -> str:
     mobile = re.fullmatch(r"(?:\+98|0098|98)?0?(9[0-9]{9})", re.sub(r"[\s()-]", "", number))
     if not mobile:
         raise ValidationError(_MOBILE_FORMAT)
+    if not _MOBILE_CORE.fullmatch(mobile.group(1)):
+        raise ValidationError(_MOBILE_PREFIX)
     return "0" + mobile.group(1)
 
 

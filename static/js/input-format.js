@@ -21,12 +21,23 @@
     code: /[^A-Za-z0-9]/g
   };
   var LATIN = {email: true, username: true, code: true};
-  // The rule normalize_mobile_phone applies on the server, plus every valid prefix while typing.
-  var MOBILE = /^(?:\+98|0098|98)?0?(9\d{9})$/;
-  var MOBILE_PREFIX = /^(?:\+(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?|0(?:9\d{0,9}|0(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?)?|9(?:8(?:09\d{0,9}|9\d{0,9})|\d{0,9}))?$/;
+  // Allocated Iranian mobile prefixes (0900-0905, 091x, 0920-0923, 093x, 0941, 0990-0996, 0998-0999);
+  // keep in sync with apps/accounts/validators.py.
+  var MOBILE_SHAPE = /^(?:\+98|0098|98)?0?(9\d{9})$/;
+  var MOBILE = /^(?:\+98|0098|98)?0?(9(?:0[0-5]|[13]\d|2[0-3]|41|9[0-689])\d{7})$/;
+  var NAT_PREFIX = '9(?:0(?:[0-5]\\d{0,7})?|[13]\\d{0,8}|2(?:[0-3]\\d{0,7})?|4(?:1\\d{0,7})?|9(?:[0-689]\\d{0,7})?)?';
+  var CC_TAIL = '(?:0(?:' + NAT_PREFIX + ')?|' + NAT_PREFIX + ')?';
+  var MOBILE_PREFIX = new RegExp(
+    '^(?:\\+(?:9(?:8' + CC_TAIL + ')?)?'
+    + '|0(?:' + NAT_PREFIX + '|0(?:9(?:8' + CC_TAIL + ')?)?)?'
+    + '|98' + CC_TAIL
+    + '|' + NAT_PREFIX + ')?$'
+  );
+  var SHAPE_PREFIX = /^(?:\+(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?|0(?:9\d{0,9}|0(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?)?|9(?:8(?:09\d{0,9}|9\d{0,9})|\d{0,9}))?$/;
   var PHONE_SEPARATORS = /[\s()\-\p{Cf}]/gu;
   var KEYBOARD_HINT = 'کیبورد را انگلیسی کنید.';
   var PHONE_HINT = 'شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.';
+  var PHONE_PREFIX_HINT = 'پیش‌شماره‌ی موبایل درست نیست.';
   var lastPhone = new WeakMap();
 
   function latinDigits(s) {
@@ -112,14 +123,18 @@
         var whole = normalizePhone(typed);
         var valid = MOBILE.test(whole);
         if (valid || !whole) hint(field, false);
-        else if ((type === 'insertFromPaste' || type === 'insertFromDrop') && whole.trim()) hint(field, true, PHONE_HINT);
+        else if ((type === 'insertFromPaste' || type === 'insertFromDrop') && whole.trim()) {
+          var compact = latinDigits(whole).replace(PHONE_SEPARATORS, '');
+          hint(field, true, MOBILE_SHAPE.test(compact) ? PHONE_PREFIX_HINT : PHONE_HINT);
+        }
         if (whole !== typed) field.value = whole;
         return;
       }
       var candidate = clean('phone', typed);
       if (!MOBILE_PREFIX.test(candidate)) {
         var restored = prev ? prev.value : trimPhone(candidate);
-        hint(field, !(MOBILE.test(restored) && candidate.length > restored.length), PHONE_HINT);
+        var msg = SHAPE_PREFIX.test(candidate) ? PHONE_PREFIX_HINT : PHONE_HINT;
+        hint(field, !(MOBILE.test(restored) && candidate.length > restored.length), msg);
         field.value = restored;
         if (prev && prev.start != null) setRange(field, prev.start, prev.end);
         else setRange(field, restored.length);

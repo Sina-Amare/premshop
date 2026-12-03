@@ -288,7 +288,25 @@ def test_the_number_is_normalised_on_the_way_in(client, typed, stored):
     assert sms.outbox[-1][0] == stored
 
 
-@pytest.mark.parametrize("typed", ["abc", "0912abc3456789", "0912345678²", "02122334455", ""])
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "abc",
+        "0912abc3456789",
+        "0912345678²",
+        "02122334455",
+        "",
+        "09888888888",
+        "09512345678",
+        "09612345678",
+        "09712345678",
+        "09061234567",
+        "09241234567",
+        "09421234567",
+        "09971234567",
+        "+98 988 888 8888",
+    ],
+)
 def test_anything_but_an_iranian_mobile_is_refused_before_anything_is_sent(client, typed):
     """Letters used to be dropped in silence, and a superscript two passed
     str.isdigit(); a landline is a number no code can reach."""
