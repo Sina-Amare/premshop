@@ -154,7 +154,8 @@
 
     // A rail marked data-rail-auto moves on a card every few seconds and rewinds at the end. It
     // holds while pointed at or touched, while a key has moved focus into it, off screen and in a
-    // hidden tab, waits longer once a visitor has moved it, and never moves under reduced motion.
+    // hidden tab and while a dialog is open, waits longer once a visitor has moved it, and never
+    // moves under reduced motion.
     // It has no pause button: the owner's call, as for the orbit.
     if (!root.hasAttribute('data-rail-auto')) return;
     const STEP = 4500, AFTER_VISITOR = 9000;
@@ -174,6 +175,7 @@
     new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) wait(2500); }, {threshold:.5}).observe(track);
     setInterval(() => {
       if (pointed || touched || focused || !seen || document.hidden || reduced.matches) return;
+      if (document.documentElement.dataset.motion === 'off') return;
       if (maximum() < 3 || performance.now() < due) return;
       due = performance.now() + STEP;
       if (position() >= maximum() - 3) moveTo(0); else step(1);
