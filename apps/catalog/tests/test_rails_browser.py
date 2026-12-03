@@ -48,3 +48,31 @@ def test_offers_stay_still_after_focus_leaves_and_advance_manually(browser, live
         )
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_next_arrow_moves_a_department_row_a_card_at_a_time(browser, live_server, width):
+    # A phone's row is inset from its panel's edges; an arrow that measured cards from
+    # the track's border moved by the inset alone, and the snap pulled the row back.
+    category = Category.objects.create(name="محصولات", slug="services")
+    for i in range(8):
+        product = Product.objects.create(
+            category=category, name=f"Service {i}", slug=f"service-{i}", status="active"
+        )
+        Plan.objects.create(product=product, title="۱ ماهه", cost_price=100, sale_price=200)
+    page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+    try:
+        page.goto(live_server.url + "/")
+        rail = page.locator(".v-dept [data-rail]")
+        rail.scroll_into_view_if_needed()
+        track = rail.locator("[data-rail-track]")
+        step = track.evaluate(
+            "e=>{const [a,b]=e.querySelectorAll('.pcard');"
+            "return a.getBoundingClientRect().right-b.getBoundingClientRect().right}"
+        )
+        for presses in (1, 2):
+            rail.locator("[data-rail-next]").click()
+            page.wait_for_timeout(400)
+            assert abs(track.evaluate("e=>e.scrollLeft")) == pytest.approx(presses * step, abs=4)
+    finally:
+        page.close()

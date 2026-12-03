@@ -83,9 +83,11 @@
     };
     const step = direction => {
       const box = track.getBoundingClientRect(), offset = position();
+      // Cards are measured from where the snap puts them, inside the row's inset.
+      const inset = parseFloat(getComputedStyle(track).scrollPaddingInlineStart) || 0;
       const points = cards.map(card => {
         const rect = card.getBoundingClientRect();
-        return Math.min(maximum(), Math.max(0, offset + (rtl ? box.right - rect.right : rect.left - box.left)));
+        return Math.min(maximum(), Math.max(0, offset - inset + (rtl ? box.right - rect.right : rect.left - box.left)));
       });
       const here = position();
       const target = direction > 0 ? points.find(value => value > here + 3) : points.reverse().find(value => value < here - 3);
