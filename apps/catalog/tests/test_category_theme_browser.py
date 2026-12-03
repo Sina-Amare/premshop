@@ -42,8 +42,21 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, categ
             nav.locator("summary").press("Enter")
             dropdown = nav.locator("nav").bounding_box()
             assert 0 <= dropdown["x"] <= dropdown["x"] + dropdown["width"] <= width
-        expect(nav.locator('a[href="/#products"]')).to_have_text("همه‌ی محصولات")
-        links = nav.locator("a[data-dept]")
+        if width > 1150:
+            # «همه‌ی محصولات» opens every department with its products, by logo and name.
+            menu = page.locator(".v-all-menu")
+            expect(menu.locator("summary")).to_have_text("همه‌ی محصولات")
+            menu.locator("summary").press("Enter")
+            panel = menu.locator(".v-all-menu__panel").bounding_box()
+            assert 0 <= panel["x"] <= panel["x"] + panel["width"] <= width
+            expect(menu.locator(".v-directory__dept")).to_have_count(7)
+            expect(menu.locator('.v-directory__list a[href="/p/product-media/"]')).to_have_count(2)
+            menu.locator("summary").press("Escape")
+            expect(menu).not_to_have_attribute("open", "")
+            links = nav.locator(":scope > a[data-dept]")
+        else:
+            links = nav.locator(".v-directory__dept")
+            expect(nav.locator('.v-directory__list a[href="/p/product-media/"]')).to_have_count(2)
         expect(links).to_have_count(7)
         expected_links = [f"/c/{slug}/" for slug, *_ in CATEGORIES]
         assert links.evaluate_all("nodes => nodes.map(node => node.getAttribute('href'))") == (
@@ -111,7 +124,7 @@ def test_a_long_edited_category_name_fits_the_header(browser, live_server, categ
             faq = page.locator(".v-help").bounding_box()
             assert faq["x"] >= row["x"]
             assert nav.bounding_box()["x"] >= faq["x"] + faq["width"]
-        assert nav.locator("a[data-dept]").evaluate_all(
+        assert nav.locator(":scope > a[data-dept], .v-directory__dept").evaluate_all(
             """(links, width) => links.every(link => {
                 const box = link.getBoundingClientRect();
                 return box.left >= 0 && box.right <= width && link.scrollWidth <= link.clientWidth;

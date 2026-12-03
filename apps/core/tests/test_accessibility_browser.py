@@ -365,7 +365,7 @@ def test_no_focus_ring_is_cut_off_by_its_container(browser, live_server, shop):
             # «+»: at one, «−» is disabled and takes no focus.
             ("/p/chatgpt-plus/", ".stepper__btn[data-step='1']"),
             ("/p/chatgpt-plus/", ".stepper__input"),
-            ("/", ".v-desktop-cats a"),
+            ("/", ".v-desktop-cats .v-all"),
         ]:
             page.goto(f"{live_server.url}{path}")
             assert page.evaluate(STYLED)

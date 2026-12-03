@@ -6,7 +6,7 @@
     document.documentElement.style.setProperty('--hdr-h', `${height}px`);
   }).observe(header);
 
-  document.querySelectorAll('.v-mobile-cats').forEach(menu => {
+  document.querySelectorAll('.v-mobile-cats, .v-all-menu').forEach(menu => {
     menu.addEventListener('keydown', event => {
       if (event.key === 'Escape' && menu.open) {
         menu.open = false;

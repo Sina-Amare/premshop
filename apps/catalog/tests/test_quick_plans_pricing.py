@@ -107,7 +107,8 @@ def test_the_sheet_still_only_links_each_plan_to_its_product_page(client, spotif
 def test_the_monthly_line_reads_the_plans_already_fetched(
     client, spotify, django_assert_num_queries
 ):
-    with django_assert_num_queries(9):  # Includes legal-page navigation and the scheduled banner.
+    # Includes legal-page navigation, the scheduled banner and the header's product menu.
+    with django_assert_num_queries(10):
         body = client.get(reverse("home")).content.decode()
     assert QUARTER in _text(_sheet(body))
 

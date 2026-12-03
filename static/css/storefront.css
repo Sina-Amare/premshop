@@ -1677,3 +1677,29 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   /* The wordmark yields first, as in the compact header, so «ورود | ثبت‌نام» stays whole. */
   .v-header .v-brand span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 }
+
+/* «همه‌ی محصولات»: every department with its products by logo, one click from any page.
+   Wide screens open it as a panel under the bar; narrow ones list it in the categories menu. */
+.v-navline{position:relative}
+.v-all-menu>summary{list-style:none;cursor:pointer}
+.v-all-menu>summary::-webkit-details-marker{display:none}
+.v-all-menu>summary>.v-icon:last-child{width:12px;height:12px;transform:rotate(90deg);transition:transform 160ms}
+.v-all-menu[open]>summary{color:var(--v-accent)}
+.v-all-menu[open]>summary>.v-icon:last-child{transform:rotate(-90deg)}
+.v-all-menu__panel{position:absolute;inset-inline:0;top:100%;z-index:60;max-height:calc(100vh - var(--hdr-h,160px) - 16px);overflow-y:auto;overscroll-behavior:contain;padding-block:24px 8px;border-block:1px solid var(--v-line);background:#fff;box-shadow:0 28px 40px -28px #20252e50}
+.v-directory{columns:4 220px;column-gap:32px}
+.v-directory__group{break-inside:avoid;margin-block-end:20px}
+.v-directory__list{margin:0;padding:0;list-style:none}
+.v-directory__logo{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:#fff;box-shadow:0 0 0 1px var(--v-line);font-size:12px;font-weight:700;color:var(--v-ink)}
+.v-directory__logo img{width:18px;height:18px;object-fit:contain}
+.v-all-menu .v-directory__dept{display:flex;align-items:center;gap:9px;margin-block-end:6px;padding:4px 0;border-radius:0;font-size:14px;font-weight:700;color:var(--v-ink);white-space:normal}
+.v-all-menu .v-directory__dept:hover{background:none;color:var(--dept,var(--v-accent))}
+.v-all-menu .v-directory__dept>.v-icon{box-sizing:border-box;width:28px;height:28px;padding:6px;border-radius:9px;background:color-mix(in oklab,var(--dept,var(--v-accent)) 12%,white);color:var(--dept,var(--v-accent))}
+.v-all-menu .v-directory__list a{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;font-size:13px;line-height:1.5;color:var(--v-text);white-space:normal}
+.v-all-menu .v-directory__list a:hover{background:var(--v-soft);color:var(--v-ink)}
+.v-mobile-cats nav{width:min(380px,calc(100vw - 36px));max-height:min(72vh,640px);overflow-y:auto;overscroll-behavior:contain}
+.v-mobile-cats .v-directory{columns:auto}
+.v-mobile-cats .v-directory__group{margin-block-end:8px}
+.v-mobile-cats .v-directory__list{display:grid;grid-template-columns:1fr 1fr;gap:0 6px;padding-inline-start:4px}
+.v-mobile-cats .v-directory__list a{min-height:44px;gap:8px;padding:6px;font-size:12px;font-weight:500;line-height:1.4}
+@media(max-width:359px){.v-mobile-cats .v-directory__list{grid-template-columns:1fr}}

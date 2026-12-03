@@ -50,6 +50,26 @@ def test_home_band_counts_every_product_its_category_page_lists(client, catalogu
     assert bands == nav == {main.slug: listed, "music": 1}
 
 
+def test_the_all_products_menu_lists_each_public_product_in_every_department_it_is_in(
+    client, catalogue
+):
+    live = catalogue["live"]
+    music = Category.objects.create(name="Music", slug="music")
+    live.additional_categories.add(music)
+    catalogue["draft"].additional_categories.add(music)
+    catalogue["gone"].additional_categories.add(music)
+    first = Product.objects.create(
+        slug="aardvark", name="aardvark", status="active", category=music
+    )
+    page = client.get(reverse("home"))
+    menu = {group["category"].slug: group["products"] for group in page.context["nav_directory"]}
+    # Department by department as the header orders them, each product by name.
+    assert list(menu) == [category.slug for category in page.context["nav_categories"]]
+    assert menu == {live.category.slug: [live], "music": [first, live]}
+    body = page.content.decode()
+    assert body.count(f'href="{first.get_absolute_url()}"') >= 2  # the wide menu and the narrow one
+
+
 def test_panel_saves_memberships_and_rejects_repeating_main(client, operator, catalogue):
     product = catalogue["live"]
     extra = Category.objects.create(name="Music", slug="music")
