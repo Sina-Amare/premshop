@@ -23,6 +23,10 @@ SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "input-format.js"
         # Persian digits turn Latin, a Persian letter goes (the keyboard hint says why), ends trim.
         ("email", " sina۱۲@gmail.com ", "sina12@gmail.com"),
         ("email", "sinaس@gmail.com", "sina@gmail.com"),
+        # A decimal amount keeps its point for the server to refuse; read without it, it was 100 times more.
+        ("amount", "150000.00", "150,000.00"),
+        ("amount", "۱۵۰۰۰۰٫۵", "150,000.5"),
+        ("amount", "۱۵۰۰۰۰۰", "1,500,000"),
     ],
 )
 def test_a_formatted_field_never_glues_a_paste_into_another_value(browser, kind, typed, kept):

@@ -11,7 +11,8 @@
   var FA = '۰۱۲۳۴۵۶۷۸۹', AR = '٠١٢٣٤٥٦٧٨٩';
   var DROP = {
     digits: /[^0-9]/g,
-    amount: /[^0-9]/g,
+    // The point stays: dropped, «150000.00» read as a hundred times the amount.
+    amount: /[^0-9.]/g,
     phone: /[^0-9+]/g,
     date: /[^0-9\/]/g,
     time: /[^0-9:]/g,
@@ -33,11 +34,15 @@
   function clean(kind, s) {
     s = latinDigits(s);
     if (kind === 'date') s = s.replace(/[-.]/g, '/');
+    if (kind === 'amount') s = s.replace(/٫/g, '.');
     s = s.replace(DROP[kind], '');
     if (kind === 'email' || kind === 'username') s = s.trim();
     if (kind === 'phone') s = s.charAt(0) + s.slice(1).replace(/\+/g, '');
     if (kind === 'code') s = s.toUpperCase();
-    if (kind === 'amount') s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    // Only whole tomans are grouped; a decimal part stays, for the server to refuse.
+    if (kind === 'amount') {
+      s = s.replace(/^\d+/, function (whole) { return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','); });
+    }
     return s;
   }
 
