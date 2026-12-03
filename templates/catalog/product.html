@@ -26,6 +26,7 @@
       {% endif %}
       <div>
         <h1 data-preview-field="name" class="pdp__title"><bdi>{{ product.name }}</bdi></h1>
+        <div data-preview-target="introduction">{% if product.short_description %}<p data-preview-field="short_description" class="pdp__lead">{{ product.short_description|bdi }}</p>{% else %}{% include 'admin/catalog/preview_slot.html' with field='short_description' %}{% endif %}</div>
         {% comment %}
         The two questions every buyer has — how long, and what if it breaks —
         then whatever this particular product needs said. Capacity, device
@@ -43,8 +44,6 @@
   </header>
 
   <div class="pdp__main">
-    <div data-preview-target="introduction">{% if product.short_description %}<p data-preview-field="short_description" class="prose pdp__lead">{{ product.short_description|bdi }}</p>{% else %}{% include 'admin/catalog/preview_slot.html' with field='short_description' %}{% endif %}</div>
-
     {% comment %}
     The ledger keeps short answers still. Renewal is left out where the product does not
     renew, because absence claims nothing and «قابل تمدید نیست» would.

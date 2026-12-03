@@ -921,7 +921,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__head .tile--lg.tile--mono{font-size:40px;color:var(--brand,var(--v-accent))}
 .pdp__head .pdp__title{font-size:36px}
 .pdp__head .badge--neutral{border-color:transparent;background:rgb(255 255 255/.82)}
-.pdp__lead{font-size:18px;line-height:1.95;color:var(--v-ink)}
+.pdp__lead{max-inline-size:34em;margin:8px 0 0;font-size:17px;line-height:1.9;color:var(--v-ink);text-wrap:balance}
 .pdp__facts.answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
 .pdp__facts .fact,.pdp__facts .fact+.fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:16px 18px;border:1px solid color-mix(in oklab,var(--dept,var(--v-accent)) 20%,white);border-radius:16px;background:color-mix(in oklab,var(--dept,var(--v-accent)) 7%,white)}
 .pdp__facts .fact::after{display:none}
@@ -976,11 +976,15 @@ svg.stars--big{inline-size:150px;block-size:30px}
 }
 .pdp__buy .buybox{border-radius:20px;box-shadow:inset 0 5px 0 var(--brand,var(--v-accent)),0 26px 50px -30px color-mix(in oklab,var(--brand,var(--v-accent)) 60%,transparent)}
 @media(max-width:760px){
-  .pdp__head{gap:16px;padding:20px 18px;border-radius:18px}
-  .pdp__head .tile--lg{width:72px;height:72px;border-radius:20px}
-  .pdp__head .tile--lg img{width:44px;height:44px}
+  /* The logo and name share a row; the line and the chips take the card's full width below. */
+  .pdp__head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 14px;padding:20px 18px;border-radius:18px}
+  .pdp__head>div{display:contents}
+  .pdp__head>div>*{position:relative;z-index:1;grid-column:1/-1}
+  .pdp__head>div>.pdp__title{grid-column:2}
+  .pdp__head .tile--lg{width:60px;height:60px;border-radius:18px}
+  .pdp__head .tile--lg img{width:36px;height:36px}
   .pdp__head .pdp__title{font-size:26px}
-  .pdp__lead{font-size:16px}
+  .pdp__lead{margin-block-start:14px;font-size:15px}
   .pdp__section{padding:0 18px 20px;border-radius:16px}
   .pdp__h2{margin:0 -18px 18px;padding:14px 18px;font-size:18px}
 }

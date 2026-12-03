@@ -357,7 +357,7 @@ def test_empty_field_preview_marks_its_real_position(open_panel, product, field)
     region = (
         "#before-buying"
         if field in {"refund_note", "usage_notes"}
-        else ("[data-preview-target=facts]" if field == "renewable" else ".pdp__main")
+        else ("[data-preview-target=facts]" if field == "renewable" else ".pdp__head")
     )
     expect(frame.locator(region).locator(".snapshot-placeholder")).to_have_count(1)
 

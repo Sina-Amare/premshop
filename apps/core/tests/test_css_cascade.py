@@ -38,7 +38,6 @@ pdp__buy
 pdp__facts
 pdp__h2
 pdp__head
-pdp__lead
 pdp__section
 qa__a
 qa__item
