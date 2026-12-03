@@ -91,17 +91,13 @@ def test_lookup_shows_the_customers_contacts_only_to_who_may_see_accounts(client
 
 
 def test_an_unreadable_identifier_says_checking_is_not_possible_now(client, operator, plan):
-    from django.db import connection
+    from django.db.models import Value
 
     from apps.orders.models import OrderSupportIdentifier
 
     order = place_order(user=User.objects.create_user("a@example.test"), lines=[OrderLine(plan, 1)])
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"UPDATE {OrderSupportIdentifier._meta.db_table} SET support_token = %s"
-            " WHERE order_id = %s",
-            ["gAAAAAbroken", order.pk],
-        )
+    # A plain Value skips the field's encryption, leaving a row no key can read.
+    OrderSupportIdentifier.objects.filter(order=order).update(support_token=Value("gAAAAAbroken"))
     client.raise_request_exception = False
     response = lookup(client, "ABCD EFGH JKMN")
     assert response.status_code == 503
