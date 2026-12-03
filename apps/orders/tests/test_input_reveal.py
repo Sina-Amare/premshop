@@ -511,7 +511,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         page.goto(live_server.url + detail)
         assert page.url.endswith(detail)
         expect(page.locator("#input-access-history")).to_contain_text(
-            "هنوز اطلاعاتی نمایش داده نشده."
+            "هنوز کسی این اطلاعات را ندیده است."
         )
         assert long_value not in page.content()
         page.screenshot(path=str(tmp_path / f"masked-{width}-{javascript}.png"), full_page=True)

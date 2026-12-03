@@ -40,7 +40,8 @@ def test_operator_input_cycle_and_customer_handoff(
 
     def shot(name, path, landmark):
         assert page.url.endswith(path)
-        expect(page.get_by_text(landmark, exact=True).first).to_be_visible()
+        # On a phone the items table hides its column names, which can carry the same words.
+        expect(page.get_by_text(landmark, exact=True).filter(visible=True).first).to_be_visible()
         page.evaluate("document.fonts.ready")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"{name}-{language}-{width}.png"), full_page=True)
