@@ -20,7 +20,7 @@ from apps.accounts import services, telegram
 from apps.accounts.forms import ChannelForm, CodeForm, PhoneForm, ProfileForm
 from apps.accounts.models import User
 from apps.core import ratelimit
-from apps.core.formatting import mask_phone
+from apps.core.formatting import to_persian_digits
 from apps.orders.selectors import current_order, customer_summary
 
 # The number a code was sent to, carried between the two steps of the code flow.
@@ -164,7 +164,9 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
         "accounts/login_code_verify.html",
         {
             "form": form,
-            "phone": mask_phone(phone),
+            # Whole, not half hidden: this browser typed it a moment ago, and a typo lands
+            # in the middle digits a mask would hide.
+            "phone": to_persian_digits(phone),
             "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
             "resend_cooldown": _seconds_left(request.session.get(PENDING_RESEND_AT_KEY, 0)),
             "sms_delivery_text": CODE_RESENT if sms_resent else "",
@@ -192,6 +194,7 @@ def _pending_code_data(request: HttpRequest) -> dict[str, str | int | bool]:
         "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
         "cooldown": _seconds_left(request.session.get(PENDING_RESEND_AT_KEY, 0)),
         "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
+        "phone": to_persian_digits(request.session.get(PENDING_PHONE_KEY, "")),
     }
 
 

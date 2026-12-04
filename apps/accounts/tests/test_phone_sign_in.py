@@ -56,7 +56,10 @@ def test_a_known_and_an_unknown_number_get_the_same_answer():
     unknown = ask(Client(), "09120000002", HTTP_ACCEPT="application/json")
 
     assert known.status_code == unknown.status_code == 200
-    assert known.json() == unknown.json()
+    # Each answer echoes only the number its own visitor typed, so nothing tells them apart.
+    assert known.json().pop("phone") == "۰۹۱۲۰۰۰۰۰۰۱"
+    assert unknown.json().pop("phone") == "۰۹۱۲۰۰۰۰۰۰۲"
+    assert {**known.json(), "phone": ""} == {**unknown.json(), "phone": ""}
 
 
 def test_the_first_correct_code_creates_the_account_by_its_number(client):
@@ -76,12 +79,20 @@ def test_the_code_goes_by_sms_and_no_mail_is_sent(client):
     assert not mail.outbox
 
 
-def test_the_code_page_names_the_number_half_hidden(client):
+def test_the_code_page_names_the_whole_number_so_a_typo_shows(client):
+    """The visitor typed this number a moment ago in this browser; a half-hidden one
+    hid exactly the middle digits a typo lands in."""
     ask(client)
 
     body = client.get(reverse("login-code-verify")).content.decode()
 
-    assert "۰۹۱۲•••۶۷۸۹" in body and PHONE not in body
+    assert "۰۹۱۲۳۴۵۶۷۸۹" in body
+
+
+def test_the_inline_answer_carries_the_number_for_checkout(client):
+    answer = ask(client, "+98 912 345 6789", HTTP_ACCEPT="application/json").json()
+
+    assert answer["ok"] is True and answer["phone"] == "۰۹۱۲۳۴۵۶۷۸۹"
 
 
 def test_a_staff_number_gets_the_wrong_code_answer(client):

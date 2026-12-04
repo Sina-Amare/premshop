@@ -21,6 +21,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.test_auth import PASSWORD, code_from
 from apps.accounts.views import PENDING_EXPIRES_KEY, PENDING_PHONE_KEY, RESEND_COOLDOWN_SECONDS
 from apps.core import ratelimit, sms
+from apps.core.formatting import to_persian_digits
 
 pytestmark = pytest.mark.django_db
 
@@ -253,7 +254,13 @@ def test_checkout_resume_uses_session_even_if_the_cached_code_disappeared(client
         cache.delete(otp._key(user.phone))
         clock.shift(121)
         response = client.post(start, fields, **JSON)
-        assert response.json() == {"ok": True, "expires_in": 479, "cooldown": 0, "channel": "sms"}
+        assert response.json() == {
+            "ok": True,
+            "expires_in": 479,
+            "cooldown": 0,
+            "channel": "sms",
+            "phone": to_persian_digits(user.phone),
+        }
         clock.shift(479)
         response = client.post(start, fields, **JSON)
         assert response.json()["expires_in"] == otp.CODE_TTL_SECONDS

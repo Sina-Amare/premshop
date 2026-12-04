@@ -94,13 +94,18 @@
         status.replaceChildren();
         delivery.hidden = false;
         smsDeliveryText.textContent = data.sms_notice || firstSmsText;
+        // The number the code went to, so a typo shows before the customer waits for it.
+        for (const line of delivery.querySelectorAll('[data-code-phone]')) {
+          line.querySelector('[data-code-phone-value]').textContent = data.phone || '';
+          line.hidden = !data.phone;
+        }
         delivery.querySelector('#delivery-sms').hidden = data.channel === 'telegram';
         delivery.querySelector('#delivery-telegram').hidden = data.channel !== 'telegram';
         sms.hidden = data.channel !== 'telegram';
         // Written on every send: a resend to the same channel changes nothing on screen.
         const shown = delivery.querySelector(data.channel === 'telegram' ? '#delivery-telegram' : '#delivery-sms');
         said.textContent = shown.querySelector('.notice__label').textContent + ' '
-          + (data.channel === 'telegram' ? shown.querySelector('[data-notice-body]') : smsDeliveryText).textContent;
+          + shown.querySelector('[data-notice-body]').textContent;
         cooldown(data.cooldown ?? 120);
         code.reset();
         cells().clear();

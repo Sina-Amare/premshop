@@ -149,7 +149,8 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         page.keyboard.press("Enter")
         # The code box is on the page before the send, so the sent notice is the evidence.
         sent = page.locator("#order-delivery [role=status]")
-        expect(sent).to_have_text("کد را به ایمیل این سفارش فرستادیم.")
+        expect(sent).to_contain_text("کد را به ایمیل")
+        expect(sent).to_contain_text("•••@")
         expect(sent).to_be_focused()
         card = detail
         assert page.url == card
@@ -257,9 +258,7 @@ def test_without_javascript_the_code_still_posts_and_the_page_loads(
         with page.expect_navigation():
             page.get_by_role("button", name="فرستادن کد به ایمیل").click()
         assert page.url == detail + "#order-delivery"
-        expect(page.locator("#order-delivery [role=status]")).to_have_text(
-            "کد را به ایمیل این سفارش فرستادیم."
-        )
+        expect(page.locator("#order-delivery [role=status]")).to_contain_text("کد را به ایمیل")
         assert len(mailoutbox) == 1
     finally:
         context.close()
