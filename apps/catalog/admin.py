@@ -22,7 +22,7 @@ from django.contrib.admin.actions import delete_selected
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
-from django.db.models import Case, IntegerField, Max, Q, QuerySet, Subquery, Value, When
+from django.db.models import Case, IntegerField, Max, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.http import Http404, HttpRequest, HttpResponse
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -1105,11 +1105,13 @@ class BannerForm(forms.ModelForm):
 @admin.register(Banner)
 class BannerAdmin(ModelAdmin):
     form = BannerForm
-    list_display = ("label", "schedule_status", "starts", "ends")
+    list_display = ("label", "placement", "tone", "schedule_status", "starts", "ends")
     readonly_fields = ("art_preview",)
     fields = (
+        ("placement", "tone"),
         "label",
         "label_highlight",
+        "subtitle",
         "action_label",
         "image_alt",
         "target",
@@ -1122,7 +1124,7 @@ class BannerAdmin(ModelAdmin):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Banner]:
         now = timezone.now()
-        showing = Banner.scheduled(now).values("pk")[:1]
+        showing = Banner.scheduled(now).filter(placement=OuterRef("placement")).values("pk")[:1]
         return (
             super()
             .get_queryset(request)

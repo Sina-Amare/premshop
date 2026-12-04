@@ -106,11 +106,13 @@ def home(request: HttpRequest) -> HttpResponse:
     # gives each product one home shelf.
     by_category = [(cat, [p for p in featured if p.category_id == cat.id]) for cat in categories]
     by_category = [(cat, items) for cat, items in by_category if items]
+    banners = Banner.active_by_placement()
     return render(
         request,
         "catalog/home.html",
         {
-            "banner": Banner.active(),
+            "banner": banners.get(Banner.Placement.TOP),
+            "mid_banner": banners.get(Banner.Placement.MID),
             "featured": featured,
             "orbit": orbit,
             "discounted": discounted,
