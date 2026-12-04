@@ -14,7 +14,7 @@
 </div>
 {% endif %}
 <div class="wrap page v-dept-page" data-dept="{{ product.category.slug }}" data-dept-tone="{{ product.category.tone }}" style="--brand: {{ product.card_colour }}">
-<nav class="crumbs" aria-label="مسیر"><a href="{% url 'home' %}">خانه</a><span class="crumbs__sep">/</span><a href="{% url 'category' product.category.slug %}">{{ product.category.name }}</a><span class="crumbs__sep">/</span><span><bdi>{{ product.name }}</bdi></span></nav>
+<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><a href="{% url 'category' product.category.slug %}">{{ product.category.name }}</a><span class="crumbs__sep">/</span><span><bdi>{{ product.name }}</bdi></span></nav>
 
 <div class="pdp">
   <header class="pdp__head" data-preview-target="header" data-preview-field="product">

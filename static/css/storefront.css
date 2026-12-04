@@ -719,6 +719,12 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 
 /* 44px targets, grown into their surroundings so nothing around them moves. */
 .crumbs a{padding-block:12px;margin-block:-12px}
+/* The trail's root reads as the way home: the house in the accent on a light chip; the 44px target grows past it as above. */
+.crumbs{align-items:center}
+.crumbs a.crumbs__home{display:inline-flex;align-items:center;gap:6px;position:relative;padding:5px 11px;margin:0;border-radius:999px;background:var(--v-mint);color:var(--v-accent);font-weight:600;line-height:1.5}
+.crumbs a.crumbs__home::after{content:"";position:absolute;inset:-8px 0}
+.crumbs a.crumbs__home:hover{color:var(--v-accent);text-decoration:none;box-shadow:inset 0 0 0 1px var(--v-accent)}
+.crumbs__home .v-icon{width:16px;height:16px;flex:none}
 .stepper__btn{inline-size:44px;min-block-size:44px}
 .stepper__input{min-block-size:44px}
 .shelf__all,.buybox__note a,.v-hero__deal{display:inline-flex;align-items:center;min-block-size:44px}

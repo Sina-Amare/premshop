@@ -590,7 +590,7 @@
   }
 
   /* --- Page furniture ------------------------------------------------------- */
-  .crumbs { display: flex; flex-wrap: wrap; gap: var(--spacing-2); font-size: 13px;
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); font-size: 13px;
             color: var(--color-muted); margin-block-end: var(--spacing-5); }
   .crumbs a { color: var(--color-secondary); text-decoration: none; }
   .crumbs a:hover { color: var(--color-ink); text-decoration: underline; }
