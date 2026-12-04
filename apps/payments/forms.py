@@ -153,10 +153,11 @@ class CheckoutForm(forms.Form):
         ),
     )
     email = forms.EmailField(
-        label="ایمیل Gmail (اختیاری)",
+        label="ایمیل (اختیاری)",
         max_length=254,
         required=False,
         help_text=(
+            "فقط ایمیل Gmail را می‌پذیریم. "
             "رسید، خبرهای این سفارش و کد نمایش اطلاعات تحویل به همین ایمیل فرستاده می‌شود. "
             "اگر برای حساب کاربری ایمیلی ثبت نکرده‌اید، این نشانی در حساب هم ذخیره می‌شود."
         ),
@@ -182,7 +183,7 @@ class CheckoutForm(forms.Form):
         if account is not None and checkout_email_required(account):
             email = self.fields["email"]
             email.required = True
-            email.label = "ایمیل Gmail"
+            email.label = "ایمیل"
             email.error_messages["required"] = CHECKOUT_EMAIL_REQUIRED
         self.input_fields = []
         self.input_types: dict[str, str] = {}
