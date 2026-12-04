@@ -1443,6 +1443,73 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 @media(max-width:600px){.acct__main .order-card:not(.order-next,.order-card--summary)>h2:first-child{margin:-18px -18px 14px;padding:13px 18px;font-size:17px}}
 @media(max-width:760px){.acct__main .order-record{padding:0 14px}}
 
+/* Order records: each one a panel led by its own icon tile; what opens is organised, never loose text. */
+.acct__main .order-records{display:grid;gap:12px}
+.acct__main .order-records>.order-record{margin-bottom:0}
+.acct__main .order-record>summary{justify-content:flex-start}
+.acct__main .order-record>summary::after{margin-inline-start:auto}
+.acct__main .order-record>summary::before{content:"";flex:none;width:38px;height:38px;border-radius:12px;background:var(--rec-icon) center/20px no-repeat,var(--v-mint)}
+.acct__main .order-record[open]>summary{margin-bottom:14px;border-bottom:1px solid var(--v-line)}
+.acct__main .order-record[open]{padding-bottom:18px}
+#order-help{--rec-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5h16v10.5H10l-4.5 3.5V16H4z'/%3E%3Cpath d='M8.5 10.5h7'/%3E%3C/svg%3E")}
+#order-conditions{--rec-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l5 5v13H7z'/%3E%3Cpath d='M14 3v5h5M10 13h6M10 17h4'/%3E%3C/svg%3E")}
+#order-tracking{--rec-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1'/%3E%3Cpath d='M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'/%3E%3C/svg%3E")}
+#order-history{--rec-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E")}
+.acct__main #order-cancel>summary::before{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c92a2a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6'/%3E%3C/svg%3E") center/20px no-repeat,#fff0f0}
+
+/* Support: the two ways to reach us as tiles, and the hours as a quiet chip. */
+.acct__main .order-support-contacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;max-inline-size:none;margin:0}
+.acct__main .order-support-contacts .support-tile{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;min-height:64px;margin:0;padding:10px 14px;border:1px solid var(--v-line);border-radius:14px;background:#fff;color:var(--v-ink);text-decoration:none;transition:border-color 160ms,box-shadow 160ms}
+.support-tile>.v-icon{box-sizing:border-box;grid-row:span 2;width:40px;height:40px;padding:10px;border-radius:12px;background:var(--v-mint);color:var(--v-accent)}
+.support-tile:first-child>.v-icon{background:#e7f5fc;color:#229ed9}
+.support-tile__k{font-size:12px;line-height:1.5;color:var(--v-text)}
+.support-tile bdi{justify-self:start;font-size:14px;font-weight:700;line-height:1.6;color:var(--v-accent);overflow-wrap:anywhere}
+.acct__main .order-support-contacts .support-tile:hover{border-color:var(--v-accent);box-shadow:0 10px 22px -18px var(--v-accent)}
+.order-support-hours{display:inline-flex;align-items:center;gap:8px;margin:12px 0 0;padding:6px 12px;border-radius:999px;background:var(--v-soft);font-size:13px;line-height:1.7;color:var(--v-text)}
+.order-support-hours .v-icon{width:16px;height:16px;color:var(--v-accent)}
+/* The support identifier is something to copy: a code chip with its button beside it. */
+.acct__main .order-actions:has(.order-support-identifier){justify-content:space-between;padding:10px 12px 10px 16px;border:1px dashed color-mix(in oklab,var(--v-accent) 45%,white);border-radius:14px;background:color-mix(in oklab,var(--v-accent) 4%,white)}
+.acct__main .order-support-identifier{color:var(--v-ink);font-family:var(--font-mono)}
+
+/* Conditions at purchase: each product a panel; its facts as tiles, specs as rows, long texts folded. */
+#order-conditions .order-terms__item{margin:0 0 12px;padding:16px;border:1px solid var(--v-line);border-radius:16px;background:#fff}
+#order-conditions .order-terms__name{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:600 16px/1.7 var(--font-head);color:var(--v-ink)}
+#order-conditions .order-terms__name::before{content:"";flex:none;width:5px;height:20px;border-radius:3px;background:var(--v-accent)}
+.terms-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0 0 12px;padding:0;list-style:none}
+.terms-facts li{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:12px;background:var(--v-soft);font-size:14px;line-height:1.8;color:var(--v-ink)}
+.terms-facts .v-icon{flex:none;width:18px;height:18px;margin-top:3px;color:var(--v-accent)}
+.terms-facts__k{color:var(--v-text)}
+.terms-facts li.terms-facts__note{grid-column:1/-1;background:color-mix(in oklab,var(--color-time) 9%,#fff)}
+.terms-facts__note .v-icon{color:var(--color-time-text)}
+.terms-specs{margin:0 0 12px;overflow:hidden;border:1px solid var(--v-line);border-radius:12px}
+.terms-specs>div{display:flex;justify-content:space-between;gap:16px;padding:9px 14px;font-size:14px;line-height:1.8}
+.terms-specs>div+div{border-top:1px solid var(--v-line)}
+.terms-specs>div:nth-child(even){background:var(--v-soft)}
+.terms-specs dt{color:var(--v-text)}
+.terms-specs dd{margin:0;font-weight:600;text-align:end;color:var(--v-ink)}
+.acct__main :is(.terms-fold,#order-conditions .saved-policy){margin:0;padding:0 14px;border:1px solid var(--v-line);border-radius:12px;background:#fff;transition:border-color 160ms,background-color 160ms}
+.acct__main .terms-fold+:is(.terms-fold,.terms-loose){margin-top:8px}
+.acct__main :is(.terms-fold,#order-conditions .saved-policy)[open]{border-color:color-mix(in oklab,var(--v-accent) 45%,white);background:color-mix(in oklab,var(--v-accent) 3%,white)}
+.acct__main .terms-fold>summary{min-height:48px}
+.acct__main .terms-fold>summary h4{margin:0;font:600 14px/1.7 var(--font-body);color:var(--v-ink)}
+.acct__main :is(.terms-fold,#order-conditions .saved-policy)>.rich{padding:2px 0 14px;font-size:14px;line-height:1.95;color:var(--v-ink)}
+.acct__main .terms-loose{font-size:14px;line-height:1.95}
+.terms-policies{display:grid;gap:8px;margin-top:4px}
+.acct__main #order-conditions .saved-policy>summary{justify-content:flex-start;gap:10px;min-height:48px;font-size:14px}
+.acct__main #order-conditions .saved-policy>summary::after{margin-inline-start:auto}
+.acct__main #order-conditions .saved-policy>summary::before{content:"";flex:none;width:28px;height:28px;border-radius:9px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23566170' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l5 5v13H7z'/%3E%3Cpath d='M14 3v5h5'/%3E%3C/svg%3E") center/16px no-repeat,var(--v-soft)}
+
+/* Tracking: the link and its copy button on one tinted strip. */
+.acct__main #order-tracking .order-actions{justify-content:flex-start;padding:12px;border-radius:14px;background:var(--v-soft)}
+
+/* History: a vertical line of dots, the latest one filled. */
+.acct__main #order-history .order-timeline li{position:relative;padding:2px 0 14px;padding-inline-start:28px;border:0}
+.acct__main #order-history .order-timeline li::before{content:"";position:absolute;inset-inline-start:3px;top:9px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px var(--v-accent)}
+.acct__main #order-history .order-timeline li:not(:last-child)::after{content:"";position:absolute;inset-inline-start:7px;top:24px;bottom:0;width:2px;border-radius:2px;background:color-mix(in oklab,var(--v-accent) 20%,white)}
+.acct__main #order-history .order-timeline li:last-child{padding-bottom:0}
+.acct__main #order-history .order-timeline li:last-child::before{background:var(--v-accent)}
+.acct__main #order-history .order-timeline p{font-weight:600;color:var(--v-ink)}
+
 /* Unlit steps are solid, so the track does not show through them. */
 .acct-art__node circle{fill:#4774da}
 @keyframes acct-node-2{0%,38%,97%,100%{fill:#4774da}42%,92%{fill:#fff}}

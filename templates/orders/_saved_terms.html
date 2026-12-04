@@ -1,7 +1,22 @@
-{% load i18n %}{% language 'fa' %}
+{% load i18n fa richtext %}{% language 'fa' %}{% spaceless %}
+{% comment %}The customer's copy of the conditions saved at purchase: each product a panel with its facts as tiles,
+its specs as rows, and every long text folded under its own title, so opening the record never dumps a wall of text.
+The panel renders orders/_product_conditions.html instead.{% endcomment %}
 {% for group in groups %}{% for line in group.lines %}<section class="order-terms__item">
 <p class="order-terms__name"><bdi>{{ line.facts.name }}</bdi>، <bdi>{{ line.facts.plan_title }}</bdi></p>
-{% include "orders/_product_conditions.html" with line=line bare=True only %}
+<div class="saved-product">
+{% if line.delivery or line.facts.delivery_note or line.facts.delivery_hours or line.warranty or line.facts.telegram_required %}<ul class="terms-facts">
+{% if line.delivery %}<li>{% include 'storefront/icon.html' with name='gift' %}<span><span class="terms-facts__k">{% translate "روش تحویل" %}:</span> {{ line.delivery }}</span></li>{% endif %}
+{% if line.facts.delivery_note %}<li>{% include 'storefront/icon.html' with name='clock' %}<span>{{ line.facts.delivery_note }}</span></li>{% elif line.facts.delivery_hours %}<li>{% include 'storefront/icon.html' with name='clock' %}<span>{% blocktranslate with hours=line.facts.delivery_hours|fa_digits %}تحویل تا {{ hours }} ساعت پس از تأیید پرداخت{% endblocktranslate %}</span></li>{% endif %}
+{% if line.warranty %}<li>{% include 'storefront/icon.html' with name='check' %}<span><span class="terms-facts__k">{% translate "گارانتی" %}:</span> {{ line.warranty }}</span></li>{% endif %}
+{% if line.facts.telegram_required %}<li class="terms-facts__note">{% include 'storefront/icon.html' with name='telegram' %}<span>{% translate "پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید." %}</span></li>{% endif %}
+</ul>{% endif %}
+{% if line.facts.specs %}<dl class="terms-specs">{% for spec in line.facts.specs %}<div><dt>{{ spec.title }}</dt><dd>{{ spec.value }}</dd></div>{% endfor %}</dl>{% endif %}
+{% if line.facts.usage_notes %}<details class="terms-fold"><summary><h4>{% translate "نکات استفاده" %}</h4></summary><div class="rich rich__scroll" tabindex="0">{{ line.facts.usage_notes|markdown:"" }}</div></details>{% endif %}
+{% if line.facts.refund_note %}<details class="terms-fold"><summary><h4>{% translate "شرایط لغو و بازگشت وجه" %}</h4></summary><div class="rich rich__scroll" tabindex="0">{{ line.facts.refund_note|markdown:"" }}</div></details>{% endif %}
+{% if line.facts.full_description %}<details class="terms-fold"><summary><h4>{% translate "توضیحات محصول" %}</h4></summary><div class="rich rich__scroll" tabindex="0">{{ line.facts.full_description|markdown:"56" }}</div></details>{% endif %}
+{% for section in line.facts.sections %}{% if section.title %}<details class="terms-fold"><summary><h4><bdi>{{ section.title }}</bdi></h4></summary><div class="rich rich__scroll" tabindex="0">{{ section.body|markdown:"56" }}</div></details>{% else %}<div class="rich rich__scroll terms-loose" tabindex="0">{{ section.body|markdown:"56" }}</div>{% endif %}{% endfor %}
+</div>
 </section>{% endfor %}{% endfor %}
-{% if policies %}{% include "orders/_saved_policies.html" with policies=policies only %}{% endif %}
-{% endlanguage %}
+{% if policies %}<div class="terms-policies">{% include "orders/_saved_policies.html" with policies=policies only %}</div>{% endif %}
+{% endspaceless %}{% endlanguage %}
