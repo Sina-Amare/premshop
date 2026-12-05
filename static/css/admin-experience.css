@@ -77,7 +77,7 @@ body.snapshot-modal{overflow:hidden}
 body.snapshot-open:not(.snapshot-modal) #content-main{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
 body.snapshot-open:not(.snapshot-modal) #content-main>form{grid-row:2;min-width:0}
 body.snapshot-open:not(.snapshot-modal) .snapshot-panel{grid-row:1}
-@media(max-width:1023px){.snapshot-panel button,.brand-preview [data-brand-reset]{min-height:44px}}
+@media(max-width:1023px){.snapshot-panel button,.brand-preview [data-brand-reset]{min-height:44px}#changelist-actions-wrapper :is(select,button[type=submit]){min-block-size:44px}}
 @media(min-width:1024px){
   body.snapshot-open:not(.snapshot-modal) #content-main{grid-template-columns:minmax(0,1fr) clamp(320px,28vw,400px)}
   body.snapshot-open:not(.snapshot-modal) #content-main>form{grid-column:1;grid-row:1}

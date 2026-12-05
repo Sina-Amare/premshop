@@ -495,12 +495,12 @@ input.vTimeField {
   }
 }
 html:has(input.action-select:checked) {
-  scroll-padding-block-end: 7rem;
+  scroll-padding-block-end: 8rem;
 }
 /* With the page scrolled to its end there was no room left to lift the last
    rows above the bar. */
 html:has(input.action-select:checked) body {
-  padding-block-end: 7rem;
+  padding-block-end: 8rem;
 }
 
 /* Icon controls Unfold draws at 18px, under the 24px minimum target

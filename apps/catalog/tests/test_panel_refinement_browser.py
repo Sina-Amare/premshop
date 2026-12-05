@@ -5,7 +5,12 @@ import pytest
 from django.conf import settings
 from playwright.sync_api import expect
 
-from apps.catalog.tests.test_admin_browser import change_form, save, with_sections_and_a_question
+from apps.catalog.tests.test_admin_browser import (
+    PHONE,
+    change_form,
+    save,
+    with_sections_and_a_question,
+)
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 from apps.core.tests.test_accessibility_browser import contrast
@@ -107,3 +112,15 @@ def test_the_neutral_colour_reset_is_a_button_with_room_to_tap(open_panel, produ
     assert box["height"] >= floor
     expect(reset).to_have_css("border-top-width", "1px")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_bulk_action_bar_controls_are_44px_on_a_phone(open_panel, product):
+    page = open_panel("/admin/catalog/product/", PHONE)
+    page.check(f"input.action-select[value='{product.pk}']")
+    # The run button appears once an action is chosen.
+    page.select_option("#changelist-actions select[name=action]", "publish")
+
+    for control in ("select[name=action]", "button[type=submit]"):
+        field = page.locator(f"#changelist-actions-wrapper {control}").first
+        expect(field).to_be_visible()
+        assert field.bounding_box()["height"] >= 44, control
