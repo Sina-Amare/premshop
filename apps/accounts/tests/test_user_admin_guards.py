@@ -56,9 +56,7 @@ def test_a_helper_cannot_open_the_panel_to_a_customer_or_lock_them_out(client, h
 
 @pytest.mark.parametrize("superuser", [True, False])
 def test_a_helper_cannot_change_or_delete_a_staff_account(client, helper, superuser):
-    target = User.objects.create_user(
-        phone="09125556677", is_staff=True, is_superuser=superuser
-    )
+    target = User.objects.create_user(phone="09125556677", is_staff=True, is_superuser=superuser)
 
     changed = client.post(change_url(target), {"phone": "09129998877"})
     asked = client.get(delete_url(target))

@@ -61,9 +61,7 @@ def test_an_unsafe_next_after_the_panel_sign_in_leads_to_the_panel(client, targe
     url = reverse("admin:login") + f"?next={target}"
 
     page = client.get(url).content.decode()
-    signed_in = client.post(
-        url, {"username": "09120000031", "password": PASSWORD, "next": target}
-    )
+    signed_in = client.post(url, {"username": "09120000031", "password": PASSWORD, "next": target})
 
     assert f'name="next" value="{reverse("admin:index")}"' in page
     assert signed_in.status_code == 302 and signed_in["Location"] == reverse("admin:index")
