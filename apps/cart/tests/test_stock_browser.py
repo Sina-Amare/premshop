@@ -115,7 +115,13 @@ def test_toast_total_wraps_beside_the_cart_link_instead_of_running_under_it(
         status=Product.Status.ACTIVE,
     )
     second = Plan.objects.create(
-        product=other, title="سه ماهه", cost_price=1, sale_price=Decimal("1390000"), max_quantity=3
+        product=other,
+        title="سه ماهه",
+        cost_price=1,
+        sale_price=Decimal("1390000"),
+        max_quantity=3,
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
     )
     context = browser.new_context(viewport={"width": width, "height": 900})
     page = context.new_page()
