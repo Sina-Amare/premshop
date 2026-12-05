@@ -15,6 +15,11 @@
   function typed() {
     return parseInt(qty.value.replace(/[۰-۹٠-٩]/g, function (d) { var c = d.charCodeAt(0); return c - (c >= 0x6F0 ? 0x6F0 : 0x660); }), 10);
   }
+  function steppers(max) {
+    form.querySelectorAll('.stepper__btn').forEach(function (button) {
+      button.disabled = +button.dataset.step > 0 ? typed() >= max : typed() <= 1;
+    });
+  }
   // An empty or out-of-range count becomes the nearest one the plan allows, so the server never has to refuse it.
   function settle() {
     if (qty.disabled) return;
@@ -71,9 +76,7 @@
       qty.disabled = max < 1;
       qty.max = String(Math.max(1, max));
       if (event && event.type === 'change') settle();
-      form.querySelectorAll('.stepper__btn').forEach(function (button) {
-        button.disabled = +button.dataset.step > 0 ? typed() >= max : typed() <= 1;
-      });
+      steppers(max);
       if (limit) {
         var text = max > 0 ? 'از این گزینه تا ' + String(max).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }) + ' مورد می‌توانید بخرید.' : 'از این گزینه بیشتر نمی‌توانید بخرید.';
         if (limit.textContent !== text) limit.textContent = text;
@@ -94,7 +97,8 @@
   form.addEventListener('cart:availability', applyPlan);
   if (qty) {
     qty.addEventListener('input', applyPlan);
-    qty.addEventListener('change', function () { settle(); applyPlan(); });
+    // Only the steppers follow: hiding the row here would move the button this blur was caused by clicking.
+    qty.addEventListener('change', function () { settle(); steppers(parseInt(qty.max, 10) || 1); });
     form.addEventListener('submit', settle, true);
   }
   form.querySelectorAll('.stepper__btn').forEach(function (button) {

@@ -97,6 +97,8 @@ spec
 stepper
 stepper__btn
 stepper__input
+preview-bar
+tile
 """.split()
 
 

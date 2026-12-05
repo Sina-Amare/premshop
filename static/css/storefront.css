@@ -1853,7 +1853,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 
 /* The phone header is two rows: the department menu and support join the search row as two round buttons. The short row that returns on the way up is unchanged. */
 @media(max-width:760px){
-  :root{--hdr-h:128px}
+  :root{--hdr-h:131px}
   .v-header:not(.v-header--compact) .v-header__main{min-height:0}
   .v-header:not(.v-header--compact) .v-search{width:auto;margin-inline-end:100px}
   .v-header:not(.v-header--compact) .v-suggest{inset-inline-end:-101px}
