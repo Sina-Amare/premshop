@@ -2,6 +2,7 @@
 {% block title %}سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block heading %}سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{% static 'css/orders.css' %}">{% endblock %}
+{% block crumbs %}<a href="{% url 'account' %}">حساب کاربری</a><span class="crumbs__sep">/</span><a href="{% url 'order-list' %}">سفارش‌ها</a><span class="crumbs__sep">/</span><span aria-current="page">سفارش {{ order.order_number|fa_digits }}</span>{% endblock %}
 {% block section %}
 {% if error %}{% include 'storefront/notice.html' with tone='error' body=error css='form-feedback' live=True only %}{% endif %}
 <p class="order-created">تاریخ ثبت: {{ order.created_at|jalali }}، ساعت {{ order.created_at|date:"H:i"|fa_digits }}</p>

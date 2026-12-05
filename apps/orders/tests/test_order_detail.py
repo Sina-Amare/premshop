@@ -859,3 +859,38 @@ def test_the_tracking_link_can_be_copied_whole(client, buyer, plan, operator, se
     tracking = page(client, buyer, order).split('id="order-tracking"', 1)[1].split("</details>")[0]
 
     assert f'data-copy-text="{link}"' in tracking and ">کپی لینک</button>" in tracking
+
+
+def trail(body):
+    """The breadcrumb nav, as its links and the one step that marks the page."""
+    nav = re.search(r'<nav class="crumbs".*?</nav>', body, re.S).group(0)
+    links = re.findall(r'<a [^>]*href="([^"]+)"', nav)
+    current = [
+        text(step) for step in re.findall(r'<span aria-current="page">(.*?)</span>', nav, re.S)
+    ]
+    return links, current
+
+
+def test_the_account_trail_links_each_step_and_marks_the_page_it_is(client, buyer, plan, operator):
+    order = order_for_state(buyer, plan, operator, "unpaid")
+    number = to_persian_digits(order.order_number)
+    home = ["/"]
+
+    links, current = trail(page(client, buyer, order))
+    assert links == home + [reverse("account"), reverse("order-list")]
+    assert current == [f"سفارش {number}"]
+
+    listing = client.get(reverse("order-list")).content.decode()
+    links, current = trail(listing)
+    assert links == home + [reverse("account")] and current == ["سفارش‌ها"]
+
+    profile = client.get(reverse("account")).content.decode()
+    links, current = trail(profile)
+    assert links == home and current == ["حساب کاربری"]
+
+
+def test_a_buyer_with_no_phone_is_named_by_the_email_in_the_account_menu(client, buyer):
+    client.force_login(buyer)
+    body = client.get(reverse("order-list")).content.decode()
+    who = re.search(r'<span class="acct__email" title="([^"]*)">(.*?)</span>', body, re.S)
+    assert who and who.group(1) == str(buyer) and buyer.email in who.group(2)

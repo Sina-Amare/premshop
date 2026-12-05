@@ -352,6 +352,26 @@ def test_order_gets_mask_without_loading_encrypted_fields_and_post_requires_proo
     )
 
 
+def test_the_reveal_page_trail_reaches_back_to_the_order_it_belongs_to(buyer, plan, operator):
+    order, item = delivered(buyer, plan, operator)
+    client = Client()
+    client.force_login(buyer)
+    request_url, confirm_url, reveal_url = urls(order, item)
+    client.post(request_url)
+    client.post(confirm_url, {"code": code_from_mail()})
+
+    body = client.post(reveal_url).content.decode()
+
+    nav = re.search(r'<nav class="crumbs".*?</nav>', body, re.S).group(0)
+    assert re.findall(r'<a [^>]*href="([^"]+)"', nav) == [
+        "/",
+        reverse("account"),
+        reverse("order-list"),
+        reverse("order-detail", args=[order.order_number]),
+    ]
+    assert re.findall(r'<span aria-current="page">(.*?)</span>', nav) == ["اطلاعات تحویل"]
+
+
 @pytest.mark.parametrize("method", ["get", "put", "delete"])
 def test_customer_actions_are_post_only_and_owner_only(buyer, plan, operator, method):
     order, item = delivered(buyer, plan, operator)
