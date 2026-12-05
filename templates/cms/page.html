@@ -9,7 +9,7 @@
 <div class="preview-bar" role="status"><div class="wrap"><span class="badge badge--key">پیش‌نویس</span> این صفحه منتشر نشده است. متن و شرایط آن هنوز نهایی نیست.{% if perms.cms.change_page %} <a href="{% url 'admin:cms_page_change' page.pk %}">ویرایش در پنل</a>{% endif %}</div></div>
 {% endif %}
 <div class="wrap page">
-  <nav class="crumbs" aria-label="مسیر"><a href="{% url 'home' %}">خانه</a><span class="crumbs__sep">/</span><span aria-current="page">{{ page.title }}</span></nav>
+  <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span aria-current="page">{{ page.title }}</span></nav>
   <article class="legal-page">
     <header class="page-head v-page-hero v-page-hero--light"><h1 class="page-head__title">{{ page.title }}</h1></header>
     {% if page.body %}<div class="legal-page__body">{{ page.body|markdown:"23" }}</div>{% elif preview %}<p class="prose">متن این صفحه هنوز نوشته نشده است.</p>{% endif %}

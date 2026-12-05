@@ -37,6 +37,8 @@ def add_url():
 
 def payload(**overrides):
     return {
+        "placement": "top",
+        "tone": "cobalt",
         "label": "دیدن ابزارهای هوش مصنوعی",
         "image_alt": "",
         "target": reverse("category", args=["ai"]),

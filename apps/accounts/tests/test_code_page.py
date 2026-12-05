@@ -21,6 +21,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.test_auth import PASSWORD, code_from
 from apps.accounts.views import PENDING_EXPIRES_KEY, PENDING_PHONE_KEY, RESEND_COOLDOWN_SECONDS
 from apps.core import ratelimit, sms
+from apps.core.formatting import to_persian_digits
 
 pytestmark = pytest.mark.django_db
 
@@ -253,7 +254,13 @@ def test_checkout_resume_uses_session_even_if_the_cached_code_disappeared(client
         cache.delete(otp._key(user.phone))
         clock.shift(121)
         response = client.post(start, fields, **JSON)
-        assert response.json() == {"ok": True, "expires_in": 479, "cooldown": 0, "channel": "sms"}
+        assert response.json() == {
+            "ok": True,
+            "expires_in": 479,
+            "cooldown": 0,
+            "channel": "sms",
+            "phone": to_persian_digits(user.phone),
+        }
         clock.shift(479)
         response = client.post(start, fields, **JSON)
         assert response.json()["expires_in"] == otp.CODE_TTL_SECONDS
@@ -288,7 +295,25 @@ def test_the_number_is_normalised_on_the_way_in(client, typed, stored):
     assert sms.outbox[-1][0] == stored
 
 
-@pytest.mark.parametrize("typed", ["abc", "0912abc3456789", "0912345678²", "02122334455", ""])
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "abc",
+        "0912abc3456789",
+        "0912345678²",
+        "02122334455",
+        "",
+        "09888888888",
+        "09512345678",
+        "09612345678",
+        "09712345678",
+        "09061234567",
+        "09241234567",
+        "09421234567",
+        "09971234567",
+        "+98 988 888 8888",
+    ],
+)
 def test_anything_but_an_iranian_mobile_is_refused_before_anything_is_sent(client, typed):
     """Letters used to be dropped in silence, and a superscript two passed
     str.isdigit(); a landline is a number no code can reach."""

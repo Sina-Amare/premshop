@@ -106,7 +106,7 @@ def test_checkout_requires_email_when_the_buyer_has_no_contact(
         )
         page = context.new_page()
         page.goto(live_server.url + reverse("checkout"))
-        email = page.get_by_label("ایمیل Gmail", exact=True)
+        email = page.get_by_label("ایمیل", exact=True)
         expect(email).to_have_attribute("required", "")
         expect(email).to_have_value("")
         screenshot(page, "checkout-blank", width, tmp_path)

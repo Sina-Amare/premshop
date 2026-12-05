@@ -89,10 +89,12 @@ class ProfileForm(forms.ModelForm):
     """
 
     email = forms.EmailField(
-        label="ایمیل Gmail",
+        label="ایمیل (اختیاری)",
         required=False,
         max_length=254,
-        help_text="رسید و اطلاعات سفارش‌های بعدی به ایمیل شما ارسال می‌شود.",
+        help_text=(
+            "فقط ایمیل Gmail را می‌پذیریم. رسید و اطلاعات سفارش‌های بعدی به ایمیل شما ارسال می‌شود."
+        ),
         error_messages={"invalid": otp.GMAIL_ERROR},
         widget=forms.EmailInput(
             attrs={

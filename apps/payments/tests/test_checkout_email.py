@@ -75,7 +75,7 @@ def test_the_checkout_requires_email_instead_of_a_phone_for_an_unreachable_accou
 
     assert 'name="email"' in body and 'name="phone"' not in body
     assert "۰۹۱۲۳۴۵۶۷۸۹" in body
-    assert '<label class="field__label" for="id_email">ایمیل Gmail</label>' in body
+    assert '<label class="field__label" for="id_email">ایمیل</label>' in body
 
 
 def test_the_account_page_shows_the_number_and_edits_the_email(client, phone_only):
@@ -189,7 +189,7 @@ def test_reachable_account_has_an_optional_checkout_email(client, phone_only, sa
 
     page = client.get(reverse("checkout"))
     assert (
-        '<label class="field__label" for="id_email">ایمیل Gmail (اختیاری)</label>'
+        '<label class="field__label" for="id_email">ایمیل (اختیاری)</label>'
         in page.content.decode()
     )
     assert not page.context["form"].fields["email"].required

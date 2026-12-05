@@ -305,6 +305,18 @@ class BannerImageField(models.ImageField):
 
 
 class Banner(models.Model):
+    class Placement(models.TextChoices):
+        TOP = "top", _("زیر بخش اول صفحه")
+        MID = "mid", _("میان دسته‌بندی‌ها")
+
+    class Tone(models.TextChoices):
+        COBALT = "cobalt", _("آبی پرم‌شاپ")
+        EMERALD = "emerald", _("سبز زمردی")
+        BERRY = "berry", _("زرشکی")
+        PLUM = "plum", _("بنفش")
+        GRAPHITE = "graphite", _("ذغالی")
+        AMBER = "amber", _("نارنجی")
+
     label = models.CharField(_("متن بنر"), max_length=100)
     label_highlight = models.CharField(
         _("کلمه‌های رنگی"),
@@ -312,11 +324,30 @@ class Banner(models.Model):
         blank=True,
         help_text=_("عیناً از متن بنر کپی کنید."),
     )
+    subtitle = models.CharField(
+        _("زیرتیتر"),
+        max_length=140,
+        blank=True,
+        default="",
+        help_text=_("توضیح کوتاه زیر تیتر؛ اگر خالی بماند نمایش داده نمی‌شود."),
+    )
     action_label = models.CharField(
         _("متن دکمه"),
         max_length=50,
         blank=True,
         help_text=_("اگر خالی بماند، بنر دکمه ندارد."),
+    )
+    placement = models.CharField(
+        _("جایگاه نمایش"),
+        max_length=12,
+        choices=Placement.choices,
+        default=Placement.TOP,
+    )
+    tone = models.CharField(
+        _("رنگ‌بندی"),
+        max_length=16,
+        choices=Tone.choices,
+        default=Tone.COBALT,
     )
     image_alt = models.CharField(
         _("متن جایگزین تصویر"),
@@ -378,7 +409,15 @@ class Banner(models.Model):
 
     @classmethod
     def active(cls) -> Banner | None:
-        return cls.scheduled(timezone.now()).first()
+        return cls.scheduled(timezone.now()).filter(placement=cls.Placement.TOP).first()
+
+    @classmethod
+    def active_by_placement(cls) -> dict[str, Banner]:
+        """Newest active banner per placement, in one query."""
+        active: dict[str, Banner] = {}
+        for banner in cls.scheduled(timezone.now()):
+            active.setdefault(banner.placement, banner)
+        return active
 
 
 def validate_source_lines(text: str) -> None:

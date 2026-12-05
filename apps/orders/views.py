@@ -60,9 +60,13 @@ INVOICE_NOTICE = "این فاکتور رسید پرداخت نیست."
 # The code steps redirect back to the delivery card, so their notices are shown there.
 DELIVERY_NOTICE = "order-delivery"
 DELIVERY_SENT = {
-    "email": "کد را به ایمیل این سفارش فرستادیم.",
-    "sms": "کد را برایتان پیامک کردیم.",
+    "email": "کد را به ایمیل {target} فرستادیم.",
+    "sms": "کد را به شماره‌ی {target} پیامک کردیم.",
 }
+
+
+def _masked_email(email: str) -> str:
+    return (email[:1] + "•••@" + email.partition("@")[2]) if email else ""
 
 
 @never_cache
@@ -283,7 +287,7 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
     return {
         "delivery_rows": rows,
         "delivery_ready": any(row["available"] and row["delivery"] for row in rows),
-        "delivery_email": (email[:1] + "•••@" + email.partition("@")[2]) if email else "",
+        "delivery_email": _masked_email(email),
         "delivery_phone": mask_phone(phone),
         "delivery_confirmed": (
             proof.is_confirmed(order=order, session_key=request.session.session_key or "")
@@ -315,7 +319,17 @@ def delivery_code(
         else:
             channel = "sms" if request.POST.get("channel") == "sms" else "email"
             proof.request_code(**arguments, ip=ratelimit.client_ip(request), channel=channel)
-            messages.success(request, DELIVERY_SENT[channel], DELIVERY_NOTICE)
+            order = summary["order"]
+            target = (
+                mask_phone(proof.phone_for(order))
+                if channel == "sms"
+                else _masked_email(proof.email_for(order)[0])
+            )
+            # Isolated left to right, or the bullets flip the halves inside Persian text.
+            sent = DELIVERY_SENT[channel].format(
+                target=f"\N{LEFT-TO-RIGHT ISOLATE}{target}\N{POP DIRECTIONAL ISOLATE}"
+            )
+            messages.success(request, sent, DELIVERY_NOTICE)
     except ValidationError as invalid:
         if wants_json:
             return JsonResponse({"ok": False, "error": " ".join(invalid.messages)}, status=400)

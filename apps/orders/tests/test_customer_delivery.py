@@ -743,8 +743,11 @@ def test_the_digit_boxes_get_a_json_answer_and_the_sms_notice_lands_in_the_card(
 
     sent = client.post(code_url, {"channel": "sms"})
     page = client.get(sent.url).content.decode()
-    assert "کد را برایتان پیامک کردیم." in page.partition('id="order-delivery"')[2]
-    assert "۰۹۱۲•••۶۷۸۹" in page and "09123456789" not in page
+    assert (
+        "کد را به شماره‌ی \N{LEFT-TO-RIGHT ISOLATE}۰۹۱۲•••۶۷۸۹\N{POP DIRECTIONAL ISOLATE} پیامک کردیم."
+        in page.partition('id="order-delivery"')[2]
+    )
+    assert "09123456789" not in page
 
     wrong = client.post(confirm_url, {"code": "x"}, HTTP_ACCEPT="application/json")
     assert wrong.status_code == 400 and wrong.json()["ok"] is False
@@ -772,8 +775,13 @@ def test_unlock_comes_first_and_its_notices_stay_in_the_delivery_card(
     sent = client.post(code_url)
     assert sent.url.endswith("#order-delivery")
     page = client.get(sent.url).content.decode()
-    assert page.count("کد را به ایمیل این سفارش فرستادیم.") == 1
-    assert "کد را به ایمیل این سفارش فرستادیم." in card(page)
+    email = order.placement_email
+    sent_line = (
+        f"کد را به ایمیل \N{LEFT-TO-RIGHT ISOLATE}{email[:1]}•••@{email.partition('@')[2]}"
+        "\N{POP DIRECTIONAL ISOLATE} فرستادیم."
+    )
+    assert page.count(sent_line) == 1
+    assert sent_line in card(page)
 
     wrong = client.post(confirm_url, {"code": "wrong"})
     assert wrong.status_code == 400

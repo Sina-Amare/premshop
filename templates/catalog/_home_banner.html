@@ -1,10 +1,15 @@
-<a id="home-banner" class="v-wrap v-home-banner" href="{{ banner.target }}">
-  <picture>
-    <source media="(max-width: 760px)" srcset="{{ banner.phone_image.url }}" width="800" height="400">
-    <img src="{{ banner.desktop_image.url }}" width="1600" height="400" alt="{{ banner.image_alt }}" loading="eager" decoding="async">
-  </picture>
-  <span class="v-home-banner__copy">
-    {% with parts=banner.label_parts %}<span class="v-home-banner__title">{{ parts.0 }}{% if parts.1 %}<span class="v-home-banner__mark">{{ parts.1 }}</span>{% endif %}{{ parts.2 }}</span>{% endwith %}
-    {% if banner.action_label %}<span class="v-home-banner__action">{{ banner.action_label }}{% if banner.links_to_telegram %}{% include 'storefront/icon.html' with name='telegram' %}{% endif %}</span>{% endif %}
-  </span>
-</a>
+<div class="v-banner-band v-banner-band--{{ slot|default:'top' }}" data-banner-tone="{{ banner.tone }}">
+  <a id="{{ banner_id|default:'home-banner' }}" class="v-wrap v-home-banner" data-banner-tone="{{ banner.tone }}" href="{{ banner.target }}">
+    <picture>
+      <source media="(max-width: 760px)" srcset="{{ banner.phone_image.url }}" width="800" height="400">
+      <img src="{{ banner.desktop_image.url }}" width="1600" height="400" alt="{{ banner.image_alt }}" loading="{% if banner_id %}lazy{% else %}eager{% endif %}" decoding="async">
+    </picture>
+    <span class="v-home-banner__sheen" aria-hidden="true"></span>
+    <span class="v-home-banner__copy">
+      <span class="v-home-banner__kicker" aria-hidden="true"><span class="v-home-banner__dot"></span>{% if banner.links_to_telegram %}کانال رسمی پرم‌شاپ{% else %}پیشنهاد ویژه{% endif %}</span>
+      {% with parts=banner.label_parts %}<span class="v-home-banner__title">{{ parts.0 }}{% if parts.1 %}<span class="v-home-banner__mark">{{ parts.1 }}</span>{% endif %}{{ parts.2 }}</span>{% endwith %}
+      {% if banner.subtitle %}<span class="v-home-banner__sub">{{ banner.subtitle }}</span>{% endif %}
+      {% if banner.action_label %}<span class="v-home-banner__action">{{ banner.action_label }}{% if banner.links_to_telegram %}{% include 'storefront/icon.html' with name='telegram' %}{% else %}{% include 'storefront/icon.html' with name='arrow' %}{% endif %}</span>{% endif %}
+    </span>
+  </a>
+</div>

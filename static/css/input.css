@@ -418,6 +418,27 @@
                  margin-block-start: var(--spacing-2); }
   .field__error { font-size: 13px; line-height: 1.7; color: var(--color-danger-text);
                   margin-block-start: var(--spacing-2); }
+  .field__format-hint:not([hidden]) {
+    display: flex; align-items: flex-start; gap: 8px;
+    margin-block-start: var(--spacing-2); padding: 7px 11px;
+    border: 1px solid transparent; border-inline-start-width: 3px;
+    border-radius: var(--radius-sm);
+    font-size: 13px; font-weight: 500; line-height: 1.7;
+    text-align: start; direction: rtl; overflow-wrap: anywhere;
+  }
+  .field__format-hint__icon { inline-size: 16px; block-size: 16px; flex: none; margin-block-start: 3px; }
+  .field__format-hint[data-keyboard-hint="error"] {
+    background: color-mix(in oklab, var(--color-danger) 10%, var(--color-ground));
+    border-color: color-mix(in oklab, var(--color-danger) 28%, var(--color-ground));
+    border-inline-start-color: var(--color-danger);
+    color: var(--color-danger-text);
+  }
+  .field__format-hint[data-keyboard-hint="warning"] {
+    background: color-mix(in oklab, var(--color-time) 12%, var(--color-ground));
+    border-color: color-mix(in oklab, var(--color-time) 34%, var(--color-ground));
+    border-inline-start-color: var(--color-time);
+    color: var(--color-time-text);
+  }
 
   /* The code input: six isolated digits, so tracking is allowed here and only
      here (see design-language.md). Centred because there is nothing to align to. */
@@ -569,7 +590,7 @@
   }
 
   /* --- Page furniture ------------------------------------------------------- */
-  .crumbs { display: flex; flex-wrap: wrap; gap: var(--spacing-2); font-size: 13px;
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); font-size: 13px;
             color: var(--color-muted); margin-block-end: var(--spacing-5); }
   .crumbs a { color: var(--color-secondary); text-decoration: none; }
   .crumbs a:hover { color: var(--color-ink); text-decoration: underline; }
