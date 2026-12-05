@@ -103,6 +103,12 @@ class PaymentOrderAdmin(OrderAdmin):
                 "opts": self.opts,
                 "order": order,
                 "form": form,
+                # The service's own refusal, before a form is filled in for nothing.
+                "unpayable": (
+                    ""
+                    if form.is_bound or can_pay_order(order)
+                    else _("دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید.")
+                ),
             },
             status=400 if form.is_bound else 200,
         )

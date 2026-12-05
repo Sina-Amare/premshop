@@ -135,6 +135,22 @@ def test_payment_action_and_service_share_eligibility(client, order, operator, s
         assert list(order.items.values_list("status", "paid_at", "due_at")) == before
 
 
+@pytest.mark.parametrize("state", ["paid", "cancelled"])
+def test_the_payment_page_of_an_order_that_cannot_be_paid_says_so_instead_of_a_form(
+    client, order, operator, state
+):
+    if state == "paid":
+        record_manual_payment(
+            order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="ref"
+        )
+    else:
+        cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو آزمایشی")
+    client.force_login(operator)
+    body = client.get(url(order)).content.decode()
+    assert "دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید." in body
+    assert 'name="bank_ref"' not in body and 'name="amount"' not in body
+
+
 @pytest.mark.parametrize("typed", ["۲۰۰,۰۰۰", "200,000", "۲۰۰٬۰۰۰", "۲۰۰،۰۰۰", " 200 000 "])
 def test_amount_accepts_the_grouping_the_page_shows(client, order, operator, typed):
     client.force_login(operator)
