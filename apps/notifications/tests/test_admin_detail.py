@@ -188,3 +188,17 @@ def test_the_list_keeps_the_next_attempt_time_on_one_line(client, operator):
     )
     body = client.get(reverse("admin:notifications_notification_changelist")).content.decode()
     assert re.search(r'field-next_send[^>]*>\s*<span class="panel-date">', body)
+
+
+def test_a_mail_attempt_is_named_with_a_persian_number(client, operator):
+    from apps.core.formatting import to_persian_digits
+
+    attempt = MailAttempt.objects.create(
+        template="password_reset",
+        recipient_hash=fingerprint("buyer@example.test"),
+        status=MailAttempt.Status.ACCEPTED,
+        completed_at=timezone.now(),
+    )
+    assert str(attempt).endswith(f" {to_persian_digits(attempt.pk)}")
+    url = reverse("admin:core_mailattempt_change", args=[attempt.pk])
+    assert str(attempt) in client.get(url).content.decode()

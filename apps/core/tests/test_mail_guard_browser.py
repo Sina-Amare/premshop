@@ -104,3 +104,34 @@ def test_mail_panel_states_and_private_address_search(
         assert "buyer@example.test" not in page.content()
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_address_search_is_a_labelled_44px_form_that_reports_a_bad_address(
+    browser, live_server, width
+):
+    operator = User.objects.create_superuser("mail-owner@example.test")
+    context = context_for(browser, live_server, operator, width)
+    page = context.new_page()
+    path = reverse("admin:core_mailattempt_changelist")
+    try:
+        page.goto(live_server.url + path)
+        label = page.locator("label[for=searchbar]").bounding_box()
+        field = page.locator("#searchbar").bounding_box()
+        assert field["height"] >= 44
+        assert page.locator("#changelist-search button").bounding_box()["height"] >= 44
+        # The label has air above the box instead of sitting on its border.
+        assert field["y"] - (label["y"] + label["height"]) >= 4
+        # A malformed address reaches the server, which says so in the panel's own words,
+        # instead of the browser's English tooltip stopping the form.
+        page.locator("#searchbar").fill("not-an-email")
+        page.locator("#changelist-search button").click()
+        expect(page.get_by_text("نشانی ایمیل را کامل وارد کنید.")).to_be_visible()
+        page.locator("#searchbar").fill("buyer@example.test")
+        page.locator("#changelist-search button").click()
+        reset = page.get_by_role("link", name="نمایش همه")
+        expect(reset).to_be_visible()
+        expect(reset).to_have_css("text-decoration-line", "underline")
+        assert reset.bounding_box()["height"] >= 44
+    finally:
+        context.close()
