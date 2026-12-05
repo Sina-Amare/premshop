@@ -271,3 +271,26 @@ def test_telegram_resend_keeps_sms_enabled_and_never_announces_delivery(
         expect(page.locator("#sms-form button")).to_be_enabled()
     finally:
         context.close()
+
+
+def test_the_bot_chip_in_the_sentence_leaves_its_lines_even_on_a_phone(
+    browser, live_server, linked, queued
+):
+    """A chip given the height of a button made the line it sat on taller than the
+    other two, and the sentence's last word fell to a line of its own."""
+    context = browser.new_context(viewport={"width": 390, "height": 900})
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + reverse("login-code"))
+        page.get_by_label("تلگرام", exact=True).check()
+        page.get_by_label("شماره‌ی موبایل", exact=True).fill(PHONE)
+        page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
+        expect(page.locator("#delivery-telegram")).to_be_visible()
+        lines = page.locator("#delivery-telegram [data-notice-body]").evaluate(
+            "el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)"
+        )
+        assert abs(lines - round(lines)) < 0.05, f"{lines} lines of text"
+        chip = page.locator("#delivery-telegram a")
+        expect(chip).to_have_css("display", "inline")
+    finally:
+        context.close()

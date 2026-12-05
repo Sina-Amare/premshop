@@ -1725,6 +1725,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 #resend-form .btn{flex:1 1 auto}
 #resend-form .btn--primary{border-color:var(--v-accent);background:var(--v-accent);color:#fff}
 #resend-form .btn--primary:not(:disabled):hover{border-color:var(--v-hover);background:var(--v-hover)}
+.auth-card .auth-sent a{display:inline;min-block-size:0}
 #sms-form.otp__resend{margin-top:12px}
 #sms-form .btn{width:100%;min-height:48px;border:1.5px dashed color-mix(in oklab,var(--v-accent) 45%,white);border-radius:14px;background:var(--v-mint);color:var(--v-accent);font-weight:700}
 #sms-form .btn:hover{border-style:solid;border-color:var(--v-accent)}
