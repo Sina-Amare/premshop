@@ -1,10 +1,12 @@
 import re
+from decimal import Decimal
 
 import pytest
 from playwright.sync_api import expect
 
 from apps.cart.models import CartItem
 from apps.cart.tests.test_toast_plan_total import LOGO
+from apps.catalog.models import Plan, Product
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -97,6 +99,58 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
     finally:
         context.close()
         other_context.close()
+
+
+@pytest.mark.parametrize("unavailable_line", [False, True])
+@pytest.mark.parametrize("width", [320, 390])
+def test_toast_total_wraps_beside_the_cart_link_instead_of_running_under_it(
+    browser, live_server, plan, width, unavailable_line
+):
+    plan.sale_price = Decimal("1180000")
+    plan.save()
+    other = Product.objects.create(
+        category=plan.product.category,
+        name="سرویس دوم",
+        slug="second",
+        status=Product.Status.ACTIVE,
+    )
+    second = Plan.objects.create(
+        product=other, title="سه ماهه", cost_price=1, sale_price=Decimal("1390000"), max_quantity=3
+    )
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + other.get_absolute_url())
+        page.locator(".buybox__cta").click()
+        expect(page.locator("#cart-toast")).to_be_visible()
+        if unavailable_line:
+            # The total's label grows to «محصولات آماده‌ی خرید» when a line cannot be bought.
+            Plan.objects.filter(pk=second.pk).update(is_available=False)
+        page.goto(live_server.url + plan.product.get_absolute_url())
+        page.evaluate("document.fonts.ready")
+        page.locator(".buybox__cta").click()
+        total = page.locator("#cart-toast [data-toast-total]")
+        expect(total).to_be_visible()
+        if unavailable_line:
+            expect(total).to_contain_text("آماده‌ی خرید")
+        # The toast slides in, so measure once it has stopped.
+        page.wait_for_timeout(900)
+        fits, text_box, link_box = page.evaluate("""() => {
+              const total = document.querySelector('#cart-toast [data-toast-total]');
+              const link = document.querySelector('#cart-toast > a');
+              const range = document.createRange();
+              range.selectNodeContents(total);
+              const text = range.getBoundingClientRect();
+              const l = link.getBoundingClientRect();
+              return [total.scrollWidth <= total.clientWidth,
+                      [text.left, text.right, text.top, text.bottom],
+                      [l.left, l.right, l.top, l.bottom]];
+            }""")
+        assert fits, "the total's text is wider than its own cell"
+        apart = text_box[1] <= link_box[0] + 1 or link_box[1] <= text_box[0] + 1
+        assert apart or text_box[3] <= link_box[2] or link_box[3] <= text_box[2]
+    finally:
+        context.close()
 
 
 def test_rapid_clicks_submit_once_and_toasts_never_stack(browser, live_server, plan):
