@@ -4,6 +4,7 @@
 {% block meta_description %}{{ category.seo_description|default:category.description }}{% endblock %}
 
 {% block meta_robots %}{% if snapshot %}<meta name="robots" content="noindex">{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
 {% if snapshot %}{% include 'admin/catalog/preview_extras.html' %}{% endif %}
 <div class="wrap page v-dept-page" data-preview-target="category" data-dept="{{ category.slug }}" data-dept-tone="{{ category.tone }}">

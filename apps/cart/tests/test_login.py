@@ -52,6 +52,19 @@ def test_code_login_combines_existing_cart_and_shows_reduction(client, buyer, pl
     assert Cart.objects.count() == 1
 
 
+@pytest.mark.parametrize("target", ["home", "product"])
+def test_the_reduction_notice_shows_on_the_storefront_page_a_guest_signed_in_from(
+    client, buyer, plan, target
+):
+    account = Cart.objects.create(user=buyer)
+    CartItem.objects.create(cart=account, plan=plan, quantity=2)
+    client.post("/cart/add/", {"plan": plan.pk, "quantity": 2})
+    here = "/" if target == "home" else plan.product.get_absolute_url()
+    response = sign_in_by_code(client, buyer.phone, follow=True, next=here)
+    assert response.redirect_chain[-1][0] == here
+    assert response.content.decode().count("تعداد بعضی محصولات سبد خریدتان") == 1
+
+
 def test_browser_restart_restores_guest_cart_but_other_browser_cannot_read_it(client, plan):
     response = client.post("/cart/add/", {"plan": plan.pk, "quantity": 2})
     assert response.cookies[settings.SESSION_COOKIE_NAME]["max-age"] == 30 * 86400

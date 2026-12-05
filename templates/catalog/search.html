@@ -4,6 +4,7 @@
 {# A results page per query is an endless set of thin pages to a crawler. #}
 {% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
 
+{% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
 <div class="wrap page">
 <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span>جستجو</span></nav>

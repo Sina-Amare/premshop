@@ -11,6 +11,7 @@ road, so no parameter opens one for anyone.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -130,6 +131,22 @@ def test_the_operator_previews_a_saved_draft_in_the_panel(client, shop):
     assert {"private", "no-store"} <= {
         part.strip() for part in response["Cache-Control"].split(",")
     }
+
+
+def test_the_panels_preview_cannot_add_to_the_cart(client, shop):
+    """The preview is a view of the page; its button would only come back with a refusal."""
+    client.force_login(operator())
+
+    body = client.get(saved_page("draft")).content.decode()
+    button = re.search(
+        r'<button type="submit" class="btn btn--primary buybox__cta"[^>]*>(.*?)</button>', body
+    )
+
+    assert (
+        button and button.group(1) == "افزودن به سبد خرید"
+    ), "positive control: the buy button is drawn"
+    assert " disabled" in button.group(0)
+    assert "data-snapshot" in body
 
 
 @pytest.mark.parametrize("visitor", ["anonymous", "customer", "staff"], indirect=True)
