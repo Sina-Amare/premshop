@@ -97,3 +97,13 @@ def test_a_stacked_rows_title_clears_its_drag_handle_on_a_phone(open_panel, prod
     title = row.locator("strong").bounding_box()
     # In RTL the handle is at the right, so the title must end where the handle begins.
     assert title["x"] + title["width"] <= handle["x"] + 0.5
+
+
+@pytest.mark.parametrize("width, floor", [(390, 44), (1440, 40)])
+def test_the_neutral_colour_reset_is_a_button_with_room_to_tap(open_panel, product, width, floor):
+    page = open_panel(change_form(product), width=width)
+    reset = page.locator("[data-brand-reset]")
+    box = reset.bounding_box()
+    assert box["height"] >= floor
+    expect(reset).to_have_css("border-top-width", "1px")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
