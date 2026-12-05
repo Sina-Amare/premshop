@@ -4,7 +4,7 @@
 <h2 id="order-reviews-title">نظر شما</h2>
 {% for row in review_items %}{% with item=row.item review=row.review %}
 <article class="order-review" style="--brand: {{ item.plan.product.card_colour }}" aria-labelledby="order-review-{{ item.pk }}">
-<h3 id="order-review-{{ item.pk }}"><span><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></span></h3>
+<h3 id="order-review-{{ item.pk }}"><span><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</span></h3>
 {% if row.error %}<p class="form-error" role="alert">{{ row.error }}</p>{% endif %}
 {% if review %}
 <div class="order-review__state">

@@ -60,7 +60,7 @@
 {% endwith %}
 {% if input_requests %}<div id="order-input" aria-label="اطلاعات فعال‌سازی">
 {% for row in input_requests %}<div class="order-input-item" data-input-item="{{ row.item.pk }}">
-<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi></h3>
+<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3>
 {% if row.last_day %}<p id="input-deadline-{{ row.item.pk }}" data-input-deadline>آخرین روز ارسال: {{ row.last_day|jalali }}</p>{% endif %}
 {% if row.can_submit %}<form data-in-place novalidate method="post" action="{% url 'order-input-submit' order.order_number row.item.pk %}">
 {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ row.item.latest_event_id }}">

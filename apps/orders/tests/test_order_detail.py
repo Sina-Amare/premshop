@@ -515,6 +515,27 @@ def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buy
     assert "زمان تحویل هر محصول" not in said
 
 
+def test_purchases_of_one_plan_are_numbered_where_each_has_a_box_of_its_own(
+    client, buyer, plan, operator
+):
+    order, items = paid_order(buyer, operator, [services.OrderLine(plan, 2)])
+    for item in items:
+        deliver(item, operator)
+    body = page(client, buyer, order)
+    # The delivery box and the review box each print the pair once per purchase.
+    assert body.count("، مورد ۱ از ۲") == 2 and body.count("، مورد ۲ از ۲") == 2
+    single = page(client, buyer, paid_order(buyer, operator, [services.OrderLine(plan, 1)])[0])
+    assert "مورد ۱ از" not in single
+
+
+def test_a_claim_reason_is_labelled_as_the_buyers_own_report(client, buyer, plan, operator):
+    order, (item, _) = paid_order(buyer, operator, [services.OrderLine(plan, 2)])
+    deliver(item, operator)
+    claim(item, operator)
+    reason = re.search(r"<p data-claim-reason>(.*?)</p>", page(client, buyer, order), re.S)
+    assert reason is not None and reason[1].startswith("علت گزارش شما: ")
+
+
 def test_each_product_name_in_a_sentence_is_an_isolate_of_its_own(client, buyer, plan, operator):
     """One isolate around «Claude Pro، Apple Gift Card» ran left to right and showed the
     second product first to a reader of the Persian sentence."""

@@ -159,7 +159,9 @@ def test_public_reviews_use_only_published_rows_and_escape_plain_text(
     assert first.index(">مشخصات</h2>") < first.index('id="product-reviews"')
     assert first.index('id="product-reviews"') < first.index('id="questions-title"')
     assert "خریدار" in first
-    assert "&lt;<bdi>script</bdi>&gt;<bdi>window.review = 1</bdi>&lt;/<bdi>script</bdi>&gt;" in first
+    assert (
+        "&lt;<bdi>script</bdi>&gt;<bdi>window.review = 1</bdi>&lt;/<bdi>script</bdi>&gt;" in first
+    )
     assert "<script>window.review" not in first
     for rating, state, text in [
         (5, "published", ""),

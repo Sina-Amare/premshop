@@ -104,6 +104,21 @@ def _owned_summary(request: HttpRequest, order_number: int) -> dict[str, Any]:
     return customer_summary(order)
 
 
+def _units(order: Order) -> dict[int, str]:
+    """«مورد ۱ از ۲» for each of several purchases of one plan, so that two headings with
+    the same product and plan tell apart. Items are never added to a placed order."""
+    same: dict[tuple[str, str], list[int]] = {}
+    for item in sorted(order.items.all(), key=lambda one: one.pk):
+        facts = item.product_snapshot
+        same.setdefault((facts.get("name", ""), facts.get("plan_title", "")), []).append(item.pk)
+    return {
+        pk: f"مورد {to_persian_digits(place)} از {to_persian_digits(len(pks))}"
+        for pks in same.values()
+        if len(pks) > 1
+        for place, pk in enumerate(pks, 1)
+    }
+
+
 def _again_url(summary: dict[str, Any]) -> str:
     """Where buying again starts: the first product still on sale, else the shop. Only the
     closed cards offer it."""
@@ -148,9 +163,11 @@ def _render_detail(
     holiday_delivery = is_holiday and any(
         item.status == OrderItem.Status.QUEUED and item.sla_paused_at for item in items
     )
+    units = _units(summary["order"])
     input_requests = [
         {
             "item": item,
+            "unit": units.get(item.pk, ""),
             "can_submit": can_submit_customer_input(item),
             "last_day": (
                 input_last_day(item.input_requested_at) if item.input_requested_at else None
@@ -202,9 +219,11 @@ def _review_items(order: Order, error: tuple[int, str, Any] | None) -> list[dict
         review.order_item_id: review
         for review in Review.objects.filter(order_item_id__in=[item.pk for item in items])
     }
+    units = _units(order)
     return [
         {
             "item": item,
+            "unit": units.get(item.pk, ""),
             "review": reviews.get(item.pk),
             "error": error[1] if error and error[0] == item.pk else "",
             "submitted": error[2] if error and error[0] == item.pk else {},
@@ -242,9 +261,11 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
             )
         )
     }
+    units = _units(order)
     rows = [
         {
             "item": item,
+            "unit": units.get(item.pk, ""),
             "delivery": sets.get(item.pk),
             "available": item.status
             in (OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED),
