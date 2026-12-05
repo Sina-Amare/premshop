@@ -1072,6 +1072,14 @@ def test_the_delete_confirmation_reads_as_persian(client, operator, catalogue):
     assert re.search(r"محصولات: ۱\b", body)
 
 
+def test_deleting_a_product_lists_no_category_link_rows(client, operator, catalogue):
+    product = catalogue["live"]
+    product.additional_categories.add(Category.objects.create(name="دسته‌ی دوم", slug="second"))
+    body = client.get(reverse("admin:catalog_product_delete", args=[product.pk])).content.decode()
+    assert product.name in body, "positive control: the confirmation is shown"
+    assert "additional_categories" not in body
+
+
 def test_the_bulk_delete_confirmation_reads_as_persian(client, operator, catalogue):
     body = client.post(
         reverse("admin:catalog_product_changelist"),

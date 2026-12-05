@@ -58,6 +58,7 @@ from apps.catalog.models import (
     placeholders_in,
 )
 from apps.catalog.views import product_page
+from apps.core.admin_delete import HideLinkRows
 from apps.core.formatting import (
     format_countdown,
     format_jalali,
@@ -656,7 +657,7 @@ class CategoryAdmin(PreviewAdminMixin):
 
 
 @admin.register(Product)
-class ProductAdmin(PreviewAdminMixin):
+class ProductAdmin(HideLinkRows, PreviewAdminMixin):
     list_display = [
         "product",
         "status_label",
