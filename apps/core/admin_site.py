@@ -7,10 +7,13 @@ from typing import Any
 from django.contrib import admin
 from django.contrib.admin import sites
 from django.contrib.auth import BACKEND_SESSION_KEY
+from django.db import models
 from django.http import HttpRequest, HttpResponse
 from unfold.apps import DefaultAppConfig
 from unfold.dataclasses import SearchResult
+from unfold.overrides import FORMFIELD_OVERRIDES, FORMFIELD_OVERRIDES_INLINE
 from unfold.sites import UnfoldAdminSite
+from unfold.widgets import UnfoldAdminTextInputWidget
 
 from apps.core.sessions import login_session
 
@@ -92,4 +95,13 @@ class PanelAdminConfig(DefaultAppConfig):
     """Unfold's app, installing this site where Unfold installs its own."""
 
     def ready(self) -> None:
+        # A number input drops Persian digits as they are typed; a text input keeps them
+        # for input-format.js. Every decimal column is MoneyField, so it also gets the toman
+        # preview. Set before any ModelAdmin is registered, since each copies these.
+        numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "number"}
+        for overrides in (FORMFIELD_OVERRIDES, FORMFIELD_OVERRIDES_INLINE):
+            overrides[models.IntegerField] = {"widget": UnfoldAdminTextInputWidget(numeric)}
+            overrides[models.DecimalField] = {
+                "widget": UnfoldAdminTextInputWidget({**numeric, "data-money": ""})
+            }
         admin.site = sites.site = PanelSite()

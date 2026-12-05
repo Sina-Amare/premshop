@@ -11,8 +11,11 @@
   var FA = '۰۱۲۳۴۵۶۷۸۹', AR = '٠١٢٣٤٥٦٧٨٩';
   var DROP = {
     digits: /[^0-9]/g,
-    // The point stays: dropped, «150000.00» read as a hundred times the amount.
-    amount: /[^0-9.]/g,
+    // The point and a minus stay: dropped, «150000.00» read as a hundred times the
+    // amount and «-10» as ten, where the server refuses both.
+    amount: /[^0-9.\-]/g,
+    // A panel number or price: the same, ungrouped, for a field that reads plain digits.
+    number: /[^0-9.\-]/g,
     phone: /[^0-9+]/g,
     date: /[^0-9\/]/g,
     time: /[^0-9:]/g,
@@ -60,7 +63,7 @@
   function clean(kind, s) {
     s = latinDigits(s);
     if (kind === 'date') s = s.replace(/[-.]/g, '/');
-    if (kind === 'amount') s = s.replace(/٫/g, '.');
+    if (kind === 'amount' || kind === 'number') s = s.replace(/٫/g, '.');
     s = s.replace(DROP[kind], '');
     if (kind === 'email' || kind === 'username') s = s.trim();
     if (kind === 'phone') s = s.charAt(0) + s.slice(1).replace(/\+/g, '');

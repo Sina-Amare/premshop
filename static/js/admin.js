@@ -39,15 +39,17 @@
     return `${part("day")} ${part("month")} ${part("year")}`;
   };
 
-  // Every money column is a `*_price` (ADR-0005). A price typed without
-  // separators is one missing zero away from selling at a tenth, so
-  // the amount is shown under the field as the shop will print it. The
+  // Every money field is a `*_price` or marked data-money (ADR-0005). A price
+  // typed without separators is one missing zero away from selling at a tenth,
+  // so the amount is shown under the field as the shop will print it. The
   // discount window is typed in the Gregorian calendar the date picker
   // speaks, by an operator who plans in Jalali, so its date gets the same.
   const PREVIEWS = [
-    { selector: 'input[name$="_price"]', show: toman, className: "money-preview" },
+    { selector: 'input[name$="_price"], input[data-money]', show: toman, className: "money-preview" },
     { selector: "input.vDateField", show: jalali, className: "date-preview" },
   ];
+  // A discount code's value is toman only when its kind is a fixed amount.
+  const notMoney = (input) => input.name === "value" && input.form?.elements.kind?.value === "percent";
 
   const showUnder = (input, { show, className }) => {
     if (input.name.includes("__prefix__")) return;
@@ -57,11 +59,14 @@
       preview.className = className;
       input.after(preview);
     }
-    preview.textContent = show(input.value);
+    preview.textContent = show === toman && notMoney(input) ? "" : show(input.value);
     preview.hidden = preview.textContent === "";
   };
 
   const refresh = (event) => {
+    if (event.target.name === "kind" && event.target.form?.elements.value) {
+      showUnder(event.target.form.elements.value, PREVIEWS[0]);
+    }
     if (!(event.target instanceof HTMLInputElement)) return;
     for (const kind of PREVIEWS) {
       if (event.target.matches(kind.selector)) showUnder(event.target, kind);

@@ -389,8 +389,9 @@ class DeliveryForm(forms.Form):
         max_digits=12,
         decimal_places=0,
         min_value=0,
+        error_messages={"min_value": _("صفر یا عددی بزرگ‌تر وارد کنید.")},
         widget=forms.TextInput(
-            attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "digits"}
+            attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "number", "data-money": ""}
         ),
     )
 
