@@ -42,16 +42,27 @@ def test_a_helper_still_moves_a_customer_to_a_new_number(client, helper):
     assert customer.phone == "09124445566"
 
 
-def test_a_helper_cannot_open_the_panel_to_a_customer_or_lock_them_out(client, helper):
+def test_a_helper_cannot_open_the_panel_to_a_customer(client, helper):
     customer = User.objects.create_user(phone="09121112233")
 
     page = client.get(change_url(customer)).content.decode()
-    # No is_active in the post reads as unticked; is_staff ticked would open the panel.
-    client.post(change_url(customer), {"phone": "09121112233", "is_staff": "on"})
+    client.post(change_url(customer), {"phone": "09121112233", "is_active": "on", "is_staff": "on"})
 
-    assert 'name="is_staff"' not in page and 'name="is_active"' not in page
+    assert 'name="is_staff"' not in page
     customer.refresh_from_db()
     assert customer.is_active and not customer.is_staff
+
+
+def test_a_helper_turns_off_a_customer_as_the_delete_page_advises(client, helper):
+    """A customer with orders is not deleted; the page says to untick «فعال» on theirs."""
+    customer = User.objects.create_user(phone="09121112233")
+
+    page = client.get(change_url(customer)).content.decode()
+    client.post(change_url(customer), {"phone": "09121112233"})
+
+    assert 'name="is_active"' in page
+    customer.refresh_from_db()
+    assert not customer.is_active
 
 
 @pytest.mark.parametrize("superuser", [True, False])

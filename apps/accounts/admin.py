@@ -165,10 +165,13 @@ class UserAdmin(ModelAdmin):
 
     def get_readonly_fields(self, request: HttpRequest, obj: User | None = None) -> list[str]:
         fields = list(super().get_readonly_fields(request, obj))
-        # Who may enter the panel, and who may sign in at all, is the owner's call, and
-        # never on their own account, where one click locks them out.
-        if not request.user.is_superuser or (obj is not None and obj.pk == request.user.pk):
+        # Who may enter the panel is the owner's call. Turning a customer off is support's,
+        # as the page refusing to delete one advises; nobody does either to their own
+        # account, where one click locks them out.
+        if obj is not None and obj.pk == request.user.pk:
             fields += ["is_active", "is_staff"]
+        elif not request.user.is_superuser:
+            fields.append("is_staff")
         return fields
 
 
