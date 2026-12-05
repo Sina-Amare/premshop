@@ -263,7 +263,13 @@ def test_typing_suggests_and_the_keyboard_opens_the_product(browser, live_server
 
         form, box = page.locator(".v-search").bounding_box(), listbox.bounding_box()
         assert box["y"] >= form["y"] + form["height"], (form, box)
-        assert abs(box["x"] - form["x"]) <= 1 and abs(box["width"] - form["width"]) <= 1
+        if viewport["width"] < 760:
+            # On a phone the field shares its row with the button, so the list runs on past the
+            # field's far edge to the width its rows need, and stays on screen.
+            assert abs((box["x"] + box["width"]) - (form["x"] + form["width"])) <= 1
+            assert box["x"] >= 0 and box["width"] >= 300, (form, box)
+        else:
+            assert abs(box["x"] - form["x"]) <= 1 and abs(box["width"] - form["width"]) <= 1
         assert page.evaluate("document.documentElement.scrollWidth") <= viewport["width"]
 
         field.press("ArrowDown")

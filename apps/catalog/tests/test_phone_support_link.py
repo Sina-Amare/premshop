@@ -163,7 +163,8 @@ def test_on_a_small_phone_nothing_in_the_row_wraps_or_overflows(browser, live_se
             return {wrapped, outside, wide: document.documentElement.scrollWidth > innerWidth};
         }""")
         assert found == {"wrapped": [], "outside": [], "wide": False}, found
-        assert 128 <= header_height(page) < 129, header_height(page)
+        # The search button's 44px target sets the row's height.
+        assert 131 <= header_height(page) < 132, header_height(page)
     finally:
         page.close()
 
