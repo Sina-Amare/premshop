@@ -224,8 +224,10 @@ def test_stale_summary_requires_new_explicit_submission(client, buyer, plan, car
 
 def test_invalid_discount_is_visible_and_does_not_enable_undiscounted_purchase(client, buyer, cart):
     client.force_login(buyer)
-    response = client.post(reverse("checkout"), {"action": "review", "discount_code": "WRONG"})
-    assert response.status_code == 400
+    response = client.post(
+        reverse("checkout"), {"action": "review", "discount_code": "WRONG"}, follow=True
+    )
+    assert response.redirect_chain == [(reverse("checkout"), 302)]
     assert "این کد تخفیف درست نیست" in response.content.decode()
     assert response.context["quote"] is None
     assert 'name="action" value="checkout"' not in response.content.decode()
@@ -320,12 +322,12 @@ def test_discount_actions_say_apply_or_remove_and_show_the_result(client, buyer,
     assert "اعمال کد تخفیف" in body
     assert "به‌روزرسانی خلاصه" not in body
     response = client.post(
-        reverse("checkout"), {"action": "apply_discount", "discount_code": "SAVE"}
+        reverse("checkout"), {"action": "apply_discount", "discount_code": "SAVE"}, follow=True
     )
     assert response.status_code == 200 and response.context["quote"].purchase.total == 190000
     assert "حذف کد تخفیف" in response.content.decode()
     response = client.post(
-        reverse("checkout"), {"action": "remove_discount", "discount_code": "SAVE"}
+        reverse("checkout"), {"action": "remove_discount", "discount_code": "SAVE"}, follow=True
     )
     assert response.status_code == 200 and response.context["quote"].purchase.total == 200000
     assert response.context["form"]["discount_code"].value() == ""
@@ -427,3 +429,100 @@ def test_a_placed_order_is_greeted_on_its_own_page(client, buyer, cart):
     page = client.post(reverse("checkout"), data, follow=True).content.decode()
     assert 'data-notice="success" role="status"' in page
     assert "<span data-notice-body>سفارشتان ثبت شد.</span>" in page
+
+
+def test_applying_a_code_redirects_so_back_lands_on_a_page_and_placing_still_works(
+    client, buyer, cart
+):
+    DiscountCode.objects.create(code="SAVE", kind="fixed", value=10000)
+    client.force_login(buyer)
+    response = client.post(
+        reverse("checkout"), {"action": "apply_discount", "discount_code": "save"}
+    )
+    assert response.status_code == 302 and response.url == reverse("checkout")
+    page = client.get(response.url)
+    quote = page.context["quote"]
+    assert quote.purchase.total == 190000
+    assert page.context["form"]["discount_code"].value() == "save"
+    response = client.post(
+        reverse("checkout"),
+        {
+            "action": "checkout",
+            "quote": quote.token,
+            "checkout_id": page.context["form"]["checkout_id"].value(),
+            "discount_code": "save",
+        },
+    )
+    order = Order.objects.get()
+    assert response.status_code == 302 and order.total_amount == 190000
+    assert order.discount_code.code == "SAVE"
+    # Removing redirects too, and the code is gone from the next page.
+    response = client.post(reverse("checkout"), {"action": "remove_discount"})
+    assert response.status_code == 302
+    assert client.get(reverse("checkout")).context["form"]["discount_code"].value() == ""
+
+
+def test_a_typed_but_unapplied_code_is_named_not_blamed_on_the_cart(client, buyer, cart):
+    DiscountCode.objects.create(code="SAVE", kind="percent", value=10)
+    client.force_login(buyer)
+    quote = client.get(reverse("checkout")).context["quote"]
+    data = {"action": "checkout", "quote": quote.token, "checkout_id": uuid.uuid4()}
+    response = client.post(reverse("checkout"), {**data, "discount_code": "SAVE"})
+    body = response.content.decode()
+    assert response.status_code == 409 and not Order.objects.exists()
+    assert "سفارش هنوز ثبت نشده است، چون کد تخفیف تغییر کرده بود." in body
+    assert "اطلاعات سبد خرید تغییر کرده است" not in body
+    assert response.context["quote"].purchase.total == 180000
+    response = client.post(reverse("checkout"), {**data, "discount_code": "WRONG99"})
+    body = response.content.decode()
+    assert response.status_code == 400 and not Order.objects.exists()
+    assert "این کد تخفیف درست نیست." in body
+    assert "اطلاعات سبد خرید تغییر کرده است" not in body and "هنوز ثبت نشده" not in body
+
+
+def test_blank_activation_fields_are_named_beside_each_field_not_above(client, buyer, plan, cart):
+    Plan.objects.filter(pk=plan.pk).update(
+        input_type="email", requires_customer_input=True, max_quantity=1
+    )
+    client.force_login(buyer)
+    accepted = quote_checkout(user=buyer)
+    response = client.post(
+        reverse("checkout"),
+        {
+            "action": "checkout",
+            "quote": accepted.token,
+            "checkout_id": uuid.uuid4(),
+            f"customer_input_{plan.pk}": "",
+        },
+    )
+    assert response.status_code == 400
+    assert response.context["form"][f"customer_input_{plan.pk}"].errors
+    assert response.context["error"] == ""
+    assert not Order.objects.exists()
+
+
+def test_a_sold_out_line_is_to_be_removed_not_reduced(client, buyer, plan, cart):
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=0)
+    client.force_login(buyer)
+    body = client.get(reverse("checkout")).content.decode()
+    assert "فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید." in body
+    assert "کمتر کنید" not in body
+
+
+def test_a_signed_in_empty_cart_offers_the_products_not_a_retry(client, buyer):
+    client.force_login(buyer)
+    body = client.get(reverse("checkout")).content.decode()
+    assert "سبد خرید شما خالی است" in body and "دیدن محصولات" in body
+    assert "تلاش دوباره" not in body and "سبد خرید را بررسی کنید" not in body
+
+
+@pytest.mark.parametrize("kind,hint", [("email", True), ("username", False)])
+def test_only_an_email_activation_field_asks_for_the_email_keyboard(
+    client, buyer, plan, cart, kind, hint
+):
+    Plan.objects.filter(pk=plan.pk).update(
+        input_type=kind, requires_customer_input=True, max_quantity=1
+    )
+    client.force_login(buyer)
+    field = str(client.get(reverse("checkout")).context["form"][f"customer_input_{plan.pk}"])
+    assert ('data-format="email"' in field) is hint

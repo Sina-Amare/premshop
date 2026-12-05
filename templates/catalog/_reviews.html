@@ -21,7 +21,7 @@
         {% include "catalog/_stars.html" with rating=review.rating %}
         <time class="review__date" datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|jalali }}</time>
       </div>
-      {% if review.text %}<p class="review__text" dir="auto">{{ review.text }}</p>{% endif %}
+      {% if review.text %}<p class="review__text">{{ review.text|bdi }}</p>{% endif %}
       <p class="review__who"><span class="review__buyer">{% include 'storefront/icon.html' with name='check' %}خریدار</span>{% if review.plan %}<bdi>{{ review.plan }}</bdi>{% endif %}</p>
     </li>
     {% endfor %}

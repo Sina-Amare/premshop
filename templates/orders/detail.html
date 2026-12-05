@@ -2,17 +2,18 @@
 {% block title %}سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block heading %}سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{% static 'css/orders.css' %}">{% endblock %}
+{% block crumbs %}<a href="{% url 'account' %}">حساب کاربری</a><span class="crumbs__sep">/</span><a href="{% url 'order-list' %}">سفارش‌ها</a><span class="crumbs__sep">/</span><span aria-current="page">سفارش {{ order.order_number|fa_digits }}</span>{% endblock %}
 {% block section %}
-{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+{% if error %}{% include 'storefront/notice.html' with tone='error' body=error css='form-feedback' live=True only %}{% endif %}
 <p class="order-created">تاریخ ثبت: {{ order.created_at|jalali }}، ساعت {{ order.created_at|date:"H:i"|fa_digits }}</p>
 <section class="card order-card order-next" id="order-next" data-tone="{{ card.tone }}" aria-labelledby="order-next-title">
 <span class="badge badge--{{ card.badge }}" data-state="{{ card.state }}">{% include 'storefront/icon.html' with name=card.icon %}{{ card.label }}</span>
-{% with state=card.state products=card.products|join:"، " %}
+{% with state=card.state %}
 {% if state == 'unpaid' %}
 <h2 id="order-next-title">پرداخت تا {{ card.deadline|jalali }}، ساعت {{ card.deadline|date:"H:i"|fa_digits }}</h2>
 <p data-support-instructions>برای پرداخت {{ card.total|price_html }}، {% if support_identifier %}شماره‌ی سفارش و شناسه‌ی پشتیبانی{% else %}شماره‌ی سفارش{% endif %} را در تلگرام برای پشتیبانی بفرستید.</p>
 {% elif state == 'awaiting_input' %}
-<h2 id="order-next-title">برای فعال‌سازی <bdi>{{ products }}</bdi> به اطلاعات شما نیاز داریم</h2>
+<h2 id="order-next-title">برای فعال‌سازی {% include "orders/_product_names.html" with names=card.products %} به اطلاعات شما نیاز داریم</h2>
 <div data-input-request>{% if not has_site_input %}<p data-support-instructions>اطلاعات فعال‌سازی{% if support_identifier %}، شماره‌ی سفارش و شناسه‌ی پشتیبانی{% else %} و شماره‌ی سفارش{% endif %} را در تلگرام برای پشتیبانی بفرستید.</p>{% endif %}
 {% if card.hours and not is_holiday %}<p>پس از دریافت اطلاعات، تا {{ card.hours|fa_digits }} ساعت تحویل می‌دهیم.</p>{% endif %}</div>
 {% elif state == 'refund_owed' %}
@@ -20,19 +21,19 @@
 {% include "orders/_paid_cancel_reason.html" %}
 <p data-support-instructions>برای واریز، شماره‌ی کارت یا شبای حسابی به نام خودتان{% if support_identifier %}، شماره‌ی سفارش و شناسه‌ی پشتیبانی{% else %} و شماره‌ی سفارش{% endif %} را در تلگرام برای پشتیبانی بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>
 {% elif state == 'late' %}
-<h2 id="order-next-title">زمان تحویل <bdi>{{ products }}</bdi> گذشته است</h2>
+<h2 id="order-next-title">زمان تحویل {% include "orders/_product_names.html" with names=card.products %} گذشته است</h2>
 <p>{% if card.due_at %}قرار بود تا {{ card.due_at|jalali }}، ساعت {{ card.due_at|date:"H:i"|fa_digits }} تحویل بدهیم. بابت تأخیر عذرخواهی می‌کنیم.{% else %}بابت تأخیر عذرخواهی می‌کنیم. زمان تحویل هر محصول را در بخش «محصولات و مبلغ سفارش» ببینید.{% endif %}</p>
 {% elif state == 'replacement' %}
-<h2 id="order-next-title">درخواست تعویض <bdi>{{ products }}</bdi>{% if card.requested_at %} در {{ card.requested_at|jalali }}{% endif %} ثبت شد</h2>
+<h2 id="order-next-title">درخواست تعویض {% include "orders/_product_names.html" with names=card.products %}{% if card.requested_at %} در {{ card.requested_at|jalali }}{% endif %} ثبت شد</h2>
 <p>فعلاً نیازی نیست کاری انجام دهید. {% if reachable %}وقتی نتیجه مشخص شد، خبر می‌دهیم.{% else %}نتیجه را همین‌جا می‌بینید.{% endif %}</p>{% if not reachable %}<p>برای دریافت خبرهای این سفارش، در <a href="{% url 'account' %}">حساب کاربری</a> ایمیلتان را ثبت کنید{% if telegram_available %} یا تلگرام را وصل کنید{% endif %}.</p>{% endif %}
 {% elif state == 'queued' %}
-<h2 id="order-next-title">{% if card.partly_paused %}مهلت تحویل بخشی از خریدها متوقف است{% elif card.paused %}مهلت تحویل فعلاً متوقف است{% elif card.due_at %}تا {{ card.due_at|jalali }}، ساعت {{ card.due_at|date:"H:i"|fa_digits }} تحویل می‌دهیم{% elif card.hours %}تا {{ card.hours|fa_digits }} ساعت پس از تأیید پرداخت تحویل می‌دهیم{% else %}<bdi>{{ products }}</bdi>{% endif %}</h2>
+<h2 id="order-next-title">{% if card.partly_paused %}مهلت تحویل بخشی از خریدها متوقف است{% elif card.paused %}مهلت تحویل فعلاً متوقف است{% elif card.due_at %}تا {{ card.due_at|jalali }}، ساعت {{ card.due_at|date:"H:i"|fa_digits }} تحویل می‌دهیم{% elif card.hours %}تا {{ card.hours|fa_digits }} ساعت پس از تأیید پرداخت تحویل می‌دهیم{% else %}{% include "orders/_product_names.html" with names=card.products %}{% endif %}</h2>
 {% if holiday_delivery %}<p data-holiday-delivery>{{ holiday_delivery }}</p>{% endif %}
 <p>فعلاً نیازی نیست کاری انجام دهید. {% if reachable %}پس از تحویل خبر می‌دهیم.{% else %}وضعیت تحویل را همین‌جا می‌بینید.{% endif %}</p>{% if not reachable %}<p>برای دریافت خبرهای این سفارش، در <a href="{% url 'account' %}">حساب کاربری</a> ایمیلتان را ثبت کنید{% if telegram_available %} یا تلگرام را وصل کنید{% endif %}.</p>{% endif %}
 {% elif state == 'delivered' %}
 {% if card.rejected_at %}<h2 id="order-next-title">درخواست تعویض در {{ card.rejected_at|jalali }} رد شد</h2>
 {% elif card.uniform %}<h2 id="order-next-title">در {{ card.delivered_at|jalali }} تحویل شد</h2>
-{% else %}<h2 id="order-next-title"><bdi>{{ products }}</bdi> را تحویل دادیم</h2>
+{% else %}<h2 id="order-next-title">{% include "orders/_product_names.html" with names=card.products %} را تحویل دادیم</h2>
 {% endif %}{% if card.uniform %}{% if card.expires_at %}<p>اشتراک: تا {{ card.expires_at|jalali }}</p>{% endif %}
 {% if card.warranty_end %}<p>گارانتی: تا پایان {{ card.warranty_end|jalali }}</p>{% endif %}{% endif %}
 {% elif state == 'refunded' %}
@@ -46,7 +47,7 @@
 <h2 id="order-next-title">این سفارش محصولی ندارد</h2>
 <a class="btn btn--secondary" href="{{ again_url }}">دیدن محصولات</a>
 {% elif card.paid %}
-<h2 id="order-next-title">مبلغی برای بازگشت وجه این سفارش ثبت نشده است</h2>
+<h2 id="order-next-title">این خرید بازگشت وجهی ندارد</h2>
 {% include "orders/_paid_cancel_reason.html" %}
 <p>اگر درباره‌ی لغو یا مبلغ سفارش سؤالی دارید، در <a href="{{ support.telegram_url }}" rel="noopener noreferrer">تلگرام</a> به پشتیبانی پیام بدهید.</p>
 {% elif card.reason == 'operator' %}
@@ -60,16 +61,17 @@
 {% endwith %}
 {% if input_requests %}<div id="order-input" aria-label="اطلاعات فعال‌سازی">
 {% for row in input_requests %}<div class="order-input-item" data-input-item="{{ row.item.pk }}">
-<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi></h3>
+<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3>
 {% if row.last_day %}<p id="input-deadline-{{ row.item.pk }}" data-input-deadline>آخرین روز ارسال: {{ row.last_day|jalali }}</p>{% endif %}
-{% if row.can_submit %}<form data-in-place method="post" action="{% url 'order-input-submit' order.order_number row.item.pk %}">
+{% if row.error %}{% include 'storefront/notice.html' with tone='error' body=row.error css='form-feedback' live=True only %}{% endif %}
+{% if row.can_submit %}<form data-in-place novalidate method="post" action="{% url 'order-input-submit' order.order_number row.item.pk %}">
 {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ row.item.latest_event_id }}">
 <div class="field"><label class="field__label" for="customer-input-{{ row.item.pk }}">{{ row.item.product_snapshot.customer_input_label }}</label>
 <input class="field__input" id="customer-input-{{ row.item.pk }}" name="customer_input" type="{% if row.item.product_snapshot.input_type == 'email' %}email{% else %}text{% endif %}" maxlength="{% if row.item.product_snapshot.input_type == 'email' %}254" dir="ltr" data-format="email"{% else %}150" dir="auto"{% endif %} autocomplete="off" spellcheck="false" required{% if row.last_day %} aria-describedby="input-deadline-{{ row.item.pk }}"{% endif %}></div>
 <button type="submit" class="btn btn--primary">ثبت اطلاعات</button>
 </form>{% elif has_site_input or card.state != 'awaiting_input' %}<p>اطلاعات این محصول را همراه شماره‌ی سفارش{% if support_identifier %} و شناسه‌ی پشتیبانی{% endif %} در تلگرام برای پشتیبانی بفرستید.</p>{% endif %}
 </div>{% endfor %}</div>{% endif %}
-{% if card.contact %}{% if card.state == 'delivered' and not card.rejected_at %}<details class="order-contact-more"><summary>مشکلی هست؟</summary>
+{% if contact %}{% if card.state == 'delivered' and not card.rejected_at %}<details class="order-contact-more"><summary>مشکلی هست؟</summary>
 {% include "orders/_support_contact.html" %}</details>{% else %}{% include "orders/_support_contact.html" %}{% endif %}{% endif %}
 </section>
 {% include "orders/_delivery.html" %}
@@ -91,8 +93,8 @@
 {% include "orders/_reviews.html" %}
 <div class="order-records">
 <details class="order-record" id="order-help"><summary>پشتیبانی این سفارش</summary>
-{% if support_identifier and not card.contact %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
-{% if not card.contact %}{% include "orders/_support_identifier.html" %}{% endif %}
+{% comment %}A delivered order folds its card's contact away, so the record repeats the identifier under ids of its own.{% endcomment %}{% if not contact or card.state == "delivered" and not card.rejected_at %}{% if support_identifier %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
+{% if contact %}{% include "orders/_support_identifier.html" with id_suffix="-help" instructed=True %}{% else %}{% include "orders/_support_identifier.html" %}{% endif %}{% endif %}
 <p class="order-support-contacts"><a class="support-tile" href="{{ support.telegram_url }}" rel="noopener noreferrer">{% include 'storefront/icon.html' with name='telegram' %}<span class="support-tile__k" aria-hidden="true">تلگرام</span><bdi dir="ltr">{{ support.telegram }}</bdi></a><a class="support-tile" href="mailto:{{ support.email }}">{% include 'storefront/icon.html' with name='mail' %}<span class="support-tile__k" aria-hidden="true">ایمیل</span><bdi dir="ltr">{{ support.email }}</bdi></a></p>
 <p class="order-support-hours">{% include 'storefront/icon.html' with name='clock' %}پاسخ‌گویی: {{ support.hours }}</p>
 {% if support_identifier %}<details class="order-support-replace"><summary>شناسه را به کسی داده‌اید؟</summary>

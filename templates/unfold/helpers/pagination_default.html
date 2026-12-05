@@ -8,14 +8,15 @@ for English and wrong for Persian: a counted noun does not take a plural, so
 the panel read «۱۲ محصولات» where a Persian reader expects «۱۲ محصول». The
 digits go through the same `fa_digits` filter as every number on the
 storefront, and only when Persian is the active language — in English the
-original rule is what reads correctly.
+original rule is what reads correctly. The spacing after a page number is
+logical (admin.css), since Unfold's pr-* sat on the wrong side in RTL.
 {% endcomment %}
 
 {% get_current_language as LANGUAGE %}
 
 {% if pagination_required %}
     {% for i in page_range %}
-        <div class="{% if forloop.last %}pr-2{% else %}pr-4{% endif %}" data-page-number>
+        <div class="panel-page-num{% if forloop.last %} panel-page-num--last{% endif %}" data-page-number>
             {% paginator_number cl i %}
         </div>
     {% endfor %}

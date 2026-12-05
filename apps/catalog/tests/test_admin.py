@@ -78,6 +78,8 @@ def catalogue():
             status=status,
         )
         Plan.objects.create(
+            input_type="none",
+            telegram_required=False,
             product=product,
             title="۱ ماهه",
             cost_price=Decimal("100"),
@@ -332,6 +334,8 @@ def test_the_discount_column_reads_every_available_plan(client, operator, catalo
     showed «—»: three of the four running discounts were invisible."""
     product = catalogue["live"]
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=product,
         title="۳ ماهه",
         cost_price=Decimal("100"),
@@ -348,6 +352,8 @@ def test_the_discount_column_reads_every_available_plan(client, operator, catalo
 def test_an_unavailable_plans_discount_is_not_counted(client, operator, catalogue):
     product = catalogue["live"]
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=product,
         title="۳ ماهه",
         cost_price=Decimal("100"),
@@ -1026,9 +1032,8 @@ def test_an_account_no_longer_staff_is_told_in_persian_why_the_panel_refused(cli
     client.force_login(account)
     User.objects.filter(pk=account.pk).update(is_staff=False)
 
-    body = client.post(
-        reverse("admin:login"), {"username": "09127770002", "password": PASSWORD}
-    ).content.decode()
+    # Said as the page opens; a sign-in it then refuses says only that.
+    body = client.get(reverse("admin:login")).content.decode()
 
     assert "اما این حساب به پنل دسترسی ندارد. با حساب مدیر وارد شوید." in body
     for leak in ("نداریدو", "صفحه فوق", "مایلید", "authenticated"):
@@ -1072,6 +1077,14 @@ def test_the_delete_confirmation_reads_as_persian(client, operator, catalogue):
     assert re.search(r"محصولات: ۱\b", body)
 
 
+def test_deleting_a_product_lists_no_category_link_rows(client, operator, catalogue):
+    product = catalogue["live"]
+    product.additional_categories.add(Category.objects.create(name="دسته‌ی دوم", slug="second"))
+    body = client.get(reverse("admin:catalog_product_delete", args=[product.pk])).content.decode()
+    assert product.name in body, "positive control: the confirmation is shown"
+    assert "additional_categories" not in body
+
+
 def test_the_bulk_delete_confirmation_reads_as_persian(client, operator, catalogue):
     body = client.post(
         reverse("admin:catalog_product_changelist"),
@@ -1080,8 +1093,9 @@ def test_the_bulk_delete_confirmation_reads_as_persian(client, operator, catalog
 
     for leak in ("موجودیت", "ذیل", "در خصوص", "اشیا"):
         assert leak not in body, leak
-    # One product is named in the singular, and a plural verb did not agree.
-    assert "این محصول حذف شود؟" in body
+    # One product is named in the singular, and a plural verb did not agree; the question
+    # is put to the operator, so it reads the same for one item or many people.
+    assert "این محصول را حذف می‌کنید؟" in body
     assert "حذف شوند؟" not in body
 
 
@@ -1166,7 +1180,7 @@ def test_the_breadcrumb_keeps_data_as_it_was_written(client, operator):
     body = client.get(reverse("admin:accounts_user_change", args=[customer.pk])).content.decode()
 
     assert "Customer@example.test" not in body
-    assert "<bdi>customer@example.test</bdi>" in body
+    assert re.search(r'dir="auto"[^>]*>\s*customer@example\.test\s*</a\s*>', body)
 
 
 def test_a_latin_name_in_the_breadcrumb_is_cut_at_its_end(client, operator, catalogue):
@@ -1177,7 +1191,8 @@ def test_a_latin_name_in_the_breadcrumb_is_cut_at_its_end(client, operator, cata
 
     body = client.get(change_url(live)).content.decode()
 
-    [crumb] = re.findall(r"<(?:a|span) ([^>]*)>\s*<bdi>Google Play Gift Card</bdi>", body)
+    # The name sits directly in the dir="auto" element: auto skips a <bdi> child.
+    [crumb] = re.findall(r"<(?:a|span) ([^>]*)>\s*Google Play Gift Card\s*</", body)
     assert "truncate" in crumb and 'dir="auto"' in crumb, crumb
 
 
@@ -1467,7 +1482,14 @@ def test_the_bulk_action_names_every_reason_and_publishes_the_rest(client, opera
         usage_notes="موضوعیت ندارد",
         delivery_type=Product.DeliveryType.GIFT_CARD,
     )
-    Plan.objects.create(product=ready, title="۱۰ دلاری", cost_price=1, sale_price=500000)
+    Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
+        product=ready,
+        title="۱۰ دلاری",
+        cost_price=1,
+        sale_price=500000,
+    )
 
     response = client.post(
         reverse("admin:catalog_product_changelist"),
@@ -1549,8 +1571,25 @@ def test_a_drafts_form_lists_what_it_still_lacks(client, operator, catalogue):
 
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the draft's form"
-    assert "قبل از انتشار" in readiness.group(0)
+    assert ">پیش از انتشار</h2>" in readiness.group(0)
     assert "نکات استفاده نوشته نشده است." in readiness.group(0)
+
+
+def test_an_unavailable_product_with_nothing_missing_is_not_told_it_is_ready_to_publish(
+    client, operator, catalogue
+):
+    """Its page is already open; only buying is closed. The draft's «ready» line
+    would send the operator to publish a product that is published."""
+    unavailable = catalogue["live"]
+    Product.objects.filter(pk=unavailable.pk).update(status=Product.Status.UNAVAILABLE)
+    assert not Product.objects.get(pk=unavailable.pk).publish_problems()
+
+    body = client.get(change_url(unavailable)).content.decode()
+
+    readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
+    assert readiness, "no note on the unavailable product's form"
+    assert "برای انتشار آماده است" not in readiness.group(0)
+    assert "روی سایت باز است، ولی خریدش بسته است" in readiness.group(0)
 
 
 def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, operator, catalogue):
@@ -1564,7 +1603,7 @@ def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, op
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the live product's form"
     assert "پیش از انتشار دوباره" in readiness.group(0)
-    assert "قبل از انتشار" not in readiness.group(0)
+    assert ">پیش از انتشار</h2>" not in readiness.group(0)
     assert "نکات استفاده نوشته نشده است." in readiness.group(0)
 
 
@@ -1583,7 +1622,7 @@ def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operat
     # Blue like the same list on the form: orange is too close to the amber kept for attention.
     [note] = [str(m) for m in response.context["messages"] if m.level_tag == "info"]
     headline, _, rest = note.partition('<ul class="panel-reasons">')
-    assert headline == "برای انتشار دوباره‌ی «⁨live⁩»، موارد زیر را کامل کنید.", note
+    assert headline == "برای انتشار دوباره‌ی «\u2068live\u2069»، موارد زیر را کامل کنید.", note
     assert re.findall(r"<li>(.*?)</li>", rest) == [
         "نکات استفاده نوشته نشده است. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
     ]
@@ -1888,7 +1927,7 @@ def test_an_svg_logo_is_refused_in_persian(client, operator, catalogue, media):
     error = errors_under(response.content.decode(), "image")
     # Every logo the shop has is an SVG: the message names the formats, not "no image".
     # The same sentence the shop's own image check gives (apps/catalog/models.py).
-    assert "این فایل PNG،‏ JPEG یا WebP نیست، یا خراب است." in error, error
+    assert "این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است." in error, error
     assert not [path for path in media.rglob("*") if path.is_file()]
 
 
@@ -1930,6 +1969,8 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
     sold = live.plans.get()
     Plan.objects.filter(pk=sold.pk).update(stock_quantity=0)
     ending = Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=live,
         title="۳ ماهه",
         cost_price=Decimal("100"),
@@ -1938,6 +1979,8 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
         promo_ends_at=timezone.now() + timedelta(hours=20),
     )
     later = Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=live,
         title="۶ ماهه",
         cost_price=Decimal("100"),
@@ -1953,3 +1996,52 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
     assert reverse("admin:catalog_plan_change", args=[ending.pk]) in attention
     assert reverse("admin:catalog_plan_change", args=[later.pk]) not in attention
     assert reverse("admin:catalog_product_change", args=[catalogue["draft"].pk]) in attention
+
+
+def test_a_saved_category_order_is_flashed_in_plain_persian(client, operator):
+    """Django's «%(count)s %(name)s was changed successfully» counted every row a drag
+    moved, in Latin digits, against the plural noun."""
+    first = Category.objects.create(name="هوش مصنوعی", slug="ai", sort_order=0)
+    second = Category.objects.create(name="سرگرمی", slug="media", sort_order=1)
+
+    response = client.post(
+        reverse("admin:catalog_category_changelist"),
+        {
+            "form-TOTAL_FORMS": "2",
+            "form-INITIAL_FORMS": "2",
+            "form-MIN_NUM_FORMS": "0",
+            "form-MAX_NUM_FORMS": "1000",
+            "form-0-id": first.pk,
+            "form-0-sort_order": "1",
+            "form-1-id": second.pk,
+            "form-1-sort_order": "0",
+            "_save": "Save",
+        },
+        follow=True,
+    )
+
+    flashes = [str(message) for message in response.context["messages"]]
+    assert list(Category.objects.values_list("slug", flat=True)) == ["media", "ai"]
+    assert flashes, "positive control: the save reported something"
+    assert all(not re.search(r"[0-9]|دسته‌بندی", text) for text in flashes), flashes
+
+
+def test_a_bulk_delete_reports_its_count_in_persian_digits(client, operator, catalogue):
+    """Django formats the count of a bulk delete itself, so it arrived in Latin digits
+    inside a Persian sentence."""
+    picked = [str(catalogue["draft"].pk), str(catalogue["gone"].pk)]
+    response = client.post(
+        reverse("admin:catalog_product_changelist"),
+        {"action": "delete_selected", "_selected_action": picked, "post": "yes"},
+        follow=True,
+    )
+    flash = re.search(r'class="panel-notice__body">(.*?)</span>', response.content.decode(), re.S)
+    assert flash, "positive control: the delete reported back"
+    assert "۲" in flash[1] and "2" not in flash[1]
+
+
+def test_a_flash_carrying_latin_text_keeps_its_digits_as_written():
+    from apps.core.templatetags.fa import panel_flash
+
+    assert panel_flash("۲ محصول با موفقیت حذف شد. 3") == "۲ محصول با موفقیت حذف شد. ۳"
+    assert panel_flash("سفارش ABCD 1234 پیدا شد") == "سفارش ABCD 1234 پیدا شد"

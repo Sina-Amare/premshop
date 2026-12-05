@@ -45,6 +45,8 @@ def product():
 
 def plan(product, **kwargs) -> Plan:
     kwargs.setdefault("title", "۱ ماهه")
+    kwargs.setdefault("input_type", Plan.InputType.NONE)
+    kwargs.setdefault("telegram_required", False)
     kwargs.setdefault("cost_price", Decimal("900000"))
     kwargs.setdefault("sale_price", Decimal("1450000"))
     return Plan.objects.create(product=product, **kwargs)
@@ -500,6 +502,17 @@ def test_a_product_with_every_fact_may_publish(ready):
     assert ready.publish_problems() == []
 
 
+def test_a_plan_on_sale_needs_its_activation_details_decided(ready):
+    """Checkout refuses an unreviewed plan, so publishing names it first."""
+    Plan.objects.filter(product=ready).update(input_type=Plan.InputType.UNREVIEWED)
+    plan(ready, title="۳ ماهه", input_type=Plan.InputType.UNREVIEWED, is_available=False)
+    ready = Product.objects.get(pk=ready.pk)
+
+    assert ready.publish_problems() == [
+        "نوع اطلاعات فعال‌سازی پلن «\u2068۱ ماهه\u2069» را مشخص کنید."
+    ]
+
+
 @pytest.mark.parametrize("notes", ["", "   "])
 def test_publishing_needs_usage_notes(ready, notes):
     ready.usage_notes = notes
@@ -630,6 +643,31 @@ def test_a_check_date_cannot_be_in_the_future(product):
         product.full_clean()
 
     assert list(excinfo.value.message_dict) == ["facts_checked_on"]
+
+
+def test_a_product_form_reports_every_wrong_field_at_once(ready):
+    """One pass names the slug, the title, the typed discount and the date, so
+    the operator fixes them together instead of meeting one per save."""
+    ready.slug = "فارسی"
+    ready.name = "ChatGPT ۲۰٪ تخفیف"
+    ready.seo_title = "ChatGPT | PremShop"
+    ready.facts_checked_on = timezone.localdate() + timedelta(days=1)
+
+    with pytest.raises(ValidationError) as excinfo:
+        ready.full_clean()
+
+    assert {"slug", "name", "seo_title", "facts_checked_on"} <= set(excinfo.value.message_dict)
+
+
+def test_a_category_form_reports_every_wrong_field_at_once(product):
+    category = product.category
+    category.slug = "فارسی"
+    category.seo_title = "Games | PremShop"
+
+    with pytest.raises(ValidationError) as excinfo:
+        category.full_clean()
+
+    assert {"slug", "seo_title"} <= set(excinfo.value.message_dict)
 
 
 def test_sources_are_one_address_a_line(product):
@@ -811,7 +849,9 @@ def test_anything_but_png_jpeg_or_webp_is_refused(product, media, name, data):
     with pytest.raises(ValidationError) as excinfo:
         section.full_clean()
 
-    assert excinfo.value.message_dict["image"] == ["این فایل PNG،‏ JPEG یا WebP نیست، یا خراب است."]
+    assert excinfo.value.message_dict["image"] == [
+        "این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است."
+    ]
     assert not [path for path in media.rglob("*") if path.is_file()], "nothing was stored"
 
 

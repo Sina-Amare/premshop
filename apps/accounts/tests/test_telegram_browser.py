@@ -114,3 +114,30 @@ def test_the_page_shows_the_link_once_the_bot_confirms_it(browser, live_server, 
         expect(opener).to_have_count(0)
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("bot", [False, True])
+def test_a_lone_account_panel_takes_the_whole_row_and_two_share_it(
+    browser, live_server, client, settings, bot
+):
+    """With the bot switched off the support panel is the only one beside the form,
+    and it sat in half the row with an empty column next to it."""
+    settings.TELEGRAM_BOT_TOKEN = (
+        "123456789:AAEexampleSECRETexampleSECRETexample12"
+        if bot
+        else ""  # noqa: S105  # nosec B105
+    )
+    settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot" if bot else ""
+    client.force_login(User.objects.create_user("lone-panel@example.test"))
+    context = browser.new_context(viewport={"width": 1440, "height": 1000})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + reverse("account"))
+        row = page.locator(".acct-panels").bounding_box()["width"]
+        panels = page.locator(".acct-panels > .acct-panel")
+        assert panels.count() == (2 if bot else 1)
+        widest = max(panels.nth(i).bounding_box()["width"] for i in range(panels.count()))
+        assert widest > row - 1 if not bot else widest < row * 0.6
+    finally:
+        context.close()

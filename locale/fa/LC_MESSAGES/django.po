@@ -133,7 +133,7 @@ msgid "No, take me back"
 msgstr "انصراف و بازگشت"
 
 msgid "Nothing matched your search"
-msgstr "جستجو نتیجه‌ای نداشت"
+msgstr "چیزی پیدا نکردیم"
 
 msgid "Objects"
 msgstr "موردها"
@@ -235,7 +235,7 @@ msgid "This item will be deleted."
 msgstr "این مورد حذف می‌شود."
 
 msgid "This page yielded into no results. Create a new item or reset your filters."
-msgstr "چیزی پیدا نکردیم. جستجو یا فیلترها را تغییر دهید."
+msgstr "جستجو یا فیلترها را تغییر دهید."
 
 msgid "Time"
 msgstr "ساعت"
@@ -415,7 +415,7 @@ msgid "Forgotten your password? Enter your email address below, and we’ll emai
 msgstr "رمز عبورتان یادتان رفته؟ ایمیلتان را بنویسید تا راهنمای ساختن رمز جدید را بفرستیم."
 
 msgid "Please enter the correct %(username)s and password for a staff account. Note that both fields may be case-sensitive."
-msgstr "⁨%(username)s⁩ یا رمز عبور حساب مدیر درست نیست. به بزرگی و کوچکی حروف هم دقت کنید."
+msgstr "⁨%(username)s⁩ یا رمز عبور درست نیست. رمز عبور به حروف بزرگ و کوچک حساس است."
 
 # Leaks found 2026-10-19: Unfold's own words, and Django's Persian where it
 # breaks this shop's spelling («گذرواژه», «لطفاً», «اشیای», a stray «·»).
@@ -432,7 +432,7 @@ msgid "Delete selected %(verbose_name_plural)s"
 msgstr "حذف این %(verbose_name_plural)s"
 
 msgid "Are you sure you want to delete the selected %(objects_name)s? All of the following objects and their related items will be deleted:"
-msgstr "این %(objects_name)s حذف شود؟ همه‌ی موارد زیر و اطلاعات وابسته به آن‌ها هم حذف می‌شوند:"
+msgstr "این %(objects_name)s را حذف می‌کنید؟ همه‌ی موارد زیر و اطلاعات وابسته به آن‌ها هم حذف می‌شوند:"
 
 msgid "Deleting the selected %(objects_name)s would require deleting the following protected related objects:"
 msgstr "این %(objects_name)s حذف نمی‌شود، چون موارد زیر به آن‌ها وابسته‌اند:"
@@ -634,9 +634,6 @@ msgstr "سؤال‌های محصول"
 msgid "چه چیزهایی می‌گیرید"
 msgstr "چه چیزهایی می‌گیرید"
 
-msgid "پیش از انتشار"
-msgstr "قبل از انتشار"
-
 msgid "پیش از خرید"
 msgstr "پیش از خرید"
 
@@ -749,6 +746,11 @@ msgid "Ensure this value has at most %(limit_value)d character (it has %(show_va
 msgid_plural "Ensure this value has at most %(limit_value)d characters (it has %(show_value)d)."
 msgstr[0] "این متن نباید بیشتر از %(limit_value)d کاراکتر باشد. الان %(show_value)d کاراکتر است."
 msgstr[1] "این متن نباید بیشتر از %(limit_value)d کاراکتر باشد. الان %(show_value)d کاراکتر است."
+
+msgid "%(count)s %(name)s was changed successfully."
+msgid_plural "%(count)s %(name)s were changed successfully."
+msgstr[0] "تغییرها ذخیره شد."
+msgstr[1] "تغییرها ذخیره شد."
 
 msgid "Review published."
 msgstr "نظر منتشر شد."

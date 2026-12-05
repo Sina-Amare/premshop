@@ -417,6 +417,7 @@ Each of these looks like a detail anyone could tidy away, and each is the owner'
 - **«محصولات دیگر» is a shuffle of the whole shop** (2026-11-14), not ranked by department.
 - **Signing out asks for confirmation** (2026-11-15).
 - **Buyers' reviews sit above the product's questions** (2026-11-22), after its specs: the page says what the product is, then what buyers said, then answers what is left.
+- **A phone number must start with an allocated Iranian mobile prefix** (2026-12-04, kept 2026-12-05): a number outside the list is refused, not accepted with a warning. A block allocated later is added by hand to both lists, in `apps/accounts/validators.py` and `static/js/input-format.js`.
 
 ## Checklist
 

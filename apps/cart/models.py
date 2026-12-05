@@ -1,6 +1,9 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
+
+from apps.core.formatting import to_persian_digits
 
 
 class Cart(models.Model):
@@ -12,6 +15,8 @@ class Cart(models.Model):
     updated_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = _("سبد خرید")
+        verbose_name_plural = _("سبدهای خرید")
         constraints = [
             models.CheckConstraint(
                 condition=(Q(user__isnull=False) & Q(session_key__isnull=True))
@@ -26,7 +31,7 @@ class Cart(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"Cart {self.pk}"
+        return f"{_('سبد خرید')} {to_persian_digits(self.pk)}"
 
 
 class CartItem(models.Model):
@@ -40,6 +45,8 @@ class CartItem(models.Model):
     added_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = _("ردیف سبد خرید")
+        verbose_name_plural = _("ردیف‌های سبد خرید")
         constraints = [
             models.UniqueConstraint(fields=["cart", "plan"], name="cart_one_line_per_plan"),
             models.CheckConstraint(
@@ -48,4 +55,4 @@ class CartItem(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"Cart item {self.pk}"
+        return f"{_('ردیف سبد خرید')} {to_persian_digits(self.pk)}"

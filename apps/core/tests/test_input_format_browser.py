@@ -27,6 +27,12 @@ SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "input-format.js"
         ("amount", "150000.00", "150,000.00"),
         ("amount", "۱۵۰۰۰۰٫۵", "150,000.5"),
         ("amount", "۱۵۰۰۰۰۰", "1,500,000"),
+        ("amount", "-10", "-10"),
+        # A panel number keeps Persian digits as Latin, and the point and minus for the server.
+        ("number", "۱۲۵۰۰۰۰", "1250000"),
+        ("number", "-10", "-10"),
+        ("number", "150000.00", "150000.00"),
+        ("number", "1,500,000", "1500000"),
         # A valid Iranian mobile in any server-accepted spelling normalises; a bad paste stays for the server.
         ("phone", "+98 994 191 1533", "09941911533"),
         ("phone", "\u202a+98 (938) 516-56-79\u202c", "09385165679"),
@@ -104,7 +110,37 @@ def test_phone_typing_keeps_only_iranian_mobile_prefixes(browser, typed, kept, e
         hint = page.locator("[data-keyboard-hint]")
         assert (hint.count() > 0 and hint.is_visible()) is (expected_hint is not None)
         if expected_hint is not None:
-            assert hint.text_content() == expected_hint
+            assert hint.locator("[data-hint-body]").text_content() == expected_hint
+    finally:
+        page.close()
+
+
+def test_a_letter_typed_into_a_phone_field_is_dropped_with_a_visible_error(browser):
+    page = browser.new_page()
+    try:
+        page.set_content(
+            '<svg><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19Z"/></symbol></svg>'
+            '<input type="tel" maxlength="32" data-format="phone">'
+        )
+        page.add_script_tag(path=str(SCRIPT))
+        field = page.locator("input")
+        field.click()
+        page.keyboard.insert_text("0")
+        page.keyboard.insert_text("ش")
+        assert field.input_value() == "0"
+        hint = page.locator("[data-keyboard-hint]")
+        assert hint.is_visible()
+        assert hint.locator("[data-hint-body]").text_content() == FORMAT_HINT
+        # Colour alone is not the cue: the word «خطا» is on the page.
+        assert hint.locator("[data-hint-cue]").text_content() == "خطا"
+        # The outline icon keeps its stroke and no fill, as the shop's other icons do.
+        icon = hint.locator(".field__format-hint__icon")
+        assert icon.evaluate("e => [getComputedStyle(e).fill, getComputedStyle(e).stroke]") != [
+            "rgb(0, 0, 0)",
+            "none",
+        ]
+        page.keyboard.insert_text("9")
+        assert field.input_value() == "09" and hint.is_hidden()
     finally:
         page.close()
 

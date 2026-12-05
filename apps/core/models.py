@@ -2,6 +2,8 @@ from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from apps.core.formatting import to_persian_digits
+
 
 class MailAttempt(models.Model):
     class Status(models.TextChoices):
@@ -60,7 +62,7 @@ class MailAttempt(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.get_template_display()} {self.pk}"
+        return f"{self.get_template_display()} {to_persian_digits(self.pk)}"
 
 
 class MailCycleReading(models.Model):

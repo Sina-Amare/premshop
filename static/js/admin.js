@@ -12,7 +12,9 @@
   // apps.core.formatting.format_toman, which test_admin_browser.py holds this to:
   // Persian digits, a Latin comma every three, «تومان», and zero is «رایگان».
   const toman = (value) => {
-    const digits = toLatin(value).trim();
+    // A field grouped as it is typed (data-format="amount") still reads as its number;
+    // otherwise the preview vanishes on blur and the button under it jumps.
+    const digits = toLatin(value).replace(/,/g, "").trim();
     if (!/^[0-9]+$/.test(digits)) return "";
     const whole = BigInt(digits);
     if (whole === 0n) return "رایگان";
@@ -39,15 +41,17 @@
     return `${part("day")} ${part("month")} ${part("year")}`;
   };
 
-  // Every money column is a `*_price` (ADR-0005). A price typed without
-  // separators is one missing zero away from selling at a tenth, so
-  // the amount is shown under the field as the shop will print it. The
+  // Every money field is a `*_price` or marked data-money (ADR-0005). A price
+  // typed without separators is one missing zero away from selling at a tenth,
+  // so the amount is shown under the field as the shop will print it. The
   // discount window is typed in the Gregorian calendar the date picker
   // speaks, by an operator who plans in Jalali, so its date gets the same.
   const PREVIEWS = [
-    { selector: 'input[name$="_price"]', show: toman, className: "money-preview" },
+    { selector: 'input[name$="_price"], input[data-money]', show: toman, className: "money-preview" },
     { selector: "input.vDateField", show: jalali, className: "date-preview" },
   ];
+  // A discount code's value is toman only when its kind is a fixed amount.
+  const notMoney = (input) => input.name === "value" && input.form?.elements.kind?.value === "percent";
 
   const showUnder = (input, { show, className }) => {
     if (input.name.includes("__prefix__")) return;
@@ -57,12 +61,27 @@
       preview.className = className;
       input.after(preview);
     }
-    preview.textContent = show(input.value);
+    preview.textContent = show === toman && notMoney(input) ? "" : show(input.value);
     preview.hidden = preview.textContent === "";
   };
 
+  // A date or a time typed on a Persian keyboard previews fine and is refused on
+  // save, because Django reads Latin digits only. The digits are swapped as they
+  // are typed; one for one, so the caret stays where it was.
+  const latinDateTime = (input) => {
+    const latin = toLatin(input.value);
+    if (latin === input.value) return;
+    const caret = input.selectionStart;
+    input.value = latin;
+    input.setSelectionRange(caret, caret);
+  };
+
   const refresh = (event) => {
+    if (event.target.name === "kind" && event.target.form?.elements.value) {
+      showUnder(event.target.form.elements.value, PREVIEWS[0]);
+    }
     if (!(event.target instanceof HTMLInputElement)) return;
+    if (event.target.matches("input.vDateField, input.vTimeField")) latinDateTime(event.target);
     for (const kind of PREVIEWS) {
       if (event.target.matches(kind.selector)) showUnder(event.target, kind);
     }
@@ -108,9 +127,10 @@
 
   // Numbers Django and Unfold write with Latin digits, on load and again on
   // every tick or added row: the selection count, the number on an unsaved
-  // inline row, a search's count of results, and a long list's page numbers,
-  // whose links keep the Latin number Django reads.
-  const LATIN_NUMBERS = ".action-counter, .stacked-counter, h1 .text-subtle, [data-page-number]";
+  // inline row, a search's count of results, the palette's count of matches,
+  // and a long list's page numbers, whose links keep the Latin number Django reads.
+  const LATIN_NUMBERS =
+    ".action-counter, .stacked-counter, h1 .text-subtle, [data-page-number], #command-results-note";
   const persianNumbers = () => {
     if (!persianPanel()) return;
     document.querySelectorAll(LATIN_NUMBERS).forEach((element) => {
@@ -134,6 +154,9 @@
     more_horiz: ["گزینه‌های بیشتر", "More options"],
     "date-icon": ["انتخاب تاریخ", "Choose a date"],
     "clock-icon": ["انتخاب ساعت", "Choose a time"],
+    light_mode: ["روشن", "Light"],
+    dark_mode: ["تیره", "Dark"],
+    computer: ["سیستم", "System"],
   };
   const hasWordsOfItsOwn = (control) => {
     const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
@@ -161,6 +184,26 @@
     });
   };
 
+  // A box named only by its placeholder has no name once something is typed in
+  // it: the list's search, and the date and the time of a split date field, whose
+  // label points at no input.
+  const nameFields = () => {
+    const search = document.getElementById("searchbar");
+    if (search && !search.hasAttribute("aria-label") && search.placeholder) {
+      search.setAttribute("aria-label", search.placeholder);
+    }
+    document.querySelectorAll("input.vDateField, input.vTimeField").forEach((input) => {
+      if (input.hasAttribute("aria-label") || input.labels.length || !input.placeholder) return;
+      // Django 5 gives a split field's label no `for`, so it is found beside the field.
+      const label =
+        document.querySelector(`label[for="${input.id.replace(/_[01]$/, "")}"]`) ||
+        input.closest(".grow.relative")?.previousElementSibling?.querySelector("label");
+      const name = label ? label.textContent.trim().replace(/\s*\*$/, "") : "";
+      const joint = persianPanel() ? "، " : ", ";
+      input.setAttribute("aria-label", name ? `${name}${joint}${input.placeholder}` : input.placeholder);
+    });
+  };
+
   // `change` too: the date picker's «امروز» sets the value without an input event.
   document.addEventListener("input", refresh);
   document.addEventListener("change", refresh);
@@ -174,6 +217,7 @@
     const tidy = () => {
       persianNumbers();
       quietIcons();
+      nameFields();
     };
     // Rows, date pickers and counters keep arriving after load.
     new MutationObserver(tidy).observe(document.body, {

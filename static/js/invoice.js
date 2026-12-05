@@ -64,7 +64,7 @@
         add(`جمع این محصول: ${line.amount}`, 26, 400, 30);
       }
       add(`جمع محصولات: ${data.subtotal}`);
-      add(`تخفیف: ${data.discount}`);
+      if (data.discount) add(`تخفیف${data.discount_code ? ` \u2068${data.discount_code}\u2069` : ''}: ${data.discount}`);
       add(`مبلغ نهایی سفارش: ${data.total}`, 32);
       const height = Math.ceil(y + margin);
       // Bound pixel memory while retaining every row in long orders.

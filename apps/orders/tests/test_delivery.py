@@ -632,3 +632,13 @@ def test_invalid_or_stale_forms_explain_and_store_nothing(
     assert 'role="alert"' in response.content.decode()
     assert response.headers["Content-Encoding"] == "identity"
     assert not models.Delivery.objects.exists()
+
+
+def test_a_typed_minus_on_the_supply_cost_reaches_the_server_and_is_refused():
+    from apps.orders.admin import DeliveryForm
+
+    attrs = DeliveryForm().fields["actual_cost"].widget.attrs
+    # input-format.js keeps a minus for this kind; digits would have turned -10 into 10.
+    assert attrs["data-format"] == "number" and "data-money" in attrs
+    form = DeliveryForm(data={"expected_event_id": "1", "actual_cost": "-10"})
+    assert form.errors["actual_cost"] == ["صفر یا عددی بزرگ‌تر وارد کنید."]

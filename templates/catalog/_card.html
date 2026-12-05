@@ -24,5 +24,5 @@
     {% empty %}<span class="badge badge--neutral">ناموجود</span>{% endfor %}{% endwith %}
   </div>
 </a>
-{% if quick_plan_products %}<button type="button" class="pcard__quick" data-quick-open="{{ product.pk }}" aria-label="گزینه‌های خرید: {{ product.name }}" aria-haspopup="dialog" aria-controls="quick-plans" hidden>گزینه‌های خرید{% include 'storefront/icon.html' with name='arrow' %}</button>{% endif %}
+{% if quick_plan_products and product.available_plans %}<button type="button" class="pcard__quick" data-quick-open="{{ product.pk }}" aria-label="گزینه‌های خرید: {{ product.name }}" aria-haspopup="dialog" aria-controls="quick-plans" hidden>گزینه‌های خرید{% include 'storefront/icon.html' with name='arrow' %}</button>{% endif %}
 </article>

@@ -23,6 +23,8 @@ html.dark body #nav-sidebar a.active{background:#243352;color:#aec4f5}
 html body #result_list{background:var(--panel-surface)}
 html body #result_list th{font-weight:500;white-space:nowrap}
 html body #result_list td{vertical-align:middle}
+/* A product or plan name may run to 150 characters: it wraps in its cell rather than widening the list. */
+html body #result_list tbody :is(th.field-product,th.field-plan){white-space:normal;max-inline-size:22rem}
 html body input[name=brand_colour]{direction:ltr;unicode-bidi:isolate;text-align:start}
 html.dark body #result_list .text-base-500{color:var(--panel-text)}
 html.dark body a.text-primary-600{color:var(--panel-accent)}
@@ -42,6 +44,8 @@ html body:has(#login-form) input{background:var(--panel-surface)}
 .panel-login-brand{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 .panel-login-brand bdi{font:600 26px/1.4 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
 .panel-login-brand~div h1>span:first-child:not(:last-child){display:none}
+/* The title is no link, and Unfold's cobalt on it read as one; in dark it was 3:1. */
+.panel-login-brand~div h1>span:last-child{color:var(--panel-ink)}
 @media(max-width:767px){
   html body fieldset{scroll-margin-top:90px}
   .panel-section-jumps{gap:2px 6px;margin-block:12px 18px}
@@ -51,18 +55,20 @@ html body:has(#login-form) input{background:var(--panel-surface)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 
 .brand-preview{max-width:220px;margin-block:12px;--color-line:#dfe3e9;--color-secondary:#566170;--font-head:Estedad,Vazirmatn,sans-serif}
-.brand-preview__controls{display:flex;align-items:center;gap:16px;margin-bottom:10px;font-size:12px}
+.brand-preview__controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:10px;font-size:12px}
 .brand-preview__controls label{display:flex;align-items:center;gap:8px}
 .brand-preview__controls input{width:44px;height:36px;padding:3px;cursor:pointer}
 .brand-preview__canvas{background:white;border:1px solid #dfe3e9;border-radius:8px;overflow:hidden;color:#20252e}
 .brand-preview [data-brand-error]{font-size:12px;color:var(--panel-danger);margin-top:8px}
 .snapshot-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-block:16px 24px;padding:16px;background:var(--panel-soft);border:1px solid var(--panel-line);border-radius:8px;font-size:13px}
-.snapshot-toolbar button,.snapshot-panel button,.order-input-action{min-height:40px;padding:8px 12px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-surface);color:var(--panel-ink);cursor:pointer}
+.snapshot-toolbar button,.snapshot-panel button,.brand-preview [data-brand-reset],.order-input-action{min-height:40px;padding:8px 12px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-surface);color:var(--panel-ink);cursor:pointer}
 .order-input-action{display:inline-flex;align-items:center;min-height:44px}
 .order-history>.order-input-action{margin-block:16px}
-.snapshot-toolbar button:hover,.snapshot-panel button:hover{border-color:var(--panel-accent)}
+.snapshot-toolbar button:hover,.snapshot-panel button:hover,.brand-preview [data-brand-reset]:hover{border-color:var(--panel-accent)}
 .placement-note{font-size:12px;line-height:1.9;color:var(--panel-text);margin-top:7px;max-width:600px}
 .placement-note button{display:inline-block;min-height:32px;cursor:pointer;color:var(--panel-accent);font-size:12px}
+/* On a switch row the note shares a row-direction flex box with the help text: it takes a line of its own. */
+@media(min-width:1024px){.field-line .lg\:flex-row:has(>.placement-note){flex-wrap:wrap}.field-line .lg\:flex-row>.placement-note{flex:1 0 100%}}
 .snapshot-panel{display:flex;flex-direction:column;min-width:0;height:min(640px,75dvh);min-height:320px;background:var(--panel-surface);border:1px solid var(--panel-line);border-radius:8px;overflow:hidden;scroll-margin-top:80px}
 .snapshot-panel[hidden]{display:none}
 .snapshot-panel header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--panel-line)}
@@ -77,7 +83,7 @@ body.snapshot-modal{overflow:hidden}
 body.snapshot-open:not(.snapshot-modal) #content-main{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
 body.snapshot-open:not(.snapshot-modal) #content-main>form{grid-row:2;min-width:0}
 body.snapshot-open:not(.snapshot-modal) .snapshot-panel{grid-row:1}
-@media(max-width:1023px){.snapshot-panel button{min-height:44px}}
+@media(max-width:1023px){body.snapshot-open .snapshot-toolbar{display:none}.snapshot-panel button,.brand-preview [data-brand-reset]{min-height:44px}#changelist-actions-wrapper :is(select,button[type=submit]){min-block-size:44px}}
 @media(min-width:1024px){
   body.snapshot-open:not(.snapshot-modal) #content-main{grid-template-columns:minmax(0,1fr) clamp(320px,28vw,400px)}
   body.snapshot-open:not(.snapshot-modal) #content-main>form{grid-column:1;grid-row:1}
@@ -122,7 +128,7 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .delivery-actions{display:flex;flex-wrap:wrap;gap:12px;margin-block:16px}
 .delivery-error{color:var(--panel-danger);margin-block:16px;line-height:1.9}
 @media(max-width:1023px){.delivery-columns,.delivery-line{grid-template-columns:minmax(0,1fr)}}
-.order-history h2{font:600 15px/1.8 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink);margin:0}
+.order-history :is(h1,h2){font:600 15px/1.8 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink);margin:0}
 .saved-conditions{min-inline-size:0;overflow-wrap:anywhere;line-height:1.9}
 .saved-conditions details{margin-block:12px;min-inline-size:0}
 .saved-conditions summary{cursor:pointer;min-block-size:44px;padding-block:10px;color:var(--panel-ink)}
@@ -142,8 +148,8 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .order-timeline li:last-child{border:0}
 .order-timeline li::before{content:"";position:absolute;inset-inline-start:0;top:28px;width:7px;height:7px;border:1px solid var(--panel-text);border-radius:50%;background:var(--panel-surface)}
 .order-timeline__head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;color:var(--panel-ink)}
-.order-timeline__head>span:last-child{font-size:11px;color:var(--panel-text);font-variant-numeric:tabular-nums}
-.order-timeline__meta{font-size:11px;line-height:1.9;color:var(--panel-text);margin:7px 0 0}
+.order-timeline__head>span:last-child{font-size:12px;color:var(--panel-text);font-variant-numeric:tabular-nums}
+.order-timeline__meta{font-size:12px;line-height:1.9;color:var(--panel-text);margin:7px 0 0}
 .order-timeline__note{font-size:12px;line-height:1.9;color:var(--panel-ink);margin:10px 0 0}.order-timeline__note:empty{display:none}
 body.app-orders.model-order.change-form fieldset{margin-bottom:24px}
 body.app-orders.model-order.change-form .order-list-mobile{display:none}
@@ -157,13 +163,15 @@ body.app-orders.model-order.change-form .order-list-mobile{display:none}
 .order-purchase{display:flex;flex-direction:column;gap:7px;line-height:1.9;min-width:0;overflow-wrap:anywhere;font-weight:500;color:var(--panel-ink)}
 .order-purchase>span{font-size:12px;font-weight:400;color:var(--panel-text)}
 .order-customer{overflow-wrap:anywhere;font-weight:400}
+/* A phone number is cut by nothing; only a long email may break, and the amount and the time stay whole. */
+.order-customer--number,body.app-orders.model-order.change-list :is(td.field-amount,td.field-placed){white-space:nowrap}
 @media(max-width:1023px){
   .order-items .form-group>tr:first-child{display:none}
   .order-items tr.form-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:20px 16px;border-bottom:1px solid var(--panel-line)}
   .order-items .form-group:last-child .form-row{border-bottom:0}
   .order-items .form-row>td{display:block!important;border:0!important;padding:0!important;min-height:0!important;min-width:0;text-align:start}
   .order-items .form-row>.field-purchase{grid-column:1/-1}
-  .order-items .panel-cell-label{font-size:11px;color:var(--panel-text);font-weight:400;margin-bottom:5px}
+  .order-items .panel-cell-label{font-size:12px;color:var(--panel-text);font-weight:400;margin-bottom:5px}
 }
 .panel-dashboard{display:flex;flex-direction:column;gap:20px;min-width:0}
 .panel-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -190,6 +198,8 @@ html.dark .field-image img{padding:4px;border-radius:6px}
 
 .app-cms .field-body textarea{min-block-size:60vh;inline-size:100%;max-inline-size:none;line-height:1.9}
 .app-cms .field-body .flex-grow,.app-cms .field-body .max-w-2xl{max-inline-size:none}
+/* A published page shown read-only keeps the body's own line breaks, as the textarea did. */
+.app-cms .field-body .readonly{white-space:pre-wrap;line-height:1.9}
 
 .order-queue-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-block-end:12px}
 .order-queue-tabs a{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-line);border-radius:6px;color:var(--panel-accent)}
@@ -226,8 +236,11 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 .review-queue li>time{grid-column:1/-1;color:var(--panel-text);font-size:13px}
 .review-detail{max-inline-size:760px}
 .review-copy{margin-block:16px;line-height:1.9;overflow-wrap:anywhere;white-space:pre-wrap}
-.review-actions,.review-actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.review-actions{padding-block:12px;border-block-start:1px solid var(--panel-line)}
+.review-actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.review-actions{display:grid;gap:16px;padding-block:12px;border-block-start:1px solid var(--panel-line)}
+/* Publishing is routine; hiding is permanent, so its form gets a row of its own under a rule. */
+.review-actions form+form{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.review-actions .delivery-help{flex-basis:100%;margin:0}
 .review-actions select{min-block-size:44px;max-inline-size:100%;color:var(--panel-ink);background:var(--panel-surface);border:1px solid var(--panel-line);border-radius:6px;padding-inline:8px}
 @media(max-width:600px){
   .review-history .panel-history{table-layout:fixed;inline-size:100%}
@@ -242,9 +255,9 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 .holiday-ledger dt::after{content:"";flex:1 1 24px;min-inline-size:24px;border-block-end:1px dotted var(--panel-line);transform:translateY(-.28em)}
 .holiday-ledger dd{flex:0 1 auto;max-inline-size:60%;margin:0;text-align:end;font-weight:500;color:var(--panel-ink)}
 .holiday-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block:8px 24px}
-.holiday-primary{padding-inline:20px;border-color:var(--panel-accent);background:var(--panel-accent);color:var(--panel-surface);font-weight:500;transition:background-color 140ms ease-out,border-color 140ms ease-out}
-.holiday-primary:hover{background:color-mix(in srgb,var(--panel-accent) 86%,#000);border-color:color-mix(in srgb,var(--panel-accent) 86%,#000)}
-.holiday-primary:focus-visible,.holiday-banner-link:focus-visible{outline:2px solid var(--panel-accent);outline-offset:2px}
+.holiday-primary,.order-input-primary{padding-inline:20px;border-color:var(--panel-accent);background:var(--panel-accent);color:var(--panel-surface);font-weight:500;transition:background-color 140ms ease-out,border-color 140ms ease-out}
+.holiday-primary:hover,.order-input-primary:hover{background:color-mix(in srgb,var(--panel-accent) 86%,#000);border-color:color-mix(in srgb,var(--panel-accent) 86%,#000)}
+.holiday-primary:focus-visible,.order-input-primary:focus-visible,.holiday-banner-link:focus-visible{outline:2px solid var(--panel-accent);outline-offset:2px}
 .holiday-confirm{max-inline-size:40rem;margin-block:8px 24px;padding:16px 16px 20px;border:1px solid var(--panel-accent);border-radius:8px;background:var(--panel-soft)}
 .holiday-confirm p{max-inline-size:32rem;margin:0 0 12px;line-height:1.85;font-weight:500;color:var(--panel-ink)}
 .holiday-confirm .holiday-actions{margin:0}
@@ -355,11 +368,26 @@ html.dark .readonly a{color:var(--panel-accent)}
   body.change-list:not(.model-order) #result_list :is(tbody,tr){display:block}
   body.change-list:not(.model-order) #result_list tr{padding:10px 12px;border-block-end:1px solid var(--panel-line)}
   body.change-list:not(.model-order) #result_list :is(td,th){display:flex;justify-content:space-between;align-items:flex-start;gap:12px;inline-size:auto;padding:4px 0;border:0;text-align:start;white-space:normal}
+  /* Unfold's fixed 45px cell height sliced logos and names, and a long unbroken string (an email) held
+     the whole table wide; a cell now breaks where it must. */
+  body.change-list:not(.model-order) #result_list :is(td,th){block-size:auto;min-inline-size:0;overflow:visible;overflow-wrap:anywhere}
+  body.change-list:not(.model-order) #result_list :is(.field-status_label,.field-price_range){display:none}
   body.change-list:not(.model-order) #result_list :is(td,th)[data-label]::before{content:attr(data-label);flex:none;color:var(--panel-text);font-size:12px}
+  /* The drag handle and the tick carry no label: they share one compact row above the card's fields. */
+  body.change-list:not(.model-order) #result_list td:not([data-label]){display:inline-flex;align-items:center;margin-inline-end:8px;vertical-align:middle}
   .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined{display:none}
 }
+/* On a wide screen a very long address widens its column past the status columns beside it. */
+#result_list .field-email{max-inline-size:24rem;overflow-wrap:anywhere}
 .panel-list-note{margin-block:0 12px;color:var(--panel-text);line-height:1.9}
 /* Light-mode placeholders («تاریخ», «ساعت», «جستجو») read at 2.6:1 and under; this gray is 4.8:1. */
 html:not(.dark) :is(input,textarea)::placeholder{color:#6b7280;opacity:1}
 /* The product page runs past ten thousand pixels: its section links stay in reach. */
 @media(min-width:901px){.panel-section-jumps{position:sticky;top:0;z-index:20;background:var(--panel-surface)}}
+/* The mail log's address search: a label, one 44px box with its button, the note, and a way back. */
+.mail-search{display:grid;gap:8px;max-inline-size:40rem;margin-block-end:24px}
+.mail-search label{font-weight:500;color:var(--panel-ink)}
+.mail-search__box{display:flex;gap:8px}
+.mail-search__box input{min-block-size:44px}
+.mail-search p{margin:0;font-size:13px;line-height:1.9;color:var(--panel-text)}
+html body .mail-search__reset{display:inline-flex;align-items:center;justify-self:start;min-block-size:44px;color:var(--panel-accent);text-decoration:underline}

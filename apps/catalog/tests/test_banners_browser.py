@@ -68,6 +68,11 @@ def test_banner_panel_on_phone_and_desktop(
             expect(image).to_have_js_property("complete", True)
             assert image.evaluate("(image) => image.naturalWidth > 0")
             assert image.bounding_box()["width"] >= 190
+        for field in ("phone_image", "desktop_image"):
+            # A stored path such as /media/banners/x.webp must not flip its slash in RTL.
+            box = page.locator(f".field-{field} input[type=text]")
+            expect(box).to_have_css("direction", "ltr")
+            expect(box).to_have_css("unicode-bidi", "isolate")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=str(tmp_path / f"banner-edit-{width}.png"), full_page=True)
     finally:

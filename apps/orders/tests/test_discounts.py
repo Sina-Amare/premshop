@@ -196,3 +196,74 @@ def test_discount_editor_rejects_an_inverted_validity_window(client):
     assert response.status_code == 200
     assert "valid_until" in response.context["adminform"].form.errors
     assert "پایان اعتبار باید بعد از شروع باشد" in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    "value,scope",
+    [("101", "all"), ("50000", "all"), ("150", "selected"), ("100", "all")],
+)
+def test_discount_editor_refuses_a_percent_that_frees_the_order(client, plan, value, scope):
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+    url = reverse("admin:orders_discountcode_add")
+    data = form_of(client, url, form_id="discountcode_form")
+    data.update(code=["SAVE"], kind=["percent"], value=[value], scope=[scope], is_active=["on"])
+    data["products"] = [str(plan.product_id)]
+    response = client.post(url, data)
+    assert response.status_code == 200
+    assert "value" in response.context["adminform"].form.errors
+    assert not DiscountCode.objects.exists()
+
+
+def test_a_whole_percent_still_frees_one_selected_product(client, plan):
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+    url = reverse("admin:orders_discountcode_add")
+    data = form_of(client, url, form_id="discountcode_form")
+    data.update(code=["SAVE"], kind=["percent"], value=["100"], scope=["selected"])
+    data.update(is_active=["on"], products=[str(plan.product_id)])
+    response = client.post(url, data)
+    assert response.status_code == 302
+    assert DiscountCode.objects.get(code="SAVE").value == 100
+
+
+def test_the_database_refuses_a_percent_over_a_hundred():
+    from django.db import IntegrityError, transaction
+
+    with transaction.atomic(), pytest.raises(IntegrityError, match="discount_percent_at_most_100"):
+        DiscountCode.objects.create(code="OVER", kind="percent", value=101)
+    DiscountCode.objects.create(code="FIXED", kind="fixed", value=500000)
+
+
+@pytest.mark.parametrize("kind,value", [("percent", 100), ("fixed", 10**9)])
+def test_a_code_that_would_free_the_order_is_refused_and_spends_nothing(buyer, plan, kind, value):
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=1)
+    code = DiscountCode.objects.create(code="FREE", kind=kind, value=value, scope="selected")
+    code.products.add(plan.product)
+    with pytest.raises(ValidationError, match="مبلغ نهایی صفر"):
+        services.quote_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="FREE")
+    with pytest.raises(ValidationError, match="مبلغ نهایی صفر"):
+        services.place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="FREE")
+    code.refresh_from_db()
+    plan.refresh_from_db()
+    assert code.used_count == 0 and plan.stock_quantity == 1
+    assert not Order.objects.exists() and not DiscountRedemption.objects.exists()
+
+
+def test_a_view_only_operator_can_open_a_code(client):
+    from django.contrib.auth.models import Permission
+
+    code = DiscountCode.objects.create(code="LOOK", kind="fixed", value=1000)
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    viewer.user_permissions.add(Permission.objects.get(codename="view_discountcode"))
+    client.force_login(viewer)
+    response = client.get(reverse("admin:orders_discountcode_change", args=[code.pk]))
+    assert response.status_code == 200
+    body = response.content.decode()
+    # The editor's own wording reaches the read-only page too.
+    assert "میزان تخفیف" in body and "تخفیف درصدی به درصد" in body
+
+
+def test_the_add_form_holds_no_history_of_a_code_not_yet_saved(client):
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+    body = client.get(reverse("admin:orders_discountcode_add")).content.decode()
+    assert "زمان ایجاد" not in body
+    assert "سابقه‌ی استفاده از کد تخفیف" not in body and "زمان استفاده" not in body

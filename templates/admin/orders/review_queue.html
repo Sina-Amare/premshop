@@ -21,7 +21,7 @@
 {% if page.has_other_pages %}
   <nav class="order-queue-tabs" aria-label="{% translate "صفحه‌های بررسی نظرها" %}">
     {% if page.has_previous %}<a href="?status={{ status }}&amp;page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
-    <span>{{ page.number|fa_digits }} {% translate "از" %} {{ page.paginator.num_pages|fa_digits }}</span>
+    <span>{{ page.number|panel_digits }} {% translate "از" %} {{ page.paginator.num_pages|panel_digits }}</span>
     {% if page.has_next %}<a href="?status={{ status }}&amp;page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}
   </nav>
 {% endif %}

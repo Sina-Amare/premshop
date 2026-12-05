@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 
 from django import template
+from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
@@ -28,6 +30,48 @@ def toman_plain(value: Decimal | int | None) -> str:
 @register.filter(name="fa_digits")
 def fa_digits(value: object) -> str:
     return formatting.to_persian_digits(value)
+
+
+@register.filter(name="panel_digits")
+def panel_digits(value: object) -> str:
+    return formatting.to_panel_digits(value)
+
+
+@register.filter(name="panel_flash")
+def panel_flash(value: object) -> object:
+    """A panel message written all in Persian, such as Django's count of a bulk delete,
+    in the panel's digits; one with any Latin in it (an address, a code, a link) is left
+    as written, since its digits belong to that text."""
+    if re.search(r"[A-Za-z]", str(value)):
+        return value
+    return formatting.to_panel_digits(value)
+
+
+@register.filter(name="panel_name")
+def panel_name(value: object) -> str:
+    """An account's name, which is its mobile number or its email: the number in the panel's
+    digits, an address untouched, since the digits of an address are part of it."""
+    text = str(value)
+    return formatting.to_panel_digits(text) if re.fullmatch(r"09[0-9]{9}", text) else text
+
+
+@register.filter(name="panel_date")
+def panel_date(value: datetime | date | None) -> str:
+    """A Jalali date as one right-to-left run: beside English words it is reordered
+    into «۱۲ ۱۴۰۵ آذر» unless isolated."""
+    if value is None:
+        return ""
+    return format_html('<bdi dir="rtl">{}</bdi>', formatting.format_jalali(value))
+
+
+@register.filter(name="panel_when")
+def panel_when(value: datetime | None) -> str:
+    """The date and the Tehran time of a moment, isolated the same way."""
+    if value is None:
+        return ""
+    local = timezone.localtime(value) if timezone.is_aware(value) else value
+    clock = formatting.to_persian_digits(local.strftime("%H:%M"))
+    return format_html('<bdi dir="rtl">{}، {}</bdi>', formatting.format_jalali(value), clock)
 
 
 @register.filter(name="price_html")

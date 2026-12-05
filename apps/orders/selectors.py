@@ -288,9 +288,11 @@ def customer_summary(order: Order) -> dict[str, Any]:
             for group in groups
             for line in group["lines"]
         ),
+        # Past its deadline an unpaid order is the sweep's to expire, not the buyer's to cancel.
         "can_cancel": bool(items)
         and S.PENDING_PAYMENT in statuses
-        and statuses <= {S.PENDING_PAYMENT, S.CANCELLED},
+        and statuses <= {S.PENDING_PAYMENT, S.CANCELLED}
+        and order.unpaid_expires_at > now,
         # What the customer should know first: the order page and the bot's panel lead with it.
         "card": card,
         "money": _money(order, refunds),
@@ -354,9 +356,7 @@ def _card_facts(
     today = timezone.localdate()
     return {
         "reason": next(iter(by_reason)) if len(by_reason) == 1 else "",
-        "reasons": [
-            {"reason": key, "products": "، ".join(names)} for key, names in by_reason.items()
-        ],
+        "reasons": [{"reason": key, "names": names} for key, names in by_reason.items()],
         "paid": any(item.paid_at for item in items),
         # The promise covers every item; a delay counts from the first time missed.
         "due_at": (None if held or apart else (min if lead == "late" else max)(dues, default=None)),
@@ -477,9 +477,14 @@ def customer_timeline(order: Order) -> list[dict[str, Any]]:
 
 def order_for_tracking(token: str) -> list[dict[str, Any]] | None:
     """Item statuses and their history, with no money, refund or clock behind them."""
-    order_id = Order.objects.filter(tracking_token=token).values_list("pk", flat=True).first()
-    if order_id is None:
+    found = (
+        Order.objects.filter(tracking_token=token).values_list("pk", "unpaid_expires_at").first()
+    )
+    if found is None:
         return None
+    order_id, unpaid_until = found
+    # As the order page says it: an unpaid order past its deadline has lapsed, sweep or not.
+    lapsed = unpaid_until <= timezone.now()
     rows = list(
         OrderItem.objects.filter(order_id=order_id)
         .order_by("pk")
@@ -493,9 +498,8 @@ def order_for_tracking(token: str) -> list[dict[str, Any]] | None:
         group = groups.setdefault(
             name, {"name": name, "states": [], "created_at": row["created_at"], "timeline": []}
         )
-        group["states"].append(
-            order_status.tracking_state(row["status"], row["cancel_reason"] or "")
-        )
+        state = order_status.tracking_state(row["status"], row["cancel_reason"] or "")
+        group["states"].append("expired" if state == "unpaid" and lapsed else state)
     seen = set()
     for item_id, _, before, after, at, answer in _history(order_item__order_id=order_id):
         name = names[item_id]

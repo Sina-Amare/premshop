@@ -59,10 +59,14 @@ def product(category):
         promo_ends_at=timezone.now() + timedelta(days=7),
         requires_customer_input=True,
         customer_input_label="ایمیل شما",
+        input_type="email",
+        telegram_required=False,
         sort_order=0,
     )
     for i, title in enumerate(["۳ ماهه", "۶ ماهه", "۱۲ ماهه"], start=1):
         Plan.objects.create(
+            input_type="none",
+            telegram_required=False,
             product=obj,
             title=title,
             cost_price=Decimal("1000000"),
@@ -70,6 +74,8 @@ def product(category):
             sort_order=i,
         )
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=obj,
         title="قدیمی",
         cost_price=Decimal("1"),
@@ -89,6 +95,8 @@ def make_product(category, slug, status=Product.Status.ACTIVE, **plan) -> Produc
         status=status,
     )
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=obj,
         title="۱ ماهه",
         cost_price=Decimal("100"),
@@ -714,7 +722,14 @@ def test_a_zero_price_reads_free_on_the_card_and_in_the_buy_box(client, category
             assert "تومان" not in markup and "۰" not in markup, url
 
     # Beside a paid plan the card says «from» the cheapest, and nothing is from free.
-    Plan.objects.create(product=free, title="۳ ماهه", cost_price=1, sale_price=Decimal(300000))
+    Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
+        product=free,
+        title="۳ ماهه",
+        cost_price=1,
+        sale_price=Decimal(300000),
+    )
     listing = client.get(reverse("category", args=[category.slug])).content.decode()
     assert '<span class="price__num">رایگان</span>' in listing
     assert 'class="pcard__pre"' not in listing
@@ -726,6 +741,8 @@ def test_the_first_available_plan_is_selected(client, category):
     obj = make_product(category, "sold-first")
     obj.plans.update(is_available=False)
     second = Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=obj,
         title="۳ ماهه",
         cost_price=Decimal("1"),

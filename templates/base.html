@@ -49,7 +49,7 @@
   {% block head_extra %}{% endblock %}
 <link rel="stylesheet" href="{% static 'css/storefront.css' %}">
 </head>
-<body class="v-page">{% include 'storefront/header.html' %}<main id="main" tabindex="-1">{% block content %}{% endblock %}</main>{% include 'catalog/_quick_plans.html' %}{% include 'storefront/footer.html' %}{% block scripts %}{% endblock %}
+<body class="v-page">{% include 'storefront/header.html' %}<main id="main" tabindex="-1">{% block messages %}{% endblock %}{% block content %}{% endblock %}</main>{% include 'catalog/_quick_plans.html' %}{% include 'storefront/footer.html' %}{% block scripts %}{% endblock %}
 <script src="{% static 'js/deadlines.js' %}" defer></script>
 <script src="{% static 'js/forms.js' %}" defer></script>
 <script src="{% static 'js/input-format.js' %}" defer></script>

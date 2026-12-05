@@ -240,6 +240,22 @@ def test_post_returns_to_the_order_and_never_copies_input_into_messages(
     assert all(NEW not in row.text_body + row.html_body for row in Notification.objects.all())
 
 
+def test_a_refused_answer_is_said_in_a_notice_beside_its_own_field(client, buyer, plan, operator):
+    order, item = waiting(buyer, plan, operator)
+    client.force_login(buyer)
+    response = client.post(
+        input_url(order, item),
+        {"customer_input": "not-an-email", "expected_event_id": event_id(item)},
+    )
+    body = response.content.decode()
+    box = body.split('id="order-input"')[1].split("</form>")[0]
+    assert response.status_code == 400
+    assert 'data-notice="error"' in box and "خطا" in box
+    assert body.count('data-notice="error"') == 1
+    # What was typed may be a credential: it is never put back into the page.
+    assert "not-an-email" not in body
+
+
 @pytest.mark.parametrize("payload", [{}, {"expected_event_id": "bad"}, {"expected_event_id": "-1"}])
 def test_malformed_posts_render_a_safe_error(client, buyer, plan, operator, payload):
     order, item = waiting(buyer, plan, operator)

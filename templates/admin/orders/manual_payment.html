@@ -8,18 +8,19 @@
   {% if has_refunds or form.is_bound %}<p>{% translate "اول مبلغ را از حساب بانکی واریز کنید، بعد مشخصات واریز را اینجا ثبت کنید. اطلاعات ثبت‌شده را نمی‌توان تغییر داد." %}</p>{% endif %}
   {% else %}
   <p>{% translate "جمع نهایی سفارش" %}: {{ order.total_amount|toman }}</p>
-  <p>{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>
-<p>{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}</p>
+  {% if not unpayable %}<p>{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>
+<p>{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}</p>{% endif %}
   {% endif %}
-  {% if not refund_transfer or has_refunds or form.is_bound %}
+  {% if unpayable %}<p role="status">{{ unpayable }}</p>
+  {% elif not refund_transfer or has_refunds or form.is_bound %}
   <form method="post" class="order-payment-form" novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% if form.errors %}<div role="alert" class="delivery-error">{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
     {% for field in form %}
       {% if field.name == 'refund_ids' %}<fieldset><legend>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
       {% else %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endif %}
     {% endfor %}
-    <button type="submit" class="order-input-action">{{ title }}</button>
+    <button type="submit" class="order-input-action order-input-primary">{{ title }}</button>
   </form>
   {% else %}<p>{% translate "بازپرداختی در انتظار واریز نیست." %}</p>{% endif %}
   <a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "بازگشت به سفارش" %}</a>

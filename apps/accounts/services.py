@@ -70,11 +70,14 @@ class CodeNotSent(Exception):
     sends count."""
 
     def __init__(self, sentence: str = _CODE_NOT_SENT) -> None:
-        handle = support.details()["telegram"]
+        handle, url = support.details()["telegram"], support.details()["telegram_url"]
         # The Latin handle must be isolated left-to-right, or its @ is drawn at
-        # the wrong end. A page gets <bdi>; a script sets `text` as text, so it
-        # carries the two Unicode marks <bdi> stands for.
-        self.message = format_html(sentence, format_html('<bdi class="latin">{}</bdi>', handle))
+        # the wrong end. A page gets <bdi>, inside a link to support; a script
+        # sets `text` as text, so it carries the two Unicode marks <bdi> stands for.
+        link = format_html(
+            '<a href="{}" rel="noopener noreferrer"><bdi class="latin">{}</bdi></a>', url, handle
+        )
+        self.message = format_html(sentence, link)
         self.text = sentence.format(f"\u2066{handle}\u2069")
         super().__init__(self.message)
 

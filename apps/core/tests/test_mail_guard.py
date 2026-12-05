@@ -326,3 +326,18 @@ def test_panel_list_does_not_expose_attempts_to_customers_or_unprivileged_staff(
     client.force_login(user)
     assert client.get(url).status_code == 403
     assert client.post(url, {"recipient": "buyer@example.test"}).status_code == 403
+
+
+def test_the_quota_table_has_a_header_row_only_when_there_are_two_columns():
+    from django.template.loader import render_to_string
+
+    counts = {"daily": 3, "daily_limit": 200, "monthly": 171, "monthly_limit": 1000}
+
+    def page(**extra):
+        return render_to_string(
+            "admin/mail_quota_notice.html", {"mail_quota": {**counts, **extra}, "tone": "info"}
+        )
+
+    assert "<thead>" not in page()
+    both = page(provider_enabled=True, provider_read_at="now", provider_used=170)
+    assert "<thead>" in both and "SMTP2GO" in both

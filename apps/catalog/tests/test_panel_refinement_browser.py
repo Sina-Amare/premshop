@@ -5,7 +5,13 @@ import pytest
 from django.conf import settings
 from playwright.sync_api import expect
 
-from apps.catalog.tests.test_admin_browser import change_form, save
+from apps.catalog.models import Product
+from apps.catalog.tests.test_admin_browser import (
+    PHONE,
+    change_form,
+    save,
+    with_sections_and_a_question,
+)
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 from apps.core.tests.test_accessibility_browser import contrast
@@ -87,3 +93,70 @@ def test_clearing_an_uploaded_image_restores_saved_art_or_monogram(
     else:
         expect(art.locator("img")).to_have_count(0)
         expect(art.locator(".pcard__mono")).to_be_visible()
+
+
+def test_a_stacked_rows_title_clears_its_drag_handle_on_a_phone(open_panel, product):
+    with_sections_and_a_question(product)
+    page = open_panel(change_form(product), width=390)
+    row = page.locator("#questions-group h3").first
+    handle = row.locator("[x-sort\\:handle]").bounding_box()
+    title = row.locator("strong").bounding_box()
+    # In RTL the handle is at the right, so the title must end where the handle begins.
+    assert title["x"] + title["width"] <= handle["x"] + 0.5
+
+
+@pytest.mark.parametrize("width, floor", [(390, 44), (1440, 40)])
+def test_the_neutral_colour_reset_is_a_button_with_room_to_tap(open_panel, product, width, floor):
+    page = open_panel(change_form(product), width=width)
+    reset = page.locator("[data-brand-reset]")
+    box = reset.bounding_box()
+    assert box["height"] >= floor
+    expect(reset).to_have_css("border-top-width", "1px")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_bulk_action_bar_controls_are_44px_on_a_phone(open_panel, product):
+    page = open_panel("/admin/catalog/product/", PHONE)
+    page.check(f"input.action-select[value='{product.pk}']")
+    # The run button appears once an action is chosen.
+    page.select_option("#changelist-actions select[name=action]", "publish")
+
+    for control in ("select[name=action]", "button[type=submit]"):
+        field = page.locator(f"#changelist-actions-wrapper {control}").first
+        expect(field).to_be_visible()
+        assert field.bounding_box()["height"] >= 44, control
+
+
+@pytest.mark.parametrize("path", ["/admin/catalog/product/", "/admin/catalog/plan/"])
+def test_a_very_long_name_wraps_in_its_cell_instead_of_widening_the_list(open_panel, product, path):
+    Product.objects.filter(pk=product.pk).update(name="Claude Pro Max Ultra " * 7)
+    page = open_panel(path, 1440)
+    cell = page.locator("#result_list tbody th").first
+    # Unwrapped, 147 characters run past 1,000px.
+    assert cell.bounding_box()["width"] <= 480
+    assert page.evaluate(
+        "(() => { const w = document.querySelector('#changelist .overflow-x-auto'); return w.scrollWidth <= w.clientWidth + 1; })()"
+    )
+
+
+def test_the_category_cards_on_a_phone_keep_drag_and_tick_on_one_row(open_panel, product):
+    page = open_panel("/admin/catalog/category/", PHONE)
+    middles = page.locator("#result_list tbody tr").first.evaluate(
+        """row => [...row.children].filter(c => !c.dataset.label).map(c => {
+            const box = c.getBoundingClientRect();
+            return Math.round(box.top + box.height / 2);
+        })"""
+    )
+    assert len(middles) >= 2 and max(middles) - min(middles) <= 2, middles
+
+
+def test_a_switchs_note_sits_under_its_help_text_not_beside_it(open_panel, product):
+    plan = product.plans.first()
+    page = open_panel(f"/admin/catalog/plan/{plan.pk}/change/", 1440)
+    note, help_text = page.locator("#id_is_available").evaluate("""box => {
+            const line = box.closest('.field-line');
+            const note = line.querySelector('.placement-note').getBoundingClientRect();
+            const help = line.querySelector('[class~="lg:ml-2"]').getBoundingClientRect();
+            return [note.top, help.bottom];
+        }""")
+    assert note >= help_text - 1, (note, help_text)

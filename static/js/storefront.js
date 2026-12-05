@@ -136,15 +136,26 @@
       if (bar.hidden && bar.contains(document.activeElement)) (cta.hidden ? cta.form.querySelector('.buybox__cart') : cta)?.focus({preventScroll: !away});
     };
     // The header covers the top of the screen, so the button is in sight only while half of it
-    // clears the header. Rebuilt when the layout changes, because the header's height does too.
-    let sight;
+    // clears the header. It is away only once it has scrolled up under the header: a button still
+    // below the fold has not been passed, and the bar would cover the very options above it.
+    // The observer sees the button come and go; a jump from below the fold to past the button
+    // crosses no threshold, so scrolling measures it as well. Rebuilt when the layout changes,
+    // because the header's height does too.
+    let sight, edge = 0;
+    const measure = force => {
+      const box = cta.getBoundingClientRect();
+      const was = away;
+      away = Math.min(box.bottom, innerHeight) - Math.max(box.top, edge) < box.height / 2 && box.top < edge;
+      if (force || away !== was) update();
+    };
     const watch = () => {
       sight?.disconnect();
-      sight = new IntersectionObserver(entries => { away = entries.at(-1).intersectionRatio < 0.5; update(); },
-        {rootMargin: `-${header?.offsetHeight ?? 0}px 0px 0px`, threshold: 0.5});
+      edge = header?.offsetHeight ?? 0;
+      sight = new IntersectionObserver(() => measure(true), {rootMargin: `-${edge}px 0px 0px`, threshold: 0.5});
       sight.observe(cta);
     };
     watch();
+    addEventListener('scroll', () => { if (compact.matches) measure(false); }, {passive: true});
     // Observed afresh after every change: a button shown again where it was reports nothing by itself.
     new MutationObserver(() => { sight.unobserve(cta); sight.observe(cta); })
       .observe(cta, {attributes: true, childList: true, characterData: true, subtree: true});

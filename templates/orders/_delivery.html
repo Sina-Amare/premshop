@@ -1,9 +1,9 @@
 {% if delivery_rows %}
 <section class="card order-card" id="order-delivery" aria-labelledby="order-delivery-title">
 <h2 id="order-delivery-title">اطلاعات تحویل</h2>
-{% for message in messages %}{% if "order-delivery" in message.tags %}{% if message.level_tag == "error" %}<p class="form-error" role="alert">{{ message }}</p>{% else %}<p class="form-ok" role="status">{{ message }}</p>{% endif %}{% endif %}{% endfor %}
-{% if delivery_error %}<p class="form-error" role="alert">{{ delivery_error }}</p>{% endif %}
-{% if delivery_ready and delivery_confirmed %}<p class="form-ok">کد تأیید شد. تا ۱۰ دقیقه می‌توانید اطلاعات تحویل را ببینید.</p>
+{% for message in messages %}{% if "order-delivery" in message.tags %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}{% endfor %}
+{% if delivery_error %}{% include 'storefront/notice.html' with tone='error' body=delivery_error css='form-feedback' live=True only %}{% endif %}
+{% if delivery_ready and delivery_confirmed %}{% include 'storefront/notice.html' with tone='success' body='کد تأیید شد. تا ۱۰ دقیقه می‌توانید اطلاعات تحویل را ببینید.' css='form-feedback' live=True only %}
 {% elif delivery_ready %}<div class="delivery-unlock">
 {% if delivery_email or delivery_phone %}<p class="delivery-unlock__lead">{% include "storefront/icon.html" with name="lock" %}برای اینکه فقط خودتان اطلاعات تحویل را ببینید، کدی برایتان می‌فرستیم.</p>
 <ol class="delivery-steps">
@@ -19,12 +19,12 @@
 <p class="field__error" id="delivery-code-error" role="alert" hidden></p>
 <button type="submit" class="btn btn--primary">تأیید کد</button></form></li>
 </ol>
-{% else %}<p data-delivery-recovery>{% include "storefront/icon.html" with name="lock" %}برای این سفارش ایمیلی ثبت نشده است. برای دیدن اطلاعات تحویل، به <a href="{{ support.telegram_url }}" rel="noopener noreferrer">پشتیبانی</a> پیام بدهید.</p>
+{% else %}<p data-delivery-recovery>{% include "storefront/icon.html" with name="lock" %}<span>برای این سفارش ایمیلی ثبت نشده است. برای دیدن اطلاعات تحویل، به <a href="{{ support.telegram_url }}" rel="noopener noreferrer">پشتیبانی</a> پیام بدهید.</span></p>
 {% endif %}</div>
 {% endif %}
 {% for row in delivery_rows %}
 <div class="order-input-item" data-delivery-item="{{ row.item.pk }}" id="delivery-item-{{ row.item.pk }}">
-<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi></h3>
+<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3>
 {% if not row.available %}<p data-delivery-unavailable>این خرید لغو شده است و اطلاعات تحویلش دیگر نمایش داده نمی‌شود.</p>
 {% elif not row.delivery %}<p data-delivery-deleted>مهلت نگهداری اطلاعات تحویل این محصول تمام شده و آن را حذف کرده‌ایم.</p>
 {% else %}

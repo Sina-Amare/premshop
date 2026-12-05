@@ -252,6 +252,52 @@ def test_checkout_terms_open_without_losing_typed_details(browser, live_server, 
         context.close()
 
 
+def test_a_checkout_answered_in_place_is_reloaded_and_returned_to_by_get(
+    browser, live_server, buyer, plan
+):
+    """Applying a code with details typed answers the POST in place, so the history entry
+    would be a POST: a reload resubmitted it and Back gave ERR_CACHE_MISS."""
+    Plan.objects.filter(pk=plan.pk).update(
+        input_type=Plan.InputType.EMAIL,
+        requires_customer_input=True,
+        telegram_required=False,
+        customer_input_label="ایمیل حساب",
+        max_quantity=1,
+    )
+    cart = Cart.objects.create(user=buyer)
+    CartItem.objects.create(cart=cart, plan=plan)
+    client = Client()
+    client.force_login(buyer)
+    context = browser.new_context(viewport={"width": 390, "height": 1000})
+    context.add_cookies(
+        [
+            {
+                "name": settings.SESSION_COOKIE_NAME,
+                "value": client.session.session_key,
+                "url": live_server.url,
+            }
+        ]
+    )
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + reverse("checkout"))
+        page.locator(f"#id_customer_input_{plan.pk}").fill("typed@example.test")
+        page.locator("#id_discount_code").fill("NOPE")
+        # Waits for the answer's load, after its deferred checkout.js has run.
+        with page.expect_navigation() as answered:
+            page.get_by_role("button", name="اعمال کد تخفیف").click()
+        assert answered.value.status == 400, "positive control: the POST was answered in place"
+        with page.expect_request(lambda r: r.url.endswith(reverse("checkout"))) as again:
+            page.reload()
+        assert again.value.method == "GET"
+        page.goto(live_server.url + reverse("home"))
+        page.go_back()
+        expect(page.get_by_role("heading", name="ثبت سفارش", exact=True)).to_be_visible()
+        assert page.url.endswith(reverse("checkout"))
+    finally:
+        context.close()
+
+
 @pytest.mark.parametrize("javascript", [True, False])
 def test_inline_invalid_fields_use_persian_errors_in_english_browser(
     browser, live_server, javascript, monkeypatch
@@ -275,6 +321,10 @@ def test_inline_invalid_fields_use_persian_errors_in_english_browser(
             # Six cells, the plain field and its button hidden; the sixth digit sends the code.
             expect(page.locator(".otp__cell")).to_have_count(6)
             assert not page.get_by_role("button", name="تأیید کد و ادامه").is_visible()
+            # The code's deadline counts down beside its label, and the buttons below
+            # stand clear of the cells.
+            expect(page.locator("[data-code-clock]")).to_contain_text("مانده")
+            expect(page.locator("[data-inline-resend]")).to_have_css("margin-top", "12px")
             page.keyboard.type("000000")
             expect(page.locator("[data-login-status]")).to_contain_text("کد ورود اشتباه است")
         else:
@@ -330,7 +380,13 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         expect(refusal).to_have_css("outline-style", "none")
         assert not page.get_by_role("button", name="ثبت سفارش", exact=True).count()
         screenshot(page, "discount-error", width, tmp_path)
-        page.get_by_role("button", name="حذف کد تخفیف").click()
+        with page.expect_navigation():
+            page.get_by_role("button", name="حذف کد تخفیف").click()
+        # Applying and removing were answered with a redirect: Back is a page, not a resend.
+        page.go_back()
+        expect(page.locator("#checkout-form")).to_be_visible()
+        page.go_forward()
+        expect(page.locator("#checkout-form")).to_be_visible()
         Plan.objects.filter(pk=plan.pk).update(sale_price=250000)
         page.get_by_role("button", name="ثبت سفارش", exact=True).click()
         expect(page.locator("[data-checkout-error]")).to_contain_text("تغییر کرده است")
@@ -406,7 +462,9 @@ def test_long_checkout_without_consent_and_empty_cart_remain_readable(
         screenshot(page, "long-review", width, tmp_path)
         cart.items.all().delete()
         page.reload()
-        expect(page.get_by_text("سبد خرید شما خالی است.", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="سبد خرید شما خالی است")).to_be_visible()
+        expect(page.get_by_role("link", name="دیدن محصولات")).to_be_visible()
+        assert not page.locator("[data-checkout-error]").count()
         screenshot(page, "empty", width, tmp_path)
     finally:
         context.close()

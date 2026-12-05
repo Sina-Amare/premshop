@@ -183,6 +183,7 @@ def test_invoice_is_standalone_owner_only_and_has_no_private_values(client, buye
         "lines",
         "subtotal",
         "discount",
+        "discount_code",
         "total",
         "notice",
         "paid",
@@ -191,6 +192,22 @@ def test_invoice_is_standalone_owner_only_and_has_no_private_values(client, buye
     assert (
         "لغوشده" in client.get(reverse("order-invoice", args=[order.order_number])).content.decode()
     )
+
+
+def test_the_invoice_names_a_discount_code_and_prints_no_discount_without_one(client, buyer, plan):
+    from apps.orders.models import DiscountCode
+
+    client.force_login(buyer)
+    plain = purchase(buyer, plan)
+    data = client.get(reverse("order-invoice", args=[plain.order_number])).context["invoice_data"]
+    assert data["discount"] == "" and data["discount_code"] == ""
+    services.cancel_unpaid_order(order_id=plain.pk, actor=buyer)
+    DiscountCode.objects.create(code="SAVE10", kind="fixed", value=10000)
+    order = services.place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="SAVE10")
+    response = client.get(reverse("order-invoice", args=[order.order_number]))
+    assert response.context["invoice_data"]["discount"] == "۱۰,۰۰۰ تومان"
+    assert response.context["invoice_data"]["discount_code"] == "SAVE10"
+    assert "<dt>تخفیف <bdi>SAVE10</bdi></dt>" in response.content.decode()
 
 
 def shows_number(number: int, text: str) -> bool:

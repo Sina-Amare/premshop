@@ -2,9 +2,10 @@
 {% block title %}اطلاعات تحویل سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block heading %}اطلاعات تحویل{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{% static 'css/orders.css' %}">{% endblock %}
+{% block crumbs %}<a href="{% url 'account' %}">حساب کاربری</a><span class="crumbs__sep">/</span><a href="{% url 'order-list' %}">سفارش‌ها</a><span class="crumbs__sep">/</span><a href="{% url 'order-detail' order.order_number %}">سفارش {{ order.order_number|fa_digits }}</a><span class="crumbs__sep">/</span><span aria-current="page">اطلاعات تحویل</span>{% endblock %}
 {% block section %}
 <section class="card order-card" data-customer-delivery>
-<h2><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h2>
+<h2><span><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></span></h2>
 {% if content %}<dl class="order-totals delivery-values">{% for line in content.lines %}<div><dt><bdi>{{ line.title }}</bdi></dt><dd><bdi dir="ltr">{{ line.value }}</bdi></dd></div>{% endfor %}</dl>
 {% if content.note %}<div class="prose" data-delivery-note>{{ content.note|markdown:"4" }}</div>{% endif %}
 {% elif state == 'unreadable' %}<p data-delivery-unreadable>نتوانستیم اطلاعات تحویل را نشان دهیم. در تلگرام به پشتیبانی پیام بدهید.</p>

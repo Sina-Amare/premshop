@@ -3023,3 +3023,106 @@ msgstr "Placement"
 
 msgid "رنگ‌بندی"
 msgstr "Color scheme"
+
+msgid "PNG،‏ JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، با نسبت %(ratio)s به ۱."
+msgstr "PNG, JPEG or WebP, at least %(width)s by %(height)s pixels, ratio %(ratio)s to 1."
+
+msgid "این توضیح فقط وقتی زیر عنوان می‌آید که «متن معرفی» خالی باشد. اگر «توضیح سئو» را ننویسید، در نتایج جستجو هم همین نشان داده می‌شود."
+msgstr "This text sits under the heading only when “Introduction” is empty. If you leave “SEO description” empty, search results show it too."
+
+msgid "صفحه‌ی این محصول با وضعیت «ناموجود» روی سایت باز است، ولی خریدش بسته است."
+msgstr "This product’s page is open on the site with the status “Unavailable”, but buying it is closed."
+
+msgid "ظاهر پنل"
+msgstr "Appearance"
+
+msgid "بستن منو"
+msgstr "Close menu"
+
+msgid "نشان‌دار کردن"
+msgstr "Bookmark"
+
+msgid "حذف از جستجوهای اخیر"
+msgstr "Remove from recent searches"
+
+msgid "اجازه‌ی دسترسی به این صفحه را ندارید"
+msgstr "You do not have access to this page"
+
+msgid "این بخش پنل برای حساب شما باز نیست. اگر به آن نیاز دارید، از مدیر فروشگاه بخواهید دسترسی‌اش را به حسابتان بدهد."
+msgstr "This part of the panel is not open to your account. If you need it, ask the shop's owner to give your account access."
+
+msgid "این صفحه را پیدا نکردیم"
+msgstr "We could not find this page"
+
+msgid "این آدرس در پنل صفحه‌ای ندارد. از منوی کنار صفحه به بخش مورد نظر بروید."
+msgstr "The panel has no page at this address. Use the side menu to reach the section you want."
+
+msgid "این فرم دیگر کار نمی‌کند"
+msgstr "This form no longer works"
+
+msgid "چیزی ثبت نشد. صفحه را دوباره باز کنید و فرم را از نو بفرستید. اگر باز هم همین پیام را دیدید، کوکی‌های مرورگر را برای این سایت فعال کنید."
+msgstr "Nothing was saved. Open the page again and send the form once more. If you see this message again, turn on cookies for this site."
+
+msgid "بازگشت به پنل مدیریت"
+msgstr "Back to the panel"
+
+#, python-format
+msgid "کارهای باز امروز و سفارش‌های ثبت‌شده از %(day)s، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود."
+msgstr "Today's open work and the orders placed since %(day)s, by state. Tap any number or order number to open its page."
+
+msgid "کارهای باز امروز و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود."
+msgstr "Today's open work and every order from the start, by state. Tap any number or order number to open its page."
+
+msgid "شماره‌ی موبایل تأیید شده"
+msgstr "Mobile number confirmed"
+
+msgid "شناسه‌ی تلگرام"
+msgstr "Telegram ID"
+
+msgid "نام کاربری تلگرام"
+msgstr "Telegram username"
+
+msgid "زمان اتصال تلگرام"
+msgstr "Telegram linked at"
+
+msgid "دسترسی پنل"
+msgstr "Panel access"
+
+msgid "کاربر"
+msgstr "user"
+
+msgid "سبد خرید"
+msgstr "cart"
+
+msgid "سبدهای خرید"
+msgstr "carts"
+
+msgid "ردیف سبد خرید"
+msgstr "cart line"
+
+msgid "ردیف‌های سبد خرید"
+msgstr "cart lines"
+
+msgid "به‌جای حذف، این حساب‌های کاربری را غیرفعال کنید: در صفحه‌ی هر کاربر تیک «فعال» را بردارید تا دیگر نتواند وارد شود. برای پنهان کردن حساب‌های غیرفعال، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید."
+msgstr "Deactivate these accounts instead: on each user's page, untick Active so they can no longer sign in. To hide inactive accounts, set the Active filter on the users list to Yes."
+
+msgid "تخفیف درصدی بیشتر از ۱۰۰ نمی‌شود. اگر مبلغ را به تومان نوشته‌اید، نوع را «مبلغ ثابت» بگذارید."
+msgstr "A percentage discount cannot exceed 100. If you typed an amount in toman, set the type to fixed amount."
+
+msgid "تخفیف ۱۰۰ درصد روی همه‌ی محصولات مبلغ سفارش را صفر می‌کند و چنین سفارشی ثبت نمی‌شود. درصد را کمتر کنید یا محصولات را انتخاب کنید."
+msgstr "100% off all products makes every order total zero, and such an order cannot be placed. Lower the percentage or choose products."
+
+msgid "دست‌کم یک بازپرداخت را انتخاب کنید."
+msgstr "Choose at least one refund."
+
+msgid "چهار رقم آخر کارت یا شبا را وارد کنید."
+msgstr "Enter the last four digits of the card or Sheba number."
+
+msgid "نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید."
+msgstr "Set the activation details type of plan «%(plan)s»."
+
+msgid "تغییر وضعیت محصول سفارش"
+msgstr "Order item status change"
+
+msgid "تغییرهای وضعیت محصول سفارش"
+msgstr "Order item status changes"

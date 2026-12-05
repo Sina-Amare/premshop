@@ -9,18 +9,11 @@
 <div class="notfound">
   <p class="notfound__code">۴۰۳</p>
   <h1 class="page-head__title">اجازه‌ی دسترسی به این صفحه را ندارید</h1>
-  {% if request.user.is_staff %}{# Refused inside the panel: the shop's product list is no way back. #}
-  <p class="prose">این بخش پنل برای حساب شما باز نیست. اگر به آن نیاز دارید، از مدیر فروشگاه بخواهید دسترسی‌اش را به حسابتان بدهد.</p>
-  <div class="notfound__act">
-    <a class="btn btn--primary" href="{% url 'admin:index' %}">بازگشت به پنل مدیریت</a>
-  </div>
-  {% else %}
   <p class="prose">اگر باید این صفحه را ببینید، با حساب کاربری دیگری وارد شوید.</p>
   <div class="notfound__act">
     <a class="btn btn--primary" href="{% url 'home' %}">بازگشت به فهرست محصولات</a>
     <a class="btn btn--secondary" href="{% url 'faq' %}">سؤال‌های پرتکرار</a>
   </div>
-  {% endif %}
 </div>
 </div>
 {% endblock %}

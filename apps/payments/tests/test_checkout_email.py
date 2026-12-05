@@ -54,6 +54,13 @@ def test_an_email_given_at_checkout_is_saved_and_used(client, phone_only):
     assert phone_only.email == "buyer+orders@gmail.com"
 
 
+def test_checkout_keeps_an_address_typed_in_persian_digits_without_javascript(client, phone_only):
+    response = checkout_post(client, phone_only, email="buyer۱۲۳@gmail.com")
+
+    assert response.status_code == 302
+    assert Order.objects.get(user=phone_only).placement_email == "buyer123@gmail.com"
+
+
 def test_an_order_without_an_email_sends_its_telegram_notice_and_no_email(phone_only, settings):
     settings.TELEGRAM_BOT_TOKEN = "123:test"  # noqa: S105  # nosec B105 - a test token
     link_telegram(phone_only)

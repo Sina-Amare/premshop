@@ -25,7 +25,13 @@ def test_subtotal_counts_the_same_purchasable_lines_as_total(plan, buyer):
         ("Invalid", {"max_quantity": 1}, 2),
     ]:
         option = Plan.objects.create(
-            product=plan.product, title=title, cost_price=1, sale_price=300000, **fields
+            input_type=Plan.InputType.NONE,
+            telegram_required=False,
+            product=plan.product,
+            title=title,
+            cost_price=1,
+            sale_price=300000,
+            **fields,
         )
         CartItem.objects.create(cart=cart, plan=option, quantity=quantity)
     summary = cart_summary(cart)
@@ -121,6 +127,8 @@ def test_four_lines_keep_long_amounts_and_unavailable_items_readable(
         )
         selected.append(
             Plan.objects.create(
+                input_type=Plan.InputType.NONE,
+                telegram_required=False,
                 product=product,
                 title="سه ماهه",
                 cost_price=1,

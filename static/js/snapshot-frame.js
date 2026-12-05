@@ -5,7 +5,8 @@
   // scrollIntoView also moves the enclosing editor when the preview is inline.
   const reveal = target => {
     if (!target) return;
-    const box = target.getBoundingClientRect();
+    // A field in a collapsible extra scrolls to the summary above it, so the label stays in view.
+    const box = (target.closest('.snapshot-extras details') || target).getBoundingClientRect();
     const header = document.querySelector('.v-header');
     const edge = header?.contains(target) ? 0 : (header?.getBoundingClientRect().height || 0) + 16;
     window.scrollTo({top:scrollY + box.top - edge,behavior:'instant'});

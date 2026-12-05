@@ -299,6 +299,14 @@ class OrderItemInline(TabularInline):
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
 
+    # Set per request: the admin builds a fresh inline for each one (get_inline_instances).
+    may_act = False
+
+    def get_formset(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> Any:
+        # The pages behind the action links refuse without change rights, so a viewer gets none.
+        self.may_act = request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
+        return super().get_formset(request, obj, **kwargs)
+
     @admin.display(description=_("اطلاعات فعال‌سازی"))
     def input_reveal(self, obj: OrderItem) -> str:
         if not obj.product_snapshot.get("requires_customer_input"):
@@ -328,6 +336,8 @@ class OrderItemInline(TabularInline):
 
     @admin.display(description=_("تحویل"))
     def delivery(self, obj: OrderItem) -> str:
+        if not self.may_act and obj.delivered_at is None:
+            return "—"
         if obj.status == OrderItem.Status.QUEUED and holiday.clock_allows_delivery(obj):
             return format_html(
                 '<a class="order-input-action" href="{}">{}</a>',
@@ -348,6 +358,8 @@ class OrderItemInline(TabularInline):
             reverse("admin:orders_order_reveal_delivery", args=[obj.order_id, obj.pk]),
             _("نمایش اطلاعات تحویل"),
         )
+        if not self.may_act:
+            return reveal
         if obj.status == OrderItem.Status.DELIVERED:
             claim = _("درخواست تعویض")
         elif obj.status == OrderItem.Status.REPLACEMENT_REQUESTED:
@@ -389,8 +401,9 @@ class DeliveryForm(forms.Form):
         max_digits=12,
         decimal_places=0,
         min_value=0,
+        error_messages={"min_value": _("صفر یا عددی بزرگ‌تر وارد کنید.")},
         widget=forms.TextInput(
-            attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "digits"}
+            attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "number", "data-money": ""}
         ),
     )
 
@@ -1381,7 +1394,12 @@ class OrderAdmin(ModelAdmin):
 
     @admin.display(description=_("مشتری"))
     def customer(self, obj: Order) -> str:
-        return format_html('<bdi class="order-customer" dir="ltr">{}</bdi>', obj.user)
+        who = str(obj.user)
+        return format_html(
+            '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
+            " order-customer--number" if who.isdigit() else "",
+            who,
+        )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")
     def amount(self, obj: Order) -> str:
@@ -1455,29 +1473,48 @@ class OrderAdmin(ModelAdmin):
 
 
 class DiscountForm(forms.ModelForm):
+    # In Meta, not __init__: a view-only operator's form has no fields, and the
+    # read-only page takes its labels and help from here too.
+    class Meta:
+        model = DiscountCode
+        fields = (
+            "code",
+            "kind",
+            "value",
+            "scope",
+            "products",
+            "max_uses",
+            "per_user_limit",
+            "min_order_amount",
+            "valid_from",
+            "valid_until",
+            "is_active",
+        )
+        labels = {"value": _("میزان تخفیف"), "scope": _("روی کدام محصولات")}
+        help_texts = {
+            "value": _("تخفیف درصدی به درصد، تخفیف ثابت به تومان."),
+            "max_uses": _(
+                "خالی = نامحدود. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی"
+                " محصولات مشمول تخفیفش پیش از تحویل لغو شوند، آن استفاده آزاد می‌شود."
+            ),
+            "per_user_limit": _("خالی = نامحدود"),
+            "min_order_amount": _(
+                "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. خالی = بدون حداقل"
+            ),
+            "valid_from": _("خالی = از همین حالا"),
+            "valid_until": _("خالی = بدون پایان"),
+            "is_active": _(
+                "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود،"
+                " چون سفارش به آن وابسته است."
+            ),
+        }
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         if "code" in self.fields:
             self.fields["code"].widget.attrs.update(
                 {"dir": "ltr", "autocapitalize": "characters", "data-format": "code"}
             )
-        self.fields["value"].label = _("میزان تخفیف")
-        self.fields["scope"].label = _("روی کدام محصولات")
-        self.fields["value"].help_text = _("تخفیف درصدی به درصد، تخفیف ثابت به تومان.")
-        self.fields["max_uses"].help_text = _(
-            "خالی = نامحدود. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی"
-            " محصولات مشمول تخفیفش پیش از تحویل لغو شوند، آن استفاده آزاد می‌شود."
-        )
-        self.fields["per_user_limit"].help_text = _("خالی = نامحدود")
-        self.fields["min_order_amount"].help_text = _(
-            "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. خالی = بدون حداقل"
-        )
-        self.fields["valid_from"].help_text = _("خالی = از همین حالا")
-        self.fields["valid_until"].help_text = _("خالی = بدون پایان")
-        self.fields["is_active"].help_text = _(
-            "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود،"
-            " چون سفارش به آن وابسته است."
-        )
 
     def clean_code(self) -> str:
         code = str(self.cleaned_data["code"]).strip().upper()
@@ -1490,6 +1527,25 @@ class DiscountForm(forms.ModelForm):
         for name in ("value", "max_uses", "per_user_limit"):
             if cleaned.get(name) is not None and cleaned[name] <= 0:
                 self.add_error(name, _("عددی بزرگ‌تر از صفر وارد کنید."))
+        value = cleaned.get("value")
+        if cleaned.get("kind") == DiscountCode.Kind.PERCENT and value is not None:
+            if value > 100:
+                self.add_error(
+                    "value",
+                    _(
+                        "تخفیف درصدی بیشتر از ۱۰۰ نمی‌شود. اگر مبلغ را به تومان نوشته‌اید، نوع را"
+                        " «مبلغ ثابت» بگذارید."
+                    ),
+                )
+            elif value == 100 and cleaned.get("scope") == DiscountCode.Scope.ALL:
+                # The shop places no order with a zero total (orders.services._price).
+                self.add_error(
+                    "value",
+                    _(
+                        "تخفیف ۱۰۰ درصد روی همه‌ی محصولات مبلغ سفارش را صفر می‌کند و چنین"
+                        " سفارشی ثبت نمی‌شود. درصد را کمتر کنید یا محصولات را انتخاب کنید."
+                    ),
+                )
         minimum = cleaned.get("min_order_amount")
         if minimum is not None and minimum < 0:
             self.add_error("min_order_amount", _("صفر یا عددی بزرگ‌تر وارد کنید."))
@@ -1507,6 +1563,8 @@ class RedemptionInline(TabularInline):
     readonly_fields = fields
     extra = 0
     can_delete = False
+    # The row's own title repeated its order in a second form, above the column that shows it.
+    show_title = False
 
     def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
@@ -1537,6 +1595,13 @@ class DiscountAdmin(ModelAdmin):
     exclude = ("used_count", "created_at")
     readonly_fields = ("active_uses", "created")
     inlines = (RedemptionInline,)
+
+    # A code not yet saved has no uses, creation time or redemptions to show.
+    def get_readonly_fields(self, request: HttpRequest, obj: Any = None) -> Any:
+        return super().get_readonly_fields(request, obj) if obj else ()
+
+    def get_inlines(self, request: HttpRequest, obj: Any) -> Any:
+        return super().get_inlines(request, obj) if obj else ()
 
     @admin.display(description=_("تخفیف"))
     def discount_value(self, obj: DiscountCode) -> str:

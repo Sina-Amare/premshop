@@ -110,6 +110,15 @@ def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
 @transaction.atomic
 def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> CartItem:
     plan = _available_plan(plan_id)
+    # Checkout refuses such a plan (orders.services._price); the buyer hears it here first.
+    try:
+        plan.validate_input_configuration()
+    except ValidationError:
+        raise ValidationError(
+            "گزینه‌ی «%(plan)s» فعلاً برای خرید آماده نیست. برای خریدش در تلگرام به پشتیبانی پیام"
+            " بدهید.",
+            params={"plan": str(plan)},
+        ) from None
     _validate_quantity(plan, quantity)
     _check_stock(plan, quantity)
     cart = cast(Cart, _locked_cart(request, create=True))
@@ -267,6 +276,7 @@ class CartLine:
     unavailable: bool
     quantity_invalid: bool
     max_quantity: int
+    renewal: bool = False
 
     @property
     def purchasable(self) -> bool:
@@ -385,6 +395,7 @@ def cart_summary(cart: Cart | None) -> CartSummary:
                 unavailable,
                 invalid,
                 capacity,
+                item.renews_id is not None,
             )
         )
     return CartSummary(lines, total)

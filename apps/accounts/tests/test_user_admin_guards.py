@@ -1,0 +1,117 @@
+"""Staff holding the people permissions move a customer to a new number and nothing more:
+no staff account, no panel switch, no account of their own."""
+
+from __future__ import annotations
+
+import pytest
+from django.contrib.auth.models import Permission
+from django.test import Client
+from django.urls import reverse
+
+from apps.accounts.models import User
+from apps.core.admin_site import PASSWORD_BACKEND
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def helper(client):
+    staff = User.objects.create_user(phone="09120000011", is_staff=True)
+    staff.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_user", "change_user", "delete_user"])
+    )
+    client.force_login(staff, backend=PASSWORD_BACKEND)
+    return staff
+
+
+def change_url(user: User) -> str:
+    return reverse("admin:accounts_user_change", args=[user.pk])
+
+
+def delete_url(user: User) -> str:
+    return reverse("admin:accounts_user_delete", args=[user.pk])
+
+
+def test_a_helper_still_moves_a_customer_to_a_new_number(client, helper):
+    customer = User.objects.create_user(phone="09121112233")
+
+    response = client.post(change_url(customer), {"phone": "09124445566", "is_active": "on"})
+
+    assert response.status_code == 302
+    customer.refresh_from_db()
+    assert customer.phone == "09124445566"
+
+
+def test_a_helper_cannot_open_the_panel_to_a_customer(client, helper):
+    customer = User.objects.create_user(phone="09121112233")
+
+    page = client.get(change_url(customer)).content.decode()
+    client.post(change_url(customer), {"phone": "09121112233", "is_active": "on", "is_staff": "on"})
+
+    assert 'name="is_staff"' not in page
+    customer.refresh_from_db()
+    assert customer.is_active and not customer.is_staff
+
+
+def test_a_helper_turns_off_a_customer_as_the_delete_page_advises(client, helper):
+    """A customer with orders is not deleted; the page says to untick «فعال» on theirs."""
+    customer = User.objects.create_user(phone="09121112233")
+
+    page = client.get(change_url(customer)).content.decode()
+    client.post(change_url(customer), {"phone": "09121112233"})
+
+    assert 'name="is_active"' in page
+    customer.refresh_from_db()
+    assert not customer.is_active
+
+
+@pytest.mark.parametrize("superuser", [True, False])
+def test_a_helper_cannot_change_or_delete_a_staff_account(client, helper, superuser):
+    target = User.objects.create_user(phone="09125556677", is_staff=True, is_superuser=superuser)
+
+    changed = client.post(change_url(target), {"phone": "09129998877"})
+    asked = client.get(delete_url(target))
+    deleted = client.post(delete_url(target), {"post": "yes"})
+
+    assert (changed.status_code, asked.status_code, deleted.status_code) == (403, 403, 403)
+    target.refresh_from_db()
+    assert target.phone == "09125556677" and target.is_active
+
+
+def test_a_bulk_delete_with_a_staff_account_selected_deletes_nobody(client, helper):
+    customer = User.objects.create_user(phone="09121112233")
+    owner = User.objects.create_superuser("owner@example.test", phone="09125556677")
+
+    response = client.post(
+        reverse("admin:accounts_user_changelist"),
+        {"action": "delete_selected", "_selected_action": [customer.pk, owner.pk], "post": "yes"},
+    )
+
+    assert response.status_code == 403
+    assert User.objects.filter(pk__in=[customer.pk, owner.pk]).count() == 2
+
+
+def test_the_bulk_delete_question_agrees_with_people(admin_client):
+    picked = [User.objects.create_user(phone=f"0912111223{n}").pk for n in (1, 2)]
+
+    body = admin_client.post(
+        reverse("admin:accounts_user_changelist"),
+        {"action": "delete_selected", "_selected_action": picked},
+    ).content.decode()
+
+    assert "این کاربران را حذف می‌کنید؟" in body
+
+
+def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_user):
+    owner = Client()
+    owner.force_login(admin_user, backend=PASSWORD_BACKEND)
+
+    for session, account in ((client, helper), (owner, admin_user)):
+        assert session.post(delete_url(account), {"post": "yes"}).status_code == 403
+    page = owner.get(change_url(admin_user)).content.decode()
+    owner.post(change_url(admin_user), {"phone": admin_user.phone})
+
+    assert User.objects.filter(pk__in=[helper.pk, admin_user.pk]).count() == 2
+    assert 'name="is_active"' not in page and 'name="is_staff"' not in page
+    admin_user.refresh_from_db()
+    assert admin_user.is_active and admin_user.is_staff

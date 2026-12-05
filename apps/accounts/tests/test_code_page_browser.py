@@ -316,6 +316,33 @@ def test_a_page_opened_after_its_code_ran_out_offers_a_new_one_at_once(page, liv
     assert page.evaluate("() => document.activeElement.id") == "resend"
 
 
+def test_the_resend_button_fills_its_panel_and_turns_primary_when_the_code_expires(
+    page, live_server, user
+):
+    """The panel's own button rule beat the primary look the script swaps in, so
+    the one action that mattered stayed white, and it sat at one end of a box
+    with the rest of it empty."""
+    from playwright.sync_api import expect
+
+    request_code(page, live_server, user.phone)
+    resend, panel = page.locator("#resend"), page.locator("#resend-form")
+    ghost = resend.evaluate("el => getComputedStyle(el).backgroundColor")
+
+    def as_if_expired(route):
+        response = route.fetch()
+        body = re.sub(r'data-expires-in="\d+"', 'data-expires-in="0"', response.text())
+        route.fulfill(response=response, body=body)
+
+    page.route("**/login/code/verify/", as_if_expired)
+    page.reload()
+
+    assert ghost == "rgb(255, 255, 255)"
+    # The colours ease in, so the settled value is what is read.
+    expect(resend).to_have_css("background-color", "rgb(36, 89, 211)")
+    expect(resend).to_have_css("color", "rgb(255, 255, 255)")
+    assert resend.bounding_box()["width"] > panel.bounding_box()["width"] - 40
+
+
 def test_a_page_opened_with_under_a_minute_left_offers_resend_when_the_code_runs_out(
     page, live_server, user
 ):
@@ -469,3 +496,22 @@ def test_the_header_and_category_navigation_remain_available_while_scrolling(
         ), f"the full-bleed bands overflow by {geometry['overflow']}px"
     finally:
         context.close()
+
+
+def test_the_fifth_wrong_code_stops_the_clock_and_asks_for_a_new_code(page, live_server, user):
+    """After the fifth wrong guess the server has deleted the code; the page kept its clock
+    running and answered the right code «wrong»."""
+    from playwright.sync_api import expect
+
+    request_code(page, live_server, user.phone)
+    wrong = f"{(int(code_from(sms.outbox[0])) + 1) % 10**6:06d}"
+    ready = "() => !document.querySelector('.otp__cell').disabled"
+
+    for _ in range(5):
+        page.wait_for_function(ready)
+        with page.expect_response(live_server.url + "/login/code/verify/"):
+            page.evaluate(PASTE_JS, wrong)
+
+    expect(page.locator("#code-error")).to_contain_text("دیگر اعتبار ندارد. کد جدید بگیرید.")
+    expect(page.locator("#code-clock")).to_have_text("کد منقضی شد")
+    expect(page.locator(".otp__cell").first).to_be_disabled()

@@ -96,6 +96,18 @@ def test_at_most_five_and_a_fixed_number_of_queries(
 
 
 @pytest.mark.django_db
+def test_a_suggestion_thumbnail_loads_at_once(client, category):
+    """The rows are inserted while the reader is looking at them, so a lazy image would pop in late."""
+    product = make(category, "Spotify Premium", "spotify")
+    Product.objects.filter(pk=product.pk).update(image="products/spotify.png")
+
+    [item] = suggest(client, "spot").json()["results"]
+
+    assert "<img" in item["html"], "positive control: the row carries a picture"
+    assert 'loading="lazy"' not in item["html"]
+
+
+@pytest.mark.django_db
 def test_the_row_shows_the_mark_the_name_the_department_and_the_effective_price(client, category):
     product = make(category, "Spotify Premium", "spotify", price="390000")
     cheapest = product.plans.get()
@@ -251,7 +263,13 @@ def test_typing_suggests_and_the_keyboard_opens_the_product(browser, live_server
 
         form, box = page.locator(".v-search").bounding_box(), listbox.bounding_box()
         assert box["y"] >= form["y"] + form["height"], (form, box)
-        assert abs(box["x"] - form["x"]) <= 1 and abs(box["width"] - form["width"]) <= 1
+        if viewport["width"] < 760:
+            # On a phone the field shares its row with the button, so the list runs on past the
+            # field's far edge to the width its rows need, and stays on screen.
+            assert abs((box["x"] + box["width"]) - (form["x"] + form["width"])) <= 1
+            assert box["x"] >= 0 and box["width"] >= 300, (form, box)
+        else:
+            assert abs(box["x"] - form["x"]) <= 1 and abs(box["width"] - form["width"]) <= 1
         assert page.evaluate("document.documentElement.scrollWidth") <= viewport["width"]
 
         field.press("ArrowDown")

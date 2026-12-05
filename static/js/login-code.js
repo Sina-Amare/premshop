@@ -51,6 +51,9 @@
         row.confirm(function () { location.href = data.next; });
         return;
       }
+      // The fifth wrong guess spent the code: the clock stops now, and the answer
+      // shown below is the server's, not the generic expiry line.
+      if (data.expires_in === 0) { expiresAt = 0; tick(); }
       fail(data.error);
     }).catch(function () {
       // Anything that is not a JSON answer — the 503 page, a network drop —
@@ -149,14 +152,15 @@
         status.textContent = delivery.querySelector('.notice__label').textContent + ' ' + said.textContent;
       } else {
         showError(data.error);
-        cooldownUntil = Math.floor(Date.now() / 1000) + 5;
+        // A refusal never shortens a wait the server already set: the longer one stays.
+        cooldownUntil = Math.max(cooldownUntil, Math.floor(Date.now() / 1000) + 5);
       }
       resendPending = false;
       smsForm.querySelector('button').disabled = false;
       tick();
     }).catch(function () {
       showError('پاسخی از سایت نرسید. اگر کد جدیدی دریافت نکردید، دوباره امتحان کنید.');
-      cooldownUntil = Math.floor(Date.now() / 1000) + 5;
+      cooldownUntil = Math.max(cooldownUntil, Math.floor(Date.now() / 1000) + 5);
       resendPending = false;
       smsForm.querySelector('button').disabled = false;
       tick();

@@ -84,6 +84,10 @@ class DiscountCode(models.Model):
             ),
             models.CheckConstraint(condition=Q(value__gt=0), name="discount_value_positive"),
             models.CheckConstraint(
+                condition=~Q(kind="percent") | Q(value__lte=100),
+                name="discount_percent_at_most_100",
+            ),
+            models.CheckConstraint(
                 condition=Q(max_uses__isnull=True) | Q(max_uses__gt=0),
                 name="discount_max_uses_positive",
             ),
@@ -375,7 +379,7 @@ class Review(models.Model):
         ]
 
     def __str__(self) -> str:
-        return to_persian_digits(self.pk)
+        return f"نظر {to_persian_digits(self.pk)}"
 
 
 class CredentialAccessLog(models.Model):
@@ -507,6 +511,8 @@ class OrderItemEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = _("تغییر وضعیت محصول سفارش")
+        verbose_name_plural = _("تغییرهای وضعیت محصول سفارش")
         ordering = ["created_at", "pk"]
         constraints = [
             models.CheckConstraint(
@@ -626,7 +632,7 @@ class DiscountRedemption(models.Model):
         indexes = [models.Index(fields=["discount_code", "user"])]
 
     def __str__(self) -> str:
-        return f"سفارش {to_persian_digits(self.order_id)}"
+        return str(self.order)
 
 
 class UnpaidExpirySweep(models.Model):

@@ -1,6 +1,5 @@
 import uuid
 
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ValidationError
@@ -10,6 +9,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from apps.accounts import telegram
 from apps.accounts.forms import CodeForm, PhoneForm
 from apps.cart.services import cart_summary, get_cart
 from apps.orders import holiday
@@ -18,6 +18,9 @@ from apps.orders.services import UnpaidOrderExists
 from apps.payments import services
 from apps.payments.forms import CheckoutForm
 
+# The code a buyer applied, so the page a redirect lands on is quoted with it.
+CHECKOUT_CODE = "payments.checkout_code"
+
 
 def _page(
     request: HttpRequest,
@@ -25,6 +28,8 @@ def _page(
     discount_code: str = "",
     error: str = "",
     email_error: ValidationError | None = None,
+    held: ValidationError | None = None,
+    input_error: ValidationError | None = None,
     status: int = 200,
 ) -> HttpResponse:
     account = request.user if request.user.is_authenticated else None
@@ -55,6 +60,10 @@ def _page(
             error = error or " ".join(exc.messages)
             if request.method == "POST" and status == 200:
                 status = 400
+    # An order held back for a changed code: a valid code shows its new total and why
+    # nothing was placed; an invalid one has already said why above.
+    if held is not None and quote is not None:
+        error, status = " ".join(held.messages), 409
     purchase = quote.purchase if quote else None
     if purchase is None and discount_code and request.user.is_authenticated and existing is None:
         try:
@@ -88,6 +97,12 @@ def _page(
         for _, bound in form.input_fields:
             if bound.errors:
                 bound.field.widget.attrs["aria-describedby"] += f" {bound.auto_id}_error"
+    # Said beside its field; at the top only when no field on this page shows it.
+    if input_error is not None and not any(bound.errors for _, bound in form.input_fields):
+        error = " ".join(input_error.messages)
+    summary = cart_summary(get_cart(request))
+    if request.user.is_authenticated and not summary.lines:
+        error = ""  # The empty cart below says it.
     return render(
         request,
         "payments/checkout.html",
@@ -97,9 +112,9 @@ def _page(
             "existing": existing,
             "error": error,
             "form": form,
-            "cart": cart_summary(get_cart(request)),
+            "cart": summary,
             "phone_form": PhoneForm(),
-            "telegram_bot_url": f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}",
+            "telegram_bot_url": telegram.bot_url(),
             "code_form": CodeForm(),
         },
         status=status,
@@ -110,7 +125,7 @@ def _page(
 @require_http_methods(["GET", "POST"])
 def checkout(request: HttpRequest) -> HttpResponse:
     if request.method == "GET":
-        return _page(request)
+        return _page(request, discount_code=request.session.get(CHECKOUT_CODE, ""))
     if not request.user.is_authenticated:
         return redirect_to_login(reverse("checkout"))
     user = request.user
@@ -125,7 +140,13 @@ def checkout(request: HttpRequest) -> HttpResponse:
             services.prepare_checkout(user=user)
         except ValidationError as exc:
             return _page(request, discount_code=code, error=" ".join(exc.messages), status=400)
-        return _page(request, discount_code=code)
+        request.session[CHECKOUT_CODE] = code
+        # Redirected, so Back lands on a page rather than a resent form; but a redirect
+        # keeps only the code, so a form holding typed details is answered in place.
+        typed = request.POST.get("email", "") not in ("", user.email) or any(
+            value for key, value in request.POST.items() if key.startswith("customer_input_")
+        )
+        return _page(request, discount_code=code) if typed else redirect("checkout")
     # A blank email can still be an exact replay after the account loses its contact.
     form = CheckoutForm(request.POST)
     if action != "checkout" or not form.is_valid():
@@ -157,12 +178,17 @@ def checkout(request: HttpRequest) -> HttpResponse:
             return _page(request, discount_code=code, email_error=exc, status=400)
         if code_name == "holiday":
             return _page(request, discount_code=code, status=409)
+        if code_name == "unapplied_discount":
+            return _page(request, discount_code=code, held=exc)
+        if code_name == "customer_input":
+            return _page(request, discount_code=code, input_error=exc, status=400)
         return _page(
             request,
             discount_code=code,
             error=" ".join(exc.messages),
             status=409 if code_name == "quote_changed" else 400,
         )
+    request.session.pop(CHECKOUT_CODE, None)
     # The order's own card says how to pay; the greeting only confirms it was placed.
     messages.success(request, "سفارشتان ثبت شد.")
     return redirect("order-detail", order_number=order.order_number)

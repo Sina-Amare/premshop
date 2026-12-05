@@ -74,7 +74,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     # identity): it cannot sign in. One normal form, enforced in the database,
     # because the panel, a shell and an import reach the table without the manager.
     phone = models.CharField(
-        "شماره‌ی موبایل",
+        _("شماره‌ی موبایل"),
         max_length=20,
         unique=True,
         null=True,
@@ -86,25 +86,27 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     # A contact address for order mail, never a way in, so neither unique nor
     # confirmed: two accounts may share one.
-    email = models.EmailField("ایمیل", max_length=254, blank=True, default="")
+    email = models.EmailField(_("ایمیل"), max_length=254, blank=True, default="")
 
     # Set by any flow that proves the number receives messages: today the sign-in
     # code, which is why it doubles as verification.
-    is_verified = models.BooleanField("شماره‌ی موبایل تأیید شده", default=False)
+    is_verified = models.BooleanField(_("شماره‌ی موبایل تأیید شده"), default=False)
 
     # Present in 0001 because these are part of the identity shape and belong in
     # the table that must not be redesigned. Set by the linking flow.
-    telegram_id = models.BigIntegerField("شناسه‌ی تلگرام", null=True, blank=True, unique=True)
-    telegram_username = models.CharField("نام کاربری تلگرام", max_length=64, blank=True, default="")
-    telegram_linked_at = models.DateTimeField("زمان اتصال تلگرام", null=True, blank=True)
+    telegram_id = models.BigIntegerField(_("شناسه‌ی تلگرام"), null=True, blank=True, unique=True)
+    telegram_username = models.CharField(
+        _("نام کاربری تلگرام"), max_length=64, blank=True, default=""
+    )
+    telegram_linked_at = models.DateTimeField(_("زمان اتصال تلگرام"), null=True, blank=True)
 
     is_active = models.BooleanField(
-        "فعال",
+        _("فعال"),
         default=True,
         help_text=_("بدون تیک، کاربر از حسابش خارج می‌شود و نمی‌تواند وارد شود."),
     )
-    is_staff = models.BooleanField("دسترسی پنل", default=False)
-    date_joined = models.DateTimeField("تاریخ عضویت", default=timezone.now)
+    is_staff = models.BooleanField(_("دسترسی پنل"), default=False)
+    date_joined = models.DateTimeField(_("تاریخ عضویت"), default=timezone.now)
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -112,8 +114,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     REQUIRED_FIELDS: ClassVar[list[str]] = []
 
     class Meta:
-        verbose_name = "کاربر"
-        verbose_name_plural = "کاربران"
+        verbose_name = _("کاربر")
+        verbose_name_plural = _("کاربران")
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(phone__isnull=True) | models.Q(phone__regex=r"^09[0-9]{9}$"),

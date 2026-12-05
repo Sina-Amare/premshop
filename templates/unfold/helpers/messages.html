@@ -1,11 +1,11 @@
 {% comment %}The Unfold message loop uses the panel's tones. Its separate form error helpers still render validation.{% endcomment %}
-{% if messages %}
+{% load fa %}{% if messages %}
     <ul class="flex flex-col gap-3 mb-4">
         {% for message in messages %}
             {% if message.level == DEFAULT_MESSAGE_LEVELS.INFO or message.level == DEFAULT_MESSAGE_LEVELS.SUCCESS or message.level == DEFAULT_MESSAGE_LEVELS.WARNING or message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}
                 <li class="panel-flash" data-panel-notice="{{ message.level_tag }}">
                     {% include "admin/notice_cue.html" with tone=message.level_tag only %}
-                    <span class="panel-notice__body">{{ message }}</span>
+                    <span class="panel-notice__body">{{ message|panel_flash }}</span>
                 </li>
             {% else %}
                 <li class="*:mb-0!">{% include "unfold/helpers/messages/debug.html" with message=message %}</li>

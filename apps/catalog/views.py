@@ -304,7 +304,10 @@ def search(request: HttpRequest) -> HttpResponse:
         return redirect("home")
     limited = not ratelimit.hit(ratelimit.SEARCH_PER_IP, ratelimit.client_ip(request))
     terms = without_filler(query)
-    results = [] if limited else list(_for_cards().search(terms)[:SEARCH_RESULT_CAP])
+    # One row past the cap says there are more, so the page never prints the cap as a count.
+    results = [] if limited else list(_for_cards().search(terms)[: SEARCH_RESULT_CAP + 1])
+    capped = len(results) > SEARCH_RESULT_CAP
+    results = results[:SEARCH_RESULT_CAP]
     # A miss shows the whole shelf. Every credible Iranian site answers an
     # empty search with one concrete thing to do next, and at ten products the
     # most useful thing by a distance is the catalogue itself: someone who
@@ -317,6 +320,7 @@ def search(request: HttpRequest) -> HttpResponse:
         {
             "query": query,
             "results": results,
+            "capped": capped,
             "limited": limited,
             "everything": everything,
             # Telegram pre-enters ?text= on a username link into the chat's

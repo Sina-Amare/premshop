@@ -4,9 +4,10 @@
 {# A results page per query is an endless set of thin pages to a crawler. #}
 {% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
 
+{% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
 <div class="wrap page">
-<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span>جستجو</span></nav>
+<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span aria-current="page">جستجو</span></nav>
 {% comment %}
 No second search box: the header's carries the query and is on every page.
 
@@ -56,7 +57,7 @@ behind one, so the message reports what happened and accuses nobody.
   <header class="page-head v-page-hero v-page-hero--light"><span class="v-page-hero__mark" aria-hidden="true">{% include 'storefront/icon.html' with name='search' %}</span>
     {% if query %}
       <h1 class="page-head__title">نتایج جستجو: <bdi class="v-query">{{ query }}</bdi></h1>
-      <p class="small page-head__intro">{{ results|length|fa_digits }} محصول</p>
+      <p class="small page-head__intro">{% if capped %}فقط {{ results|length|fa_digits }} محصول اول نشان داده می‌شود. نام را کامل‌تر بنویسید تا نتیجه‌ها دقیق‌تر شود.{% else %}{{ results|length|fa_digits }} محصول{% endif %}</p>
     {% else %}
       <h1 class="page-head__title">جستجو</h1>
     {% endif %}

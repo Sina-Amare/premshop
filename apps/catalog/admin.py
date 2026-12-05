@@ -58,12 +58,15 @@ from apps.catalog.models import (
     placeholders_in,
 )
 from apps.catalog.views import product_page
+from apps.core.admin_delete import HideLinkRows
 from apps.core.formatting import (
     format_countdown,
     format_jalali,
     format_toman,
+    to_panel_digits,
     to_persian_digits,
 )
+from apps.core.richtext import isolate_latin
 
 # The two freshness lists. A toman price follows the exchange rate week by
 # week; a provider's features and terms move more slowly.
@@ -655,7 +658,7 @@ class CategoryAdmin(PreviewAdminMixin):
 
 
 @admin.register(Product)
-class ProductAdmin(PreviewAdminMixin):
+class ProductAdmin(HideLinkRows, PreviewAdminMixin):
     list_display = [
         "product",
         "status_label",
@@ -1093,6 +1096,9 @@ class ProductAdmin(PreviewAdminMixin):
             warn_if_below_cost(request, plan)
 
 
+TONE_GRAPHITE = _("زغالی")
+
+
 class BannerForm(forms.ModelForm):
     class Meta:
         widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
@@ -1100,12 +1106,31 @@ class BannerForm(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         name_split_datetimes(self, "starts_at", "ends_at")
+        # What the upload checks demand, said before the file is chosen. The
+        # model's own help_text stays, so a field's second sentence is kept.
+        for name in ("phone_image", "desktop_image"):
+            spec = cast(Any, Banner._meta.get_field(name))
+            demand = gettext(
+                "PNG،\u200f JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، "
+                "با نسبت %(ratio)s به ۱."
+            ) % {
+                "width": to_panel_digits(spec.width),
+                "height": to_panel_digits(spec.height),
+                "ratio": to_panel_digits(spec.width // spec.height),
+            }
+            self.fields[name].help_text = f"{demand} {self.fields[name].help_text}".strip()
+        # The model spells it ذغالی (and a changed choice label is a migration);
+        # the category's tone is زغالی, and one shop spells a colour one way.
+        cast(Any, self.fields["tone"]).choices = [
+            (value, TONE_GRAPHITE if value == Banner.Tone.GRAPHITE else label)
+            for value, label in Banner.Tone.choices
+        ]
 
 
 @admin.register(Banner)
 class BannerAdmin(ModelAdmin):
     form = BannerForm
-    list_display = ("label", "placement", "tone", "schedule_status", "starts", "ends")
+    list_display = ("headline", "placement", "tone_name", "schedule_status", "starts", "ends")
     readonly_fields = ("art_preview",)
     fields = (
         ("placement", "tone"),
@@ -1121,6 +1146,19 @@ class BannerAdmin(ModelAdmin):
         "art_preview",
     )
     actions = None
+
+    def get_fields(self, request: HttpRequest, obj: Banner | None = None) -> list[Any]:
+        fields = list(super().get_fields(request, obj))
+        # A new banner has no images yet, and the row would read «-».
+        return fields if obj else [name for name in fields if name != "art_preview"]
+
+    @admin.display(description=_("متن بنر"), ordering="label")
+    def headline(self, obj: Banner) -> SafeString:
+        return isolate_latin(obj.label)
+
+    @admin.display(description=_("رنگ‌بندی"), ordering="tone")
+    def tone_name(self, obj: Banner) -> str:
+        return str(TONE_GRAPHITE) if obj.tone == Banner.Tone.GRAPHITE else obj.get_tone_display()
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Banner]:
         now = timezone.now()

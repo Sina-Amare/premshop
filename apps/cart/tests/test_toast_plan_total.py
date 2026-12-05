@@ -48,7 +48,14 @@ def plain(plan):
         slug="second",
         status=Product.Status.ACTIVE,
     )
-    return Plan.objects.create(product=product, title="سه ماهه", cost_price=1, sale_price=190000)
+    return Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
+        product=product,
+        title="سه ماهه",
+        cost_price=1,
+        sale_price=190000,
+    )
 
 
 def test_each_addition_reports_the_whole_carts_total(client, plan, plain):
@@ -97,10 +104,22 @@ def test_quantity_changes_and_removals_leave_the_total_to_the_cart_page(client, 
 def test_the_plan_row_the_cart_line_and_the_toast_state_one_figure(plan):
     Plan.objects.filter(pk=plan.pk).update(sale_price=490000, promo_price=420000)
     plain = Plan.objects.create(
-        product=plan.product, title="سه ماهه", cost_price=1, sale_price=190000, sort_order=1
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه ماهه",
+        cost_price=1,
+        sale_price=190000,
+        sort_order=1,
     )
     free = Plan.objects.create(
-        product=plan.product, title="آزمایشی", cost_price=0, sale_price=0, sort_order=2
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="آزمایشی",
+        cost_price=0,
+        sale_price=0,
+        sort_order=2,
     )
     figures = {}
     for each in (plan, plain, free):
@@ -134,7 +153,13 @@ def test_the_toast_shows_the_whole_plan_and_the_total(
         image="products/spotify.svg",
     )
     Plan.objects.create(
-        product=product, title="۳ ماهه", cost_price=1, sale_price=490000, promo_price=420000
+        input_type="none",
+        telegram_required=False,
+        product=product,
+        title="۳ ماهه",
+        cost_price=1,
+        sale_price=490000,
+        promo_price=420000,
     )
     page = browser.new_page(viewport={"width": width, "height": height})
     page.route(

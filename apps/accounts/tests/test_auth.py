@@ -440,8 +440,9 @@ def test_a_code_sms_ir_did_not_take_keeps_the_visitor_on_the_page(
     else:
         response = client.post(reverse("login-code-resend"), **json_answer)
 
-    handle = support.details()["telegram"]
-    on_a_page = f'{CODE_NOT_SENT} <bdi class="latin">{handle}</bdi>'
+    handle, url = support.details()["telegram"], support.details()["telegram_url"]
+    # On a page the handle is a link to support, so the way out is one tap.
+    on_a_page = f'{CODE_NOT_SENT} <a href="{url}" rel="noopener noreferrer"><bdi class="latin">{handle}</bdi></a>'
     if json_answer:
         # A script sets this as text, so the handle is isolated by the marks
         # <bdi> stands for; without them its @ is drawn at the wrong end.

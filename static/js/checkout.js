@@ -1,8 +1,12 @@
 (() => {
+  // A refusal or an applied code with details typed is answered in place, leaving a POST in
+  // history: a reload would resubmit it and Back would hit ERR_CACHE_MISS. Asked by GET instead,
+  // the page loses only what was typed, which the session must not hold in plain text.
+  history.replaceState(history.state, '', location.href);
   const root = document.querySelector('[data-checkout-login]');
   if (!root) {
     const error = document.querySelector('[data-checkout-error]')
-      || document.querySelector('#id_email[aria-invalid="true"]');
+      || document.querySelector('.field__input[aria-invalid="true"]');
     error?.focus();
     return;
   }
@@ -16,8 +20,14 @@
   const status = root.querySelector('[data-login-status]');
   const said = root.querySelector('[data-code-said]');
   const edit = root.querySelector('[data-inline-edit]');
+  const clock = code.querySelector('[data-code-clock]');
+  const clockText = clock.querySelector('[data-code-clock-text]');
+  const toFa = (value) => String(value).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
   let resendAt = 0;
   let timer;
+  let expiresAt = 0;
+  let clockTimer;
+  const expired = () => expiresAt > 0 && Date.now() >= expiresAt;
   // The code page's six cells, laid over this form's code field once it shows.
   let row;
   const cells = () => {
@@ -39,9 +49,40 @@
     edit.hidden = true;
     code.reset();
     if (row) row.clear();
+    clearInterval(clockTimer);
+    clock.hidden = true;
     status.replaceChildren();
     phone.querySelector('input[name=phone]').focus();
   });
+  // The code's own deadline, as on the sign-in page: counted from the seconds the server
+  // sent, on this machine's clock, never from an absolute server time.
+  function expiry(seconds) {
+    clearInterval(clockTimer);
+    // No deadline in the answer: show none, rather than a code already expired.
+    expiresAt = seconds > 0 ? Date.now() + seconds * 1000 : 0;
+    clock.hidden = !expiresAt;
+    if (!expiresAt) return;
+    let warned = false;
+    clock.classList.replace('badge--neutral', 'badge--time');
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      clock.hidden = false;
+      if (left > 0) {
+        const s = left % 60;
+        clockText.textContent = `${toFa(Math.floor(left / 60))}:${toFa(s < 10 ? '0' + s : s)} مانده`;
+        if (left <= 60 && !warned) { warned = true; said.textContent = 'هشدار: یک دقیقه از اعتبار کد مانده است.'; }
+        return;
+      }
+      clearInterval(clockTimer);
+      clockText.textContent = 'کد منقضی شد';
+      clock.classList.replace('badge--time', 'badge--neutral');
+      cells().disable(true);
+      said.textContent = 'هشدار: اعتبار کد تمام شد. با «ارسال دوباره‌ی کد» کد جدید بگیرید.';
+      resend.querySelector('button').focus();
+    };
+    tick();
+    clockTimer = setInterval(tick, 1000);
+  }
   function cooldown(seconds) {
     resendAt = Date.now() + seconds * 1000;
     clearInterval(timer);
@@ -74,7 +115,7 @@
         const data = await response.json();
         if (!data.ok) {
           window.showNotice(status, 'error', data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.');
-          if (form === code) cells().fail(() => { row.disable(false); row.focus(); });
+          if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
           return;
         }
         // Reload after session rotation to obtain the merged cart, CSRF token and quote.
@@ -109,10 +150,12 @@
         cooldown(data.cooldown ?? 120);
         code.reset();
         cells().clear();
+        cells().disable(false);
+        expiry(data.expires_in);
         cells().focus();
       } catch {
         window.showNotice(status, 'error', 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.');
-        if (form === code) cells().fail(() => { row.disable(false); row.focus(); });
+        if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
       } finally {
         form.removeAttribute('aria-busy');
         if (form !== resend || Date.now() >= resendAt) button.disabled = false;

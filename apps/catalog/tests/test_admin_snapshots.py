@@ -4,15 +4,18 @@ import re
 
 import pytest
 from django.contrib.admin.models import LogEntry
+from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from apps.accounts.models import User
 from apps.catalog.models import Category, Product, ProductSection, ProductSpec
 from apps.catalog.tests.test_admin import add_row, form_of
 from apps.catalog.tests.test_admin import catalogue as catalogue
 from apps.catalog.tests.test_admin import operator as operator
+from apps.core.admin_site import PASSWORD_BACKEND
 
 pytestmark = pytest.mark.django_db
 
@@ -232,6 +235,14 @@ def test_snapshot_keeps_existing_image_urls_without_reading_or_writing_storage(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_the_category_description_note_says_when_it_shows():
+    from apps.catalog.placements import field_placements
+
+    mapping = field_placements("category")
+    assert mapping["category.description"] != mapping["category.intro"]
+    assert "«متن معرفی»" in str(mapping["category.description"][1])
+
+
 def test_every_editable_catalog_field_has_a_placement_or_behavior_note(client, operator, catalogue):
     from django.contrib import admin
     from django.test import RequestFactory
@@ -292,3 +303,18 @@ def test_standalone_plan_snapshot_honors_parent_and_order_changes(
     assert len(plans) == 2
     original.refresh_from_db()
     assert original.product_id == catalogue["draft"].pk and original.title != "Submitted last"
+
+
+def test_view_only_staff_get_no_preview_toolbar_they_could_not_run(client, operator, catalogue):
+    url = reverse("admin:catalog_product_change", args=[catalogue["draft"].pk])
+    assert 'class="snapshot-toolbar"' in client.get(url).content.decode()
+    viewer = User.objects.create_user(phone="09120000051", is_staff=True)
+    viewer.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_product", "view_plan", "view_category"])
+    )
+    client.force_login(viewer, backend=PASSWORD_BACKEND)
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    assert 'class="snapshot-toolbar"' not in response.content.decode()

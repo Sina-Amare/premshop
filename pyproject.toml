@@ -49,8 +49,9 @@ extend-exclude = ["migrations", "worktrees"]
 
 [tool.ruff.lint]
 # E/F pyflakes+pycodestyle, I import order, UP modern syntax, B bugbear (likely
-# bugs), DJ Django-specific checks, S bandit-style security rules.
-select = ["E", "F", "I", "UP", "B", "DJ", "S"]
+# bugs), DJ Django-specific checks, S bandit-style security rules, PLE2502 a raw
+# direction mark in source (write it as an escape; bandit fails CI on one).
+select = ["E", "F", "I", "UP", "B", "DJ", "S", "PLE2502"]
 ignore = ["E501"]  # black owns line length
 
 [tool.ruff.lint.per-file-ignores]

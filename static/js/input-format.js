@@ -11,8 +11,11 @@
   var FA = '۰۱۲۳۴۵۶۷۸۹', AR = '٠١٢٣٤٥٦٧٨٩';
   var DROP = {
     digits: /[^0-9]/g,
-    // The point stays: dropped, «150000.00» read as a hundred times the amount.
-    amount: /[^0-9.]/g,
+    // The point and a minus stay: dropped, «150000.00» read as a hundred times the
+    // amount and «-10» as ten, where the server refuses both.
+    amount: /[^0-9.\-]/g,
+    // A panel number or price: the same, ungrouped, for a field that reads plain digits.
+    number: /[^0-9.\-]/g,
     phone: /[^0-9+]/g,
     date: /[^0-9\/]/g,
     time: /[^0-9:]/g,
@@ -60,7 +63,7 @@
   function clean(kind, s) {
     s = latinDigits(s);
     if (kind === 'date') s = s.replace(/[-.]/g, '/');
-    if (kind === 'amount') s = s.replace(/٫/g, '.');
+    if (kind === 'amount' || kind === 'number') s = s.replace(/٫/g, '.');
     s = s.replace(DROP[kind], '');
     if (kind === 'email' || kind === 'username') s = s.trim();
     if (kind === 'phone') s = s.charAt(0) + s.slice(1).replace(/\+/g, '');
@@ -90,6 +93,11 @@
     var svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('class', 'field__format-hint__icon');
     svg.setAttribute('aria-hidden', 'true');
+    // The icons are outlines. Presentation attributes draw them the same on the shop and on the
+    // panel, where no stylesheet of the page carries the stroke rules.
+    [['width', '16'], ['height', '16'], ['fill', 'none'], ['stroke', 'currentColor'],
+     ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']
+    ].forEach(function (pair) { svg.setAttribute(pair[0], pair[1]); });
     var use = document.createElementNS(ns, 'use');
     use.setAttribute('href', '#' + id);
     svg.appendChild(use);
@@ -108,6 +116,10 @@
       note.className = 'field__format-hint';
       var icon = makeIcon(kind === 'error' ? 'i-alert' : 'i-attention');
       if (icon) note.appendChild(icon);
+      // Colour alone does not say how serious it is: the word is visible, as in a notice.
+      var cue = document.createElement('strong');
+      cue.setAttribute('data-hint-cue', '');
+      note.appendChild(cue);
       var body = document.createElement('span');
       body.setAttribute('data-hint-body', '');
       note.appendChild(body);
@@ -115,6 +127,7 @@
     }
     note.setAttribute('data-keyboard-hint', kind);
     note.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    note.querySelector('[data-hint-cue]').textContent = kind === 'error' ? 'خطا' : 'هشدار';
     if (text) {
       var target = note.querySelector('[data-hint-body]') || note;
       target.textContent = text;
@@ -177,7 +190,9 @@
         else setRange(field, restored.length);
         return;
       }
-      hint(field, false);
+      // A letter is dropped, never kept: the field says so instead of ignoring the key.
+      var letters = latinDigits(event.data || '').replace(PHONE_SEPARATORS, '').replace(/[0-9+]/g, '');
+      hint(field, letters !== '', PHONE_HINT, 'error');
     }
     if (LATIN[kind]) hint(field, /[^\x00-\x7F]/.test(latinDigits(typed)), KEYBOARD_HINT, 'warning');
     var value = clean(kind, typed);

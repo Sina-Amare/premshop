@@ -1,0 +1,49 @@
+{% load i18n %}
+{% comment %}
+Unfold's recent searches. Its favourite and remove icons were <span>s with a
+click handler inside the result's <a>: not focusable and nested in a link. They
+are named buttons beside the link now, in the same row.
+{% endcomment %}
+
+<div id="command-history" x-show="commandHistory.length > 0 && !hasResponse">
+    <h3 class="border-b border-base-200 font-semibold text-important dark:border-base-700 p-4">
+        {% trans "Recent searches" %}
+    </h3>
+
+    <ul>
+        <template x-for="(item, index) in commandHistory">
+            <li class="border-b border-base-200 dark:border-base-700 last:border-b-0 flex flex-row items-center"
+                x-bind:class="{'active': currentIndex === index + 1}"
+                x-on:mouseenter="currentIndex = index + 1">
+                <a class="block grow min-w-0 flex flex-row gap-4 items-center p-4"
+                   x-bind:data-title="item.title"
+                   x-bind:data-description="item.description"
+                   x-bind:href="item.link"
+                   x-bind:class="{'bg-base-50 dark:bg-white/[.04]': currentIndex === index + 1}">
+                    <span class="truncate">
+                        <span class="font-medium text-important" x-text="item.title"></span>
+                        <span class="mx-1 opacity-50 group-[.active]:text-white">•</span>
+                        <span class="text-subtle group-[.active]:text-white" x-text="item.description"></span>
+                    </span>
+                </a>
+
+                <span class="flex flex-row items-center shrink-0 px-4">
+                    <button type="button" class="panel-command-clear text-icon-action"
+                            aria-label="{% translate 'نشان‌دار کردن' %}" aria-pressed="false" x-bind:aria-pressed="!!item.favorite"
+                            x-on:click="toggleFavorite($event, index);"
+                            x-bind:class="{'text-primary-600 dark:text-primary-500 hover:text-primary-600 dark:hover:text-primary-500': item.favorite}">
+                        <span class="material-symbols-outlined">favorite</span>
+                    </button>
+
+                    <span class="bg-base-200 h-6 w-px mx-3 dark:bg-base-600"></span>
+
+                    <button type="button" class="panel-command-clear text-icon-action"
+                            aria-label="{% translate 'حذف از جستجوهای اخیر' %}"
+                            x-on:click="removeFromHistory($event, index);">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
+                </span>
+            </li>
+        </template>
+    </ul>
+</div>

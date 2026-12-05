@@ -14,18 +14,18 @@
 {% if mail_quota.provider_error == "gap" %}<p class="mail-quota__state">{% translate "شمارش فروشگاه و SMTP2GO بیش از ۵ ایمیل با هم فرق دارد." %}</p>
 {% elif mail_quota.provider_error == "failed" %}<p class="mail-quota__state">{% translate "آخرین خواندن شمارش SMTP2GO ناموفق بود." %}</p>
 {% elif mail_quota.provider_error == "stale" %}<p class="mail-quota__state">{% translate "شمارش SMTP2GO به‌روز نیست." %}</p>
-{% elif mail_quota.provider_error == "cycle" %}<p class="mail-quota__state">{% blocktranslate with provider=mail_quota.provider_cycle_start|jalali shop=mail_quota.monthly_start|jalali %}ماه SMTP2GO از {{ provider }} شروع شده، ولی فروشگاه آن را از {{ shop }} حساب می‌کند.{% endblocktranslate %}</p>
+{% elif mail_quota.provider_error == "cycle" %}<p class="mail-quota__state">{% blocktranslate with provider=mail_quota.provider_cycle_start|panel_date shop=mail_quota.monthly_start|panel_date %}ماه SMTP2GO از {{ provider }} شروع شده، ولی فروشگاه آن را از {{ shop }} حساب می‌کند.{% endblocktranslate %}</p>
 {% endif %}
 {% endif %}
 <table class="mail-quota__table">
-<thead><tr><td></td><th scope="col">{% translate "فروشگاه" %}</th>{% if mail_quota.provider_enabled %}<th scope="col">SMTP2GO</th>{% endif %}</tr></thead>
+{% if mail_quota.provider_enabled %}<thead><tr><td></td><th scope="col">{% translate "فروشگاه" %}</th><th scope="col">SMTP2GO</th></tr></thead>{% endif %}
 <tbody>
-<tr><th scope="row">{% translate "۲۴ ساعت گذشته" %}</th><td>{{ mail_quota.daily|fa_digits }} {% translate "از" %} {{ mail_quota.daily_limit|fa_digits }}</td>{% if mail_quota.provider_enabled %}<td></td>{% endif %}</tr>
-<tr><th scope="row">{% if mail_quota.monthly_start %}{% blocktranslate with start=mail_quota.monthly_start|jalali %}از {{ start }}{% endblocktranslate %}{% else %}{% translate "این ماه" %}{% endif %}</th><td>{{ mail_quota.monthly|fa_digits }} {% translate "از" %} {{ mail_quota.monthly_limit|fa_digits }}</td>{% if mail_quota.provider_enabled %}<td>{% if mail_quota.provider_read_at %}<bdi>{{ mail_quota.provider_used|fa_digits }}</bdi> {% translate "از" %} {{ mail_quota.provider_allowance|fa_digits }}{% else %}{% translate "خوانده نشده" %}{% endif %}</td>{% endif %}</tr>
+<tr><th scope="row">{% translate "۲۴ ساعت گذشته" %}</th><td>{{ mail_quota.daily|panel_digits }} {% translate "از" %} {{ mail_quota.daily_limit|panel_digits }}</td>{% if mail_quota.provider_enabled %}<td></td>{% endif %}</tr>
+<tr><th scope="row">{% if mail_quota.monthly_start %}{% blocktranslate with start=mail_quota.monthly_start|panel_date %}از {{ start }}{% endblocktranslate %}{% else %}{% translate "این ماه" %}{% endif %}</th><td>{{ mail_quota.monthly|panel_digits }} {% translate "از" %} {{ mail_quota.monthly_limit|panel_digits }}</td>{% if mail_quota.provider_enabled %}<td>{% if mail_quota.provider_read_at %}<bdi>{{ mail_quota.provider_used|panel_digits }}</bdi> {% translate "از" %} {{ mail_quota.provider_allowance|panel_digits }}{% else %}{% translate "خوانده نشده" %}{% endif %}</td>{% endif %}</tr>
 </tbody>
 </table>
 {% if mail_quota.warning or mail_quota.reserve or mail_quota.exhausted or mail_quota.provider_full %}
-<p class="mail-quota__when">{% blocktranslate with day=mail_quota.daily_reset|jalali hour=mail_quota.daily_reset|time:"H:i"|fa_digits month=mail_quota.monthly_reset|jalali %}ظرفیت روزانه از {{ day }}، ساعت {{ hour }} آزاد می‌شود و ماه بعد از {{ month }} شروع می‌شود.{% endblocktranslate %}</p>
+<p class="mail-quota__when">{% blocktranslate with day=mail_quota.daily_reset|panel_date hour=mail_quota.daily_reset|time:"H:i"|panel_digits month=mail_quota.monthly_reset|panel_date %}ظرفیت روزانه از {{ day }}، ساعت {{ hour }} آزاد می‌شود و ماه بعد از {{ month }} شروع می‌شود.{% endblocktranslate %}</p>
 {% endif %}
 {% endif %}
 {% if perms.core.view_mailattempt and request.resolver_match.url_name != "core_mailattempt_changelist" %}<a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}

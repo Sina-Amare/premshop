@@ -1,13 +1,21 @@
 import re
+from decimal import Decimal
 
 import pytest
 from playwright.sync_api import expect
 
 from apps.cart.models import CartItem
 from apps.cart.tests.test_toast_plan_total import LOGO
+from apps.catalog.models import Plan, Product
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+
+SETTLED = """() => {
+    const toast = document.querySelector('#cart-toast').getBoundingClientRect();
+    return toast.top >= document.querySelector('.v-header').getBoundingClientRect().bottom + 8;
+}"""
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -34,13 +42,18 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         page.locator("#qty").fill("2")
         expect(page.get_by_role("button", name="بیشتر", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="بیشتر", exact=True)).to_be_disabled()
-        expect(page.locator("#qty-limit")).to_contain_text("حداکثر ۲ عدد")
+        expect(page.locator("#qty-limit")).to_contain_text(
+            "از این گزینه تا ۲ مورد می‌توانید بخرید."
+        )
         # The toast follows the header's height, which settles when the web font arrives; a
         # measurement taken in that frame caught the header grown and the toast not yet moved.
         page.evaluate("document.fonts.ready")
         page.locator(".buybox__cta").click()
         expect(page.locator("#cart-toast")).to_be_visible()
         expect(page.locator("#cart-toast .cart-toast__art")).to_be_visible()
+        # The header can still settle a frame after the toast shows, and the toast follows it:
+        # the toast's settled place is checked, not the frame it appeared in.
+        page.wait_for_function(SETTLED)
         toast = page.locator("#cart-toast").bounding_box()
         header = page.locator(".v-header").bounding_box()
         purchase = page.locator(".buybox__cart").bounding_box()
@@ -95,6 +108,64 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
     finally:
         context.close()
         other_context.close()
+
+
+@pytest.mark.parametrize("unavailable_line", [False, True])
+@pytest.mark.parametrize("width", [320, 390])
+def test_toast_total_wraps_beside_the_cart_link_instead_of_running_under_it(
+    browser, live_server, plan, width, unavailable_line
+):
+    plan.sale_price = Decimal("1180000")
+    plan.save()
+    other = Product.objects.create(
+        category=plan.product.category,
+        name="سرویس دوم",
+        slug="second",
+        status=Product.Status.ACTIVE,
+    )
+    second = Plan.objects.create(
+        product=other,
+        title="سه ماهه",
+        cost_price=1,
+        sale_price=Decimal("1390000"),
+        max_quantity=3,
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
+    )
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + other.get_absolute_url())
+        page.locator(".buybox__cta").click()
+        expect(page.locator("#cart-toast")).to_be_visible()
+        if unavailable_line:
+            # The total's label grows to «محصولات آماده‌ی خرید» when a line cannot be bought.
+            Plan.objects.filter(pk=second.pk).update(is_available=False)
+        page.goto(live_server.url + plan.product.get_absolute_url())
+        page.evaluate("document.fonts.ready")
+        page.locator(".buybox__cta").click()
+        total = page.locator("#cart-toast [data-toast-total]")
+        expect(total).to_be_visible()
+        if unavailable_line:
+            expect(total).to_contain_text("آماده‌ی خرید")
+        # The toast slides in, so measure once it has stopped.
+        page.wait_for_timeout(900)
+        fits, text_box, link_box = page.evaluate("""() => {
+              const total = document.querySelector('#cart-toast [data-toast-total]');
+              const link = document.querySelector('#cart-toast > a');
+              const range = document.createRange();
+              range.selectNodeContents(total);
+              const text = range.getBoundingClientRect();
+              const l = link.getBoundingClientRect();
+              return [total.scrollWidth <= total.clientWidth,
+                      [text.left, text.right, text.top, text.bottom],
+                      [l.left, l.right, l.top, l.bottom]];
+            }""")
+        assert fits, "the total's text is wider than its own cell"
+        apart = text_box[1] <= link_box[0] + 1 or link_box[1] <= text_box[0] + 1
+        assert apart or text_box[3] <= link_box[2] or link_box[3] <= text_box[2]
+    finally:
+        context.close()
 
 
 def test_rapid_clicks_submit_once_and_toasts_never_stack(browser, live_server, plan):

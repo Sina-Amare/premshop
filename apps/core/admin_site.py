@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+import hashlib
+import time
 from typing import Any
 
 from django.contrib import admin
 from django.contrib.admin import sites
-from django.contrib.auth import BACKEND_SESSION_KEY
+from django.contrib.auth import BACKEND_SESSION_KEY, REDIRECT_FIELD_NAME
+from django.core.cache import cache
+from django.core.paginator import Paginator
+from django.db import models
 from django.http import HttpRequest, HttpResponse
+from django.template.response import TemplateResponse
+from django.urls import reverse
+from django.utils import translation
+from django.utils.encoding import force_bytes
+from django.utils.http import url_has_allowed_host_and_scheme
 from unfold.apps import DefaultAppConfig
 from unfold.dataclasses import SearchResult
+from unfold.overrides import FORMFIELD_OVERRIDES, FORMFIELD_OVERRIDES_INLINE
 from unfold.sites import UnfoldAdminSite
+from unfold.widgets import UnfoldAdminTextInputWidget
 
 from apps.core.sessions import login_session
 
@@ -25,7 +37,8 @@ class PanelSite(UnfoldAdminSite):
         from apps.core import email_log
 
         context = super().each_context(request)
-        if request.user.is_active and request.user.is_staff:
+        # The counts belong to the mail history, so they show to whoever may read it.
+        if request.user.is_staff and request.user.has_perm("core.view_mailattempt"):
             try:
                 totals = email_log.usage()
                 context["mail_quota"] = totals
@@ -67,8 +80,74 @@ class PanelSite(UnfoldAdminSite):
     def login(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
+        # Django's sign-in drops an unsafe ?next= for the shop's LOGIN_REDIRECT_URL, the
+        # customer's /account/; a panel sign-in belongs on the panel's home instead.
+        home = reverse("admin:index", current_app=self.name)
+        for method in ("GET", "POST"):
+            data = getattr(request, method)
+            target = data.get(REDIRECT_FIELD_NAME)
+            if target is not None and not url_has_allowed_host_and_scheme(
+                target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+            ):
+                data = data.copy()
+                data[REDIRECT_FIELD_NAME] = home
+                setattr(request, method, data)
         with login_session(request):
             return super().login(request, extra_context)
+
+    def logout(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        # LOGOUT_REDIRECT_URL is the shop's front page; leaving the panel ends at its sign-in.
+        from django.contrib.auth.views import LogoutView  # models load after this module
+
+        request.current_app = self.name
+        return LogoutView.as_view(next_page=reverse("admin:login"))(request)
+
+    def search(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> TemplateResponse | HttpResponse:
+        """Unfold's palette search, its cache keyed by language as well. Unfold keys the
+        five-minute cache by user and term alone, so a term searched in Persian answered
+        in Persian after the switch to English, and the other way round."""
+        started = time.time()
+        term = request.GET.get("s", "").lower()
+        if not term:
+            return HttpResponse()
+        digest = hashlib.sha256(
+            force_bytes(f"{request.user.pk}_{translation.get_language()}_{term}")
+        ).hexdigest()
+        key = f"panel_search_{digest}"
+        results = cache.get(key)
+        if not results:
+            app_list = admin.AdminSite.get_app_list(self, request)
+            config = self._get_config("COMMAND", request)
+            results = self._search_apps(app_list, term)
+            if callback := config.get("search_callback"):
+                results.extend(self._get_value(callback, request, term))
+            search_models = self._get_value(config.get("search_models"), request)
+            if search_models is True or isinstance(search_models, list | tuple):
+                allowed = list(search_models) if isinstance(search_models, list | tuple) else None
+                results.extend(self._search_models(request, app_list, term, allowed))
+            cache.set(key, results, timeout=5 * 60)
+        per_page = 100
+        paginator = Paginator(results, per_page)
+        results_page = paginator.get_page(request.GET.get("page"))
+        return TemplateResponse(
+            request,
+            template="unfold/helpers/command_results.html",
+            context={
+                "search_term": term,
+                "page_obj": paginator,
+                "results": results_page,
+                "page_counter": (results_page.number - 1) * per_page,
+                "execution_time": time.time() - started,
+                "command_show_history": self._get_value(
+                    self._get_config("COMMAND", request).get("show_history"), request
+                ),
+            },
+            headers={"HX-Trigger": "search"},
+        )
 
     def _search_models(
         self,
@@ -92,4 +171,13 @@ class PanelAdminConfig(DefaultAppConfig):
     """Unfold's app, installing this site where Unfold installs its own."""
 
     def ready(self) -> None:
+        # A number input drops Persian digits as they are typed; a text input keeps them
+        # for input-format.js. Every decimal column is MoneyField, so it also gets the toman
+        # preview. Set before any ModelAdmin is registered, since each copies these.
+        numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "number"}
+        for overrides in (FORMFIELD_OVERRIDES, FORMFIELD_OVERRIDES_INLINE):
+            overrides[models.IntegerField] = {"widget": UnfoldAdminTextInputWidget(numeric)}
+            overrides[models.DecimalField] = {
+                "widget": UnfoldAdminTextInputWidget({**numeric, "data-money": ""})
+            }
         admin.site = sites.site = PanelSite()

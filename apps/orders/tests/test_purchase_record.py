@@ -11,6 +11,8 @@ from apps.accounts.models import User
 from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Product, ProductQuestion, ProductSection
 from apps.cms.models import Page
+from apps.core import support
+from apps.core.richtext import render_markdown
 from apps.orders.models import DiscountRedemption, Order, OrderItemEvent
 from apps.orders.services import OrderLine, place_order, quote_order
 from apps.payments.services import checkout, quote_checkout
@@ -63,7 +65,7 @@ def cart(buyer, offer):
 
 def test_record_keeps_ordered_product_prose_and_published_pages(buyer, offer, policies):
     terms = quote_order(user=buyer, lines=[OrderLine(offer, 1)]).terms()
-    assert terms["policies"]["contact"]["body"] == "متن ثبت‌شده contact"
+    assert terms["policies"]["contact"]["body"].startswith("متن ثبت‌شده contact\n\n")
     order = place_order(user=buyer, lines=[OrderLine(offer, 1)])
     facts = order.items.get().product_snapshot
     assert facts["full_description"] == "توضیح کامل زمان خرید **Example Pro**"
@@ -86,6 +88,22 @@ def test_record_keeps_ordered_product_prose_and_published_pages(buyer, offer, po
     order.refresh_from_db()
     assert order.policy_snapshot == saved
     assert order.items.get().product_snapshot == facts
+
+
+def test_the_saved_contact_page_keeps_the_support_channels_it_was_shown_with(
+    buyer, offer, policies, settings
+):
+    settings.SUPPORT_EMAIL = "help@shop.example.test"
+    channels = support.details()
+    order = place_order(user=buyer, lines=[OrderLine(offer, 1)])
+    saved = order.policy_snapshot["contact"]["body"]
+    assert saved.startswith("متن ثبت‌شده contact\n\n")
+    page = render_markdown(saved, [3, 4])
+    assert "<h3>راه‌های ارتباط با پشتیبانی</h3>" in page
+    assert f"{channels['hours']} به وقت تهران" in saved
+    assert f'href="{channels["telegram_url"]}"' in page
+    assert 'href="mailto:help@shop.example.test"' in page
+    assert "تلگرام" not in order.policy_snapshot["terms"]["body"]
 
 
 @pytest.mark.parametrize("mutation", ["body", "title", "unpublish", "delete", "publish"])

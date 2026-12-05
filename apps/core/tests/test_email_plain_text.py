@@ -50,3 +50,23 @@ def test_the_delivery_message_keeps_its_link_name_and_subject_intact(settings):
     assert PRODUCT in unescape(strip_tags(html)).replace("\u200e", "").replace("\u200f", "")
     assert PRODUCT not in html
     assert 'href="https://premshop.ir/d/x?a=1&amp;b=2"' in html
+
+
+ORDER_NOTICES = [
+    "delivery_completed",
+    "input_reminder",
+    "input_final_warning",
+    "payment_confirmed",
+    "input_requested",
+    "supply_delayed",
+    "replacement_rejected",
+    "item_refunded",
+    "item_cancelled",
+]
+
+
+@pytest.mark.parametrize("name", ORDER_NOTICES)
+def test_an_order_link_in_plain_text_is_named_by_a_line_before_it(name):
+    _, text, _ = render_email(name, {**EMAIL_PREVIEWS[name], "order_url": LINK})
+    lines = [line.strip() for line in text.splitlines()]
+    assert lines[lines.index(LINK) - 1] == "مشاهده‌ی سفارش:"

@@ -125,6 +125,20 @@ def test_the_500_page_needs_nothing_that_might_be_what_failed(client):
     assert details["hours"] in body
     assert "دوباره پرداخت نکنید" in body
     assert not [word for word in ENGLISH if word in body]
+    # With no categories to hand, the footer leaves out the shop section, never an empty one.
+    assert 'aria-label="دسته‌های فروشگاه"' not in body and "راهنمای فروشگاه" in body
+
+
+def test_a_refused_host_is_a_persian_page_without_a_query(client):
+    """A Host header the site does not serve is a 400, and Django's own page for it is English."""
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get("/", HTTP_HOST="invalid.example")
+    body = response.content.decode()
+
+    assert response.status_code == 400
+    assert 'lang="fa"' in body and "درخواستتان درست نرسید" in body
+    assert not [q["sql"] for q in queries if "catalog_" in q["sql"]], "the page queried the catalog"
+    assert not [word for word in ENGLISH if word in body]
 
 
 @pytest.mark.parametrize("url", ["/p/%00/", "/c/%00x/", "/search/?q=a%00b", "/%00"])

@@ -5,12 +5,15 @@ is data and keeps its own case, where Unfold turned a customer's email into
 «Customer@…» and iCloud into «ICloud». The separator points the way a
 reader moves through the path, which in RTL is left. The object's crumb takes
 its own direction, so on a phone a Latin name is cut at its end, not its start.
+The name sits directly in that element: dir="auto" skips a <bdi> child, so the
+direction came out left to right and clipped a Persian word at the start of a
+mixed name. The parent crumbs keep their width, the object's shrinks.
 {% endcomment %}
 {% get_current_language_bidi as bidi %}
 {% spaceless %}
     {% for part in parts %}
-        <{% if part.link %}a href="{{ part.link }}"{% else %}span{% endif %}{% if part.title.pk %} dir="auto"{% endif %} class="align-middle inline-block leading-5 min-w-0 truncate tracking-tight">
-        {% if part.title.pk %}<bdi>{{ part.title }}</bdi>{% else %}{{ part.title|capfirst }}{% endif %}
+        <{% if part.link %}a href="{{ part.link }}"{% else %}span{% endif %}{% if part.title.pk %} dir="auto"{% endif %} class="align-middle inline-block leading-5{% if not forloop.last %} shrink-0{% endif %} min-w-0 truncate tracking-tight">
+        {% if part.title.pk %}{{ part.title }}{% else %}{{ part.title|capfirst }}{% endif %}
         </{% if part.link %}a{% else %}span{% endif %} >
 
         {% if not forloop.last %}

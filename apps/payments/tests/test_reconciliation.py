@@ -118,3 +118,19 @@ def test_the_payment_pages_name_a_staff_member_who_has_only_a_number(client, buy
         reverse("admin:orders_order_reconciliation"),
     ):
         assert "09125550001" in client.get(url).content.decode(), url
+
+
+@pytest.mark.parametrize("name", ["report", "reconciliation"])
+def test_the_bank_matching_day_lights_the_report_it_is_reached_from(rf, operator, name):
+    from django.contrib import admin
+    from django.urls import reverse
+
+    request = rf.get(reverse(f"admin:orders_order_{name}"))
+    request.user = operator
+    lit = [
+        str(item["title"])
+        for group in admin.site.get_sidebar_list(request)  # type: ignore[attr-defined]
+        for item in group["items"]
+        if item["active"]
+    ]
+    assert lit == ["گزارش سفارش‌ها"]

@@ -238,6 +238,27 @@ def test_authorized_publisher_can_publish_complete_content(client, page):
     assert page.is_published
 
 
+def test_the_description_is_a_two_line_box_and_saves_as_one_line(client, page):
+    client.force_login(staff("view_page", "change_page"))
+    change = reverse("admin:cms_page_change", args=[page.pk])
+
+    assert '<textarea name="description"' in client.get(change).content.decode()
+
+    response = client.post(
+        change,
+        {
+            "title": page.title,
+            "body": page.body,
+            "description": "شرایط لغو سفارش\nو بازگشت  وجه.",
+            "_save": "",
+        },
+    )
+
+    assert response.status_code == 302
+    page.refresh_from_db()
+    assert page.description == "شرایط لغو سفارش و بازگشت وجه."
+
+
 def test_the_admin_opens_the_saved_page_for_preview(client, page):
     client.force_login(staff("view_page", "change_page"))
     change = reverse("admin:cms_page_change", args=[page.pk])

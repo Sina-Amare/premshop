@@ -98,7 +98,10 @@ def test_a_wrong_code_answers_json_without_leaving_the_page(waiting):
 def test_a_malformed_code_answers_json_with_the_form_error(waiting):
     response = waiting.post(reverse("login-code-verify"), {"code": "12"}, **JSON)
 
-    assert response.json() == {"ok": False, "error": "کد باید ۶ رقم باشد."}
+    answer = response.json()
+    # A malformed code is not a guess: the clock keeps running.
+    assert answer.pop("expires_in") > 0
+    assert answer == {"ok": False, "error": "کد باید ۶ رقم باشد."}
 
 
 def test_too_many_guesses_answer_429_in_json(waiting):
@@ -282,10 +285,10 @@ def test_checkout_resume_uses_session_even_if_the_cached_code_disappeared(client
         ("(0912) 345 6789", "09123456789"),
         # Copied from a contact card or a chat on a right-to-left phone, a
         # number arrives wrapped in invisible direction marks.
-        ("‪+98 912 345 6789‬", "09123456789"),
-        ("‎09123456789", "09123456789"),
-        ("09123456789‏", "09123456789"),
-        ("‪+98 (912) 345-67-89‬", "09123456789"),
+        ("\u202a+98 912 345 6789\u202c", "09123456789"),
+        ("\u200e09123456789", "09123456789"),
+        ("09123456789\u200f", "09123456789"),
+        ("\u202a+98 (912) 345-67-89\u202c", "09123456789"),
     ],
 )
 def test_the_number_is_normalised_on_the_way_in(client, typed, stored):
@@ -437,9 +440,11 @@ def test_the_navigation_marks_exactly_one_current_section(client, user):
     client.force_login(user)
 
     body = client.get(reverse("account")).content.decode()
+    # The trail marks the page it is on in its own landmark, apart from the sections.
+    sections = re.sub(r'<nav class="crumbs".*?</nav>', "", body, flags=re.S)
 
-    assert body.count('aria-current="page"') == 1
-    assert f'href="{reverse("account")}" aria-current="page"' in body
+    assert sections.count('aria-current="page"') == 1
+    assert f'href="{reverse("account")}" aria-current="page"' in sections
 
 
 def test_the_dashboard_does_not_advertise_what_is_not_built(client, user):

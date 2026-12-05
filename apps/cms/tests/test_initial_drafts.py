@@ -47,6 +47,10 @@ def claim_refund_migration():
     return import_module("apps.cms.migrations.0009_claim_refund_policy")
 
 
+def wording_migration():
+    return import_module("apps.cms.migrations.0014_about_title_and_contact_wording")
+
+
 def run_migration(function):
     with connection.schema_editor(atomic=False) as editor:
         function(apps, editor)
@@ -64,7 +68,7 @@ def content():
 
 
 def test_all_five_review_drafts_have_descriptions_and_match_the_migration():
-    migration = claim_refund_migration()
+    migration = wording_migration()
     assert content() == migration.DRAFTS
     assert len(migration.DRAFTS) == 5
     for page in Page.objects.all():
@@ -78,6 +82,7 @@ def test_all_five_review_drafts_have_descriptions_and_match_the_migration():
 
 def test_review_drafts_can_be_reversed_and_reapplied_without_duplicate_or_repeated_writes():
     migration = review_migration()
+    run_migration(wording_migration().restore)
     run_migration(claim_refund_migration().restore)
     run_migration(migration.restore)
     assert content() == migration.PREVIOUS
@@ -113,6 +118,30 @@ def test_review_migration_preserves_every_edited_field_and_the_rest_of_its_page(
     run_migration(getattr(migration, direction))
     assert content() == before
     assert list(Page.objects.values_list("pk", "updated_at")) == timestamps
+
+
+def test_the_about_title_has_the_ezafe_and_the_contact_draft_names_the_services_code_plainly():
+    assert Page.objects.get(slug="about").title == "درباره\u200cی ما"
+    body = Page.objects.get(slug="contact").body
+    assert "کدی را که سرویس برایتان می\u200cفرستد" in body
+    assert "کد ورود" not in body
+
+
+def test_the_wording_migration_reverses_and_leaves_an_edited_row_alone():
+    migration = wording_migration()
+    run_migration(migration.restore)
+    assert Page.objects.get(slug="about").title == "درباره ما"
+    assert "کد ورود" in Page.objects.get(slug="contact").body
+    run_migration(migration.revise)
+    assert content()["about"]["title"] == "درباره\u200cی ما"
+    assert content()["contact"] == migration.CONTACT
+    Page.objects.filter(slug="about").update(title="درباره‌ی پرم‌شاپ")
+    Page.objects.filter(slug="contact").update(body="متن اختصاصی فروشگاه.", is_published=True)
+    run_migration(migration.restore)
+    assert Page.objects.get(slug="about").title == "درباره‌ی پرم‌شاپ"
+    assert Page.objects.get(slug="contact").body == "متن اختصاصی فروشگاه."
+    run_migration(migration.revise)
+    assert Page.objects.get(slug="contact").body == "متن اختصاصی فروشگاه."
 
 
 def test_rollback_preserves_a_published_page_even_if_its_content_matches_the_seed():
