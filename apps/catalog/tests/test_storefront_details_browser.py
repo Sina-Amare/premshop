@@ -238,3 +238,26 @@ def test_the_order_status_tabs_are_a_two_by_two_grid_of_full_height_targets(
         assert len({round(box["x"]) for box in boxes}) == 2, "not two columns"
     finally:
         context.close()
+
+
+def test_the_phone_offers_seal_keeps_its_up_to_word(browser, live_server, shop):
+    context, page = open_page(browser, live_server, 390, "/")
+    try:
+        up_to = page.locator(".v-offer-tag small").first
+        expect(up_to).to_have_text("تا")
+        expect(up_to).to_be_visible()
+        expect(page.locator(".v-offer-tag small").last).to_be_hidden()
+    finally:
+        context.close()
+
+
+def test_a_press_on_the_wide_menus_empty_margin_closes_it(browser, live_server, shop):
+    context, page = open_page(browser, live_server, 1440, "/")
+    try:
+        page.locator(".v-all-menu summary").click()
+        expect(page.locator(".v-all-menu[open]")).to_be_visible()
+        # The panel spans the screen, so a press beside its content lands on the panel itself.
+        page.locator(".v-all-menu__panel").dispatch_event("pointerdown")
+        expect(page.locator(".v-all-menu[open]")).to_have_count(0)
+    finally:
+        context.close()
