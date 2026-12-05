@@ -54,6 +54,14 @@ def test_a_custom_page_ends_its_breadcrumbs_with_its_own_title(client, operator)
         assert crumbs[-1] == title and len(crumbs) >= 2, (name, crumbs)
 
 
+def test_a_page_titled_like_its_model_does_not_repeat_the_crumb(client, operator):
+    """The review queue hands Unfold its model's options and the model's plural name as its
+    title, so the crumbs read «فروشگاه › بررسی نظرها › بررسی نظرها»."""
+    crumb = re.compile(r'min-w-0 truncate tracking-tight">\s*(.*?)\s*</', re.S)
+    crumbs = crumb.findall(client.get(reverse("admin:orders_review_changelist")).content.decode())
+    assert len(crumbs) >= 2 and crumbs[-1] != crumbs[-2], crumbs
+
+
 def test_the_holiday_banner_does_not_link_to_the_page_it_is_on(client, operator):
     holiday.start(actor=operator, expected_latest=None)
     elsewhere = client.get(reverse("admin:index")).content.decode()
