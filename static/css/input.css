@@ -733,16 +733,16 @@
   .pcard__price-state { order: 1; }
   .pcard__promotion .deadline { order: 2; padding: 4px 8px; border-radius: 6px;
                                 background: color-mix(in oklab, var(--color-time) 10%, var(--color-ground)); }
-  .pcard__deal { font-size: 11px; color: var(--color-ink); }
+  .pcard__deal { font-size: 12px; color: var(--color-ink); }
   .pcard__offer { position: absolute; inset-block-start: 12px; inset-inline-start: 12px;
                   padding: 1px 7px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm);
-                  background: var(--color-surface); color: var(--color-ink); font-size: 11px; }
+                  background: var(--color-surface); color: var(--color-ink); font-size: 12px; }
   .pcard__from { display: block; font-size: 12px; line-height: 1.7; color: var(--color-secondary); }
   .pcard__price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
   .pcard__price .price { flex-wrap: wrap; max-inline-size: 100%; row-gap: 4px; }
-  .pcard__pre { font-size: 11px; color: var(--color-secondary); }
+  .pcard__pre { font-size: 12px; color: var(--color-secondary); }
   .pcard__foot .price__num { font-size: 22px; }
-  .pcard__foot .price__cur { font-size: 11px; }
+  .pcard__foot .price__cur { font-size: 12px; }
   .pcard__price-state { min-inline-size: 0; max-inline-size: 100%; }
   /* A discount's clock: what ends, then days and a ticking clock, in amber, attention's tone. */
   .deadline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-inline-size: 0;
@@ -764,12 +764,12 @@
     .pcard__body { padding: 10px; }
     .pcard__foot { padding: 10px 10px 12px; }
     .pcard__name { font-size: 16px; }
-    .pcard__terms { font-size: 11px; }
+    .pcard__terms { font-size: 12px; }
     .pcard__foot .price__num { font-size: 18px; }
-    .pcard__foot .price__cur, .pcard__pre { font-size: 10px; }
-    .pcard__offer { inset-block-start: 8px; inset-inline-start: 8px; font-size: 10px; }
-    .pcard__shop { inset-inline-end: 8px; inset-block-end: 5px; font-size: 9px; }
-    .pcard__promotion .deadline { font-size: 10px; }
+    .pcard__foot .price__cur, .pcard__pre { font-size: 12px; }
+    .pcard__offer { inset-block-start: 8px; inset-inline-start: 8px; font-size: 12px; }
+    .pcard__shop { inset-inline-end: 8px; inset-block-end: 5px; font-size: 12px; }
+    .pcard__promotion .deadline { font-size: 12px; }
   }
 
   /* The tile: the brand's own mark, or a monogram when there is no image.
@@ -850,7 +850,7 @@
   .plan__details { flex: 1; min-inline-size: 0; }
   .plan__line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
   .plan__promotion { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-start: 6px; }
-  .plan__promotion .badge { font-size: 11px; }
+  .plan__promotion .badge { font-size: 12px; }
   .plan__promotion [data-offer-badge][hidden] { display: none; }
   .buybox__selection { border-block-start: 1px solid var(--color-line); padding-block: var(--spacing-4); }
   .buybox__selection p { margin: 0 0 var(--spacing-2); }
@@ -1125,8 +1125,8 @@
   .sr-only, .skip:not(:focus) { position: absolute; inline-size: 1px; block-size: 1px; padding: 0;
              margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   /* The first stop for a keyboard: hidden until it has focus, then over the
-     strip where it can be read. */
-  .skip { position: absolute; z-index: 40; inset-block-start: var(--spacing-2);
+     strip where it can be read, above the sticky header. */
+  .skip { position: fixed; z-index: 80; inset-block-start: var(--spacing-2);
           inset-inline-start: var(--spacing-2); padding: var(--spacing-2) var(--spacing-4);
           background: var(--color-surface); color: var(--color-ink); font-size: 15px;
           border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm);

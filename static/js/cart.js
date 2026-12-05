@@ -19,6 +19,8 @@
     if (cart) toast.style.setProperty('--toast-left', Math.round(Math.max(16, Math.min(innerWidth - toast.offsetWidth - 16, cart.left + cart.width / 2 - toast.offsetWidth / 2))) + 'px');
   };
   new ResizeObserver(positionToast).observe(document.querySelector('.v-header'));
+  // The header slides for 200ms when it returns, and a resize observer does not see a transform.
+  document.querySelector('.v-header').addEventListener('transitionend', () => { if (!toast.hidden) positionToast(); });
   window.addEventListener('scroll', () => { if (!toast.hidden) positionToast(); }, {passive: true});
   let timer, generation = 0, refreshing = false, cartPending = false;
   const hide = () => {
@@ -29,9 +31,12 @@
     const detail = toast.querySelector('[data-toast-detail]');
     toast.querySelector('[data-toast-title]').textContent = data.title || data.message;
     detail.hidden = !data.item;
-    // The product's own mark confirms which item went in; the tick stands in without one.
-    toast.classList.toggle('cart-toast--art', Boolean(data.image));
-    if (data.image) toast.querySelector('[data-toast-image]').src = data.image;
+    // The product's own mark confirms which item went in; its first letter stands in without one.
+    const art = toast.querySelector('.cart-toast__art');
+    art.dataset.mono = data.image ? '' : Array.from(data.item || '')[0] || '';
+    toast.classList.toggle('cart-toast--art', Boolean(data.image || art.dataset.mono));
+    art.querySelector('img').hidden = !data.image;
+    if (data.image) art.querySelector('img').src = data.image;
     if (data.item) {
       const [item, option] = [data.item, data.option].map(text => Object.assign(document.createElement('bdi'), {textContent: text}));
       detail.replaceChildren(item, '، ', option);
