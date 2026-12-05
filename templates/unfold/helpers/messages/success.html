@@ -1,0 +1,8 @@
+{% comment %}
+Unfold's standalone success line (the password page, an empty history), in the same tone,
+colour and cue as the flash messages in messages.html.
+{% endcomment %}
+<div class="panel-flash mb-3{% if class %} {{ class }}{% endif %}" data-panel-notice="success">
+    {% include "admin/notice_cue.html" with tone="success" only %}
+    <span class="panel-notice__body">{{ message }}</span>
+</div>

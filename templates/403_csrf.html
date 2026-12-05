@@ -7,7 +7,8 @@
 A form whose CSRF token no longer matches. Here that is nearly always a form
 left open in one tab while the customer signed in from another, which rotates
 the token, or a browser that refuses cookies. Django's own page is English
-and talks about referers. Rendered by apps.core.errors.csrf_failure.
+and talks about referers. Rendered by apps.core.errors.csrf_failure; the panel's
+own form of it is admin/error.html.
 {% endcomment %}
 {% block content %}
 <div class="wrap page">
@@ -16,11 +17,7 @@ and talks about referers. Rendered by apps.core.errors.csrf_failure.
   <h1 class="page-head__title">این فرم دیگر کار نمی‌کند</h1>
   <p class="prose">چیزی ثبت نشد. صفحه را دوباره باز کنید و فرم را از نو بفرستید. اگر باز هم همین پیام را دیدید، کوکی‌های مرورگر را برای این سایت فعال کنید.</p>
   <div class="notfound__act">
-    {% if in_panel %}
-    <a class="btn btn--primary" href="{% url 'admin:index' %}">بازگشت به پنل مدیریت</a>
-    {% else %}
     <a class="btn btn--primary" href="{% url 'home' %}">بازگشت به فهرست محصولات</a>
-    {% endif %}
   </div>
 </div>
 </div>

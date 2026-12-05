@@ -1166,7 +1166,7 @@ def test_the_breadcrumb_keeps_data_as_it_was_written(client, operator):
     body = client.get(reverse("admin:accounts_user_change", args=[customer.pk])).content.decode()
 
     assert "Customer@example.test" not in body
-    assert "<bdi>customer@example.test</bdi>" in body
+    assert re.search(r'dir="auto"[^>]*>\s*customer@example\.test\s*</a\s*>', body)
 
 
 def test_a_latin_name_in_the_breadcrumb_is_cut_at_its_end(client, operator, catalogue):
@@ -1177,7 +1177,8 @@ def test_a_latin_name_in_the_breadcrumb_is_cut_at_its_end(client, operator, cata
 
     body = client.get(change_url(live)).content.decode()
 
-    [crumb] = re.findall(r"<(?:a|span) ([^>]*)>\s*<bdi>Google Play Gift Card</bdi>", body)
+    # The name sits directly in the dir="auto" element: auto skips a <bdi> child.
+    [crumb] = re.findall(r"<(?:a|span) ([^>]*)>\s*Google Play Gift Card\s*</", body)
     assert "truncate" in crumb and 'dir="auto"' in crumb, crumb
 
 

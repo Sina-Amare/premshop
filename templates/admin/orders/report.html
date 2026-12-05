@@ -5,7 +5,7 @@
   <header class="report-head"><h2 id="report-title">{% translate "گزارش سفارش‌ها" %}</h2>
     <nav class="report-periods" aria-label="{% translate 'دوره‌ی گزارش' %}">{% for key, label in periods %}<a href="?period={{ key }}"{% if key == period %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
   </header>
-  <p class="report-lead">{% if start %}{% blocktranslate with day=start|jalali %}کارهای باز امروز، پول این دوره و سفارش‌های ثبت‌شده از {{ day }}، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود.{% endblocktranslate %}{% else %}{% translate "کارهای باز امروز، پول و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود." %}{% endif %}</p>
+  <p class="report-lead">{% if start %}{% if money %}{% blocktranslate with day=start|jalali %}کارهای باز امروز، پول این دوره و سفارش‌های ثبت‌شده از {{ day }}، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود.{% endblocktranslate %}{% else %}{% blocktranslate with day=start|jalali %}کارهای باز امروز و سفارش‌های ثبت‌شده از {{ day }}، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود.{% endblocktranslate %}{% endif %}{% elif money %}{% translate "کارهای باز امروز، پول و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود." %}{% else %}{% translate "کارهای باز امروز و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود." %}{% endif %}</p>
 </section>
 
 <section class="panel-work report-block" aria-labelledby="report-work-title">

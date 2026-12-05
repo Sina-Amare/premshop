@@ -1,0 +1,5 @@
+{% comment %}Unfold's standalone information line in the panel's own tone; see success.html.{% endcomment %}
+<div class="panel-flash mb-3{% if class %} {{ class }}{% endif %}" data-panel-notice="info">
+    {% include "admin/notice_cue.html" with tone="info" only %}
+    <span class="panel-notice__body">{{ message }}</span>
+</div>

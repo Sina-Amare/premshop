@@ -55,6 +55,8 @@ urlpatterns = [
 ]
 
 handler400 = "apps.core.errors.bad_request"
+handler403 = "apps.core.errors.permission_denied"
+handler404 = "apps.core.errors.page_not_found"
 handler500 = "apps.core.errors.server_error"
 
 # Product images in development only. In production the reverse proxy serves

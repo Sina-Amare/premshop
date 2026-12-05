@@ -14,18 +14,19 @@ from django.contrib import admin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import ModelAdmin
 from unfold.forms import AuthenticationForm
 
 from apps.accounts import services
 from apps.accounts.models import User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.core import ratelimit
+from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_site import PASSWORD_BACKEND
-from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.formatting import format_jalali, to_panel_digits, to_persian_digits
 
 
 class PanelLoginForm(AuthenticationForm):
@@ -96,9 +97,11 @@ class UserForm(forms.ModelForm):
 
 
 @admin.register(User)
-class UserAdmin(ModelAdmin):
+class UserAdmin(HideLinkRows):
     form = UserForm
     list_display = ["number", "email", "is_verified", "joined", "is_active", "is_staff"]
+    # An account with no number would open only from a dash; its address opens it too.
+    list_display_links = ["number", "email"]
     list_filter = ["is_verified", "is_active", "is_staff"]
     search_fields = ["phone", "email"]
     ordering = ["-date_joined"]
@@ -124,20 +127,39 @@ class UserAdmin(ModelAdmin):
     # The row's link: with no number, the account's own name, so the row can still be opened.
     @admin.display(description=_("شماره‌ی موبایل"), ordering="phone")
     def number(self, obj: User) -> str:
-        return obj.phone or ("—" if obj.email else str(obj))
+        if obj.phone:
+            return to_panel_digits(obj.phone)
+        return "—" if obj.email else str(obj)
 
     @admin.display(description=_("تاریخ عضویت"), ordering="date_joined")
     def joined(self, obj: User) -> str:
         """Jalali, like every date the shop shows its operator. The page
         printed both dates as Django does, «۲۰ اکتبر ۲۰۲۶»."""
-        return format_jalali(obj.date_joined)
+        return format_html('<bdi dir="rtl">{}</bdi>', format_jalali(obj.date_joined))
 
     @admin.display(description=_("آخرین ورود"))
     def last_seen(self, obj: User) -> str:
         if obj.last_login is None:
             return "—"
         when = timezone.localtime(obj.last_login)
-        return f"{format_jalali(when)}، {to_persian_digits(when.strftime('%H:%M'))}"
+        clock = to_persian_digits(when.strftime("%H:%M"))
+        return format_html('<bdi dir="rtl">{}، {}</bdi>', format_jalali(when), clock)
+
+    def render_change_form(
+        self,
+        request: HttpRequest,
+        context: dict[str, Any],
+        add: bool = False,
+        change: bool = False,
+        form_url: str = "",
+        obj: User | None = None,
+    ) -> HttpResponse:
+        # A refused save has already written the typed number onto the loaded object, and the
+        # title and breadcrumb print that object: they would name another account's number.
+        if obj is not None and request.method == "POST":
+            saved = User.objects.get(pk=obj.pk)
+            context.update(original=saved, subtitle=str(saved))
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[User], search_term: str

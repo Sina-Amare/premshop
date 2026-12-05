@@ -6,7 +6,7 @@
   <p class="report-lead">{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود." %}</p>
   <form method="post" class="order-payment-form" novalidate>{% csrf_token %}
     <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus></div>
-    <button type="submit" class="order-input-action">{% translate "پیدا کردن سفارش" %}</button>
+    <button type="submit" class="order-input-action order-input-primary">{% translate "پیدا کردن سفارش" %}</button>
   </form>
   {% if outcome == "invalid" %}<p class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
   {% elif outcome == "missing" %}<p class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. از مشتری بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>

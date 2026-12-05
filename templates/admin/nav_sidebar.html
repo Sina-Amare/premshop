@@ -1,0 +1,25 @@
+{% load i18n unfold %}
+{% comment %}
+Unfold's sidebar with its resize handle on the inner edge in RTL (admin.css,
+.panel-resize), and the drag measured from the edge the sidebar is docked to:
+clientX alone read a drag to the sidebar's own edge as the widest width.
+{% endcomment %}
+
+<div class="relative z-60" x-bind:class="{'select-none': resizing}" x-on:mousemove.window="if (resizing) { sidebarWidth = Math.min(max, Math.max(min, document.documentElement.dir === 'rtl' ? document.documentElement.clientWidth - $event.clientX : $event.clientX)); localStorage.setItem('sidebarWidth', sidebarWidth); }" x-on:mouseup.window="resizing = false" x-data="{ min: 220, max: 360, resizing: false }">
+    <div class="fixed xl:relative {% element_classes 'navigation_wrapper' %}" x-show="sidebarOpen" x-bind:style="`width: ${sidebarWidth}px`">
+        <div class="bg-base-50 relative z-30 dark:bg-base-900">
+            <div id="nav-sidebar" class="bg-base-50 border-r border-base-200 bottom-0 fixed max-h-screen top-0  dark:border-base-800 dark:bg-base-900 {% element_classes 'navigation' %}" x-bind:style="`width: ${sidebarWidth}px`">
+                {% if templates.navigation %}
+                    {% include templates.navigation %}
+                {% else %}
+                    {% include "unfold/helpers/navigation.html" %}
+                {% endif %}
+
+                <div class="panel-resize absolute bottom-0 cursor-col-resize flex group items-center justify-center top-0 resize w-[7px]" x-on:mousedown="resizing = true">
+                    <div class="h-full w-[3px] transition-colors group-hover:bg-base-300 group-hover:dark:bg-base-700">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
