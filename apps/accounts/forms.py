@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from django import forms
+from django.conf import settings
 
 from apps.accounts import otp
 from apps.accounts.models import User
@@ -19,6 +20,14 @@ class ChannelForm(forms.Form):
         required=False,
         widget=forms.RadioSelect,
     )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if not settings.TELEGRAM_BOT_TOKEN:
+            # A blank token switches Telegram off: SMS is the one way, so nothing is offered
+            # to choose, and a posted "telegram" is an invalid choice.
+            cast(forms.ChoiceField, self.fields["channel"]).choices = [("sms", "پیامک")]
+            self.fields["channel"].widget = forms.HiddenInput()
 
     def clean_channel(self) -> str:
         return str(self.cleaned_data["channel"] or "sms")

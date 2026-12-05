@@ -11,7 +11,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts import otp, services, tasks
+from apps.accounts import otp, services, tasks, views
 from apps.accounts.models import User
 from apps.accounts.tests.test_phone_sign_in import send_code
 from apps.core import ratelimit, sms
@@ -68,12 +68,54 @@ def code_from(messages):
     return found.group()
 
 
-def test_both_entry_points_offer_sms_by_default_and_telegram(client):
+def test_both_entry_points_offer_sms_by_default_and_telegram(client, queued):
     for url in [reverse("login-code"), reverse("checkout")]:
         body = client.get(url).content.decode()
         assert 'name="channel"' in body and 'value="telegram"' in body
         assert re.search(r'value="sms"[^>]*checked', body)
         assert "روش دریافت کد" in body
+
+
+def test_with_no_bot_neither_entry_point_offers_telegram_or_takes_it(client):
+    for url in [reverse("login-code"), reverse("checkout")]:
+        body = client.get(url).content.decode()
+        assert 'value="telegram"' not in body and "روش دریافت کد" not in body
+
+    refused = ask(client)
+    ask(client, "sms")
+    resent = client.post(reverse("login-code-resend"), {"channel": "telegram"}, **JSON)
+
+    assert refused.status_code == resent.status_code == 400
+    assert 'href="https://t.me/"' not in client.get(reverse("login-code-verify")).content.decode()
+    assert len(sms.outbox) == 1
+
+
+@pytest.mark.parametrize("state", ["sms", "unknown", "unlinked", "linked"])
+def test_the_fifth_wrong_code_ends_the_page_alike_for_every_number(client, queued, sent, state):
+    """The server deletes a code at its fifth wrong guess. The page counts only its own
+    guesses, so it says the same for a number with a code and one that never had one."""
+    if state in ("unlinked", "linked"):
+        User.objects.create_user(
+            phone=PHONE,
+            telegram_id=12345 if state == "linked" else None,
+            telegram_linked_at=timezone.now(),
+        )
+    ask(client, "sms" if state == "sms" else "telegram")
+    if state != "sms":
+        deliver(queued[-1])
+    real = code_from(sms.outbox if state == "sms" else sent) if state in ("sms", "linked") else ""
+    wrong = f"{(int(real or 0) + 1) % 10**6:06d}"
+    url = reverse("login-code-verify")
+
+    answers = [client.post(url, {"code": wrong}, **JSON).json() for _ in range(otp.MAX_ATTEMPTS)]
+
+    assert [answer["error"] for answer in answers] == [views.WRONG_CODE] * 4 + [views.CODE_SPENT]
+    assert answers[-1] == {"ok": False, "error": views.CODE_SPENT, "expires_in": 0}
+    assert client.get(url).context["expires_in"] == 0
+    if real:
+        # The right code, too late, is not called wrong; it is past use.
+        assert client.post(url, {"code": real}, **JSON).json()["error"] == views.CODE_SPENT
+        assert "_auth_user_id" not in client.session
 
 
 def test_sign_in_page_says_the_number_also_makes_the_account(client):
@@ -463,9 +505,12 @@ def test_sms_transport_does_not_hold_the_account_lock(rf, linked, monkeypatch):
 
 @pytest.mark.django_db(transaction=True)
 def test_real_tasks_generate_only_in_the_worker_and_delete_after_login(
-    client, linked, sent, monkeypatch
+    client, linked, sent, monkeypatch, settings
 ):
     from huey.contrib.djhuey import HUEY
+
+    settings.TELEGRAM_BOT_TOKEN = "test-bot-token"  # noqa: S105 - a fake token, never sent
+    settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
 
     generated = []
     new_code = otp._new_code

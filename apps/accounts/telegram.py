@@ -141,6 +141,11 @@ def deep_link(token: str) -> str:
     return f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}"
 
 
+def bot_url() -> str:
+    """The bot's chat; nothing while a blank token switches Telegram off, never a bare t.me."""
+    return f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}" if settings.TELEGRAM_BOT_TOKEN else ""
+
+
 def link_owner(token: str) -> User | None:
     """The account a live token would link, without spending the token."""
     user_id = cache.get(_record_key(token))

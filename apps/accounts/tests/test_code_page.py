@@ -98,7 +98,10 @@ def test_a_wrong_code_answers_json_without_leaving_the_page(waiting):
 def test_a_malformed_code_answers_json_with_the_form_error(waiting):
     response = waiting.post(reverse("login-code-verify"), {"code": "12"}, **JSON)
 
-    assert response.json() == {"ok": False, "error": "کد باید ۶ رقم باشد."}
+    answer = response.json()
+    # A malformed code is not a guess: the clock keeps running.
+    assert answer.pop("expires_in") > 0
+    assert answer == {"ok": False, "error": "کد باید ۶ رقم باشد."}
 
 
 def test_too_many_guesses_answer_429_in_json(waiting):

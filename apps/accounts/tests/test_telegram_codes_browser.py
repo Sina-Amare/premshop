@@ -271,3 +271,30 @@ def test_telegram_resend_keeps_sms_enabled_and_never_announces_delivery(
         expect(page.locator("#sms-form button")).to_be_enabled()
     finally:
         context.close()
+
+
+def test_a_refused_sms_switch_keeps_the_resend_wait(browser, live_server, queued):
+    """A 429 on the SMS switch set the resend button's wait to five seconds, below the
+    two minutes the server holds the number to."""
+    context = browser.new_context()
+    page = context.new_page()
+    try:
+        page.clock.install()
+        page.goto(live_server.url + reverse("login-code"))
+        page.get_by_label("تلگرام", exact=True).check()
+        page.get_by_label("شماره‌ی موبایل", exact=True).fill(PHONE)
+        page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
+        expect(page).to_have_url(live_server.url + reverse("login-code-verify"))
+        expect(page.locator("#resend")).to_be_disabled()
+        page.route(
+            "**/login/code/resend/",
+            lambda route: route.fulfill(
+                status=429, json={"ok": False, "error": "تا دو دقیقه صبر کنید."}
+            ),
+        )
+        page.locator("#sms-form button").click()
+        expect(page.locator("#code-error")).to_be_visible()
+        page.clock.fast_forward(10000)
+        expect(page.locator("#resend")).to_be_disabled()
+    finally:
+        context.close()
