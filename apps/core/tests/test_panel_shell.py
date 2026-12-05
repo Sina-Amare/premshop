@@ -223,3 +223,22 @@ def test_the_no_access_notice_keeps_an_address_as_written_and_a_number_in_the_pa
         expected = username or "۰۹۱۲۵۵۵۷۷۸۸"
         assert expected in body, (username, kwargs)
         client.logout()
+
+
+def test_the_english_orders_pages_count_in_latin_digits(client, operator):
+    """The queue tabs, the list's pager and the report's tiles are counts among English
+    words; they went through the Persian-digit filter and read «Awaiting payment ۰»."""
+    english(client)
+
+    def block(name: str, pattern: str) -> str:
+        body = client.get(reverse(name)).content.decode()
+        found = re.search(pattern, body, re.S)
+        assert found, (name, pattern)
+        return found[0]
+
+    tabs = block("admin:orders_order_changelist", r'<nav class="order-queue-tabs".*?</nav>')
+    pager = block("admin:orders_order_changelist", r'<div class="order-queue-pagination">.*?</div>')
+    tiles = block("admin:orders_order_report", r'<div class="panel-stats">.*?</div>')
+    assert re.search(r"<span>[0-9]+</span>", tabs) and re.search(r"<strong>[0-9]+</strong>", tiles)
+    for part in (tabs, pager, tiles):
+        assert not re.search("[۰-۹]", part), part
