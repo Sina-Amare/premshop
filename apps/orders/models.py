@@ -626,7 +626,7 @@ class DiscountRedemption(models.Model):
         indexes = [models.Index(fields=["discount_code", "user"])]
 
     def __str__(self) -> str:
-        return f"سفارش {to_persian_digits(self.order_id)}"
+        return str(self.order)
 
 
 class UnpaidExpirySweep(models.Model):

@@ -1512,6 +1512,8 @@ class RedemptionInline(TabularInline):
     readonly_fields = fields
     extra = 0
     can_delete = False
+    # The row's own title repeated its order in a second form, above the column that shows it.
+    show_title = False
 
     def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False

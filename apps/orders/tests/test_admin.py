@@ -183,3 +183,20 @@ def test_the_support_match_result_is_a_toned_box_under_a_header(client, buyer, t
     text = response.content.decode()
     assert '<header><h1 id="support-match-title">' in text
     assert f'class="report-result" role="status" data-tone="{tone}"' in text
+
+
+def test_a_discount_codes_usage_row_names_its_order_once_and_by_its_number(client, buyer, plan):
+    from apps.orders.models import DiscountCode, DiscountRedemption
+
+    DiscountCode.objects.create(code="SAVE", kind="fixed", value=100)
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="SAVE")
+    Order.objects.filter(pk=order.pk).update(order_number=9000011)
+    redemption = DiscountRedemption.objects.select_related("order").get(order=order)
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+
+    page = client.get(
+        reverse("admin:orders_discountcode_change", args=[redemption.discount_code_id])
+    )
+
+    assert str(redemption) == "سفارش ۹۰۰۰۰۱۱"
+    assert page.content.decode().count("سفارش ۹۰۰۰۰۱۱") == 1
