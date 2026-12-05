@@ -479,7 +479,9 @@ def customer_timeline(order: Order) -> list[dict[str, Any]]:
 
 def order_for_tracking(token: str) -> list[dict[str, Any]] | None:
     """Item statuses and their history, with no money, refund or clock behind them."""
-    found = Order.objects.filter(tracking_token=token).values_list("pk", "unpaid_expires_at").first()
+    found = (
+        Order.objects.filter(tracking_token=token).values_list("pk", "unpaid_expires_at").first()
+    )
     if found is None:
         return None
     order_id, unpaid_until = found

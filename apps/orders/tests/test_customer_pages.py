@@ -194,9 +194,7 @@ def test_invoice_is_standalone_owner_only_and_has_no_private_values(client, buye
     )
 
 
-def test_the_invoice_names_a_discount_code_and_prints_no_discount_without_one(
-    client, buyer, plan
-):
+def test_the_invoice_names_a_discount_code_and_prints_no_discount_without_one(client, buyer, plan):
     from apps.orders.models import DiscountCode
 
     client.force_login(buyer)
