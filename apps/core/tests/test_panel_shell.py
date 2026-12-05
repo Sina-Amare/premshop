@@ -182,3 +182,13 @@ def test_the_english_holiday_banner_isolates_its_date_and_prints_its_hour_in_lat
     banner = re.search(r"<section[^>]*data-holiday-banner.*?</section>", body, re.S)[0]
     assert '<bdi dir="rtl">' in banner
     assert not re.search("[۰-۹]", re.sub(r"<bdi dir=\"rtl\">.*?</bdi>", "", banner))
+
+
+def test_an_account_with_no_name_and_no_address_still_opens_the_panel(client):
+    """The avatar indexed its address, and a staff account that signs in by number alone
+    has none, so the sidebar raised and every page of the panel was a 500 for it."""
+    client.force_login(
+        User.objects.create_user(phone="09125557788", is_staff=True, is_superuser=True)
+    )
+    body = client.get(reverse("admin:index")).content.decode()
+    assert "person</span>" in body

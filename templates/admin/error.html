@@ -4,8 +4,10 @@
 The panel's refused, missing and stale-form pages (apps/core/errors.py): in the
 panel's frame with a way back, where the shop's own 403 and 404 offered a cart
 and a customer account link. base_template is the panel's layout for staff and
-the login layout when nobody is signed in.
+the login layout when nobody is signed in. No banners: a refused page runs no query
+for anything the reader may not open, and the holiday banner is one (orders_holiday).
 {% endcomment %}
+{% block messages %}{% endblock %}
 {% block content %}
 <section class="order-history panel-error" aria-labelledby="panel-error-title">
   <header><h2 id="panel-error-title">{{ title }}</h2></header>
