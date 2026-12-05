@@ -276,6 +276,7 @@ class CartLine:
     unavailable: bool
     quantity_invalid: bool
     max_quantity: int
+    renewal: bool = False
 
     @property
     def purchasable(self) -> bool:
@@ -394,6 +395,7 @@ def cart_summary(cart: Cart | None) -> CartSummary:
                 unavailable,
                 invalid,
                 capacity,
+                item.renews_id is not None,
             )
         )
     return CartSummary(lines, total)

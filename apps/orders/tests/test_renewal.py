@@ -129,6 +129,9 @@ def test_a_renewal_line_shows_no_stepper_even_when_the_plan_allows_more(client, 
     assert "cart-stepper" not in page and "حداکثر" not in page
     CartItem.objects.update(renews=None)
     assert "cart-stepper" in client.get(reverse("cart")).content.decode()
+    # Stock down to one is not a renewal: the field stays, so an edit in progress is kept.
+    Plan.objects.filter(pk=delivered.plan_id).update(stock_quantity=1)
+    assert "cart-stepper" in client.get(reverse("cart")).content.decode()
 
 
 # Through checkout to the order
