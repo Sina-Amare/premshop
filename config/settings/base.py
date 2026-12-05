@@ -504,14 +504,18 @@ UNFOLD = {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
-                        "permission": lambda request: request.user.has_perm("catalog.view_product"),
+                        # Change rights open the list as view rights do. Not so for reviews,
+                        # whose admin admits view rights only.
+                        "permission": lambda request: request.user.has_perm("catalog.view_product")
+                        or request.user.has_perm("catalog.change_product"),
                     },
                     {
                         # The one view of every price and margin side by side.
                         "title": capfirst(_("پلن‌ها و قیمت‌ها")),
                         "icon": "sell",
                         "link": reverse_lazy("admin:catalog_plan_changelist"),
-                        "permission": lambda request: request.user.has_perm("catalog.view_plan"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_plan")
+                        or request.user.has_perm("catalog.change_plan"),
                     },
                     {
                         "title": capfirst(_("دسته‌بندی‌ها")),

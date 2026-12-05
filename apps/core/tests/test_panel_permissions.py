@@ -65,6 +65,23 @@ def test_staff_who_deliver_without_view_rights_still_see_the_order_work(client):
     assert response.context["work"]
 
 
+def test_each_catalogue_and_review_gate_follows_what_its_page_admits(client):
+    """The product and plan lists open to change rights as to view rights; the reviews
+    page admits view rights only, so change rights alone get no link there."""
+    staff(client, "change_product", "change_plan", "change_review")
+
+    response = client.get(reverse("admin:index"))
+
+    for page in ("catalog_product", "catalog_plan"):
+        url = reverse(f"admin:{page}_changelist")
+        assert client.get(url).status_code == 200
+        assert sidebar(response)[url] is True, page
+    assert response.context["attention"]
+    reviews = reverse("admin:orders_review_changelist")
+    assert client.get(reviews).status_code == 403
+    assert sidebar(response)[reviews] is False
+
+
 @pytest.mark.parametrize("target", ["//evil.example", "https://evil.example/", ""])
 def test_an_unsafe_next_after_the_panel_sign_in_leads_to_the_panel(client, target):
     User.objects.create_user(phone="09120000031", password=PASSWORD, is_staff=True)

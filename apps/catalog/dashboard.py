@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
+from django.contrib import admin
+from django.db.models import Model
 from django.http import HttpRequest
 from django.urls import reverse
 from django.utils import timezone
@@ -12,20 +14,20 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog.models import Plan, Product
 from apps.orders.admin import queue_overview
-from apps.orders.models import Review
+from apps.orders.models import Order, Review
 
 # Long enough to notice on a day off, short enough not to list every running offer.
 ENDING_SOON = timedelta(hours=48)
 
 
 def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[str, Any]:
-    # A count is shown only beside the page it links to, so each needs that page's permission;
-    # the order list admits view or change rights.
-    sees_orders = request.user.has_perm("orders.view_order") or request.user.has_perm(
-        "orders.change_order"
-    )
-    context["work"] = queue_overview(request.user) if sees_orders else []
-    if request.user.has_perm("orders.view_review"):
+    # A count is shown only beside the page it links to, so each asks that page's admin:
+    # change rights open most lists as view rights do, the reviews list view rights only.
+    def opens(model: type[Model]) -> bool:
+        return bool(admin.site.get_model_admin(model).has_view_permission(request))
+
+    context["work"] = queue_overview(request.user) if opens(Order) else []
+    if opens(Review):
         pending = Review.objects.filter(status=Review.Status.PENDING).count()
         # Last of the work tiles: a review can wait, a late order cannot. Unlike the
         # order tiles, an empty queue shows nothing.
@@ -39,7 +41,7 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
                 }
             )
     context["attention"] = {}
-    if not request.user.has_perms(["catalog.view_product", "catalog.view_plan"]):
+    if not (opens(Product) and opens(Plan)):
         return context
     public = Product.objects.public()
     plans = list(Plan.objects.filter(product__in=public).select_related("product"))
