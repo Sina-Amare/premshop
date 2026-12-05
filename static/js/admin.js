@@ -12,7 +12,9 @@
   // apps.core.formatting.format_toman, which test_admin_browser.py holds this to:
   // Persian digits, a Latin comma every three, «تومان», and zero is «رایگان».
   const toman = (value) => {
-    const digits = toLatin(value).trim();
+    // A field grouped as it is typed (data-format="amount") still reads as its number;
+    // otherwise the preview vanishes on blur and the button under it jumps.
+    const digits = toLatin(value).replace(/,/g, "").trim();
     if (!/^[0-9]+$/.test(digits)) return "";
     const whole = BigInt(digits);
     if (whole === 0n) return "رایگان";
