@@ -880,7 +880,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .crumbs a{padding-block:12px;margin-block:-12px}
 /* The trail's root reads as the way home: the house in the accent on a light chip; the 44px target grows past it as above. */
 .crumbs{align-items:center}
-.crumbs a.crumbs__home{display:inline-flex;align-items:center;gap:6px;position:relative;padding:5px 11px;margin:0;border-radius:999px;background:var(--v-mint);color:var(--v-accent);font-weight:600;line-height:1.5}
+.crumbs a.crumbs__home{display:inline-flex;align-items:center;gap:6px;position:relative;padding:5px 11px;margin:-5px 0;border-radius:999px;background:var(--v-mint);color:var(--v-accent);font-weight:600;line-height:1.5}
 .crumbs a.crumbs__home::after{content:"";position:absolute;inset:-8px 0}
 .crumbs a.crumbs__home:hover{color:var(--v-accent);text-decoration:none;box-shadow:inset 0 0 0 1px var(--v-accent)}
 .crumbs__home .v-icon{width:16px;height:16px;flex:none}
@@ -1464,6 +1464,9 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .support-tile:first-child>.v-icon{background:#e7f5fc;color:#229ed9}
 .support-tile__k{font-size:12px;line-height:1.5;color:var(--v-text)}
 .support-tile bdi{justify-self:start;font-size:14px;font-weight:700;line-height:1.6;color:var(--v-accent);overflow-wrap:anywhere}
+/* On the narrowest phones the address takes the tile's whole width under its label, and the copy button keeps its words on one line, moving under the code when the row is short of room. */
+@media (max-width:360px){.support-tile bdi{grid-column:1/-1;font-size:13px}.support-tile>.v-icon{grid-row:auto}}
+.acct__main .order-actions:has(.order-support-identifier) .btn{flex:none}
 .acct__main .order-support-contacts .support-tile:hover{border-color:var(--v-accent);box-shadow:0 10px 22px -18px var(--v-accent)}
 .order-support-hours{display:inline-flex;align-items:center;gap:8px;margin:12px 0 0;padding:6px 12px;border-radius:999px;background:var(--v-soft);font-size:13px;line-height:1.7;color:var(--v-text)}
 .order-support-hours .v-icon{width:16px;height:16px;color:var(--v-accent)}
