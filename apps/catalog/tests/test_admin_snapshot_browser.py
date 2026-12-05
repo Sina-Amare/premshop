@@ -6,7 +6,7 @@ from base64 import b64decode
 import pytest
 from playwright.sync_api import expect
 
-from apps.catalog.models import Plan, Product, ProductSection
+from apps.catalog.models import Category, Plan, Product, ProductSection
 from apps.catalog.tests.test_admin_browser import change_form, with_sections_and_a_question
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
@@ -514,3 +514,30 @@ def test_faq_pairs_and_empty_markers_use_consistent_definition_groups(open_panel
     expect(frame.locator(".snapshot-placeholder.snapshot-highlight")).to_be_visible()
     for faq in frame.locator("dl.faq").all():
         assert faq.evaluate("e=>[...e.children].filter(c=>!c.hidden).every(c=>c.tagName==='DIV')")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_search_result_field_is_revealed_with_its_summary_below_the_sticky_header(
+    open_panel, width
+):
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai", seo_title="عنوان")
+    page = open_panel(f"/admin/catalog/category/{category.pk}/change/", width=width)
+    page.locator("[data-snapshot-field=seo_title]").click()
+    frame = page.frame_locator(".snapshot-panel iframe")
+    expect(frame.locator(".snapshot-highlight")).to_be_visible()
+    summary_top, header_bottom = frame.locator(".snapshot-highlight").evaluate("""field => [
+            field.closest('details').querySelector('summary').getBoundingClientRect().top,
+            document.querySelector('.v-header').getBoundingClientRect().bottom,
+        ]""")
+    assert summary_top >= header_bottom - 1, (summary_top, header_bottom)
+
+
+def test_the_open_toolbar_is_hidden_while_the_preview_fills_a_phone(open_panel, product):
+    page = open_panel(change_form(product), width=390)
+    toolbar = page.locator(".snapshot-toolbar")
+    expect(toolbar).to_be_visible()
+    page.locator("[data-snapshot-open]").click()
+    expect(page.locator(".snapshot-panel")).to_be_visible()
+    expect(toolbar).to_be_hidden()
+    page.locator("[data-snapshot-close]").click()
+    expect(toolbar).to_be_visible()
