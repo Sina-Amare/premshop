@@ -2007,3 +2007,24 @@ def test_a_saved_category_order_is_flashed_in_plain_persian(client, operator):
     assert list(Category.objects.values_list("slug", flat=True)) == ["media", "ai"]
     assert flashes, "positive control: the save reported something"
     assert all(not re.search(r"[0-9]|دسته‌بندی", text) for text in flashes), flashes
+
+
+def test_a_bulk_delete_reports_its_count_in_persian_digits(client, operator, catalogue):
+    """Django formats the count of a bulk delete itself, so it arrived in Latin digits
+    inside a Persian sentence."""
+    picked = [str(catalogue["draft"].pk), str(catalogue["gone"].pk)]
+    response = client.post(
+        reverse("admin:catalog_product_changelist"),
+        {"action": "delete_selected", "_selected_action": picked, "post": "yes"},
+        follow=True,
+    )
+    flash = re.search(r'class="panel-notice__body">(.*?)</span>', response.content.decode(), re.S)
+    assert flash, "positive control: the delete reported back"
+    assert "۲" in flash[1] and "2" not in flash[1]
+
+
+def test_a_flash_carrying_latin_text_keeps_its_digits_as_written():
+    from apps.core.templatetags.fa import panel_flash
+
+    assert panel_flash("۲ محصول با موفقیت حذف شد. 3") == "۲ محصول با موفقیت حذف شد. ۳"
+    assert panel_flash("سفارش ABCD 1234 پیدا شد") == "سفارش ABCD 1234 پیدا شد"

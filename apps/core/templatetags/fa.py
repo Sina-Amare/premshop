@@ -37,6 +37,16 @@ def panel_digits(value: object) -> str:
     return formatting.to_panel_digits(value)
 
 
+@register.filter(name="panel_flash")
+def panel_flash(value: object) -> object:
+    """A panel message written all in Persian, such as Django's count of a bulk delete,
+    in the panel's digits; one with any Latin in it (an address, a code, a link) is left
+    as written, since its digits belong to that text."""
+    if re.search(r"[A-Za-z]", str(value)):
+        return value
+    return formatting.to_panel_digits(value)
+
+
 @register.filter(name="panel_name")
 def panel_name(value: object) -> str:
     """An account's name, which is its mobile number or its email: the number in the panel's
