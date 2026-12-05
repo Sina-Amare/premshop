@@ -3035,3 +3035,24 @@ msgstr "Bookmark"
 
 msgid "حذف از جستجوهای اخیر"
 msgstr "Remove from recent searches"
+
+msgid "اجازه‌ی دسترسی به این صفحه را ندارید"
+msgstr "You do not have access to this page"
+
+msgid "این بخش پنل برای حساب شما باز نیست. اگر به آن نیاز دارید، از مدیر فروشگاه بخواهید دسترسی‌اش را به حسابتان بدهد."
+msgstr "This part of the panel is not open to your account. If you need it, ask the shop's owner to give your account access."
+
+msgid "این صفحه را پیدا نکردیم"
+msgstr "We could not find this page"
+
+msgid "این آدرس در پنل صفحه‌ای ندارد. از منوی کنار صفحه به بخش مورد نظر بروید."
+msgstr "The panel has no page at this address. Use the side menu to reach the section you want."
+
+msgid "این فرم دیگر کار نمی‌کند"
+msgstr "This form no longer works"
+
+msgid "چیزی ثبت نشد. صفحه را دوباره باز کنید و فرم را از نو بفرستید. اگر باز هم همین پیام را دیدید، کوکی‌های مرورگر را برای این سایت فعال کنید."
+msgstr "Nothing was saved. Open the page again and send the form once more. If you see this message again, turn on cookies for this site."
+
+msgid "بازگشت به پنل مدیریت"
+msgstr "Back to the panel"

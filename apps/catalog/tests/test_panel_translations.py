@@ -27,6 +27,7 @@ PANEL_CODE = [
     "apps/core/apps.py",
     "apps/core/models.py",
     "apps/core/admin.py",
+    "apps/core/errors.py",
     "apps/catalog/models.py",
     "apps/catalog/admin.py",
     "apps/catalog/admin_preview.py",

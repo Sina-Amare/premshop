@@ -1,0 +1,15 @@
+{% extends base_template %}
+{% load i18n fa %}
+{% comment %}
+The panel's refused, missing and stale-form pages (apps/core/errors.py): in the
+panel's frame with a way back, where the shop's own 403 and 404 offered a cart
+and a customer account link. base_template is the panel's layout for staff and
+the login layout when nobody is signed in.
+{% endcomment %}
+{% block content %}
+<section class="order-history panel-error" aria-labelledby="panel-error-title">
+  <header><h2 id="panel-error-title">{{ title }}</h2></header>
+  <p class="report-lead"><span class="panel-error__code">{{ code|panel_digits }}</span> {{ text }}</p>
+  <p><a class="order-input-action" href="{% url 'admin:index' %}">{% translate "بازگشت به پنل مدیریت" %}</a></p>
+</section>
+{% endblock %}

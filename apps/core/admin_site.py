@@ -13,6 +13,7 @@ from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.http import HttpRequest, HttpResponse
 from django.template.response import TemplateResponse
+from django.urls import reverse
 from django.utils import translation
 from django.utils.encoding import force_bytes
 from unfold.apps import DefaultAppConfig
@@ -76,6 +77,15 @@ class PanelSite(UnfoldAdminSite):
     ) -> HttpResponse:
         with login_session(request):
             return super().login(request, extra_context)
+
+    def logout(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        # LOGOUT_REDIRECT_URL is the shop's front page; leaving the panel ends at its sign-in.
+        from django.contrib.auth.views import LogoutView  # models load after this module
+
+        request.current_app = self.name
+        return LogoutView.as_view(next_page=reverse("admin:login"))(request)
 
     def search(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
