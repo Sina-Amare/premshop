@@ -31,7 +31,7 @@
         {% if line.purchasable %}<div class="cart-line__amount">{% if line.quantity > 1 %}<span class="cart-line__amount-label">جمع {{ line.quantity|fa_digits }} عدد</span>{% endif %}<span class="cart-money{% if line.line_total|toman_plain|length > 11 %} cart-money--long{% endif %}">{{ line.line_total|price_html }}</span></div>{% endif %}
         <div class="cart-line__controls">
           {% if line.unavailable %}{% if line.quantity > 1 %}<p class="cart-fixed-quantity">{{ line.quantity|fa_digits }} عدد</p>{% endif %}
-          {% elif line.plan.max_quantity > 1 or line.quantity_invalid %}
+          {% elif line.max_quantity > 1 or line.quantity_invalid %}
           <form method="post" action="{% url 'cart-quantity' %}" class="cart-quantity">
             {% csrf_token %}<input type="hidden" name="plan" value="{{ line.plan_id }}">
             <label class="sr-only" for="quantity-{{ line.plan_id }}">تعداد {% if line.plan %}{{ line.plan.product.name }}، {{ line.plan.title }}{% endif %}</label>
