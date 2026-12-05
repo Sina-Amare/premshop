@@ -130,3 +130,13 @@ def test_moving_an_account_to_a_new_number_signs_out_the_old_one(admin_client, c
     assert customer.phone == "09124445566"
     assert not customer.is_verified, "the new number is proven by its first code"
     assert client.get(reverse("account")).status_code == 302
+
+
+def test_the_account_page_says_a_number_change_goes_through_support(client):
+    customer = User.objects.create_user(phone="09121112233", is_verified=True)
+    client.force_login(customer, backend=CODE_SIGN_IN)
+
+    body = client.get(reverse("account")).content.decode()
+
+    assert "data-phone-change" in body
+    assert "برای تغییر شماره‌ی موبایل به پشتیبانی پیام بدهید." in body
