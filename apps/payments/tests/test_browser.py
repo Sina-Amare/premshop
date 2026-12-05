@@ -380,7 +380,8 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         expect(refusal).to_have_css("outline-style", "none")
         assert not page.get_by_role("button", name="ثبت سفارش", exact=True).count()
         screenshot(page, "discount-error", width, tmp_path)
-        page.get_by_role("button", name="حذف کد تخفیف").click()
+        with page.expect_navigation():
+            page.get_by_role("button", name="حذف کد تخفیف").click()
         # Applying and removing were answered with a redirect: Back is a page, not a resend.
         page.go_back()
         expect(page.locator("#checkout-form")).to_be_visible()
