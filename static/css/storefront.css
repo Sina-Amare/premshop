@@ -1383,6 +1383,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .acct-panel .acct__hint{margin:14px 0 0}
 .acct-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
 .acct-panels .acct-panel{margin:0}
+.acct-panels:has(>:only-child){grid-template-columns:minmax(0,1fr)}
 .acct-order{margin-bottom:20px;padding:20px 24px;border:1.5px solid var(--v-accent);border-radius:20px;background:linear-gradient(135deg,var(--v-mint),#fff 70%);box-shadow:0 18px 36px -28px var(--v-accent)}
 
 .acct__main .order-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;border:0}
@@ -1721,6 +1722,9 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 #resend-form .btn{flex:none;min-height:40px;padding:0 16px;border:1px solid var(--v-line);border-radius:999px;background:#fff;color:var(--v-accent);font-weight:700}
 #resend-form .btn:not(:disabled):hover{border-color:var(--v-accent);background:var(--v-accent);color:#fff}
 #resend-form .btn:disabled{color:var(--v-text);opacity:.7}
+#resend-form .btn{flex:1 1 auto}
+#resend-form .btn--primary{border-color:var(--v-accent);background:var(--v-accent);color:#fff}
+#resend-form .btn--primary:not(:disabled):hover{border-color:var(--v-hover);background:var(--v-hover)}
 #sms-form.otp__resend{margin-top:12px}
 #sms-form .btn{width:100%;min-height:48px;border:1.5px dashed color-mix(in oklab,var(--v-accent) 45%,white);border-radius:14px;background:var(--v-mint);color:var(--v-accent);font-weight:700}
 #sms-form .btn:hover{border-style:solid;border-color:var(--v-accent)}
