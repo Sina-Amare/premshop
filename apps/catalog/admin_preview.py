@@ -64,10 +64,12 @@ class PreviewAdminMixin(ModelAdmin):
 
     def render_change_form(self, request: Any, context: Any, *args: Any, **kwargs: Any) -> Any:
         obj = kwargs.get("obj") or context.get("original")
-        context["snapshot_url"] = reverse(
-            f"admin:catalog_{self.opts.model_name}_{'preview' if obj else 'add_preview'}",
-            args=[obj.pk] if obj else [],
-        )
+        # The toolbar shows only where preview_view would answer, never a button that 403s.
+        if self.has_change_permission(request, obj) if obj else self.has_add_permission(request):
+            context["snapshot_url"] = reverse(
+                f"admin:catalog_{self.opts.model_name}_{'preview' if obj else 'add_preview'}",
+                args=[obj.pk] if obj else [],
+            )
         context["field_placements"] = field_placements(self.opts.model_name)
         context["snapshot_text"] = {
             "open": _("دیدن در پیش‌نمایش"),

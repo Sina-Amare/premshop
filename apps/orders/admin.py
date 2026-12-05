@@ -299,6 +299,14 @@ class OrderItemInline(TabularInline):
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
 
+    # Set per request: the admin builds a fresh inline for each one (get_inline_instances).
+    may_act = False
+
+    def get_formset(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> Any:
+        # The pages behind the action links refuse without change rights, so a viewer gets none.
+        self.may_act = request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
+        return super().get_formset(request, obj, **kwargs)
+
     @admin.display(description=_("اطلاعات فعال‌سازی"))
     def input_reveal(self, obj: OrderItem) -> str:
         if not obj.product_snapshot.get("requires_customer_input"):
@@ -328,6 +336,8 @@ class OrderItemInline(TabularInline):
 
     @admin.display(description=_("تحویل"))
     def delivery(self, obj: OrderItem) -> str:
+        if not self.may_act and obj.delivered_at is None:
+            return "—"
         if obj.status == OrderItem.Status.QUEUED and holiday.clock_allows_delivery(obj):
             return format_html(
                 '<a class="order-input-action" href="{}">{}</a>',
@@ -348,6 +358,8 @@ class OrderItemInline(TabularInline):
             reverse("admin:orders_order_reveal_delivery", args=[obj.order_id, obj.pk]),
             _("نمایش اطلاعات تحویل"),
         )
+        if not self.may_act:
+            return reveal
         if obj.status == OrderItem.Status.DELIVERED:
             claim = _("درخواست تعویض")
         elif obj.status == OrderItem.Status.REPLACEMENT_REQUESTED:
