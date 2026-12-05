@@ -5,7 +5,7 @@ Unfold's sign-in page with three changes. The form carries Django's hidden
 operator to the customer's /account/. The title says what the page is. And the
 arrow points the way a Persian reader moves.
 {% endcomment %}
-{% load i18n static unfold %}
+{% load i18n static unfold fa %}
 
 {% block extrastyle %}
     {{ block.super }}
@@ -25,12 +25,14 @@ arrow points the way a Persian reader moves.
     {% if messages %}{% include "admin/notice_icons.html" %}{% endif %}
     {% include "unfold/helpers/messages.html" %}
 
-    {% if form.non_field_errors %}
+    {% if form.non_field_errors or user.is_authenticated %}
         <div class="flex flex-col gap-4 mb-8 *:mb-0">
             {% include "unfold/helpers/messages/error.html" with errors=form.non_field_errors %}
 
-            {% if user.is_authenticated %}
-                {% blocktranslate trimmed asvar message %}
+            {% comment %}An account that lost panel access hears why before it signs in, and a
+            refused sign-in says only that it was refused.{% endcomment %}
+            {% if user.is_authenticated and not form.non_field_errors %}
+                {% blocktranslate trimmed asvar message with username=username|fa_digits %}
                     You are authenticated as {{ username }}, but are not authorized to
                     access this page. Would you like to login to a different account?
                 {% endblocktranslate %}

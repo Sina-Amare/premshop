@@ -1026,9 +1026,8 @@ def test_an_account_no_longer_staff_is_told_in_persian_why_the_panel_refused(cli
     client.force_login(account)
     User.objects.filter(pk=account.pk).update(is_staff=False)
 
-    body = client.post(
-        reverse("admin:login"), {"username": "09127770002", "password": PASSWORD}
-    ).content.decode()
+    # Said as the page opens; a sign-in it then refuses says only that.
+    body = client.get(reverse("admin:login")).content.decode()
 
     assert "اما این حساب به پنل دسترسی ندارد. با حساب مدیر وارد شوید." in body
     for leak in ("نداریدو", "صفحه فوق", "مایلید", "authenticated"):

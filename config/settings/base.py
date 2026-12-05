@@ -456,6 +456,9 @@ UNFOLD = {
                                 for name in ("support_lookup", "report", "holiday")
                             )
                         ),
+                        # The list admits view or change rights, as its own page does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
                     },
                     {
                         # A customer's support identifier in, their order out.

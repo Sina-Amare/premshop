@@ -19,11 +19,10 @@ ENDING_SOON = timedelta(hours=48)
 
 
 def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[str, Any]:
-    public = Product.objects.public()
-    plans = list(Plan.objects.filter(product__in=public).select_related("product"))
-    soon = timezone.now() + ENDING_SOON
-    on_sale = [plan for plan in plans if plan.promotion_is_active]
-    context["work"] = queue_overview(request.user)
+    # A count is shown only beside the page it links to, so each needs that page's permission.
+    context["work"] = (
+        queue_overview(request.user) if request.user.has_perm("orders.view_order") else []
+    )
     if request.user.has_perm("orders.view_review"):
         pending = Review.objects.filter(status=Review.Status.PENDING).count()
         # Last of the work tiles: a review can wait, a late order cannot. Unlike the
@@ -37,6 +36,13 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
                     "url": reverse("admin:orders_review_changelist"),
                 }
             )
+    context["attention"] = {}
+    if not request.user.has_perms(["catalog.view_product", "catalog.view_plan"]):
+        return context
+    public = Product.objects.public()
+    plans = list(Plan.objects.filter(product__in=public).select_related("product"))
+    soon = timezone.now() + ENDING_SOON
+    on_sale = [plan for plan in plans if plan.promotion_is_active]
     context["attention"] = {
         "published": public.count(),
         "on_sale": len(on_sale),
