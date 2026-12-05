@@ -1,4 +1,8 @@
 (() => {
+  // A refusal or an applied code with details typed is answered in place, leaving a POST in
+  // history: a reload would resubmit it and Back would hit ERR_CACHE_MISS. Asked by GET instead,
+  // the page loses only what was typed, which the session must not hold in plain text.
+  history.replaceState(history.state, '', location.href);
   const root = document.querySelector('[data-checkout-login]');
   if (!root) {
     const error = document.querySelector('[data-checkout-error]')
