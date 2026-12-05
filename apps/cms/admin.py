@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django import forms
 from django.conf import settings
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
@@ -12,14 +13,26 @@ from django.utils.html import format_html
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
+from unfold.widgets import UnfoldAdminTextareaWidget
 
 from apps.cms.models import Page
 from apps.cms.views import page_response
 from apps.core.formatting import format_jalali
 
 
+class PageForm(forms.ModelForm):
+    class Meta:
+        # Up to 300 characters do not fit a one-line box; a phone showed the middle of it.
+        widgets = {"description": UnfoldAdminTextareaWidget(attrs={"rows": 2})}
+
+    def clean_description(self) -> str:
+        # A line break has no place in the summary a search result and a link preview quote.
+        return " ".join(self.cleaned_data["description"].split())
+
+
 @admin.register(Page)
 class PageAdmin(ModelAdmin):
+    form = PageForm
     list_display = ("title", "is_published", "modified")
     list_filter = ("is_published",)
     search_fields = ("title", "body")
