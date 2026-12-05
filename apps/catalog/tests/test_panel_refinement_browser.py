@@ -19,7 +19,7 @@ def test_composite_promotion_fields_have_one_context_note(open_panel, product):
     for name in ["promo_starts_at", "promo_ends_at"]:
         assert (
             page.locator(f"#id_{name}_0").evaluate(
-                "e=>e.closest('.field-line').querySelectorAll('.field-placement').length"
+                "e=>e.closest('.field-line').querySelectorAll('.placement-note').length"
             )
             == 1
         )

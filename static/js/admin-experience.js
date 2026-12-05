@@ -117,7 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const guide = () => {
     const specs = form.querySelector('#specs-group');
     if (specs && !specs.querySelector('#spec-placement-note')) {
-      const note=document.createElement('p');note.id='spec-placement-note';note.className='field-placement';
+      const note=document.createElement('p');note.id='spec-placement-note';note.className='placement-note';
       note.textContent=placements['specs.title'][1]+' · '+placements['specs.is_key'][1];specs.prepend(note);
     }
     for (const control of form.querySelectorAll('input[name],textarea[name],select[name]')) {
@@ -133,8 +133,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const line=control.closest('.field-line');
       const fieldContainer = line?.querySelector(':scope > .grow') || control.closest('td,.field-box') || control.parentElement;
-      if ([...fieldContainer.querySelectorAll(':scope > .field-placement')].some(note => note.dataset.placementField === field)) continue;
-      const note = document.createElement('div');note.className='field-placement';
+      if ([...fieldContainer.querySelectorAll(':scope > .placement-note')].some(note => note.dataset.placementField === field)) continue;
+      const note = document.createElement('div');note.className='placement-note';
       note.dataset.placementField = field;
       if (match?.[1] !== 'specs') {const explanation = document.createElement('p');explanation.textContent=placement[1];note.append(explanation);}
       if (placement[0]) {
@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
   form.addEventListener('input',stale);form.addEventListener('change',stale);
   let pending = false;
   new MutationObserver(mutations=>{
-    if (mutations.every(m=>[...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===3 || n.classList?.contains('field-placement')))) return;
+    if (mutations.every(m=>[...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===3 || n.classList?.contains('placement-note')))) return;
     if (pending) return;
     pending=true;queueMicrotask(()=>{pending=false;guide();stale();});
   }).observe(form,{childList:true,subtree:true});

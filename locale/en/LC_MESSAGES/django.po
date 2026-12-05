@@ -2993,3 +2993,33 @@ msgstr "Signing in to the panel needs a password, and each section has its own p
 
 msgid "خانه"
 msgstr "Home"
+
+msgid "زیر بخش اول صفحه"
+msgstr "Below the first section"
+
+msgid "میان دسته‌بندی‌ها"
+msgstr "Between the categories"
+
+msgid "آبی پرم‌شاپ"
+msgstr "PremShop blue"
+
+msgid "سبز زمردی"
+msgstr "Emerald green"
+
+msgid "ذغالی"
+msgstr "Charcoal"
+
+msgid "نارنجی"
+msgstr "Orange"
+
+msgid "زیرتیتر"
+msgstr "Subtitle"
+
+msgid "توضیح کوتاه زیر تیتر؛ اگر خالی بماند نمایش داده نمی‌شود."
+msgstr "A short line under the heading; left empty, it is not shown."
+
+msgid "جایگاه نمایش"
+msgstr "Placement"
+
+msgid "رنگ‌بندی"
+msgstr "Color scheme"

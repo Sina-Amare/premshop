@@ -61,8 +61,8 @@ html body:has(#login-form) input{background:var(--panel-surface)}
 .order-input-action{display:inline-flex;align-items:center;min-height:44px}
 .order-history>.order-input-action{margin-block:16px}
 .snapshot-toolbar button:hover,.snapshot-panel button:hover{border-color:var(--panel-accent)}
-.field-placement{font-size:12px;line-height:1.9;color:var(--panel-text);margin-top:7px;max-width:600px}
-.field-placement button{display:inline-block;min-height:32px;cursor:pointer;color:var(--panel-accent);font-size:12px}
+.placement-note{font-size:12px;line-height:1.9;color:var(--panel-text);margin-top:7px;max-width:600px}
+.placement-note button{display:inline-block;min-height:32px;cursor:pointer;color:var(--panel-accent);font-size:12px}
 .snapshot-panel{display:flex;flex-direction:column;min-width:0;height:min(640px,75dvh);min-height:320px;background:var(--panel-surface);border:1px solid var(--panel-line);border-radius:8px;overflow:hidden;scroll-margin-top:80px}
 .snapshot-panel[hidden]{display:none}
 .snapshot-panel header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--panel-line)}
