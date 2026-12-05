@@ -12,6 +12,12 @@ from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 
+SETTLED = """() => {
+    const toast = document.querySelector('#cart-toast').getBoundingClientRect();
+    return toast.top >= document.querySelector('.v-header').getBoundingClientRect().bottom + 8;
+}"""
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
     browser, live_server, plan, width, tmp_path
@@ -45,6 +51,9 @@ def test_untimed_cart_keeps_unavailable_selections_until_explicit_removal(
         page.locator(".buybox__cta").click()
         expect(page.locator("#cart-toast")).to_be_visible()
         expect(page.locator("#cart-toast .cart-toast__art")).to_be_visible()
+        # The header can still settle a frame after the toast shows, and the toast follows it:
+        # the toast's settled place is checked, not the frame it appeared in.
+        page.wait_for_function(SETTLED)
         toast = page.locator("#cart-toast").bounding_box()
         header = page.locator(".v-header").bounding_box()
         purchase = page.locator(".buybox__cart").bounding_box()
