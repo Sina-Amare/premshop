@@ -90,6 +90,10 @@ def test_with_no_bot_neither_entry_point_offers_telegram_or_takes_it(client):
     assert len(sms.outbox) == 1
 
 
+def test_with_no_bot_the_checkout_code_step_links_no_bare_bot(client):
+    assert 'href="https://t.me/"' not in client.get(reverse("checkout")).content.decode()
+
+
 @pytest.mark.parametrize("state", ["sms", "unknown", "unlinked", "linked"])
 def test_the_fifth_wrong_code_ends_the_page_alike_for_every_number(client, queued, sent, state):
     """The server deletes a code at its fifth wrong guess. The page counts only its own

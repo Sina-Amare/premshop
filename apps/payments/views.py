@@ -1,6 +1,5 @@
 import uuid
 
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ValidationError
@@ -10,6 +9,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from apps.accounts import telegram
 from apps.accounts.forms import CodeForm, PhoneForm
 from apps.cart.services import cart_summary, get_cart
 from apps.orders import holiday
@@ -114,7 +114,7 @@ def _page(
             "form": form,
             "cart": summary,
             "phone_form": PhoneForm(),
-            "telegram_bot_url": f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}",
+            "telegram_bot_url": telegram.bot_url(),
             "code_form": CodeForm(),
         },
         status=status,
