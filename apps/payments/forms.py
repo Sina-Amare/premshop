@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from apps.accounts.forms import EmailField
 from apps.accounts.models import User
 from apps.accounts.otp import GMAIL_ERROR, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
@@ -157,7 +158,7 @@ class CheckoutForm(forms.Form):
             }
         ),
     )
-    email = forms.EmailField(
+    email = EmailField(
         label="ایمیل (اختیاری)",
         max_length=254,
         required=False,
