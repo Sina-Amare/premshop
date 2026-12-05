@@ -192,3 +192,26 @@ def test_an_account_with_no_name_and_no_address_still_opens_the_panel(client):
     )
     body = client.get(reverse("admin:index")).content.decode()
     assert "person</span>" in body
+
+
+def test_the_no_access_notice_keeps_an_address_as_written_and_a_number_in_the_panels_digits(
+    client,
+):
+    """The sign-in page tells a signed-in account that lost panel access who it is: an email
+    loses its digits to a blanket conversion, and English shows a number in Persian digits."""
+    for username, kwargs in (
+        ("sina0263@example.test", {}),
+        (None, {"phone": "09125557788"}),
+    ):
+        user = User.objects.create_user(username, is_staff=True, **kwargs)
+        client.force_login(user)
+        User.objects.filter(pk=user.pk).update(is_staff=False)
+        english(client)
+        body = client.get(reverse("admin:login")).content.decode()
+        assert (username or kwargs["phone"]) in body, (username, kwargs)
+        assert not re.search("[۰-۹]", body.split("<form", 1)[0]), username
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fa"
+        body = client.get(reverse("admin:login")).content.decode()
+        expected = username or "۰۹۱۲۵۵۵۷۷۸۸"
+        assert expected in body, (username, kwargs)
+        client.logout()
