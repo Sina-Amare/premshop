@@ -6,23 +6,46 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('catalog', '0044_panel_names'),
+        ("catalog", "0044_panel_names"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='banner',
-            name='placement',
-            field=models.CharField(choices=[('top', 'زیر بخش اول صفحه'), ('mid', 'میان دسته\u200cبندی\u200cها')], default='top', max_length=12, verbose_name='جایگاه نمایش'),
+            model_name="banner",
+            name="placement",
+            field=models.CharField(
+                choices=[("top", "زیر بخش اول صفحه"), ("mid", "میان دسته\u200cبندی\u200cها")],
+                default="top",
+                max_length=12,
+                verbose_name="جایگاه نمایش",
+            ),
         ),
         migrations.AddField(
-            model_name='banner',
-            name='subtitle',
-            field=models.CharField(blank=True, default='', help_text='توضیح کوتاه زیر تیتر؛ اگر خالی بماند نمایش داده نمی\u200cشود.', max_length=140, verbose_name='زیرتیتر'),
+            model_name="banner",
+            name="subtitle",
+            field=models.CharField(
+                blank=True,
+                default="",
+                help_text="توضیح کوتاه زیر تیتر؛ اگر خالی بماند نمایش داده نمی\u200cشود.",
+                max_length=140,
+                verbose_name="زیرتیتر",
+            ),
         ),
         migrations.AddField(
-            model_name='banner',
-            name='tone',
-            field=models.CharField(choices=[('cobalt', 'آبی پرم\u200cشاپ'), ('emerald', 'سبز زمردی'), ('berry', 'زرشکی'), ('plum', 'بنفش'), ('graphite', 'ذغالی'), ('amber', 'نارنجی')], default='cobalt', max_length=16, verbose_name='رنگ\u200cبندی'),
+            model_name="banner",
+            name="tone",
+            field=models.CharField(
+                choices=[
+                    ("cobalt", "آبی پرم\u200cشاپ"),
+                    ("emerald", "سبز زمردی"),
+                    ("berry", "زرشکی"),
+                    ("plum", "بنفش"),
+                    ("graphite", "ذغالی"),
+                    ("amber", "نارنجی"),
+                ],
+                default="cobalt",
+                max_length=16,
+                verbose_name="رنگ\u200cبندی",
+            ),
         ),
     ]
