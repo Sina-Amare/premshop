@@ -145,6 +145,30 @@ input[type="url"],
 /* Explicit alignment. text-left means "the start of the line", which in a
    Persian panel is the right. */
 [dir="rtl"] .text-left { text-align: right; }
+
+/* The transfer widget's boxes run right to left (available on the right), so «add»
+   points left; below 48rem they stack, and the two arrows point down and up. Unfold's
+   glyphs are for the other direction, and its own rule is one class shallower. */
+html[dir="rtl"] .selector-add:after { content: "arrow_back"; }
+html[dir="rtl"] .selector-remove:after { content: "arrow_forward"; }
+@media (max-width: 47.99rem) {
+  html[dir] .selector-add:after { content: "arrow_downward"; }
+  html[dir] .selector-remove:after { content: "arrow_upward"; }
+}
+
+/* The calendar's month buttons follow its weekday grid: previous on the right. */
+html[dir="rtl"] .calendarnav-previous { left: auto; right: 0; margin-left: 0; margin-right: 0.5rem; }
+html[dir="rtl"] .calendarnav-next { right: auto; left: 0; margin-right: 0; margin-left: 0.5rem; }
+html[dir="rtl"] .calendarnav-previous:after { content: "navigate_next"; }
+html[dir="rtl"] .calendarnav-next:after { content: "navigate_before"; }
+
+/* Unfold's resize handle sits at right: -3px, the outer edge of a sidebar docked right. */
+.panel-resize { right: -3px; }
+[dir="rtl"] .panel-resize { right: auto; left: -3px; }
+
+/* The gap after a page number is on its inline end, so the count's hyphen is not flush. */
+.panel-page-num { padding-inline-end: 1rem; }
+.panel-page-num--last { padding-inline-end: 0.5rem; }
 [dir="rtl"] .text-right { text-align: left; }
 /* The responsive variants are separate class names, so the rules above do not
    reach them. Unfold writes `text-right lg:text-left` on the list's header
@@ -411,13 +435,15 @@ input.vTimeField {
   }
 }
 @media (max-width: 63.99rem) {
-  #changelist .overflow-x-auto {
+  #changelist .overflow-x-auto,
+  .panel-history-scroll:not(.review-history) {
     animation: panel-scroll-fade linear both;
     animation-timeline: scroll(self inline);
     -webkit-mask-image: linear-gradient(to left, #000 calc(100% - var(--panel-scroll-fade)), transparent);
     mask-image: linear-gradient(to left, #000 calc(100% - var(--panel-scroll-fade)), transparent);
   }
-  [dir="ltr"] #changelist .overflow-x-auto {
+  [dir="ltr"] #changelist .overflow-x-auto,
+  [dir="ltr"] .panel-history-scroll:not(.review-history) {
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--panel-scroll-fade)), transparent);
     mask-image: linear-gradient(to right, #000 calc(100% - var(--panel-scroll-fade)), transparent);
   }

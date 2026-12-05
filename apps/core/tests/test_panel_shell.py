@@ -6,6 +6,7 @@ import re
 
 import pytest
 from django.conf import settings
+from django.contrib import admin
 from django.test import Client
 from django.urls import reverse
 
@@ -102,3 +103,13 @@ def test_the_sidebar_names_an_account_by_its_number_in_persian_digits(client, op
 def test_the_sidebar_leaves_the_digits_of_an_address_alone(client):
     client.force_login(User.objects.create_superuser("digit7@example.test"))
     assert "digit7@example.test" in client.get(reverse("admin:index")).content.decode()
+
+
+def test_page_numbers_are_spaced_on_their_inline_end(client, operator, monkeypatch):
+    """Unfold's pr-2 and pr-4 are the right side, which in RTL is the side before the
+    next number, so the last one touched the count's hyphen."""
+    monkeypatch.setattr(admin.site._registry[User], "list_per_page", 2)
+    for n in range(4):
+        User.objects.create_user(f"page{n}@example.test")
+    body = client.get(reverse("admin:accounts_user_changelist")).content.decode()
+    assert "panel-page-num--last" in body and "pr-4" not in body and "pr-2" not in body

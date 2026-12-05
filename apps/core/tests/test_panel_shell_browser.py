@@ -5,9 +5,12 @@ no Tab ever lands on, so each of these was a mouse-only control."""
 from __future__ import annotations
 
 import pytest
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.contenttypes.models import ContentType
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
+from apps.catalog.models import Product
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 
@@ -144,3 +147,71 @@ def test_a_phone_list_card_shows_the_whole_cell_and_holds_a_long_address(open_pa
         table = users.locator("#result_list")
         assert table.evaluate("e => e.scrollWidth <= e.parentElement.clientWidth + 1"), width
         assert table.evaluate("e => e.getBoundingClientRect().right <= innerWidth + 1"), width
+
+
+def after(page, selector: str, prop: str = "content") -> str:
+    return page.evaluate(
+        "([s, p]) => getComputedStyle(document.querySelector(s), '::after')[p]", [selector, prop]
+    )
+
+
+def test_the_transfer_widget_and_the_calendar_run_the_way_the_page_reads(open_panel):
+    """Unfold's arrows point as an English page reads: in RTL «add» pointed away from
+    the box it fills, and the stacked phone layout kept them sideways."""
+    page = open_panel("/admin/orders/discountcode/add/")
+    assert after(page, ".selector-add") == '"arrow_back"'
+    assert after(page, ".selector-remove") == '"arrow_forward"'
+    page.locator("a[id^='calendarlink']").first.click()
+
+    def left_of(name):
+        return page.evaluate(
+            "n => document.querySelector(`.calendarnav-${n}`).getBoundingClientRect().left", name
+        )
+
+    assert left_of("previous") > left_of("next"), "previous month sits on the right"
+
+    phone = open_panel("/admin/orders/discountcode/add/", 390)
+    assert after(phone, ".selector-add") == '"arrow_downward"'
+    assert after(phone, ".selector-remove") == '"arrow_upward"'
+
+
+def test_the_sidebar_is_resized_from_its_own_edge_in_rtl(open_panel):
+    page = open_panel("/admin/")
+    handle = page.locator("#nav-sidebar .panel-resize")
+    side = page.locator("#nav-sidebar").bounding_box()
+    grip = handle.bounding_box()
+    assert abs(grip["x"] + grip["width"] / 2 - side["x"]) <= 6, "the handle is on the inner edge"
+
+    page.mouse.move(grip["x"] + grip["width"] / 2, 300)
+    page.mouse.down()
+    page.mouse.move(1440 - 300, 300, steps=4)
+    page.mouse.up()
+    assert abs(page.locator("#nav-sidebar").bounding_box()["width"] - 300) <= 3
+
+
+def test_the_sign_in_title_is_no_link_coloured(browser, live_server):
+    page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+    page.goto(live_server.url + "/admin/login/")
+    brand = page.evaluate(
+        "getComputedStyle(document.querySelector('.panel-login-brand bdi')).color"
+    )
+    title = page.evaluate(
+        "getComputedStyle(document.querySelector('.panel-login-brand ~ div h1 > span:last-child')).color"
+    )
+    assert title == brand
+
+
+def test_a_history_table_shows_its_fade_where_it_scrolls(open_panel, product):
+    LogEntry.objects.create(
+        user=User.objects.get(email="operator@example.test"),
+        content_type=ContentType.objects.get_for_model(Product),
+        object_id=product.pk,
+        object_repr=str(product),
+        action_flag=CHANGE,
+        change_message="x",
+    )
+    page = open_panel(f"/admin/catalog/product/{product.pk}/history/", 390)
+    name = page.evaluate(
+        "getComputedStyle(document.querySelector('.panel-history-scroll')).animationName"
+    )
+    assert name == "panel-scroll-fade"
