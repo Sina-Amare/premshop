@@ -1032,13 +1032,30 @@ def _policy_snapshot() -> dict[str, Any]:
     ).values("slug", "title", "body")
     snapshot = {}
     for page in pages:
-        facts = {"title": page["title"], "body": page["body"]}
+        body = page["body"]
+        if page["slug"] == Page.Slug.CONTACT:
+            body = f"{body}\n\n{_support_channels()}".lstrip()
+        facts = {"title": page["title"], "body": body}
         content = json.dumps(facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         snapshot[page["slug"]] = {
             **facts,
             "content_hash": hashlib.sha256(content.encode()).hexdigest(),
         }
     return snapshot
+
+
+def _support_channels() -> str:
+    """The section templates/cms/page.html prints under the contact page, as Markdown,
+    so the saved page holds the channels the buyer was shown, not only the text."""
+    channels = support.details()
+    lines = [
+        "## راه‌های ارتباط با پشتیبانی",
+        f"{channels['hours']} به وقت تهران",
+        f"[تلگرام: {channels['telegram']}]({channels['telegram_url']})",
+    ]
+    if channels["email"]:
+        lines.append(f"[ایمیل: {channels['email']}](mailto:{channels['email']})")
+    return "\n\n".join(lines)
 
 
 def _code_name(value: str) -> str:
