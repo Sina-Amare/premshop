@@ -137,3 +137,49 @@ def test_the_panel_finds_a_customer_and_their_orders_by_any_spelling_of_the_numb
 
     assert order in orders.context["cl"].result_list
     assert customer in customers.context["cl"].result_list
+
+
+def test_a_gateway_payment_without_a_recorder_prints_no_none_and_no_blank_reference(
+    client, buyer, plan
+):
+    from apps.payments.models import Payment
+
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    Payment.objects.create(order=order, method=Payment.Method.GATEWAY, amount=Decimal("200000"))
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+
+    text = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
+
+    assert "پرداخت‌های سفارش" in text
+    assert "None" not in text
+    assert "ثبت‌کننده" not in text and "شماره‌ی پیگیری بانک" not in text
+
+
+def test_the_reconciliation_totals_are_laid_out_as_labelled_figures(client):
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+
+    text = client.get(reverse("admin:orders_order_reconciliation")).content.decode()
+
+    assert '<dl class="report-facts">' in text
+    assert text.count("<dt>") == 3 and text.count("<dd>") == 3
+
+
+@pytest.mark.parametrize(
+    "token, tone",
+    [("ABCD EFGH JK23", "problem"), (None, "done")],
+)
+def test_the_support_match_result_is_a_toned_box_under_a_header(client, buyer, token, tone):
+    from apps.orders.models import OrderSupportIdentifier
+
+    order = Order.objects.create(user=buyer, subtotal=0, total_amount=0)
+    identifier = OrderSupportIdentifier.objects.create(order=order)
+    client.force_login(User.objects.create_superuser("operator@example.test"))
+
+    response = client.post(
+        reverse("admin:orders_order_support_match", args=[order.pk]),
+        {"support_token": token or identifier.grouped_token},
+    )
+
+    text = response.content.decode()
+    assert '<header><h1 id="support-match-title">' in text
+    assert f'class="report-result" role="status" data-tone="{tone}"' in text

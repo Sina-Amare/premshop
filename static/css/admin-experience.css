@@ -122,7 +122,7 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .delivery-actions{display:flex;flex-wrap:wrap;gap:12px;margin-block:16px}
 .delivery-error{color:var(--panel-danger);margin-block:16px;line-height:1.9}
 @media(max-width:1023px){.delivery-columns,.delivery-line{grid-template-columns:minmax(0,1fr)}}
-.order-history h2{font:600 15px/1.8 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink);margin:0}
+.order-history :is(h1,h2){font:600 15px/1.8 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink);margin:0}
 .saved-conditions{min-inline-size:0;overflow-wrap:anywhere;line-height:1.9}
 .saved-conditions details{margin-block:12px;min-inline-size:0}
 .saved-conditions summary{cursor:pointer;min-block-size:44px;padding-block:10px;color:var(--panel-ink)}

@@ -19,8 +19,8 @@
   {% for payment in payment_history %}
     <article class="saved-purchase">
       <p>{{ payment.get_method_display }}، <span class="order-status" data-tone="{{ payment|payment_tone }}">{{ payment.get_status_display }}</span>، {{ payment.amount|toman }}</p>
-      <p>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></p>
-      <p>{% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ payment.matched_by }}</bdi>{% if payment.verified_at %}، {{ payment.verified_at|jalali }}، {{ payment.verified_at|date:"H:i"|fa_digits }}{% endif %}</p>
+      {% if payment.bank_ref %}<p>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></p>{% endif %}
+      {% if payment.matched_by or payment.verified_at %}<p>{% if payment.matched_by %}{% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ payment.matched_by }}</bdi>{% if payment.verified_at %}، {% endif %}{% endif %}{% if payment.verified_at %}{{ payment.verified_at|jalali }}، {{ payment.verified_at|date:"H:i"|fa_digits }}{% endif %}</p>{% endif %}
     </article>
   {% endfor %}
   {% if can_record_payment %}<a class="order-input-action" href="{% url 'admin:orders_order_record_manual_payment' original.pk %}">{% translate "ثبت پرداخت خارج از درگاه" %}</a>{% endif %}
