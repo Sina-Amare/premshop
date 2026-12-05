@@ -17,7 +17,7 @@ from apps.accounts.models import User
 from apps.catalog.models import Category, Plan, Product
 from apps.cms.models import Page
 from apps.core.tests.test_accessibility_browser import STYLED, context_for
-from apps.core.tests.test_phone_layout_browser import shop  # noqa: F401
+from apps.core.tests.test_phone_layout_browser import shop as shop
 from apps.orders import services
 from apps.orders.tests.test_paid_cancellation import paid_order
 
@@ -36,7 +36,7 @@ def open_page(browser, live_server, width, path, customer=None, height=900):
 
 @pytest.mark.parametrize("width", [390, 1440])
 def test_the_focused_skip_link_is_painted_above_the_sticky_header(
-    browser, live_server, shop, width  # noqa: F811
+    browser, live_server, shop, width
 ):
     context, page = open_page(browser, live_server, width, "/")
     try:
@@ -82,7 +82,7 @@ LEGAL_READ = """() => {
 
 @pytest.mark.parametrize("width", [390, 1440])
 def test_a_legal_page_has_visible_links_one_row_headings_and_no_empty_strip(
-    browser, live_server, shop, width  # noqa: F811
+    browser, live_server, shop, width
 ):
     Page.objects.filter(slug=Page.Slug.TERMS).update(body=LEGAL)
     context, page = open_page(browser, live_server, width, "/terms/")
@@ -112,9 +112,7 @@ CONTRAST = """() => {
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_the_offers_banner_line_reads_at_aa_contrast(
-    browser, live_server, shop, width
-):  # noqa: F811
+def test_the_offers_banner_line_reads_at_aa_contrast(browser, live_server, shop, width):
     context, page = open_page(browser, live_server, width, "/")
     try:
         assert page.evaluate(CONTRAST) >= 4.5
@@ -131,7 +129,7 @@ def add_to_cart(page):
     "slug,letter", [("chatgpt-plus", "C"), ("jetbrains-all-products-pack", "J")]
 )
 def test_the_toast_names_its_link_and_marks_a_product_that_has_no_picture(
-    browser, live_server, shop, slug, letter  # noqa: F811
+    browser, live_server, shop, slug, letter
 ):
     context, page = open_page(browser, live_server, 390, f"/p/{slug}/")
     try:
@@ -151,9 +149,7 @@ def test_the_toast_names_its_link_and_marks_a_product_that_has_no_picture(
         context.close()
 
 
-def test_the_toast_keeps_below_the_header_when_the_header_slides_back(
-    browser, live_server, shop
-):  # noqa: F811
+def test_the_toast_keeps_below_the_header_when_the_header_slides_back(browser, live_server, shop):
     context, page = open_page(browser, live_server, 390, "/p/chatgpt-plus/", height=600)
     try:
         header = page.locator(".v-header")
@@ -196,9 +192,7 @@ def test_a_category_ends_with_a_full_row_and_its_intro_rule_spans_the_page(brows
         context.close()
 
 
-def test_an_odd_number_of_phone_facts_leaves_no_empty_slot(
-    browser, live_server, shop
-):  # noqa: F811
+def test_an_odd_number_of_phone_facts_leaves_no_empty_slot(browser, live_server, shop):
     context, page = open_page(browser, live_server, 390, "/p/chatgpt-plus/")
     try:
         facts = page.locator(".pdp__facts .fact")
@@ -211,7 +205,7 @@ def test_an_odd_number_of_phone_facts_leaves_no_empty_slot(
         context.close()
 
 
-def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, shop):  # noqa: F811
+def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, shop):
     context, page = open_page(browser, live_server, 390, "/", height=500)
     try:
         page.locator(".v-mobile-cats summary").first.click()
@@ -225,7 +219,7 @@ def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, sho
 
 
 def test_the_order_status_tabs_are_a_two_by_two_grid_of_full_height_targets(
-    browser, live_server, shop, settings  # noqa: F811
+    browser, live_server, shop, settings
 ):
     settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
     settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
