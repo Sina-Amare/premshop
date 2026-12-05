@@ -130,7 +130,7 @@ html[data-motion=off] .rate__stars label{transition:none}
 .invoice-line__amount strong{display:block;font-size:15px;font-weight:500;line-height:1.8;color:var(--v-ink);white-space:nowrap}
 .order-document>.order-totals .order-total{font-size:15px;font-weight:600}
 .order-document section.order-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px}
-.order-document section.order-line>:not(h2,.order-status){grid-column:1/-1}
+.order-document section.order-line>:not(h2,.badge){grid-column:1/-1}
 .order-document .order-timeline{margin-block-start:4px}
 .order-document .order-timeline li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;padding-block:4px;border:0;font-size:13px}
 .order-document .order-timeline time{display:inline}
@@ -141,10 +141,16 @@ html[data-motion=off] .rate__stars label{transition:none}
 /* A copy button sits beside what it copies; a refused copy shows the whole link, wrapped. */
 .order-actions:has([data-copy-text]){justify-content:flex-start}
 .order-tracking-url{overflow-wrap:anywhere;user-select:all}
+/* The tile is 48px wherever an order row has a 48px track, and in the renewal row. */
+.order-line .checkout-preview__art,.order-renew .checkout-preview__art{inline-size:48px;block-size:48px}
+/* Going back points the other way: its chevron leads the pill as the forward one trails it. */
+.acct__main .order-actions>a:not(.btn)[rel=prev]::after{content:none}
+.acct__main .order-actions>a:not(.btn)[rel=prev]::before{content:"";inline-size:6px;block-size:6px;border-right:2px solid currentColor;border-top:2px solid currentColor;transform:rotate(45deg);transition:transform 140ms}
+.acct__main .order-actions>a:not(.btn)[rel=prev]:hover::before{transform:translateX(3px) rotate(45deg)}
 /* A line's refund is a fact of the line, quieter than its price. */
 [data-line-money] .price__num{font:500 14px/1.8 var(--font-body);color:var(--v-ink)}
 .order-card__foot a{margin-inline-start:auto}
-:is(.order-card,.order-document) p a{color:var(--v-accent);border-bottom:1px solid currentColor}
+:is(.order-card,.order-document) p:not(.order-brand) a{color:var(--v-accent);border-bottom:1px solid currentColor}
 /* The order list's groups are links, so each group has its own address and Back returns to it. */
 .order-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-block:0 20px}
 .order-tabs a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;font-size:14px;color:var(--v-text);background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-sm);text-decoration:none}

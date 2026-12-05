@@ -46,7 +46,7 @@
 <h2 id="order-next-title">این سفارش محصولی ندارد</h2>
 <a class="btn btn--secondary" href="{{ again_url }}">دیدن محصولات</a>
 {% elif card.paid %}
-<h2 id="order-next-title">مبلغی برای بازگشت وجه این سفارش ثبت نشده است</h2>
+<h2 id="order-next-title">این خرید بازگشت وجهی ندارد</h2>
 {% include "orders/_paid_cancel_reason.html" %}
 <p>اگر درباره‌ی لغو یا مبلغ سفارش سؤالی دارید، در <a href="{{ support.telegram_url }}" rel="noopener noreferrer">تلگرام</a> به پشتیبانی پیام بدهید.</p>
 {% elif card.reason == 'operator' %}

@@ -560,6 +560,18 @@ def test_a_claim_reason_is_labelled_as_the_buyers_own_report(client, buyer, plan
     assert reason is not None and reason[1].startswith("علت گزارش شما: ")
 
 
+def test_a_paid_purchase_cancelled_with_no_refund_says_so_on_the_page_and_in_the_bot(
+    client, buyer, plan, operator
+):
+    order, (item,) = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
+    OrderItem.objects.filter(pk=item.pk).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.OPERATOR
+    )
+    screen, _ = telegram_panel.render(buyer, f"o:{order.order_number}")
+    for said in (text(card_of(page(client, buyer, order))), screen):
+        assert "این خرید بازگشت وجهی ندارد" in said and "مبلغی برای بازگشت" not in said
+
+
 def test_each_product_name_in_a_sentence_is_an_isolate_of_its_own(client, buyer, plan, operator):
     """One isolate around «Claude Pro، Apple Gift Card» ran left to right and showed the
     second product first to a reader of the Persian sentence."""
