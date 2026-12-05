@@ -204,7 +204,8 @@ def test_each_state_shows_its_pill_its_fact_and_only_its_own_action(
     assert "#order-help" not in card
     assert body.count('id="support-identifier"') <= 1
     assert "تماس بگیرید" not in body
-    assert ("بله، لغو سفارش" in body) is (state in ("unpaid", "overdue"))
+    # A lapsed order is past cancelling, sweep or no sweep.
+    assert ("بله، لغو سفارش" in body) is (state == "unpaid")
     assert ("فعلاً نیازی نیست کاری انجام دهید." in card) is (
         state in ("queued", "paused", "claimed")
     )
@@ -247,6 +248,20 @@ def test_an_overdue_order_offers_a_new_order_and_no_payment(client, buyer, plan,
     card = card_of(page(client, buyer, order_for_state(buyer, plan, operator, "overdue")))
     assert "ثبت سفارش جدید" in card and plan.product.get_absolute_url() in card
     assert "پرداخت آنلاین" not in card and "data-support-contact" not in card
+
+
+def test_an_overdue_order_before_the_sweep_offers_no_cancel_and_tracks_as_lapsed(
+    client, buyer, plan, operator
+):
+    order = order_for_state(buyer, plan, operator, "overdue")
+    body = page(client, buyer, order)
+    assert "پایان مهلت پرداخت" in body and 'id="order-cancel"' not in body
+    tracking = client.get(reverse("order-tracking", args=[order.tracking_token]))
+    assert "پایان مهلت پرداخت" in tracking.content.decode()
+    assert "در انتظار پرداخت" not in tracking.content.decode()
+    # The control: before its deadline the order may still be cancelled.
+    unpaid = order_for_state(buyer, plan, operator, "unpaid")
+    assert 'id="order-cancel"' in page(client, buyer, unpaid)
 
 
 def test_supply_failure_shows_the_net_paid_amount_and_asks_for_a_card_in_the_customers_name(
