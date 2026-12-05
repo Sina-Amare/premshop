@@ -84,6 +84,8 @@ def test_the_drawer_closes_and_the_search_opens_by_keyboard(open_panel):
 
     page.get_by_role("button", name="منو", exact=True).click()
     search = page.locator("#nav-sidebar button", has_text="جستجو")
+    # A button still hidden by the drawer's opening cannot take focus; Enter would reach the menu.
+    expect(search).to_be_visible()
     search.focus()
     page.keyboard.press("Enter")
     expect(page.locator("#search-input-command")).to_be_focused()
