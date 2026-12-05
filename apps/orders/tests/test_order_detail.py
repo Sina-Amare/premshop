@@ -15,6 +15,8 @@ from apps.core import support
 from apps.core.formatting import format_jalali, format_toman, to_persian_digits
 from apps.orders import holiday, selectors, services, telegram_panel
 from apps.orders.models import DiscountCode, Order, OrderItem, OrderSupportIdentifier
+from apps.orders.tests.test_customer_claim import delivered
+from apps.orders.tests.test_customer_input import waiting
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import act
 from apps.orders.tests.test_input_clock import operator as operator
@@ -513,6 +515,28 @@ def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buy
     assert "زمان تحویل سرویس نمونه، سرویس دوم گذشته است" in said
     assert f"قرار بود تا {when(due)} تحویل بدهیم." in said
     assert "زمان تحویل هر محصول" not in said
+
+
+def test_the_website_form_is_the_only_primary_action_while_every_awaited_item_takes_it(
+    client, buyer, plan, operator
+):
+    order, _ = waiting(buyer, plan, operator)
+    body = page(client, buyer, order)
+    card = card_of(body)
+    assert "data-support-contact" not in card and card.count("btn--primary") == 1
+    # Support's identifier still has its one place, in the order's support record below.
+    assert body.count('id="support-identifier"') == 1 and 'id="support-identifier"' not in card
+
+
+def test_an_order_without_an_identifier_asks_for_its_number_once_in_the_support_block(
+    client, buyer, plan, operator
+):
+    order, _ = delivered(buyer, plan, operator)
+    OrderSupportIdentifier.objects.filter(order=order).delete()
+    body = page(client, buyer, order)
+    said = text(card_of(body))
+    assert said.count("شماره‌ی سفارش را در تلگرام بفرستید.") == 1
+    assert "اگر شناسه را نمی‌بینید" not in body
 
 
 def test_purchases_of_one_plan_are_numbered_where_each_has_a_box_of_its_own(

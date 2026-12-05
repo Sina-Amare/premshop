@@ -69,7 +69,7 @@
 <button type="submit" class="btn btn--primary">ثبت اطلاعات</button>
 </form>{% elif has_site_input or card.state != 'awaiting_input' %}<p>اطلاعات این محصول را همراه شماره‌ی سفارش{% if support_identifier %} و شناسه‌ی پشتیبانی{% endif %} در تلگرام برای پشتیبانی بفرستید.</p>{% endif %}
 </div>{% endfor %}</div>{% endif %}
-{% if card.contact %}{% if card.state == 'delivered' and not card.rejected_at %}<details class="order-contact-more"><summary>مشکلی هست؟</summary>
+{% if contact %}{% if card.state == 'delivered' and not card.rejected_at %}<details class="order-contact-more"><summary>مشکلی هست؟</summary>
 {% include "orders/_support_contact.html" %}</details>{% else %}{% include "orders/_support_contact.html" %}{% endif %}{% endif %}
 </section>
 {% include "orders/_delivery.html" %}
@@ -91,8 +91,8 @@
 {% include "orders/_reviews.html" %}
 <div class="order-records">
 <details class="order-record" id="order-help"><summary>پشتیبانی این سفارش</summary>
-{% if support_identifier and not card.contact %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
-{% if not card.contact %}{% include "orders/_support_identifier.html" %}{% endif %}
+{% if support_identifier and not contact %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
+{% if not contact %}{% include "orders/_support_identifier.html" %}{% endif %}
 <p class="order-support-contacts"><a class="support-tile" href="{{ support.telegram_url }}" rel="noopener noreferrer">{% include 'storefront/icon.html' with name='telegram' %}<span class="support-tile__k" aria-hidden="true">تلگرام</span><bdi dir="ltr">{{ support.telegram }}</bdi></a><a class="support-tile" href="mailto:{{ support.email }}">{% include 'storefront/icon.html' with name='mail' %}<span class="support-tile__k" aria-hidden="true">ایمیل</span><bdi dir="ltr">{{ support.email }}</bdi></a></p>
 <p class="order-support-hours">{% include 'storefront/icon.html' with name='clock' %}پاسخ‌گویی: {{ support.hours }}</p>
 {% if support_identifier %}<details class="order-support-replace"><summary>شناسه را به کسی داده‌اید؟</summary>

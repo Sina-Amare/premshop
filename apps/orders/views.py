@@ -176,6 +176,10 @@ def _render_detail(
         for item in items
         if item.status == OrderItem.Status.AWAITING_INPUT
     ]
+    # The website form is the card's one primary action while every awaited item takes it.
+    on_site = summary["card"]["state"] == "awaiting_input" and all(
+        row["can_submit"] for row in input_requests
+    )
     delivery = _delivery_context(request, summary["order"])
     error = error or _claim_refusal(delivery, claim_error)
     response = render(
@@ -187,6 +191,7 @@ def _render_detail(
             "timeline": customer_timeline(summary["order"]),
             "section": "orders",
             "error": error,
+            "contact": summary["card"]["contact"] and not on_site,
             "delivery_error": delivery_error,
             "input_requests": input_requests,
             "review_items": _review_items(summary["order"], review_error),
