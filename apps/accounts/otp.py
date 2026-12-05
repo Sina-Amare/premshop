@@ -180,8 +180,8 @@ def prepare_login_code(phone: str) -> str:
 
 
 def normalize_email(email: str) -> str:
-    """One spelling of an address everywhere: lowercase, trimmed."""
-    return (email or "").strip().lower()
+    """One spelling of an address everywhere: lowercase, trimmed, ASCII digits."""
+    return normalize_digits(email).lower()
 
 
 GMAIL_ERROR = "ایمیل Gmail را کامل و به شکل name@gmail.com وارد کنید."

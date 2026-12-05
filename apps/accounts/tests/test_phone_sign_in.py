@@ -112,6 +112,14 @@ def test_an_invalid_number_is_refused_before_anything_is_sent(client):
     assert not sms.outbox
 
 
+def test_an_overlong_number_gets_the_number_rule_not_a_latin_count(client):
+    """The field's maxlength stops a browser; a raw post reached Django's own message."""
+    body = ask(client, "0912345678" * 4).content.decode()
+
+    assert "شماره‌ی موبایل باید ۱۱ رقم باشد" in body
+    assert "کاراکتر" not in body and not sms.outbox
+
+
 # --- Budgets ------------------------------------------------------------------
 
 

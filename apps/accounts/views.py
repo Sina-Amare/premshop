@@ -291,11 +291,14 @@ def account(request: HttpRequest) -> HttpResponse:
     adding sections that are genuinely different, not by splitting one.
     """
     user = cast(User, request.user)  # @login_required guarantees this
+    # Read before the form, which writes the posted address onto this same object.
+    had_email = bool(user.email)
     form = ProfileForm(request.POST or None, instance=user)
     if request.method == "POST" and form.is_valid():
         form.save(commit=False).save(update_fields=["email"])
-        saved = "ذخیره شد" if user.email else "حذف شد"
-        messages.success(request, f"ایمیل {saved}.")
+        if user.email or had_email:
+            saved = "ذخیره شد" if user.email else "حذف شد"
+            messages.success(request, f"ایمیل {saved}.")
         return redirect(reverse("account"))
     current = current_order(user)
     return render(
