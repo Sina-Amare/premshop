@@ -19,7 +19,7 @@
 <p class="field__error" id="delivery-code-error" role="alert" hidden></p>
 <button type="submit" class="btn btn--primary">تأیید کد</button></form></li>
 </ol>
-{% else %}<p data-delivery-recovery>{% include "storefront/icon.html" with name="lock" %}برای این سفارش ایمیلی ثبت نشده است. برای دیدن اطلاعات تحویل، به <a href="{{ support.telegram_url }}" rel="noopener noreferrer">پشتیبانی</a> پیام بدهید.</p>
+{% else %}<p data-delivery-recovery>{% include "storefront/icon.html" with name="lock" %}<span>برای این سفارش ایمیلی ثبت نشده است. برای دیدن اطلاعات تحویل، به <a href="{{ support.telegram_url }}" rel="noopener noreferrer">پشتیبانی</a> پیام بدهید.</span></p>
 {% endif %}</div>
 {% endif %}
 {% for row in delivery_rows %}

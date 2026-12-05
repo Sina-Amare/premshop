@@ -3,7 +3,7 @@
 its specs as rows, and every long text folded under its own title, so opening the record never dumps a wall of text.
 The panel renders orders/_product_conditions.html instead.{% endcomment %}
 {% for group in groups %}{% for line in group.lines %}<section class="order-terms__item">
-<p class="order-terms__name"><bdi>{{ line.facts.name }}</bdi>، <bdi>{{ line.facts.plan_title }}</bdi></p>
+<p class="order-terms__name"><span><bdi>{{ line.facts.name }}</bdi>، <bdi>{{ line.facts.plan_title }}</bdi></span></p>
 <div class="saved-product">
 {% if line.delivery or line.facts.delivery_note or line.facts.delivery_hours or line.warranty or line.facts.telegram_required %}<ul class="terms-facts">
 {% if line.delivery %}<li>{% include 'storefront/icon.html' with name='gift' %}<span><span class="terms-facts__k">{% translate "روش تحویل" %}:</span> {{ line.delivery }}</span></li>{% endif %}
