@@ -198,6 +198,8 @@ html.dark .field-image img{padding:4px;border-radius:6px}
 
 .app-cms .field-body textarea{min-block-size:60vh;inline-size:100%;max-inline-size:none;line-height:1.9}
 .app-cms .field-body .flex-grow,.app-cms .field-body .max-w-2xl{max-inline-size:none}
+/* A published page shown read-only keeps the body's own line breaks, as the textarea did. */
+.app-cms .field-body .readonly{white-space:pre-wrap;line-height:1.9}
 
 .order-queue-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-block-end:12px}
 .order-queue-tabs a{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-line);border-radius:6px;color:var(--panel-accent)}
