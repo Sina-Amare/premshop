@@ -18,13 +18,13 @@ from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import ModelAdmin
 from unfold.forms import AuthenticationForm
 
 from apps.accounts import services
 from apps.accounts.models import User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.core import ratelimit
+from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.formatting import format_jalali, to_panel_digits, to_persian_digits
 
@@ -97,7 +97,7 @@ class UserForm(forms.ModelForm):
 
 
 @admin.register(User)
-class UserAdmin(ModelAdmin):
+class UserAdmin(HideLinkRows):
     form = UserForm
     list_display = ["number", "email", "is_verified", "joined", "is_active", "is_staff"]
     # An account with no number would open only from a dash; its address opens it too.

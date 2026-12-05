@@ -41,3 +41,14 @@ def test_a_refused_save_keeps_the_page_named_for_the_saved_account(client, opera
     # The title and the crumb come before the form, whose field keeps what was typed.
     header = body.split('name="phone"', 1)[0]
     assert "09125556677" in header and "09128889900" not in header
+
+
+def test_deleting_an_account_lists_no_permission_link_rows(client, operator):
+    """«User_user_permissions object (207)» under a table name built from English."""
+    from django.contrib.auth.models import Permission
+
+    staff = User.objects.create_user("staffer@example.test", "x", is_staff=True)
+    staff.user_permissions.set(Permission.objects.filter(codename__in=["view_order", "view_user"]))
+    body = client.get(reverse("admin:accounts_user_delete", args=[staff.pk])).content.decode()
+    assert "staffer@example.test" in body, "positive control: the confirmation is shown"
+    assert "User_user_permissions" not in body and "user_permissions" not in body
