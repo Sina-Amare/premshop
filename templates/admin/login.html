@@ -32,7 +32,7 @@ arrow points the way a Persian reader moves.
             {% comment %}An account that lost panel access hears why before it signs in, and a
             refused sign-in says only that it was refused.{% endcomment %}
             {% if user.is_authenticated and not form.non_field_errors %}
-                {% blocktranslate trimmed asvar message with username=username|fa_digits %}
+                {% blocktranslate trimmed asvar message with username=username|panel_name %}
                     You are authenticated as {{ username }}, but are not authorized to
                     access this page. Would you like to login to a different account?
                 {% endblocktranslate %}

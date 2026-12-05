@@ -63,6 +63,7 @@ from apps.core.formatting import (
     format_countdown,
     format_jalali,
     format_toman,
+    to_panel_digits,
     to_persian_digits,
 )
 from apps.core.richtext import isolate_latin
@@ -1113,9 +1114,9 @@ class BannerForm(forms.ModelForm):
                 "PNG،‏ JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، "
                 "با نسبت %(ratio)s به ۱."
             ) % {
-                "width": to_persian_digits(spec.width),
-                "height": to_persian_digits(spec.height),
-                "ratio": to_persian_digits(spec.width // spec.height),
+                "width": to_panel_digits(spec.width),
+                "height": to_panel_digits(spec.height),
+                "ratio": to_panel_digits(spec.width // spec.height),
             }
             self.fields[name].help_text = f"{demand} {self.fields[name].help_text}".strip()
         # The model spells it ذغالی (and a changed choice label is a migration);

@@ -140,3 +140,25 @@ def test_report_groups_orders_and_counts_the_periods_money(client, operator, buy
     assert response.context["products"][0]["count"] == 1
     # An unknown period falls back to the default rather than failing.
     assert client.get(reverse("admin:orders_order_report"), {"period": "x"}).status_code == 200
+
+
+def test_lookup_names_an_account_without_changing_the_digits_of_its_address(client, plan):
+    """A reader who may not see accounts gets the account's name, and an address keeps the
+    digits it was written with; a mobile number follows the panel's language."""
+    from django.conf import settings
+    from django.contrib.auth.models import Permission
+
+    reader = User.objects.create_user(phone="09125554433", is_staff=True)
+    reader.user_permissions.add(Permission.objects.get(codename="view_order"))
+    client.force_login(reader)
+    by_mail = User.objects.create_user("sina0263@example.test")
+    by_phone = User.objects.create_user("buyer@example.test", phone="09125557788")
+    payer = User.objects.create_superuser("payer@example.test")
+    mail_order, _items = paid_order(by_mail, payer, [OrderLine(plan, 1)])
+    phone_order, _items = paid_order(by_phone, payer, [OrderLine(plan, 1)])
+
+    body = lookup(client, mail_order.support_identifier.support_token).content.decode()
+    assert "sina0263@example.test" in body and "۰۲۶۳" not in body
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+    body = lookup(client, phone_order.support_identifier.support_token).content.decode()
+    assert "09125557788" in body and "۰۹۱۲۵۵۵۷۷۸۸" not in body

@@ -132,15 +132,15 @@ class PanelSite(UnfoldAdminSite):
             cache.set(key, results, timeout=5 * 60)
         per_page = 100
         paginator = Paginator(results, per_page)
-        page = int(request.GET.get("page", 1))
+        results_page = paginator.get_page(request.GET.get("page"))
         return TemplateResponse(
             request,
             template="unfold/helpers/command_results.html",
             context={
                 "search_term": term,
                 "page_obj": paginator,
-                "results": paginator.page(page),
-                "page_counter": (page - 1) * per_page,
+                "results": results_page,
+                "page_counter": (results_page.number - 1) * per_page,
                 "execution_time": time.time() - started,
                 "command_show_history": self._get_value(
                     self._get_config("COMMAND", request).get("show_history"), request
