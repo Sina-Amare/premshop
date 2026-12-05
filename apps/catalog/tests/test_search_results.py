@@ -21,7 +21,9 @@ def catalogue(count: int) -> None:
         Plan.objects.create(product=product, title="۱ ماهه", cost_price=1, sale_price=100000)
 
 
-@pytest.mark.parametrize(("count", "capped"), [(SEARCH_RESULT_CAP, False), (SEARCH_RESULT_CAP + 1, True)])
+@pytest.mark.parametrize(
+    ("count", "capped"), [(SEARCH_RESULT_CAP, False), (SEARCH_RESULT_CAP + 1, True)]
+)
 def test_the_results_say_when_they_are_only_the_first_page(client, count, capped):
     catalogue(count)
 

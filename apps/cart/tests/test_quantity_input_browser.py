@@ -62,7 +62,9 @@ def test_the_cart_quantity_takes_persian_digits_and_a_wrong_count_is_refused_in_
         expect(page.locator(f'[data-cart-plan="{plan.pk}"] [name=step][value="1"]')).to_be_enabled()
 
         field.fill("999")
-        expect(page.locator(f'[data-cart-plan="{plan.pk}"] [name=step][value="1"]')).to_be_disabled()
+        expect(
+            page.locator(f'[data-cart-plan="{plan.pk}"] [name=step][value="1"]')
+        ).to_be_disabled()
         field.press("Enter")
         error = page.locator(f'[data-cart-plan="{plan.pk}"] .cart-line__error')
         expect(error).to_be_visible()
@@ -70,4 +72,3 @@ def test_the_cart_quantity_takes_persian_digits_and_a_wrong_count_is_refused_in_
         expect(field).to_have_value("999")
     finally:
         context.close()
-
