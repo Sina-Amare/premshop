@@ -212,6 +212,8 @@ class CheckoutForm(forms.Form):
                             "dir": "ltr",
                             "autocomplete": "off",
                             "type": "email" if line.plan.input_type == "email" else "text",
+                            # As on the order page; a username may hold Persian letters.
+                            **({"data-format": "email"} if line.plan.input_type == "email" else {}),
                             # Set here, so Django will not add the hint's id by itself.
                             "aria-describedby": f"{name}_product id_{name}_helptext",
                         }

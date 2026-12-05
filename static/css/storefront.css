@@ -781,6 +781,8 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .checkout-input{margin-block-start:16px;min-width:0}
 .checkout-input__head{gap:8px;margin-block-end:8px}
 .checkout-input__head p{font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.checkout-input__head bdi:last-child{display:inline-block}
+.checkout-login__body>:is([data-inline-code],[data-inline-resend],[data-inline-sms],[data-inline-edit]){margin-block-start:12px}
 .checkout-input__head .checkout-preview__art{inline-size:28px;block-size:28px;border-radius:var(--radius-sm)}
 .checkout-input__head .checkout-preview__art .pcard__art img{inline-size:18px;block-size:18px;max-inline-size:18px;max-block-size:18px}
 .checkout-input .field{margin:0}
@@ -797,6 +799,8 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .checkout-totals>div{padding-block:4px;font-size:14px;color:var(--v-text)}
 .checkout-totals .price__num{font:500 15px/1.8 var(--font-body);color:var(--v-ink)}
 .checkout-totals+.small{margin-block:4px 0;font-size:12px;line-height:1.8}
+.checkout-totals dd{order:2}.checkout-totals>div::after{content:"";flex:1;order:1;border-block-end:1px dotted var(--color-line-strong);transform:translateY(-0.28em)}
+.checkout-box .notice,.cart-line .notice{max-inline-size:none}
 .cart-summary .cart-cta+.small{margin-block:12px 0;font-size:12px;line-height:1.8}
 .cart-summary__grand{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin-block:12px}
 .cart-summary__grand .cart-summary__total{margin:0;margin-inline-start:auto}
@@ -1681,11 +1685,11 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .auth-art{display:block;flex-shrink:1;min-width:0;width:auto;max-width:42%;height:76px;margin-inline-start:auto}
 .auth-art__dot{transform-box:fill-box;transform-origin:50% 50%;animation:auth-dot 3s ease-in-out infinite}
 @keyframes auth-dot{0%,12%{opacity:.18;transform:scale(.7)}22%,78%{opacity:1;transform:none}90%,100%{opacity:.18;transform:scale(.7)}}
-.auth-card .auth-channel__choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.auth-card .auth-channel__choices label{display:flex;align-items:center;gap:10px;min-height:52px;padding-inline:14px;border:1.5px solid var(--v-line);border-radius:14px;background:#fff;font-weight:600;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out}
-.auth-card .auth-channel__choices label:hover{border-color:color-mix(in oklab,var(--v-accent) 45%,white)}
-.auth-card .auth-channel__choices label:has(input:checked){border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
-.auth-card .auth-channel__choices input{width:18px;height:18px;margin:0;accent-color:var(--v-accent)}
+.auth-card .auth-channel__choices,.checkout-login .auth-channel__choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.auth-card .auth-channel__choices label,.checkout-login .auth-channel__choices label{display:flex;align-items:center;gap:10px;min-height:52px;padding-inline:14px;border:1.5px solid var(--v-line);border-radius:14px;background:#fff;font-weight:600;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out}
+.auth-card .auth-channel__choices label:hover,.checkout-login .auth-channel__choices label:hover{border-color:color-mix(in oklab,var(--v-accent) 45%,white)}
+.auth-card .auth-channel__choices label:has(input:checked),.checkout-login .auth-channel__choices label:has(input:checked){border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
+.auth-card .auth-channel__choices input,.checkout-login .auth-channel__choices input{width:18px;height:18px;margin:0;accent-color:var(--v-accent)}
 @media(max-width:360px){.auth-hero{margin-inline:-16px;padding-inline:14px}.auth-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:60px}}
 
 /* Per-item timing and placement live here, not in style attributes: the storefront ships no inline style but `--brand`. */
