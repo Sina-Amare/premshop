@@ -297,3 +297,39 @@ def test_the_panel_lists_the_schedule_in_the_persian_calendar(admin_client, medi
     assert "۸ آذر ۱۴۰۵، ۱۸:۰۰" in html
     assert "۸ آذر ۱۴۰۵، ۲۰:۰۰" in html
     assert "نوامبر" not in html
+
+
+def test_the_add_form_has_no_empty_image_preview_row(admin_client, media):
+    html = admin_client.get(add_url()).content.decode()
+    assert "پیش‌نمایش تصاویر" not in html
+    assert admin_client.post(add_url(), payload()).status_code == 302
+    banner = Banner.objects.get()
+    change = admin_client.get(reverse("admin:catalog_banner_change", args=[banner.pk]))
+    assert "پیش‌نمایش تصاویر" in change.content.decode()
+
+
+def test_the_image_fields_state_their_size_ratio_and_format(admin_client, media):
+    html = admin_client.get(add_url()).content.decode()
+    assert "PNG،\u200f JPEG یا WebP، دست‌کم ۸۰۰ در ۴۰۰ پیکسل، با نسبت ۲ به ۱." in html
+    assert "PNG،\u200f JPEG یا WebP، دست‌کم ۱۶۰۰ در ۴۰۰ پیکسل، با نسبت ۴ به ۱." in html
+    assert "پیام بنر را در کادر متن بنویسید، نه روی تصویر." in html
+
+
+def test_the_charcoal_tone_is_spelled_like_the_categories(admin_client, media):
+    html = admin_client.get(add_url()).content.decode()
+    assert "زغالی" in html
+    assert "ذغالی" not in html
+
+
+def test_the_list_isolates_a_latin_name_inside_the_label(admin_client, media):
+    label = "خرید ChatGPT Plus، از ما"
+    assert admin_client.post(add_url(), payload(label=label)).status_code == 302
+    html = admin_client.get(reverse("admin:catalog_banner_changelist")).content.decode()
+    assert "<bdi>ChatGPT Plus</bdi>" in html
+
+
+def test_the_list_names_the_charcoal_tone_like_the_form(admin_client, media):
+    assert admin_client.post(add_url(), payload(tone="graphite")).status_code == 302
+    html = admin_client.get(reverse("admin:catalog_banner_changelist")).content.decode()
+    assert "زغالی" in html
+    assert "ذغالی" not in html

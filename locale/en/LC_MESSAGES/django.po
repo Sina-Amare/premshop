@@ -3023,3 +3023,6 @@ msgstr "Placement"
 
 msgid "رنگ‌بندی"
 msgstr "Color scheme"
+
+msgid "PNG،‏ JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، با نسبت %(ratio)s به ۱."
+msgstr "PNG, JPEG or WebP, at least %(width)s by %(height)s pixels, ratio %(ratio)s to 1."

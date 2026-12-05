@@ -5,7 +5,7 @@ import pytest
 from django.conf import settings
 from playwright.sync_api import expect
 
-from apps.catalog.tests.test_admin_browser import change_form, save
+from apps.catalog.tests.test_admin_browser import change_form, save, with_sections_and_a_question
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 from apps.core.tests.test_accessibility_browser import contrast
@@ -87,3 +87,13 @@ def test_clearing_an_uploaded_image_restores_saved_art_or_monogram(
     else:
         expect(art.locator("img")).to_have_count(0)
         expect(art.locator(".pcard__mono")).to_be_visible()
+
+
+def test_a_stacked_rows_title_clears_its_drag_handle_on_a_phone(open_panel, product):
+    with_sections_and_a_question(product)
+    page = open_panel(change_form(product), width=390)
+    row = page.locator("#questions-group h3").first
+    handle = row.locator("[x-sort\\:handle]").bounding_box()
+    title = row.locator("strong").bounding_box()
+    # In RTL the handle is at the right, so the title must end where the handle begins.
+    assert title["x"] + title["width"] <= handle["x"] + 0.5
