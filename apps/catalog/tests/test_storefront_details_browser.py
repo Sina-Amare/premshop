@@ -212,6 +212,20 @@ def test_an_odd_number_of_phone_facts_leaves_no_empty_slot(browser, live_server,
         context.close()
 
 
+@pytest.mark.parametrize("width", [520, 760])
+def test_three_facts_share_one_row_where_the_grid_has_three_columns(
+    browser, live_server, shop, width
+):
+    context, page = open_page(browser, live_server, width, "/p/chatgpt-plus/")
+    try:
+        facts = page.locator(".pdp__facts .fact")
+        assert facts.count() == 3, "the fixture no longer gives three facts to test"
+        tops = {round(facts.nth(index).bounding_box()["y"]) for index in range(3)}
+        assert len(tops) == 1, "the last fact spans a row of its own and leaves a hole above it"
+    finally:
+        context.close()
+
+
 def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, shop):
     context, page = open_page(browser, live_server, 390, "/", height=500)
     try:
@@ -268,3 +282,26 @@ def test_a_press_on_the_wide_menus_empty_margin_closes_it(browser, live_server, 
         expect(page.locator(".v-all-menu[open]")).to_have_count(0)
     finally:
         context.close()
+
+
+def test_a_press_on_the_wide_menus_scrollbar_keeps_it_open(browser, live_server, shop):
+    # Headless Chromium hides scrollbars; a press on one reports the panel as its target.
+    drawn = browser.browser_type.launch(ignore_default_args=["--hide-scrollbars"])
+    try:
+        context, page = open_page(drawn, live_server, 1440, "/", height=300)
+        page.locator(".v-all-menu summary").click()
+        panel = page.locator(".v-all-menu__panel")
+        expect(panel).to_be_visible()
+        gutter = panel.evaluate("""el => {
+              const box = el.getBoundingClientRect();
+              const width = el.offsetWidth - el.clientWidth;
+              const x = el.clientLeft > 0 ? box.left + el.clientLeft / 2 : box.right - width / 2;
+              return {scrolls: el.scrollHeight > el.clientHeight, width, x, y: box.top + el.clientHeight / 2};
+            }""")
+        assert gutter["scrolls"] and gutter["width"] > 0, "the fixture has no scrollbar to press"
+        page.mouse.move(gutter["x"], gutter["y"])
+        page.mouse.down()
+        page.mouse.up()
+        expect(page.locator(".v-all-menu[open]")).to_be_visible()
+    finally:
+        drawn.close()

@@ -103,7 +103,8 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
             page.locator('[name="expected_support_token"]').evaluate("el => {el.value = 'stale';}")
             page.get_by_role("button", name="ساخت شناسه‌ی جدید", exact=True).click()
             refusal = page.get_by_role("alert")
-            expect(refusal).to_contain_text(
+            # The notice leads with its tone word, so the sentence is read from its own span.
+            expect(refusal.locator("[data-notice-body]")).to_have_text(
                 "شناسه‌ی پشتیبانی تغییر کرده است. شناسه‌ی فعلی در همین صفحه است."
             )
             # Said at the top of the page, outside the help box: focus and the screen go to it.
