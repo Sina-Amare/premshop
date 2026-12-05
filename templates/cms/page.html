@@ -4,6 +4,7 @@
 {% block meta_description %}{{ page.description }}{% endblock %}
 {% block meta_robots %}{% if preview %}<meta name="robots" content="noindex">{% else %}{{ block.super }}{% endif %}{% endblock %}
 
+{% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
 {% if preview %}
 <div class="preview-bar" role="status"><div class="wrap"><span class="badge badge--key">پیش‌نویس</span> این صفحه منتشر نشده است. متن و شرایط آن هنوز نهایی نیست.{% if perms.cms.change_page %} <a href="{% url 'admin:cms_page_change' page.pk %}">ویرایش در پنل</a>{% endif %}</div></div>

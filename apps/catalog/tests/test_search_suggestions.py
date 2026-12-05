@@ -96,6 +96,18 @@ def test_at_most_five_and_a_fixed_number_of_queries(
 
 
 @pytest.mark.django_db
+def test_a_suggestion_thumbnail_loads_at_once(client, category):
+    """The rows are inserted while the reader is looking at them, so a lazy image would pop in late."""
+    product = make(category, "Spotify Premium", "spotify")
+    Product.objects.filter(pk=product.pk).update(image="products/spotify.png")
+
+    [item] = suggest(client, "spot").json()["results"]
+
+    assert "<img" in item["html"], "positive control: the row carries a picture"
+    assert 'loading="lazy"' not in item["html"]
+
+
+@pytest.mark.django_db
 def test_the_row_shows_the_mark_the_name_the_department_and_the_effective_price(client, category):
     product = make(category, "Spotify Premium", "spotify", price="390000")
     cheapest = product.plans.get()

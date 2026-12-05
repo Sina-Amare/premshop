@@ -1,7 +1,8 @@
 """The pages a customer sees, at phone widths, read by a detector in a real Chromium.
 
 On a phone nothing is cut short, nothing is drawn over text, and no coloured band stops
-short of its card's edge (owner, 2026-11-27). `phone_layout.js` finds each of those on the
+short of its card's edge (owner, 2026-11-27). It also holds the type floor (12px) and the
+44px target of a labelled button, pill or tab. `phone_layout.js` finds each of those on the
 rendered page. The first test runs it over every customer-facing page at the four common
 phone widths, in the states that change the layout; the second plants one defect of each
 kind and proves the detector reports it, so a clean run means a clean page.
@@ -30,6 +31,8 @@ pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 DETECT = Path(__file__).with_name("phone_layout.js").read_text(encoding="utf-8")
 WIDTHS = (320, 360, 390, 414)
+# The type floor and the 44px targets are not a phone's alone: a tablet and a desktop get the same read.
+WIDE = (768, 1440)
 # The long department names exercise wrapping in the header and product bands.
 SHOP = (
     ("ai", "هوش مصنوعی", ("ChatGPT Plus", "Claude Pro")),
@@ -70,12 +73,15 @@ def shop():
                 delivery_hours=24,
                 status=Product.Status.ACTIVE,
             )
+            # A live discount puts the offers band, the card ribbon and the countdown on the home.
             Plan.objects.create(
                 product=product,
                 title="۱ ماهه",
                 duration_days=30,
                 cost_price=Decimal(400000),
                 sale_price=Decimal(650000),
+                promo_price=Decimal(520000),
+                promo_ends_at=timezone.now() + timedelta(days=3),
                 input_type=Plan.InputType.NONE,
                 telegram_required=False,
             )
@@ -112,7 +118,7 @@ def visit(page, url: str) -> list[str]:
     return look(page)
 
 
-def test_no_customer_page_cuts_or_covers_text_at_phone_widths(browser, live_server, shop, settings):
+def sweep(browser, live_server, shop, settings, widths) -> dict[str, list[str]]:
     # The delivery below encrypts its details, so the test brings its own key.
     settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
     settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
@@ -129,15 +135,18 @@ def test_no_customer_page_cuts_or_covers_text_at_phone_widths(browser, live_serv
         if findings:
             found[f"{name} at {width}px"] = findings
 
-    for width in WIDTHS:
+    for width in widths:
         context = context_for(browser, live_server, width, None)
         page = context.new_page()
         try:
             for name, path in VISITOR.items():
                 record(name, width, visit(page, live_server.url + path))
             visit(page, live_server.url + "/")
-            page.locator(".v-mobile-cats summary").first.click()
-            expect(page.locator(".v-mobile-cats[open]").first).to_be_visible()
+            # The wide header's «همه‌ی دسته‌ها» replaces the phone's category drawer.
+            page.locator(
+                ".v-mobile-cats summary:visible, .v-all-menu summary:visible"
+            ).first.click()
+            expect(page.locator(".v-mobile-cats[open], .v-all-menu[open]").first).to_be_visible()
             record("home, department menu open", width, look(page))
             visit(page, live_server.url + "/")
             page.locator(".v-search input").fill("chat")
@@ -164,6 +173,19 @@ def test_no_customer_page_cuts_or_covers_text_at_phone_widths(browser, live_serv
             record("delivered order, every fold open", width, look(page))
         finally:
             context.close()
+    return found
+
+
+def test_no_customer_page_cuts_or_covers_text_at_phone_widths(browser, live_server, shop, settings):
+    found = sweep(browser, live_server, shop, settings, WIDTHS)
+
+    assert not found, found
+
+
+def test_no_customer_page_breaks_the_type_floor_or_a_target_on_a_tablet_or_desktop(
+    browser, live_server, shop, settings
+):
+    found = sweep(browser, live_server, shop, settings, WIDE)
 
     assert not found, found
 
@@ -179,6 +201,8 @@ PLANTED = """<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8
   <span style="position:absolute;inset-inline-start:0;top:0">متن رویی</span></div>
 <div style="position:relative;width:200px"><p>متنی با یک نشان</p>
   <svg width="40" height="40" style="position:absolute;inset-inline-start:0;top:0"><circle cx="20" cy="20" r="18"/></svg></div>
+<p style="font-size:10px">نوشته‌ی ریز</p>
+<button style="display:block;height:30px;border:1px solid #000">افزودن به سبد</button>
 <div style="width:900px;height:10px"></div>
 </body></html>"""
 
@@ -198,6 +222,8 @@ def test_the_detector_reports_each_kind_of_defect(browser):
         "label broken over two lines",
         "text over text",
         "icon over text",
+        "text under 12px",
+        "control under 44px",
         "page wider than the screen",
     ):
         assert any(finding.startswith(kind) for finding in found), (kind, found)

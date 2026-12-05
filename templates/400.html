@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}درخواستتان درست نرسید{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+
+{% comment %}
+Rendered by apps.core.errors.bad_request without a request context, like 500.html:
+a refused Host header is one cause, so nothing here may need a query or the host.
+{% endcomment %}
+{% block content %}
+<div class="wrap page">
+<div class="notfound">
+  <p class="notfound__code">۴۰۰</p>
+  <h1 class="page-head__title">درخواستتان درست نرسید</h1>
+  <p class="prose">صفحه را دوباره باز کنید. اگر مشکل ماند، از صفحه‌ی اصلی فروشگاه شروع کنید.</p>
+  <div class="notfound__act">
+    <a class="btn btn--primary" href="{% url 'home' %}">صفحه‌ی اصلی فروشگاه</a>
+  </div>
+</div>
+</div>
+{% endblock %}

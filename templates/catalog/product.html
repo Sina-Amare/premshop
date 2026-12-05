@@ -6,6 +6,7 @@
 {# Only the buy box script keeps «انتخاب شما» in step with the checked radio. #}
 {% block head_extra %}<noscript><style>.buybox__selection{display:none!important}</style></noscript>{% endblock %}
 
+{% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
 {% if snapshot %}{% include 'admin/catalog/preview_extras.html' %}{% endif %}
 {% if preview %}
@@ -104,7 +105,7 @@
       {% else %}
       {% cart_purchase plans wanted_plan as purchase %}
       {% with available_plans=purchase.selectable max_quantity=purchase.maximum %}
-      <form class="buybox__form" id="buy-form" method="post" action="{% url 'cart-add' %}" data-cart-add{% if snapshot %} data-snapshot{% endif %}>
+      <form class="buybox__form" id="buy-form" method="post" action="{% url 'cart-add' %}" novalidate data-cart-add{% if snapshot or preview %} data-snapshot{% endif %}>
         {% csrf_token %}
         {% if plans or snapshot %}
         <fieldset data-preview-target="plans" class="plans">
@@ -134,7 +135,7 @@
           <label class="buybox__label" for="qty">تعداد</label>
           <div class="stepper" aria-describedby="qty-limit">
             <button type="button" class="stepper__btn" data-step="1" aria-label="بیشتر">+</button>
-            <input class="stepper__input" id="qty" name="quantity" type="number" inputmode="numeric" min="1" max="{{ purchase.initial_maximum|default:1 }}" value="1" dir="ltr" aria-describedby="qty-limit">
+            <input class="stepper__input" id="qty" name="quantity" type="text" inputmode="numeric" data-format="digits" autocomplete="off" max="{{ purchase.initial_maximum|default:1 }}" value="1" dir="ltr" aria-describedby="qty-limit">
             <button type="button" class="stepper__btn" data-step="-1" aria-label="کمتر">−</button>
           </div>
         </div>
@@ -143,7 +144,7 @@
         {# What this plan needs from the buyer, in the operator's own words. #}
         <p data-preview-target="customer-input" data-preview-field="input_type telegram_required customer_input_label" class="micro buybox__hint" id="asks-hint" hidden></p>
         {% include 'catalog/_buybox_selection.html' %}
-        {% if available_plans %}<button type="submit" class="btn btn--primary buybox__cta"{% if snapshot %} disabled{% elif purchase.chosen.max_add == 0 %} hidden{% endif %}>افزودن به سبد خرید</button>
+        {% if available_plans %}<button type="submit" class="btn btn--primary buybox__cta"{% if snapshot or preview %} disabled{% elif purchase.chosen.max_add == 0 %} hidden{% endif %}>افزودن به سبد خرید</button>
         {% else %}<button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button><p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>{% endif %}
         <a class="btn btn--primary buybox__cart" href="{% url 'cart' %}"{% if not purchase.chosen or purchase.chosen.max_add != 0 %} hidden{% endif %}>مشاهده‌ی سبد خرید{% include 'storefront/icon.html' with name='cart' %}</a>
         {% else %}

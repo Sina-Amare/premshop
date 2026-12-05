@@ -11,6 +11,16 @@
   // With one option the summary would only repeat it.
   var single = form.querySelectorAll('input[name=plan]').length < 2;
   function currentPlan() { return form.querySelector('input[name=plan]:checked'); }
+  // The field is text, so Persian digits stay until input-format.js has run, after this script's own listeners.
+  function typed() {
+    return parseInt(qty.value.replace(/[۰-۹٠-٩]/g, function (d) { var c = d.charCodeAt(0); return c - (c >= 0x6F0 ? 0x6F0 : 0x660); }), 10);
+  }
+  // An empty or out-of-range count becomes the nearest one the plan allows, so the server never has to refuse it.
+  function settle() {
+    if (qty.disabled) return;
+    var count = typed();
+    qty.value = String(isNaN(count) || count < 1 ? 1 : Math.min(count, parseInt(qty.max, 10) || 1));
+  }
 
   function applyPlan(event) {
     var plan = currentPlan();
@@ -57,15 +67,15 @@
       }
     }
     if (qtyRow && qty) {
-      qtyRow.hidden = max < 2 && !qtyRow.contains(document.activeElement) && (max === 0 || (parseInt(qty.value, 10) || 1) <= 1);
+      qtyRow.hidden = max < 2 && !qtyRow.contains(document.activeElement) && (max === 0 || (typed() || 1) <= 1);
       qty.disabled = max < 1;
       qty.max = String(Math.max(1, max));
-      if (event && event.type === 'change' && parseInt(qty.value, 10) > Math.max(1, max)) qty.value = String(Math.max(1, max));
+      if (event && event.type === 'change') settle();
       form.querySelectorAll('.stepper__btn').forEach(function (button) {
-        button.disabled = +button.dataset.step > 0 ? +qty.value >= max : +qty.value <= 1;
+        button.disabled = +button.dataset.step > 0 ? typed() >= max : typed() <= 1;
       });
       if (limit) {
-        var text = max > 0 ? 'حداکثر ' + String(max).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }) + ' عدد' : 'از این گزینه بیشتر نمی‌توانید بخرید.';
+        var text = max > 0 ? 'از این گزینه تا ' + String(max).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }) + ' مورد می‌توانید بخرید.' : 'از این گزینه بیشتر نمی‌توانید بخرید.';
         if (limit.textContent !== text) limit.textContent = text;
         limit.hidden = qtyRow.hidden && max > 0;
       }
@@ -82,11 +92,15 @@
   });
   document.addEventListener('prices:changed', applyPlan);
   form.addEventListener('cart:availability', applyPlan);
-  if (qty) qty.addEventListener('input', applyPlan);
+  if (qty) {
+    qty.addEventListener('input', applyPlan);
+    qty.addEventListener('change', function () { settle(); applyPlan(); });
+    form.addEventListener('submit', settle, true);
+  }
   form.querySelectorAll('.stepper__btn').forEach(function (button) {
     button.addEventListener('click', function () {
       if (!qty) return;
-      var next = (parseInt(qty.value, 10) || 1) + parseInt(button.getAttribute('data-step'), 10);
+      var next = (typed() || 1) + parseInt(button.getAttribute('data-step'), 10);
       qty.value = String(Math.min(Math.max(next, 1), parseInt(qty.max, 10) || 1));
       applyPlan();
     });
