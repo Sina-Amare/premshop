@@ -3,7 +3,7 @@
 {% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block content %}
 <div class="wrap cart-page checkout-page">
-  <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><a href="{% url 'cart' %}">سبد خرید</a><span class="crumbs__sep">/</span><span>ثبت سفارش</span></nav>
+  <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><a href="{% url 'cart' %}">سبد خرید</a><span class="crumbs__sep">/</span><span aria-current="page">ثبت سفارش</span></nav>
   <header class="cart-heading cart-hero"><span class="cart-hero__icon">{% include 'storefront/icon.html' with name='check' %}</span><h1>ثبت سفارش</h1>{% include 'payments/_hero_art.html' %}</header>
   {% if error %}<p class="notice cart-notice" data-notice="error" role="alert" tabindex="-1" data-checkout-error>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body>{{ error }}</span></p>{% endif %}
   {% for message in messages %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='cart-notice' live=True only %}{% endfor %}

@@ -4,7 +4,7 @@
 {% block content %}
 <p id="cart-action-error" class="wrap notice cart-notice" data-notice="error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
 <div class="wrap cart-page" data-cart-revision="{{ cart_revision }}">
-  <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span>سبد خرید</span></nav>
+  <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span aria-current="page">سبد خرید</span></nav>
   <header class="cart-heading cart-hero">
     <span class="cart-hero__icon">{% include 'storefront/icon.html' with name='cart' %}</span>
     <h1>سبد خرید{% if cart.lines %}<span class="cart-heading__count">{{ cart.lines|length|fa_digits }} محصول</span>{% endif %}</h1>

@@ -8,7 +8,7 @@
 {% block content %}
 {% if snapshot %}{% include 'admin/catalog/preview_extras.html' %}{% endif %}
 <div class="wrap page v-dept-page" data-preview-target="category" data-dept="{{ category.slug }}" data-dept-tone="{{ category.tone }}">
-<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span>{{ category.name }}</span></nav>
+<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><span aria-current="page">{{ category.name }}</span></nav>
 
 <header class="page-head v-dept-hero">
   <span class="v-category-icon">{% include 'storefront/category-icon.html' with department=category only %}</span>
