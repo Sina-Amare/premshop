@@ -100,13 +100,20 @@ def test_a_legal_page_has_visible_links_one_row_headings_and_no_empty_strip(
 CONTRAST = """() => {
   const banner = document.querySelector('.v-offers-band .v-offer-banner');
   const line = banner.querySelector('p:not(.v-eyebrow)');
-  const channel = (text) => text.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  const channel = (text) => {
+    const [r, g, b, alpha = 1] = text.match(/[\\d.]+/g).map(Number);
+    return {rgb: [r, g, b], alpha};
+  };
   const lum = ([r, g, b]) => [r, g, b].map((v) => {
     v /= 255;
     return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const a = lum(channel(getComputedStyle(line).color));
-  const b = lum(channel(getComputedStyle(banner).backgroundColor));
+  const back = channel(getComputedStyle(banner).backgroundColor).rgb;
+  // A translucent text colour shows the banner through it: blend before measuring.
+  const text = channel(getComputedStyle(line).color);
+  const seen = text.rgb.map((v, i) => v * text.alpha + back[i] * (1 - text.alpha));
+  const a = lum(seen);
+  const b = lum(back);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }"""
 
