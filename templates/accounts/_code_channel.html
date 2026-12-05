@@ -1,4 +1,4 @@
-{% if not field.is_hidden %}{# Hidden while Telegram is switched off: SMS is then the one way (ChannelForm). #}
+{% if field.is_hidden %}{# Telegram is switched off: SMS is the one way (ChannelForm); checkout.js still writes this field. #}{{ field }}{% else %}
 <fieldset class="field auth-channel" aria-describedby="{{ field.auto_id }}_help">
   <legend class="field__label">{{ field.label }}</legend>
   <div class="auth-channel__choices">{% for option in field %}<label>{{ option.tag }} {{ option.choice_label }}</label>{% endfor %}</div>
