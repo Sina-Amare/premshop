@@ -375,7 +375,7 @@ class Review(models.Model):
         ]
 
     def __str__(self) -> str:
-        return to_persian_digits(self.pk)
+        return f"نظر {to_persian_digits(self.pk)}"
 
 
 class CredentialAccessLog(models.Model):
