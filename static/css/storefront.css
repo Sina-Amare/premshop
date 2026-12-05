@@ -1084,7 +1084,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__lead{max-inline-size:34em;margin:8px 0 0;font-size:17px;line-height:1.9;color:var(--v-ink);text-wrap:balance}
 .pdp__facts.answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
 .pdp__facts .fact,.pdp__facts .fact+.fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:16px 18px;border:1px solid color-mix(in oklab,var(--dept,var(--v-accent)) 20%,white);border-radius:16px;background:color-mix(in oklab,var(--dept,var(--v-accent)) 7%,white)}
-.pdp__facts .fact::after{display:none} @media(max-width:760px){.pdp__facts .fact:nth-child(odd):last-child{grid-column:1/-1}}
+.pdp__facts .fact::after{display:none} @media(max-width:509px){.pdp__facts .fact:nth-child(odd):last-child{grid-column:1/-1}}
 .pdp__facts .fact__k{font-size:13px}
 .pdp__facts .fact__v{font-size:16px;font-weight:700;line-height:1.6}
 .pdp__section{margin-block-start:20px;padding:0 30px 26px;border:1px solid var(--v-line);border-radius:20px;background:#fff;overflow:hidden}

@@ -205,6 +205,20 @@ def test_an_odd_number_of_phone_facts_leaves_no_empty_slot(browser, live_server,
         context.close()
 
 
+@pytest.mark.parametrize("width", [520, 760])
+def test_three_facts_share_one_row_where_the_grid_has_three_columns(
+    browser, live_server, shop, width
+):
+    context, page = open_page(browser, live_server, width, "/p/chatgpt-plus/")
+    try:
+        facts = page.locator(".pdp__facts .fact")
+        assert facts.count() == 3, "the fixture no longer gives three facts to test"
+        tops = {round(facts.nth(index).bounding_box()["y"]) for index in range(3)}
+        assert len(tops) == 1, "the last fact spans a row of its own and leaves a hole above it"
+    finally:
+        context.close()
+
+
 def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, shop):
     context, page = open_page(browser, live_server, 390, "/", height=500)
     try:
