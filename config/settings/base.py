@@ -453,7 +453,12 @@ UNFOLD = {
                         and not request.path.startswith(
                             tuple(
                                 str(reverse_lazy(f"admin:orders_order_{name}"))
-                                for name in ("support_lookup", "report", "holiday")
+                                for name in (
+                                    "support_lookup",
+                                    "report",
+                                    "reconciliation",
+                                    "holiday",
+                                )
                             )
                         ),
                     },
@@ -471,6 +476,12 @@ UNFOLD = {
                         "title": _("گزارش سفارش‌ها"),
                         "icon": "monitoring",
                         "link": reverse_lazy("admin:orders_order_report"),
+                        "active": lambda request: request.path.startswith(
+                            tuple(
+                                str(reverse_lazy(f"admin:orders_order_{name}"))
+                                for name in ("report", "reconciliation")
+                            )
+                        ),
                         # The page admits view or change rights, as the order list does.
                         "permission": lambda request: request.user.has_perm("orders.view_order")
                         or request.user.has_perm("orders.change_order"),
