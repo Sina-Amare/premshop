@@ -232,6 +232,14 @@ def test_snapshot_keeps_existing_image_urls_without_reading_or_writing_storage(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_the_category_description_note_says_when_it_shows():
+    from apps.catalog.placements import field_placements
+
+    mapping = field_placements("category")
+    assert mapping["category.description"] != mapping["category.intro"]
+    assert "«متن معرفی»" in str(mapping["category.description"][1])
+
+
 def test_every_editable_catalog_field_has_a_placement_or_behavior_note(client, operator, catalogue):
     from django.contrib import admin
     from django.test import RequestFactory

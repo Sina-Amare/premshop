@@ -146,3 +146,59 @@ def test_a_message_page_prints_its_counts_and_codes_in_persian_digits(client, op
     url = reverse("admin:notifications_notification_change", args=[mail.pk])
     body = client.get(url).content.decode()
     assert "۵۵۰" in body and not re.search(r">\s*550\s*<", body)
+
+
+def test_a_message_page_never_prints_the_mail_source_or_an_unused_recipient(client, operator):
+    order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
+    mail = Notification.objects.create(
+        order=order,
+        dedupe_key=f"order:{order.pk}:source:email",
+        template_name=Notification.Template.values[0],
+        channel=Notification.Channel.EMAIL,
+        recipient="buyer@example.test",
+        html_body="<!doctype html><table><tr><td>سفارش ثبت شد</td></tr></table>",
+        text_body="سفارش ثبت شد",
+        next_attempt_at=timezone.now(),
+    )
+    body = client.get(reverse("admin:notifications_notification_change", args=[mail.pk]))
+    text = body.content.decode()
+    assert "&lt;table" not in text and "نسخه‌ی HTML" not in text
+    assert "سفارش ثبت شد" in text and "buyer@example.test" in text
+    telegram = Notification.objects.create(
+        order=order,
+        dedupe_key=f"order:{order.pk}:source:telegram",
+        template_name=Notification.Template.values[0],
+        channel=Notification.Channel.TELEGRAM,
+        chat_id=5,
+        next_attempt_at=timezone.now(),
+    )
+    url = reverse("admin:notifications_notification_change", args=[telegram.pk])
+    assert "گیرنده" not in client.get(url).content.decode()
+
+
+def test_the_list_keeps_the_next_attempt_time_on_one_line(client, operator):
+    order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
+    Notification.objects.create(
+        order=order,
+        dedupe_key=f"order:{order.pk}:next:email",
+        template_name=Notification.Template.values[0],
+        channel=Notification.Channel.EMAIL,
+        recipient="buyer@example.test",
+        next_attempt_at=timezone.now(),
+    )
+    body = client.get(reverse("admin:notifications_notification_changelist")).content.decode()
+    assert re.search(r'field-next_send[^>]*>\s*<span class="panel-date">', body)
+
+
+def test_a_mail_attempt_is_named_with_a_persian_number(client, operator):
+    from apps.core.formatting import to_persian_digits
+
+    attempt = MailAttempt.objects.create(
+        template="password_reset",
+        recipient_hash=fingerprint("buyer@example.test"),
+        status=MailAttempt.Status.ACCEPTED,
+        completed_at=timezone.now(),
+    )
+    assert str(attempt).endswith(f" {to_persian_digits(attempt.pk)}")
+    url = reverse("admin:core_mailattempt_change", args=[attempt.pk])
+    assert str(attempt) in client.get(url).content.decode()

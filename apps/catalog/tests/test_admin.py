@@ -1549,8 +1549,25 @@ def test_a_drafts_form_lists_what_it_still_lacks(client, operator, catalogue):
 
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the draft's form"
-    assert "قبل از انتشار" in readiness.group(0)
+    assert ">پیش از انتشار</h2>" in readiness.group(0)
     assert "نکات استفاده نوشته نشده است." in readiness.group(0)
+
+
+def test_an_unavailable_product_with_nothing_missing_is_not_told_it_is_ready_to_publish(
+    client, operator, catalogue
+):
+    """Its page is already open; only buying is closed. The draft's «ready» line
+    would send the operator to publish a product that is published."""
+    unavailable = catalogue["live"]
+    Product.objects.filter(pk=unavailable.pk).update(status=Product.Status.UNAVAILABLE)
+    assert not Product.objects.get(pk=unavailable.pk).publish_problems()
+
+    body = client.get(change_url(unavailable)).content.decode()
+
+    readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
+    assert readiness, "no note on the unavailable product's form"
+    assert "برای انتشار آماده است" not in readiness.group(0)
+    assert "روی سایت باز است، ولی خریدش بسته است" in readiness.group(0)
 
 
 def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, operator, catalogue):
@@ -1564,7 +1581,7 @@ def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, op
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the live product's form"
     assert "پیش از انتشار دوباره" in readiness.group(0)
-    assert "قبل از انتشار" not in readiness.group(0)
+    assert ">پیش از انتشار</h2>" not in readiness.group(0)
     assert "نکات استفاده نوشته نشده است." in readiness.group(0)
 
 
@@ -1953,3 +1970,31 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
     assert reverse("admin:catalog_plan_change", args=[ending.pk]) in attention
     assert reverse("admin:catalog_plan_change", args=[later.pk]) not in attention
     assert reverse("admin:catalog_product_change", args=[catalogue["draft"].pk]) in attention
+
+
+def test_a_saved_category_order_is_flashed_in_plain_persian(client, operator):
+    """Django's «%(count)s %(name)s was changed successfully» counted every row a drag
+    moved, in Latin digits, against the plural noun."""
+    first = Category.objects.create(name="هوش مصنوعی", slug="ai", sort_order=0)
+    second = Category.objects.create(name="سرگرمی", slug="media", sort_order=1)
+
+    response = client.post(
+        reverse("admin:catalog_category_changelist"),
+        {
+            "form-TOTAL_FORMS": "2",
+            "form-INITIAL_FORMS": "2",
+            "form-MIN_NUM_FORMS": "0",
+            "form-MAX_NUM_FORMS": "1000",
+            "form-0-id": first.pk,
+            "form-0-sort_order": "1",
+            "form-1-id": second.pk,
+            "form-1-sort_order": "0",
+            "_save": "Save",
+        },
+        follow=True,
+    )
+
+    flashes = [str(message) for message in response.context["messages"]]
+    assert list(Category.objects.values_list("slug", flat=True)) == ["media", "ai"]
+    assert flashes, "positive control: the save reported something"
+    assert all(not re.search(r"[0-9]|دسته‌بندی", text) for text in flashes), flashes

@@ -1,14 +1,14 @@
 {% extends "admin/change_list.html" %}
 {% load i18n %}
 {% block search %}
-<form id="changelist-search" method="post" action="{{ request.path }}" role="search">
+<form id="changelist-search" class="mail-search" method="post" action="{{ request.path }}" role="search" novalidate>
 {% csrf_token %}
 <label for="searchbar">{% translate "جستجو با نشانی کامل ایمیل" %}</label>
-<div class="flex gap-2 items-center border border-base-200 rounded-default p-2">
-<input type="email" name="recipient" id="searchbar" dir="ltr" autocomplete="off" data-format="email" class="min-w-0 grow p-2" aria-describedby="mail-search-help">
-<button type="submit" class="p-2 border border-base-200 rounded-default">{% translate "جستجو" %}</button>
+<div class="mail-search__box">
+<input type="email" name="recipient" id="searchbar" dir="ltr" autocomplete="off" data-format="email" class="border border-base-200 rounded-default min-w-0 grow px-3" aria-describedby="mail-search-help">
+<button type="submit" class="order-input-action">{% translate "جستجو" %}</button>
 </div>
 <p id="mail-search-help">{% translate "نشانی ایمیل در این گزارش ذخیره نمی‌شود. «سرویس ایمیل پذیرفت» یعنی پیام به سرویس ایمیل رسیده است، نه لزوماً به صندوق گیرنده." %}</p>
-{% if cl.query %}<a href="{{ request.path }}">{% translate "نمایش همه" %}</a>{% endif %}
+{% if cl.query %}<a class="mail-search__reset" href="{{ request.path }}">{% translate "نمایش همه" %}</a>{% endif %}
 </form>
 {% endblock %}

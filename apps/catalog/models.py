@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -140,6 +140,16 @@ def check_no_typed_discount(row: Product | Plan, *fields: str) -> None:
     }
     if refused:
         raise ValidationError(refused)
+
+
+def collect(errors: dict[str, list[Any]], check: Callable[..., None], *args: Any) -> None:
+    """Run a check that raises field-keyed errors and keep them, so a form's
+    clean() can name every wrong field in one pass instead of one per save."""
+    try:
+        check(*args)
+    except ValidationError as error:
+        for field, found in error.error_dict.items():
+            errors.setdefault(field, []).extend(found)
 
 
 def validate_image_upload(file: Any, *, max_bytes: int = MAX_UPLOAD_BYTES) -> None:
@@ -566,8 +576,11 @@ class Category(models.Model):
                     product.save(update_fields=["search_text"])
 
     def clean(self) -> None:
-        check_slug_is_latin(self)
-        check_seo_title(self)
+        errors: dict[str, list[Any]] = {}
+        collect(errors, check_slug_is_latin, self)
+        collect(errors, check_seo_title, self)
+        if errors:
+            raise ValidationError(errors)
 
     @property
     def art_template(self) -> str:
@@ -926,22 +939,19 @@ class Product(ChecksNameTheirField, models.Model):
         return reverse("product", args=[self.slug])
 
     def clean(self) -> None:
+        errors: dict[str, list[Any]] = {}
         if not self.slug:
             self.slug = latin_slug(self.name)
             if not self.slug:
-                raise ValidationError(
-                    {
-                        "slug": _(
-                            "نام محصول لاتین نیست، پس نامک را خودتان بنویسید، مثل «chatgpt-plus»."
-                        )
-                    }
-                )
-        check_slug_is_latin(self)
-        check_seo_title(self)
-        check_no_typed_discount(self, "name", "seo_title", "seo_description")
+                errors["slug"] = [
+                    _("نام محصول لاتین نیست، پس نامک را خودتان بنویسید، مثل «chatgpt-plus».")
+                ]
+        collect(errors, check_slug_is_latin, self)
+        collect(errors, check_seo_title, self)
+        collect(errors, check_no_typed_discount, self, "name", "seo_title", "seo_description")
         if self.facts_checked_on and self.facts_checked_on > timezone.localdate():
-            raise ValidationError(
-                {"facts_checked_on": _("تاریخ بررسی نمی‌تواند بعد از امروز باشد.")}
+            errors.setdefault("facts_checked_on", []).append(
+                _("تاریخ بررسی نمی‌تواند بعد از امروز باشد.")
             )
         # The product form's half of the publishing rule: this row's own fields.
         # The rows under it are checked by the admin's inline formsets, because
@@ -966,7 +976,10 @@ class Product(ChecksNameTheirField, models.Model):
                     )
                 )
                 refused.setdefault("status", []).append(why)
-                raise ValidationError(refused)
+                for field, messages in refused.items():
+                    errors.setdefault(field, []).extend(messages)
+        if errors:
+            raise ValidationError(errors)
 
     def is_live_in_db(self) -> bool:
         """Whether the stored row is published, whatever this instance now says."""

@@ -1381,7 +1381,12 @@ class OrderAdmin(ModelAdmin):
 
     @admin.display(description=_("مشتری"))
     def customer(self, obj: Order) -> str:
-        return format_html('<bdi class="order-customer" dir="ltr">{}</bdi>', obj.user)
+        who = str(obj.user)
+        return format_html(
+            '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
+            " order-customer--number" if who.isdigit() else "",
+            who,
+        )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")
     def amount(self, obj: Order) -> str:
@@ -1507,6 +1512,8 @@ class RedemptionInline(TabularInline):
     readonly_fields = fields
     extra = 0
     can_delete = False
+    # The row's own title repeated its order in a second form, above the column that shows it.
+    show_title = False
 
     def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False

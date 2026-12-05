@@ -35,13 +35,14 @@ class NotificationAdmin(ModelAdmin):
         "smtp_shown",
     )
     list_filter = ("status", "channel", "template_name")
-    # The dedupe key is plumbing; a channel's fields show only on that channel's messages.
+    # The dedupe key is plumbing, and the message is read as text, not as the HTML source it
+    # was built from; a channel's fields show only on that channel's messages.
     _SHOWN = tuple(
         field
         for field in detail_fields(Notification, {"id": _("شناسه")})
-        if field not in ("dedupe_key", "text_body")
+        if field not in ("dedupe_key", "text_body", "html_body")
     )
-    _EMAIL_ONLY = ("subject", "html_body", "smtp_code_shown")
+    _EMAIL_ONLY = ("subject", "recipient", "smtp_code_shown")
     _TELEGRAM_ONLY = ("chat_id",)
 
     def get_fields(self, request: HttpRequest, obj: Notification | None = None) -> Any:
@@ -101,11 +102,12 @@ class NotificationAdmin(ModelAdmin):
             sweep = ConfirmationSweep.objects.filter(pk=1).first()
             if sweep and sweep.quota_wait_until and sweep.quota_wait_until > timezone.now():
                 due = max(due, sweep.quota_wait_until) if due else sweep.quota_wait_until
-        return (
+        if not due:
+            return "—"
+        moment = (
             format_jalali(due) + "، " + to_persian_digits(timezone.localtime(due).strftime("%H:%M"))
-            if due
-            else "—"
         )
+        return format_html('<span class="panel-date">{}</span>', moment)
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

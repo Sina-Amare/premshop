@@ -3023,3 +3023,12 @@ msgstr "Placement"
 
 msgid "رنگ‌بندی"
 msgstr "Color scheme"
+
+msgid "PNG،‏ JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، با نسبت %(ratio)s به ۱."
+msgstr "PNG, JPEG or WebP, at least %(width)s by %(height)s pixels, ratio %(ratio)s to 1."
+
+msgid "این توضیح فقط وقتی زیر عنوان می‌آید که «متن معرفی» خالی باشد. اگر «توضیح سئو» را ننویسید، در نتایج جستجو هم همین نشان داده می‌شود."
+msgstr "This text sits under the heading only when “Introduction” is empty. If you leave “SEO description” empty, search results show it too."
+
+msgid "صفحه‌ی این محصول با وضعیت «ناموجود» روی سایت باز است، ولی خریدش بسته است."
+msgstr "This product’s page is open on the site with the status “Unavailable”, but buying it is closed."
