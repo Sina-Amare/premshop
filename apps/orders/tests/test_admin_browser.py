@@ -88,6 +88,45 @@ def test_order_panel_empty_populated_and_long_history(
         context.close()
 
 
+def test_the_order_list_and_page_keep_figures_whole_and_above_the_type_floor(
+    browser, live_server, plan
+):
+    """At tablet width a phone number, an amount and a time stay on one line, and
+    nothing on the order page is set below 12px."""
+    plan.title = "پلن یک ماهه برای فعال‌سازی حساب شخصی با نام طولانی در سرویس Example Pro"
+    plan.save()
+    operator = User.objects.create_superuser("operator@example.test")
+    buyer = User.objects.create_user("buyer@gmail.com", phone="09991110009")
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    cancel_unpaid_item(item_id=order.items.first().pk, actor=operator, note="لغو برای بررسی.")
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": 768, "height": 1000})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + reverse("admin:orders_order_changelist") + "?tab=all")
+        for selector in ("td.field-customer .order-customer", "td.field-amount", "td.field-placed"):
+            lines = page.locator(selector).first.evaluate("""el => {
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+                }""")
+            assert lines == 1, f"{selector} wraps across {lines} lines"
+        page.goto(live_server.url + reverse("admin:orders_order_change", args=[order.pk]))
+        for selector in (
+            ".order-timeline__meta",
+            ".order-timeline__head > span:last-child",
+            ".order-items .panel-cell-label",
+        ):
+            size = page.locator(selector).first.evaluate(
+                "el => parseFloat(getComputedStyle(el).fontSize)"
+            )
+            assert size >= 12, f"{selector} is {size}px"
+    finally:
+        context.close()
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_discount_editor_errors_creation_and_read_only_usage(
     browser, live_server, plan, width, tmp_path

@@ -67,6 +67,12 @@ def test_moderation_from_the_panel_home_through_history(
             page.locator(".review-copy").evaluate("(node) => getComputedStyle(node).direction")
             == "rtl"
         )
+        # The irreversible hide form stands apart from the publish button, not on its row.
+        hide = page.get_by_role("button", name="پنهان کردن نظر")
+        assert (
+            hide.bounding_box()["y"]
+            >= publish.bounding_box()["y"] + publish.bounding_box()["height"]
+        )
         page.get_by_role("link", name="تاریخچه‌ی تغییرات").press("Enter")
         history = panel_url("history", row)
         check(

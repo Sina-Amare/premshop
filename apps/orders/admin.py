@@ -1381,7 +1381,12 @@ class OrderAdmin(ModelAdmin):
 
     @admin.display(description=_("مشتری"))
     def customer(self, obj: Order) -> str:
-        return format_html('<bdi class="order-customer" dir="ltr">{}</bdi>', obj.user)
+        who = str(obj.user)
+        return format_html(
+            '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
+            " order-customer--number" if who.isdigit() else "",
+            who,
+        )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")
     def amount(self, obj: Order) -> str:

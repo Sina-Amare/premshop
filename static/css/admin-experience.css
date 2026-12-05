@@ -142,8 +142,8 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .order-timeline li:last-child{border:0}
 .order-timeline li::before{content:"";position:absolute;inset-inline-start:0;top:28px;width:7px;height:7px;border:1px solid var(--panel-text);border-radius:50%;background:var(--panel-surface)}
 .order-timeline__head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;color:var(--panel-ink)}
-.order-timeline__head>span:last-child{font-size:11px;color:var(--panel-text);font-variant-numeric:tabular-nums}
-.order-timeline__meta{font-size:11px;line-height:1.9;color:var(--panel-text);margin:7px 0 0}
+.order-timeline__head>span:last-child{font-size:12px;color:var(--panel-text);font-variant-numeric:tabular-nums}
+.order-timeline__meta{font-size:12px;line-height:1.9;color:var(--panel-text);margin:7px 0 0}
 .order-timeline__note{font-size:12px;line-height:1.9;color:var(--panel-ink);margin:10px 0 0}.order-timeline__note:empty{display:none}
 body.app-orders.model-order.change-form fieldset{margin-bottom:24px}
 body.app-orders.model-order.change-form .order-list-mobile{display:none}
@@ -157,13 +157,15 @@ body.app-orders.model-order.change-form .order-list-mobile{display:none}
 .order-purchase{display:flex;flex-direction:column;gap:7px;line-height:1.9;min-width:0;overflow-wrap:anywhere;font-weight:500;color:var(--panel-ink)}
 .order-purchase>span{font-size:12px;font-weight:400;color:var(--panel-text)}
 .order-customer{overflow-wrap:anywhere;font-weight:400}
+/* A phone number is cut by nothing; only a long email may break, and the amount and the time stay whole. */
+.order-customer--number,body.app-orders.model-order.change-list :is(td.field-amount,td.field-placed){white-space:nowrap}
 @media(max-width:1023px){
   .order-items .form-group>tr:first-child{display:none}
   .order-items tr.form-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:20px 16px;border-bottom:1px solid var(--panel-line)}
   .order-items .form-group:last-child .form-row{border-bottom:0}
   .order-items .form-row>td{display:block!important;border:0!important;padding:0!important;min-height:0!important;min-width:0;text-align:start}
   .order-items .form-row>.field-purchase{grid-column:1/-1}
-  .order-items .panel-cell-label{font-size:11px;color:var(--panel-text);font-weight:400;margin-bottom:5px}
+  .order-items .panel-cell-label{font-size:12px;color:var(--panel-text);font-weight:400;margin-bottom:5px}
 }
 .panel-dashboard{display:flex;flex-direction:column;gap:20px;min-width:0}
 .panel-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -226,8 +228,11 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 .review-queue li>time{grid-column:1/-1;color:var(--panel-text);font-size:13px}
 .review-detail{max-inline-size:760px}
 .review-copy{margin-block:16px;line-height:1.9;overflow-wrap:anywhere;white-space:pre-wrap}
-.review-actions,.review-actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.review-actions{padding-block:12px;border-block-start:1px solid var(--panel-line)}
+.review-actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.review-actions{display:grid;gap:16px;padding-block:12px;border-block-start:1px solid var(--panel-line)}
+/* Publishing is routine; hiding is permanent, so its form gets a row of its own under a rule. */
+.review-actions form+form{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.review-actions .delivery-help{flex-basis:100%;margin:0}
 .review-actions select{min-block-size:44px;max-inline-size:100%;color:var(--panel-ink);background:var(--panel-surface);border:1px solid var(--panel-line);border-radius:6px;padding-inline:8px}
 @media(max-width:600px){
   .review-history .panel-history{table-layout:fixed;inline-size:100%}
