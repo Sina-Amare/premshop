@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
+from apps.accounts.models import User
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 
@@ -125,3 +126,21 @@ def test_the_palette_points_its_arrows_the_rtl_way_and_counts_in_persian(open_pa
     clear.focus()
     page.keyboard.press("Enter")
     expect(search).to_have_value("")
+
+
+def test_a_phone_list_card_shows_the_whole_cell_and_holds_a_long_address(open_panel, product):
+    """Unfold's 45px cell height sliced the logo and name of a card, the status and the
+    price showed twice, and a 240-character address stretched the users table past the
+    screen and pushed every card's value off it."""
+    User.objects.create_user("x" * 230 + "@example.test")
+    page = open_panel("/admin/catalog/product/", 390)
+    cell = page.locator("#result_list th.field-product").first
+    assert cell.evaluate("e => e.scrollHeight <= e.clientHeight + 1"), "the name is cut"
+    assert not page.locator("#result_list td.field-status_label").first.is_visible()
+    assert page.locator(".panel-narrow").first.is_visible(), "positive control"
+
+    for width in (390, 1440):
+        users = open_panel("/admin/accounts/user/", width)
+        table = users.locator("#result_list")
+        assert table.evaluate("e => e.scrollWidth <= e.parentElement.clientWidth + 1"), width
+        assert table.evaluate("e => e.getBoundingClientRect().right <= innerWidth + 1"), width

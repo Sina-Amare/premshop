@@ -355,9 +355,15 @@ html.dark .readonly a{color:var(--panel-accent)}
   body.change-list:not(.model-order) #result_list :is(tbody,tr){display:block}
   body.change-list:not(.model-order) #result_list tr{padding:10px 12px;border-block-end:1px solid var(--panel-line)}
   body.change-list:not(.model-order) #result_list :is(td,th){display:flex;justify-content:space-between;align-items:flex-start;gap:12px;inline-size:auto;padding:4px 0;border:0;text-align:start;white-space:normal}
+  /* Unfold's fixed 45px cell height sliced logos and names, and a long unbroken string (an email) held
+     the whole table wide; a cell now breaks where it must. */
+  body.change-list:not(.model-order) #result_list :is(td,th){block-size:auto;min-inline-size:0;overflow:visible;overflow-wrap:anywhere}
+  body.change-list:not(.model-order) #result_list :is(.field-status_label,.field-price_range){display:none}
   body.change-list:not(.model-order) #result_list :is(td,th)[data-label]::before{content:attr(data-label);flex:none;color:var(--panel-text);font-size:12px}
   .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined{display:none}
 }
+/* On a wide screen a very long address widens its column past the status columns beside it. */
+#result_list .field-email{max-inline-size:24rem;overflow-wrap:anywhere}
 .panel-list-note{margin-block:0 12px;color:var(--panel-text);line-height:1.9}
 /* Light-mode placeholders («تاریخ», «ساعت», «جستجو») read at 2.6:1 and under; this gray is 4.8:1. */
 html:not(.dark) :is(input,textarea)::placeholder{color:#6b7280;opacity:1}
