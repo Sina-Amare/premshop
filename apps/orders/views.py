@@ -565,7 +565,9 @@ def invoice(request: HttpRequest, order_number: int) -> HttpResponse:
             for line in group["lines"]
         ],
         "subtotal": format_toman(order.subtotal),
-        "discount": format_toman(order.discount_amount, with_unit=False) + " تومان",
+        # Empty without a discount, so the downloaded image prints no «تخفیف: ۰» row.
+        "discount": format_toman(order.discount_amount) if order.discount_amount else "",
+        "discount_code": order.discount_snapshot.get("code", "") if order.discount_amount else "",
         "total": format_toman(order.total_amount),
         "notice": notice,
         "paid": paid,

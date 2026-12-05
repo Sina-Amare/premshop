@@ -12,8 +12,8 @@
 .order-heading{align-items:baseline}
 .order-heading h2{margin:0;font:600 18px/1.6 var(--font-head)}
 .order-status{display:inline-flex;align-items:center;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.6;color:var(--v-ink);background:var(--v-soft);border:1px solid var(--v-line);border-radius:var(--radius-sm);white-space:nowrap}
-.order-card>.order-status,.order-document>.order-status{margin-block:0 8px}
-.order-warning{margin-block:8px 24px}
+.order-card>.order-status,.order-document>.order-status,.order-document>p:has(>.badge){margin-block:0 8px}
+.order-warning{margin-block:8px 24px}.order-document>.order-warning{max-inline-size:none}
 [data-invoice-status] .notice{margin-block-start:12px}
 .order-category{margin-block:16px 0}
 .order-category+.order-category{margin-block-start:8px}
