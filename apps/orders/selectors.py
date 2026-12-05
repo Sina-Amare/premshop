@@ -354,9 +354,7 @@ def _card_facts(
     today = timezone.localdate()
     return {
         "reason": next(iter(by_reason)) if len(by_reason) == 1 else "",
-        "reasons": [
-            {"reason": key, "products": "، ".join(names)} for key, names in by_reason.items()
-        ],
+        "reasons": [{"reason": key, "names": names} for key, names in by_reason.items()],
         "paid": any(item.paid_at for item in items),
         # The promise covers every item; a delay counts from the first time missed.
         "due_at": (None if held or apart else (min if lead == "late" else max)(dues, default=None)),

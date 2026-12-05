@@ -515,6 +515,26 @@ def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buy
     assert "زمان تحویل هر محصول" not in said
 
 
+def test_each_product_name_in_a_sentence_is_an_isolate_of_its_own(client, buyer, plan, operator):
+    """One isolate around «Claude Pro، Apple Gift Card» ran left to right and showed the
+    second product first to a reader of the Persian sentence."""
+    plan.product.name = "Claude Pro"
+    plan.product.save()
+    other = second_plan()
+    other.product.name = "Apple Gift Card"
+    other.product.save()
+    order, items = paid_order(
+        buyer, operator, [services.OrderLine(plan, 1), services.OrderLine(other, 1)]
+    )
+    names = "<bdi>Claude Pro</bdi>، <bdi>Apple Gift Card</bdi>"
+    overdue = timezone.now() - timedelta(minutes=5)
+    OrderItem.objects.filter(order=order).update(due_at=overdue)
+    assert f"زمان تحویل {names} گذشته است" in card_of(page(client, buyer, order))
+    for item in items:
+        cancel(item, operator)
+    assert f"خرید {names} را لغو کردیم" in card_of(page(client, buyer, order))
+
+
 def test_a_late_line_keeps_its_time_when_the_order_leads_with_something_else(
     client, buyer, plan, operator
 ):
