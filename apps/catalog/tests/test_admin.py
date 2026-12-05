@@ -1549,8 +1549,25 @@ def test_a_drafts_form_lists_what_it_still_lacks(client, operator, catalogue):
 
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the draft's form"
-    assert "قبل از انتشار" in readiness.group(0)
+    assert ">پیش از انتشار</h2>" in readiness.group(0)
     assert "نکات استفاده نوشته نشده است." in readiness.group(0)
+
+
+def test_an_unavailable_product_with_nothing_missing_is_not_told_it_is_ready_to_publish(
+    client, operator, catalogue
+):
+    """Its page is already open; only buying is closed. The draft's «ready» line
+    would send the operator to publish a product that is published."""
+    unavailable = catalogue["live"]
+    Product.objects.filter(pk=unavailable.pk).update(status=Product.Status.UNAVAILABLE)
+    assert not Product.objects.get(pk=unavailable.pk).publish_problems()
+
+    body = client.get(change_url(unavailable)).content.decode()
+
+    readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
+    assert readiness, "no note on the unavailable product's form"
+    assert "برای انتشار آماده است" not in readiness.group(0)
+    assert "روی سایت باز است، ولی خریدش بسته است" in readiness.group(0)
 
 
 def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, operator, catalogue):
@@ -1564,7 +1581,7 @@ def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, op
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the live product's form"
     assert "پیش از انتشار دوباره" in readiness.group(0)
-    assert "قبل از انتشار" not in readiness.group(0)
+    assert ">پیش از انتشار</h2>" not in readiness.group(0)
     assert "نکات استفاده نوشته نشده است." in readiness.group(0)
 
 
