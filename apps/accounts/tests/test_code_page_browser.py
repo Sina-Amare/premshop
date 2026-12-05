@@ -496,3 +496,22 @@ def test_the_header_and_category_navigation_remain_available_while_scrolling(
         ), f"the full-bleed bands overflow by {geometry['overflow']}px"
     finally:
         context.close()
+
+
+def test_the_fifth_wrong_code_stops_the_clock_and_asks_for_a_new_code(page, live_server, user):
+    """After the fifth wrong guess the server has deleted the code; the page kept its clock
+    running and answered the right code «wrong»."""
+    from playwright.sync_api import expect
+
+    request_code(page, live_server, user.phone)
+    wrong = f"{(int(code_from(sms.outbox[0])) + 1) % 10**6:06d}"
+    ready = "() => !document.querySelector('.otp__cell').disabled"
+
+    for _ in range(5):
+        page.wait_for_function(ready)
+        with page.expect_response(live_server.url + "/login/code/verify/"):
+            page.evaluate(PASTE_JS, wrong)
+
+    expect(page.locator("#code-error")).to_contain_text("دیگر اعتبار ندارد. کد جدید بگیرید.")
+    expect(page.locator("#code-clock")).to_have_text("کد منقضی شد")
+    expect(page.locator(".otp__cell").first).to_be_disabled()

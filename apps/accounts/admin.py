@@ -171,6 +171,35 @@ class UserAdmin(HideLinkRows):
         # a hand-made account has an unverified address nobody proved.
         return False
 
+    # The people permissions are for support moving a customer to a new number. A staff
+    # account opens the panel, so only the owner, a superuser, changes or removes one.
+    def has_change_permission(self, request: HttpRequest, obj: User | None = None) -> bool:
+        return super().has_change_permission(request, obj) and not _out_of_reach(request, obj)
+
+    def has_delete_permission(self, request: HttpRequest, obj: User | None = None) -> bool:
+        # No one deletes the account they are signed in with: the one operator would lock the shop.
+        own = obj is not None and obj.pk == request.user.pk
+        return (
+            super().has_delete_permission(request, obj)
+            and not own
+            and not _out_of_reach(request, obj)
+        )
+
+    def get_readonly_fields(self, request: HttpRequest, obj: User | None = None) -> list[str]:
+        fields = list(super().get_readonly_fields(request, obj))
+        # Who may enter the panel is the owner's call. Turning a customer off is support's,
+        # as the page refusing to delete one advises; nobody does either to their own
+        # account, where one click locks them out.
+        if obj is not None and obj.pk == request.user.pk:
+            fields += ["is_active", "is_staff"]
+        elif not request.user.is_superuser:
+            fields.append("is_staff")
+        return fields
+
+
+def _out_of_reach(request: HttpRequest, obj: User | None) -> bool:
+    return obj is not None and (obj.is_staff or obj.is_superuser) and not request.user.is_superuser
+
 
 # Groups are Django's role system, and this project does not have roles: there
 # is one operator, and ADR-0014 parks RBAC until a second person needs a

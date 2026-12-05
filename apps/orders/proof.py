@@ -35,6 +35,26 @@ DELIVERY_LIMITED = (
     "فعلاً نمی‌توانیم کد دیگری بفرستیم. اگر در همین مرورگر برای این سفارش در ۱۰ دقیقه‌ی گذشته کد گرفته‌اید"
     " و هنوز از آن استفاده نکرده‌اید، آخرین کد را وارد کنید. در غیر این صورت، کمی بعد دوباره کد بگیرید."
 )
+# Each delivery-code limit in its own words. Several can be spent at once, so the longer
+# wait is named first and, of two equal waits, this order's own.
+DELIVERY_LIMITS = {
+    "order:3600": (
+        "برای این سفارش در یک ساعت فقط ۵ بار می‌توانید کد بگیرید. اگر در همین مرورگر در ۱۰ دقیقه‌ی"
+        " گذشته کد گرفته‌اید و هنوز از آن استفاده نکرده‌اید، آخرین کد را وارد کنید. در غیر این صورت،"
+        " تا یک ساعت صبر کنید و دوباره کد بگیرید."
+    ),
+    "account:3600": (
+        "برای همه‌ی سفارش‌هایتان روی هم در یک ساعت فقط ۵ بار می‌توانید کد بگیرید. تا یک ساعت صبر"
+        " کنید و دوباره کد بگیرید."
+    ),
+    "order:60": DELIVERY_LIMITED,
+    "account:60": (
+        "در یک دقیقه‌ی گذشته برای سفارش دیگری کد خواسته‌اید. یک دقیقه صبر کنید و بعد برای این سفارش"
+        " کد بگیرید."
+    ),
+    # A network holds many customers, so it never blames this one.
+    "ip": "از این شبکه بارها برای دیدن اطلاعات تحویل کد خواسته شده است. یک ساعت دیگر دوباره امتحان کنید.",
+}
 RECOVERY_UNAVAILABLE = (
     "برای بازیابی باید از همان حساب تلگرامی استفاده کنید که پیش از خرید به حساب کاربری وصل بود."
 )
@@ -98,18 +118,29 @@ def _subject(order: Order, session_key: str) -> str:
 
 
 def _budget(
-    order: Order, actor: User, prefix: str, ip: str | None = None, message: str = LIMITED
+    order: Order,
+    actor: User,
+    prefix: str,
+    ip: str | None = None,
+    said: dict[str, str] | None = None,
 ) -> None:
-    limits = [
-        (f"{prefix}:account", str(actor.pk)),
-        (f"{prefix}:order", str(order.pk)),
+    """Spend each window in turn; a refusal is worded for the spent window `said` names
+    first, or LIMITED."""
+    windows = [
+        (f"{scope}:{seconds}", ratelimit.Limit(f"{prefix}:{scope}:{seconds}", times, seconds), key)
+        for scope, key in (("account", str(actor.pk)), ("order", str(order.pk)))
+        for times, seconds in ((1, 60), (5, 3600))
     ]
-    for name, subject in limits:
-        for times, seconds in ((1, 60), (5, 3600)):
-            if not ratelimit.hit(ratelimit.Limit(f"{name}:{seconds}", times, seconds), subject):
-                raise ValidationError(message)
+    for _, limit, key in windows:
+        if not ratelimit.hit(limit, key):
+            spent = {
+                name for name, each, subject in windows if not ratelimit.remaining(each, subject)
+            }
+            raise ValidationError(
+                next((line for name, line in (said or {}).items() if name in spent), LIMITED)
+            )
     if ip is not None and not ratelimit.hit(ratelimit.Limit(f"{prefix}:ip", 10, 3600), ip):
-        raise ValidationError(message)
+        raise ValidationError((said or {}).get("ip", LIMITED))
 
 
 def request_code(
@@ -129,7 +160,7 @@ def request_code(
             )
         if channel == "sms":
             _sms_budget(to, email=email)
-        _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITED)
+        _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITS)
     code = otp._new_code()
     if channel == "sms":
         try:

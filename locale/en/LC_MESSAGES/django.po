@@ -3102,3 +3102,6 @@ msgstr "cart line"
 
 msgid "ردیف‌های سبد خرید"
 msgstr "cart lines"
+
+msgid "به‌جای حذف، این حساب‌های کاربری را غیرفعال کنید: در صفحه‌ی هر کاربر تیک «فعال» را بردارید تا دیگر نتواند وارد شود. برای پنهان کردن حساب‌های غیرفعال، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید."
+msgstr "Deactivate these accounts instead: on each user's page, untick Active so they can no longer sign in. To hide inactive accounts, set the Active filter on the users list to Yes."

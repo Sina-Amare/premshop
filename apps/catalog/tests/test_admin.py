@@ -1026,9 +1026,8 @@ def test_an_account_no_longer_staff_is_told_in_persian_why_the_panel_refused(cli
     client.force_login(account)
     User.objects.filter(pk=account.pk).update(is_staff=False)
 
-    body = client.post(
-        reverse("admin:login"), {"username": "09127770002", "password": PASSWORD}
-    ).content.decode()
+    # Said as the page opens; a sign-in it then refuses says only that.
+    body = client.get(reverse("admin:login")).content.decode()
 
     assert "اما این حساب به پنل دسترسی ندارد. با حساب مدیر وارد شوید." in body
     for leak in ("نداریدو", "صفحه فوق", "مایلید", "authenticated"):
@@ -1088,8 +1087,9 @@ def test_the_bulk_delete_confirmation_reads_as_persian(client, operator, catalog
 
     for leak in ("موجودیت", "ذیل", "در خصوص", "اشیا"):
         assert leak not in body, leak
-    # One product is named in the singular, and a plural verb did not agree.
-    assert "این محصول حذف شود؟" in body
+    # One product is named in the singular, and a plural verb did not agree; the question
+    # is put to the operator, so it reads the same for one item or many people.
+    assert "این محصول را حذف می‌کنید؟" in body
     assert "حذف شوند؟" not in body
 
 

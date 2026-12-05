@@ -461,6 +461,9 @@ UNFOLD = {
                                 )
                             )
                         ),
+                        # The list admits view or change rights, as its own page does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
                     },
                     {
                         # A customer's support identifier in, their order out.
@@ -512,14 +515,18 @@ UNFOLD = {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
-                        "permission": lambda request: request.user.has_perm("catalog.view_product"),
+                        # Change rights open the list as view rights do. Not so for reviews,
+                        # whose admin admits view rights only.
+                        "permission": lambda request: request.user.has_perm("catalog.view_product")
+                        or request.user.has_perm("catalog.change_product"),
                     },
                     {
                         # The one view of every price and margin side by side.
                         "title": capfirst(_("پلن‌ها و قیمت‌ها")),
                         "icon": "sell",
                         "link": reverse_lazy("admin:catalog_plan_changelist"),
-                        "permission": lambda request: request.user.has_perm("catalog.view_plan"),
+                        "permission": lambda request: request.user.has_perm("catalog.view_plan")
+                        or request.user.has_perm("catalog.change_plan"),
                     },
                     {
                         "title": capfirst(_("دسته‌بندی‌ها")),

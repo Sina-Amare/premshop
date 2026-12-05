@@ -8,7 +8,7 @@ from typing import Any
 
 from django.contrib import admin
 from django.contrib.admin import sites
-from django.contrib.auth import BACKEND_SESSION_KEY
+from django.contrib.auth import BACKEND_SESSION_KEY, REDIRECT_FIELD_NAME
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.http import HttpRequest, HttpResponse
@@ -16,6 +16,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import translation
 from django.utils.encoding import force_bytes
+from django.utils.http import url_has_allowed_host_and_scheme
 from unfold.apps import DefaultAppConfig
 from unfold.dataclasses import SearchResult
 from unfold.sites import UnfoldAdminSite
@@ -33,7 +34,8 @@ class PanelSite(UnfoldAdminSite):
         from apps.core import email_log
 
         context = super().each_context(request)
-        if request.user.is_active and request.user.is_staff:
+        # The counts belong to the mail history, so they show to whoever may read it.
+        if request.user.is_staff and request.user.has_perm("core.view_mailattempt"):
             try:
                 totals = email_log.usage()
                 context["mail_quota"] = totals
@@ -75,6 +77,18 @@ class PanelSite(UnfoldAdminSite):
     def login(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
+        # Django's sign-in drops an unsafe ?next= for the shop's LOGIN_REDIRECT_URL, the
+        # customer's /account/; a panel sign-in belongs on the panel's home instead.
+        home = reverse("admin:index", current_app=self.name)
+        for method in ("GET", "POST"):
+            data = getattr(request, method)
+            target = data.get(REDIRECT_FIELD_NAME)
+            if target is not None and not url_has_allowed_host_and_scheme(
+                target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+            ):
+                data = data.copy()
+                data[REDIRECT_FIELD_NAME] = home
+                setattr(request, method, data)
         with login_session(request):
             return super().login(request, extra_context)
 

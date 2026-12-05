@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from django import forms
+from django.conf import settings
 
 from apps.accounts import otp
 from apps.accounts.models import User
-from apps.accounts.validators import normalize_mobile_phone
+from apps.accounts.validators import _MOBILE_FORMAT, normalize_mobile_phone
 
 
 class ChannelForm(forms.Form):
@@ -17,6 +20,14 @@ class ChannelForm(forms.Form):
         required=False,
         widget=forms.RadioSelect,
     )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if not settings.TELEGRAM_BOT_TOKEN:
+            # A blank token switches Telegram off: SMS is the one way, so nothing is offered
+            # to choose, and a posted "telegram" is an invalid choice.
+            cast(forms.ChoiceField, self.fields["channel"]).choices = [("sms", "پیامک")]
+            self.fields["channel"].widget = forms.HiddenInput()
 
     def clean_channel(self) -> str:
         return str(self.cleaned_data["channel"] or "sms")
@@ -31,7 +42,8 @@ class PhoneForm(ChannelForm):
         label="شماره‌ی موبایل",
         # Room for what normalize_mobile_phone strips.
         max_length=32,
-        error_messages={"required": "شماره‌ی موبایل را وارد کنید."},
+        # A raw post past the browser's maxlength gets the number's rule, not a character count.
+        error_messages={"required": "شماره‌ی موبایل را وارد کنید.", "max_length": _MOBILE_FORMAT},
         widget=forms.TextInput(
             attrs={
                 "class": "field__input",
@@ -81,6 +93,14 @@ class CodeForm(forms.Form):
         return value
 
 
+class EmailField(forms.EmailField):
+    """Persian digits to ASCII before the address is validated, as the page's script does,
+    so a browser without it is not told a correct address is malformed."""
+
+    def to_python(self, value: Any) -> str:
+        return str(super().to_python(otp.normalize_digits(value or "")))
+
+
 class ProfileForm(forms.ModelForm):
     """The part of the account a customer edits: the email order mail goes to.
 
@@ -88,7 +108,7 @@ class ProfileForm(forms.ModelForm):
     support, so nothing here can move the account to someone else.
     """
 
-    email = forms.EmailField(
+    email = EmailField(
         label="ایمیل (اختیاری)",
         required=False,
         max_length=254,

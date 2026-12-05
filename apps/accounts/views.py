@@ -16,7 +16,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.accounts import services, telegram
+from apps.accounts import otp, services, telegram
 from apps.accounts.forms import ChannelForm, CodeForm, PhoneForm, ProfileForm
 from apps.accounts.models import User
 from apps.core import ratelimit
@@ -32,6 +32,9 @@ PENDING_NEXT_KEY = "accounts.pending_next"
 PENDING_CHANNEL_KEY = "accounts.pending_channel"
 PENDING_RESEND_AT_KEY = "accounts.pending_resend_at"
 SMS_RESENT_KEY = "accounts.sms_resent"
+# This page's wrong answers for the code it waits on. Counted here, never read from the
+# cache, so a number with no code (an unlinked Telegram) answers like one with a code.
+PENDING_MISSES_KEY = "accounts.pending_misses"
 # The link token the account page is waiting on, kept server-side rather than in a URL.
 TELEGRAM_LINK_KEY = "accounts.telegram_link"
 
@@ -40,6 +43,8 @@ TELEGRAM_LINK_KEY = "accounts.telegram_link"
 RESEND_COOLDOWN_SECONDS = 120
 
 WRONG_CODE = "کد ورود اشتباه است یا اعتبارش تمام شده است."
+# The server deletes a code at its fifth wrong guess (otp.MAX_ATTEMPTS).
+CODE_SPENT = "کد ورود را ۵ بار اشتباه وارد کردید و دیگر اعتبار ندارد. کد جدید بگیرید."
 CODE_RESENT = "کد جدید را برایتان پیامک کردیم."
 # Shown on the code page by its script and on the number page without one, so
 # it names the page that ran out.
@@ -143,11 +148,20 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
                 request.session.pop(PENDING_CHANNEL_KEY, None)
                 request.session.pop(PENDING_RESEND_AT_KEY, None)
                 request.session.pop(SMS_RESENT_KEY, None)
+                request.session.pop(PENDING_MISSES_KEY, None)
                 destination = request.session.pop(PENDING_NEXT_KEY, None) or reverse("account")
                 if _wants_json(request):
                     return JsonResponse({"ok": True, "next": destination})
                 return redirect(destination)
-            form.add_error(None, WRONG_CODE)
+            misses = request.session.get(PENDING_MISSES_KEY, 0) + 1
+            request.session[PENDING_MISSES_KEY] = misses
+            if misses >= otp.MAX_ATTEMPTS:
+                # The code is gone on the server too, so the page stops its clock and
+                # offers a new one rather than calling the right code wrong.
+                request.session[PENDING_EXPIRES_KEY] = 0
+                form.add_error(None, CODE_SPENT)
+            else:
+                form.add_error(None, WRONG_CODE)
 
     # The six-cell input submits by fetch so it can flash green before leaving the
     # page. Same view, same rules — only the shape of the answer changes, which is
@@ -156,7 +170,14 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
         error = next(iter(form.non_field_errors()), None) or next(
             (e for errors in form.errors.values() for e in errors), WRONG_CODE
         )
-        return JsonResponse({"ok": False, "error": str(error)}, status=status)
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": str(error),
+                "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
+            },
+            status=status,
+        )
 
     sms_resent = request.session.get(SMS_RESENT_KEY, False)
     return render(
@@ -172,7 +193,7 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
             "sms_delivery_text": CODE_RESENT if sms_resent else "",
             "next": request.session.get(PENDING_NEXT_KEY) or reverse("account"),
             "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
-            "telegram_bot_url": f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}",
+            "telegram_bot_url": telegram.bot_url(),
         },
     )
 
@@ -186,6 +207,7 @@ def _remember_code_request(request: HttpRequest, phone: str, issued: services.Co
     request.session[PENDING_EXPIRES_KEY] = issued.expires_at
     request.session[PENDING_CHANNEL_KEY] = issued.channel
     request.session[PENDING_RESEND_AT_KEY] = int(time.time()) + RESEND_COOLDOWN_SECONDS
+    request.session.pop(PENDING_MISSES_KEY, None)
 
 
 def _pending_code_data(request: HttpRequest) -> dict[str, str | int | bool]:
@@ -291,11 +313,14 @@ def account(request: HttpRequest) -> HttpResponse:
     adding sections that are genuinely different, not by splitting one.
     """
     user = cast(User, request.user)  # @login_required guarantees this
+    # Read before the form, which writes the posted address onto this same object.
+    had_email = bool(user.email)
     form = ProfileForm(request.POST or None, instance=user)
     if request.method == "POST" and form.is_valid():
         form.save(commit=False).save(update_fields=["email"])
-        saved = "ذخیره شد" if user.email else "حذف شد"
-        messages.success(request, f"ایمیل {saved}.")
+        if user.email or had_email:
+            saved = "ذخیره شد" if user.email else "حذف شد"
+            messages.success(request, f"ایمیل {saved}.")
         return redirect(reverse("account"))
     current = current_order(user)
     return render(

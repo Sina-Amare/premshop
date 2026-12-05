@@ -266,27 +266,35 @@ def test_a_limited_delivery_code_can_only_be_reused_in_the_same_browser_session(
     assert confirm(order, buyer, code)
 
 
+def refusal(order, actor) -> str:
+    # The message itself: str() of a ValidationError escapes the zero-width non-joiner.
+    with pytest.raises(ValidationError) as refused:
+        request_code(order, actor)
+    return str(refused.value.messages[0])
+
+
 def test_request_budgets_cover_account_order_and_ip(buyer, plan, operator):
+    """Each limit answers in words that fit it: a second order that never had a code is not
+    told to enter its last one."""
     order, _ = delivered(buyer, plan, operator)
     second = services.place_order(user=buyer, lines=[services.OrderLine(plan, 1)])
     now = timezone.now()
     with time_machine.travel(now, tick=False):
         request_code(order, buyer)
-        with pytest.raises(ValidationError):
-            request_code(second, buyer)
+        assert "برای سفارش دیگری کد خواسته‌اید" in refusal(second, buyer)
+        assert "برای این سفارش در ۱۰ دقیقه" in refusal(order, buyer)
     for minute in range(1, 5):
         with time_machine.travel(now + timedelta(minutes=minute * 2), tick=False):
             request_code(order, buyer)
     with time_machine.travel(now + timedelta(minutes=11), tick=False):
-        with pytest.raises(ValidationError):
-            request_code(second, buyer)
+        assert "برای این سفارش در یک ساعت فقط ۵ بار" in refusal(order, buyer)
+        assert "برای همه‌ی سفارش‌هایتان روی هم" in refusal(second, buyer)
     cache.clear()
     for number in range(10):
         account = User.objects.create_user(f"buyer{number}@example.test")
         purchase = services.place_order(user=account, lines=[services.OrderLine(plan, 1)])
         request_code(purchase, account)
-    with pytest.raises(ValidationError):
-        request_code(order, buyer)
+    assert "از این شبکه" in refusal(order, buyer)
 
 
 @pytest.mark.parametrize("failure", ["refused", "error", "cache"])
