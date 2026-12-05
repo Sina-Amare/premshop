@@ -8,7 +8,7 @@
 <section role="status" class="holiday-banner" data-holiday-banner data-panel-notice="info">
 {% include "admin/notice_cue.html" with holiday=True only %}
 <p class="panel-notice__body">{% blocktranslate with day=holiday.started_at|jalali hour=holiday.started_at|time:"H:i"|fa_digits %}فروشگاه از {{ day }}، ساعت {{ hour }} در تعطیلی است و مهلت تحویل سفارش‌ها نمی‌گذرد.{% endblocktranslate %}</p>
-{% if perms.orders.change_holiday %}<a class="holiday-banner-link" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
+{% if perms.orders.change_holiday and request.resolver_match.url_name != "orders_order_holiday" %}<a class="holiday-banner-link" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
 </section>
 {% endif %}
 {% if mail_quota.error %}{% include "admin/mail_quota_notice.html" with tone="error" %}

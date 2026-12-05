@@ -3,7 +3,11 @@
 Unfold's header, with two changes: the sidebar toggle is a named button a
 keyboard can reach (Unfold's was a bare icon), and «نمایش همه» goes to the
 list's own "everything" view where it has one, such as the orders' «همه» tab.
+A custom page (the holiday, the report, a payment) hands Unfold its model's
+options and its own title, and Unfold's crumb ignores the title, so every one
+of them read «فروشگاه › سفارش‌ها». The title is the last crumb.
 {% endcomment %}
+{% get_current_language_bidi as bidi %}
 <div class="panel-heading flex flex-row grow font-semibold items-center min-w-0 mr-3">
     {% if is_nav_sidebar_enabled and not is_popup %}
         <button type="button" class="panel-menu-toggle cursor-pointer flex flex-row items-center" aria-label="{% translate 'منو' %}" x-on:click="sidebarToggle()">
@@ -19,6 +23,11 @@ list's own "everything" view where it has one, such as the orders' «همه» ta
 
     <h1 class="overflow-hidden leading-5 text-important flex items-center whitespace-nowrap xl:text-base">
         {% header_title %}
+
+        {% if opts and title and not cl and not adminform and not original and not object %}
+            <span class="material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
+            <span class="align-middle inline-block leading-5 min-w-0 truncate tracking-tight">{{ title }}</span>
+        {% endif %}
 
         {% if cl and cl.full_result_count != cl.result_count and cl.paginator|class_name != "InfinitePaginator" %}
             <span class="font-medium ml-2 text-subtle text-xs">
