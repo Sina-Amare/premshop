@@ -3,6 +3,7 @@
 import pytest
 from django.urls import reverse
 
+from apps.orders import services
 from apps.orders.tests.test_delivery import deliver, queued, staff_with
 from apps.orders.tests.test_input_clock import operator as operator
 
@@ -30,3 +31,18 @@ def test_view_only_staff_get_no_links_to_pages_that_need_change_rights(
     assert action not in body
     # Reading a delivery is a view right, so its button stays.
     assert (reveal in body) == (state == "delivered")
+
+
+def test_a_customer_kept_by_orders_is_shown_the_orders_that_keep_them(client, buyer, plan):
+    order = services.place_order(user=buyer, lines=[services.OrderLine(plan, 1)])
+    staff = staff_with("view_user", "delete_user")
+    client.force_login(staff)
+
+    body = client.post(
+        reverse("admin:accounts_user_changelist"),
+        {"action": "delete_selected", "_selected_action": [buyer.pk]},
+    ).content.decode()
+
+    assert str(order) in body
+    assert "<li>سفارش</li>" not in body
+    assert "در صفحه‌ی هر کاربر" in body and "همین کاربر" not in body

@@ -82,6 +82,17 @@ def test_a_bulk_delete_with_a_staff_account_selected_deletes_nobody(client, help
     assert User.objects.filter(pk__in=[customer.pk, owner.pk]).count() == 2
 
 
+def test_the_bulk_delete_question_agrees_with_people(admin_client):
+    picked = [User.objects.create_user(phone=f"0912111223{n}").pk for n in (1, 2)]
+
+    body = admin_client.post(
+        reverse("admin:accounts_user_changelist"),
+        {"action": "delete_selected", "_selected_action": picked},
+    ).content.decode()
+
+    assert "این کاربران را حذف می‌کنید؟" in body
+
+
 def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_user):
     owner = Client()
     owner.force_login(admin_user, backend=PASSWORD_BACKEND)
