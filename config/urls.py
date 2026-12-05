@@ -54,6 +54,7 @@ urlpatterns = [
     path(settings.ADMIN_PATH, admin.site.urls),
 ]
 
+handler400 = "apps.core.errors.bad_request"
 handler500 = "apps.core.errors.server_error"
 
 # Product images in development only. In production the reverse proxy serves
