@@ -74,6 +74,26 @@ def test_sold_out_choices_keep_their_row_without_advertising_a_price(
     assert not client.get(reverse("home")).context["discounted"]
 
 
+def test_a_card_offers_the_options_button_only_while_a_plan_can_be_bought(offers):
+    def card() -> str:
+        product = Product.objects.prefetch_related("plans").get(pk=offers.pk)
+        context = {"product": product, "quick_plan_products": [product]}
+        return render_to_string("catalog/_card.html", context)
+
+    offers.plans.update(stock_quantity=2)
+    assert "pcard__quick" in card()
+    offers.plans.update(stock_quantity=0)
+    sold_out = card()
+    assert "ناموجود" in sold_out and "pcard__quick" not in sold_out
+
+
+def test_the_options_dialog_marks_a_product_without_a_picture_with_its_first_letter(offers):
+    product = Product.objects.prefetch_related("plans", "category").get(pk=offers.pk)
+    assert not product.image
+    quick = render_to_string("catalog/_quick_plans.html", {"quick_plan_products": [product]})
+    assert re.search(r'class="tile tile--mono"[^>]*>C</span>', quick)
+
+
 def test_unavailable_expired_and_future_offers_do_not_count(offers):
     promotion = offers.plans.get(title="۳ ماهه")
     for fields in (

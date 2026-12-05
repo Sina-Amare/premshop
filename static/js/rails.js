@@ -15,7 +15,8 @@
       }
     });
     document.addEventListener('pointerdown', event => {
-      if (!menu.contains(event.target)) menu.open = false;
+      // The wide menu's panel is full width, so a press on its empty margin is outside the content.
+      if (!menu.contains(event.target) || event.target.matches('.v-all-menu__panel, .v-all-menu__panel > .v-wrap')) menu.open = false;
     });
     menu.querySelectorAll('a').forEach(link => link.addEventListener('click', () => { menu.open = false; }));
   });
