@@ -136,12 +136,18 @@
       if (bar.hidden && bar.contains(document.activeElement)) (cta.hidden ? cta.form.querySelector('.buybox__cart') : cta)?.focus({preventScroll: !away});
     };
     // The header covers the top of the screen, so the button is in sight only while half of it
-    // clears the header. Rebuilt when the layout changes, because the header's height does too.
+    // clears the header. It is away only once it has scrolled up under the header: a button still
+    // below the fold has not been passed, and the bar would cover the very options above it.
+    // Rebuilt when the layout changes, because the header's height does too.
     let sight;
     const watch = () => {
       sight?.disconnect();
-      sight = new IntersectionObserver(entries => { away = entries.at(-1).intersectionRatio < 0.5; update(); },
-        {rootMargin: `-${header?.offsetHeight ?? 0}px 0px 0px`, threshold: 0.5});
+      const edge = header?.offsetHeight ?? 0;
+      sight = new IntersectionObserver(entries => {
+        const entry = entries.at(-1);
+        away = entry.intersectionRatio < 0.5 && entry.boundingClientRect.top < edge;
+        update();
+      }, {rootMargin: `-${edge}px 0px 0px`, threshold: 0.5});
       sight.observe(cta);
     };
     watch();
