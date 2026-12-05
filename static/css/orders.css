@@ -92,7 +92,7 @@ details.order-card>p{margin-block:12px 16px}
 .order-review>p{margin:10px 0 0;font-size:14px;line-height:1.9;color:var(--v-text)}
 .order-review>p.order-review__text{color:var(--v-ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .order-review>a{display:inline-flex;align-items:center;min-block-size:44px;margin-block-start:4px;font-size:14px;font-weight:500}
-.order-review .form-error{margin-block:0 12px}
+.order-review .notice{margin-block:0 12px}
 .order-review__form{display:grid;gap:16px;max-inline-size:36rem}
 .order-review__form .field{margin:0}
 .order-review__form .field__input{max-inline-size:100%}
@@ -156,7 +156,7 @@ html[data-motion=off] .rate__stars label{transition:none}
 /* Unlocking the delivery is the buyer's move: a line in attention's tone, then two numbered
    steps joined by a line, the ways to send as tiles with their icons. */
 #order-delivery{scroll-margin-block-start:120px}
-#order-delivery>.form-ok,#order-delivery>.form-error{margin-block:0 16px}
+#order-delivery>.notice{margin-block:0 16px}
 .delivery-unlock{margin-block-end:22px;padding-block-end:22px;border-block-end:1px solid var(--color-line)}
 .delivery-unlock+.order-input-item{margin-block-start:0}
 .delivery-unlock__lead,.delivery-unlock>[data-delivery-recovery]{display:flex;align-items:center;gap:12px;max-inline-size:none;margin:0 0 22px;padding:10px 12px;border-radius:14px;background:color-mix(in oklab,var(--color-time) 9%,#fff);font-size:15px;line-height:1.9;color:var(--v-ink)}

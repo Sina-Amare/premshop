@@ -153,6 +153,7 @@ def _render_detail(
     status: int = 200,
     review_error: tuple[int, str, Any] | None = None,
     claim_error: tuple[int, str, dict[str, str]] | None = None,
+    input_error: tuple[int, str] | None = None,
 ) -> HttpResponse:
     try:
         support_identifier = OrderSupportIdentifier.objects.filter(order=summary["order"]).first()
@@ -181,7 +182,11 @@ def _render_detail(
         row["can_submit"] for row in input_requests
     )
     delivery = _delivery_context(request, summary["order"])
-    error = error or _claim_refusal(delivery, claim_error)
+    error = (
+        error
+        or _claim_refusal(delivery, claim_error)
+        or _input_refusal(input_requests, input_error)
+    )
     response = render(
         request,
         "orders/detail.html",
@@ -249,6 +254,21 @@ def _claim_refusal(
         if row["item"].pk == item_id and row["claim_choices"]:
             row["claim_refusal"] = message
             row["claim_submitted"] = submitted
+            return ""
+    return message
+
+
+def _input_refusal(
+    input_requests: list[dict[str, Any]], input_error: tuple[int, str] | None
+) -> str:
+    """Say a refused answer beside its own field; once no field takes it any more, the page
+    says it. What the buyer typed is never put back: it may be a credential."""
+    if input_error is None:
+        return ""
+    item_id, message = input_error
+    for row in input_requests:
+        if row["item"].pk == item_id and row["can_submit"]:
+            row["error"] = message
             return ""
     return message
 
@@ -475,8 +495,8 @@ def provide_input(request: HttpRequest, order_number: int, item_id: int) -> Http
         return _render_detail(
             request,
             _owned_summary(request, order_number),
-            error=" ".join(invalid.messages),
             status=400,
+            input_error=(item_id, " ".join(invalid.messages)),
         )
     return redirect("order-detail", order_number=order.order_number)
 

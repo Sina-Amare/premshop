@@ -173,7 +173,7 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         page.keyboard.type(code)
         expect(page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True)).to_be_visible()
         assert page.evaluate("sessionStorage.green") == "1"
-        confirmed = page.locator("#order-delivery .form-ok")
+        confirmed = page.locator("#order-delivery [data-notice=success]")
         expect(confirmed).to_contain_text("کد تأیید شد.")
         expect(confirmed).to_be_focused()
         assert page.evaluate("window.stayed") is True
@@ -229,7 +229,9 @@ def test_a_lost_answer_to_the_code_is_never_posted_again(
         page.route(f"**{confirm}*", answer_lost)
         page.locator("#order-delivery .otp__cell").first.focus()
         page.keyboard.type(code_from_mail())
-        expect(page.locator("#order-delivery .form-ok")).to_contain_text("کد تأیید شد.")
+        expect(page.locator("#order-delivery [data-notice=success]")).to_contain_text(
+            "کد تأیید شد."
+        )
         assert len(posts) == 1, posts
     finally:
         context.close()
@@ -353,7 +355,9 @@ def test_the_emailed_button_fills_the_code_in_and_leaves_it_out_of_the_address(
         opened = context.new_page()
         opened.on("request", lambda request: seen.append(request.url))
         opened.goto(detail + "#code=" + code)
-        expect(opened.locator("#order-delivery .form-ok")).to_contain_text("کد تأیید شد.")
+        expect(opened.locator("#order-delivery [data-notice=success]")).to_contain_text(
+            "کد تأیید شد."
+        )
         assert "#code=" not in opened.url
         assert not [url for url in seen if code in url]
     finally:

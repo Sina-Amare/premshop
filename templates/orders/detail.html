@@ -3,7 +3,7 @@
 {% block heading %}سفارش {{ order.order_number|fa_digits }}{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{% static 'css/orders.css' %}">{% endblock %}
 {% block section %}
-{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+{% if error %}{% include 'storefront/notice.html' with tone='error' body=error css='form-feedback' live=True only %}{% endif %}
 <p class="order-created">تاریخ ثبت: {{ order.created_at|jalali }}، ساعت {{ order.created_at|date:"H:i"|fa_digits }}</p>
 <section class="card order-card order-next" id="order-next" data-tone="{{ card.tone }}" aria-labelledby="order-next-title">
 <span class="badge badge--{{ card.badge }}" data-state="{{ card.state }}">{% include 'storefront/icon.html' with name=card.icon %}{{ card.label }}</span>
@@ -62,6 +62,7 @@
 {% for row in input_requests %}<div class="order-input-item" data-input-item="{{ row.item.pk }}">
 <h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3>
 {% if row.last_day %}<p id="input-deadline-{{ row.item.pk }}" data-input-deadline>آخرین روز ارسال: {{ row.last_day|jalali }}</p>{% endif %}
+{% if row.error %}{% include 'storefront/notice.html' with tone='error' body=row.error css='form-feedback' live=True only %}{% endif %}
 {% if row.can_submit %}<form data-in-place novalidate method="post" action="{% url 'order-input-submit' order.order_number row.item.pk %}">
 {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ row.item.latest_event_id }}">
 <div class="field"><label class="field__label" for="customer-input-{{ row.item.pk }}">{{ row.item.product_snapshot.customer_input_label }}</label>

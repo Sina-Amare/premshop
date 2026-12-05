@@ -34,7 +34,7 @@ def test_a_review_without_a_star_is_refused_in_persian_in_place(
         with page.expect_response(lambda r: r.request.method == "POST") as sent:
             section.get_by_role("button", name="ثبت نظر").click()
         assert sent.value.status == 400
-        expect(section.get_by_role("alert")).to_have_text(
+        expect(section.get_by_role("alert")).to_contain_text(
             "امتیاز خریدتان را از ۱ تا ۵ انتخاب کنید."
         )
         expect(page).to_have_url(url)
@@ -54,7 +54,7 @@ def test_a_claim_without_a_reason_is_refused_in_persian_in_place(
         with page.expect_response(lambda r: r.request.method == "POST") as sent:
             claim.get_by_role("button", name="ثبت درخواست تعویض").click()
         assert sent.value.status == 400
-        expect(claim.get_by_role("alert")).to_have_text("یکی از دلیل‌ها را انتخاب کنید.")
+        expect(claim.get_by_role("alert")).to_contain_text("یکی از دلیل‌ها را انتخاب کنید.")
         expect(page).to_have_url(url)
     finally:
         page.context.close()
