@@ -632,6 +632,31 @@ def test_a_check_date_cannot_be_in_the_future(product):
     assert list(excinfo.value.message_dict) == ["facts_checked_on"]
 
 
+def test_a_product_form_reports_every_wrong_field_at_once(ready):
+    """One pass names the slug, the title, the typed discount and the date, so
+    the operator fixes them together instead of meeting one per save."""
+    ready.slug = "فارسی"
+    ready.name = "ChatGPT ۲۰٪ تخفیف"
+    ready.seo_title = "ChatGPT | PremShop"
+    ready.facts_checked_on = timezone.localdate() + timedelta(days=1)
+
+    with pytest.raises(ValidationError) as excinfo:
+        ready.full_clean()
+
+    assert {"slug", "name", "seo_title", "facts_checked_on"} <= set(excinfo.value.message_dict)
+
+
+def test_a_category_form_reports_every_wrong_field_at_once(product):
+    category = product.category
+    category.slug = "فارسی"
+    category.seo_title = "Games | PremShop"
+
+    with pytest.raises(ValidationError) as excinfo:
+        category.full_clean()
+
+    assert {"slug", "seo_title"} <= set(excinfo.value.message_dict)
+
+
 def test_sources_are_one_address_a_line(product):
     product.sources = "https://openai.com/chatgpt/pricing/\n\nhttps://help.openai.com/x"
     product.full_clean()
