@@ -1,0 +1,246 @@
+"""Storefront details a real Chromium shows and a template test cannot: stacking, rows and targets.
+
+Each test builds the state its defect needed and reads the rendered page, the way the visitor
+meets it: a focused skip link, a legal page's links and headings, the offers banner, the toast
+after the header has moved, a category's last row, the order list's tabs.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from cryptography.fernet import Fernet
+from playwright.sync_api import expect
+
+from apps.accounts.models import User
+from apps.catalog.models import Category, Plan, Product
+from apps.cms.models import Page
+from apps.core.tests.test_accessibility_browser import STYLED, context_for
+from apps.core.tests.test_phone_layout_browser import shop  # noqa: F401
+from apps.orders import services
+from apps.orders.tests.test_paid_cancellation import paid_order
+
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+
+def open_page(browser, live_server, width, path, customer=None, height=900):
+    context = context_for(browser, live_server, width, customer)
+    page = context.new_page()
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(live_server.url + path)
+    page.evaluate("document.fonts.ready")
+    assert page.evaluate(STYLED), f"a stylesheet on {path} did not load"
+    return context, page
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_focused_skip_link_is_painted_above_the_sticky_header(
+    browser, live_server, shop, width  # noqa: F811
+):
+    context, page = open_page(browser, live_server, width, "/")
+    try:
+        page.keyboard.press("Tab")
+        skip = page.locator(".skip")
+        expect(skip).to_be_focused()
+        box = skip.bounding_box()
+        assert box and box["y"] >= 0
+        on_top = page.evaluate(
+            "([x, y]) => document.elementFromPoint(x, y)?.closest('.skip') !== null",
+            [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2],
+        )
+        assert on_top, "the header is drawn over the focused skip link"
+    finally:
+        context.close()
+
+
+LEGAL = (
+    "## **مهم** [پشتیبانی](https://t.me/premshop_support) و PremShop\n\n"
+    "پیش از پرداخت، مدت اشتراک، زمان تحویل و شرایط گارانتی هر محصول را در صفحه‌ی همان محصول ببینید."
+    " اگر سؤالی دارید، [از پشتیبانی بپرسید](https://t.me/premshop_support).\n"
+)
+
+LEGAL_READ = """() => {
+  const body = document.querySelector('.legal-page__body');
+  const link = body.querySelector('a:any-link');
+  const h2 = body.querySelector('h2');
+  const p = body.querySelector('p');
+  const at = getComputedStyle(body);
+  const tops = [...h2.children].map((k) => k.getBoundingClientRect().top);
+  const link_style = getComputedStyle(link);
+  return {
+    border: parseFloat(link_style.borderTopWidth),
+    fill: link_style.backgroundColor,
+    display: getComputedStyle(h2).display,
+    spread: Math.max(...tops) - Math.min(...tops),
+    pad: parseFloat(at.paddingTop),
+    strip: body.clientWidth - parseFloat(at.paddingLeft) - parseFloat(at.paddingRight)
+      - p.getBoundingClientRect().width,
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_legal_page_has_visible_links_one_row_headings_and_no_empty_strip(
+    browser, live_server, shop, width  # noqa: F811
+):
+    Page.objects.filter(slug=Page.Slug.TERMS).update(body=LEGAL)
+    context, page = open_page(browser, live_server, width, "/terms/")
+    try:
+        read = page.evaluate(LEGAL_READ)
+        assert read["border"] > 0 and read["fill"] != "rgba(0, 0, 0, 0)", "a link with no cue"
+        assert read["display"] != "flex", "a heading's words are split into flex columns"
+        assert read["spread"] <= 6, f"a heading's pieces sit on different rows: {read}"
+        assert read["pad"] >= 18, "the card's text starts cramped under its edge"
+        assert read["strip"] <= 4, f"an empty strip beside the text: {read}"
+    finally:
+        context.close()
+
+
+CONTRAST = """() => {
+  const banner = document.querySelector('.v-offers-band .v-offer-banner');
+  const line = banner.querySelector('p:not(.v-eyebrow)');
+  const channel = (text) => text.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  const lum = ([r, g, b]) => [r, g, b].map((v) => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const a = lum(channel(getComputedStyle(line).color));
+  const b = lum(channel(getComputedStyle(banner).backgroundColor));
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}"""
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_offers_banner_line_reads_at_aa_contrast(
+    browser, live_server, shop, width
+):  # noqa: F811
+    context, page = open_page(browser, live_server, width, "/")
+    try:
+        assert page.evaluate(CONTRAST) >= 4.5
+    finally:
+        context.close()
+
+
+def add_to_cart(page):
+    page.locator(".buybox__cta").click()
+    expect(page.locator("#cart-toast")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "slug,letter", [("chatgpt-plus", "C"), ("jetbrains-all-products-pack", "J")]
+)
+def test_the_toast_names_its_link_and_marks_a_product_that_has_no_picture(
+    browser, live_server, shop, slug, letter  # noqa: F811
+):
+    context, page = open_page(browser, live_server, 390, f"/p/{slug}/")
+    try:
+        add_to_cart(page)
+        link = page.locator("#cart-toast a")
+        expect(link).to_contain_text("مشاهده‌ی سبد")
+        assert link.bounding_box()["width"] > 90, "the link collapsed to an arrow"
+        assert (
+            page.evaluate("getComputedStyle(document.querySelector('#cart-toast a')).fontSize")
+            != "0px"
+        )
+        art = page.locator("#cart-toast .cart-toast__art")
+        expect(art).to_be_visible()
+        assert art.evaluate("el => getComputedStyle(el, '::before').content") == f'"{letter}"'
+        assert page.locator("#cart-toast").bounding_box()["height"] <= 140
+    finally:
+        context.close()
+
+
+def test_the_toast_keeps_below_the_header_when_the_header_slides_back(
+    browser, live_server, shop
+):  # noqa: F811
+    context, page = open_page(browser, live_server, 390, "/p/chatgpt-plus/", height=600)
+    try:
+        header = page.locator(".v-header")
+        page.mouse.wheel(0, 500)
+        expect(header).to_have_class(re.compile("v-header--away"))
+        # The header is out of sight, so the toast first sits at the top of the screen.
+        page.evaluate("document.querySelector('.buybox__cta').click()")
+        expect(page.locator("#cart-toast")).to_be_visible()
+        page.mouse.wheel(0, -60)
+        expect(header).not_to_have_class(re.compile("v-header--away"))
+        page.wait_for_timeout(600)
+        bar, toast = header.bounding_box(), page.locator("#cart-toast").bounding_box()
+        assert toast["y"] >= bar["y"] + bar["height"] + 8, (toast, bar)
+    finally:
+        context.close()
+
+
+def test_a_category_ends_with_a_full_row_and_its_intro_rule_spans_the_page(browser, live_server):
+    category = Category.objects.create(
+        name="ابزار", slug="tools", description="ابزارهایی که هر روز به کار می‌آیند."
+    )
+    for number in range(4):
+        product = Product.objects.create(
+            category=category,
+            name=f"Tool {number}",
+            slug=f"tool-{number}",
+            delivery_type=Product.DeliveryType.READY_ACCOUNT,
+            status=Product.Status.ACTIVE,
+        )
+        Plan.objects.create(product=product, title="۱ ماهه", cost_price=1, sale_price=100000)
+    context, page = open_page(browser, live_server, 1440, "/c/tools/")
+    try:
+        grid, ask, intro = (
+            page.locator(selector).bounding_box()
+            for selector in (".grid", ".grid > .v-request", ".v-category-intro")
+        )
+        assert ask["width"] >= grid["width"] - 2, "the request card sits alone in one column"
+        assert intro["width"] >= grid["width"] - 2, "the rule above the intro stops short"
+    finally:
+        context.close()
+
+
+def test_an_odd_number_of_phone_facts_leaves_no_empty_slot(
+    browser, live_server, shop
+):  # noqa: F811
+    context, page = open_page(browser, live_server, 390, "/p/chatgpt-plus/")
+    try:
+        facts = page.locator(".pdp__facts .fact")
+        count = facts.count()
+        assert count % 2 == 1, "the fixture no longer gives an odd row to test"
+        box = page.locator(".pdp__facts").bounding_box()
+        last = facts.nth(count - 1).bounding_box()
+        assert last["width"] >= box["width"] - 40, "the last fact leaves a hole beside it"
+    finally:
+        context.close()
+
+
+def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, shop):  # noqa: F811
+    context, page = open_page(browser, live_server, 390, "/", height=500)
+    try:
+        page.locator(".v-mobile-cats summary").first.click()
+        expect(page.locator(".v-mobile-cats[open]").first).to_be_visible()
+        tabs = page.locator(".v-mobile-cats .v-directory.is-tabbed > *")
+        assert tabs.count() >= 1
+        for index in range(tabs.count()):
+            assert tabs.nth(index).evaluate("el => getComputedStyle(el).scrollbarWidth") != "none"
+    finally:
+        context.close()
+
+
+def test_the_order_status_tabs_are_a_two_by_two_grid_of_full_height_targets(
+    browser, live_server, shop, settings  # noqa: F811
+):
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
+    customer = User.objects.create_user(
+        "customer@example.test", phone="09121230001", is_verified=True
+    )
+    operator = User.objects.create_superuser("operator@example.test")
+    paid_order(customer, operator, [services.OrderLine(shop.plans.get(), 1)])
+    context, page = open_page(browser, live_server, 390, "/account/orders/", customer)
+    try:
+        tabs = page.locator(".order-tabs a")
+        assert tabs.count() == 4
+        boxes = [tabs.nth(i).bounding_box() for i in range(4)]
+        assert all(box["height"] >= 44 for box in boxes), boxes
+        assert len({round(box["y"]) for box in boxes}) == 2, "not two rows"
+        assert len({round(box["x"]) for box in boxes}) == 2, "not two columns"
+    finally:
+        context.close()

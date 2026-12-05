@@ -2,7 +2,8 @@
   // What a phone must never show, each finding naming its element: a band short of its card's
   // edge, text its box cuts off, a field too narrow for its placeholder, a control's label broken
   // over two lines, text drawn over text, a mark drawn over text or over a field's text area, and
-  // a page wider than the screen. Run by test_phone_layout_browser.py.
+  // a page wider than the screen, type under the 12px floor, and a labelled button, pill or tab
+  // under the 44px target. Run by test_phone_layout_browser.py.
   const found = [];
   const name = (el) => {
     let s = el.tagName.toLowerCase();
@@ -12,6 +13,9 @@
   };
   const css = (el) => getComputedStyle(el);
   const clear = (colour) => /rgba\(0, 0, 0, 0\)|transparent/.test(colour);
+  // A box of its own: a fill, a picture or a border, as a button, pill or tab has.
+  const boxed = (s) => !clear(s.backgroundColor) || s.backgroundImage !== 'none' ||
+    ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(s[`border${k}Width`]) > 0);
   // A positioned, opaque layer: a dropdown's panel, a sticky header. Something laid over text by
   // accident is a defect even when it hides the text completely.
   const overlay = (el) => {
@@ -89,6 +93,13 @@
     return {w, h, x: (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, y: (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2};
   };
 
+  // A running animation moves its text through other text on purpose (the shuffling cards), so a
+  // sample taken mid-motion says nothing about the resting layout.
+  const moving = (el) => {
+    for (let e = el; e; e = e.parentElement) if (e.getAnimations().some((a) => a.playState === 'running')) return true;
+    return false;
+  };
+
   // Every line of text on screen, as its box.
   const lines = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -99,7 +110,7 @@
     range.selectNodeContents(n);
     for (const raw of range.getClientRects()) {
       const r = visible(raw, el, false);
-      if (r && r.width > 2 && r.height > 2) lines.push({r, el, text: n.textContent.trim().slice(0, 24)});
+      if (r && r.width > 2 && r.height > 2) lines.push({r, el, text: n.textContent.trim().slice(0, 24), moving: moving(el)});
     }
   }
 
@@ -136,9 +147,7 @@
     // tile, its name a caption under its logo, as app names sit under their icons.
     const tile = el.matches('a') && s.display.endsWith('flex') && s.flexDirection.startsWith('column') &&
       el.querySelector(':scope > img, :scope > svg, :scope > [aria-hidden="true"]');
-    if (el.matches('a, button, summary, .badge') && s.display !== 'inline' && !tile &&
-        (!clear(s.backgroundColor) || s.backgroundImage !== 'none' ||
-         ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(s[`border${k}Width`]) > 0))) {
+    if (el.matches('a, button, summary, .badge') && s.display !== 'inline' && !tile && boxed(s)) {
       const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let n = texts.nextNode(); n; n = texts.nextNode()) {
         if (!n.textContent.trim() || unseen(n.parentElement)) continue;
@@ -148,6 +157,23 @@
         if (rows.size > 1) { found.push(`label broken over two lines: ${name(el)} «${n.textContent.trim().slice(0, 24)}»`); break; }
       }
     }
+    // A labelled control is a primary target, 44px tall; one with no label (an icon button)
+    // still clears WCAG 2.5.8's 24px. A link set in a sentence is exempt, and a target may grow
+    // past its drawn box through an absolutely placed ::before or ::after, as the home crumb's does.
+    const inSentence = [...(el.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (el.matches('a, button, summary, [role=tab]') && s.display !== 'inline' && boxed(s) && !inSentence) {
+      const label = el.textContent.trim();
+      const need = label ? 44 : 24;
+      const reach = ['::before', '::after'].map((p) => getComputedStyle(el, p)).filter((q) => q.position === 'absolute' && q.content !== 'none');
+      const height = Math.max(el.getBoundingClientRect().height, ...reach.map((q) => parseFloat(q.height) || 0));
+      if (height < need - 0.5) found.push(`control under ${need}px: ${name(el)} «${label.slice(0, 24)}» is ${Math.round(height * 10) / 10}px`);
+    }
+  }
+
+  // Type under the floor the design language sets for Persian.
+  for (const {el, text} of lines) {
+    const size = parseFloat(css(el).fontSize);
+    if (size < 12) found.push(`text under 12px: ${name(el)} «${text}» is ${size}px`);
   }
 
   // A field narrower than its placeholder or its value.
@@ -167,7 +193,7 @@
   for (let i = 0; i < lines.length; i++) {
     for (let j = i + 1; j < lines.length; j++) {
       const a = lines[i], b = lines[j];
-      if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el) || a.moving || b.moving) continue;
       const m = meet(a.r, b.r);
       if (m.w > 3 && m.h > 4 && !covered(a.el, b.el, m.x, m.y)) {
         const key = `text over text: ${name(a.el)} «${a.text}» and ${name(b.el)} «${b.text}»`;
