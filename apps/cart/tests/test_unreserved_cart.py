@@ -63,7 +63,12 @@ def test_stock_loss_keeps_the_item_with_restock_support_and_explicit_removal(cli
 
 def test_one_unavailable_line_blocks_readiness_without_losing_either_selection(client, plan):
     other = Plan.objects.create(
-        product=plan.product, title="سه‌ماهه", cost_price=1, sale_price=500000
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه‌ماهه",
+        cost_price=1,
+        sale_price=500000,
     )
     client.post("/cart/add/", {"plan": plan.pk})
     client.post("/cart/add/", {"plan": other.pk})
@@ -107,7 +112,12 @@ def test_empty_cart_is_not_ready(client):
 @pytest.mark.django_db(transaction=True)
 def test_quantity_changes_and_removal_update_in_place(browser, live_server, client, plan):
     other = Plan.objects.create(
-        product=plan.product, title="سه‌ماهه", cost_price=1, sale_price=500000
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه‌ماهه",
+        cost_price=1,
+        sale_price=500000,
     )
     client.post("/cart/add/", {"plan": plan.pk})
     client.post("/cart/add/", {"plan": other.pk})

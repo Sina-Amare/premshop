@@ -24,4 +24,6 @@ def plan():
         cost_price=Decimal("100000"),
         sale_price=Decimal("200000"),
         max_quantity=3,
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
     )

@@ -32,7 +32,14 @@ def product():
         usage_notes="موضوعیت ندارد",
         status=Product.Status.UNAVAILABLE,
     )
-    Plan.objects.create(product=product, title="۱ ماهه", cost_price=1, sale_price=900000)
+    Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
+        product=product,
+        title="۱ ماهه",
+        cost_price=1,
+        sale_price=900000,
+    )
     assert product.publish_problems() == []
     return product
 
@@ -246,7 +253,14 @@ def test_sitemap_query_count_is_the_same_for_three_products_and_nine(
                 usage_notes="موضوعیت ندارد",
                 status=Product.Status.UNAVAILABLE if i % 2 else Product.Status.ACTIVE,
             )
-            Plan.objects.create(product=extra, title="۱ ماهه", cost_price=1, sale_price=900000)
+            Plan.objects.create(
+                input_type="none",
+                telegram_required=False,
+                product=extra,
+                title="۱ ماهه",
+                cost_price=1,
+                sale_price=900000,
+            )
 
     settings.SITE_URL = SITE
     add(0, 2)

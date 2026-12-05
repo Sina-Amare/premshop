@@ -45,6 +45,8 @@ def product():
 
 def plan(product, **kwargs) -> Plan:
     kwargs.setdefault("title", "۱ ماهه")
+    kwargs.setdefault("input_type", Plan.InputType.NONE)
+    kwargs.setdefault("telegram_required", False)
     kwargs.setdefault("cost_price", Decimal("900000"))
     kwargs.setdefault("sale_price", Decimal("1450000"))
     return Plan.objects.create(product=product, **kwargs)
@@ -498,6 +500,17 @@ def ready(product):
 def test_a_product_with_every_fact_may_publish(ready):
     """The control: a rule that refuses everything passes every refusal below."""
     assert ready.publish_problems() == []
+
+
+def test_a_plan_on_sale_needs_its_activation_details_decided(ready):
+    """Checkout refuses an unreviewed plan, so publishing names it first."""
+    Plan.objects.filter(product=ready).update(input_type=Plan.InputType.UNREVIEWED)
+    plan(ready, title="۳ ماهه", input_type=Plan.InputType.UNREVIEWED, is_available=False)
+    ready = Product.objects.get(pk=ready.pk)
+
+    assert ready.publish_problems() == [
+        "نوع اطلاعات فعال‌سازی پلن «\u2068۱ ماهه\u2069» را مشخص کنید."
+    ]
 
 
 @pytest.mark.parametrize("notes", ["", "   "])

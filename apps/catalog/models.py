@@ -1019,6 +1019,13 @@ class Product(ChecksNameTheirField, models.Model):
         problems = list(self.fact_problems().values())
         if not any(plan.is_available for plan in self.plans.all()):
             problems.append(str(NO_AVAILABLE_PLAN))
+        # Checkout refuses a plan whose activation details nobody decided.
+        problems += [
+            gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.")
+            % {"plan": f"\u2068{plan.title}\u2069"}
+            for plan in self.plans.all()
+            if plan.is_available and plan.input_type == Plan.InputType.UNREVIEWED
+        ]
         rows = [
             self,
             *self.specs.all(),

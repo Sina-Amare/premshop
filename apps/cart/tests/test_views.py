@@ -99,7 +99,12 @@ def test_add_json_stays_on_product_and_reports_authoritative_count_and_limits(cl
     from apps.catalog.models import Plan
 
     other = Plan.objects.create(
-        product=plan.product, title="سه ماهه", cost_price=400_000, sale_price=500_000
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه ماهه",
+        cost_price=400_000,
+        sale_price=500_000,
     )
     response = client.post(
         "/cart/add/", {"plan": plan.pk, "quantity": 2}, HTTP_ACCEPT="application/json"
@@ -192,6 +197,8 @@ def test_cart_query_count_is_the_same_for_three_lines_and_nine(client, buyer, pl
                 status=Product.Status.ACTIVE,
             )
             Plan.objects.create(
+                input_type="none",
+                telegram_required=False,
                 product=product,
                 title="۱ ماهه",
                 duration_days=30,
@@ -201,6 +208,8 @@ def test_cart_query_count_is_the_same_for_three_lines_and_nine(client, buyer, pl
                 max_quantity=3,
             )
             item = Plan.objects.create(
+                input_type="none",
+                telegram_required=False,
                 product=product,
                 title="۳ ماهه",
                 duration_days=90,
@@ -230,6 +239,8 @@ def _slower_plan(plan, hours, tag=""):
         delivery_hours=hours,
     )
     return Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=product,
         title="یک ماهه",
         duration_days=30,

@@ -3035,3 +3035,6 @@ msgstr "Choose at least one refund."
 
 msgid "چهار رقم آخر کارت یا شبا را وارد کنید."
 msgstr "Enter the last four digits of the card or Sheba number."
+
+msgid "نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید."
+msgstr "Set the activation details type of plan «%(plan)s»."
