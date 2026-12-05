@@ -13,7 +13,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 import jdatetime
-from django.utils import timezone
+from django.utils import timezone, translation
 
 PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
 _LATIN_TO_PERSIAN = str.maketrans("0123456789", PERSIAN_DIGITS)
@@ -38,6 +38,14 @@ JALALI_MONTHS = (
 def to_persian_digits(value: object) -> str:
     """Render any value with Persian digits — display only, never for storage."""
     return str(value).translate(_LATIN_TO_PERSIAN)
+
+
+def to_panel_digits(value: object) -> str:
+    """Persian digits while the panel speaks Persian, the plain ones on its English side,
+    where Django's own counts and page numbers are already Latin."""
+    if (translation.get_language() or "fa").startswith("fa"):
+        return to_persian_digits(value)
+    return str(value)
 
 
 def to_latin_digits(value: str) -> str:

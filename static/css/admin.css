@@ -114,6 +114,7 @@ input[type="url"],
 [dir="rtl"] .mr-1 { margin-right: 0; margin-left: 0.25rem; }
 [dir="rtl"] .mr-2 { margin-right: 0; margin-left: 0.5rem; }
 [dir="rtl"] .mr-3 { margin-right: 0; margin-left: 0.75rem; }
+[dir="rtl"] .mr-4 { margin-right: 0; margin-left: 1rem; }
 [dir="rtl"] .ml-1 { margin-left: 0; margin-right: 0.25rem; }
 [dir="rtl"] .ml-2 { margin-left: 0; margin-right: 0.5rem; }
 [dir="rtl"] .ml-3 { margin-left: 0; margin-right: 0.75rem; }
@@ -508,6 +509,39 @@ html:has(input.action-select:checked) body {
   min-inline-size: 24px;
   min-block-size: 24px;
   justify-content: center;
+}
+
+/* The header's menu button, the sign-in page's theme button and the drawer's
+   close button were bare 18px glyphs; a thumb needs a target around them. */
+.panel-menu-toggle,
+.panel-theme-toggle,
+.panel-drawer-close,
+.panel-heading > a[aria-label] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  block-size: auto;
+}
+
+/* The account menu's trigger and the sidebar's search are buttons now: a button
+   centres its text and sizes to its content, and the trigger pulls out to the
+   sidebar's edges with the negative margins its <div> used. */
+.panel-user-toggle,
+.panel-search-trigger {
+  text-align: start;
+}
+.panel-user-toggle {
+  inline-size: calc(100% + 3rem);
+}
+
+/* The sign-in page's theme menu is anchored to its trigger's right edge, which
+   in RTL is the far side: the trigger sits at the left of the screen and the
+   menu opened off it (x = -118px, and a sideways scrollbar). It opens inward. */
+[dir="rtl"] .panel-theme-menu {
+  right: auto;
+  left: -0.5rem;
 }
 
 /* A screen reader reads an icon's ligature as a word: «check_small» on every

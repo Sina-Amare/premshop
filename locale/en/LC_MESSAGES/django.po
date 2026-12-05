@@ -3023,3 +3023,9 @@ msgstr "Placement"
 
 msgid "رنگ‌بندی"
 msgstr "Color scheme"
+
+msgid "ظاهر پنل"
+msgstr "Appearance"
+
+msgid "بستن منو"
+msgstr "Close menu"

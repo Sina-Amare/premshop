@@ -1,0 +1,106 @@
+"""The panel's shell reached the way a keyboard reaches it: the user menu, the theme
+switch, the mobile drawer and the command palette. Unfold binds clicks to elements
+no Tab ever lands on, so each of these was a mouse-only control."""
+
+from __future__ import annotations
+
+import pytest
+from playwright.sync_api import expect
+
+from apps.catalog.tests.test_admin_browser import open_panel as open_panel
+from apps.catalog.tests.test_admin_browser import product as product
+
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+USER_MENU = "#nav-sidebar button[aria-controls='user-links']"
+THEME_BUTTON = "button[aria-label='ظاهر پنل']"
+
+
+def tab_to(page, selector: str, limit: int = 90) -> None:
+    """Press Tab until the focused element matches; a control no Tab reaches fails here."""
+    for _ in range(limit):
+        page.keyboard.press("Tab")
+        if page.evaluate("selector => !!document.activeElement?.matches(selector)", selector):
+            return
+    raise AssertionError(f"Tab never reached {selector}")
+
+
+def test_the_user_menu_opens_by_keyboard_and_its_theme_switch_works(open_panel):
+    page = open_panel("/admin/")
+    tab_to(page, USER_MENU)
+    expect(page.locator(USER_MENU)).to_have_attribute("aria-expanded", "false")
+
+    page.keyboard.press("Enter")
+    expect(page.locator(USER_MENU)).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.closest('nav') !== null")
+
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.documentElement.classList.contains('dark')")
+
+    page.keyboard.press("Escape")
+    expect(page.locator(USER_MENU)).to_have_attribute("aria-expanded", "false")
+    expect(page.locator(USER_MENU)).to_be_focused()
+
+
+def test_the_login_theme_switch_opens_inside_the_screen(browser, live_server):
+    context = browser.new_context(viewport={"width": 390, "height": 800})
+    page = context.new_page()
+    page.goto(live_server.url + "/admin/login/")
+
+    tab_to(page, THEME_BUTTON, limit=12)
+    expect(page.locator(THEME_BUTTON)).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("Enter")
+    expect(page.locator(THEME_BUTTON)).to_have_attribute("aria-expanded", "true")
+
+    menu = page.locator("nav.panel-theme-menu")
+    expect(menu).to_be_visible()
+    box = menu.bounding_box()
+    assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.documentElement.classList.contains('dark')")
+    context.close()
+
+
+def test_the_drawer_closes_and_the_search_opens_by_keyboard(open_panel):
+    page = open_panel("/admin/", width=390)
+    page.get_by_role("button", name="منو", exact=True).click()
+    close = page.get_by_role("button", name="بستن منو")
+    expect(close).to_be_visible()
+    close.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#nav-sidebar")).to_be_hidden()
+
+    page.get_by_role("button", name="منو", exact=True).click()
+    search = page.locator("#nav-sidebar button", has_text="جستجو")
+    search.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#search-input-command")).to_be_focused()
+
+
+def test_a_date_typed_in_persian_digits_is_saved_in_latin(open_panel, product):
+    plan = product.plans.first()
+    page = open_panel(f"/admin/catalog/plan/{plan.pk}/change/")
+    date = page.locator("#id_promo_ends_at_0")
+    date.click()
+    page.keyboard.type("۲۰۲۷-۰۳-۲۱")
+    expect(date).to_have_value("2027-03-21")
+    time = page.locator("#id_promo_ends_at_1")
+    time.click()
+    page.keyboard.type("۱۲:۳۰:۰۰")
+    expect(time).to_have_value("12:30:00")
+
+
+def test_the_two_halves_of_a_date_field_and_the_list_search_have_names(open_panel):
+    page = open_panel("/admin/orders/discountcode/add/")
+    label = page.locator(".field-valid_from label").inner_text().strip().rstrip("*").strip()
+    for suffix in ("_0", "_1"):
+        name = page.locator(f"#id_valid_from{suffix}").get_attribute("aria-label") or ""
+        assert name.startswith(label) and len(name) > len(label), name
+    page.goto(page.url.split("/orders/")[0] + "/orders/discountcode/")
+    assert page.locator("#searchbar").get_attribute("aria-label")
