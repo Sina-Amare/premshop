@@ -2046,10 +2046,11 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 /* A button's label stays on one line, and on the narrowest phones the order page's pills and contact tiles give up padding before they wrap. */
 .v-footer__top .v-button{flex:none;white-space:nowrap}
 .acct__main .order-actions:has(.order-support-identifier) .btn{white-space:nowrap}
-/* The way to the cart shares the total's row, so a long product name has the toast's whole width and the toast stays under 140px; the total wraps on a narrow phone rather than running under the link. */
+/* The way to the cart shares the total's row, so a long product name has the toast's whole width and the toast stays under 140px, clear of the plans on a wide screen. The link's margin is the gap beside the total, which keeps an ordinary total on one line at 360; a very long one wraps rather than running under the link. */
 .cart-toast{grid-template-areas:"head head" "msg msg" "total cta"}
-.cart-toast__message{padding-block:6px 2px}
-.cart-toast>[data-toast-total]{align-self:center;min-width:0;padding-block:0;white-space:normal}
+.cart-toast__message{padding-block:4px 0}
+.cart-toast>[data-toast-total]{align-self:center;min-width:0;padding-block:0;padding-inline-end:0;white-space:normal}
+@media(max-width:719px){.cart-toast>[data-toast-total]{padding-inline-start:12px}.cart-toast>a{margin-inline:10px 12px;padding-inline:10px}}
 @media(max-width:359px){
   .acct__main .order-tabs a{padding-inline:10px;gap:6px;font-size:13px}
   .acct__main .order-support-contacts .support-tile{padding-inline:10px;column-gap:8px}
