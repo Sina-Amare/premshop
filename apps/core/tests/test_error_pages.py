@@ -125,6 +125,8 @@ def test_the_500_page_needs_nothing_that_might_be_what_failed(client):
     assert details["hours"] in body
     assert "دوباره پرداخت نکنید" in body
     assert not [word for word in ENGLISH if word in body]
+    # With no categories to hand, the footer leaves out the shop section, never an empty one.
+    assert 'aria-label="دسته‌های فروشگاه"' not in body and "راهنمای فروشگاه" in body
 
 
 def test_a_refused_host_is_a_persian_page_without_a_query(client):
