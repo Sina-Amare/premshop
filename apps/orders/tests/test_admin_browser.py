@@ -124,6 +124,9 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         page.locator("#id_value").fill("100")
         # Found by typing in the picker's search, then chosen by double-click.
         page.locator("#id_products_input").press_sequentially(plan.product.name[:4])
+        # Focused first: clicking a list half below the fold scrolls the page, and the
+        # second click of the double-click then lands beside the option.
+        page.locator("#id_products_from").focus()
         page.locator("#id_products_from option", has_text=plan.product.name).dblclick()
         page.locator('[name="_save"]').click()
         page.wait_for_url("**/admin/orders/discountcode/")
