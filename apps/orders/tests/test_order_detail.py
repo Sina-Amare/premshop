@@ -618,6 +618,21 @@ def test_a_delivered_item_names_its_subscription_and_warranty_ends(client, buyer
     assert "<summary>مشکلی هست؟</summary>" in card and "data-support-contact" in card
 
 
+def test_the_support_record_holds_the_identifier_while_the_card_folds_it_away(
+    client, buyer, plan, operator
+):
+    order = order_for_state(buyer, plan, operator, "delivered")
+    order.items.update(expires_at=timezone.localdate() + timedelta(days=30))
+    body = page(client, buyer, order)
+    record = body.split('id="order-help"', 1)[1].split("</details>", 1)[0]
+    token = re.search(r'id="support-identifier"[^>]*>([^<]+)<', body)[1]
+    assert token in record and 'data-copy-select="support-identifier-help"' in record
+    assert "شناسه‌ی پشتیبانی را در تلگرام بفرستید" in text(record)
+    # Each copy of the identifier keeps ids of its own, so either copy button works.
+    assert body.count('id="support-identifier"') == 1
+    assert body.count('id="support-identifier-help"') == 1
+
+
 def test_a_delivered_item_past_its_warranty_offers_no_support(client, buyer, plan, operator):
     order = order_for_state(buyer, plan, operator, "delivered")
     first = timezone.now() - timedelta(days=10)

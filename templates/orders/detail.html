@@ -93,8 +93,8 @@
 {% include "orders/_reviews.html" %}
 <div class="order-records">
 <details class="order-record" id="order-help"><summary>پشتیبانی این سفارش</summary>
-{% if support_identifier and not contact %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
-{% if not contact %}{% include "orders/_support_identifier.html" %}{% endif %}
+{% comment %}A delivered order folds its card's contact away, so the record repeats the identifier under ids of its own.{% endcomment %}{% if not contact or card.state == "delivered" and not card.rejected_at %}{% if support_identifier %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
+{% if contact %}{% include "orders/_support_identifier.html" with id_suffix="-help" instructed=True %}{% else %}{% include "orders/_support_identifier.html" %}{% endif %}{% endif %}
 <p class="order-support-contacts"><a class="support-tile" href="{{ support.telegram_url }}" rel="noopener noreferrer">{% include 'storefront/icon.html' with name='telegram' %}<span class="support-tile__k" aria-hidden="true">تلگرام</span><bdi dir="ltr">{{ support.telegram }}</bdi></a><a class="support-tile" href="mailto:{{ support.email }}">{% include 'storefront/icon.html' with name='mail' %}<span class="support-tile__k" aria-hidden="true">ایمیل</span><bdi dir="ltr">{{ support.email }}</bdi></a></p>
 <p class="order-support-hours">{% include 'storefront/icon.html' with name='clock' %}پاسخ‌گویی: {{ support.hours }}</p>
 {% if support_identifier %}<details class="order-support-replace"><summary>شناسه را به کسی داده‌اید؟</summary>
