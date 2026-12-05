@@ -105,7 +105,7 @@
       {% else %}
       {% cart_purchase plans wanted_plan as purchase %}
       {% with available_plans=purchase.selectable max_quantity=purchase.maximum %}
-      <form class="buybox__form" id="buy-form" method="post" action="{% url 'cart-add' %}" data-cart-add{% if snapshot or preview %} data-snapshot{% endif %}>
+      <form class="buybox__form" id="buy-form" method="post" action="{% url 'cart-add' %}" novalidate data-cart-add{% if snapshot or preview %} data-snapshot{% endif %}>
         {% csrf_token %}
         {% if plans or snapshot %}
         <fieldset data-preview-target="plans" class="plans">
@@ -135,7 +135,7 @@
           <label class="buybox__label" for="qty">تعداد</label>
           <div class="stepper" aria-describedby="qty-limit">
             <button type="button" class="stepper__btn" data-step="1" aria-label="بیشتر">+</button>
-            <input class="stepper__input" id="qty" name="quantity" type="number" inputmode="numeric" min="1" max="{{ purchase.initial_maximum|default:1 }}" value="1" dir="ltr" aria-describedby="qty-limit">
+            <input class="stepper__input" id="qty" name="quantity" type="text" inputmode="numeric" data-format="digits" autocomplete="off" max="{{ purchase.initial_maximum|default:1 }}" value="1" dir="ltr" aria-describedby="qty-limit">
             <button type="button" class="stepper__btn" data-step="-1" aria-label="کمتر">−</button>
           </div>
         </div>

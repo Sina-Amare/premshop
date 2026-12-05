@@ -54,13 +54,14 @@
     const quantity = Number(input.value);
     const controls = input.closest('.cart-quantity');
     controls.querySelector('[data-cart-step="-1"]').disabled = quantity <= 1;
-    controls.querySelector('[name=step][value="1"]').disabled = !input.validity.valid || quantity >= +input.max;
+    controls.querySelector('[name=step][value="1"]').disabled = !(quantity >= 1) || quantity >= +input.max;
     const dirty = input.value !== input.defaultValue;
     controls.querySelector('.cart-apply').hidden = !dirty;
     controls.closest('[data-cart-plan]').querySelector('[data-cart-draft]').hidden = !dirty;
   };
-  cartPage?.addEventListener('input', event => {
-    if (event.target.matches('.cart-quantity input[name=quantity]')) {
+  // On the document, so it runs after input-format.js has turned Persian digits into Latin ones.
+  document.addEventListener('input', event => {
+    if (cartPage && event.target.matches('.cart-quantity input[name=quantity]')) {
       event.target.dataset.editVersion = String(Number(event.target.dataset.editVersion || 0) + 1);
       updateStepper(event.target);
     }
