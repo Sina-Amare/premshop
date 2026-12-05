@@ -155,7 +155,8 @@ def test_the_shell_prints_only_what_the_source_holds(client, catalogue):
             seen.add(name)
             rest = text
             for phrase in sorted(allowed, key=len, reverse=True):
-                rest = rest.replace(phrase, "")
+                # Spaced as the reader spaces the page: a no-break space reads as one.
+                rest = rest.replace(" ".join(phrase.split()), "")
             assert not rest.strip(), f"{url} {name}: {rest.strip()!r}"
     assert seen == set(SITE_WIDE), f"a region went missing, so it was never checked: {seen}"
 

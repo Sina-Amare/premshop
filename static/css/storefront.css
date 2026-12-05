@@ -800,7 +800,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .checkout-totals .price__num{font:500 15px/1.8 var(--font-body);color:var(--v-ink)}
 .checkout-totals+.small{margin-block:4px 0;font-size:12px;line-height:1.8}
 .checkout-totals dd{order:2}.checkout-totals>div::after{content:"";flex:1;order:1;border-block-end:1px dotted var(--color-line-strong);transform:translateY(-0.28em)}
-.checkout-box .notice,.cart-line .notice{max-inline-size:none}
+.checkout-box [data-notice],.cart-line [data-notice]{max-inline-size:none}
 .cart-summary .cart-cta+.small{margin-block:12px 0;font-size:12px;line-height:1.8}
 .cart-summary__grand{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin-block:12px}
 .cart-summary__grand .cart-summary__total{margin:0;margin-inline-start:auto}
