@@ -285,10 +285,10 @@ def test_checkout_resume_uses_session_even_if_the_cached_code_disappeared(client
         ("(0912) 345 6789", "09123456789"),
         # Copied from a contact card or a chat on a right-to-left phone, a
         # number arrives wrapped in invisible direction marks.
-        ("‪+98 912 345 6789‬", "09123456789"),
-        ("‎09123456789", "09123456789"),
-        ("09123456789‏", "09123456789"),
-        ("‪+98 (912) 345-67-89‬", "09123456789"),
+        ("\u202a+98 912 345 6789\u202c", "09123456789"),
+        ("\u200e09123456789", "09123456789"),
+        ("09123456789\u200f", "09123456789"),
+        ("\u202a+98 (912) 345-67-89\u202c", "09123456789"),
     ],
 )
 def test_the_number_is_normalised_on_the_way_in(client, typed, stored):

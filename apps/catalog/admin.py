@@ -1111,7 +1111,7 @@ class BannerForm(forms.ModelForm):
         for name in ("phone_image", "desktop_image"):
             spec = cast(Any, Banner._meta.get_field(name))
             demand = gettext(
-                "PNG،‏ JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، "
+                "PNG،\u200f JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، "
                 "با نسبت %(ratio)s به ۱."
             ) % {
                 "width": to_panel_digits(spec.width),

@@ -1622,7 +1622,7 @@ def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operat
     # Blue like the same list on the form: orange is too close to the amber kept for attention.
     [note] = [str(m) for m in response.context["messages"] if m.level_tag == "info"]
     headline, _, rest = note.partition('<ul class="panel-reasons">')
-    assert headline == "برای انتشار دوباره‌ی «⁨live⁩»، موارد زیر را کامل کنید.", note
+    assert headline == "برای انتشار دوباره‌ی «\u2068live\u2069»، موارد زیر را کامل کنید.", note
     assert re.findall(r"<li>(.*?)</li>", rest) == [
         "نکات استفاده نوشته نشده است. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
     ]
@@ -1927,7 +1927,7 @@ def test_an_svg_logo_is_refused_in_persian(client, operator, catalogue, media):
     error = errors_under(response.content.decode(), "image")
     # Every logo the shop has is an SVG: the message names the formats, not "no image".
     # The same sentence the shop's own image check gives (apps/catalog/models.py).
-    assert "این فایل PNG،‏ JPEG یا WebP نیست، یا خراب است." in error, error
+    assert "این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است." in error, error
     assert not [path for path in media.rglob("*") if path.is_file()]
 
 

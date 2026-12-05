@@ -849,7 +849,9 @@ def test_anything_but_png_jpeg_or_webp_is_refused(product, media, name, data):
     with pytest.raises(ValidationError) as excinfo:
         section.full_clean()
 
-    assert excinfo.value.message_dict["image"] == ["این فایل PNG،‏ JPEG یا WebP نیست، یا خراب است."]
+    assert excinfo.value.message_dict["image"] == [
+        "این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است."
+    ]
     assert not [path for path in media.rglob("*") if path.is_file()], "nothing was stored"
 
 
