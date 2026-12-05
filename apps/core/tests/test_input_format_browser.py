@@ -104,7 +104,37 @@ def test_phone_typing_keeps_only_iranian_mobile_prefixes(browser, typed, kept, e
         hint = page.locator("[data-keyboard-hint]")
         assert (hint.count() > 0 and hint.is_visible()) is (expected_hint is not None)
         if expected_hint is not None:
-            assert hint.text_content() == expected_hint
+            assert hint.locator("[data-hint-body]").text_content() == expected_hint
+    finally:
+        page.close()
+
+
+def test_a_letter_typed_into_a_phone_field_is_dropped_with_a_visible_error(browser):
+    page = browser.new_page()
+    try:
+        page.set_content(
+            '<svg><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19Z"/></symbol></svg>'
+            '<input type="tel" maxlength="32" data-format="phone">'
+        )
+        page.add_script_tag(path=str(SCRIPT))
+        field = page.locator("input")
+        field.click()
+        page.keyboard.insert_text("0")
+        page.keyboard.insert_text("ش")
+        assert field.input_value() == "0"
+        hint = page.locator("[data-keyboard-hint]")
+        assert hint.is_visible()
+        assert hint.locator("[data-hint-body]").text_content() == FORMAT_HINT
+        # Colour alone is not the cue: the word «خطا» is on the page.
+        assert hint.locator("[data-hint-cue]").text_content() == "خطا"
+        # The outline icon keeps its stroke and no fill, as the shop's other icons do.
+        icon = hint.locator(".field__format-hint__icon")
+        assert icon.evaluate("e => [getComputedStyle(e).fill, getComputedStyle(e).stroke]") != [
+            "rgb(0, 0, 0)",
+            "none",
+        ]
+        page.keyboard.insert_text("9")
+        assert field.input_value() == "09" and hint.is_hidden()
     finally:
         page.close()
 

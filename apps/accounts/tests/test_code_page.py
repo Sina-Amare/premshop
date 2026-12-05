@@ -437,9 +437,11 @@ def test_the_navigation_marks_exactly_one_current_section(client, user):
     client.force_login(user)
 
     body = client.get(reverse("account")).content.decode()
+    # The trail marks the page it is on in its own landmark, apart from the sections.
+    sections = re.sub(r'<nav class="crumbs".*?</nav>', "", body, flags=re.S)
 
-    assert body.count('aria-current="page"') == 1
-    assert f'href="{reverse("account")}" aria-current="page"' in body
+    assert sections.count('aria-current="page"') == 1
+    assert f'href="{reverse("account")}" aria-current="page"' in sections
 
 
 def test_the_dashboard_does_not_advertise_what_is_not_built(client, user):

@@ -100,7 +100,9 @@ def test_customer_claim_states(browser, live_server, buyer, plan, operator, widt
                 capture(page, "claim-other-filled", width, tmp_path)
                 box.get_by_role("button", name="ثبت درخواست تعویض", exact=True).click()
                 expect(page.locator('[data-state="claim_open"]')).to_be_visible()
-                expect(page.locator("[data-claim-reason]")).to_have_text("مشکل دیگری دارد.")
+                expect(page.locator("[data-claim-reason]")).to_have_text(
+                    "علت گزارش شما: مشکل دیگری دارد."
+                )
             elif state == "stale":
                 submit(item, buyer)
                 reject(item, operator)

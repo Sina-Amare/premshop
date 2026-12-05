@@ -1,3 +1,4 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from threading import Barrier, Event
@@ -158,7 +159,9 @@ def test_public_reviews_use_only_published_rows_and_escape_plain_text(
     assert first.index(">مشخصات</h2>") < first.index('id="product-reviews"')
     assert first.index('id="product-reviews"') < first.index('id="questions-title"')
     assert "خریدار" in first
-    assert "&lt;script&gt;window.review = 1&lt;/script&gt;" in first
+    assert (
+        "&lt;<bdi>script</bdi>&gt;<bdi>window.review = 1</bdi>&lt;/<bdi>script</bdi>&gt;" in first
+    )
     assert "<script>window.review" not in first
     for rating, state, text in [
         (5, "published", ""),
@@ -183,6 +186,27 @@ def test_public_reviews_use_only_published_rows_and_escape_plain_text(
     assert "window.review" not in detail
     reviews().objects.filter(status="published", order_item__plan=plan).update(status="hidden")
     assert "هنوز نظری منتشر نشده است." in client.get(url).content.decode()
+
+
+def test_review_text_takes_the_page_direction_with_its_latin_names_isolated(
+    client, buyer, plan, operator
+):
+    """A review that opens with a brand name stayed left-aligned under dir=auto."""
+    order, item = delivered(buyer, plan, operator)
+    text = "ChatGPT Plus عالی بود و خیلی سریع تحویل داده شد."
+    reviews().objects.create(order_item=item, rating=5, status="published", text=text)
+    client.force_login(buyer)
+    pages = {
+        "review__text": client.get(plan.product.get_absolute_url()),
+        "order-review__text": client.get(reverse("order-detail", args=[order.order_number])),
+    }
+    for css_class, response in pages.items():
+        paragraph = re.search(
+            rf'<p class="{css_class}"([^>]*)>(.*?)</p>', response.content.decode(), re.DOTALL
+        )
+        assert paragraph is not None, css_class
+        assert "dir=" not in paragraph[1]
+        assert paragraph[2].startswith("<bdi>ChatGPT Plus</bdi> عالی بود"), css_class
 
 
 def test_database_rejects_bad_ratings_and_a_second_review(buyer, plan, operator):

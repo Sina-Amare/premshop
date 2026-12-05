@@ -1,3 +1,4 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 
@@ -10,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.core.formatting import to_persian_digits
 from apps.orders.models import Review
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
@@ -123,7 +125,7 @@ def test_queue_filters_status_and_renders_read_only_escaped_reviews(client, buye
         )
     path = panel_url("change", row)
     detail = client.get(path).content.decode()
-    assert "&lt;script&gt;bad()&lt;/script&gt;" in detail
+    assert "&lt;<bdi>script</bdi>&gt;<bdi>bad</bdi>()&lt;/<bdi>script</bdi>&gt;" in detail
     assert "<script>bad()</script>" not in detail
     assert 'name="rating"' not in detail
     assert 'name="text"' not in detail
@@ -242,3 +244,16 @@ def test_two_moderators_deciding_at_once_commit_one_action(buyer, plan, operator
     row.refresh_from_db()
     assert row.status == PUBLISHED
     assert audit(row).count() == 1
+
+
+def test_the_panel_reads_a_review_in_the_page_direction_under_a_persian_label(
+    client, buyer, plan, operator
+):
+    row = review_for(buyer, plan, text="ChatGPT Plus عالی بود و خیلی سریع تحویل داده شد.")
+    assert str(row) == f"نظر {to_persian_digits(row.pk)}"
+    client.force_login(operator)
+    page = client.get(panel_url("change", row)).content.decode()
+    copy = re.search(r'<p class="review-copy"([^>]*)>(.*?)</p>', page, re.DOTALL)
+    assert copy is not None
+    assert "dir=" not in copy[1]
+    assert copy[2].startswith("<bdi>ChatGPT Plus</bdi> عالی بود")

@@ -15,6 +15,8 @@ from apps.core import support
 from apps.core.formatting import format_jalali, format_toman, to_persian_digits
 from apps.orders import holiday, selectors, services, telegram_panel
 from apps.orders.models import DiscountCode, Order, OrderItem, OrderSupportIdentifier
+from apps.orders.tests.test_customer_claim import delivered
+from apps.orders.tests.test_customer_input import waiting
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import act
 from apps.orders.tests.test_input_clock import operator as operator
@@ -515,6 +517,81 @@ def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buy
     assert "زمان تحویل هر محصول" not in said
 
 
+def test_the_website_form_is_the_only_primary_action_while_every_awaited_item_takes_it(
+    client, buyer, plan, operator
+):
+    order, _ = waiting(buyer, plan, operator)
+    body = page(client, buyer, order)
+    card = card_of(body)
+    assert "data-support-contact" not in card and card.count("btn--primary") == 1
+    # Support's identifier still has its one place, in the order's support record below.
+    assert body.count('id="support-identifier"') == 1 and 'id="support-identifier"' not in card
+
+
+def test_an_order_without_an_identifier_asks_for_its_number_once_in_the_support_block(
+    client, buyer, plan, operator
+):
+    order, _ = delivered(buyer, plan, operator)
+    OrderSupportIdentifier.objects.filter(order=order).delete()
+    body = page(client, buyer, order)
+    said = text(card_of(body))
+    assert said.count("شماره‌ی سفارش را در تلگرام بفرستید.") == 1
+    assert "اگر شناسه را نمی‌بینید" not in body
+
+
+def test_purchases_of_one_plan_are_numbered_where_each_has_a_box_of_its_own(
+    client, buyer, plan, operator
+):
+    order, items = paid_order(buyer, operator, [services.OrderLine(plan, 2)])
+    for item in items:
+        deliver(item, operator)
+    body = page(client, buyer, order)
+    # The delivery box and the review box each print the pair once per purchase.
+    assert body.count("، مورد ۱ از ۲") == 2 and body.count("، مورد ۲ از ۲") == 2
+    single = page(client, buyer, paid_order(buyer, operator, [services.OrderLine(plan, 1)])[0])
+    assert "مورد ۱ از" not in single
+
+
+def test_a_claim_reason_is_labelled_as_the_buyers_own_report(client, buyer, plan, operator):
+    order, (item, _) = paid_order(buyer, operator, [services.OrderLine(plan, 2)])
+    deliver(item, operator)
+    claim(item, operator)
+    reason = re.search(r"<p data-claim-reason>(.*?)</p>", page(client, buyer, order), re.S)
+    assert reason is not None and reason[1].startswith("علت گزارش شما: ")
+
+
+def test_a_paid_purchase_cancelled_with_no_refund_says_so_on_the_page_and_in_the_bot(
+    client, buyer, plan, operator
+):
+    order, (item,) = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
+    OrderItem.objects.filter(pk=item.pk).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.OPERATOR
+    )
+    screen, _ = telegram_panel.render(buyer, f"o:{order.order_number}")
+    for said in (text(card_of(page(client, buyer, order))), screen):
+        assert "این خرید بازگشت وجهی ندارد" in said and "مبلغی برای بازگشت" not in said
+
+
+def test_each_product_name_in_a_sentence_is_an_isolate_of_its_own(client, buyer, plan, operator):
+    """One isolate around «Claude Pro، Apple Gift Card» ran left to right and showed the
+    second product first to a reader of the Persian sentence."""
+    plan.product.name = "Claude Pro"
+    plan.product.save()
+    other = second_plan()
+    other.product.name = "Apple Gift Card"
+    other.product.save()
+    order, items = paid_order(
+        buyer, operator, [services.OrderLine(plan, 1), services.OrderLine(other, 1)]
+    )
+    names = "<bdi>Claude Pro</bdi>، <bdi>Apple Gift Card</bdi>"
+    overdue = timezone.now() - timedelta(minutes=5)
+    OrderItem.objects.filter(order=order).update(due_at=overdue)
+    assert f"زمان تحویل {names} گذشته است" in card_of(page(client, buyer, order))
+    for item in items:
+        cancel(item, operator)
+    assert f"خرید {names} را لغو کردیم" in card_of(page(client, buyer, order))
+
+
 def test_a_late_line_keeps_its_time_when_the_order_leads_with_something_else(
     client, buyer, plan, operator
 ):
@@ -782,3 +859,38 @@ def test_the_tracking_link_can_be_copied_whole(client, buyer, plan, operator, se
     tracking = page(client, buyer, order).split('id="order-tracking"', 1)[1].split("</details>")[0]
 
     assert f'data-copy-text="{link}"' in tracking and ">کپی لینک</button>" in tracking
+
+
+def trail(body):
+    """The breadcrumb nav, as its links and the one step that marks the page."""
+    nav = re.search(r'<nav class="crumbs".*?</nav>', body, re.S).group(0)
+    links = re.findall(r'<a [^>]*href="([^"]+)"', nav)
+    current = [
+        text(step) for step in re.findall(r'<span aria-current="page">(.*?)</span>', nav, re.S)
+    ]
+    return links, current
+
+
+def test_the_account_trail_links_each_step_and_marks_the_page_it_is(client, buyer, plan, operator):
+    order = order_for_state(buyer, plan, operator, "unpaid")
+    number = to_persian_digits(order.order_number)
+    home = ["/"]
+
+    links, current = trail(page(client, buyer, order))
+    assert links == home + [reverse("account"), reverse("order-list")]
+    assert current == [f"سفارش {number}"]
+
+    listing = client.get(reverse("order-list")).content.decode()
+    links, current = trail(listing)
+    assert links == home + [reverse("account")] and current == ["سفارش‌ها"]
+
+    profile = client.get(reverse("account")).content.decode()
+    links, current = trail(profile)
+    assert links == home and current == ["حساب کاربری"]
+
+
+def test_a_buyer_with_no_phone_is_named_by_the_email_in_the_account_menu(client, buyer):
+    client.force_login(buyer)
+    body = client.get(reverse("order-list")).content.decode()
+    who = re.search(r'<span class="acct__email" title="([^"]*)">(.*?)</span>', body, re.S)
+    assert who and who.group(1) == str(buyer) and buyer.email in who.group(2)

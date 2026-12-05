@@ -65,8 +65,6 @@ def test_customer_input_states_keep_keyboard_access_and_private_responses(
                 act(services.request_input, item, operator)
             if state in ("invalid", "stale"):
                 field.fill("invalid" if state == "invalid" else NEW)
-                if state == "invalid":
-                    field.evaluate("el => { el.form.noValidate = true; }")
                 page.locator("[data-input-item] button").click()
                 expect(page.get_by_role("alert")).to_be_visible()
             else:

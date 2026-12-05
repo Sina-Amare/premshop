@@ -3,6 +3,7 @@
 شماره‌ی سفارش: {{ order_number|fa_digits }}
 {% if pill_state %}وضعیت: {{ pill_state|state_label }}
 {% endif %}محصول: {{ product_name }}، {{ plan_title }}
+مشاهده‌ی سفارش:
 {{ order_url }}
 
 پشتیبانی در تلگرام: {{ support.telegram }}
