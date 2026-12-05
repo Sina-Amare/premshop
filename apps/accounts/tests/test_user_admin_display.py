@@ -52,3 +52,25 @@ def test_deleting_an_account_lists_no_permission_link_rows(client, operator):
     body = client.get(reverse("admin:accounts_user_delete", args=[staff.pk])).content.decode()
     assert "staffer@example.test" in body, "positive control: the confirmation is shown"
     assert "User_user_permissions" not in body and "user_permissions" not in body
+
+
+def test_deleting_a_customer_names_their_cart_in_persian(client, operator):
+    from apps.cart.models import Cart, CartItem
+    from apps.cart.tests.conftest import plan as make_plan
+
+    customer = User.objects.create_user(phone="09121234567")
+    cart = Cart.objects.create(user=customer)
+    CartItem.objects.create(cart=cart, plan=make_plan.__wrapped__(), quantity=1)
+    body = client.get(reverse("admin:accounts_user_delete", args=[customer.pk])).content.decode()
+    assert "09121234567" in body or "۰۹۱۲۱۲۳۴۵۶۷" in body, "positive control: the confirmation"
+    for english in ("Cart ", "Carts", "Cart item", "Cart items"):
+        assert english not in body, english
+    assert "سبد خرید" in body
+
+
+def test_the_english_panel_labels_the_users_fields_in_english(client, operator):
+    client.cookies["django_language"] = "en"
+    body = client.get(reverse("admin:accounts_user_change", args=[operator.pk])).content.decode()
+    for label in ("Mobile number", "Email", "Active", "Panel access"):
+        assert label in body, label
+    assert "شماره‌ی موبایل" not in body

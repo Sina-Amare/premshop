@@ -3072,3 +3072,33 @@ msgstr "Today's open work and the orders placed since %(day)s, by state. Tap any
 
 msgid "کارهای باز امروز و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود."
 msgstr "Today's open work and every order from the start, by state. Tap any number or order number to open its page."
+
+msgid "شماره‌ی موبایل تأیید شده"
+msgstr "Mobile number confirmed"
+
+msgid "شناسه‌ی تلگرام"
+msgstr "Telegram ID"
+
+msgid "نام کاربری تلگرام"
+msgstr "Telegram username"
+
+msgid "زمان اتصال تلگرام"
+msgstr "Telegram linked at"
+
+msgid "دسترسی پنل"
+msgstr "Panel access"
+
+msgid "کاربر"
+msgstr "user"
+
+msgid "سبد خرید"
+msgstr "cart"
+
+msgid "سبدهای خرید"
+msgstr "carts"
+
+msgid "ردیف سبد خرید"
+msgstr "cart line"
+
+msgid "ردیف‌های سبد خرید"
+msgstr "cart lines"
