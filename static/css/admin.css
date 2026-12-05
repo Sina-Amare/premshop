@@ -525,6 +525,15 @@ html:has(input.action-select:checked) body {
   block-size: auto;
 }
 
+/* The palette's clear, favourite and remove icons, once bare spans. */
+.panel-command-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 36px;
+  min-block-size: 36px;
+}
+
 /* The account menu's trigger and the sidebar's search are buttons now: a button
    centres its text and sizes to its content, and the trigger pulls out to the
    sidebar's edges with the negative margins its <div> used. */

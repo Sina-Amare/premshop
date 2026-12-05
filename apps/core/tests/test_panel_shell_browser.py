@@ -104,3 +104,24 @@ def test_the_two_halves_of_a_date_field_and_the_list_search_have_names(open_pane
         assert name.startswith(label) and len(name) > len(label), name
     page.goto(page.url.split("/orders/")[0] + "/orders/discountcode/")
     assert page.locator("#searchbar").get_attribute("aria-label")
+
+
+def test_the_palette_points_its_arrows_the_rtl_way_and_counts_in_persian(open_panel):
+    page = open_panel("/admin/")
+    page.keyboard.press("Control+k")
+    search = page.locator("#search-input-command")
+    expect(search).to_be_focused()
+    search.fill("محصول")
+    note = page.locator("#command-results-note")
+    expect(note).to_contain_text("نتیجه")
+    assert not any(ch in note.inner_text() for ch in "0123456789"), note.inner_text()
+    arrows = page.locator("#command-results-list a > .material-symbols-outlined:last-child")
+    assert arrows.count() and set(arrows.all_inner_texts()) == {"arrow_back"}
+
+    clear = page.get_by_role("button", name="پاک کردن جستجو")
+    expect(clear).to_be_visible()
+    search.fill("zzzzنیست")
+    expect(page.locator("#command-results-list")).to_contain_text("چیزی پیدا نکردیم")
+    clear.focus()
+    page.keyboard.press("Enter")
+    expect(search).to_have_value("")

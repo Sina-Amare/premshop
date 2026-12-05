@@ -3029,3 +3029,9 @@ msgstr "Appearance"
 
 msgid "بستن منو"
 msgstr "Close menu"
+
+msgid "نشان‌دار کردن"
+msgstr "Bookmark"
+
+msgid "حذف از جستجوهای اخیر"
+msgstr "Remove from recent searches"
