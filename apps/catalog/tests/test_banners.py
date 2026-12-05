@@ -333,3 +333,13 @@ def test_the_list_names_the_charcoal_tone_like_the_form(admin_client, media):
     html = admin_client.get(reverse("admin:catalog_banner_changelist")).content.decode()
     assert "زغالی" in html
     assert "ذغالی" not in html
+
+
+def test_the_english_panel_states_the_image_size_in_latin_digits(admin_client, media):
+    from django.conf import settings
+
+    page = admin_client.get(add_url()).content.decode()
+    assert "۸۰۰" in page, "positive control: Persian digits in the Persian panel"
+    admin_client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+    page = admin_client.get(add_url()).content.decode()
+    assert "at least 800 by 400 pixels, ratio 2 to 1" in page
