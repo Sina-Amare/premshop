@@ -16,6 +16,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.test_phone_sign_in import send_code
 from apps.core import ratelimit, sms
 from apps.core import telegram as api
+from apps.core.formatting import to_persian_digits
 
 pytestmark = pytest.mark.django_db
 PHONE = "09123456789"
@@ -97,6 +98,7 @@ def test_all_numbers_get_the_same_acknowledgement_and_a_queued_job(client, queue
             "expires_in": 600,
             "cooldown": 120,
             "channel": "telegram",
+            "phone": to_persian_digits(PHONE),
         }
         assert len(queued) == 1 and not sent and not sms.outbox
         deliver(queued[0])
@@ -177,6 +179,7 @@ def test_returning_to_telegram_code_entry_gives_the_same_answer_after_delivery(
             "expires_in": 570,
             "cooldown": 90,
             "channel": "telegram",
+            "phone": to_persian_digits(PHONE),
         }
         form = client.get(reverse("login-code")).context["form"]
         assert form["channel"].value() == "telegram"
