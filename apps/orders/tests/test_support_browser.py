@@ -106,11 +106,11 @@ def test_customer_support_copy_replacement_and_invoice_privacy(
         settings.FIELD_ENCRYPTION_KEY = ""
         try:
             page.goto(live_server.url + detail)
-            expect(
-                page.get_by_text(
-                    "اگر شناسه را نمی‌بینید، شماره‌ی سفارش را برای پشتیبانی بفرستید.", exact=True
-                )
-            ).to_be_visible()
+            # The card asks for the order number once; the record repeats no second ask.
+            expect(page.locator("[data-support-instructions]")).to_have_text(
+                "اطلاعات فعال‌سازی و شماره‌ی سفارش را در تلگرام برای پشتیبانی بفرستید."
+            )
+            expect(page.get_by_text("اگر شناسه را نمی‌بینید")).to_have_count(0)
             expect(
                 page.locator("[data-copy-support], input[name=expected_support_token]")
             ).to_have_count(0)
