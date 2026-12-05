@@ -19,7 +19,7 @@
       {% if field.name == 'refund_ids' %}<fieldset><legend>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
       {% else %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endif %}
     {% endfor %}
-    <button type="submit" class="order-input-action">{{ title }}</button>
+    <button type="submit" class="order-input-action order-input-primary">{{ title }}</button>
   </form>
   {% else %}<p>{% translate "بازپرداختی در انتظار واریز نیست." %}</p>{% endif %}
   <a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "بازگشت به سفارش" %}</a>

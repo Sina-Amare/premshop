@@ -7,6 +7,8 @@ import re
 import pytest
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
 
@@ -113,3 +115,70 @@ def test_page_numbers_are_spaced_on_their_inline_end(client, operator, monkeypat
         User.objects.create_user(f"page{n}@example.test")
     body = client.get(reverse("admin:accounts_user_changelist")).content.decode()
     assert "panel-page-num--last" in body and "pr-4" not in body and "pr-2" not in body
+
+
+def test_the_password_done_page_is_in_the_panels_tone_with_a_way_back(client, operator):
+    """Unfold's page was a green box in its own colours and no link beyond the sidebar."""
+    body = client.get(reverse("admin:password_change_done")).content.decode()
+    assert 'data-panel-notice="success"' in body
+    assert f'href="{reverse("admin:index")}"' in body and "بازگشت به پنل مدیریت" in body
+
+
+def test_the_sign_in_page_carries_the_icons_its_hints_draw(client):
+    """The phone hint is drawn by script with the alert icon, which was only in the page
+    when a message was too."""
+    assert 'id="i-alert"' in client.get(reverse("admin:login")).content.decode()
+
+
+def test_the_report_intro_names_money_only_to_staff_who_see_it(client, operator):
+    from django.contrib.auth.models import Permission
+
+    def lead() -> str:
+        body = client.get(reverse("admin:orders_order_report")).content.decode()
+        return re.search(r'<p class="report-lead">(.*?)</p>', body, re.S)[1]
+
+    assert "پول" in lead(), "positive control: the owner sees the money section"
+    reader = User.objects.create_user("reader@example.test", "x", is_staff=True)
+    reader.user_permissions.add(Permission.objects.get(codename="view_order"))
+    client.force_login(reader)
+    assert "پول" not in lead()
+
+
+def english(client) -> None:
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+
+
+def test_the_english_dashboard_counts_in_latin_digits_and_isolates_its_dates(client, operator):
+    """Persian digits and a Jalali date among English words came out as «Since ۱۱ ۱۴۰۵ آذر»:
+    the counts follow the language, and each date is one right-to-left run."""
+    LogEntry.objects.create(
+        user=operator,
+        content_type=ContentType.objects.get_for_model(User),
+        object_id=operator.pk,
+        object_repr=str(operator),
+        action_flag=CHANGE,
+        change_message="x",
+    )
+
+    def stats() -> tuple[str, str]:
+        body = client.get(reverse("admin:index")).content.decode()
+        return body, re.search(r'<div class="panel-stats">(.*?)</div>', body, re.S)[1]
+
+    _body, persian = stats()
+    assert re.search("[۰-۹]", persian), "positive control: Persian counts in Persian"
+    english(client)
+    body, latin = stats()
+    assert not re.search("[۰-۹]", latin) and re.search(r"<strong>[0-9]+</strong>", latin)
+    recent = body.split('id="recent-actions-module"', 1)[1]
+    assert '<bdi dir="rtl">' in recent
+
+
+def test_the_english_holiday_banner_isolates_its_date_and_prints_its_hour_in_latin(
+    client, operator
+):
+    holiday.start(actor=operator, expected_latest=None)
+    english(client)
+    body = client.get(reverse("admin:index")).content.decode()
+    banner = re.search(r"<section[^>]*data-holiday-banner.*?</section>", body, re.S)[0]
+    assert '<bdi dir="rtl">' in banner
+    assert not re.search("[۰-۹]", re.sub(r"<bdi dir=\"rtl\">.*?</bdi>", "", banner))

@@ -3056,3 +3056,10 @@ msgstr "Nothing was saved. Open the page again and send the form once more. If y
 
 msgid "بازگشت به پنل مدیریت"
 msgstr "Back to the panel"
+
+#, python-format
+msgid "کارهای باز امروز و سفارش‌های ثبت‌شده از %(day)s، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود."
+msgstr "Today's open work and the orders placed since %(day)s, by state. Tap any number or order number to open its page."
+
+msgid "کارهای باز امروز و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت. روی هر عدد یا شماره‌ی سفارش بزنید تا صفحه‌ی آن باز شود."
+msgstr "Today's open work and every order from the start, by state. Tap any number or order number to open its page."

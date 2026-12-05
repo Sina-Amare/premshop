@@ -5,8 +5,10 @@ no Tab ever lands on, so each of these was a mouse-only control."""
 from __future__ import annotations
 
 import pytest
+from django.conf import settings
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
@@ -215,3 +217,37 @@ def test_a_history_table_shows_its_fade_where_it_scrolls(open_panel, product):
         "getComputedStyle(document.querySelector('.panel-history-scroll')).animationName"
     )
     assert name == "panel-scroll-fade"
+
+
+def test_the_main_button_of_a_custom_page_is_filled_not_outlined(open_panel):
+    """The lookup's «پیدا کردن سفارش» looked the same as the plain links beside it."""
+    page = open_panel(reverse("admin:orders_order_support_lookup"))
+    colour = "e => getComputedStyle(e).backgroundColor"
+    main = page.locator("button.order-input-primary").first.evaluate(colour)
+    plain = page.evaluate(
+        """() => { const b = document.createElement('button'); b.className = 'order-input-action';
+        document.body.append(b); return getComputedStyle(b).backgroundColor; }"""
+    )
+    assert main != plain
+
+
+def test_the_english_panel_lets_a_persian_run_take_its_own_direction(
+    open_panel, product, live_server
+):
+    """«۵ روز و ۱۶ ساعت» came out as «روز و ۱۶ ساعت ۵», and a Persian plan title typed
+    into a field under the left-to-right page read backwards."""
+    plan = product.plans.first()
+    page = open_panel(f"/admin/catalog/plan/{plan.pk}/change/")
+    page.context.add_cookies(
+        [{"name": settings.LANGUAGE_COOKIE_NAME, "value": "en", "url": live_server.url}]
+    )
+    page.reload()
+    assert page.evaluate("document.documentElement.dir") == "ltr", "positive control"
+    bidi = "s => getComputedStyle(document.querySelector(s)).unicodeBidi"
+    assert page.evaluate(bidi, "#id_title") == "plaintext"
+    listing = open_panel("/admin/catalog/product/")
+    listing.context.add_cookies(
+        [{"name": settings.LANGUAGE_COOKIE_NAME, "value": "en", "url": live_server.url}]
+    )
+    listing.reload()
+    assert listing.evaluate(bidi, ".panel-date") == "plaintext"

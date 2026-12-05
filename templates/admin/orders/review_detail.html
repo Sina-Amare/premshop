@@ -16,7 +16,7 @@
         <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
           {% csrf_token %}
           <input type="hidden" name="expected_status" value="{{ review.status }}">
-          <button type="submit" name="decision" value="publish" class="order-input-action">{% translate "انتشار نظر" %}</button>
+          <button type="submit" name="decision" value="publish" class="order-input-action order-input-primary">{% translate "انتشار نظر" %}</button>
         </form>
       {% endif %}
       <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">

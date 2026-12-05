@@ -244,9 +244,9 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 .holiday-ledger dt::after{content:"";flex:1 1 24px;min-inline-size:24px;border-block-end:1px dotted var(--panel-line);transform:translateY(-.28em)}
 .holiday-ledger dd{flex:0 1 auto;max-inline-size:60%;margin:0;text-align:end;font-weight:500;color:var(--panel-ink)}
 .holiday-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block:8px 24px}
-.holiday-primary{padding-inline:20px;border-color:var(--panel-accent);background:var(--panel-accent);color:var(--panel-surface);font-weight:500;transition:background-color 140ms ease-out,border-color 140ms ease-out}
-.holiday-primary:hover{background:color-mix(in srgb,var(--panel-accent) 86%,#000);border-color:color-mix(in srgb,var(--panel-accent) 86%,#000)}
-.holiday-primary:focus-visible,.holiday-banner-link:focus-visible{outline:2px solid var(--panel-accent);outline-offset:2px}
+.holiday-primary,.order-input-primary{padding-inline:20px;border-color:var(--panel-accent);background:var(--panel-accent);color:var(--panel-surface);font-weight:500;transition:background-color 140ms ease-out,border-color 140ms ease-out}
+.holiday-primary:hover,.order-input-primary:hover{background:color-mix(in srgb,var(--panel-accent) 86%,#000);border-color:color-mix(in srgb,var(--panel-accent) 86%,#000)}
+.holiday-primary:focus-visible,.order-input-primary:focus-visible,.holiday-banner-link:focus-visible{outline:2px solid var(--panel-accent);outline-offset:2px}
 .holiday-confirm{max-inline-size:40rem;margin-block:8px 24px;padding:16px 16px 20px;border:1px solid var(--panel-accent);border-radius:8px;background:var(--panel-soft)}
 .holiday-confirm p{max-inline-size:32rem;margin:0 0 12px;line-height:1.85;font-weight:500;color:var(--panel-ink)}
 .holiday-confirm .holiday-actions{margin:0}

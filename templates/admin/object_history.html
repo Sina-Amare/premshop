@@ -30,7 +30,7 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
                     {% for action in action_list %}
                         <tr class="data-row {% cycle '' 'bg-base-50 dark:bg-white/[.02]' %} *:border-t *:border-base-200 *:font-normal *:px-3 *:py-2 *:dark:border-base-800">
                             <td class="h-[45px] whitespace-nowrap">
-                                {{ action.action_time|jalali }}، {{ action.action_time|time:"H:i"|fa_digits }}
+                                {{ action.action_time|panel_when }}
                             </td>
 
                             <td>
@@ -53,15 +53,15 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
                         {% if i == action_list.paginator.ELLIPSIS %}
                             {{ action_list.paginator.ELLIPSIS }}
                         {% elif i == action_list.number %}
-                            <span class="font-medium text-primary-600">{{ i|fa_digits }}</span>
+                            <span class="font-medium text-primary-600">{{ i|panel_digits }}</span>
                         {% else %}
-                            <a href="?{{ page_var }}={{ i }}" {% if i == action_list.paginator.num_pages %} class="end" {% endif %}>{{ i|fa_digits }}</a>
+                            <a href="?{{ page_var }}={{ i }}" {% if i == action_list.paginator.num_pages %} class="end" {% endif %}>{{ i|panel_digits }}</a>
                         {% endif %}
                     </span>
                 {% endfor %}
             {% endif %}
 
-            {% blocktranslate with total=action_list.paginator.count|fa_digits %}{{ total }} مورد{% endblocktranslate %}
+            {% blocktranslate with total=action_list.paginator.count|panel_digits %}{{ total }} مورد{% endblocktranslate %}
         </div>
     {% else %}
         {% trans 'This object doesn’t have a change history. It probably wasn’t added via this admin site.' as message %}

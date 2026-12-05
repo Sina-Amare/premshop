@@ -166,6 +166,18 @@ html[dir="rtl"] .calendarnav-next:after { content: "navigate_before"; }
 .panel-resize { right: -3px; }
 [dir="rtl"] .panel-resize { right: auto; left: -3px; }
 
+/* The English panel keeps Persian figures, dates and names. Left to the page's direction a
+   run such as «۵ روز و ۱۶ ساعت» reads backwards; each takes the direction of its own first word. */
+[dir="ltr"] :is(.panel-time, .panel-date, .panel-amount),
+[dir="ltr"] :is(input[type="text"], textarea):not([dir]) {
+  unicode-bidi: plaintext;
+}
+
+/* The dashboard's recent actions: a long name is cut at its own end, never into the model's. */
+.panel-recent-line { display: flex; gap: 0.25rem; }
+.panel-recent-line > :first-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-recent-line > :last-child { flex: none; white-space: nowrap; }
+
 /* The gap after a page number is on its inline end, so the count's hyphen is not flush. */
 .panel-page-num { padding-inline-end: 1rem; }
 .panel-page-num--last { padding-inline-end: 0.5rem; }

@@ -59,7 +59,7 @@
     <form method="post" class="delivery-actions" autocomplete="off">
       {% csrf_token %}
       {% for field in form %}{{ field.as_hidden }}{% endfor %}
-      <button type="submit" name="step" value="confirm" class="order-input-action">{% if mode == "replace" %}{% translate "ثبت تعویض" %}{% else %}{% translate "ثبت تحویل" %}{% endif %}</button>
+      <button type="submit" name="step" value="confirm" class="order-input-action order-input-primary">{% if mode == "replace" %}{% translate "ثبت تعویض" %}{% else %}{% translate "ثبت تحویل" %}{% endif %}</button>
       <button type="submit" name="step" value="edit" class="order-input-action">{% translate "ویرایش" %}</button>
     </form>
   {% elif can_deliver %}
@@ -79,7 +79,7 @@
       {% for field in form %}{% if field.name == "note" or field.name == "expires_on" or field.name == "actual_cost" %}
         <div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
       {% endif %}{% endfor %}
-      <button type="submit" name="step" value="preview" class="order-input-action">{% translate "پیش‌نمایش" %}</button>
+      <button type="submit" name="step" value="preview" class="order-input-action order-input-primary">{% translate "پیش‌نمایش" %}</button>
     </form>
     {% if mode == "replace" %}
       <h3 id="reject-title" class="delivery-reject">{% translate "رد درخواست" %}</h3>

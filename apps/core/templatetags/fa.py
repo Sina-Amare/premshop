@@ -49,6 +49,8 @@ def panel_name(value: object) -> str:
 def panel_date(value: datetime | date | None) -> str:
     """A Jalali date as one right-to-left run: beside English words it is reordered
     into «۱۲ ۱۴۰۵ آذر» unless isolated."""
+    if value is None:
+        return ""
     return format_html('<bdi dir="rtl">{}</bdi>', formatting.format_jalali(value))
 
 
