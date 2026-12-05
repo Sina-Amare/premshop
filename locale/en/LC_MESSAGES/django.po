@@ -3120,3 +3120,9 @@ msgstr "Enter the last four digits of the card or Sheba number."
 
 msgid "نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید."
 msgstr "Set the activation details type of plan «%(plan)s»."
+
+msgid "تغییر وضعیت محصول سفارش"
+msgstr "Order item status change"
+
+msgid "تغییرهای وضعیت محصول سفارش"
+msgstr "Order item status changes"

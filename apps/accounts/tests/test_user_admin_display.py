@@ -17,6 +17,26 @@ def operator(client) -> User:
     return user
 
 
+def test_deleting_staff_who_changed_an_order_names_the_status_changes_in_persian(
+    client, operator, settings
+):
+    from cryptography.fernet import Fernet
+
+    from apps.cart.tests.conftest import plan as make_plan
+    from apps.orders.services import OrderLine, cancel_unpaid_order, place_order
+
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
+    helper = User.objects.create_superuser("helper@example.test")
+    buyer = User.objects.create_user("buyer@gmail.com")
+    order = place_order(user=buyer, lines=[OrderLine(make_plan.__wrapped__(), 1)])
+    cancel_unpaid_order(order_id=order.pk, actor=helper, note="لغو آزمایشی")
+    body = client.get(reverse("admin:accounts_user_delete", args=[helper.pk])).content.decode()
+    assert "helper@example.test" in body, "positive control: the confirmation"
+    assert "order item event" not in body.lower()
+    assert "تغییر وضعیت محصول سفارش" in body
+
+
 def test_the_users_list_reads_a_number_in_persian_digits_and_links_an_email_only_account(
     client, operator
 ):

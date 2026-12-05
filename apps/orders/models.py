@@ -511,6 +511,8 @@ class OrderItemEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = _("تغییر وضعیت محصول سفارش")
+        verbose_name_plural = _("تغییرهای وضعیت محصول سفارش")
         ordering = ["created_at", "pk"]
         constraints = [
             models.CheckConstraint(
