@@ -54,6 +54,16 @@ def test_a_custom_page_ends_its_breadcrumbs_with_its_own_title(client, operator)
         assert crumbs[-1] == title and len(crumbs) >= 2, (name, crumbs)
 
 
+def test_the_palette_answers_a_page_that_is_not_a_number_or_does_not_exist(client, operator):
+    """Unfold reads the page with int() and Paginator.page(), so a hand-edited address was an
+    error page; the palette shows its last page instead, as every other list does."""
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai")
+    Product.objects.create(category=category, name="Claude Pro", slug="claude-pro")
+    for page in ("abc", "0", "-3", "999"):
+        response = client.get(reverse("admin:search"), {"s": "claude", "page": page})
+        assert response.status_code == 200 and "Claude Pro" in response.content.decode(), page
+
+
 def test_a_page_titled_like_its_model_does_not_repeat_the_crumb(client, operator):
     """The review queue hands Unfold its model's options and the model's plural name as its
     title, so the crumbs read «فروشگاه › بررسی نظرها › بررسی نظرها»."""
