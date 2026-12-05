@@ -747,6 +747,11 @@ msgid_plural "Ensure this value has at most %(limit_value)d characters (it has %
 msgstr[0] "این متن نباید بیشتر از %(limit_value)d کاراکتر باشد. الان %(show_value)d کاراکتر است."
 msgstr[1] "این متن نباید بیشتر از %(limit_value)d کاراکتر باشد. الان %(show_value)d کاراکتر است."
 
+msgid "%(count)s %(name)s was changed successfully."
+msgid_plural "%(count)s %(name)s were changed successfully."
+msgstr[0] "تغییرها ذخیره شد."
+msgstr[1] "تغییرها ذخیره شد."
+
 msgid "Review published."
 msgstr "نظر منتشر شد."
 

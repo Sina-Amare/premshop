@@ -1970,3 +1970,31 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
     assert reverse("admin:catalog_plan_change", args=[ending.pk]) in attention
     assert reverse("admin:catalog_plan_change", args=[later.pk]) not in attention
     assert reverse("admin:catalog_product_change", args=[catalogue["draft"].pk]) in attention
+
+
+def test_a_saved_category_order_is_flashed_in_plain_persian(client, operator):
+    """Django's «%(count)s %(name)s was changed successfully» counted every row a drag
+    moved, in Latin digits, against the plural noun."""
+    first = Category.objects.create(name="هوش مصنوعی", slug="ai", sort_order=0)
+    second = Category.objects.create(name="سرگرمی", slug="media", sort_order=1)
+
+    response = client.post(
+        reverse("admin:catalog_category_changelist"),
+        {
+            "form-TOTAL_FORMS": "2",
+            "form-INITIAL_FORMS": "2",
+            "form-MIN_NUM_FORMS": "0",
+            "form-MAX_NUM_FORMS": "1000",
+            "form-0-id": first.pk,
+            "form-0-sort_order": "1",
+            "form-1-id": second.pk,
+            "form-1-sort_order": "0",
+            "_save": "Save",
+        },
+        follow=True,
+    )
+
+    flashes = [str(message) for message in response.context["messages"]]
+    assert list(Category.objects.values_list("slug", flat=True)) == ["media", "ai"]
+    assert flashes, "positive control: the save reported something"
+    assert all(not re.search(r"[0-9]|دسته‌بندی", text) for text in flashes), flashes
