@@ -19,10 +19,12 @@ ENDING_SOON = timedelta(hours=48)
 
 
 def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[str, Any]:
-    # A count is shown only beside the page it links to, so each needs that page's permission.
-    context["work"] = (
-        queue_overview(request.user) if request.user.has_perm("orders.view_order") else []
+    # A count is shown only beside the page it links to, so each needs that page's permission;
+    # the order list admits view or change rights.
+    sees_orders = request.user.has_perm("orders.view_order") or request.user.has_perm(
+        "orders.change_order"
     )
+    context["work"] = queue_overview(request.user) if sees_orders else []
     if request.user.has_perm("orders.view_review"):
         pending = Review.objects.filter(status=Review.Status.PENDING).count()
         # Last of the work tiles: a review can wait, a late order cannot. Unlike the

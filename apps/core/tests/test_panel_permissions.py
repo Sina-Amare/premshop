@@ -55,6 +55,16 @@ def test_view_only_staff_see_the_counts_their_permissions_open(client):
     assert sidebar(response)[reverse("admin:orders_order_changelist")] is True
 
 
+def test_staff_who_deliver_without_view_rights_still_see_the_order_work(client):
+    """Change rights open the order list as view rights do, so its counts come with them."""
+    staff(client, "change_order", "change_orderitem")
+
+    response = client.get(reverse("admin:index"))
+
+    assert client.get(reverse("admin:orders_order_changelist")).status_code == 200
+    assert response.context["work"]
+
+
 @pytest.mark.parametrize("target", ["//evil.example", "https://evil.example/", ""])
 def test_an_unsafe_next_after_the_panel_sign_in_leads_to_the_panel(client, target):
     User.objects.create_user(phone="09120000031", password=PASSWORD, is_staff=True)
