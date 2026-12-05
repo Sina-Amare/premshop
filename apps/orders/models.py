@@ -84,6 +84,10 @@ class DiscountCode(models.Model):
             ),
             models.CheckConstraint(condition=Q(value__gt=0), name="discount_value_positive"),
             models.CheckConstraint(
+                condition=~Q(kind="percent") | Q(value__lte=100),
+                name="discount_percent_at_most_100",
+            ),
+            models.CheckConstraint(
                 condition=Q(max_uses__isnull=True) | Q(max_uses__gt=0),
                 name="discount_max_uses_positive",
             ),

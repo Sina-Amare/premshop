@@ -3023,3 +3023,15 @@ msgstr "Placement"
 
 msgid "رنگ‌بندی"
 msgstr "Color scheme"
+
+msgid "تخفیف درصدی بیشتر از ۱۰۰ نمی‌شود. اگر مبلغ را به تومان نوشته‌اید، نوع را «مبلغ ثابت» بگذارید."
+msgstr "A percentage discount cannot exceed 100. If you typed an amount in toman, set the type to fixed amount."
+
+msgid "تخفیف ۱۰۰ درصد روی همه‌ی محصولات مبلغ سفارش را صفر می‌کند و چنین سفارشی ثبت نمی‌شود. درصد را کمتر کنید یا محصولات را انتخاب کنید."
+msgstr "100% off all products makes every order total zero, and such an order cannot be placed. Lower the percentage or choose products."
+
+msgid "دست‌کم یک بازپرداخت را انتخاب کنید."
+msgstr "Choose at least one refund."
+
+msgid "چهار رقم آخر کارت یا شبا را وارد کنید."
+msgstr "Enter the last four digits of the card or Sheba number."
