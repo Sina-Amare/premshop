@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -34,6 +35,14 @@ def fa_digits(value: object) -> str:
 @register.filter(name="panel_digits")
 def panel_digits(value: object) -> str:
     return formatting.to_panel_digits(value)
+
+
+@register.filter(name="panel_name")
+def panel_name(value: object) -> str:
+    """An account's name, which is its mobile number or its email: the number in the panel's
+    digits, an address untouched, since the digits of an address are part of it."""
+    text = str(value)
+    return formatting.to_panel_digits(text) if re.fullmatch(r"09[0-9]{9}", text) else text
 
 
 @register.filter(name="panel_date")

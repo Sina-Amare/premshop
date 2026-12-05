@@ -16,7 +16,7 @@ name or address gets a person icon (avatar.html) instead of the number's «۰».
 
         <span class="flex flex-col select-none min-w-0">
             <span class="font-semibold text-important tracking-tight truncate">
-                {% if request.user.get_full_name %}{{ request.user.get_full_name }}{% else %}{{ request.user.get_username|panel_digits }}{% endif %}
+                {% if request.user.get_full_name %}{{ request.user.get_full_name }}{% else %}{{ request.user.get_username|panel_name }}{% endif %}
             </span>
 
             {% if request.user.email %}

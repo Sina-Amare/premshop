@@ -34,7 +34,7 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
                             </td>
 
                             <td>
-                                <bdi>{{ action.user.get_username }}</bdi>{% if action.user.get_full_name %} ({{ action.user.get_full_name }}){% endif %}
+                                <bdi>{{ action.user.get_username|panel_name }}</bdi>{% if action.user.get_full_name %} ({{ action.user.get_full_name }}){% endif %}
                             </td>
 
                             <td>

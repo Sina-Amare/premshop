@@ -92,3 +92,13 @@ def test_a_stale_panel_sign_in_form_keeps_the_login_layout(db):
     body = Client(enforce_csrf_checks=True).post(reverse("admin:login"), {}).content.decode()
     assert "این فرم دیگر کار نمی‌کند" in body and "بازگشت به پنل مدیریت" in body
     assert "nav-sidebar" not in body and not [mark for mark in SHOP_CHROME if mark in body]
+
+
+def test_the_sidebar_names_an_account_by_its_number_in_persian_digits(client, operator):
+    body = client.get(reverse("admin:index")).content.decode()
+    assert "۰۹۱۲۰۰۰۱۱۱۱" in body and "09120001111" not in body
+
+
+def test_the_sidebar_leaves_the_digits_of_an_address_alone(client):
+    client.force_login(User.objects.create_superuser("digit7@example.test"))
+    assert "digit7@example.test" in client.get(reverse("admin:index")).content.decode()
