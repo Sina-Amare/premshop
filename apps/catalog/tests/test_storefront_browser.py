@@ -41,6 +41,8 @@ def discounted():
         status=Product.Status.ACTIVE,
     )
     Plan.objects.create(
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
         product=product,
         title="۱ ماهه",
         cost_price=Decimal("100000"),
@@ -685,7 +687,14 @@ def test_the_home_page_shows_every_card_of_a_long_category_at_every_width(browse
             slug=f"s{number}",
             status=Product.Status.ACTIVE,
         )
-        Plan.objects.create(product=product, title="یک ماهه", cost_price=1, sale_price=200000)
+        Plan.objects.create(
+            input_type=Plan.InputType.NONE,
+            telegram_required=False,
+            product=product,
+            title="یک ماهه",
+            cost_price=1,
+            sale_price=200000,
+        )
     counts = {}
     for label, viewport in (("phone", PHONE), ("desktop", DESKTOP)):
         context = browser.new_context(viewport=viewport)

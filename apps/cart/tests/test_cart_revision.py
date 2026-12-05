@@ -10,6 +10,8 @@ def test_same_count_changes_in_another_tab_refresh_line_quantities_and_totals(
     browser, live_server, plan
 ):
     other = Plan.objects.create(
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
         product=plan.product,
         title="سه‌ماهه",
         duration_days=90,

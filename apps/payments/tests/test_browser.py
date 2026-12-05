@@ -283,7 +283,8 @@ def test_a_checkout_answered_in_place_is_reloaded_and_returned_to_by_get(
         page.goto(live_server.url + reverse("checkout"))
         page.locator(f"#id_customer_input_{plan.pk}").fill("typed@example.test")
         page.locator("#id_discount_code").fill("NOPE")
-        with page.expect_response(lambda r: r.request.method == "POST") as answered:
+        # Waits for the answer's load, after its deferred checkout.js has run.
+        with page.expect_navigation() as answered:
             page.get_by_role("button", name="اعمال کد تخفیف").click()
         assert answered.value.status == 400, "positive control: the POST was answered in place"
         with page.expect_request(lambda r: r.url.endswith(reverse("checkout"))) as again:

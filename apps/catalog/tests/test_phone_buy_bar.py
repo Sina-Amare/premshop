@@ -26,8 +26,17 @@ def product():
         status=Product.Status.ACTIVE,
         short_description="پخش بدون تبلیغ و دانلود آهنگ‌ها برای گوش دادن بدون اینترنت.",
     )
-    Plan.objects.create(product=product, title="یک ماهه", cost_price=1, sale_price=200000)
     Plan.objects.create(
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
+        product=product,
+        title="یک ماهه",
+        cost_price=1,
+        sale_price=200000,
+    )
+    Plan.objects.create(
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
         product=product,
         title="سه ماهه",
         cost_price=1,
@@ -41,7 +50,14 @@ def product():
     other = Product.objects.create(
         category=category, name="Tidal HiFi", slug="tidal", status=Product.Status.ACTIVE
     )
-    Plan.objects.create(product=other, title="یک ماهه", cost_price=1, sale_price=300000)
+    Plan.objects.create(
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
+        product=other,
+        title="یک ماهه",
+        cost_price=1,
+        sale_price=300000,
+    )
     return product
 
 
@@ -318,6 +334,8 @@ def test_the_bar_waits_until_the_button_has_been_scrolled_past(browser, live_ser
     """A tall box starts with its button below the fold; the bar covers it only once it is passed."""
     for index in range(2, 8):
         Plan.objects.create(
+            input_type=Plan.InputType.NONE,
+            telegram_required=False,
             product=product,
             title=f"{index} ماهه",
             cost_price=1,

@@ -170,7 +170,7 @@ def test_empty_checkout_and_expired_telegram_code(browser, live_server, width, q
     try:
         page.goto(live_server.url + reverse("checkout"))
         expect(page.get_by_role("heading", name="ثبت سفارش", exact=True)).to_be_visible()
-        expect(page.get_by_text("سبد خرید شما خالی است", exact=True)).to_be_visible()
+        expect(page.get_by_text("سبد خرید شما خالی است.", exact=True)).to_be_visible()
         page.screenshot(path=str(tmp_path / f"checkout-empty-{width}.png"), full_page=True)
         page.clock.install()
         page.goto(live_server.url + reverse("login-code"))
