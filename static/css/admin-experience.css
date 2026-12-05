@@ -23,6 +23,8 @@ html.dark body #nav-sidebar a.active{background:#243352;color:#aec4f5}
 html body #result_list{background:var(--panel-surface)}
 html body #result_list th{font-weight:500;white-space:nowrap}
 html body #result_list td{vertical-align:middle}
+/* A product or plan name may run to 150 characters: it wraps in its cell rather than widening the list. */
+html body #result_list tbody :is(th.field-product,th.field-plan){white-space:normal;max-inline-size:22rem}
 html body input[name=brand_colour]{direction:ltr;unicode-bidi:isolate;text-align:start}
 html.dark body #result_list .text-base-500{color:var(--panel-text)}
 html.dark body a.text-primary-600{color:var(--panel-accent)}
@@ -63,6 +65,8 @@ html body:has(#login-form) input{background:var(--panel-surface)}
 .snapshot-toolbar button:hover,.snapshot-panel button:hover,.brand-preview [data-brand-reset]:hover{border-color:var(--panel-accent)}
 .placement-note{font-size:12px;line-height:1.9;color:var(--panel-text);margin-top:7px;max-width:600px}
 .placement-note button{display:inline-block;min-height:32px;cursor:pointer;color:var(--panel-accent);font-size:12px}
+/* On a switch row the note shares a row-direction flex box with the help text: it takes a line of its own. */
+@media(min-width:1024px){.field-line .lg\:flex-row:has(>.placement-note){flex-wrap:wrap}.field-line .lg\:flex-row>.placement-note{flex:1 0 100%}}
 .snapshot-panel{display:flex;flex-direction:column;min-width:0;height:min(640px,75dvh);min-height:320px;background:var(--panel-surface);border:1px solid var(--panel-line);border-radius:8px;overflow:hidden;scroll-margin-top:80px}
 .snapshot-panel[hidden]{display:none}
 .snapshot-panel header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--panel-line)}
@@ -361,6 +365,8 @@ html.dark .readonly a{color:var(--panel-accent)}
   body.change-list:not(.model-order) #result_list tr{padding:10px 12px;border-block-end:1px solid var(--panel-line)}
   body.change-list:not(.model-order) #result_list :is(td,th){display:flex;justify-content:space-between;align-items:flex-start;gap:12px;inline-size:auto;padding:4px 0;border:0;text-align:start;white-space:normal}
   body.change-list:not(.model-order) #result_list :is(td,th)[data-label]::before{content:attr(data-label);flex:none;color:var(--panel-text);font-size:12px}
+  /* The drag handle and the tick carry no label: they share one compact row above the card's fields. */
+  body.change-list:not(.model-order) #result_list td:not([data-label]){display:inline-flex;align-items:center;margin-inline-end:8px;vertical-align:middle}
   .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined{display:none}
 }
 .panel-list-note{margin-block:0 12px;color:var(--panel-text);line-height:1.9}
