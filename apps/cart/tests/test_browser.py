@@ -19,7 +19,12 @@ def test_cart_empty_populated_error_unavailable_and_keyboard(
         status=Product.Status.ACTIVE,
     )
     other = Plan.objects.create(
-        product=other_product, title="پلن دوم", sale_price=150000, cost_price=100000
+        product=other_product,
+        title="پلن دوم",
+        sale_price=150000,
+        cost_price=100000,
+        input_type="none",
+        telegram_required=False,
     )
     context = browser.new_context(viewport={"width": width, "height": 1000})
     page = context.new_page()

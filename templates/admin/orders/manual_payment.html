@@ -14,7 +14,7 @@
   {% if not refund_transfer or has_refunds or form.is_bound %}
   <form method="post" class="order-payment-form" novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% if form.errors %}<div role="alert" class="delivery-error">{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
     {% for field in form %}
       {% if field.name == 'refund_ids' %}<fieldset><legend>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
       {% else %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endif %}

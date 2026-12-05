@@ -206,3 +206,12 @@ def test_payment_form_and_mismatch_follow_panel_language(client, order, operator
     response = client.post(url(order), {"amount": "1", "bank_ref": "ref"})
     assert response.status_code == 400
     assert "The amount received must match the order total." in response.content.decode()
+
+
+def test_a_refused_payment_form_says_so_in_persian_at_the_top(client, order, operator):
+    client.force_login(operator)
+    response = client.post(url(order), {"amount": "0", "bank_ref": ""})
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert response.context["form"].errors["amount"] == ["عددی بزرگ‌تر از صفر وارد کنید."]
+    assert 'role="alert"' in body and "موارد مشخص‌شده در فرم را اصلاح کنید." in body

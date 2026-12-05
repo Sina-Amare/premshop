@@ -83,6 +83,8 @@ def product() -> Product:
         duration_days=30,
         cost_price=Decimal("900000"),
         sale_price=Decimal("1450000"),
+        input_type="none",
+        telegram_required=False,
     )
     ProductSpec.objects.create(product=product, title="ریجن", value="آمریکا", sort_order=0)
     ProductSpec.objects.create(product=product, title="تحویل", value="کد", sort_order=1)
@@ -294,6 +296,10 @@ def test_the_operator_can_put_a_product_on_sale(open_panel, width):
     page.fill("input[name=plans-1-cost_price]", "1100000")
     page.fill("input[name=plans-1-sale_price]", "1690000")
     page.fill("input[name=plans-1-promo_price]", "1490000")
+    # A plan goes on sale only once its activation details are decided.
+    for row in (0, 1):
+        page.select_option(f"select[name=plans-{row}-input_type]", "none")
+        page.select_option(f"select[name=plans-{row}-telegram_required]", "False")
     save(page)
 
     drag_second_spec_above_the_first(page)

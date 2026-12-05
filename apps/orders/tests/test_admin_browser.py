@@ -163,6 +163,9 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         page.locator("#id_value").fill("100")
         # Found by typing in the picker's search, then chosen by double-click.
         page.locator("#id_products_input").press_sequentially(plan.product.name[:4])
+        # Focused first: clicking a list half below the fold scrolls the page, and the
+        # second click of the double-click then lands beside the option.
+        page.locator("#id_products_from").focus()
         page.locator("#id_products_from option", has_text=plan.product.name).dblclick()
         page.locator('[name="_save"]').click()
         page.wait_for_url("**/admin/orders/discountcode/")
@@ -173,5 +176,31 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         assert not page.locator('[name="used_count"]').count()
         assert "خالی = نامحدود" in page.locator("body").inner_text()
         page.screenshot(path=str(tmp_path / f"discount-saved-{width}.png"), full_page=True)
+    finally:
+        context.close()
+
+
+def test_discount_money_fields_take_persian_digits_and_show_toman(browser, live_server):
+    operator = User.objects.create_superuser("operator@example.test")
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": 1440, "height": 1000})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        url = reverse("admin:orders_discountcode_add")
+        page.goto(live_server.url + url)
+        assert page.url.endswith(url)
+        value, minimum = page.locator("#id_value"), page.locator("#id_min_order_amount")
+        page.select_option("#id_kind", "fixed")
+        value.press_sequentially("۵۰۰۰۰")
+        minimum.press_sequentially("-۱۰")
+        assert value.input_value() == "50000" and minimum.input_value() == "-10"
+        assert value.evaluate("e => getComputedStyle(e).direction") == "ltr"
+        preview = page.locator("#id_value + .money-preview")
+        assert preview.inner_text() == "۵۰,۰۰۰ تومان"
+        # A percent is not toman, so its preview goes.
+        page.select_option("#id_kind", "percent")
+        assert preview.is_hidden()
     finally:
         context.close()

@@ -70,7 +70,14 @@ def test_any_other_plan_value_keeps_the_default_choice(client, offers, kind):
         other = Product.objects.create(
             category=offers.category, name="Other", slug="other", status=Product.Status.ACTIVE
         )
-        value = Plan.objects.create(product=other, title="۶ ماهه", cost_price=1, sale_price=9).pk
+        value = Plan.objects.create(
+            input_type="none",
+            telegram_required=False,
+            product=other,
+            title="۶ ماهه",
+            cost_price=1,
+            sale_price=9,
+        ).pk
     elif kind == "hidden":
         offers.plans.filter(pk=longer.pk).update(is_available=False)
     elif kind == "sold_out":

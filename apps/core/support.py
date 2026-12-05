@@ -21,7 +21,8 @@ OPENS, CLOSES = 10, 22
 def details() -> dict[str, str]:
     """`support` in every template: the request context and every email."""
     opens = to_persian_digits(OPENS)
-    hours_range = f"{opens} تا {to_persian_digits(CLOSES)}"
+    # No-break spaces: a narrow line otherwise leaves «۲۲» alone on the next one.
+    hours_range = f"{opens}\u00a0تا\u00a0{to_persian_digits(CLOSES)}"
     return {
         "telegram": f"@{TELEGRAM_HANDLE}",
         "telegram_url": f"https://t.me/{TELEGRAM_HANDLE}",

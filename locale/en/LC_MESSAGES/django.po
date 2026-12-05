@@ -3105,3 +3105,18 @@ msgstr "cart lines"
 
 msgid "به‌جای حذف، این حساب‌های کاربری را غیرفعال کنید: در صفحه‌ی هر کاربر تیک «فعال» را بردارید تا دیگر نتواند وارد شود. برای پنهان کردن حساب‌های غیرفعال، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید."
 msgstr "Deactivate these accounts instead: on each user's page, untick Active so they can no longer sign in. To hide inactive accounts, set the Active filter on the users list to Yes."
+
+msgid "تخفیف درصدی بیشتر از ۱۰۰ نمی‌شود. اگر مبلغ را به تومان نوشته‌اید، نوع را «مبلغ ثابت» بگذارید."
+msgstr "A percentage discount cannot exceed 100. If you typed an amount in toman, set the type to fixed amount."
+
+msgid "تخفیف ۱۰۰ درصد روی همه‌ی محصولات مبلغ سفارش را صفر می‌کند و چنین سفارشی ثبت نمی‌شود. درصد را کمتر کنید یا محصولات را انتخاب کنید."
+msgstr "100% off all products makes every order total zero, and such an order cannot be placed. Lower the percentage or choose products."
+
+msgid "دست‌کم یک بازپرداخت را انتخاب کنید."
+msgstr "Choose at least one refund."
+
+msgid "چهار رقم آخر کارت یا شبا را وارد کنید."
+msgstr "Enter the last four digits of the card or Sheba number."
+
+msgid "نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید."
+msgstr "Set the activation details type of plan «%(plan)s»."

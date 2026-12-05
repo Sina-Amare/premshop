@@ -5,7 +5,8 @@
 وضعیت هنگام ثبت: در انتظار پرداخت
 تاریخ ثبت: {{ created_at|jalali }}، ساعت {{ created_at|time:"H:i"|fa_digits }}
 {% for line in lines %}محصول: {{ line.facts.name }}، {{ line.facts.plan_title }}{% if line.quantity > 1 %}، تعداد: {{ line.quantity|fa_digits }}{% endif %}
-{% endfor %}{% if discount_amount %}تخفیف: {{ discount_amount|toman_plain }} تومان
+{% endfor %}{% if discount_amount %}جمع محصولات: {{ subtotal|toman_plain }} تومان
+تخفیف: {{ discount_amount|toman_plain }} تومان{% if discount_code %}، با کد {{ discount_code }}{% endif %}
 {% endif %}مبلغ نهایی سفارش: {{ total_amount|toman_plain }} تومان
 
 مشاهده‌ی سفارش:

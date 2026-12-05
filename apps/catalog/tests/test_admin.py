@@ -78,6 +78,8 @@ def catalogue():
             status=status,
         )
         Plan.objects.create(
+            input_type="none",
+            telegram_required=False,
             product=product,
             title="۱ ماهه",
             cost_price=Decimal("100"),
@@ -332,6 +334,8 @@ def test_the_discount_column_reads_every_available_plan(client, operator, catalo
     showed «—»: three of the four running discounts were invisible."""
     product = catalogue["live"]
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=product,
         title="۳ ماهه",
         cost_price=Decimal("100"),
@@ -348,6 +352,8 @@ def test_the_discount_column_reads_every_available_plan(client, operator, catalo
 def test_an_unavailable_plans_discount_is_not_counted(client, operator, catalogue):
     product = catalogue["live"]
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=product,
         title="۳ ماهه",
         cost_price=Decimal("100"),
@@ -1476,7 +1482,14 @@ def test_the_bulk_action_names_every_reason_and_publishes_the_rest(client, opera
         usage_notes="موضوعیت ندارد",
         delivery_type=Product.DeliveryType.GIFT_CARD,
     )
-    Plan.objects.create(product=ready, title="۱۰ دلاری", cost_price=1, sale_price=500000)
+    Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
+        product=ready,
+        title="۱۰ دلاری",
+        cost_price=1,
+        sale_price=500000,
+    )
 
     response = client.post(
         reverse("admin:catalog_product_changelist"),
@@ -1956,6 +1969,8 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
     sold = live.plans.get()
     Plan.objects.filter(pk=sold.pk).update(stock_quantity=0)
     ending = Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=live,
         title="۳ ماهه",
         cost_price=Decimal("100"),
@@ -1964,6 +1979,8 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
         promo_ends_at=timezone.now() + timedelta(hours=20),
     )
     later = Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=live,
         title="۶ ماهه",
         cost_price=Decimal("100"),

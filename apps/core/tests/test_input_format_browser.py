@@ -27,6 +27,12 @@ SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "input-format.js"
         ("amount", "150000.00", "150,000.00"),
         ("amount", "۱۵۰۰۰۰٫۵", "150,000.5"),
         ("amount", "۱۵۰۰۰۰۰", "1,500,000"),
+        ("amount", "-10", "-10"),
+        # A panel number keeps Persian digits as Latin, and the point and minus for the server.
+        ("number", "۱۲۵۰۰۰۰", "1250000"),
+        ("number", "-10", "-10"),
+        ("number", "150000.00", "150000.00"),
+        ("number", "1,500,000", "1500000"),
         # A valid Iranian mobile in any server-accepted spelling normalises; a bad paste stays for the server.
         ("phone", "+98 994 191 1533", "09941911533"),
         ("phone", "\u202a+98 (938) 516-56-79\u202c", "09385165679"),

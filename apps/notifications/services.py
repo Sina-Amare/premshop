@@ -411,6 +411,7 @@ def confirmation_context(order: Order) -> dict[str, Any]:
         ],
         "subtotal": order.subtotal,
         "discount_amount": order.discount_amount,
+        "discount_code": order.discount_snapshot.get("code", ""),
         "total_amount": order.total_amount,
     }
 

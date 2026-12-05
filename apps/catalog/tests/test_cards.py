@@ -26,8 +26,17 @@ def offers():
         status=Product.Status.ACTIVE,
         delivery_type=Product.DeliveryType.READY_ACCOUNT,
     )
-    Plan.objects.create(product=product, title="۱ ماهه", cost_price=1, sale_price=1450000)
     Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
+        product=product,
+        title="۱ ماهه",
+        cost_price=1,
+        sale_price=1450000,
+    )
+    Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=product,
         title="۳ ماهه",
         cost_price=1,

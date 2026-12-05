@@ -310,3 +310,15 @@ def test_out_of_day_reference_matches_respect_object_permissions(
         response = client.post(url(order), post_data(refunds[1:]), follow=True)
         assert response.status_code == 200
         assert not any(message.level_tag == "warning" for message in response.context["messages"])
+
+
+def test_refund_form_errors_name_what_is_missing(client, owed, operator):
+    order, refunds = owed
+    client.force_login(operator)
+    data = {**post_data(refunds[:1]), "destination_last4": "123"}
+    del data["refund_ids"]
+    response = client.post(url(order), data)
+    errors = response.context["form"].errors
+    assert response.status_code == 400
+    assert errors["refund_ids"] == ["دست‌کم یک بازپرداخت را انتخاب کنید."]
+    assert errors["destination_last4"] == ["چهار رقم آخر کارت یا شبا را وارد کنید."]

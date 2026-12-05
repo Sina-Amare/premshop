@@ -35,8 +35,7 @@
         <div data-code-delivery hidden>{% include 'accounts/_code_delivery.html' %}</div>
         <p class="sr-only" role="status" data-code-said></p>
         <form method="post" action="{% url 'login-code-verify' %}" data-inline-code novalidate hidden>
-          {% csrf_token %}{% include 'accounts/_field.html' with field=code_form.code %}
-          {% include 'accounts/_code_cells.html' %}
+          {% csrf_token %}<div class="field"><div class="otp__head"><label class="field__label" for="{{ code_form.code.id_for_label }}">{{ code_form.code.label }}</label><span class="otp__clock badge badge--time" aria-hidden="true" data-code-clock hidden>{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text></span></span></div>{{ code_form.code }}{% include 'accounts/_code_cells.html' %}</div>
           <button class="btn btn--primary" type="submit" data-code-submit>تأیید کد و ادامه</button>
         </form>
         <form method="post" action="{% url 'login-code-resend' %}" data-inline-resend hidden>{% csrf_token %}<button class="btn btn--ghost" type="submit">ارسال دوباره‌ی کد</button></form>
@@ -57,7 +56,7 @@
             {% if line.purchasable %}<div class="checkout-preview__amount">{{ line.line_total|price_html }}</div>{% elif line.unavailable %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='ناموجود' only %}{% else %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='تعداد را کم کنید.' only %}{% endif %}
           </div>
         </article>
-        {% empty %}<p>سبد خرید شما خالی است</p><a href="{% url 'home' %}#products">دیدن محصولات</a>{% endfor %}
+        {% empty %}<p>سبد خرید شما خالی است.</p><a class="cart-back" href="{% url 'home' %}#products">دیدن محصولات</a>{% endfor %}
         {% if cart.lines %}
         <div class="checkout-preview__total"><span>{% if cart.ready %}جمع سبد خرید{% else %}جمع محصولات آماده‌ی خرید{% endif %}</span><div class="cart-money">{% if cart.has_purchasable_items %}{{ cart.total|price_html }}{% else %}—{% endif %}</div></div>
         {% endif %}
@@ -91,6 +90,7 @@
           {% for line, field in form.input_fields %}<div class="checkout-input"><div class="checkout-input__head"><div class="checkout-preview__art" style="--brand: {{ line.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=line.plan.product %}</div><p id="customer_input_{{ line.plan.pk }}_product"><bdi>{{ line.snapshot.name }}</bdi>، <bdi>{{ line.snapshot.plan_title }}</bdi></p></div>{% include 'accounts/_field.html' %}</div>{% endfor %}
         </section>{% endif %}
         <section class="checkout-box"><h2>اطلاعات تماس</h2>{% if request.user.phone %}<p>سفارش با شماره‌ی <bdi dir="ltr">{{ request.user.phone|fa_digits }}</bdi> ثبت می‌شود.</p>{% endif %}{% include 'accounts/_field.html' with field=form.email %}</section>
+        {% elif not cart.lines %}<section class="checkout-box"><h2>سبد خرید شما خالی است</h2><a class="cart-back" href="{% url 'home' %}#products">دیدن محصولات</a></section>
         {% else %}<section class="checkout-box"><h2>سبد خرید را بررسی کنید</h2><p>پیش از ثبت سفارش، مشکلی را که بالای صفحه آمده در سبد خرید برطرف کنید.</p><button class="btn btn--secondary" type="submit" name="action" value="review" formnovalidate>تلاش دوباره</button><p><a href="{% url 'cart' %}">بازگشت به سبد خرید</a></p></section>{% endif %}
       </div>
       {% if purchase %}<aside class="cart-summary" aria-label="خلاصه‌ی سفارش">

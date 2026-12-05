@@ -471,6 +471,13 @@ class Command(BaseCommand):
                     promo_ends_at=now + timedelta(days=14) if promo else None,
                     requires_customer_input=bool(spec.get("input")),
                     customer_input_label=spec.get("input", ""),
+                    # Reviewed, so a seeded plan can be bought end to end.
+                    input_type=(
+                        "username"
+                        if "نام کاربری" in spec.get("input", "")
+                        else "email" if spec.get("input") else "none"
+                    ),
+                    telegram_required=False,
                     # A plan that asks for the buyer's own account details is
                     # one per order by database CHECK — there is one box to
                     # type the email into.

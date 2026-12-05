@@ -36,7 +36,12 @@ def _open_cart(browser, live_server, client, width):
 
 def test_promoted_line_strikes_its_list_price_and_the_summary_states_the_saving(client, plan):
     regular = Plan.objects.create(
-        product=plan.product, title="سه‌ماهه", cost_price=1, sale_price=500000
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه‌ماهه",
+        cost_price=1,
+        sale_price=500000,
     )
     _promote(plan, promo_ends_at=timezone.now() + timedelta(hours=2))
     client.post("/cart/add/", {"plan": plan.pk, "quantity": 2})
@@ -77,7 +82,13 @@ def test_cart_without_a_promotion_shows_no_struck_price_or_saving_row(client, pl
 
 def test_saving_counts_only_the_lines_the_total_counts(client, plan):
     other = Plan.objects.create(
-        product=plan.product, title="سه‌ماهه", cost_price=1, sale_price=500000, promo_price=400000
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه‌ماهه",
+        cost_price=1,
+        sale_price=500000,
+        promo_price=400000,
     )
     _promote(plan)
     client.post("/cart/add/", {"plan": plan.pk})
@@ -90,7 +101,12 @@ def test_saving_counts_only_the_lines_the_total_counts(client, plan):
 
 def test_scripted_quantity_change_and_removal_rerender_the_saving(client, plan):
     regular = Plan.objects.create(
-        product=plan.product, title="سه‌ماهه", cost_price=1, sale_price=500000
+        input_type="none",
+        telegram_required=False,
+        product=plan.product,
+        title="سه‌ماهه",
+        cost_price=1,
+        sale_price=500000,
     )
     _promote(plan)
     client.post("/cart/add/", {"plan": plan.pk})
@@ -185,6 +201,8 @@ def test_a_discount_ending_on_the_cart_page_rereads_the_cart_at_once(
 @pytest.mark.django_db(transaction=True)
 def test_the_charged_price_outweighs_the_struck_list_price(browser, live_server, client, plan):
     promoted = Plan.objects.create(
+        input_type="none",
+        telegram_required=False,
         product=plan.product,
         title="سه‌ماهه",
         cost_price=1,

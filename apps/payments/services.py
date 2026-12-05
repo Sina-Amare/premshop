@@ -241,6 +241,14 @@ def _changed() -> ValidationError:
     )
 
 
+def _code_changed() -> ValidationError:
+    return ValidationError(
+        "سفارش هنوز ثبت نشده است، چون کد تخفیف تغییر کرده بود. مبلغ نهایی جدید را ببینید و دوباره"
+        " «ثبت سفارش» را بزنید.",
+        code="unapplied_discount",
+    )
+
+
 def _account(user: User, *, lock: bool) -> User:
     query = User.objects.select_for_update(no_key=True) if lock else User.objects.all()
     account = query.filter(pk=user.pk, is_active=True).first() if user.pk else None
@@ -339,16 +347,21 @@ def checkout(
         or len(discount_code) > 32
         or discount_code.strip().upper() != payload["code"]
     ):
-        raise _changed()
+        # Still refused: the total shown was quoted without the code now in the field.
+        raise _code_changed()
     if not isinstance(checkout_id, uuid.UUID) or not isinstance(customer_inputs, Mapping):
         raise ValidationError("اطلاعات ثبت سفارش درست نیست.")
     allowed = {str(line[0]) for line in payload["inputs"]}
     if set(customer_inputs) - allowed:
         raise ValidationError("اطلاعات ثبت سفارش درست نیست.")
-    inputs = {
-        str(plan_id): normalize_customer_input(kind, customer_inputs.get(str(plan_id)))
-        for plan_id, kind in payload["inputs"]
-    }
+    try:
+        inputs = {
+            str(plan_id): normalize_customer_input(kind, customer_inputs.get(str(plan_id)))
+            for plan_id, kind in payload["inputs"]
+        }
+    except ValidationError as exc:
+        # The form marks the field itself, so the page need not repeat it at the top.
+        raise ValidationError(exc.messages[0], code="customer_input") from None
     if not isinstance(email, str):
         raise ValidationError("این ایمیل درست نیست.")
     email = normalize_email(email)

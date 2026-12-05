@@ -1140,6 +1140,11 @@ def _price(
         plan.validate_input_configuration()
         if type(line.quantity) is not int or not 1 <= line.quantity <= plan.max_quantity:
             raise ValidationError("تعداد را در محدوده‌ی مجاز این گزینه وارد کنید.")
+        if plan.stock_quantity == 0:
+            raise ValidationError(
+                "گزینه‌ی «%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
+                params={"plan": str(plan)},
+            )
         if plan.stock_quantity is not None and plan.stock_quantity < line.quantity:
             raise ValidationError(
                 "تعداد انتخابی بیشتر از موجودی این محصول است. تعداد را در سبد خرید کمتر کنید."

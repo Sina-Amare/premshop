@@ -33,8 +33,9 @@ class ManualPaymentForm(forms.Form):
         max_digits=12,
         decimal_places=0,
         min_value=Decimal(1),
+        error_messages={"min_value": _("عددی بزرگ‌تر از صفر وارد کنید.")},
         widget=forms.TextInput(
-            attrs={"inputmode": "numeric", "dir": "ltr", "data-format": "amount"}
+            attrs={"inputmode": "numeric", "dir": "ltr", "data-format": "amount", "data-money": ""}
         ),
     )
     bank_ref = forms.CharField(
@@ -69,13 +70,17 @@ class ReconciliationForm(forms.Form):
 
 class RefundTransferForm(ManualPaymentForm):
     refund_ids = forms.TypedMultipleChoiceField(
-        label=_("بازپرداخت‌های این واریز"), coerce=int, widget=forms.CheckboxSelectMultiple
+        label=_("بازپرداخت‌های این واریز"),
+        coerce=int,
+        widget=forms.CheckboxSelectMultiple,
+        error_messages={"required": _("دست‌کم یک بازپرداخت را انتخاب کنید.")},
     )
     destination_kind = forms.ChoiceField(label=_("نوع مقصد"), choices=Refund.Destination.choices)
     destination_last4 = forms.RegexField(
         label=_("چهار رقم آخر مقصد"),
         regex=r"^\d{4}$",
         max_length=4,
+        error_messages={"invalid": _("چهار رقم آخر کارت یا شبا را وارد کنید.")},
         widget=forms.TextInput(
             attrs={
                 "dir": "ltr",
@@ -207,6 +212,8 @@ class CheckoutForm(forms.Form):
                             "dir": "ltr",
                             "autocomplete": "off",
                             "type": "email" if line.plan.input_type == "email" else "text",
+                            # As on the order page; a username may hold Persian letters.
+                            **({"data-format": "email"} if line.plan.input_type == "email" else {}),
                             # Set here, so Django will not add the hint's id by itself.
                             "aria-describedby": f"{name}_product id_{name}_helptext",
                         }

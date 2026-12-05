@@ -132,6 +132,15 @@ def test_unavailable_plan_cannot_be_added_or_updated(plan, unavailable):
     assert get_cart(request).items.get().quantity == 1
 
 
+def test_an_unreviewed_plan_is_refused_before_it_reaches_checkout(plan):
+    type(plan).objects.filter(pk=plan.pk).update(input_type="unreviewed")
+    request = request_for()
+    with pytest.raises(ValidationError, match="در تلگرام به پشتیبانی پیام بدهید") as refused:
+        add_to_cart(request, plan_id=plan.pk)
+    assert "فعلاً برای خرید آماده نیست" in refused.value.messages[0]
+    assert get_cart(request) is None or not get_cart(request).items.exists()
+
+
 def test_guest_reference_is_not_used_as_authorization(plan, buyer):
     original = request_for()
     add_to_cart(original, plan_id=plan.pk)

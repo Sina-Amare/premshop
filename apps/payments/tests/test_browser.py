@@ -275,6 +275,10 @@ def test_inline_invalid_fields_use_persian_errors_in_english_browser(
             # Six cells, the plain field and its button hidden; the sixth digit sends the code.
             expect(page.locator(".otp__cell")).to_have_count(6)
             assert not page.get_by_role("button", name="تأیید کد و ادامه").is_visible()
+            # The code's deadline counts down beside its label, and the buttons below
+            # stand clear of the cells.
+            expect(page.locator("[data-code-clock]")).to_contain_text("مانده")
+            expect(page.locator("[data-inline-resend]")).to_have_css("margin-top", "12px")
             page.keyboard.type("000000")
             expect(page.locator("[data-login-status]")).to_contain_text("کد ورود اشتباه است")
         else:
@@ -331,6 +335,11 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         assert not page.get_by_role("button", name="ثبت سفارش", exact=True).count()
         screenshot(page, "discount-error", width, tmp_path)
         page.get_by_role("button", name="حذف کد تخفیف").click()
+        # Applying and removing were answered with a redirect: Back is a page, not a resend.
+        page.go_back()
+        expect(page.locator("#checkout-form")).to_be_visible()
+        page.go_forward()
+        expect(page.locator("#checkout-form")).to_be_visible()
         Plan.objects.filter(pk=plan.pk).update(sale_price=250000)
         page.get_by_role("button", name="ثبت سفارش", exact=True).click()
         expect(page.locator("[data-checkout-error]")).to_contain_text("تغییر کرده است")
@@ -406,7 +415,9 @@ def test_long_checkout_without_consent_and_empty_cart_remain_readable(
         screenshot(page, "long-review", width, tmp_path)
         cart.items.all().delete()
         page.reload()
-        expect(page.get_by_text("سبد خرید شما خالی است.", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="سبد خرید شما خالی است")).to_be_visible()
+        expect(page.get_by_role("link", name="دیدن محصولات")).to_be_visible()
+        assert not page.locator("[data-checkout-error]").count()
         screenshot(page, "empty", width, tmp_path)
     finally:
         context.close()
