@@ -3,6 +3,16 @@
 from django.db import migrations, models
 
 
+def retire_codes_over_a_hundred(apps, schema_editor):
+    # A percent saved above 100 before the cap would stop the constraint below. Such a code
+    # is a typing mistake (often toman entered as a percent), so it is switched off for the
+    # operator to correct; orders that used it keep their own snapshot of its terms.
+    DiscountCode = apps.get_model("orders", "DiscountCode")
+    DiscountCode.objects.using(schema_editor.connection.alias).filter(
+        kind="percent", value__gt=100
+    ).update(value=100, is_active=False)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -11,6 +21,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(retire_codes_over_a_hundred, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name="discountcode",
             constraint=models.CheckConstraint(
