@@ -15,8 +15,12 @@
       }
     });
     document.addEventListener('pointerdown', event => {
-      // The wide menu's panel is full width, so a press on its empty margin is outside the content.
-      if (!menu.contains(event.target) || event.target.matches('.v-all-menu__panel, .v-all-menu__panel > .v-wrap')) menu.open = false;
+      // The wide menu's panel is full width, so a press on its empty margin is outside the content;
+      // a press on the panel's own scrollbar reports the panel too, and is the visitor scrolling.
+      const target = event.target;
+      const left = target.getBoundingClientRect().left + target.clientLeft;
+      const onScrollbar = event.clientX < left || event.clientX >= left + target.clientWidth;
+      if (!menu.contains(target) || (target.matches('.v-all-menu__panel, .v-all-menu__panel > .v-wrap') && !onScrollbar)) menu.open = false;
     });
     menu.querySelectorAll('a').forEach(link => link.addEventListener('click', () => { menu.open = false; }));
   });

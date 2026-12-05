@@ -275,3 +275,26 @@ def test_a_press_on_the_wide_menus_empty_margin_closes_it(browser, live_server, 
         expect(page.locator(".v-all-menu[open]")).to_have_count(0)
     finally:
         context.close()
+
+
+def test_a_press_on_the_wide_menus_scrollbar_keeps_it_open(browser, live_server, shop):
+    # Headless Chromium hides scrollbars; a press on one reports the panel as its target.
+    drawn = browser.browser_type.launch(ignore_default_args=["--hide-scrollbars"])
+    try:
+        context, page = open_page(drawn, live_server, 1440, "/", height=300)
+        page.locator(".v-all-menu summary").click()
+        panel = page.locator(".v-all-menu__panel")
+        expect(panel).to_be_visible()
+        gutter = panel.evaluate("""el => {
+              const box = el.getBoundingClientRect();
+              const width = el.offsetWidth - el.clientWidth;
+              const x = el.clientLeft > 0 ? box.left + el.clientLeft / 2 : box.right - width / 2;
+              return {scrolls: el.scrollHeight > el.clientHeight, width, x, y: box.top + el.clientHeight / 2};
+            }""")
+        assert gutter["scrolls"] and gutter["width"] > 0, "the fixture has no scrollbar to press"
+        page.mouse.move(gutter["x"], gutter["y"])
+        page.mouse.down()
+        page.mouse.up()
+        expect(page.locator(".v-all-menu[open]")).to_be_visible()
+    finally:
+        drawn.close()
