@@ -28,7 +28,7 @@ logical (admin.css), since Unfold's pr-* sat on the wrong side in RTL.
     {% endif %}
 
     {% if LANGUAGE == "fa" %}
-        {{ cl.result_count|fa_digits }} {{ cl.opts.verbose_name }}
+        {{ cl.result_count|panel_digits }} {{ cl.opts.verbose_name }}
     {% else %}
         {{ cl.result_count }}
 

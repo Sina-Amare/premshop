@@ -37,10 +37,11 @@ from apps.accounts.validators import phone_search_term
 from apps.catalog.models import Product
 from apps.core.formatting import (
     format_countdown,
-    format_jalali,
-    format_toman,
+    panel_jalali,
+    panel_moment,
+    panel_toman,
     to_latin_digits,
-    to_persian_digits,
+    to_panel_digits,
 )
 from apps.core.ratelimit import client_ip
 from apps.orders import holiday
@@ -104,12 +105,6 @@ _QUEUE_STATES = {
 }
 # What each tab's oldest work is measured by.
 _QUEUE_ORDER = {"queued": "due_at", "waiting": "input_requested_at", "claims": "delivered_at"}
-
-
-def _moment(at: Any) -> str:
-    """A date with its time, so two moves on one day can be told apart."""
-    local = timezone.localtime(at)
-    return f"{format_jalali(local)}، {to_persian_digits(local.strftime('%H:%M'))}"
 
 
 def _stopped_time(item: OrderItem) -> str:
@@ -229,7 +224,7 @@ def _next_step(
     if first is None:
         return None
     words = _NEXT_WORDS[first]
-    text = words % {"owed": format_toman(owed)} if first == "refund_owed" else str(words)
+    text = words % {"owed": panel_toman(owed)} if first == "refund_owed" else str(words)
     return {"text": text, "tone": order_status.STATES[first][1]}
 
 
@@ -289,7 +284,7 @@ class OrderItemInline(TabularInline):
         return format_html(
             '<span class="order-status" data-tone="{}">{}، {}</span>',
             tone,
-            format_toman(refund.amount),
+            panel_toman(refund.amount),
             refund.get_status_display(),
         )
 
@@ -328,11 +323,11 @@ class OrderItemInline(TabularInline):
 
     @admin.display(description=_("قیمت فروش زمان خرید"))
     def sale_amount(self, obj: OrderItem) -> str:
-        return format_toman(obj.price_snapshot)
+        return panel_toman(obj.price_snapshot)
 
     @admin.display(description=_("قیمت تأمین زمان خرید"))
     def cost_amount(self, obj: OrderItem) -> str:
-        return format_toman(obj.cost_snapshot)
+        return panel_toman(obj.cost_snapshot)
 
     @admin.display(description=_("تحویل"))
     def delivery(self, obj: OrderItem) -> str:
@@ -416,7 +411,7 @@ class DeliveryForm(forms.Form):
             # A replacement adds to what supply already cost; the service sums them.
             self.fields["actual_cost"].label = _("هزینه‌ی تأمین اضافه (تومان)")
         for n in range(DELIVERY_LINES):
-            number = to_persian_digits(n + 1)
+            number = to_panel_digits(n + 1)
             self.fields[f"title_{n}"] = forms.CharField(
                 label=_("عنوان %(n)s") % {"n": number}, required=False, max_length=100
             )
@@ -1001,8 +996,8 @@ class OrderAdmin(ModelAdmin):
             request.POST if request.method == "POST" else None,
             initial={
                 "expected_event_id": event_id,
-                "expires_on": format_jalali(expires, with_month_name=False),
-                "actual_cost": to_persian_digits(cost),
+                "expires_on": panel_jalali(expires, with_month_name=False),
+                "actual_cost": to_panel_digits(cost),
             },
             warranty=item.product_snapshot.get("warranty"),
             replacement=mode == "replace",
@@ -1387,7 +1382,7 @@ class OrderAdmin(ModelAdmin):
         return format_html(
             '<span class="order-number">{}</span><span class="order-list-mobile">'
             "<span>{}</span><strong>{}</strong></span>",
-            to_persian_digits(obj.order_number),
+            to_panel_digits(obj.order_number),
             self.customer(obj),
             self.amount(obj),
         )
@@ -1403,17 +1398,17 @@ class OrderAdmin(ModelAdmin):
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")
     def amount(self, obj: Order) -> str:
-        return format_toman(obj.total_amount)
+        return panel_toman(obj.total_amount)
 
     @admin.display(description=_("جمع محصولات"))
     def subtotal_amount(self, obj: Order) -> str:
-        return format_toman(obj.subtotal)
+        return panel_toman(obj.subtotal)
 
     @admin.display(description=_("تخفیف"))
     def discount(self, obj: Order) -> str:
         if not obj.discount_amount:
             return str(_("بدون تخفیف"))
-        return format_toman(obj.discount_amount, with_unit=False) + " تومان"
+        return f"{panel_toman(obj.discount_amount, with_unit=False)} {_('تومان')}"
 
     @admin.display(description=_("وضعیت محصولات"))
     def item_states(self, obj: Order) -> str:
@@ -1427,7 +1422,7 @@ class OrderAdmin(ModelAdmin):
 
     @admin.display(description=_("زمان ثبت"), ordering="created_at")
     def placed(self, obj: Order) -> str:
-        return _moment(obj.created_at)
+        return panel_moment(obj.created_at)
 
     @admin.display(description=_("سابقه‌ی سفارش"))
     def history(self, obj: Order) -> str:
@@ -1450,12 +1445,12 @@ class OrderAdmin(ModelAdmin):
                         event.to_status,
                         event.get_to_status_display(),
                     ),
-                    _moment(event.created_at),
+                    panel_moment(event.created_at),
                     format_html(
                         "<bdi>{}</bdi>، <bdi>{}</bdi>", event.item_name or "", event.item_plan or ""
                     ),
                     _("محصول %(number)s")
-                    % {"number": to_persian_digits(numbers[event.order_item_id])},
+                    % {"number": to_panel_digits(numbers[event.order_item_id])},
                     event.get_actor_display(),
                     (
                         _("وضعیت قبلی: %(state)s") % {"state": event.get_from_status_display()}
@@ -1574,15 +1569,15 @@ class RedemptionInline(TabularInline):
 
     @admin.display(description=_("مبلغ تخفیف"))
     def discount_amount(self, obj: DiscountRedemption) -> str:
-        return format_toman(obj.amount)
+        return panel_toman(obj.amount)
 
     @admin.display(description=_("زمان استفاده"))
     def used(self, obj: DiscountRedemption) -> str:
-        return format_jalali(obj.created_at)
+        return panel_jalali(obj.created_at)
 
     @admin.display(description=_("زمان آزاد شدن استفاده"))
     def released(self, obj: DiscountRedemption) -> str:
-        return format_jalali(obj.released_at) if obj.released_at else "—"
+        return panel_jalali(obj.released_at) if obj.released_at else "—"
 
 
 @admin.register(DiscountCode)
@@ -1606,22 +1601,20 @@ class DiscountAdmin(ModelAdmin):
     @admin.display(description=_("تخفیف"))
     def discount_value(self, obj: DiscountCode) -> str:
         if obj.kind == DiscountCode.Kind.PERCENT:
-            return to_persian_digits(obj.value) + " " + _("درصد")
-        return format_toman(obj.value)
+            return to_panel_digits(obj.value) + " " + _("درصد")
+        return panel_toman(obj.value)
 
     @admin.display(description=_("تعداد استفاده، بدون سفارش‌های لغوشده"))
     def active_uses(self, obj: DiscountCode) -> str:
-        return to_persian_digits(obj.used_count)
+        return to_panel_digits(obj.used_count)
 
     @admin.display(description=_("حداکثر تعداد استفاده"))
     def limit(self, obj: DiscountCode) -> str:
-        return (
-            to_persian_digits(obj.max_uses) if obj.max_uses is not None else str(_("بدون محدودیت"))
-        )
+        return to_panel_digits(obj.max_uses) if obj.max_uses is not None else str(_("بدون محدودیت"))
 
     @admin.display(description=_("زمان ایجاد"))
     def created(self, obj: DiscountCode) -> str:
-        return format_jalali(obj.created_at)
+        return panel_jalali(obj.created_at)
 
     def save_model(self, request: HttpRequest, obj: DiscountCode, form: Any, change: bool) -> None:
         # M2M inserts check product foreign keys after saving the code.

@@ -15,8 +15,6 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
-from django.utils import timezone
-from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
 
@@ -26,7 +24,8 @@ from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.core import ratelimit
 from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_site import PASSWORD_BACKEND
-from apps.core.formatting import format_jalali, to_panel_digits, to_persian_digits
+from apps.core.formatting import to_panel_digits
+from apps.core.templatetags.fa import panel_date, panel_when
 
 
 class PanelLoginForm(AuthenticationForm):
@@ -135,15 +134,13 @@ class UserAdmin(HideLinkRows):
     def joined(self, obj: User) -> str:
         """Jalali, like every date the shop shows its operator. The page
         printed both dates as Django does, «۲۰ اکتبر ۲۰۲۶»."""
-        return format_html('<bdi dir="rtl">{}</bdi>', format_jalali(obj.date_joined))
+        return panel_date(obj.date_joined)
 
     @admin.display(description=_("آخرین ورود"))
     def last_seen(self, obj: User) -> str:
         if obj.last_login is None:
             return "—"
-        when = timezone.localtime(obj.last_login)
-        clock = to_persian_digits(when.strftime("%H:%M"))
-        return format_html('<bdi dir="rtl">{}، {}</bdi>', format_jalali(when), clock)
+        return panel_when(obj.last_login)
 
     def render_change_form(
         self,

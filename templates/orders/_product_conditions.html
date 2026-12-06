@@ -1,7 +1,7 @@
 {% load i18n fa richtext %}
 {% if bare %}<div class="saved-product">{% else %}<details class="saved-product"><summary>{% translate "شرایط زمان خرید" %}</summary>{% endif %}
 {% if line.delivery %}<p>{% translate "روش تحویل" %}: {{ line.delivery }}</p>{% endif %}
-{% if line.facts.delivery_note %}<p>{{ line.facts.delivery_note }}</p>{% elif line.facts.delivery_hours %}<p>{% blocktranslate with hours=line.facts.delivery_hours|fa_digits %}تحویل تا {{ hours }} ساعت پس از تأیید پرداخت{% endblocktranslate %}</p>{% endif %}
+{% if line.facts.delivery_note %}<p>{{ line.facts.delivery_note }}</p>{% elif line.facts.delivery_hours %}<p>{% blocktranslate with hours=line.facts.delivery_hours|panel_digits %}تحویل تا {{ hours }} ساعت پس از تأیید پرداخت{% endblocktranslate %}</p>{% endif %}
 {% if line.warranty %}<p>{% translate "گارانتی" %}: {{ line.warranty }}</p>{% endif %}
 {% if line.facts.telegram_required %}<p>{% translate "پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید." %}</p>{% endif %}
 {% if line.facts.specs %}<dl>{% for spec in line.facts.specs %}<div><dt>{{ spec.title }}</dt><dd>{{ spec.value }}</dd></div>{% endfor %}</dl>{% endif %}

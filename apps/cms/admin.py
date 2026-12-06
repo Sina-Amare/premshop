@@ -17,7 +17,7 @@ from unfold.widgets import UnfoldAdminTextareaWidget
 
 from apps.cms.models import Page
 from apps.cms.views import page_response
-from apps.core.formatting import format_jalali
+from apps.core.formatting import panel_jalali
 
 
 class PageForm(forms.ModelForm):
@@ -98,4 +98,4 @@ class PageAdmin(ModelAdmin):
 
     @admin.display(description=_("آخرین ویرایش"), ordering="updated_at")
     def modified(self, obj: Page | None) -> str:
-        return format_jalali(obj.updated_at) if obj else ""
+        return panel_jalali(obj.updated_at) if obj else ""

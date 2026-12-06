@@ -13,7 +13,7 @@ from apps.accounts.forms import EmailField
 from apps.accounts.models import User
 from apps.accounts.otp import GMAIL_ERROR, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import format_jalali, format_toman, to_latin_digits, to_persian_digits
+from apps.core.formatting import panel_jalali, panel_toman, to_latin_digits, to_panel_digits
 from apps.orders.clock import TEHRAN
 from apps.orders.selectors import item_numbers
 from apps.orders.services import CHECKOUT_EMAIL_REQUIRED, Purchase, checkout_email_required
@@ -121,8 +121,8 @@ class RefundTransferForm(ManualPaymentForm):
                 row.pk,
                 _("محصول %(item)s · %(amount)s · %(status)s")
                 % {
-                    "item": f"{to_persian_digits(places[row.order_item_id])} · \u2068{row.order_item.product_snapshot.get('name', '')}\u2069، \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
-                    "amount": format_toman(row.amount),
+                    "item": f"{to_panel_digits(places[row.order_item_id])} · \u2068{row.order_item.product_snapshot.get('name', '')}\u2069، \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
+                    "amount": panel_toman(row.amount),
                     "status": row.get_status_display(),
                 },
             )
@@ -131,7 +131,7 @@ class RefundTransferForm(ManualPaymentForm):
         ]
         now = timezone.localtime(timezone.now(), TEHRAN)
         self.initial.update(
-            bank_date=format_jalali(now, with_month_name=False), bank_time=now.strftime("%H:%M:%S")
+            bank_date=panel_jalali(now, with_month_name=False), bank_time=now.strftime("%H:%M:%S")
         )
 
     def clean(self) -> dict[str, Any]:

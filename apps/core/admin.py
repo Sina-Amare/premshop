@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.core.email_log import fingerprint
-from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.formatting import panel_jalali, panel_moment, to_panel_digits
 from apps.core.models import MailAttempt
 
 
@@ -36,9 +36,8 @@ def _shown(name: str, label: Any) -> Callable[[Any], str]:
         if value is None or value == "":
             return "—"
         if hasattr(value, "tzinfo"):
-            moment = timezone.localtime(value)
-            return f"{format_jalali(moment)}، {to_persian_digits(moment.strftime('%H:%M'))}"
-        return to_persian_digits(value) if isinstance(value, int) else str(value)
+            return panel_moment(value)
+        return to_panel_digits(value) if isinstance(value, int) else str(value)
 
     show.__name__ = f"{name}_shown"
     return admin.display(description=label)(show)
@@ -79,13 +78,13 @@ class MailAttemptAdmin(ModelAdmin):
     def requested_at(self, obj: MailAttempt) -> str:
         return format_html(
             "{}<br><bdi>{}</bdi>",
-            format_jalali(obj.created_at),
-            to_persian_digits(timezone.localtime(obj.created_at).strftime("%H:%M:%S")),
+            panel_jalali(obj.created_at),
+            to_panel_digits(timezone.localtime(obj.created_at).strftime("%H:%M:%S")),
         )
 
     @admin.display(description=_("کد پاسخ SMTP"), ordering="smtp_code")
     def smtp_shown(self, obj: MailAttempt) -> str:
-        return "—" if obj.smtp_code is None else to_persian_digits(obj.smtp_code)
+        return "—" if obj.smtp_code is None else to_panel_digits(obj.smtp_code)
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

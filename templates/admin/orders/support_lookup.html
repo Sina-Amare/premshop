@@ -11,12 +11,12 @@
   {% if outcome == "invalid" %}<p class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
   {% elif outcome == "missing" %}<p class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. از مشتری بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>
   {% elif outcome == "unavailable" %}<p class="report-result" data-tone="problem">{% translate "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." %}</p>
-  {% elif outcome == "found" %}<p class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|fa_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
+  {% elif outcome == "found" %}<p class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|panel_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
   <p class="report-note">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>{% endif %}
 </section>
 {% if order %}
 <section class="order-history" aria-labelledby="support-order-title">
-  <header class="report-head"><h2 id="support-order-title">{% translate "سفارش" %} {{ order.order_number|fa_digits }}</h2><a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "باز کردن صفحه‌ی سفارش" %}</a></header>
+  <header class="report-head"><h2 id="support-order-title">{% translate "سفارش" %} {{ order.order_number|panel_digits }}</h2><a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "باز کردن صفحه‌ی سفارش" %}</a></header>
   <dl class="report-facts">
     <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ placed }}</dd></div>
     <div><dt>{% translate "جمع نهایی" %}</dt><dd>{{ amount }}</dd></div>
@@ -40,8 +40,8 @@
 {% if payments is not None %}<section class="order-history" aria-labelledby="support-payment-title">
   <header><h2 id="support-payment-title">{% translate "پرداخت" %}</h2></header>
   {% for payment in payments %}<dl class="report-facts">
-    <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|toman_plain }} {% translate "تومان" %}</dd></div>
-    <div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ payment.verified_at|jalali }}، {{ payment.verified_at|date:'H:i'|fa_digits }}</dd></div>
+    <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|panel_toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ payment.verified_at|panel_moment }}</dd></div>
     <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></dd></div>
     {% if payment.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi>{{ payment.matched_by }}</bdi></dd></div>{% endif %}
   </dl>{% empty %}<p class="report-note">{% translate "پرداخت تأییدشده‌ای برای این سفارش ثبت نشده است." %}</p>{% endfor %}

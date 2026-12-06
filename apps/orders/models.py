@@ -17,7 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog.models import MoneyField
 from apps.core.fields import EncryptedTextField
-from apps.core.formatting import to_persian_digits
+from apps.core.formatting import to_panel_digits
 
 SUPPORT_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -178,7 +178,7 @@ class Order(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"سفارش {to_persian_digits(self.order_number)}"
+        return f"سفارش {to_panel_digits(self.order_number)}"
 
 
 class OrderSupportIdentifier(models.Model):
@@ -379,7 +379,7 @@ class Review(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"نظر {to_persian_digits(self.pk)}"
+        return f"نظر {to_panel_digits(self.pk)}"
 
 
 class CredentialAccessLog(models.Model):
@@ -550,7 +550,7 @@ class OrderItemEvent(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{to_persian_digits(self.order_item_id)} · {self.get_to_status_display()}"
+        return f"{to_panel_digits(self.order_item_id)} · {self.get_to_status_display()}"
 
 
 class ClaimDetail(models.Model):

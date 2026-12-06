@@ -41,7 +41,7 @@ from PIL import Image, ImageOps
 
 from apps.catalog.search import normalize_for_search
 from apps.core.content import PLACEHOLDER
-from apps.core.formatting import to_persian_digits
+from apps.core.formatting import to_panel_digits, to_persian_digits
 
 # How close a misspelling has to be before the shop offers it as the answer.
 # Measured against every seeded product: real misspellings of a product name
@@ -165,7 +165,7 @@ def validate_image_upload(file: Any, *, max_bytes: int = MAX_UPLOAD_BYTES) -> No
             raise ValidationError(_("حداکثر حجم تصویر ۵ مگابایت است."))
         raise ValidationError(
             _("حجم تصویر نباید از %(size)s مگابایت بیشتر باشد."),
-            params={"size": to_persian_digits(max_bytes // 1024**2)},
+            params={"size": to_panel_digits(max_bytes // 1024**2)},
         )
     try:
         with Image.open(file) as image:
@@ -291,8 +291,8 @@ class BannerImageField(models.ImageField):
             raise ValidationError(
                 _("تصویری دست‌کم %(width)s در %(height)s پیکسل و با همین نسبت بارگذاری کنید."),
                 params={
-                    "width": to_persian_digits(self.width),
-                    "height": to_persian_digits(self.height),
+                    "width": to_panel_digits(self.width),
+                    "height": to_panel_digits(self.height),
                 },
             )
         image.thumbnail((self.width, self.height), Image.Resampling.LANCZOS)
@@ -310,7 +310,7 @@ class BannerImageField(models.ImageField):
                 return
         raise ValidationError(
             _("حجم تصویر بعد از فشرده‌سازی هنوز بیشتر از %(size)s کیلوبایت است."),
-            params={"size": to_persian_digits(self.kib)},
+            params={"size": to_panel_digits(self.kib)},
         )
 
 
@@ -440,7 +440,7 @@ def validate_source_lines(text: str) -> None:
             except ValidationError:
                 raise ValidationError(
                     _("سطر %(line)s نشانی کامل نیست، مثل https://openai.com/chatgpt/pricing"),
-                    params={"line": to_persian_digits(number)},
+                    params={"line": to_panel_digits(number)},
                 ) from None
 
 
