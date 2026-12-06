@@ -61,10 +61,11 @@ from apps.catalog.views import product_page
 from apps.core.admin_delete import HideLinkRows
 from apps.core.formatting import (
     format_countdown,
-    format_jalali,
     format_toman,
+    panel_jalali,
+    panel_moment,
+    panel_toman,
     to_panel_digits,
-    to_persian_digits,
 )
 from apps.core.richtext import isolate_latin
 
@@ -322,7 +323,7 @@ class PlanForm(forms.ModelForm):
 def stock_levels(obj: Plan) -> str:
     if obj.stock_quantity is None:
         return gettext("بدون محدودیت موجودی")
-    return gettext("%(available)s تا مانده") % {"available": to_persian_digits(obj.stock_quantity)}
+    return gettext("%(available)s تا مانده") % {"available": to_panel_digits(obj.stock_quantity)}
 
 
 class PlanInline(StackedInline):
@@ -553,7 +554,7 @@ def reasons_message(headline: str, problems: list[str]) -> SafeString:
 def amount(value: Decimal) -> SafeString:
     """A toman figure that never breaks across lines; «تومان» used to land a
     line below its number in a narrow column."""
-    return format_html('<span class="panel-amount">{}</span>', format_toman(value))
+    return format_html('<span class="panel-amount">{}</span>', panel_toman(value))
 
 
 def countdown(seconds: int) -> SafeString:
@@ -617,7 +618,7 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
             gettext(
                 "پلن «%(plan)s» زیر قیمت تأمین فروخته می‌شود و با هر فروش %(loss)s ضرر می‌کنید."
             )
-            % {"plan": plan, "loss": format_toman(loss)},
+            % {"plan": plan, "loss": panel_toman(loss)},
         )
 
 
@@ -654,7 +655,7 @@ class CategoryAdmin(PreviewAdminMixin):
 
     @admin.display(description=_("تعداد محصول"))
     def product_count(self, obj: Category) -> str:
-        return to_persian_digits(obj.product_count)  # type: ignore[attr-defined]
+        return to_panel_digits(obj.product_count)  # type: ignore[attr-defined]
 
 
 @admin.register(Product)
@@ -900,7 +901,7 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                     added = [{"added": {"name": kind, "object": str(copy)}} for copy in copies]
                 self.log_change(request, target, added)
                 names = {
-                    "count": to_persian_digits(len(copies)),
+                    "count": to_panel_digits(len(copies)),
                     "source": f"\u2068{source}\u2069",
                     "target": f"\u2068{target}\u2069",
                 }
@@ -935,7 +936,7 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
             if status == Product.Status.ACTIVE
             else gettext("%(count)s محصول از سایت برداشته شد.")
         )
-        messages.success(request, done % {"count": to_persian_digits(len(changing))})
+        messages.success(request, done % {"count": to_panel_digits(len(changing))})
 
     @admin.display(description=_("قیمت"))
     def price_range(self, obj: Product) -> str:
@@ -951,25 +952,23 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         return format_html(
             '<span class="panel-range"><span class="panel-amount">{}</span> '
             '<span class="panel-amount">{} {}</span></span>',
-            format_toman(low, with_unit=False),
+            panel_toman(low, with_unit=False),
             gettext("تا"),
-            format_toman(high),
+            panel_toman(high),
         )
 
     @admin.display(description=_("آخرین بررسی"), ordering="facts_checked_on")
     def facts_checked(self, obj: Product) -> str:
         if obj.facts_checked_on is None:
             return "—"
-        return format_html(
-            '<span class="panel-date">{}</span>', format_jalali(obj.facts_checked_on)
-        )
+        return format_html('<span class="panel-date">{}</span>', panel_jalali(obj.facts_checked_on))
 
     @admin.display(description=_("آخرین ویرایش"), ordering="updated_at")
     def updated(self, obj: Product) -> str:
         """Jalali, like every other date this shop shows. The admin was
         printing «۱۸ اکتبر ۲۰۲۶» at an operator who works in Mehr and Aban —
         a Gregorian month name is a date they have to convert in their head."""
-        return format_html('<span class="panel-date">{}</span>', format_jalali(obj.updated_at))
+        return format_html('<span class="panel-date">{}</span>', panel_jalali(obj.updated_at))
 
     def get_deleted_objects(self, objs: Any, request: HttpRequest) -> Any:
         if request.method == "POST":
@@ -1198,8 +1197,7 @@ class BannerAdmin(ModelAdmin):
 
     @staticmethod
     def moment(at: datetime) -> str:
-        local = timezone.localtime(at)
-        return f"{format_jalali(local)}، {to_persian_digits(local.strftime('%H:%M'))}"
+        return panel_moment(at)
 
     @admin.display(description=_("پیش‌نمایش تصاویر"))
     def art_preview(self, obj: Banner | None) -> SafeString | str:
@@ -1280,7 +1278,7 @@ class PlanAdmin(PreviewAdminMixin):
         count = queryset.update(price_confirmed_at=timezone.now())
         messages.success(
             request,
-            gettext("بررسی قیمت %(count)s پلن ثبت شد.") % {"count": to_persian_digits(count)},
+            gettext("بررسی قیمت %(count)s پلن ثبت شد.") % {"count": to_panel_digits(count)},
         )
 
     # A plan in stock under a product that is not selling is not for sale either.
@@ -1293,7 +1291,7 @@ class PlanAdmin(PreviewAdminMixin):
         if obj.price_confirmed_at is None:
             return "—"
         return format_html(
-            '<span class="panel-date">{}</span>', format_jalali(obj.price_confirmed_at)
+            '<span class="panel-date">{}</span>', panel_jalali(obj.price_confirmed_at)
         )
 
     @display(description=_("پلن"), header=True, ordering="product__name")
@@ -1310,7 +1308,7 @@ class PlanAdmin(PreviewAdminMixin):
         # promotion is spotted.
         return format_html(
             '<s class="panel-was">{}</s> {}',
-            format_toman(obj.sale_price, with_unit=False),
+            panel_toman(obj.sale_price, with_unit=False),
             amount(effective),
         )
 
@@ -1327,8 +1325,8 @@ class PlanAdmin(PreviewAdminMixin):
         if price <= 0:
             return "—"
         profit = price - obj.cost_price
-        share = to_persian_digits(round(abs(profit) / price * 100))
-        figure = f"{format_toman(abs(profit), with_unit=False)} تومان"
+        share = to_panel_digits(round(abs(profit) / price * 100))
+        figure = f"{panel_toman(abs(profit), with_unit=False)} {_('تومان')}"
         if profit < 0:
             return format_html(
                 '<span class="panel-loss">{} {} ({}٪)</span>', gettext("زیان"), figure, share

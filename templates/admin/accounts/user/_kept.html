@@ -4,6 +4,6 @@
     <div class="border-base-200 border-t p-4 dark:border-base-800">
         <ul class="leading-relaxed">{% for obj in blockers %}<li>{{ obj }}</li>{% endfor %}</ul>
     </div>
-    <p class="border-base-200 border-t p-4 dark:border-base-800">{% if one %}{% translate "به‌جای حذف، حساب کاربری را غیرفعال کنید: در صفحه‌ی همین کاربر تیک «فعال» را بردارید تا دیگر نتواند وارد شود. برای پنهان کردن حساب‌های غیرفعال، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید." %}{% else %}{% translate "به‌جای حذف، این حساب‌های کاربری را غیرفعال کنید: در صفحه‌ی هر کاربر تیک «فعال» را بردارید تا دیگر نتواند وارد شود. برای پنهان کردن حساب‌های غیرفعال، در فهرست کاربران فیلتر «فعال» را روی «بله» بگذارید." %}{% endif %}</p>
+    <p class="border-base-200 border-t p-4 dark:border-base-800">{% if one %}{% translate "به‌جای حذف، تیک «فعال» را در صفحه‌ی همین کاربر بردارید تا دیگر نتواند وارد شود." %}{% else %}{% translate "به‌جای حذف، تیک «فعال» را در صفحه‌ی هر کاربر بردارید تا دیگر نتواند وارد شود." %}{% endif %}</p>
     <p class="border-base-200 border-t p-4 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-400" href="{% url 'admin:accounts_user_changelist' %}">{% translate "بازگشت به کاربران" %}</a></p>
 </div>

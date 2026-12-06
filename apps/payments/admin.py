@@ -12,7 +12,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
 from apps.accounts.models import User
-from apps.core.formatting import format_jalali
+from apps.core.formatting import panel_jalali
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order
 from apps.orders.services import can_pay_order
@@ -190,7 +190,7 @@ class PaymentOrderAdmin(OrderAdmin):
         form = ReconciliationForm(
             request.GET
             if "day" in request.GET
-            else {"day": format_jalali(timezone.localdate(), with_month_name=False)}
+            else {"day": panel_jalali(timezone.localdate(), with_month_name=False)}
         )
         report = (
             reconciliation(form.cleaned_data["day"], orders=self.viewable_orders(request))

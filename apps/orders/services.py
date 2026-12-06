@@ -1153,13 +1153,13 @@ def _price(
     for line in sorted(lines, key=lambda line: line.plan.pk or 0):
         plan = plans.get(line.plan.pk or 0)
         if plan is None or not plan.is_available or not plan.product.is_public:
-            raise ValidationError("مدت یا گزینه‌ی انتخابی برای خرید موجود نیست.")
+            raise ValidationError("این محصول فعلاً موجود نیست.")
         plan.validate_input_configuration()
         if type(line.quantity) is not int or not 1 <= line.quantity <= plan.max_quantity:
-            raise ValidationError("تعداد را در محدوده‌ی مجاز این گزینه وارد کنید.")
+            raise ValidationError("تعداد این محصول را در سبد خرید درست کنید.")
         if plan.stock_quantity == 0:
             raise ValidationError(
-                "گزینه‌ی «%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
+                "محصول «%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
                 params={"plan": str(plan)},
             )
         if plan.stock_quantity is not None and plan.stock_quantity < line.quantity:

@@ -57,7 +57,7 @@ behind one, so the message reports what happened and accuses nobody.
   <header class="page-head v-page-hero v-page-hero--light"><span class="v-page-hero__mark" aria-hidden="true">{% include 'storefront/icon.html' with name='search' %}</span>
     {% if query %}
       <h1 class="page-head__title">نتایج جستجو: <bdi class="v-query">{{ query }}</bdi></h1>
-      <p class="small page-head__intro">{% if capped %}فقط {{ results|length|fa_digits }} محصول اول نشان داده می‌شود. نام را کامل‌تر بنویسید تا نتیجه‌ها دقیق‌تر شود.{% else %}{{ results|length|fa_digits }} محصول{% endif %}</p>
+      <p class="small page-head__intro">{% if capped %}بیش از {{ results|length|fa_digits }} محصول پیدا کردیم. برای نتیجه‌ی دقیق‌تر، نام کامل‌تری بنویسید.{% else %}{{ results|length|fa_digits }} محصول{% endif %}</p>
     {% else %}
       <h1 class="page-head__title">جستجو</h1>
     {% endif %}

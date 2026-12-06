@@ -31,7 +31,7 @@ ENGLISH_LABELS = (
     "Conditions at purchase",
     "Delivery method:",
     "Warranty:",
-    "Delivery within ۱۲ hours of payment confirmation",
+    "Delivery within 12 hours of payment confirmation",
     "After payment, activating this product needs coordination with support on Telegram.",
     "<h4>Usage notes</h4>",
     "<h4>Cancellation and refund terms</h4>",

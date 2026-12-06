@@ -10,8 +10,8 @@
     {% for review in page %}
       <li>
         <a href="{% url 'admin:orders_review_change' review.pk %}"><bdi>{{ review.order_item.plan.product.name }}</bdi></a>
-        <span>{{ review.rating|fa_digits }} {% translate "از" %} ۵</span>
-        <time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|jalali }}</time>
+        <span>{{ review.rating|panel_digits }} {% translate "از" %} {{ 5|panel_digits }}</span>
+        <time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|panel_jalali }}</time>
       </li>
     {% endfor %}
   </ul>

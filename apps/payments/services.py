@@ -243,8 +243,7 @@ def _changed() -> ValidationError:
 
 def _code_changed() -> ValidationError:
     return ValidationError(
-        "سفارش هنوز ثبت نشده است، چون کد تخفیف تغییر کرده بود. مبلغ نهایی جدید را ببینید و دوباره"
-        " «ثبت سفارش» را بزنید.",
+        "با تغییر کد تخفیف، مبلغ نهایی عوض شد. دوباره «ثبت سفارش» را بزنید.",
         code="unapplied_discount",
     )
 

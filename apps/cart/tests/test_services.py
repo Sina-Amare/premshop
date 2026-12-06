@@ -135,9 +135,9 @@ def test_unavailable_plan_cannot_be_added_or_updated(plan, unavailable):
 def test_an_unreviewed_plan_is_refused_before_it_reaches_checkout(plan):
     type(plan).objects.filter(pk=plan.pk).update(input_type="unreviewed")
     request = request_for()
-    with pytest.raises(ValidationError, match="در تلگرام به پشتیبانی پیام بدهید") as refused:
+    with pytest.raises(ValidationError, match="از پشتیبانی تلگرام") as refused:
         add_to_cart(request, plan_id=plan.pk)
-    assert "فعلاً برای خرید آماده نیست" in refused.value.messages[0]
+    assert "فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید" in refused.value.messages[0]
     assert get_cart(request) is None or not get_cart(request).items.exists()
 
 

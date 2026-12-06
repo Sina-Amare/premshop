@@ -7,7 +7,6 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from django import template
-from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
@@ -55,13 +54,20 @@ def panel_name(value: object) -> str:
     return formatting.to_panel_digits(text) if re.fullmatch(r"09[0-9]{9}", text) else text
 
 
+def _isolated(text: str) -> str:
+    """The text as one run: right to left beside Persian words, plain beside English ones."""
+    if formatting.panel_is_english():
+        return format_html("<bdi>{}</bdi>", text)
+    return format_html('<bdi dir="rtl">{}</bdi>', text)
+
+
 @register.filter(name="panel_date")
 def panel_date(value: datetime | date | None) -> str:
     """A Jalali date as one right-to-left run: beside English words it is reordered
-    into «۱۲ ۱۴۰۵ آذر» unless isolated."""
+    into «۱۲ ۱۴۰۵ آذر» unless isolated. The English panel writes it left to right."""
     if value is None:
         return ""
-    return format_html('<bdi dir="rtl">{}</bdi>', formatting.format_jalali(value))
+    return _isolated(formatting.panel_jalali(value))
 
 
 @register.filter(name="panel_when")
@@ -69,9 +75,28 @@ def panel_when(value: datetime | None) -> str:
     """The date and the Tehran time of a moment, isolated the same way."""
     if value is None:
         return ""
-    local = timezone.localtime(value) if timezone.is_aware(value) else value
-    clock = formatting.to_persian_digits(local.strftime("%H:%M"))
-    return format_html('<bdi dir="rtl">{}، {}</bdi>', formatting.format_jalali(value), clock)
+    return _isolated(formatting.panel_moment(value))
+
+
+@register.filter(name="panel_jalali")
+def panel_jalali(value: datetime | date | None) -> str:
+    return formatting.panel_jalali(value)
+
+
+@register.filter(name="panel_moment")
+def panel_moment(value: datetime | None, unit: str = "") -> str:
+    """A moment's date and time as plain text, with the seconds when asked: `|panel_moment:"s"`."""
+    return "" if value is None else formatting.panel_moment(value, seconds=unit == "s")
+
+
+@register.filter(name="panel_toman")
+def panel_toman(value: Decimal | int | None) -> str:
+    return "" if value is None else formatting.panel_toman(value)
+
+
+@register.filter(name="panel_toman_plain")
+def panel_toman_plain(value: Decimal | int | None) -> str:
+    return "" if value is None else formatting.panel_toman(value, with_unit=False)
 
 
 @register.filter(name="price_html")

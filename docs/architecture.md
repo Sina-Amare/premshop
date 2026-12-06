@@ -259,7 +259,7 @@ No message carries a credential value or a customer's input ([ADR-0008](decision
 - **Templates.** A Django `{# #}` comment is single-line only, so multi-line notes use `{% comment %}` (a test scans every template). A template that uses the Persian filters must `{% load fa %}`. A page that must not be indexed fills the `meta_robots` block.
 - **Styles** are component classes built from tokens, not utilities in markup. Tailwind v4 scans `templates/` only. The tokens and visual rules are in the [design language](design-language.md).
 - **Language.** Customer-facing text is Persian; code, comments and logs are English. A Latin name inside Persian text is isolated: `<bdi>` in a template, U+2068 and U+2069 in a Python string.
-- **Panel translations.** Panel strings are written in Persian and wrapped in `gettext_lazy`. `locale/en/` holds their English for the panel's language switch, and `locale/fa/` rewords Django's and Unfold's own strings. `PersianUnlessChosen` keeps the shop itself Persian.
+- **Panel translations.** Panel strings are written in Persian and wrapped in `gettext_lazy`. `locale/en/` holds their English for the panel's language switch, and `locale/fa/` rewords Django's and Unfold's own strings. `PersianUnlessChosen` keeps the shop itself Persian. In the English panel every number has Latin digits and a Jalali date reads «15 Azar 1405»: panel code uses the `panel_*` helpers and `to_panel_digits` in `core.formatting`, while `format_toman` and `format_jalali` stay Persian for the shop, emails, Telegram and SMS.
 - **Error pages** are the shop's own. The 500 page renders without context processors, because the database may be what failed; a CSRF failure from the panel leads back to the panel.
 
 ## Not built yet

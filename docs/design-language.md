@@ -258,6 +258,7 @@ The owner's rewrites are the model to imitate. Every line the owner rewrites joi
 | «این سفارش ایمیل ندارد.» | «برای این سفارش ایمیلی ثبت نشده است.» | An order does not "have" an email. Say what was or was not recorded. |
 | «اطلاعات فعال‌سازی لازم است» | «برای فعال‌سازی به اطلاعات شما نیاز داریم» | The shop says what it needs from the buyer, instead of stating an impersonal requirement. |
 | «روزی که توضیحات محصول را با منابع بررسی کردید.» | «تاریخ آخرین بررسی صحت اطلاعات محصول» | A field hint names what the date vouches for. The relative clause dangled under its label. |
+| «از این گزینه تا ۳ مورد می‌توانید بخرید.» | «از این محصول تا ۳ عدد می‌توانید بخرید.» | A buyer does not call what they buy a «گزینه»: name it «محصول» or «اشتراک». They count it in «عدد», not «مورد». |
 | «وضعیت تعطیلی تغییر کرد. صفحه را دوباره باز کنید.» | «تعطیلات تمام شد و برگشتیم.» | Shown when the holiday ends or the operator submits an old form after reopening. When a different holiday is open, the panel names that state instead. |
 
 ### Building a line
@@ -295,7 +296,7 @@ A conversational FAQ answer still states money, time and warranty exactly: its c
 - **A commitment has three parts:** a number, the point it counts from («پس از تأیید پرداخت», «پس از تحویل»), and the shop as the one who acts. A half conditional is never how money is promised.
 - **A site-wide promise is true of every public product, or it is not printed.** `apps/catalog/promises.py` holds each promise beside its condition, and `apps/catalog/tests/test_promises.py` checks every public product. A warranty, refund or replacement belongs to the product whose verified terms support it.
 - **Let a label do its job.** A badge can name the state and a button can name the action. Put an explanation where the reader needs it to choose or act.
-- **Say a limit the way a person would:** «از این گزینه تا ۳ اشتراک می‌توانید بخرید.», not «حداکثر تعداد قابل افزودن: ۳ عدد». No «قابل» with an infinitive, and no «عدد» as a unit in a sentence.
+- **Say a limit the way a person would:** «از این محصول تا ۳ عدد می‌توانید بخرید.», not «حداکثر تعداد قابل افزودن: ۳ عدد». No «قابل» with an infinitive; «عدد» is the unit a buyer counts in, not «مورد» (owner, 2026-12-06).
 - **Numbers, not adjectives:** «تا ۱۲ ساعت», never «سریع» or «در کمترین زمان ممکن», and no superlative a number could replace («بهترین», «سریع‌ترین»).
 - **Product and tool names stay in English** wherever a customer reads them. Persian spellings appear only in search aliases and page titles, because shoppers search with them.
 - **«تومان» everywhere,** except a conversational FAQ answer, which may say «تومن».
@@ -321,7 +322,7 @@ A conversational FAQ answer still states money, time and warranty exactly: its c
 | A ready account several people share | «اکانت آماده‌ی اشتراکی»; «پروفایل اختصاصی» only when the profile itself is what is sold | «یک پروفایل اختصاصی» beside «نوع اکانت: اختصاصی» |
 | License and gift card codes | «کد لایسنس», «کد گیفت کارت» | «کد / لایسنس»; «گیفت کارت» as a delivery type |
 | Gift card | «گیفت کارت», two words | «کارت‌های هدیه», «گیفت‌کارت» |
-| The option a buyer picks | on the shop, «مدت اشتراک» or «مبلغ کارت»; in the panel, «پلن» | «پلن» to a customer |
+| The option a buyer picks | on the shop, «مدت اشتراک» or «مبلغ کارت»; in a sentence about what they buy, «محصول» or «اشتراک»; in the panel, «پلن» | «پلن» to a customer; «گزینه» as the name of what they buy (owner, 2026-12-06) |
 | How long delivery takes | to the customer, «زمان تحویل»; to the operator, «مهلت تحویل» | «مهلت هر محصول» to a customer |
 | Warranty | «گارانتی», always with its length and starting point | «پشتیبانی: تا پایان دوره» as a specification |
 | Refund | to the customer, «بازگشت وجه», always with its condition; to the operator, «بازپرداخت» | «ضمانت بازگشت وجه», «پول برمی‌گرده» |

@@ -1,7 +1,7 @@
 {% load fa %}
 <div class="order-claim" data-claim-item="{{ row.item.pk }}">
 {% if row.claim_pill %}<p><span class="badge badge--{{ row.claim_pill.badge }}" data-state="{{ row.claim_pill.state }}">{% include "storefront/icon.html" with name=row.claim_pill.icon %}{{ row.claim_pill.label }}</span></p>{% endif %}
-{% if row.claim_reason %}<p data-claim-reason>علت گزارش شما: {{ row.claim_reason }}</p>{% endif %}
+{% if row.claim_reason %}<p data-claim-reason>علت گزارش: {{ row.claim_reason }}</p>{% endif %}
 {% if row.claim_choices %}<details{% if row.claim_refusal %} open{% endif %}><summary>درخواست تعویض</summary>
 {% if row.claim_refusal %}{% include 'storefront/notice.html' with tone='error' body=row.claim_refusal css='form-feedback' live=True only %}{% endif %}
 {% if row.claim_deadline %}<p class="order-claim__deadline">{% include "storefront/icon.html" with name="clock" %}مهلت گزارش مشکل تحویل: {{ row.claim_deadline|jalali }}، ساعت {{ row.claim_deadline|date:"H:i"|fa_digits }}</p>{% endif %}

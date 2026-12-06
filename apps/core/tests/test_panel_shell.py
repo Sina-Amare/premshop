@@ -111,7 +111,7 @@ def test_a_missing_panel_page_leads_back_to_the_panel(client, operator):
 
 def test_a_stale_panel_sign_in_form_keeps_the_login_layout(db):
     body = Client(enforce_csrf_checks=True).post(reverse("admin:login"), {}).content.decode()
-    assert "این فرم دیگر کار نمی‌کند" in body and "بازگشت به پنل مدیریت" in body
+    assert "فرم ثبت نشد" in body and "بازگشت به پنل مدیریت" in body
     assert "nav-sidebar" not in body and not [mark for mark in SHOP_CHROME if mark in body]
 
 
@@ -168,7 +168,7 @@ def english(client) -> None:
 
 def test_the_english_dashboard_counts_in_latin_digits_and_isolates_its_dates(client, operator):
     """Persian digits and a Jalali date among English words came out as «Since ۱۱ ۱۴۰۵ آذر»:
-    the counts follow the language, and each date is one right-to-left run."""
+    the counts follow the language, and each date is one left-to-right run in Latin digits."""
     LogEntry.objects.create(
         user=operator,
         content_type=ContentType.objects.get_for_model(User),
@@ -188,7 +188,8 @@ def test_the_english_dashboard_counts_in_latin_digits_and_isolates_its_dates(cli
     body, latin = stats()
     assert not re.search("[۰-۹]", latin) and re.search(r"<strong>[0-9]+</strong>", latin)
     recent = body.split('id="recent-actions-module"', 1)[1]
-    assert '<bdi dir="rtl">' in recent
+    assert re.search(r"<bdi>\d{1,2} [A-Z][a-z]+ \d{4}, \d\d:\d\d</bdi>", recent)
+    assert not re.search("[۰-۹]", recent)
 
 
 def test_the_english_holiday_banner_isolates_its_date_and_prints_its_hour_in_latin(
@@ -198,8 +199,8 @@ def test_the_english_holiday_banner_isolates_its_date_and_prints_its_hour_in_lat
     english(client)
     body = client.get(reverse("admin:index")).content.decode()
     banner = re.search(r"<section[^>]*data-holiday-banner.*?</section>", body, re.S)[0]
-    assert '<bdi dir="rtl">' in banner
-    assert not re.search("[۰-۹]", re.sub(r"<bdi dir=\"rtl\">.*?</bdi>", "", banner))
+    assert re.search(r"<bdi>\d{1,2} [A-Z][a-z]+ \d{4}</bdi>, \d\d:\d\d", banner)
+    assert not re.search("[۰-۹]", banner)
 
 
 def test_an_account_with_no_name_and_no_address_still_opens_the_panel(client):

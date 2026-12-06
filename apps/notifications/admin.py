@@ -10,7 +10,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.core.admin import detail_fields
-from apps.core.formatting import format_jalali, to_latin_digits, to_persian_digits
+from apps.core.formatting import panel_moment, to_latin_digits, to_panel_digits
 from apps.notifications.models import ConfirmationSweep, Notification
 
 
@@ -87,13 +87,13 @@ class NotificationAdmin(ModelAdmin):
         description=Notification._meta.get_field("attempts").verbose_name, ordering="attempts"
     )
     def attempts_shown(self, obj: Notification) -> str:
-        return to_persian_digits(obj.attempts)
+        return to_panel_digits(obj.attempts)
 
     @admin.display(
         description=Notification._meta.get_field("smtp_code").verbose_name, ordering="smtp_code"
     )
     def smtp_shown(self, obj: Notification) -> str:
-        return to_persian_digits(obj.smtp_code) if obj.smtp_code else "—"
+        return to_panel_digits(obj.smtp_code) if obj.smtp_code else "—"
 
     @admin.display(description=_("تلاش بعدی"))
     def next_send(self, obj: Notification) -> str:
@@ -104,10 +104,7 @@ class NotificationAdmin(ModelAdmin):
                 due = max(due, sweep.quota_wait_until) if due else sweep.quota_wait_until
         if not due:
             return "—"
-        moment = (
-            format_jalali(due) + "، " + to_persian_digits(timezone.localtime(due).strftime("%H:%M"))
-        )
-        return format_html('<span class="panel-date">{}</span>', moment)
+        return format_html('<span class="panel-date">{}</span>', panel_moment(due))
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

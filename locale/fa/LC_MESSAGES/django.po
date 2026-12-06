@@ -415,7 +415,7 @@ msgid "Forgotten your password? Enter your email address below, and we’ll emai
 msgstr "رمز عبورتان یادتان رفته؟ ایمیلتان را بنویسید تا راهنمای ساختن رمز جدید را بفرستیم."
 
 msgid "Please enter the correct %(username)s and password for a staff account. Note that both fields may be case-sensitive."
-msgstr "⁨%(username)s⁩ یا رمز عبور درست نیست. رمز عبور به حروف بزرگ و کوچک حساس است."
+msgstr "⁨%(username)s⁩ یا رمز عبور درست نیست."
 
 # Leaks found 2026-10-19: Unfold's own words, and Django's Persian where it
 # breaks this shop's spelling («گذرواژه», «لطفاً», «اشیای», a stray «·»).
@@ -432,7 +432,7 @@ msgid "Delete selected %(verbose_name_plural)s"
 msgstr "حذف این %(verbose_name_plural)s"
 
 msgid "Are you sure you want to delete the selected %(objects_name)s? All of the following objects and their related items will be deleted:"
-msgstr "این %(objects_name)s را حذف می‌کنید؟ همه‌ی موارد زیر و اطلاعات وابسته به آن‌ها هم حذف می‌شوند:"
+msgstr "این %(objects_name)s را حذف می‌کنید؟ همه‌ی موارد زیر حذف می‌شوند:"
 
 msgid "Deleting the selected %(objects_name)s would require deleting the following protected related objects:"
 msgstr "این %(objects_name)s حذف نمی‌شود، چون موارد زیر به آن‌ها وابسته‌اند:"

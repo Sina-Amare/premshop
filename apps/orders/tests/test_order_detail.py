@@ -572,7 +572,7 @@ def test_a_claim_reason_is_labelled_as_the_buyers_own_report(client, buyer, plan
     deliver(item, operator)
     claim(item, operator)
     reason = re.search(r"<p data-claim-reason>(.*?)</p>", page(client, buyer, order), re.S)
-    assert reason is not None and reason[1].startswith("علت گزارش شما: ")
+    assert reason is not None and reason[1].startswith("علت گزارش: ")
 
 
 def test_a_paid_purchase_cancelled_with_no_refund_says_so_on_the_page_and_in_the_bot(
