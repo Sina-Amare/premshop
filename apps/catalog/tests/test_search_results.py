@@ -32,5 +32,5 @@ def test_the_results_say_when_they_are_only_the_first_page(client, count, capped
 
     assert response.context["capped"] is capped
     assert len(response.context["results"]) == SEARCH_RESULT_CAP
-    assert ("محصول اول نشان داده می‌شود" in body) is capped
+    assert ("برای نتیجه‌ی دقیق‌تر، نام کامل‌تری بنویسید" in body) is capped
     assert ("۵۰ محصول</p>" in body) is not capped

@@ -260,7 +260,7 @@ def test_a_limited_delivery_code_can_only_be_reused_in_the_same_browser_session(
 ):
     order, _ = delivered(buyer, plan, operator)
     code = request_code(order, buyer)
-    with pytest.raises(ValidationError, match="در همین مرورگر"):
+    with pytest.raises(ValidationError, match="همان کد را وارد کنید"):
         request_code(order, buyer, session="other-session")
     assert not confirm(order, buyer, code, session="other-session")
     assert confirm(order, buyer, code)
@@ -281,8 +281,8 @@ def test_request_budgets_cover_account_order_and_ip(buyer, plan, operator):
     now = timezone.now()
     with time_machine.travel(now, tick=False):
         request_code(order, buyer)
-        assert "برای سفارش دیگری کد خواسته‌اید" in refusal(second, buyer)
-        assert "برای این سفارش در ۱۰ دقیقه" in refusal(order, buyer)
+        assert "حتی برای سفارش‌های مختلف" in refusal(second, buyer)
+        assert "همین الان برای این سفارش کد گرفتید" in refusal(order, buyer)
     for minute in range(1, 5):
         with time_machine.travel(now + timedelta(minutes=minute * 2), tick=False):
             request_code(order, buyer)

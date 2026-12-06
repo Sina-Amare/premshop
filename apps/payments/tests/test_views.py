@@ -470,7 +470,7 @@ def test_a_typed_but_unapplied_code_is_named_not_blamed_on_the_cart(client, buye
     response = client.post(reverse("checkout"), {**data, "discount_code": "SAVE"})
     body = response.content.decode()
     assert response.status_code == 409 and not Order.objects.exists()
-    assert "سفارش هنوز ثبت نشده است، چون کد تخفیف تغییر کرده بود." in body
+    assert "با تغییر کد تخفیف، مبلغ نهایی عوض شد." in body
     assert "اطلاعات سبد خرید تغییر کرده است" not in body
     assert response.context["quote"].purchase.total == 180000
     response = client.post(reverse("checkout"), {**data, "discount_code": "WRONG99"})

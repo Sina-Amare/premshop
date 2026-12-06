@@ -115,8 +115,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
         plan.validate_input_configuration()
     except ValidationError:
         raise ValidationError(
-            "گزینه‌ی «%(plan)s» فعلاً برای خرید آماده نیست. برای خریدش در تلگرام به پشتیبانی پیام"
-            " بدهید.",
+            "گزینه‌ی «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید.",
             params={"plan": str(plan)},
         ) from None
     _validate_quantity(plan, quantity)

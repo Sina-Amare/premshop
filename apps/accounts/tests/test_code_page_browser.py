@@ -512,6 +512,6 @@ def test_the_fifth_wrong_code_stops_the_clock_and_asks_for_a_new_code(page, live
         with page.expect_response(live_server.url + "/login/code/verify/"):
             page.evaluate(PASTE_JS, wrong)
 
-    expect(page.locator("#code-error")).to_contain_text("دیگر اعتبار ندارد. کد جدید بگیرید.")
+    expect(page.locator("#code-error")).to_contain_text("باطل شد. کد جدید بگیرید.")
     expect(page.locator("#code-clock")).to_have_text("کد منقضی شد")
     expect(page.locator(".otp__cell").first).to_be_disabled()

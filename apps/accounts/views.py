@@ -44,7 +44,7 @@ RESEND_COOLDOWN_SECONDS = 120
 
 WRONG_CODE = "کد ورود اشتباه است یا اعتبارش تمام شده است."
 # The server deletes a code at its fifth wrong guess (otp.MAX_ATTEMPTS).
-CODE_SPENT = "کد ورود را ۵ بار اشتباه وارد کردید و دیگر اعتبار ندارد. کد جدید بگیرید."
+CODE_SPENT = "کد ورود بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
 CODE_RESENT = "کد جدید را برایتان پیامک کردیم."
 # Shown on the code page by its script and on the number page without one, so
 # it names the page that ran out.

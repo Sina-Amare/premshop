@@ -111,7 +111,7 @@ def test_a_missing_panel_page_leads_back_to_the_panel(client, operator):
 
 def test_a_stale_panel_sign_in_form_keeps_the_login_layout(db):
     body = Client(enforce_csrf_checks=True).post(reverse("admin:login"), {}).content.decode()
-    assert "این فرم دیگر کار نمی‌کند" in body and "بازگشت به پنل مدیریت" in body
+    assert "فرم ثبت نشد" in body and "بازگشت به پنل مدیریت" in body
     assert "nav-sidebar" not in body and not [mark for mark in SHOP_CHROME if mark in body]
 
 
