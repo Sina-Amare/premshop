@@ -9,7 +9,7 @@
     <ul class="leading-relaxed">
         {% for model_name, object_count in model_count %}
             <li>
-                {{ model_name|capfirst }}: {{ object_count|fa_digits }}
+                {{ model_name|capfirst }}: {{ object_count|panel_digits }}
             </li>
         {% endfor %}
     </ul>

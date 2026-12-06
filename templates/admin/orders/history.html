@@ -7,7 +7,7 @@
     <article class="saved-purchase">
       <h3><bdi>{{ control.item.product_snapshot.name }}</bdi>، <bdi>{{ control.item.product_snapshot.plan_title }}</bdi></h3>
       <p><span class="order-status" data-tone="{{ control.item|item_tone }}">{{ control.item.get_status_display }}</span></p>
-      {% if control.item.status == 'AWAITING_INPUT' and control.item.input_requested_at %}<p>{% translate "زمان درخواست اطلاعات" %}: {{ control.item.input_requested_at|jalali }}، {{ control.item.input_requested_at|date:'H:i'|fa_digits }}</p>{% endif %}
+      {% if control.item.status == 'AWAITING_INPUT' and control.item.input_requested_at %}<p>{% translate "زمان درخواست اطلاعات" %}: {{ control.item.input_requested_at|panel_moment }}</p>{% endif %}
       <button type="submit" formmethod="post" formaction="{% url 'admin:orders_order_input_action' original.pk control.item.pk control.action %}" name="expected_event_id" value="{{ control.event_id }}" class="order-input-action">{{ control.label }}</button>
     </article>
   {% endfor %}
@@ -18,9 +18,9 @@
   <header><h2 id="order-payment-title">{% translate "پرداخت‌های سفارش" %}</h2></header>
   {% for payment in payment_history %}
     <article class="saved-purchase">
-      <p>{{ payment.get_method_display }}، <span class="order-status" data-tone="{{ payment|payment_tone }}">{{ payment.get_status_display }}</span>، {{ payment.amount|toman }}</p>
+      <p>{{ payment.get_method_display }}، <span class="order-status" data-tone="{{ payment|payment_tone }}">{{ payment.get_status_display }}</span>، {{ payment.amount|panel_toman }}</p>
       {% if payment.bank_ref %}<p>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></p>{% endif %}
-      {% if payment.matched_by or payment.verified_at %}<p>{% if payment.matched_by %}{% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ payment.matched_by }}</bdi>{% if payment.verified_at %}، {% endif %}{% endif %}{% if payment.verified_at %}{{ payment.verified_at|jalali }}، {{ payment.verified_at|date:"H:i"|fa_digits }}{% endif %}</p>{% endif %}
+      {% if payment.matched_by or payment.verified_at %}<p>{% if payment.matched_by %}{% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ payment.matched_by }}</bdi>{% if payment.verified_at %}، {% endif %}{% endif %}{% if payment.verified_at %}{{ payment.verified_at|panel_moment }}{% endif %}</p>{% endif %}
     </article>
   {% endfor %}
   {% if can_record_payment %}<a class="order-input-action" href="{% url 'admin:orders_order_record_manual_payment' original.pk %}">{% translate "ثبت پرداخت خارج از درگاه" %}</a>{% endif %}
@@ -30,9 +30,9 @@
 <section class="order-history" aria-labelledby="refund-history-title">
   <header><h2 id="refund-history-title">{% translate "بازپرداخت‌های سفارش" %}</h2></header>
   {% for refund in refund_history %}<article class="saved-purchase">
-    <p>{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|fa_digits }}، {{ refund.amount|toman }}، <span class="order-status" data-tone="closed">{{ refund.get_status_display }}</span></p>
+    <p>{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }}، {{ refund.amount|panel_toman }}، <span class="order-status" data-tone="closed">{{ refund.get_status_display }}</span></p>
     {% if refund.executed_at %}
-    <p>{% translate "زمان واریز" %}: {{ refund.executed_at|jalali }}، {{ refund.executed_at|date:'H:i:s'|fa_digits }}، <bdi>{{ refund.executed_by }}</bdi></p>
+    <p>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}، <bdi>{{ refund.executed_by }}</bdi></p>
     <p>{{ refund.get_destination_kind_display }}، <bdi dir="ltr">{{ refund.destination_last4 }}</bdi>، <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi></p>
     {% endif %}
   </article>{% endfor %}
@@ -63,8 +63,8 @@
   <ol class="order-timeline">
     {% for row in input_access_log %}
       <li>
-        <div class="order-timeline__head"><strong><bdi>{{ row.item_name|default_if_none:"" }}</bdi>، <bdi>{{ row.item_plan|default_if_none:"" }}</bdi></strong><time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|jalali }}، {{ row.created_at|date:"H:i"|fa_digits }}</time></div>
-        <p class="order-timeline__meta">{% translate "محصول" %} {{ item_numbers|item_place:row.order_item_id|fa_digits }}، {{ row.get_target_display }}، {{ row.get_source_display }}، <bdi dir="ltr">{{ row.user }}</bdi></p>
+        <div class="order-timeline__head"><strong><bdi>{{ row.item_name|default_if_none:"" }}</bdi>، <bdi>{{ row.item_plan|default_if_none:"" }}</bdi></strong><time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|panel_moment }}</time></div>
+        <p class="order-timeline__meta">{% translate "محصول" %} {{ item_numbers|item_place:row.order_item_id|panel_digits }}، {{ row.get_target_display }}، {{ row.get_source_display }}، <bdi dir="ltr">{{ row.user }}</bdi></p>
       </li>
     {% empty %}
       <li>{% translate "هنوز کسی این اطلاعات را ندیده است." %}</li>

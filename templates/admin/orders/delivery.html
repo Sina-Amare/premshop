@@ -3,7 +3,7 @@
 {% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
 {% block content %}
 <section class="order-history" aria-labelledby="delivery-title">
-  <header><h2 id="delivery-title">{{ title }}، {% translate "سفارش" %} {{ order.order_number|fa_digits }}، {% translate "محصول" %} {{ item_number|fa_digits }}</h2></header>
+  <header><h2 id="delivery-title">{{ title }}، {% translate "سفارش" %} {{ order.order_number|panel_digits }}، {% translate "محصول" %} {{ item_number|panel_digits }}</h2></header>
   <div class="order-purchase"><bdi>{{ item.product_snapshot.name }}</bdi><span><bdi>{{ item.product_snapshot.plan_title }}</bdi></span></div>
   <div class="delivery-columns">
     <section aria-labelledby="delivery-customer-title">
@@ -14,21 +14,21 @@
     </section>
     <section aria-labelledby="delivery-payment-title">
       <h3 id="delivery-payment-title">{% translate "پرداخت" %}</h3>
-      {% if item.paid_at %}<p>{% translate "زمان تأیید پرداخت" %}: {{ item.paid_at|jalali }}، {{ item.paid_at|date:"H:i"|fa_digits }}</p>{% endif %}
-      <p>{% translate "قیمت فروش زمان خرید" %}: {{ item.price_snapshot|toman }}</p>
-      <p>{% translate "جمع نهایی سفارش" %}: {{ order.total_amount|toman }}</p>
+      {% if item.paid_at %}<p>{% translate "زمان تأیید پرداخت" %}: {{ item.paid_at|panel_moment }}</p>{% endif %}
+      <p>{% translate "قیمت فروش زمان خرید" %}: {{ item.price_snapshot|panel_toman }}</p>
+      <p>{% translate "جمع نهایی سفارش" %}: {{ order.total_amount|panel_toman }}</p>
       {% if bank_ref %}<p>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ bank_ref }}</bdi></p>{% endif %}
     </section>
     <section aria-labelledby="delivery-supply-title">
       <h3 id="delivery-supply-title">{% translate "تأمین" %}</h3>
-      <p>{% translate "قیمت تأمین زمان خرید" %}: {{ item.cost_snapshot|toman }}</p>
+      <p>{% translate "قیمت تأمین زمان خرید" %}: {{ item.cost_snapshot|panel_toman }}</p>
       {% if item.plan.supplier_url %}<p><a href="{{ item.plan.supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
       {% if item.plan.product.delivery_template %}<p class="delivery-template">{{ item.plan.product.delivery_template }}</p>{% endif %}
       {% if mode == "deliver" and item.sla_paused_at %}
         <p class="delivery-paused"><span class="panel-pill" data-tone="progress" data-icon="pause">{% translate "در تعطیلی" %}</span> <span>{% blocktranslate with left=paused_left %}مهلت تحویل: {{ left }}، تا پایان تعطیلی نمی‌گذرد{% endblocktranslate %}</span></p>
         <p class="delivery-help">{% translate "تا پایان تعطیلی نمی‌توانید تأخیر تأمین ثبت کنید." %}</p>
       {% elif mode == "deliver" and item.due_at %}
-        <p>{% translate "مهلت تحویل" %}: {{ item.due_at|jalali }}، {{ item.due_at|date:"H:i"|fa_digits }}</p>
+        <p>{% translate "مهلت تحویل" %}: {{ item.due_at|panel_moment }}</p>
         <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'delay' %}" class="order-payment-form" autocomplete="off">
           {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
           <div><label for="delay-hours">{% translate "چند ساعت دیرتر (۱ تا ۷۲)" %}</label><input id="delay-hours" name="hours" type="text" inputmode="numeric" dir="ltr" maxlength="3" data-format="digits" required></div>
@@ -55,7 +55,7 @@
   {% if error or form.errors %}<div role="alert" class="delivery-error">{% if error %}<p>{{ error }}</p>{% endif %}{{ form.non_field_errors }}{% if form.errors and not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
   {% if preview %}
     {% include "admin/orders/_delivery_card.html" with content=preview only %}
-    <p>{% if mode == "replace" %}{% translate "هزینه‌ی تأمین اضافه" %}{% else %}{% translate "قیمت تأمین واقعی" %}{% endif %}: {{ form.cleaned_data.actual_cost|toman }}</p>
+    <p>{% if mode == "replace" %}{% translate "هزینه‌ی تأمین اضافه" %}{% else %}{% translate "قیمت تأمین واقعی" %}{% endif %}: {{ form.cleaned_data.actual_cost|panel_toman }}</p>
     <form method="post" class="delivery-actions" autocomplete="off">
       {% csrf_token %}
       {% for field in form %}{{ field.as_hidden }}{% endfor %}
@@ -99,7 +99,7 @@
     <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'cancel' %}" class="order-payment-form delivery-form" autocomplete="off" aria-labelledby="cancel-title">
       {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
       <div><label for="cancel-reason">{% translate "دلیل لغو" %}</label><select id="cancel-reason" name="reason">{% for reason, label, amount in cancel_options %}<option value="{{ reason }}">{{ label }}</option>{% endfor %}</select></div>
-      {% if cancel_options.0.2 %}<p>{% translate "مبلغ بازپرداخت" %}: {{ cancel_options.0.2|toman }}</p>
+      {% if cancel_options.0.2 %}<p>{% translate "مبلغ بازپرداخت" %}: {{ cancel_options.0.2|panel_toman }}</p>
 <p class="delivery-help">{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این مبلغ تا ثبت واریز، «در انتظار واریز» می‌ماند." %}</p>{% else %}<p>{% translate "مبلغ بازپرداخت: ندارد." %}</p>
 <p class="delivery-help">{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود." %}</p>{% endif %}
       <div><label for="cancel-note">{% translate "توضیح لغو" %}</label><textarea id="cancel-note" name="note" rows="2" maxlength="2000" required></textarea><p class="delivery-help">{% translate "این توضیح فقط در سابقه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند." %}</p></div>

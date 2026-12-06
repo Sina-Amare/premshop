@@ -12,16 +12,16 @@
   {% if not form.errors %}
   <p>{% translate "تاریخ گزارش به وقت تهران است. هر پرداخت در روز تأییدش آمده است، نه روز واریز مشتری." %}</p>
   <dl class="report-facts">
-    <div><dt>{% translate "پرداخت‌های تأییدشده" %}</dt><dd>{{ payment_total|toman_plain }} {% translate "تومان" %}</dd></div>
-    <div><dt>{% translate "بدهی جدید بازپرداخت" %}</dt><dd>{{ owed_total|toman_plain }} {% translate "تومان" %}</dd></div>
-    <div><dt>{% translate "بازپرداخت‌های واریزشده" %}</dt><dd>{{ sent_total|toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "پرداخت‌های تأییدشده" %}</dt><dd>{{ payment_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "بدهی جدید بازپرداخت" %}</dt><dd>{{ owed_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "بازپرداخت‌های واریزشده" %}</dt><dd>{{ sent_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
   </dl>
 </section>
 <section class="order-history" aria-labelledby="reconciliation-payments">
   <header><h2 id="reconciliation-payments">{% translate "پرداخت‌های تأییدشده" %}</h2></header>
   {% for row in payments %}{% with payment=row.payment %}<article class="saved-purchase">
-    <h3><a href="{% url 'admin:orders_order_change' payment.order_id %}">{% translate "سفارش" %} {{ payment.order.order_number|fa_digits }}</a>، {{ payment.amount|toman }}</h3>
-    <p>{% translate "زمان تأیید" %}: {{ payment.verified_at|jalali }}، {{ payment.verified_at|date:'H:i:s'|fa_digits }}{% if payment.matched_by %}، <bdi>{{ payment.matched_by }}</bdi>{% endif %}</p>
+    <h3><a href="{% url 'admin:orders_order_change' payment.order_id %}">{% translate "سفارش" %} {{ payment.order.order_number|panel_digits }}</a>، {{ payment.amount|panel_toman }}</h3>
+    <p>{% translate "زمان تأیید" %}: {{ payment.verified_at|panel_moment:"s" }}{% if payment.matched_by %}، <bdi>{{ payment.matched_by }}</bdi>{% endif %}</p>
     {% if payment.bank_ref %}<p>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></p>{% endif %}
     {% include "admin/orders/reference_warning.html" with duplicates=row.duplicates only %}
   </article>{% endwith %}{% empty %}<p>{% translate "پرداختی در این روز تأیید نشده است." %}</p>{% endfor %}
@@ -30,12 +30,12 @@
   <header><h2 id="reconciliation-refunds">{% translate "بازپرداخت‌ها" %}</h2></header>
   {% if refunds %}<p>{% translate "هر ردیف برای یک محصول است. یک واریز می‌تواند بازپرداخت چند محصول از همان سفارش را پوشش دهد." %}</p>{% endif %}
   {% for row in refunds %}{% with refund=row.refund %}<article class="saved-purchase">
-    <h3><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|fa_digits }}</a>، <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|fa_digits }}</a>، {{ refund.amount|toman }}</h3>
+    <h3><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|panel_digits }}</a>، <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }}</a>، {{ refund.amount|panel_toman }}</h3>
     {% if row.owed_today %}<p><span class="order-status" data-tone="attention">{% translate "بدهی در این روز ثبت شد" %}</span></p>{% endif %}
     {% if row.sent_today %}<p><span class="order-status" data-tone="done">{% translate "در این روز واریز شد" %}</span></p>{% endif %}
-    <p>{% translate "زمان ثبت بدهی" %}: {{ refund.created_at|jalali }}، {{ refund.created_at|date:'H:i:s'|fa_digits }}، {% if refund.created_by %}<bdi>{{ refund.created_by }}</bdi>{% else %}{% translate "سیستم" %}{% endif %}</p>
+    <p>{% translate "زمان ثبت بدهی" %}: {{ refund.created_at|panel_moment:"s" }}، {% if refund.created_by %}<bdi>{{ refund.created_by }}</bdi>{% else %}{% translate "سیستم" %}{% endif %}</p>
     {% if refund.executed_at %}
-    <p>{% translate "زمان واریز" %}: {{ refund.executed_at|jalali }}، {{ refund.executed_at|date:'H:i:s'|fa_digits }}، <bdi>{{ refund.executed_by }}</bdi></p>
+    <p>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}، <bdi>{{ refund.executed_by }}</bdi></p>
     <p>{{ refund.get_destination_kind_display }}، <bdi dir="ltr">{{ refund.destination_last4 }}</bdi>، <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi></p>
     {% endif %}
     {% include "admin/orders/reference_warning.html" with duplicates=row.duplicates only %}

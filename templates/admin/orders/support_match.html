@@ -3,7 +3,7 @@
 {% block content %}
 <section class="order-history" aria-labelledby="support-match-title">
   <header><h1 id="support-match-title">{{ title }}</h1></header>
-  <p class="report-note">{% translate "شماره‌ی سفارش" %}: {{ order.order_number|fa_digits }}</p>
+  <p class="report-note">{% translate "شماره‌ی سفارش" %}: {{ order.order_number|panel_digits }}</p>
   <p class="report-result" role="status"{% if matched %} data-tone="done"{% elif matched is not None %} data-tone="problem"{% endif %}>{% if matched is None %}{% translate "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." %}{% elif matched %}{% translate "شناسه با این سفارش مطابقت دارد." %}{% else %}{% translate "شناسه با این سفارش مطابقت ندارد." %}{% endif %}</p>
   <p class="report-note">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>
   <a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "بازگشت به سفارش" %}</a>
