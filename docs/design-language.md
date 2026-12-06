@@ -322,7 +322,7 @@ A conversational FAQ answer still states money, time and warranty exactly: its c
 | A ready account several people share | «اکانت آماده‌ی اشتراکی»; «پروفایل اختصاصی» only when the profile itself is what is sold | «یک پروفایل اختصاصی» beside «نوع اکانت: اختصاصی» |
 | License and gift card codes | «کد لایسنس», «کد گیفت کارت» | «کد / لایسنس»; «گیفت کارت» as a delivery type |
 | Gift card | «گیفت کارت», two words | «کارت‌های هدیه», «گیفت‌کارت» |
-| The option a buyer picks | on the shop, «مدت اشتراک» or «مبلغ کارت»; in a sentence about what they buy, «محصول» or «اشتراک»; in the panel, «پلن» | «پلن» or «گزینه» to a customer (owner, 2026-12-06) |
+| The option a buyer picks | on the shop, «مدت اشتراک» or «مبلغ کارت»; in a sentence about what they buy, «محصول» or «اشتراک»; in the panel, «پلن» | «پلن» to a customer; «گزینه» as the name of what they buy (owner, 2026-12-06) |
 | How long delivery takes | to the customer, «زمان تحویل»; to the operator, «مهلت تحویل» | «مهلت هر محصول» to a customer |
 | Warranty | «گارانتی», always with its length and starting point | «پشتیبانی: تا پایان دوره» as a specification |
 | Refund | to the customer, «بازگشت وجه», always with its condition; to the operator, «بازپرداخت» | «ضمانت بازگشت وجه», «پول برمی‌گرده» |
