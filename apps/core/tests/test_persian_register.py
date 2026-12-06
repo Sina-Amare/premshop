@@ -65,7 +65,10 @@ BANNED = [
     (r"در اختیار (?:کسی|دیگران) (?:نگذارید|قرار ندهید)", "«به کسی ندهید»"),
     # English carried over word for word: «allowed count», «sent emails», «was not read»
     # (docs/design-language.md, How a translated line gives itself away).
-    (r"(?:تعداد|سقف|دفعات) مجاز", "the limit as a person says it: «ظرفیت این کد تخفیف تمام شده است»"),
+    (
+        r"(?:تعداد|سقف|دفعات) مجاز",
+        "the limit as a person says it: «ظرفیت این کد تخفیف تمام شده است»",
+    ),
     (r"ارسالی", "«فرستاده‌شده»"),
     (r"خوانده نشد(?![\w‌])", "who could not read it: «نتوانستیم … بخوانیم»"),
     # ZWNJ, the mistake that makes Persian look machine-set.
