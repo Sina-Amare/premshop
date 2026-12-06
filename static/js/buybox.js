@@ -78,7 +78,7 @@
       if (event && event.type === 'change') settle();
       steppers(max);
       if (limit) {
-        var text = max > 0 ? 'از این گزینه تا ' + String(max).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }) + ' مورد می‌توانید بخرید.' : 'از این گزینه بیشتر نمی‌توانید بخرید.';
+        var text = max > 0 ? 'از این محصول تا ' + String(max).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }) + ' عدد می‌توانید بخرید.' : 'از این محصول بیشتر نمی‌توانید بخرید.';
         if (limit.textContent !== text) limit.textContent = text;
         limit.hidden = qtyRow.hidden && max > 0;
       }

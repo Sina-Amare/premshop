@@ -27,7 +27,7 @@ def test_the_product_quantity_takes_persian_digits_and_settles_into_range(
         field.fill("99")
         field.press("Tab")
         expect(field).to_have_value(str(limit))
-        expect(page.locator("#qty-limit")).not_to_contain_text("عدد")
+        expect(page.locator("#qty-limit")).to_have_text("از این محصول تا ۳ عدد می‌توانید بخرید.")
 
         field.fill("")
         field.press("Tab")
@@ -68,7 +68,7 @@ def test_the_cart_quantity_takes_persian_digits_and_a_wrong_count_is_refused_in_
         field.press("Enter")
         error = page.locator(f'[data-cart-plan="{plan.pk}"] .cart-line__error')
         expect(error).to_be_visible()
-        expect(error).to_contain_text("سقف خرید این گزینه")
+        expect(error).to_contain_text("از این محصول تا ")
         expect(field).to_have_value("999")
     finally:
         context.close()

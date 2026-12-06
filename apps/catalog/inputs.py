@@ -15,7 +15,7 @@ def normalize_customer_input(kind: str, value: str | None) -> str:
     value = unicodedata.normalize("NFC", value.strip())
     if kind == "none":
         if value:
-            raise ValidationError("این گزینه به اطلاعات فعال‌سازی نیاز ندارد.")
+            raise ValidationError("این محصول به اطلاعات فعال‌سازی نیاز ندارد.")
         return ""
     if kind == "email":
         try:

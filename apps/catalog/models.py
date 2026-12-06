@@ -1466,7 +1466,7 @@ class Plan(ChecksNameTheirField, PageRow):
             or ASKS_FOR_A_SECRET.search(normalize_for_search(self.customer_input_label))
         ):
             raise ValidationError(
-                "گزینه‌ی «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید. برای ادامه‌ی"
+                "محصول «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید. برای ادامه‌ی"
                 " خرید، آن را از سبد خرید حذف کنید.",
                 params={"plan": str(self)},
             )

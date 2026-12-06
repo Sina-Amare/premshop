@@ -87,7 +87,7 @@ def _validate_quantity(plan: Plan, quantity: int, *, renewing: bool = False) -> 
     if type(quantity) is not int or quantity < 1:
         raise ValidationError("تعداد خرید باید دست‌کم یک باشد.")
     if quantity > limit:
-        raise ValidationError(f"سقف خرید این گزینه در هر سفارش {to_persian_digits(limit)} است.")
+        raise ValidationError(f"از این محصول تا {to_persian_digits(limit)} عدد می‌توانید بخرید.")
 
 
 def _capacity(plan: Plan) -> int:
@@ -104,7 +104,7 @@ def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
     if quantity > available:
         if not available:
             raise ValidationError("این محصول فعلاً موجود نیست.")
-        raise ValidationError(f"از این گزینه فقط {to_persian_digits(available)} تا موجود است.")
+        raise ValidationError(f"از این محصول فقط {to_persian_digits(available)} عدد موجود است.")
 
 
 @transaction.atomic
@@ -115,7 +115,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
         plan.validate_input_configuration()
     except ValidationError:
         raise ValidationError(
-            "گزینه‌ی «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید.",
+            "محصول «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید.",
             params={"plan": str(plan)},
         ) from None
     _validate_quantity(plan, quantity)
