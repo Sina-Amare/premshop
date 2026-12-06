@@ -14,6 +14,7 @@ from decimal import Decimal
 
 import jdatetime
 from django.utils import timezone, translation
+from django.utils.translation import gettext
 
 PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
 _LATIN_TO_PERSIAN = str.maketrans("0123456789", PERSIAN_DIGITS)
@@ -33,6 +34,21 @@ JALALI_MONTHS = (
     "بهمن",
     "اسفند",
 )
+# The English panel's names for the same months, as Iranians write them in Latin letters.
+JALALI_MONTHS_EN = (
+    "Farvardin",
+    "Ordibehesht",
+    "Khordad",
+    "Tir",
+    "Mordad",
+    "Shahrivar",
+    "Mehr",
+    "Aban",
+    "Azar",
+    "Dey",
+    "Bahman",
+    "Esfand",
+)
 
 
 def to_persian_digits(value: object) -> str:
@@ -40,12 +56,16 @@ def to_persian_digits(value: object) -> str:
     return str(value).translate(_LATIN_TO_PERSIAN)
 
 
+def panel_is_english() -> bool:
+    """Whether the panel is being read in English. The shop pages always run in Persian,
+    so this is false for every customer-facing rendering."""
+    return not (translation.get_language() or "fa").startswith("fa")
+
+
 def to_panel_digits(value: object) -> str:
     """Persian digits while the panel speaks Persian, the plain ones on its English side,
     where Django's own counts and page numbers are already Latin."""
-    if (translation.get_language() or "fa").startswith("fa"):
-        return to_persian_digits(value)
-    return str(value)
+    return str(value) if panel_is_english() else to_persian_digits(value)
 
 
 def to_latin_digits(value: str) -> str:
@@ -74,6 +94,22 @@ def format_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
     return f"{rendered} تومان" if with_unit else rendered
 
 
+def panel_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
+    """format_toman for the operator panel: its English side writes «200,000 toman»."""
+    if not panel_is_english():
+        return format_toman(amount, with_unit=with_unit)
+    if with_unit and int(amount) == 0:
+        return gettext("رایگان")
+    rendered = f"{int(amount):,}"
+    return f"{rendered} {gettext('تومان')}" if with_unit else rendered
+
+
+def _clock(seconds: int) -> str:
+    hours, rest = divmod(max(0, int(seconds)), 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
 def format_clock(seconds: int) -> str:
     """Hours, minutes and seconds left, the hours uncapped: «۱۴۸:۴۴:۰۶».
 
@@ -82,9 +118,7 @@ def format_clock(seconds: int) -> str:
     and «۰:۰۸:۴۰» reads as a stray digit; «۰۰:۰۸:۴۰» is unambiguous and is
     the shape Iranian shops use.
     """
-    hours, rest = divmod(max(0, int(seconds)), 3600)
-    minutes, secs = divmod(rest, 60)
-    return to_persian_digits(f"{hours:02d}:{minutes:02d}:{secs:02d}")
+    return to_persian_digits(_clock(seconds))
 
 
 def format_offer_clock(seconds: int) -> str:
@@ -101,15 +135,16 @@ def format_countdown(seconds: int) -> str:
     Under a day: a clock, down to the second. Above it: days and hours — in
     the operator panel a clock reading ۴۱۲:۰۶:۵۵ is a number, not a deadline.
     The hour is dropped from «۳ روز» when it is zero, because «۳ روز و ۰ ساعت»
-    reads as a bug.
+    reads as a bug. Only the panel shows it, so its English side gets «3 d 2 h».
     """
     seconds = max(0, int(seconds))
-    if seconds >= 86400:
-        days, hours = divmod(seconds // 3600, 24)
-        if not hours:
-            return f"{to_persian_digits(days)} روز"
-        return f"{to_persian_digits(days)} روز و {to_persian_digits(hours)} ساعت"
-    return format_clock(seconds)
+    if seconds < 86400:
+        return to_panel_digits(_clock(seconds))
+    days, hours = divmod(seconds // 3600, 24)
+    figures = {"days": to_panel_digits(days), "hours": to_panel_digits(hours)}
+    if not hours:
+        return gettext("%(days)s روز") % figures
+    return gettext("%(days)s روز و %(hours)s ساعت") % figures
 
 
 def to_jalali(value: datetime | date) -> jdatetime.date:
@@ -128,3 +163,20 @@ def format_jalali(value: datetime | date | None, *, with_month_name: bool = True
     if with_month_name:
         return to_persian_digits(f"{jalali.day} {JALALI_MONTHS[jalali.month - 1]} {jalali.year}")
     return to_persian_digits(f"{jalali.year}/{jalali.month:02d}/{jalali.day:02d}")
+
+
+def panel_jalali(value: datetime | date | None, *, with_month_name: bool = True) -> str:
+    """format_jalali for the operator panel: its English side writes «15 Azar 1405»."""
+    if value is None or not panel_is_english():
+        return format_jalali(value, with_month_name=with_month_name)
+    jalali = to_jalali(value)
+    if with_month_name:
+        return f"{jalali.day} {JALALI_MONTHS_EN[jalali.month - 1]} {jalali.year}"
+    return f"{jalali.year}/{jalali.month:02d}/{jalali.day:02d}"
+
+
+def panel_moment(value: datetime, *, seconds: bool = False) -> str:
+    """A date and its Tehran time, «۱۵ آذر ۱۴۰۵، ۱۲:۱۱» or «15 Azar 1405, 12:11»."""
+    local = timezone.localtime(value) if timezone.is_aware(value) else value
+    clock = to_panel_digits(local.strftime("%H:%M:%S" if seconds else "%H:%M"))
+    return f"{panel_jalali(local)}{', ' if panel_is_english() else '، '}{clock}"

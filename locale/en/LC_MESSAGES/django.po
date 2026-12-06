@@ -3126,3 +3126,12 @@ msgstr "Order item status change"
 
 msgid "تغییرهای وضعیت محصول سفارش"
 msgstr "Order item status changes"
+
+msgid "رایگان"
+msgstr "Free"
+
+msgid "%(days)s روز"
+msgstr "%(days)s d"
+
+msgid "%(days)s روز و %(hours)s ساعت"
+msgstr "%(days)s d %(hours)s h"
