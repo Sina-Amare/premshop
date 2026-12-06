@@ -1,1 +1,1 @@
-{% load fa %}پیامک‌های کد ورود به {{ sent|fa_digits }} رسید
+{% load fa %}ارسال پیامک به {{ sent|fa_digits }} رسید

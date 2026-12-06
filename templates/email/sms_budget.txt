@@ -1,10 +1,8 @@
 {% load fa %}PremShop
-———
-
-تا {{ at|jalali }}، ساعت {{ at|time:"H:i"|fa_digits }}، {{ sent|fa_digits }} پیامک کد ورود فرستادیم.
-با رسیدن به {{ ceiling|fa_digits }} ارسال، پیامک کد ورود تا پایان همان بازه‌ی ۲۴ ساعته متوقف می‌شود.
+ارسال پیامک به {{ sent|fa_digits }} رسید
+تا {{ at|jalali }}، ساعت {{ at|time:"H:i"|fa_digits }}، {{ sent|fa_digits }} پیامک کد ورود و نمایش تحویل فرستادیم.
+با رسیدن به {{ ceiling|fa_digits }} پیامک، ارسال پیامک کد تا پایان همین بازه‌ی ۲۴ ساعته متوقف می‌شود.
+پیامک‌های فرستاده‌شده: {{ sent|fa_digits }} از {{ ceiling|fa_digits }}
 جزئیات ارسال را در پنل SMS.ir ببینید.
 
-———
-پشتیبانی در تلگرام: {{ support.telegram }}
 premshop.ir

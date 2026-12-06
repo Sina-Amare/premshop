@@ -221,7 +221,7 @@ def test_resend_replaces_code_without_disclosing_it_or_activating_a_failed_send(
         assert all(value != second for value in record.values())
     with time_machine.travel(now + timedelta(seconds=122), tick=False):
         with patch("apps.orders.proof.send_templated_email", return_value=0):
-            with pytest.raises(ValidationError):
+            with pytest.raises(ValidationError, match="ارسال کد ناموفق بود"):
                 request_code(order, buyer)
         assert confirm(order, buyer, second)
 
@@ -733,7 +733,7 @@ def test_a_refused_sms_keeps_no_code_and_logs_why_without_the_number(
     order, _ = delivered(buyer, plan, operator)
     give_phone(order, buyer)
     with patch("apps.core.sms.send_code", side_effect=sms.SmsNotSent(503, 7)):
-        with pytest.raises(ValidationError, match="پیامک"):
+        with pytest.raises(ValidationError, match="ارسال پیامک ناموفق بود"):
             proof().request_code(
                 order_id=order.pk, actor=buyer, session_key=SESSION, ip="127.0.0.1", channel="sms"
             )

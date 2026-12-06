@@ -1,4 +1,5 @@
-{% load fa %}درخواست تعویض مشتری
+{% load fa %}PremShop
+درخواست تعویض مشتری
 شماره‌ی سفارش: {{ order_number|fa_digits }}
 محصول: {{ product_name }}
 دلیل درخواست: {{ reason }}
@@ -6,4 +7,4 @@
 مشاهده‌ی سفارش در پنل:
 {{ panel_url }}
 
-پشتیبانی در تلگرام: {{ support.telegram }}
+premshop.ir

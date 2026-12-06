@@ -1,17 +1,18 @@
 {% extends "email/base.html" %}{% load fa %}
 {% block title %}{% if state == "linked" %}تلگرام وصل شد{% else %}تلگرام جدا شد{% endif %}{% endblock %}
-{% block preheader %}{% if state == "linked" %}تلگرام به حساب شما وصل شد.{% else %}تلگرام از حساب شما جدا شد.{% endif %}{% endblock %}
+{% block preheader %}{% if state == "linked" %}حساب تلگرام {{ telegram }} به حساب کاربری شما وصل شد.{% elif state == "moved" %}حساب تلگرام {{ telegram }} به حساب کاربری دیگری منتقل شد.{% else %}اتصال تلگرام از حساب کاربری شما قطع شد.{% endif %}{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if state == "linked" %}تلگرام وصل شد{% else %}تلگرام جدا شد{% endif %}</h1>
 {% if state == "linked" %}
-<p style="font-size:16px;line-height:1.95;color:#57534E;">تلگرام <bdi dir="ltr">{{ telegram }}</bdi> در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب شما وصل شد.</p>
-<p style="font-size:16px;line-height:1.95;color:#57534E;">اگر خودتان تلگرام را وصل نکرده‌اید، اتصال تلگرام را از <a href="{{ account_url }}" style="color:#2459D3;">صفحه‌ی حساب کاربری</a> قطع کنید.</p>
+<p>حساب تلگرام <bdi dir="ltr">{{ telegram }}</bdi> در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب کاربری شما وصل شد.</p>
+<p>اگر خودتان آن را وصل نکرده‌اید، اتصال تلگرام را از صفحه‌ی حساب کاربری قطع کنید.</p>
+{% include "email/_button.html" with url=account_url label="مدیریت اتصال تلگرام" %}
 {% elif state == "moved" %}
-<p style="font-size:16px;line-height:1.95;color:#57534E;">تلگرام <bdi dir="ltr">{{ telegram }}</bdi> در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب دیگری در PremShop منتقل شد.</p>
-<p style="font-size:16px;line-height:1.95;color:#57534E;">اگر خودتان این تغییر را انجام نداده‌اید، در تلگرام به پشتیبانی پیام بدهید.</p>
+<p>حساب تلگرام <bdi dir="ltr">{{ telegram }}</bdi> در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب کاربری دیگری در PremShop منتقل شد.</p>
+<p>اگر خودتان این کار را نکرده‌اید، در تلگرام به پشتیبانی پیام بدهید.</p>
 {% else %}
-<p style="font-size:16px;line-height:1.95;color:#57534E;">تلگرام{% if telegram %} <bdi dir="ltr">{{ telegram }}</bdi>{% endif %} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} از حساب شما جدا شد.</p>
-<p style="font-size:16px;line-height:1.95;color:#57534E;">اگر خودتان این تغییر را انجام نداده‌اید، در تلگرام به پشتیبانی پیام بدهید.</p>
+<p>{% if telegram %}حساب تلگرام <bdi dir="ltr">{{ telegram }}</bdi>{% else %}حساب تلگرامتان{% endif %} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} از حساب کاربری شما جدا شد.</p>
+<p>اگر خودتان این کار را نکرده‌اید، در تلگرام به پشتیبانی پیام بدهید.</p>
 {% endif %}
-<p style="font-size:16px;line-height:1.95;color:#57534E;">پشتیبانی PremShop هیچ‌وقت رمز عبور یا کد ورود شما را نمی‌خواهد.</p>
+<p style="margin:18px 0 0 0;font-size:13px;line-height:1.8;color:#71717A;">پشتیبانی PremShop هیچ‌وقت رمز عبور یا کد ورود شما را نمی‌خواهد.</p>
 {% endblock %}

@@ -132,8 +132,23 @@ def enqueue_event(
         )
     elif template_name == "item_cancelled":
         # An unpaid order's cancellation: no payment, so no refund line, and every product.
+        # Read the reason from the item that triggered this event, not items[0], which on a
+        # legacy order may have been cancelled earlier for a different reason.
         context["products"] = list(dict.fromkeys(one.product_snapshot["name"] for one in items))
-        context["cancel_reason"] = items[0].cancel_reason
+        trigger_item_id = (
+            OrderItemEvent.objects.filter(pk=int(occurrence_id))
+            .values_list("order_item_id", flat=True)
+            .first()
+            if isinstance(occurrence_id, int)
+            or (
+                isinstance(occurrence_id, str)
+                and occurrence_id.isascii()
+                and occurrence_id.isdigit()
+            )
+            else None
+        )
+        trigger = next((one for one in items if one.pk == trigger_item_id), items[0])
+        context["cancel_reason"] = trigger.cancel_reason
     if template_name in ("item_cancelled", "item_refunded"):
         refund = getattr(items[0], "refund", None) if item_id is not None else None
         context["amount"] = refund.amount if refund is not None else 0

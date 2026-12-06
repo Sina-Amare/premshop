@@ -200,10 +200,28 @@ def test_cancelled_is_owed_and_refunded_is_only_after_execution(buyer, plan, ope
 def test_an_unpaid_cancellation_is_one_message_for_the_whole_order(
     buyer, plan, operator, telegram, path
 ):
+    from apps.catalog.models import Plan, Product
+
     linked(buyer)
-    plan.max_quantity = 2
-    plan.save()
-    order = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 2)])
+    second_product = Product.objects.create(
+        category=plan.product.category,
+        name="گیفت کارت ۱۰ دلاری Apple",
+        slug=f"apple-gift-{path}",
+        delivery_hours=12,
+        status="active",
+    )
+    second_plan = Plan.objects.create(
+        product=second_product,
+        title="۱۰ دلاری",
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
+        cost_price=Decimal("400000"),
+        sale_price=Decimal("500000"),
+    )
+    order = orders.place_order(
+        user=buyer,
+        lines=[orders.OrderLine(plan, 1), orders.OrderLine(second_plan, 1)],
+    )
     if path == "customer":
         orders.cancel_unpaid_order(order_id=order.pk, actor=buyer)
     elif path == "operator":
@@ -216,16 +234,129 @@ def test_an_unpaid_cancellation_is_one_message_for_the_whole_order(
     # One cancellation the customer lived through: one email and one bot message, not one per unit.
     email = rows("item_cancelled").get(channel="email")
     bot = rows("item_cancelled").get(channel="telegram")
+    assert email.recipient == order.placement_email
     assert email.subject == f"سفارش {to_persian_digits(order.order_number)} لغو شد"
     said = {
         "expiry": "مهلت ۲۴ ساعته‌ی پرداخت تمام شد.",
         "operator": "پشتیبانی سفارش را پیش از ثبت پرداخت لغو کرد.",
-        "customer": "سفارش به درخواست شما پیش از پرداخت لغو شد.",
+        "customer": "این سفارش را پیش از پرداخت لغو کردید.",
     }[path]
     state = "پایان مهلت پرداخت" if path == "expiry" else "لغوشده"
-    for body in (email.text_body, email.html_body, bot.text_body):
+    from django.utils.html import strip_tags
+
+    for body in (email.text_body, strip_tags(email.html_body), bot.text_body):
         assert "در انتظار واریز" not in body and "بازگشت وجه" not in body
-        assert said in body and state in body and "سرویس نمونه" in body
+        assert said in body and state in body
+        assert "سرویس نمونه" in body and "گیفت کارت ۱۰ دلاری Apple" in body
+    if path == "operator":
+        for body in (email.text_body, strip_tags(email.html_body)):
+            assert "برای اطلاع از دلیل" in body
+
+
+def test_unpaid_cancellation_uses_triggering_items_reason_and_keeps_all_products(
+    buyer, plan, operator, telegram
+):
+    """On a legacy order whose first item was cancelled earlier for a different reason,
+    cancelling the remaining unpaid item must report the triggering item's reason while
+    keeping every product on the order."""
+    from django.utils.html import strip_tags
+
+    from apps.catalog.models import Plan, Product
+    from apps.orders.models import OrderItem
+
+    linked(buyer)
+    second_product = Product.objects.create(
+        category=plan.product.category,
+        name="اشتراک یک‌ماهه‌ی ChatGPT Plus",
+        slug="chatgpt-legacy-cancel",
+        delivery_hours=12,
+        status="active",
+    )
+    second_plan = Plan.objects.create(
+        product=second_product,
+        title="۱ ماهه",
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
+        cost_price=Decimal("400000"),
+        sale_price=Decimal("500000"),
+    )
+    order = orders.place_order(
+        user=buyer,
+        lines=[orders.OrderLine(plan, 1), orders.OrderLine(second_plan, 1)],
+    )
+    first_item = order.items.order_by("pk").first()
+    OrderItem.objects.filter(pk=first_item.pk).update(
+        status=OrderItem.Status.CANCELLED,
+        cancel_reason=OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT,
+    )
+
+    orders.cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو باقی سفارش")
+
+    email = rows("item_cancelled").get(channel="email")
+    bot = rows("item_cancelled").get(channel="telegram")
+    assert email.recipient == order.placement_email
+    for body in (email.text_body, strip_tags(email.html_body), bot.text_body):
+        assert "پشتیبانی سفارش را پیش از ثبت پرداخت لغو کرد." in body
+        assert "لغو کردید" not in body
+        assert "به درخواست شما" not in body
+        assert "بازگشت وجه" not in body
+        assert "سرویس نمونه" in body and "اشتراک یک‌ماهه‌ی ChatGPT Plus" in body
+
+
+def test_cancellation_and_refund_messages_distinguish_unpaid_owed_sent_and_zero(
+    buyer, plan, operator
+):
+    """Unpaid cancellation, paid refund owed, refund sent and paid zero-refund each state
+    the right recipient, amount, trigger and next action in both email parts."""
+    unpaid = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 1)])
+    orders.cancel_unpaid_order(order_id=unpaid.pk, actor=buyer)
+    unpaid_row = rows("item_cancelled").get(order=unpaid)
+    assert unpaid_row.recipient == unpaid.placement_email
+    for body in (unpaid_row.text_body, unpaid_row.html_body):
+        assert "این سفارش را پیش از پرداخت لغو کردید." in body
+        assert "بازگشت وجه" not in body and "تومان" not in body
+
+    owed_order, owed_item = queued(buyer, plan, operator)
+    cancel(owed_item, operator)
+    owed_refund = Refund.objects.get(order_item=owed_item)
+    owed_row = rows("item_cancelled").get(order=owed_order)
+    assert owed_row.recipient == owed_order.placement_email
+    for body in (owed_row.text_body, owed_row.html_body):
+        assert toman_plain(owed_refund.amount) in body
+        assert "نتوانستیم این محصول را تهیه کنیم" in body
+        assert "شماره‌ی کارت یا شبای حسابی به نام خودتان" in body
+
+    execute_refunds(
+        order_id=owed_order.pk,
+        refund_ids=[owed_refund.pk],
+        actor=operator,
+        amount=owed_refund.amount,
+        destination_kind="card",
+        destination_last4="2468",
+        bank_ref="SECRET-REF",
+        executed_at=timezone.now(),
+    )
+    sent_row = rows("item_refunded").get(order=owed_order)
+    assert sent_row.recipient == owed_order.placement_email
+    for body in (sent_row.text_body, sent_row.html_body):
+        assert f"{toman_plain(owed_refund.amount)} تومان را به حسابتان برگرداندیم." in body
+        assert "شماره‌ی کارت یا شبای" not in body
+
+    type(plan.product).objects.filter(pk=plan.product_id).update(warranty="full_period")
+    type(plan).objects.filter(pk=plan.pk).update(sale_price=Decimal("1"))
+    plan.refresh_from_db()
+    with tehran(2026, 11, 3):
+        zero_order, zero_item = queued(buyer, plan, operator)
+        deliver(zero_item, operator, expires_at=date(2026, 12, 2))
+    with tehran(2026, 12, 2):
+        claim(zero_item, operator, reason="stopped_early")
+        cancel(zero_item, operator, "warranty_refund")
+    zero_row = rows("item_cancelled").get(order=zero_order)
+    assert zero_row.recipient == zero_order.placement_email
+    assert not Refund.objects.filter(order_item=zero_item).exists()
+    for body in (zero_row.text_body, zero_row.html_body):
+        assert "این خرید بازگشت وجهی ندارد." in body
+        assert "شماره‌ی کارت یا شبای" not in body
 
 
 def test_each_notice_names_its_state_in_words_and_colour(buyer, plan, operator, telegram):

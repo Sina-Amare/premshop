@@ -1,13 +1,14 @@
 {% load fa %}PremShop
-———
-
-{% if state == "linked" %}تلگرام {{ telegram }} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب شما وصل شد.
-اگر خودتان تلگرام را وصل نکرده‌اید، اتصال تلگرام را از صفحه‌ی حساب کاربری قطع کنید.
-{{ account_url }}{% elif state == "moved" %}تلگرام {{ telegram }} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب دیگری در PremShop منتقل شد.
-اگر خودتان این تغییر را انجام نداده‌اید، در تلگرام به پشتیبانی پیام بدهید.{% else %}تلگرام{% if telegram %} {{ telegram }}{% endif %} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} از حساب شما جدا شد.
-اگر خودتان این تغییر را انجام نداده‌اید، در تلگرام به پشتیبانی پیام بدهید.{% endif %}
+{% if state == "linked" %}تلگرام وصل شد
+حساب تلگرام {{ telegram }} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب کاربری شما وصل شد.
+اگر خودتان آن را وصل نکرده‌اید، اتصال تلگرام را از صفحه‌ی حساب کاربری قطع کنید.
+مدیریت اتصال تلگرام:
+{{ account_url }}{% elif state == "moved" %}تلگرام جدا شد
+حساب تلگرام {{ telegram }} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} به حساب کاربری دیگری در PremShop منتقل شد.
+اگر خودتان این کار را نکرده‌اید، در تلگرام به پشتیبانی پیام بدهید.{% else %}تلگرام جدا شد
+{% if telegram %}حساب تلگرام {{ telegram }}{% else %}حساب تلگرامتان{% endif %} در {{ changed_at|jalali }}، ساعت {{ changed_at|time:"H:i"|fa_digits }} از حساب کاربری شما جدا شد.
+اگر خودتان این کار را نکرده‌اید، در تلگرام به پشتیبانی پیام بدهید.{% endif %}
 پشتیبانی PremShop هیچ‌وقت رمز عبور یا کد ورود شما را نمی‌خواهد.
 
-———
 پشتیبانی در تلگرام: {{ support.telegram }}
 premshop.ir

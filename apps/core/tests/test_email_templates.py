@@ -93,13 +93,60 @@ def test_email_does_not_request_google_fonts(name):
     assert "fonts.gstatic.com" not in html
 
 
+EMAIL_VARIANTS: dict[str, tuple[str, dict[str, object]]] = {
+    **{name: (name, context) for name, context in EMAIL_PREVIEWS.items()},
+    "telegram_changed_unlinked": (
+        "telegram_changed",
+        {**EMAIL_PREVIEWS["telegram_changed"], "state": "unlinked"},
+    ),
+    "telegram_changed_moved": (
+        "telegram_changed",
+        {**EMAIL_PREVIEWS["telegram_changed"], "state": "moved"},
+    ),
+    "item_cancelled_unpaid_customer": (
+        "item_cancelled",
+        {
+            "order_number": 14050217,
+            "order_url": "https://premshop.ir/account/orders/14050217/",
+            "amount": 0,
+            "products": ["اشتراک یک‌ماهه‌ی ChatGPT Plus", "گیفت کارت ۱۰ دلاری Apple"],
+            "cancel_reason": "customer_before_payment",
+            "pill_state": "cancelled",
+        },
+    ),
+    "item_cancelled_unpaid_operator": (
+        "item_cancelled",
+        {
+            "order_number": 14050217,
+            "order_url": "https://premshop.ir/account/orders/14050217/",
+            "amount": 0,
+            "products": ["اشتراک یک‌ماهه‌ی ChatGPT Plus", "گیفت کارت ۱۰ دلاری Apple"],
+            "cancel_reason": "operator",
+            "pill_state": "cancelled",
+        },
+    ),
+    "item_cancelled_unpaid_expired": (
+        "item_cancelled",
+        {
+            "order_number": 14050217,
+            "order_url": "https://premshop.ir/account/orders/14050217/",
+            "amount": 0,
+            "products": ["اشتراک یک‌ماهه‌ی ChatGPT Plus", "گیفت کارت ۱۰ دلاری Apple"],
+            "cancel_reason": "expired",
+            "pill_state": "expired",
+        },
+    ),
+}
+
+
 @pytest.mark.browser
-@pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
+@pytest.mark.parametrize("case", sorted(EMAIL_VARIANTS))
 @pytest.mark.parametrize("width", [390, 1440])
-def test_email_fallback_layout_remains_readable(browser, name, width, tmp_path):
+def test_email_fallback_layout_remains_readable(browser, case, width, tmp_path):
     from playwright.sync_api import expect
 
-    _, _, html = render_email(name, EMAIL_PREVIEWS[name])
+    name, variant_context = EMAIL_VARIANTS[case]
+    _, _, html = render_email(name, variant_context)
     context = browser.new_context(viewport={"width": width, "height": 1000})
     page = context.new_page()
     requests = []
@@ -109,15 +156,20 @@ def test_email_fallback_layout_remains_readable(browser, name, width, tmp_path):
         expect(page.locator("h1")).to_be_visible()
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        # A status pill inside an order notice must stay on one line even at 390px.
+        pill = page.locator("span[style*='border-radius:999px']")
+        if pill.count():
+            box = pill.first.bounding_box()
+            assert box and box["height"] < 42, f"status pill wrapped in {case} at {width}px: {box}"
         assert not requests
-        page.screenshot(path=str(tmp_path / f"email-{name}-{width}.png"), full_page=True)
+        page.screenshot(path=str(tmp_path / f"email-{case}-{width}.png"), full_page=True)
         page.emulate_media(color_scheme="dark")
         expect(page.locator("h1")).to_be_visible()
-        page.screenshot(path=str(tmp_path / f"email-{name}-{width}-dark.png"), full_page=True)
+        page.screenshot(path=str(tmp_path / f"email-{case}-{width}-dark.png"), full_page=True)
         # Client colour inversion has no common CSS API. This records a full inversion
         # while the real-client pass checks the transformations each inbox applies.
         page.add_style_tag(content="html { filter: invert(1); }")
-        page.screenshot(path=str(tmp_path / f"email-{name}-{width}-inverted.png"), full_page=True)
+        page.screenshot(path=str(tmp_path / f"email-{case}-{width}-inverted.png"), full_page=True)
     finally:
         context.close()
 
@@ -282,3 +334,51 @@ def test_security_notice_names_support_instead_of_denying_site_signin(name):
     for body in (text, strip_tags(html)):
         assert "پشتیبانی PremShop هیچ‌وقت رمز عبور یا کد ورود شما را نمی‌خواهد." in body
         assert "کد شما را نمی‌پرسد" not in body
+
+
+def test_sms_budget_covers_both_code_sms_kinds_with_count_ceiling_and_tehran_time():
+    """SMS_DAILY_BUDGET counts and stops both sign-in and delivery-code SMS; the operator
+    alert must not claim only sign-in codes, and must print Tehran local time."""
+    subject, text, html = render_email("sms_budget", EMAIL_PREVIEWS["sms_budget"])
+    assert "کد ورود" not in subject
+    assert "۱۰۰" in subject
+    for body in (text, html):
+        assert "۱۰۰" in body and "۳۰۰" in body
+        assert "۱۴:۳۲" in body
+        assert "کد ورود و نمایش تحویل" in body
+        assert "—" not in body
+
+
+@pytest.mark.parametrize(
+    "state,handle,expected",
+    [
+        ("linked", "@premshop_customer", "به حساب کاربری شما وصل شد"),
+        ("moved", "@premshop_customer", "به حساب کاربری دیگری در PremShop منتقل شد"),
+        ("unlinked", "@premshop_customer", "از حساب کاربری شما جدا شد"),
+        ("unlinked", "", "حساب تلگرامتان"),
+    ],
+)
+def test_telegram_changed_variants_render_tehran_time_glossary_and_action(state, handle, expected):
+    context = {**EMAIL_PREVIEWS["telegram_changed"], "state": state, "telegram": handle}
+    subject, text, html = render_email("telegram_changed", context)
+    assert "حساب کاربری" in subject
+    for body in (text, html):
+        assert expected in body
+        assert "۱۴:۳۲" in body
+        assert "پشتیبانی PremShop هیچ‌وقت رمز عبور یا کد ورود شما را نمی‌خواهد." in body
+        assert "—" not in body
+    if state == "linked":
+        assert context["account_url"] in text and context["account_url"] in html
+
+
+def test_customer_claim_has_preheader_facts_button_and_tehran_time():
+    subject, text, html = render_email("customer_claim", EMAIL_PREVIEWS["customer_claim"])
+    assert "۱۴۰۵۰۲۱۷" in subject
+    assert EMAIL_PREVIEWS["customer_claim"]["product_name"] in html.split("</h1>", 1)[0]
+    for body in (text, html):
+        assert "۱۴۰۵۰۲۱۷" in body
+        assert EMAIL_PREVIEWS["customer_claim"]["product_name"] in body
+        assert EMAIL_PREVIEWS["customer_claim"]["reason"] in body
+        assert "۱۴:۳۲" in body
+        assert EMAIL_PREVIEWS["customer_claim"]["panel_url"] in body
+    assert 'bgcolor="#2459D3"' in html
