@@ -49,7 +49,7 @@ def test_selected_scope_caps_fixed_discount_and_tests_minimum_before_the_code(bu
         ({"is_active": False}, "غیرفعال است"),
         ({"valid_from": timezone.now() + timedelta(days=1)}, "هنوز شروع نشده"),
         ({"valid_until": timezone.now() - timedelta(seconds=1)}, "تمام شده"),
-        ({"max_uses": 1, "used_count": 1}, "به تعداد مجاز استفاده رسیده"),
+        ({"max_uses": 1, "used_count": 1}, "ظرفیت این کد تخفیف تمام شده"),
         ({"min_order_amount": 300000}, "مبلغ سفارش باید بیشتر باشد"),
         ({"scope": "selected"}, "شامل محصولات این سفارش"),
     ],
@@ -68,7 +68,7 @@ def test_per_customer_limit_counts_active_history_beyond_the_unpaid_order(buyer,
     DiscountCode.objects.create(code="SAVE", kind="fixed", value=100, per_user_limit=1)
     order = services.place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="SAVE")
     OrderItem.objects.filter(order=order).update(status=OrderItem.Status.QUEUED)
-    with pytest.raises(ValidationError, match="دفعات مجاز"):
+    with pytest.raises(ValidationError, match="از این کد تخفیف قبلاً استفاده"):
         services.place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="SAVE")
     assert DiscountRedemption.objects.count() == 1
 

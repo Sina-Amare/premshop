@@ -169,10 +169,10 @@ def test_panel_search_needs_the_whole_address(client, django_user_model):
         (0, 799, False, False, False, ""),
         (160, 0, True, False, False, ""),
         (0, 800, True, False, False, ""),
-        (180, 0, True, True, False, "نگه داشته شده"),
-        (0, 900, True, True, False, "نگه داشته شده"),
-        (200, 0, True, True, True, "ارسال ایمیل به سقف مجاز رسیده"),
-        (0, 1000, True, True, True, "ارسال ایمیل به سقف مجاز رسیده"),
+        (180, 0, True, True, False, "نگه داشته‌ایم"),
+        (0, 900, True, True, False, "نگه داشته‌ایم"),
+        (200, 0, True, True, True, "سهمیه‌ی ایمیل تمام شده است"),
+        (0, 1000, True, True, True, "سهمیه‌ی ایمیل تمام شده است"),
     ],
 )
 def test_the_banner_follows_each_limit(
@@ -201,4 +201,4 @@ def test_the_banner_explains_an_accounting_outage_to_staff_only(
     client.force_login(django_user_model.objects.create_superuser("owner@example.test"))
     body = client.get(reverse("admin:index")).content.decode()
     assert "data-mail-quota" in body
-    assert "فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم" in body
+    assert "فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم" in body

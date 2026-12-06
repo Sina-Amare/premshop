@@ -1382,7 +1382,7 @@ def test_a_placeholder_in_a_new_section_keeps_a_live_product_as_it_was(client, o
     response = client.post(change_url(live), data)
 
     assert response.status_code == 200, "a live page took an unfilled placeholder"
-    assert "هنوز پر نشده است" in errors_under(response.content.decode(), f"{row}-body")
+    assert "هنوز جای خالی" in errors_under(response.content.decode(), f"{row}-body")
     assert not live.sections.exists()
 
 
@@ -1397,7 +1397,7 @@ def test_the_plans_own_form_holds_a_live_plan_to_its_placeholders(client, operat
     response = client.post(url, data)
 
     assert response.status_code == 200, "a live plan took an unfilled placeholder"
-    assert "هنوز پر نشده است" in errors_under(response.content.decode(), "title")
+    assert "هنوز جای خالی" in errors_under(response.content.decode(), "title")
     plan.refresh_from_db()
     assert plan.title == "۱ ماهه"
 
@@ -1422,7 +1422,7 @@ def test_publishing_from_the_form_reads_the_rows_it_does_not_show(client, catalo
     response = client.post(change_url(draft), data)
 
     assert response.status_code == 200, "a stored placeholder went live"
-    assert "هنوز پر نشده است" in str(response.context["adminform"].form.non_field_errors())
+    assert "هنوز جای خالی" in str(response.context["adminform"].form.non_field_errors())
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
 
@@ -1498,7 +1498,7 @@ def test_the_bulk_action_names_every_reason_and_publishes_the_rest(client, opera
     )
 
     [error] = [str(m) for m in response.context["messages"] if m.level_tag == "error"]
-    for reason in ("معرفی کوتاه محصول را بنویسید.", "نکات استفاده", "پاسخ: جای خالی"):
+    for reason in ("معرفی کوتاه محصول را بنویسید.", "نکات استفاده", "پاسخ هنوز جای خالی"):
         assert reason in error, error
     draft.refresh_from_db()
     ready.refresh_from_db()
@@ -1540,7 +1540,7 @@ def test_a_refused_publish_lists_its_reasons_at_the_top(client, operator, catalo
     assert readiness, "no list at the top of the refused form"
     assert body.index("panel-readiness") < body.index('name="usage_notes"')
     items = re.findall(r"<li>(.*?)</li>", readiness.group(0), re.S)
-    for reason in ("معرفی کوتاه محصول را بنویسید.", "نکات استفاده", "پاسخ: جای خالی"):
+    for reason in ("معرفی کوتاه محصول را بنویسید.", "نکات استفاده", "پاسخ هنوز جای خالی"):
         assert any(reason in item for item in items), (reason, items)
     assert not any(
         "تا موارد مشخص‌شده کامل نشود، محصول منتشر نمی‌شود" in item for item in items

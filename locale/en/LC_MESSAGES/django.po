@@ -53,8 +53,8 @@ msgstr "Outcome recorded at"
 msgid "زمان درخواست"
 msgstr "Requested at"
 
-msgid "ارسال ایمیل به سقف مجاز رسیده و تا آزاد شدن ظرفیت متوقف است."
-msgstr "The sending limit has been reached. Sending is paused until capacity becomes available."
+msgid "سهمیه‌ی ایمیل تمام شده است. تا آزاد شود، هیچ ایمیلی نمی‌فرستیم."
+msgstr "The email quota is used up. No email goes out until it frees up."
 
 msgid "شروع دوره‌ی بعدی:"
 msgstr "Next period starts:"
@@ -446,11 +446,11 @@ msgstr "%(label)s, time"
 msgid "%(count)s بخش از «%(source)s» به «%(target)s» کپی شد."
 msgstr "%(count)s sections copied from “%(source)s” to “%(target)s”."
 
-msgid "%(kind)s «%(row)s»، "
-msgstr "%(kind)s “%(row)s”, "
+msgid "در %(kind)s «%(row)s»، "
+msgstr "In %(kind)s “%(row)s”, "
 
-msgid "%(where)s%(field)s: جای خالی «%(marker)s» هنوز پر نشده است."
-msgstr "%(where)s%(field)s: the placeholder “%(marker)s” is still unfilled."
+msgid "%(where)s%(field)s هنوز جای خالی «%(marker)s» دارد."
+msgstr "%(where)s%(field)s still has the placeholder “%(marker)s”."
 
 msgid "Markdown ساده: **پررنگ**، فهرست با - یا ۱.، پیوند، جدول و تیتر ###."
 msgstr "Plain Markdown: **bold**, lists with - or 1., links, tables and ### headings."
@@ -650,8 +650,8 @@ msgstr "Before you buy"
 msgid "پیش‌نمایش"
 msgstr "Preview"
 
-msgid "چه چیزهایی می‌گیرید"
-msgstr "What you get"
+msgid "امکانات"
+msgstr "Features"
 
 msgid "کپی بخش‌ها"
 msgstr "Copy sections"
@@ -755,8 +755,8 @@ msgstr "Alternative search names; these do not appear on the product page."
 msgid "بستن"
 msgstr "Close"
 
-msgid "پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند. برای ثبت تغییرات، فرم را ذخیره کنید."
-msgstr "See where each field appears. Previewing does not save changes."
+msgid "اینجا تغییرات را پیش از ذخیره می‌بینید. تا فرم را ذخیره نکنید، در سایت چیزی عوض نمی‌شود."
+msgstr "See your changes before saving. Nothing changes on the site until you save the form."
 
 msgid "تاریخ آخرین بررسی اطلاعات؛ پایین توضیحات محصول"
 msgstr "Last information review date, below the product description"
@@ -770,8 +770,8 @@ msgstr "Order of specification rows"
 msgid "ترتیب پلن‌ها در صفحه‌ی محصول"
 msgstr "Order of plans on the product page"
 
-msgid "تعداد مجاز و اطلاعات لازم برای پلن انتخاب‌شده"
-msgstr "Allowed quantity and details required for the selected plan"
+msgid "حداکثر تعداد و اطلاعات لازم برای پلن انتخاب‌شده"
+msgstr "Maximum quantity and details required for the selected plan"
 
 msgid "تمام‌صفحه"
 msgstr "Full screen"
@@ -845,8 +845,8 @@ msgstr "This product content section; Before buying has a fixed position, others
 msgid "همین سؤال و جواب در سؤال‌های پرتکرار محصول"
 msgstr "This question and answer in the product FAQ"
 
-msgid "پیش‌نمایش به‌روز نشد. خطاهای فرم را اصلاح کنید."
-msgstr "Preview was not refreshed. Correct the form errors."
+msgid "پیش‌نمایش به‌روز نشد. اول این خطاها را درست کنید:"
+msgstr "Preview was not refreshed. Fix these first:"
 
 msgid "پیش‌نمایش به‌روز نشد و نسخه‌ی قبلی همچنان باز است."
 msgstr "Preview was not refreshed. The previous version remains visible."
@@ -2386,8 +2386,8 @@ msgstr "Solar Hijri date, such as 1405/09/15. Blank = no end."
 msgid "تاریخ گزارش به وقت تهران است. هر پرداخت در روز تأییدش آمده است، نه روز واریز مشتری."
 msgstr "Report dates are in Tehran time. Each payment appears on the day it was confirmed, not the day the customer transferred it."
 
-msgid "تعداد ایمیل‌های ارسالی خوانده نشد. تا رفع مشکل فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم. تنظیمات و اتصال پایگاه داده را بررسی کنید."
-msgstr "The email sent count could not be read. Until this is fixed, only security emails will be attempted. Check the settings and database connection."
+msgid "تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم. تنظیمات و اتصال پایگاه داده را ببینید."
+msgstr "The count of sent emails is unavailable, so only security emails go out for now. Check the settings and the database connection."
 
 msgid "جستجو با نشانی کامل ایمیل"
 msgstr "Search by full email address"
@@ -2431,8 +2431,8 @@ msgstr "The identifier does not match this order."
 msgid "شناسه‌ای را که مشتری فرستاده وارد کنید تا معلوم شود سفارش مال اوست. تصویر فاکتور مالکیت یا پرداخت را ثابت نمی‌کند."
 msgstr "Enter the identifier the customer sent to confirm the order is theirs. An invoice image proves neither ownership nor payment."
 
-msgid "ظرفیت باقی‌مانده برای ایمیل‌های امنیتی نگه داشته شده و ایمیل‌های سفارش تا آزاد شدن ظرفیت منتظر می‌مانند."
-msgstr "The remaining capacity is held for security mail, and order emails wait until capacity frees up."
+msgid "باقی‌مانده‌ی سهمیه را برای ایمیل‌های امنیتی نگه داشته‌ایم. ایمیل‌های سفارش در صف می‌مانند تا سهمیه آزاد شود."
+msgstr "What is left of the quota is kept for security emails. Order emails wait in the queue until it frees up."
 
 msgid "فعلاً سفارشی در این فهرست نیست."
 msgstr "No orders in this list right now."
@@ -2455,8 +2455,8 @@ msgstr "Refund amount: none."
 msgid "متن پیام"
 msgstr "Message text"
 
-msgid "متوقف به‌دلیل سقف ارسال"
-msgstr "Stopped by the sending limit"
+msgid "سهمیه پر بود"
+msgstr "Quota was full"
 
 msgid "مطابقت شناسه فقط مالکیت سفارش را نشان می‌دهد، نه پرداخت را."
 msgstr "A match shows only that the order is theirs, not that it was paid."
@@ -2750,8 +2750,8 @@ msgstr "A current SMTP2GO count is unavailable."
 msgid "تاریخ شروع دوره در فروشگاه و SMTP2GO یکی نیست."
 msgstr "The shop and SMTP2GO show different cycle start dates."
 
-msgid "ظرفیت ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم."
-msgstr "SMTP2GO has reached its monthly limit. Only security emails will still be attempted."
+msgid "سهمیه‌ی ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم، اگر SMTP2GO بپذیرد."
+msgstr "SMTP2GO's monthly quota is full. Only security emails go out for now, if SMTP2GO accepts them."
 
 msgid "تمدید"
 msgstr "Renewal"
@@ -2759,14 +2759,14 @@ msgstr "Renewal"
 msgid "ارسال ایمیل"
 msgstr "Email sending"
 
-msgid "ایمیل‌ها عادی ارسال می‌شوند."
-msgstr "Emails are going out normally."
+msgid "ایمیل‌ها مثل همیشه فرستاده می‌شوند."
+msgstr "Emails are going out as usual."
 
 msgid "شمارش فروشگاه و SMTP2GO بیش از ۵ ایمیل با هم فرق دارد."
 msgstr "The shop's count and SMTP2GO's differ by more than 5 emails."
 
-msgid "آخرین خواندن شمارش SMTP2GO ناموفق بود."
-msgstr "The last reading of SMTP2GO's count failed."
+msgid "آخرین بار نتوانستیم شمارش SMTP2GO را بخوانیم."
+msgstr "The last attempt to read SMTP2GO's count failed."
 
 msgid "شمارش SMTP2GO به‌روز نیست."
 msgstr "SMTP2GO's count is out of date."
@@ -2785,8 +2785,8 @@ msgid "خوانده نشده"
 msgstr "Not read yet"
 
 #, python-format
-msgid "ظرفیت روزانه از %(day)s، ساعت %(hour)s آزاد می‌شود و ماه بعد از %(month)s شروع می‌شود."
-msgstr "Daily capacity frees up on %(day)s at %(hour)s, and the next month starts on %(month)s."
+msgid "سهمیه‌ی روزانه از %(day)s، ساعت %(hour)s آزاد می‌شود. سهمیه‌ی ماه بعد از %(month)s شروع می‌شود."
+msgstr "The daily quota frees up on %(day)s at %(hour)s. The next month's quota starts on %(month)s."
 
 msgid "این حساب کاربری حذف نمی‌شود، چون این موردها به آن وابسته‌اند و باید در سابقه‌ی فروش بمانند:"
 msgstr "This account cannot be deleted: these depend on it and must stay in the sales record:"

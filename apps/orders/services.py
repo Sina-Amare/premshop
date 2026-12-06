@@ -1079,12 +1079,12 @@ def _discount(
     if code.valid_until and at >= code.valid_until:
         raise ValidationError("مهلت استفاده از این کد تخفیف تمام شده است.")
     if code.max_uses is not None and code.used_count >= code.max_uses:
-        raise ValidationError("این کد تخفیف به تعداد مجاز استفاده رسیده است.")
+        raise ValidationError("ظرفیت این کد تخفیف تمام شده است.")
     uses = DiscountRedemption.objects.filter(
         discount_code=code, user_id=user_id, released_at__isnull=True
     )
     if code.per_user_limit is not None and uses.count() >= code.per_user_limit:
-        raise ValidationError("از همه‌ی دفعات مجاز این کد تخفیف استفاده کرده‌اید.")
+        raise ValidationError("از این کد تخفیف قبلاً استفاده کرده‌اید.")
     subtotal = sum((line.price * line.quantity for line in lines), Decimal(0))
     if code.min_order_amount is not None and subtotal < code.min_order_amount:
         raise ValidationError("برای استفاده از این کد تخفیف، مبلغ سفارش باید بیشتر باشد.")

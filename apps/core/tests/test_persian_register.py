@@ -63,6 +63,11 @@ BANNED = [
     # reads as a bank form (docs/design-language.md, Written in Persian).
     (r"پریم[‌ ]?شاپ|پرم ?شاپ", "«پرم‌شاپ», with a half-space"),
     (r"در اختیار (?:کسی|دیگران) (?:نگذارید|قرار ندهید)", "«به کسی ندهید»"),
+    # English carried over word for word: «allowed count», «sent emails», «was not read»
+    # (docs/design-language.md, How a translated line gives itself away).
+    (r"(?:تعداد|سقف|دفعات) مجاز", "the limit as a person says it: «ظرفیت این کد تخفیف تمام شده است»"),
+    (r"ارسالی", "«فرستاده‌شده»"),
+    (r"خوانده نشد(?![\w‌])", "who could not read it: «نتوانستیم … بخوانیم»"),
     # ZWNJ, the mistake that makes Persian look machine-set.
     (r"(?<![\w‌])می [اآبپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی]", "a half-space: «می‌…»"),
 ]
@@ -324,6 +329,9 @@ def test_quantities_are_written_in_persian_digits():
         ("کد ورود پریمشاپ", "brand misspelled"),
         ("کد به ربات پرم شاپ رسید.", "brand without its half-space"),
         ("این کد را در اختیار کسی نگذارید.", "translated «do not share»"),
+        ("این کد تخفیف به تعداد مجاز استفاده رسیده است.", "translated «allowed count»"),
+        ("ارسال ایمیل به سقف مجاز رسیده است.", "translated «allowed ceiling»"),
+        ("تعداد ایمیل‌های ارسالی خوانده نشد.", "translated «sent count was not read»"),
     ],
 )
 def test_the_lint_catches_what_it_is_meant_to_catch(text, why):
@@ -346,6 +354,9 @@ def test_the_lint_catches_what_it_is_meant_to_catch(text, why):
         "بررسی‌نشده",
         "کد ورود به پرم‌شاپ: ۴۸۲۱۹۳",
         "این کد را به کسی ندهید.",
+        "ظرفیت این کد تخفیف تمام شده است.",
+        "تعداد ایمیل‌های فرستاده‌شده در دسترس نیست.",
+        "خوانده نشده",
     ],
 )
 def test_the_lint_leaves_good_persian_alone(text):

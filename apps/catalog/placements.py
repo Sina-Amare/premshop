@@ -55,12 +55,12 @@ def field_placements(model: str) -> dict[str, tuple[str, str]]:
             (
                 "max_quantity",
                 "quantity",
-                _("تعداد مجاز و اطلاعات لازم برای پلن انتخاب‌شده"),
+                _("حداکثر تعداد و اطلاعات لازم برای پلن انتخاب‌شده"),
             ),
             (
                 "input_type,telegram_required,customer_input_label",
                 "customer-input",
-                _("تعداد مجاز و اطلاعات لازم برای پلن انتخاب‌شده"),
+                _("حداکثر تعداد و اطلاعات لازم برای پلن انتخاب‌شده"),
             ),
             (
                 "duration_days",

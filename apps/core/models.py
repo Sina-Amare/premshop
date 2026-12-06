@@ -11,7 +11,7 @@ class MailAttempt(models.Model):
         ACCEPTED = "accepted", _("سرویس ایمیل پذیرفت")
         REJECTED = "rejected", _("ارسال ناموفق")
         UNCERTAIN = "uncertain", _("نتیجه نامشخص")
-        BLOCKED = "blocked", _("متوقف به‌دلیل سقف ارسال")
+        BLOCKED = "blocked", _("سهمیه پر بود")
 
     template = models.CharField(
         _("نوع ایمیل"),

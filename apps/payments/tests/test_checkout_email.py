@@ -121,7 +121,7 @@ def test_checkout_says_a_typed_email_is_kept_on_an_account_without_one(client, p
 
     page = client.get(reverse("checkout")).content.decode()
 
-    assert "اگر برای حساب کاربری ایمیلی ثبت نکرده‌اید، این نشانی در حساب هم ذخیره می‌شود." in page
+    assert "اگر در حساب کاربری ایمیلی ثبت نکرده‌اید، همین ایمیل در حسابتان هم ثبت می‌شود." in page
 
 
 GMAIL_ERROR = "ایمیل Gmail را کامل و به شکل name@gmail.com وارد کنید."

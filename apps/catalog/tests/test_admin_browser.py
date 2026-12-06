@@ -101,7 +101,7 @@ def with_sections_and_a_question(product: Product) -> None:
     ProductSection.objects.create(
         product=product,
         kind=ProductSection.Kind.BENEFITS,
-        body="- **متن بلند را خلاصه کنید.** برای دانشجو و پژوهشگر، از جمله در Gemini.",
+        body="- **خلاصه‌ی مقاله و جزوه:** متن طولانی را به Gemini بدهید و خلاصه‌اش را بگیرید.",
         sort_order=0,
     )
     ProductSection.objects.create(
