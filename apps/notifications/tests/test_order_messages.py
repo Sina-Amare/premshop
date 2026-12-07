@@ -239,7 +239,7 @@ def test_an_unpaid_cancellation_is_one_message_for_the_whole_order(
     said = {
         "expiry": "مهلت ۲۴ ساعته‌ی پرداخت تمام شد.",
         "operator": "پشتیبانی سفارش را پیش از ثبت پرداخت لغو کرد.",
-        "customer": "این سفارش را پیش از پرداخت لغو کردید.",
+        "customer": "این سفارش را پیش از ثبت پرداخت لغو کردید.",
     }[path]
     state = "پایان مهلت پرداخت" if path == "expiry" else "لغوشده"
     from django.utils.html import strip_tags
@@ -248,8 +248,9 @@ def test_an_unpaid_cancellation_is_one_message_for_the_whole_order(
         assert "در انتظار واریز" not in body and "بازگشت وجه" not in body
         assert said in body and state in body
         assert "سرویس نمونه" in body and "گیفت کارت ۱۰ دلاری Apple" in body
-    if path == "operator":
-        for body in (email.text_body, strip_tags(email.html_body)):
+    for body in (email.text_body, strip_tags(email.html_body)):
+        assert "اگر مبلغی واریز کرده‌اید" in body
+        if path == "operator":
             assert "برای اطلاع از دلیل" in body
 
 
@@ -303,6 +304,26 @@ def test_unpaid_cancellation_uses_triggering_items_reason_and_keeps_all_products
         assert "سرویس نمونه" in body and "اشتراک یک‌ماهه‌ی ChatGPT Plus" in body
 
 
+def test_unpaid_cancellation_without_a_matching_event_never_falls_back_to_first_item(
+    buyer, plan, operator
+):
+    """If the event lookup misses, enqueue_event must not borrow items[0]'s older reason."""
+    from apps.orders.models import OrderItem
+
+    order = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 2)])
+    first_item = order.items.order_by("pk").first()
+    OrderItem.objects.filter(pk=first_item.pk).update(
+        status=OrderItem.Status.CANCELLED,
+        cancel_reason=OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT,
+    )
+
+    row = services.enqueue_event("item_cancelled", 999999999, order.pk)
+    assert row is not None
+    for body in (row.text_body, row.html_body):
+        assert "پرداختی برای این سفارش ثبت نشده بود." in body
+        assert "لغو کردید" not in body
+
+
 def test_cancellation_and_refund_messages_distinguish_unpaid_owed_sent_and_zero(
     buyer, plan, operator
 ):
@@ -313,7 +334,8 @@ def test_cancellation_and_refund_messages_distinguish_unpaid_owed_sent_and_zero(
     unpaid_row = rows("item_cancelled").get(order=unpaid)
     assert unpaid_row.recipient == unpaid.placement_email
     for body in (unpaid_row.text_body, unpaid_row.html_body):
-        assert "این سفارش را پیش از پرداخت لغو کردید." in body
+        assert "این سفارش را پیش از ثبت پرداخت لغو کردید." in body
+        assert "اگر مبلغی واریز کرده‌اید" in body
         assert "بازگشت وجه" not in body and "تومان" not in body
 
     owed_order, owed_item = queued(buyer, plan, operator)

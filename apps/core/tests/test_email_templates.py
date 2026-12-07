@@ -99,6 +99,10 @@ EMAIL_VARIANTS: dict[str, tuple[str, dict[str, object]]] = {
         "telegram_changed",
         {**EMAIL_PREVIEWS["telegram_changed"], "state": "unlinked"},
     ),
+    "telegram_changed_unlinked_no_handle": (
+        "telegram_changed",
+        {**EMAIL_PREVIEWS["telegram_changed"], "state": "unlinked", "telegram": ""},
+    ),
     "telegram_changed_moved": (
         "telegram_changed",
         {**EMAIL_PREVIEWS["telegram_changed"], "state": "moved"},
@@ -136,12 +140,45 @@ EMAIL_VARIANTS: dict[str, tuple[str, dict[str, object]]] = {
             "pill_state": "expired",
         },
     ),
+    "item_cancelled_paid_supply_owed": (
+        "item_cancelled",
+        {
+            **EMAIL_PREVIEWS["item_cancelled"],
+            "cancel_reason": "supply_failure",
+            "pill_state": "refund_owed",
+        },
+    ),
+    "item_cancelled_paid_input_timeout": (
+        "item_cancelled",
+        {
+            **EMAIL_PREVIEWS["item_cancelled"],
+            "cancel_reason": "input_timeout",
+            "pill_state": "refund_owed",
+        },
+    ),
+    "item_cancelled_paid_warranty_owed": (
+        "item_cancelled",
+        {
+            **EMAIL_PREVIEWS["item_cancelled"],
+            "cancel_reason": "warranty_refund",
+            "pill_state": "refund_owed",
+        },
+    ),
+    "item_cancelled_paid_zero": (
+        "item_cancelled",
+        {
+            **EMAIL_PREVIEWS["item_cancelled"],
+            "amount": 0,
+            "cancel_reason": "warranty_refund",
+            "pill_state": "cancelled",
+        },
+    ),
 }
 
 
 @pytest.mark.browser
 @pytest.mark.parametrize("case", sorted(EMAIL_VARIANTS))
-@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("width", [320, 390, 1440])
 def test_email_fallback_layout_remains_readable(browser, case, width, tmp_path):
     from playwright.sync_api import expect
 
@@ -156,11 +193,6 @@ def test_email_fallback_layout_remains_readable(browser, case, width, tmp_path):
         expect(page.locator("h1")).to_be_visible()
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-        # A status pill inside an order notice must stay on one line even at 390px.
-        pill = page.locator("span[style*='border-radius:999px']")
-        if pill.count():
-            box = pill.first.bounding_box()
-            assert box and box["height"] < 42, f"status pill wrapped in {case} at {width}px: {box}"
         assert not requests
         page.screenshot(path=str(tmp_path / f"email-{case}-{width}.png"), full_page=True)
         page.emulate_media(color_scheme="dark")
@@ -338,15 +370,19 @@ def test_security_notice_names_support_instead_of_denying_site_signin(name):
 
 def test_sms_budget_covers_both_code_sms_kinds_with_count_ceiling_and_tehran_time():
     """SMS_DAILY_BUDGET counts and stops both sign-in and delivery-code SMS; the operator
-    alert must not claim only sign-in codes, and must print Tehran local time."""
+    alert keeps the count and timestamp in the facts card without repeating them in prose."""
     subject, text, html = render_email("sms_budget", EMAIL_PREVIEWS["sms_budget"])
     assert "کد ورود" not in subject
     assert "۱۰۰" in subject
     for body in (text, html):
-        assert "۱۰۰" in body and "۳۰۰" in body
+        assert "۱۰۰ از ۳۰۰" in body
         assert "۱۴:۳۲" in body
         assert "کد ورود و نمایش تحویل" in body
+        assert body.count("۱۴:۳۲") == 1
         assert "—" not in body
+    assert text.count("۱۰۰") == 2  # heading and facts card only, not prose
+    body_html = html.split("<h1", 1)[1]
+    assert body_html.count("۱۰۰") == 2  # heading and facts card only, not prose
 
 
 @pytest.mark.parametrize(

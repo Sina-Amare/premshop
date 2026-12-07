@@ -7,7 +7,7 @@ font stack because Outlook's Word engine does not inherit it into a nested table
 {% if pill_state %}{% with pill=pill_state|email_pill %}
   <tr>
     <td style="padding:12px 16px;border-bottom:1px solid #F4F4F5;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;font-size:15px;line-height:1.7;color:#52525B;white-space:nowrap;">وضعیت: </td>
-    <td align="left" style="padding:12px 16px;border-bottom:1px solid #F4F4F5;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;"><span style="display:inline-block;padding:3px 12px;border-radius:999px;border:1px solid {{ pill.border }};background:{{ pill.background }};color:{{ pill.color }};font-size:13px;font-weight:bold;line-height:1.8;white-space:nowrap;">{{ pill.label }}</span></td>
+    <td align="left" style="padding:12px 16px;border-bottom:1px solid #F4F4F5;font-family:'Vazirmatn','Vazir','IRANSans','IRANYekan','Sahel','Shabnam',-apple-system,'SF Arabic','Segoe UI','Noto Sans Arabic','Noto Naskh Arabic',Tahoma,Arial,sans-serif;"><span style="display:inline-block;padding:3px 12px;border-radius:999px;border:1px solid {{ pill.border }};background:{{ pill.background }};color:{{ pill.color }};font-size:13px;font-weight:bold;line-height:1.8;">{{ pill.label }}</span></td>
   </tr>
 {% endwith %}{% endif %}
   <tr>
