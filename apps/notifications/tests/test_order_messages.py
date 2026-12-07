@@ -251,7 +251,7 @@ def test_an_unpaid_cancellation_is_one_message_for_the_whole_order(
     for body in (email.text_body, strip_tags(email.html_body)):
         assert "اگر مبلغی واریز کرده‌اید" in body
         if path == "operator":
-            assert "برای اطلاع از دلیل" in body
+            assert "دلیل لغو را بدانید" in body
 
 
 def test_unpaid_cancellation_uses_triggering_items_reason_and_keeps_all_products(
