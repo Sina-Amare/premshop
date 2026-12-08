@@ -241,7 +241,7 @@ def start_recovery(*, order_id: int, actor: User, email: str) -> None:
         telegram.send_message(chat_id, str(text))
     except Exception:  # noqa: BLE001 — never echo transport payloads in command errors
         raise ValidationError(
-            "کد تغییر ایمیل در تلگرام فرستاده نشد. چند دقیقه دیگر دوباره امتحان کنید."
+            "ارسال کد تغییر ایمیل در تلگرام ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید."
         ) from None
     with transaction.atomic():
         order, owner = locked_order(order_id, actor, operator=True)

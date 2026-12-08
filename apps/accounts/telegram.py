@@ -48,10 +48,10 @@ CONFIRM = (
 ACCOUNT_LINE = f"<p><b>{emoji.ACCOUNT} حساب کاربری:</b> <code>{{label}}</code></p>"
 CONFIRM_BUTTON = f"{emoji.CONFIRM} تأیید اتصال"
 LINKED = (
-    f"<h2>{emoji.CONFIRM} تلگرام شما به حساب PremShop وصل شد</h2>"
+    f"<h2>{emoji.CONFIRM} تلگرام به حساب کاربری PremShop شما وصل شد</h2>"
     "<p>از این پس خبرهای سفارش، از تأیید پرداخت تا تحویل، به این حساب تلگرام هم می‌رسد.</p>"
 )
-ALREADY = f"<h2>{emoji.CONFIRM} این تلگرام به حساب PremShop شما وصل است</h2>"
+ALREADY = f"<h2>{emoji.CONFIRM} این حساب تلگرام به حساب کاربری PremShop شما وصل است</h2>"
 SLOW = "چند لحظه صبر کنید و دوباره امتحان کنید."
 COMMAND = "پنل سفارش‌ها"
 

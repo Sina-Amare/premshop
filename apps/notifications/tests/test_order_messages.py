@@ -248,7 +248,7 @@ def test_an_unpaid_cancellation_is_one_message_for_the_whole_order(
         assert "در انتظار واریز" not in body and "بازگشت وجه" not in body
         assert said in body and state in body
         assert "سرویس نمونه" in body and "گیفت کارت ۱۰ دلاری Apple" in body
-    for body in (email.text_body, strip_tags(email.html_body)):
+    for body in (email.text_body, strip_tags(email.html_body), bot.text_body):
         assert "اگر مبلغی واریز کرده‌اید" in body
         if path == "operator":
             assert "دلیل لغو را بدانید" in body

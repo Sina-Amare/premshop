@@ -535,9 +535,34 @@ def test_recovery_expiry_guess_budget_permissions_and_send_failure(buyer, plan, 
     with time_machine.travel(now + timedelta(minutes=13), tick=False):
         assert not finish_recovery(order, operator, code)
         with patch("apps.orders.proof.telegram.send_message", side_effect=RuntimeError("failed")):
-            with pytest.raises(ValidationError, match="کد تغییر ایمیل در تلگرام فرستاده نشد"):
+            with pytest.raises(ValidationError, match="ارسال کد تغییر ایمیل در تلگرام ناموفق بود"):
                 proof().start_recovery(order_id=order.pk, actor=operator, email="new@gmail.com")
     assert not models.OrderEmailRecovery.objects.exists()
+
+
+def test_recovery_telegram_message_preserves_conditional_support_sharing_exception(
+    buyer, plan, operator
+):
+    """Unlike sign-in and delivery codes, the recovery code may be sent to support only
+    when the buyer requested the email change and the shown new address is right."""
+    order, _ = delivered(buyer, plan, operator)
+    link_before_order(buyer, order)
+    sent = []
+    with patch(
+        "apps.orders.proof.telegram.send_message",
+        side_effect=lambda chat_id, text, **kw: (sent.append((chat_id, text)), {"message_id": 1})[
+            1
+        ],
+    ):
+        proof().start_recovery(order_id=order.pk, actor=operator, email="buyer.new@gmail.com")
+    assert len(sent) == 1
+    chat_id, text = sent[0]
+    assert chat_id == buyer.telegram_id
+    assert to_persian_digits(order.order_number) in text
+    assert "buyer.new@gmail.com" in text
+    assert "این کد را برای پشتیبانی بفرستید؛ وگرنه آن را به کسی ندهید." in text
+    assert "تا ۱۰ دقیقه اعتبار دارد." in text
+    assert "کد ورود به سایت را برای پشتیبانی نفرستید." in text
 
 
 def test_recovery_rechecks_link_after_transport_and_command_never_prints_code(

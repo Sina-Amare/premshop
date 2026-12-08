@@ -164,6 +164,8 @@ def test_a_confirmed_link_offers_its_settings_and_opens_the_panel_beneath(bot, u
     links.handle_update(press(f"link:{links.start_link(user)}"))
     (linked_text, linked_buttons), (panel_text, panel_buttons) = shown(bot)
     framed(linked_text, linked_buttons)
+    assert "تلگرام به حساب کاربری PremShop شما وصل شد" in linked_text
+    assert "این حساب تلگرام به حساب کاربری PremShop شما وصل است" in links.ALREADY
     assert linked_buttons == [
         [
             {

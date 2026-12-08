@@ -20,5 +20,6 @@
 <p>برای دریافت این مبلغ، شماره‌ی کارت یا شبای حسابی به نام خودتان را همراه شماره‌ی سفارش برای {{ support.telegram }} بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>
 <p>پشتیبانی هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.</p>{% elif template_name == "item_cancelled" and product_name %}
 <p>این خرید بازگشت وجهی ندارد.</p>{% endif %}{% if template_name == "item_cancelled" and products and not amount %}
-<blockquote><p>{% include "email/_unpaid_cancellation.txt" %}</p></blockquote>{% if pill_state == "expired" %}
+<blockquote><p>{% include "email/_unpaid_cancellation.txt" %}</p></blockquote>{% if cancel_reason == "operator" %}
+<p>اگر مبلغی واریز کرده‌اید یا می‌خواهید دلیل لغو را بدانید، شماره‌ی سفارش را برای {{ support.telegram }} بفرستید.</p>{% else %}
 <p>اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را برای {{ support.telegram }} بفرستید.</p>{% endif %}{% endif %}
