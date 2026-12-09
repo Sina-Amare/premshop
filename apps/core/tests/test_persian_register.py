@@ -50,7 +50,7 @@ BANNED = [
     (r"وب‌گاه", "«سایت» / «پنل»"),
     (r"گذرواژه", "«رمز عبور», which this shop has said since S2"),
     (r"بانک اطلاعاتی", "«پایگاه داده»"),
-    # §Voice bans the em dash in body copy; two help strings had slipped.
+    # docs/persian-voice.md bans the em dash in body copy; two help strings had slipped.
     (r"—", "«:» or a full stop"),
     (r"بهترین|سریع‌ترین", "a number, not a superlative"),
     # The glossary's panel words (docs/persian-voice.md, Glossary).

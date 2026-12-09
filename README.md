@@ -34,7 +34,7 @@ An online shop for digital subscriptions and accounts for Iranian customers (pre
 
 ## Architecture
 
-A modular monolith of eight Django applications with one-way imports ([architecture](docs/architecture.md)):
+A modular monolith of eight Django applications layered from shared infrastructure to outbound messaging ([architecture](docs/architecture.md)):
 
 ```text
 core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifications

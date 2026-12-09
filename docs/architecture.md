@@ -47,7 +47,7 @@ Production runs one Docker image per commit (`deploy/compose.yaml`); see [develo
 
 ## Applications and boundaries
 
-Every app under `apps/` imports only from apps to its left ([ADR-0002](decisions/0002-module-boundaries-and-service-layer.md)):
+Every app lives under `apps/`, layered from shared infrastructure (`core`, which imports no domain app; enforced by `test_module_boundaries.py`) toward checkout and messaging ([ADR-0002](decisions/0002-module-boundaries-and-service-layer.md)):
 
 ```text
 core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifications
@@ -64,7 +64,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | `payments` | Checkout coordination, `Payment` and `Refund` ledgers, operator manual payment confirmation, manual refund execution and daily Tehran reconciliation. Online gateway initiation/callback verification is not built yet. |
 | `notifications` | Durable email/Telegram outbox, purchase-confirmation and claim discovery, Telegram-first customer routing with 15-minute email fallback, and renewal reminders. |
 
-`cart` and `orders` are siblings: neither imports the other, `orders.services.place_order` accepts plain `OrderLine` values, and `payments.checkout` bridges them ([ADR-0018](decisions/0018-shopping-cart-and-guest-checkout.md)). One read exception is allowed: `accounts` calls `orders.selectors` for the account page's current order, and `orders.telegram_panel` registers its handler with `accounts` at startup.
+`orders.services.place_order` accepts plain `OrderLine` values bridged from the cart by `payments.services.checkout` ([ADR-0018](decisions/0018-shopping-cart-and-guest-checkout.md)), while `cart` and `orders` link renewals (`CartItem.renews`, `cart.services.renewable`). Cross-app reads also connect `accounts` → `orders.selectors` (current order on `/account/`), `catalog` → `orders` (published reviews and panel queue counts), `orders` → `payments.models` (`Payment` and `Refund` state), and `orders.telegram_panel` registering with `accounts` at startup.
 
 ## Inside an application
 
@@ -86,7 +86,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 
 ## Request flows
 
-- **Storefront (`/`, `/c/<slug>/`, `/p/<slug>/`, `/search/`, `/faq/`, `/<slug>/`):** Assembled from structured product fields, six section templates, published buyer reviews and product FAQs, with fixed query budgets (9 on `/`), sitemap and `robots.txt` (`config/seo.py`), and staff-only `no-store` draft previews.
+- **Storefront (`/`, `/c/<slug>/`, `/p/<slug>/`, `/search/`, `/faq/`, `/<slug>/`):** Assembled from structured product fields, six section templates, published buyer reviews and product FAQs, with fixed query budgets (10 on `/`, 6 on `/c/<slug>/`, 11 on `/p/<slug>/`), sitemap and `robots.txt` (`config/seo.py`), and staff-only `no-store` draft previews.
 - **Sign-in (`/login/`) and split sessions:** Unified mobile login/registration via 6-digit SMS code (300/day shop budget, per-number and per-IP limits) or queued linked-Telegram code ([ADR-0031](decisions/0031-sign-in-by-phone.md)). Codes live hashed in Redis for 10 minutes and spend atomically on delete. Staff use passwords on a separate panel session cookie scoped to the panel path; storefront requests strip any staff session ([ADR-0033](decisions/0033-panel-and-shop-sessions.md)).
 - **Cart (`/cart/`) and checkout (`/checkout/`):** Guest carts merge into account carts on `user_logged_in`, capping quantities at plan limits without holding stock. Checkout supports inline sign-in, issues a 15-minute signed quote, and places orders idempotently via `checkout_id` + `submission_digest`, locking buyer, cart, stock and discount code in one transaction (`PENDING_PAYMENT`, 24-hour expiry, one live unpaid order per buyer; refused while a holiday is open).
 - **Customer pages (`/account/`, `/account/orders/<number>/`, `/track/<token>/`):** Owner-scoped order groups, unpaid cancellation, HTML/PNG invoice, support identifier management, customer input submission, email/SMS code-gated credential reveal, warranty claims, single review submission per delivered item, same-plan renewal into the cart, and rate-limited `no-store`/`no-referrer` public tracking.

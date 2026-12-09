@@ -53,7 +53,7 @@ Estedad (`size-adjust: 82%`) sets headings and price figures; Vazirmatn sets bod
 
 | Role | Face & weight | Size / line height |
 |---|---|---|
-| Home hero heading | Estedad 600 | `clamp(32px, 3.6vw, 48px)` / 1.45 (`30px` / 1.4 at `≤760px`) |
+| Home hero heading | Estedad 800 | `clamp(40px, 4.3vw, 62px)` / 1.35 (`40px` / 1.4 at `≤760px`, `34px` at `≤360px`) |
 | `h1` · `h2` · `h3` · `h4` | Estedad 600 | `30px`/1.3 · `21px`/1.4 · `18px`/1.45 · `17px`/1.5 |
 | Body prose | Vazirmatn 400 | `17px` / 1.85 (clears Persian descenders ج and ی) |
 | Interface & buttons | Vazirmatn 400–500 | `15px` / 1.5–1.6 |

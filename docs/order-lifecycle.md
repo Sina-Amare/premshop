@@ -86,7 +86,7 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 ## Placement, unpaid cancellation and expiry
 
-`payments.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it refuses new orders while a holiday is open (after honouring exact `checkout_id` + `submission_digest` replays), expires overdue unpaid orders of that buyer, refuses a second live unpaid order, re-prices plans via `effective_price`, validates any `renewed_from` delivered item ownership/eligibility, claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
+`payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it refuses new orders while a holiday is open (after honouring exact `checkout_id` + `submission_digest` replays), expires overdue unpaid orders of that buyer, refuses a second live unpaid order, re-prices plans via `effective_price`, validates any `renews` delivered item ownership/eligibility, claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
 
 `cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (where `stock_debited` is true and stock tracking remains enabled) and mark `DiscountRedemption.released_at` without touching paid items.
 
@@ -110,7 +110,7 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 ## Operator queue
 
-The order list (`25` per page) tabs across queued work (sorted by earliest running deadline, overdue first, then paused), unpaid (by payment expiry), waiting-for-details (by oldest request), claims (by oldest delivery), renewals (paid items with `renewed_from` awaiting delivery), owed refunds (oldest first, permission-gated) and all orders. Searching order number or email switches to all-orders and updates tab counts.
+The order list (`25` per page) tabs across queued work (sorted by earliest running deadline, overdue first, then paused), unpaid (by payment expiry), waiting-for-details (by oldest request), claims (by oldest delivery), renewals (paid items with `renews` awaiting delivery), owed refunds (oldest first, permission-gated) and all orders. Searching order number or email switches to all-orders and updates tab counts.
 
 ## Delivery, warranty claims and retention
 

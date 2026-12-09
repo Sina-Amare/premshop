@@ -53,7 +53,7 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 
 ## Sample data and commands
 
-`manage.py seed_catalog` idempotently seeds 12 sample products across four categories (`--reset` wipes and recreates them; `--no-images` skips SVG marks; `--extended` adds 14 more only when `DEBUG` and `DEMO_CATALOG` are true on database `premshop_ui_review`). Local orders placed with real SMTP credentials send real emails — always test with your own address.
+`manage.py seed_catalog` idempotently seeds seven categories and 12 sample products (`--reset` wipes and recreates them; `--no-images` skips SVG marks; `--extended` adds 14 more only when `DEBUG` and `DEMO_CATALOG` are true on database `premshop_ui_review`). Local orders placed with real SMTP credentials send real emails — always test with your own address.
 
 | Command | Purpose |
 |---|---|

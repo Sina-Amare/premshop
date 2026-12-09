@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 import re
 from pathlib import Path
 
 import pytest
+from django.apps import apps as django_apps
 from django.conf import settings
 
 ROOT = Path(settings.BASE_DIR)
@@ -220,6 +222,54 @@ def test_work_marker_scan_catches_dates_amendments_and_step_codes(sample: str) -
 def test_work_marker_scan_allows_normal_technical_prose(sample: str) -> None:
     assert date_and_amendment_offences(sample) == []
     assert step_code_offences(sample) == []
+
+
+APP_NAMES = "core|accounts|catalog|cms|cart|orders|payments|notifications"
+DOTTED_APP_SYMBOL = re.compile(rf"`((?:apps\.)?(?:{APP_NAMES})(?:\.[A-Za-z_]\w*)+)\(?")
+FILE_SUFFIXES = {"css", "py", "html", "js", "md", "po", "mo", "json", "txt"}
+
+
+def _resolves_django_model(parts: list[str]) -> bool:
+    if len(parts) < 2 or not parts[1][:1].isupper():
+        return False
+    try:
+        model: object = django_apps.get_model(parts[0], parts[1])
+    except LookupError:
+        return False
+    return all(hasattr(model, attr) for attr in parts[2:])
+
+
+def unresolved_app_symbols(text: str) -> list[str]:
+    without_fences = re.sub(r"```.*?```", " ", text, flags=re.S)
+    missing = []
+    for raw in sorted(set(DOTTED_APP_SYMBOL.findall(without_fences))):
+        parts = raw.removeprefix("apps.").split(".")
+        if parts[-1] in FILE_SUFFIXES or _resolves_django_model(parts):
+            continue
+        target: object = importlib.import_module(f"apps.{parts[0]}")
+        for attr in parts[1:]:
+            if hasattr(target, attr):
+                target = getattr(target, attr)
+                continue
+            mod_name = getattr(target, "__name__", "")
+            try:
+                target = importlib.import_module(f"{mod_name}.{attr}") if mod_name else None
+            except ModuleNotFoundError:
+                target = None
+            if target is None:
+                missing.append(raw)
+                break
+    return missing
+
+
+def test_every_dotted_app_symbol_in_public_docs_resolves() -> None:
+    bad = {}
+    for page in [README, *non_decisions_pages()]:
+        missing = unresolved_app_symbols(page.read_text(encoding="utf-8"))
+        if missing:
+            bad[page.relative_to(ROOT).as_posix()] = missing
+    assert not bad, bad
+    assert unresolved_app_symbols("Calls `payments.checkout` directly.") == ["payments.checkout"]
 
 
 def test_adr_dates_are_allowed_inside_decisions_while_bounds_and_step_codes_hold() -> None:
