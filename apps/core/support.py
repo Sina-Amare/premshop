@@ -13,7 +13,7 @@ from apps.core.formatting import to_persian_digits
 
 TELEGRAM_HANDLE = "premshop_support"
 # Announcements only, discounts and news; nobody answers messages there.
-CHANNEL_HANDLE = "premshop_announcements"
+CHANNEL_HANDLE = "premshop_ir"
 # The operator answers between these hours, every day, Tehran time.
 OPENS, CLOSES = 10, 22
 
