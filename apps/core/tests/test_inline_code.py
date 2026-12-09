@@ -1,10 +1,8 @@
 """The storefront ships no inline code, so a content security policy can refuse it.
 
-Two things are allowed. The home page's orbit script is inline on purpose: the
-head holds the first paint until it has placed the logos, and the launch step
-allows it by its hash. And a style attribute that only sets `--brand`, a
-product's own colour, which a class cannot hold; the launch step moves those
-into one nonce-carrying style block. A JSON-LD block is data, not a script.
+One thing is allowed: a style attribute that only sets `--brand`, a product's
+own colour, which a class cannot hold; the launch step moves those into one
+nonce-carrying style block. A JSON-LD block is data, not a script.
 
 The scan reads script elements and style attributes only. A `<style>` element,
 such as the product page's `<noscript>` rule, is not read.
@@ -33,7 +31,6 @@ from apps.orders.services import OrderLine, place_order
 
 pytestmark = pytest.mark.django_db
 
-ORBIT = "[data-hero-scene]"
 BRAND_ONLY = re.compile(r"\s*--brand\s*:\s*[^;]+;?\s*")
 STATUS = {"404": 404, "503": 503}
 # One mark per promotion template: the card's offer line, the product page's badge,
@@ -70,9 +67,7 @@ class Inline(HTMLParser):
 def offences(label: str, body: str) -> list[str]:
     page = Inline()
     page.feed(body)
-    found = [
-        f"{label}: inline script {script[:50]!r}" for script in page.scripts if ORBIT not in script
-    ]
+    found = [f"{label}: inline script {script[:50]!r}" for script in page.scripts]
     found += [
         f"{label}: style attribute {style!r}"
         for style in page.styles
@@ -85,7 +80,6 @@ def test_the_scan_finds_what_it_forbids_and_lets_the_allowed_through():
     body = (
         "<script>run()</script><script src='/a.js'></script>"
         "<script type='application/ld+json'>{}</script>"
-        f"<script>{ORBIT}</script>"
         "<p style='margin:0'>x</p><div style='--brand: #10a37f'>y</div>"
         "<div style='--brand: red; margin: 0'>z</div>"
     )
@@ -198,12 +192,14 @@ def test_the_pages_scanned_render_every_promotion_template(client, shelf):
     assert [mark for mark in PROMOTION_MARKS if mark not in shown] == []
 
 
-def test_the_orbit_is_the_only_inline_script_and_it_is_on_the_home_page(client, shelf):
+def test_the_home_page_carries_no_inline_script_and_defers_its_showcase(client, shelf):
     pages = dict(visits(client, shelf))
+    body = pages["home"].content.decode()
     home = Inline()
-    home.feed(pages["home"].content.decode())
+    home.feed(body)
 
-    assert len(home.scripts) == 1 and ORBIT in home.scripts[0]
+    assert home.scripts == []
+    assert re.search(r'<script[^>]+src="[^"]*hero-showcase[^"]*\.js"[^>]+defer', body)
 
 
 def test_the_empty_and_limited_states_carry_no_inline_code(client):

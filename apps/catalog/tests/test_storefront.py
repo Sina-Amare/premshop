@@ -81,7 +81,7 @@ def test_the_hero_shows_the_shelfs_first_twelve_services_each_a_link(client, sho
     nodes = ORBIT_NODE.findall(client.get(reverse("home")).content.decode())
 
     assert len(nodes) == 12
-    assert f'<a href="{shop.get_absolute_url()}"' in nodes[0]
+    assert f'<a class="po-tile" data-showcase-trigger href="{shop.get_absolute_url()}"' in nodes[0]
 
 
 def test_each_logo_names_its_service_price_and_delivery(client, shop):
@@ -94,13 +94,16 @@ def test_each_logo_names_its_service_price_and_delivery(client, shop):
     assert "۱,۳۹۰,۰۰۰" in link and "تومان" in link and "تحویل تا ۱۲ ساعت" in link
 
 
-def test_the_centre_shows_the_first_service_without_a_script(client, shop):
+def test_the_showcase_starts_closed_and_keeps_every_service_in_its_templates(client, shop):
     body = client.get(reverse("home")).content.decode()
-    core = body.split('<div class="po-core">', 1)[1].split("</div>", 1)[0]
+    assert '<li class="po-card" id="hero-showcase-card" data-showcase-card hidden></li>' in body
+    node = ORBIT_NODE.search(body).group(0)
+    template = re.search(r'<template data-from="0">(.*?)</template>', node, re.DOTALL).group(1)
 
-    assert shop.category.name in core and f"<bdi>{shop.name}</bdi>" in core
-    assert "۱,۳۹۰,۰۰۰" in core and "تحویل تا ۱۲ ساعت" in core
-    assert f'href="{shop.get_absolute_url()}"' in core and "دیدن محصول" in core
+    assert shop.category.name in template and f"<bdi>{shop.name}</bdi>" in template
+    assert "۱,۳۹۰,۰۰۰" in template and "تحویل تا ۱۲ ساعت" in template
+    assert f'href="{shop.get_absolute_url()}"' in template and "دیدن محصول" in template
+    assert template.index("دیدن محصول") < template.index('aria-label="بستن"')
 
 
 def test_a_logo_carries_the_price_its_discount_ends_into(client, shop):

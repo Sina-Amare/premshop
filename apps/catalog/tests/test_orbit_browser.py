@@ -1,7 +1,11 @@
-"""The hero's services: an orbit round a centre card from 1200px, a card beside
-the headline from 761px and without scripts, nothing on a phone."""
+"""The hero's service showcase: a light logo grid from 761px that opens an in-row
+product card on click, tap or keyboard activation, real links without scripts, and
+a compact hero ending at its buttons on phones."""
+
+from __future__ import annotations
 
 import re
+import time
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -12,66 +16,61 @@ from playwright.sync_api import expect
 from apps.catalog.models import Category, Plan, Product
 from apps.core.formatting import format_toman
 from apps.core.tests.test_accessibility_browser import STYLED
+from apps.core.tests.test_phone_layout_browser import DETECT
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 DEPARTMENTS = {
-    "ai": ("هوش مصنوعی", ["ChatGPT Plus", "Claude Pro", "Gemini Advanced", "Perplexity Pro"]),
-    "dev": ("برنامه‌نویسی", ["GitHub Copilot", "JetBrains All Products", "Cursor Pro", "Figma"]),
-    "media": ("سرگرمی", ["Spotify Premium", "YouTube Premium", "Netflix", "Steam Wallet"]),
-    "gift": ("گیفت کارت", ["Apple Gift Card", "Google Play Gift Card", "PlayStation", "Xbox"]),
+    "ai": (
+        "هوش مصنوعی",
+        "cobalt",
+        "#10a37f",
+        ["ChatGPT Plus", "Claude Pro", "Gemini Advanced", "Perplexity Pro"],
+    ),
+    "dev": (
+        "برنامه‌نویسی",
+        "graphite",
+        "#2459d3",
+        ["GitHub Copilot", "JetBrains All Products", "Cursor Pro", "Figma"],
+    ),
+    "media": (
+        "سرگرمی",
+        "berry",
+        "#e11d48",
+        ["Spotify Premium", "YouTube Premium", "Netflix", "Steam Wallet"],
+    ),
+    "gift": (
+        "گیفت کارت",
+        "forest",
+        "#16a34a",
+        ["Apple Gift Card", "Google Play Gift Card", "PlayStation", "Xbox"],
+    ),
 }
-# Every frame of a whole turn, the closest any two logos, names or the centre card come,
-# and how far any of them reaches past the hero, which clips what leaves it.
-TURN = """() => {
-    const core = document.querySelector('.po-core').getBoundingClientRect();
-    const hero = document.querySelector('.v-hero').getBoundingClientRect();
-    const cx = core.left + core.width / 2, cy = core.top + core.height / 2, r = core.width / 2;
-    const apart = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
-    const fromCore = b => Math.hypot(Math.max(b.left - cx, 0, cx - b.right), Math.max(b.top - cy, 0, cy - b.bottom)) - r;
-    let closest = Infinity, outside = -Infinity, time = 1000;
-    window.orbitFrame(time);
-    for (let step = 0; step < 360; step++) {
-        window.orbitFrame(time += 150000 / 360);
-        const nodes = [...document.querySelectorAll('.po-node')].map(node =>
-            [...node.querySelectorAll('.po-plate, .po-label')].map(e => e.getBoundingClientRect()).filter(b => b.width > 1));
-        nodes.forEach((boxes, i) => boxes.forEach(a => {
-            closest = Math.min(closest, fromCore(a));
-            outside = Math.max(outside, hero.top - a.top, a.bottom - hero.bottom);
-            nodes.slice(i + 1).forEach(other => other.forEach(b => { closest = Math.min(closest, apart(a, b)); }));
-        }));
-    }
-    return [closest, outside];
-}"""
-# How many lines the longest outer name takes.
-NAME_LINES = """() => Math.max(...[...document.querySelectorAll('.po-node:not(.po-node--inner) .po-label')]
-    .map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))))"""
-# A name that wraps to three lines under its logo.
-LONG_NAME = "Google Play Gift Card, United States Store"
-# The smallest angle, in degrees, between an inner logo and an outer one.
-IN_THE_GAPS = """() => {
-    const core = document.querySelector('.po-core').getBoundingClientRect();
-    const angle = node => { const b = node.querySelector('.po-plate').getBoundingClientRect();
-        return Math.atan2(b.top + b.height / 2 - core.top - core.height / 2, b.left + b.width / 2 - core.left - core.width / 2) * 180 / Math.PI; };
-    const outer = [...document.querySelectorAll('.po-node:not(.po-node--inner)')].map(angle);
-    const inner = [...document.querySelectorAll('.po-node--inner')].map(angle);
-    return Math.min(...inner.flatMap(a => outer.map(b => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); })));
-}"""
-STILL_FRAMES = "window.requestAnimationFrame = f => { window.orbitFrame = f; return 1 }; window.cancelAnimationFrame = () => {}"
+
+LONG_NAME = "Adobe Creative Cloud All Apps with Stock and Fonts"
+LONG_NOTE = (
+    "به‌علت محدودیت پرداخت بین‌المللی، تحویل این اشتراک ممکن است تا سه روز کاری"
+    " پس از پرداخت طول بکشد."
+)
+
+SMALLEST_TEXT = """selector => Math.min(...[...document.querySelectorAll(selector + ' *')]
+    .filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())
+        && e.getClientRects().length && !e.closest('.sr-only'))
+    .map(e => parseFloat(getComputedStyle(e).fontSize)))"""
 
 
 @pytest.fixture
 def catalog():
-    """Sixteen services in four departments; the orbit takes the shelf's first twelve,
-    three of each, the longest names among them."""
+    """Sixteen services in four departments; the showcase takes the shelf's first twelve."""
     products = {}
-    for order, (slug, (name, names)) in enumerate(DEPARTMENTS.items()):
-        category = Category.objects.create(name=name, slug=slug, sort_order=order)
+    for order, (slug, (name, tone, brand, names)) in enumerate(DEPARTMENTS.items()):
+        category = Category.objects.create(name=name, slug=slug, tone=tone, sort_order=order)
         for i, title in enumerate(names):
             product = Product.objects.create(
                 category=category,
                 name=title,
                 slug=f"{slug}-{i}",
+                brand_colour=brand,
                 delivery_hours=12,
                 status="active",
             )
@@ -85,52 +84,356 @@ def catalog():
     return products
 
 
-def lit(page) -> str:
-    return page.locator(".po-node.is-lit .po-label").inner_text()
-
-
 def stop_time(page) -> None:
-    """An installed clock keeps flowing on its own; paused, only run_for moves the page's
-    time, so the orbit cannot turn between one step of a test and the next."""
+    """Paused fake clock so only run_for advances browser timers."""
     start = datetime(2030, 1, 1)
     page.clock.install(time=start)
     page.clock.pause_at(start + timedelta(seconds=1))
 
 
-def test_the_orbit_is_laid_out_before_unrelated_cart_code_finishes(browser, live_server, catalog):
+def test_hover_focus_and_elapsed_time_leave_the_showcase_closed_and_still(
+    browser, live_server, catalog
+):
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    stop_time(page)
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        card = page.locator("[data-showcase-card]")
+        triggers = page.locator("[data-showcase-trigger]")
+        expect(triggers).to_have_count(12)
+        expect(card).to_be_hidden()
+        assert (
+            triggers.evaluate_all("els => els.map(e => e.getAttribute('aria-expanded'))")
+            == ["false"] * 12
+        )
+
+        before_boxes = page.locator(".po-node").evaluate_all(
+            "els => els.map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y]; })"
+        )
+        triggers.nth(5).hover()
+        triggers.nth(9).focus()
+        page.locator('.v-hero__chip[data-dept="media"]').hover()
+        page.clock.run_for(8000)
+        expect(card).to_be_hidden()
+        assert (
+            triggers.evaluate_all("els => els.map(e => e.getAttribute('aria-expanded'))")
+            == ["false"] * 12
+        )
+        after_boxes = page.locator(".po-node").evaluate_all(
+            "els => els.map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y]; })"
+        )
+        assert after_boxes == before_boxes
+    finally:
+        page.close()
+
+
+def test_clicking_a_tile_opens_its_row_card_with_brand_tint_price_and_delivery(
+    browser, live_server, catalog
+):
+    jetbrains = catalog["JetBrains All Products"]
+    Plan.objects.create(product=jetbrains, title="۱ ساله", cost_price=1, sale_price=9_000_000)
+    price = format_toman(jetbrains.plans.order_by("sale_price").first().sale_price, with_unit=False)
+
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        card = page.locator("[data-showcase-card]")
+        triggers = page.locator("[data-showcase-trigger]")
+        jb_tile = page.locator("[data-showcase-trigger]", has_text=jetbrains.name)
+        expect(jb_tile).to_have_accessible_name(
+            re.compile(rf"^{jetbrains.name}\s*، از {price} تومان\s*، تحویل تا ۱۲ ساعت\s*$")
+        )
+
+        jb_tile.click()
+        expect(card).to_be_visible()
+        expect(jb_tile).to_have_attribute("aria-expanded", "true")
+        assert (
+            triggers.evaluate_all(
+                "els => els.filter(e => e.getAttribute('aria-expanded') === 'true').length"
+            )
+            == 1
+        )
+        expect(card.locator(".po-card__name")).to_have_text(jetbrains.name)
+        expect(card.locator(".po-card__dept")).to_have_text("برنامه‌نویسی")
+        expect(card.locator(".po-price")).to_have_text(re.compile(rf"از\s*{price}\s*تومان"))
+        expect(card.locator(".po-card__sla")).to_have_text("تحویل تا ۱۲ ساعت")
+        go = card.locator(".po-card__go")
+        expect(go).to_have_attribute("href", jetbrains.get_absolute_url())
+        expect(go).to_have_accessible_name(re.compile(rf"دیدن محصول.*{jetbrains.name}"))
+
+        number = card.locator(".price__num")
+        assert number.evaluate("e => getComputedStyle(e).fontWeight") == "800"
+        assert page.locator(".pcard .price__num").first.evaluate(
+            "e => getComputedStyle(e).fontFamily"
+        ) == number.evaluate("e => getComputedStyle(e).fontFamily")
+
+        jb_bg = card.evaluate("e => getComputedStyle(e).backgroundColor")
+        assert jb_bg not in ("rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"), jb_bg
+
+        jb_tile.click()
+        expect(card).to_be_hidden()
+        expect(jb_tile).to_have_attribute("aria-expanded", "false")
+    finally:
+        page.close()
+
+
+def test_space_and_enter_switch_or_open_a_tile_and_close_button_restores_focus(
+    browser, live_server, catalog
+):
+    jetbrains = catalog["JetBrains All Products"]
+    spotify = catalog["Spotify Premium"]
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        card = page.locator("[data-showcase-card]")
+        jb_tile = page.locator("[data-showcase-trigger]", has_text=jetbrains.name)
+        sp_tile = page.locator("[data-showcase-trigger]", has_text=spotify.name)
+
+        jb_tile.focus()
+        page.keyboard.press("Enter")
+        expect(card).to_be_visible()
+        jb_bg = card.evaluate("e => getComputedStyle(e).backgroundColor")
+
+        sp_tile.focus()
+        page.keyboard.press(" ")
+        expect(card.locator(".po-card__name")).to_have_text(spotify.name)
+        expect(sp_tile).to_have_attribute("aria-expanded", "true")
+        expect(jb_tile).to_have_attribute("aria-expanded", "false")
+        sp_bg = card.evaluate("e => getComputedStyle(e).backgroundColor")
+        assert sp_bg not in ("rgba(0, 0, 0, 0)", "rgb(255, 255, 255)") and sp_bg != jb_bg
+
+        card.locator("[data-showcase-close]").click()
+        expect(card).to_be_hidden()
+        expect(sp_tile).to_be_focused()
+    finally:
+        page.close()
+
+
+def test_modified_click_on_a_tile_is_left_to_the_browser(browser, live_server, catalog):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    held = []
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        prevented = page.locator("[data-showcase-trigger]").first.evaluate(
+            "el => !el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0, ctrlKey: true}))"
+        )
+        assert prevented is False
+        expect(page.locator("[data-showcase-card]")).to_be_hidden()
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize(
+    "width,cols,pick_index,row_end_index",
+    [(1440, 4, 1, 3), (900, 3, 1, 2)],
+)
+def test_tab_and_shift_tab_follow_visual_row_order_in_three_and_four_columns(
+    browser, live_server, catalog, width, cols, pick_index, row_end_index
+):
+    page = browser.new_page(viewport={"width": width, "height": 950})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        page.evaluate("() => document.fonts.ready")
+        triggers = page.locator("[data-showcase-trigger]")
+        card = page.locator("[data-showcase-card]")
+
+        picked = triggers.nth(pick_index)
+        picked.focus()
+        page.keyboard.press("Enter")
+        expect(card).to_be_visible()
+        expect(picked).to_be_focused()
+
+        row1_bottom = max(
+            triggers.nth(i).bounding_box()["y"] + triggers.nth(i).bounding_box()["height"]
+            for i in range(cols)
+        )
+        row2_top = triggers.nth(cols).bounding_box()["y"]
+        card_box = card.bounding_box()
+        assert row1_bottom <= card_box["y"] + 1
+        assert card_box["y"] + card_box["height"] <= row2_top + 1
+
+        for rest in range(pick_index + 1, row_end_index + 1):
+            page.keyboard.press("Tab")
+            expect(triggers.nth(rest)).to_be_focused()
+
+        go = card.locator(".po-card__go")
+        close_btn = card.locator(".po-card__close")
+
+        page.keyboard.press("Tab")
+        expect(go).to_be_focused()
+        assert go.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
+        assert go.bounding_box()["height"] >= 44
+
+        page.keyboard.press("Tab")
+        expect(close_btn).to_be_focused()
+        assert close_btn.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
+        close_box = close_btn.bounding_box()
+        assert close_box["width"] >= 44 and close_box["height"] >= 44
+        assert triggers.first.bounding_box()["height"] >= 44
+
+        page.keyboard.press("Tab")
+        expect(triggers.nth(row_end_index + 1)).to_be_focused()
+
+        page.keyboard.press("Shift+Tab")
+        expect(close_btn).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(go).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(triggers.nth(row_end_index)).to_be_focused()
+    finally:
+        page.close()
+
+
+def test_escape_inside_the_opened_card_closes_it_and_returns_focus_to_its_tile(
+    browser, live_server, catalog
+):
+    page = browser.new_page(viewport={"width": 1440, "height": 950})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        picked = page.locator("[data-showcase-trigger]").nth(1)
+        card = page.locator("[data-showcase-card]")
+        picked.focus()
+        page.keyboard.press("Enter")
+        card.locator(".po-card__go").focus()
+        page.keyboard.press("Escape")
+        expect(card).to_be_hidden()
+        expect(picked).to_be_focused()
+    finally:
+        page.close()
+
+
+def test_resizing_across_column_counts_moves_the_card_and_preserves_focus(
+    browser, live_server, catalog
+):
+    page = browser.new_page(viewport={"width": 1440, "height": 950})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        triggers = page.locator("[data-showcase-trigger]")
+        card = page.locator("[data-showcase-card]")
+        picked = triggers.nth(1)
+        picked.focus()
+        page.keyboard.press("Enter")
+        go = card.locator(".po-card__go")
+        go.focus()
+        expect(go).to_be_focused()
+
+        page.set_viewport_size({"width": 900, "height": 950})
+        row1_3col_bottom = max(
+            triggers.nth(i).bounding_box()["y"] + triggers.nth(i).bounding_box()["height"]
+            for i in range(3)
+        )
+        row2_3col_top = triggers.nth(3).bounding_box()["y"]
+        moved_box = card.bounding_box()
+        assert row1_3col_bottom <= moved_box["y"] + 1
+        assert moved_box["y"] + moved_box["height"] <= row2_3col_top + 1
+        expect(go).to_be_focused()
+
+        page.keyboard.press("Escape")
+        expect(card).to_be_hidden()
+        expect(picked).to_be_focused()
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width", [761, 1000, 1440])
+def test_without_javascript_every_service_is_a_real_link(browser, live_server, catalog, width):
+    page = browser.new_page(viewport={"width": width, "height": 900}, java_script_enabled=False)
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        scene = page.locator("[data-hero-scene]")
+        expect(scene).to_be_visible()
+        expect(page.locator("[data-showcase-card]")).to_be_hidden()
+        triggers = page.locator("[data-showcase-trigger]")
+        expect(triggers).to_have_count(12)
+        expect(triggers.nth(5)).to_have_accessible_name(re.compile(r"^JetBrains All Products\s*، "))
+        hrefs = triggers.evaluate_all("links => links.map(a => a.getAttribute('href'))")
+        assert len(set(hrefs)) == 12
+        scene_box = scene.bounding_box()
+        title_box = page.locator(".v-hero h1").bounding_box()
+        assert (
+            scene_box["y"] < title_box["y"] + title_box["height"]
+            and title_box["y"] < scene_box["y"] + scene_box["height"]
+        )
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        triggers.nth(5).click()
+        assert page.url == live_server.url + catalog["JetBrains All Products"].get_absolute_url()
+    finally:
+        page.close()
+
+
+def test_first_paint_paints_the_shelf_while_scripts_are_held_and_stays_stable(
+    browser, live_server, catalog
+):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    held_scripts = []
+    held_fonts = []
+    released = False
     try:
         page.add_init_script(
             "window.homeShift=0;new PerformanceObserver(xs=>xs.getEntries().forEach(x=>{if(!x.hadRecentInput)window.homeShift+=x.value})).observe({type:'layout-shift',buffered:true});"
         )
-        # Layout shifts ignore transforms, so read the logos' places in the first frame
-        # itself: a frame callback queued first runs just before the first paint.
-        page.add_init_script(
-            "requestAnimationFrame(() => { window.firstFrame = [...document.querySelectorAll('.po-node')].map(n => n.style.transform); });"
+        page.route(
+            "**/static/js/hero-showcase.js",
+            lambda route: route.continue_() if released else held_scripts.append(route),
         )
-        page.route("**/static/js/cart.js", lambda route: held.append(route))
+        page.route(
+            "**/static/js/cart.js",
+            lambda route: route.continue_() if released else held_scripts.append(route),
+        )
+        page.route(
+            "**/*.woff2",
+            lambda route: route.continue_() if released else held_fonts.append(route),
+        )
+
         page.goto(live_server.url + "/", wait_until="commit")
+        page.wait_for_function(STYLED)
         page.wait_for_function(
             "performance.getEntriesByType('paint').some(x=>x.name==='first-contentful-paint')"
         )
-        assert len(held) == 1
-        placed = page.evaluate("window.firstFrame")
-        assert len(placed) == 12 and all(placed) and len(set(placed)) == 12, placed
-        held.pop().continue_()
+        page.wait_for_function("document.querySelectorAll('[data-showcase-trigger]').length === 12")
+        assert len(held_scripts) == 2
+        assert len(held_fonts) >= 1
+        assert page.locator("[data-showcase-trigger]").first.get_attribute("aria-expanded") is None
+
+        boxes = [tile.bounding_box() for tile in page.locator(".po-tile").all()]
+        assert len(boxes) == 12 and all(b and b["width"] > 80 and b["height"] >= 44 for b in boxes)
+        assert len({round(b["y"]) for b in boxes}) == 3
+        assert len({round(b["x"]) for b in boxes}) == 4
+
+        released = True
+        while held_scripts:
+            held_scripts.pop().continue_()
+        while held_fonts:
+            held_fonts.pop().continue_()
+
         page.wait_for_load_state()
         page.evaluate("() => document.fonts.ready")
-        page.wait_for_timeout(500)
-        assert page.evaluate("window.homeShift") < 0.1
+        expect(page.locator("[data-showcase-trigger]").first).to_have_attribute(
+            "aria-expanded", "false"
+        )
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.homeShift") < 0.01
+        assert page.locator('link[rel="expect"]').count() == 0
+        assert (
+            page.evaluate(
+                "[...document.scripts].filter(s => !s.src && s.type !== 'application/ld+json').length"
+            )
+            == 0
+        )
     finally:
-        for route in held:
+        for route in held_scripts + held_fonts:
             route.continue_()
         page.close()
 
 
 def test_late_fonts_do_not_move_the_home_hero(browser, live_server, catalog):
-    """In the wider fallback face the hero's two facts wrapped onto two lines,
-    so the copy grew a line and shifted when the web fonts arrived."""
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     try:
         page.add_init_script(
@@ -145,429 +448,222 @@ def test_late_fonts_do_not_move_the_home_hero(browser, live_server, catalog):
         page.close()
 
 
-@pytest.mark.parametrize("width,count", [(1200, 12), (1440, 12), (1920, 12), (1440, 9), (1440, 11)])
-def test_a_whole_turn_keeps_logos_names_and_the_centre_apart(
-    browser, live_server, catalog, width, count
+def test_reduced_motion_disables_transitions(browser, live_server, catalog):
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        expect(page.locator("html")).to_have_attribute("data-motion", "off")
+        tile = page.locator(".po-tile").first
+        assert tile.evaluate("e => parseFloat(getComputedStyle(e).transitionDuration)") <= 0.001
+        tile.click()
+        card = page.locator("[data-showcase-card]")
+        expect(card).to_be_visible()
+        assert card.evaluate("e => getComputedStyle(e).animationName") == "none"
+        assert card.evaluate("e => parseFloat(getComputedStyle(e).animationDuration)") <= 0.001
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize(
+    "width,count,discounted",
+    [(761, 11, True), (1050, 12, False), (1051, 10, True), (1440, 1, True)],
+)
+def test_long_content_and_partial_rows_fit_at_column_boundaries(
+    browser, live_server, catalog, width, count, discounted
 ):
-    shelf = [names[i] for i in range(4) for _, names in DEPARTMENTS.values()]
+    shelf = [names[i] for i in range(4) for _, (_, _, _, names) in DEPARTMENTS.items()]
     Product.objects.filter(name__in=shelf[count:]).update(status="draft")
-    Product.objects.filter(name="Google Play Gift Card").update(name=LONG_NAME)
+
+    targets = [catalog[shelf[0]]]
+    if count > 1:
+        targets.append(catalog[shelf[count - 1]])
+    for idx, item in enumerate(targets):
+        item.name = LONG_NAME if idx == 0 else f"{LONG_NAME} {idx}"
+        item.delivery_note = LONG_NOTE
+        item.save()
+        item.plans.update(sale_price=12_345_678)
+        if discounted:
+            item.plans.update(
+                sale_price=99_345_678,
+                promo_price=12_345_678,
+                promo_ends_at=timezone.now() + timedelta(days=10),
+            )
+        Plan.objects.create(product=item, title="۱ ساله", cost_price=1, sale_price=199_000_000)
+
     page = browser.new_page(viewport={"width": width, "height": 1000})
-    page.add_init_script(STILL_FRAMES)
     try:
         page.goto(live_server.url + "/")
         page.wait_for_function(STYLED)
         page.evaluate("() => document.fonts.ready")
-        page.wait_for_function("typeof window.orbitFrame === 'function'", polling=50)
-        stage = page.locator(".po-stage").bounding_box()
-        assert abs(stage["width"] - stage["height"]) < 1 and stage["width"] >= 560, stage
-        assert page.locator(".po-node").count() == count
-        assert page.locator(".po-node--inner").count() == count - 8
-        # Each inner logo sits in a gap between two outer ones, never in line with one.
-        assert page.evaluate(IN_THE_GAPS) >= 15
-        assert page.evaluate(NAME_LINES) <= 2
-        closest, outside = page.evaluate(TURN)
-        assert closest >= 8, closest
-        assert outside <= 0, outside
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        triggers = page.locator("[data-showcase-trigger]")
+        expect(triggers).to_have_count(count)
+        assert page.evaluate(DETECT) == []
+
+        for check_index in {0, count - 1}:
+            triggers.nth(check_index).click()
+            card = page.locator("[data-showcase-card]")
+            expect(card).to_be_visible()
+            expect(card.locator(".po-price")).to_have_text(re.compile(r"از.*۱۲,۳۴۵,۶۷۸\s*تومان"))
+            expect(card.locator(".price__was")).to_have_count(1 if discounted else 0)
+            assert page.evaluate(SMALLEST_TEXT, "[data-showcase-card]") >= 12
+            assert page.evaluate(DETECT) == []
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        expect(triggers.first).to_have_accessible_name(re.compile(rf"^{LONG_NAME}.*{LONG_NOTE}"))
     finally:
         page.close()
 
 
-def test_the_centre_names_the_lit_service_with_its_price_and_delivery(
-    browser, live_server, catalog
-):
-    product = catalog["JetBrains All Products"]
-    Plan.objects.create(product=product, title="۱ ساله", cost_price=1, sale_price=9_000_000)
-    price = format_toman(product.plans.order_by("sale_price").first().sale_price, with_unit=False)
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        logo = page.locator(".po-node a", has_text=product.name)
-        expect(logo).to_have_accessible_name(
-            re.compile(rf"^{product.name}\s*، از {price} تومان\s*، تحویل تا ۱۲ ساعت\s*$")
-        )
-        logo.hover()
-        core = page.locator(".po-core")
-        expect(core.locator(".po-core__name")).to_have_text(product.name)
-        expect(core.locator(".po-core__dept")).to_have_text("برنامه‌نویسی")
-        expect(core.locator(".po-price")).to_have_text(re.compile(f"از\\s*{price}\\s*تومان"))
-        expect(core.locator(".po-core__sla")).to_have_text("تحویل تا ۱۲ ساعت")
-        go = core.locator(".po-core__go")
-        expect(go).to_have_attribute("href", product.get_absolute_url())
-        expect(go).to_have_accessible_name(re.compile(f"دیدن محصول.*{product.name}"))
-        assert lit(page) == product.name
-        # The price is the cards' own face, not a weight the font files lack.
-        number = core.locator(".price__num")
-        assert number.evaluate("e => getComputedStyle(e).fontWeight") == "800"
-        assert page.locator(".pcard .price__num").first.evaluate(
-            "e => getComputedStyle(e).fontFamily"
-        ) == number.evaluate("e => getComputedStyle(e).fontFamily")
-    finally:
-        page.close()
-
-
-def test_a_free_service_reads_free_in_the_centre(browser, live_server, catalog):
-    Plan.objects.filter(product=catalog["ChatGPT Plus"]).update(sale_price=0)
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    try:
-        page.goto(live_server.url + "/")
-        expect(page.locator(".po-core .po-price")).to_have_text("رایگان")
-    finally:
-        page.close()
-
-
-def test_a_discount_ending_switches_the_centre_price(browser, live_server, catalog):
-    product = catalog["ChatGPT Plus"]
-    plan = product.plans.get()
-    plan.promo_price = Decimal(500_000)
-    plan.promo_ends_at = timezone.now() + timedelta(seconds=60)
-    plan.save()
-    after = format_toman(plan.sale_price, with_unit=False)
-    page = browser.new_page(viewport={"width": 1440, "height": 1000}, reduced_motion="reduce")
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        price = page.locator(".po-core .price__num")
-        expect(price).to_have_text(format_toman(500_000, with_unit=False))
-        # The original stands struck beside the offer, as on the cards, in the centre and the logo's name.
-        expect(page.locator(".po-core .price__was")).to_have_text(re.compile(rf"{after}$"))
-        expect(page.locator(".po-node a").first).to_have_accessible_name(
-            re.compile(rf"^ChatGPT Plus\s*، قیمت قبلی {after}\s*قیمت با تخفیف ۵۰۰,۰۰۰ تومان\s*، ")
-        )
-        page.clock.run_for(62_000)
-        expect(price).to_have_text(after)
-        expect(page.locator(".po-core .price__was")).to_have_count(0)
-        expect(page.locator(".po-node a").first).to_have_accessible_name(
-            re.compile(rf"^ChatGPT Plus\s*، {after} تومان\s*، ")
-        )
-    finally:
-        page.close()
-
-
-def test_pointing_at_or_focusing_a_logo_stops_the_turn_and_the_cycle(browser, live_server, catalog):
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        expect(page.locator("html")).to_have_attribute("data-motion", "on")
-        node = page.locator(".po-node").first
-        before, first = node.get_attribute("style"), lit(page)
-        page.clock.run_for(3500)
-        assert node.get_attribute("style") != before, "the orbit turns on its own"
-        assert lit(page) != first, "the centre moves to the next service"
-        logo = page.locator(".po-node a").nth(5)
-        logo.hover()
-        held, name = node.get_attribute("style"), lit(page)
-        assert name == logo.locator(".po-label").inner_text()
-        page.clock.run_for(8000)
-        assert (node.get_attribute("style"), lit(page)) == (held, name)
-        # Reaching for the centre's link must not swap the service under the pointer.
-        page.locator(".po-core__go").hover()
-        page.clock.run_for(8000)
-        assert (node.get_attribute("style"), lit(page)) == (held, name)
-        page.mouse.move(5, 5)
-        page.clock.run_for(3500)
-        assert node.get_attribute("style") != held and lit(page) != name
-        page.locator(".po-node a").nth(9).focus()
-        held, name = node.get_attribute("style"), lit(page)
-        page.clock.run_for(8000)
-        assert (node.get_attribute("style"), lit(page)) == (held, name)
-        page.locator(".v-brand").focus()
-        page.clock.run_for(3500)
-        assert node.get_attribute("style") != held
-        assert page.locator("[data-orbit-toggle],[data-hero-toggle]").count() == 0
-    finally:
-        page.close()
-
-
-def test_a_department_pill_dims_the_other_departments(browser, live_server, catalog):
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        page.locator('.v-hero__chip[data-dept="media"]').hover()
-        expect(page.locator(".po-node.is-dim")).to_have_count(9)
-        expect(page.locator('.po-node[data-dept="media"].is-dim')).to_have_count(0)
-        expect(page.locator(".po-core .po-core__dept")).to_have_text("سرگرمی")
-        assert lit(page) == "Spotify Premium"
-        page.mouse.move(5, 5)
-        expect(page.locator(".po-node.is-dim")).to_have_count(0)
-    finally:
-        page.close()
-
-
-def test_under_reduced_motion_the_orbit_stands_still(browser, live_server, catalog):
-    page = browser.new_page(viewport={"width": 1440, "height": 1000}, reduced_motion="reduce")
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        expect(page.locator("[data-hero-scene]")).to_have_class(re.compile(r"\bis-orbit\b"))
-        node = page.locator(".po-node").first
-        before, first = node.get_attribute("style"), lit(page)
-        page.clock.run_for(8000)
-        assert (node.get_attribute("style"), lit(page)) == (before, first)
-    finally:
-        page.close()
-
-
-def test_the_orbit_suspends_off_screen_and_on_a_visibility_event(browser, live_server, catalog):
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        expect(page.locator("html")).to_have_attribute("data-motion", "on")
-        page.evaluate("scrollTo(0,document.body.scrollHeight)")
-        page.wait_for_timeout(200)
-        node = page.locator(".po-node").first
-        frozen = node.get_attribute("style")
-        page.wait_for_timeout(250)
-        assert node.get_attribute("style") == frozen
-        page.evaluate("scrollTo(0,0)")
-        page.wait_for_timeout(300)
-        assert node.get_attribute("style") != frozen
-        page.evaluate(
-            "Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))"
-        )
-        frozen = node.get_attribute("style")
-        page.wait_for_timeout(250)
-        assert node.get_attribute("style") == frozen
-        page.evaluate(
-            "Object.defineProperty(document,'hidden',{value:false,configurable:true});document.dispatchEvent(new Event('visibilitychange'))"
-        )
-        page.wait_for_timeout(250)
-        assert node.get_attribute("style") != frozen
-    finally:
-        page.close()
-
-
-def card_layout(page) -> None:
-    """The centre as a row above the twelve logos, six to a row, names for screen readers only."""
-    scene = page.locator("[data-hero-scene]")
-    expect(scene).to_be_visible()
-    expect(page.locator(".po-dial")).to_be_hidden()
-    core = page.locator(".po-core").bounding_box()
-    plates = [box for box in (p.bounding_box() for p in page.locator(".po-plate").all())]
-    assert len(plates) == 12
-    assert core["y"] + core["height"] <= min(box["y"] for box in plates)
-    assert len({round(box["y"] + box["height"] / 2) for box in plates[:6]}) == 1
-    assert plates[6]["y"] > plates[0]["y"] + plates[0]["height"]
-    assert all(label.bounding_box()["width"] <= 1 for label in page.locator(".po-label").all())
-    expect(page.locator(".po-node a").nth(5)).to_have_accessible_name(
-        re.compile(r"^JetBrains All Products\s*، ")
-    )
-    hrefs = page.locator(".po-node a").evaluate_all(
-        "links => links.map(a => a.getAttribute('href'))"
-    )
-    assert len(set(hrefs)) == 12
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-@pytest.mark.parametrize("width", [761, 1000, 1199])
-def test_from_761_to_1199_the_services_are_a_card_beside_the_headline(
-    browser, live_server, catalog, width
-):
-    page = browser.new_page(viewport={"width": width, "height": 900})
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        card_layout(page)
-        scene = page.locator("[data-hero-scene]").bounding_box()
-        title = page.locator(".v-hero h1").bounding_box()
-        assert (
-            scene["y"] < title["y"] + title["height"] and title["y"] < scene["y"] + scene["height"]
-        )
-    finally:
-        page.close()
-
-
-@pytest.mark.parametrize("width", [1000, 1440])
-def test_without_javascript_the_card_layout_keeps_every_link(browser, live_server, catalog, width):
-    page = browser.new_page(viewport={"width": width, "height": 900}, java_script_enabled=False)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        card_layout(page)
-        expect(page.locator(".po-core .po-core__name")).to_have_text("ChatGPT Plus")
-        expect(page.locator(".po-core .po-core__go")).to_have_attribute(
-            "href", catalog["ChatGPT Plus"].get_absolute_url()
-        )
-    finally:
-        page.close()
-
-
-@pytest.mark.parametrize("width", [390, 760])
+@pytest.mark.parametrize("width", [320, 390, 760])
 def test_on_a_phone_the_hero_ends_at_its_buttons(browser, live_server, catalog, width):
     page = browser.new_page(viewport={"width": width, "height": 900})
     try:
         page.goto(live_server.url + "/")
         page.wait_for_function(STYLED)
+        page.evaluate("() => document.fonts.ready")
         expect(page.locator("[data-hero-scene]")).to_be_hidden()
         hero = page.locator(".v-hero").bounding_box()
         actions = page.locator(".v-hero__actions").bounding_box()
         assert hero["y"] + hero["height"] - (actions["y"] + actions["height"]) < 60
+        assert page.evaluate(DETECT) == []
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     finally:
         page.close()
 
 
-def test_the_card_beside_the_headline_stands_still(browser, live_server, catalog):
-    """The owner's call: below 1200px the centre changes only for a visitor."""
-    page = browser.new_page(viewport={"width": 1000, "height": 900})
-    stop_time(page)
+def test_an_empty_catalogue_omits_the_showcase_and_renders_one_empty_state(browser, live_server):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
     try:
         page.goto(live_server.url + "/")
         page.wait_for_function(STYLED)
-        expect(page.locator("html")).to_have_attribute("data-motion", "on")
-        page.clock.run_for(8000)
-        expect(page.locator(".po-core .po-core__name")).to_have_text("ChatGPT Plus")
-        assert lit(page) == "ChatGPT Plus"
-        page.locator(".po-node a").nth(5).hover()
-        expect(page.locator(".po-core .po-core__name")).to_have_text("JetBrains All Products")
+        expect(page.locator("[data-hero-scene]")).to_have_count(0)
+        expect(page.locator('script[src*="hero-showcase.js"]')).to_have_count(0)
+        expect(page.locator(".v-empty")).to_have_count(1)
+        expect(page.locator(".v-empty")).to_have_text("فعلاً محصولی برای فروش نداریم.")
+        assert errors == []
     finally:
         page.close()
 
 
-def test_the_price_check_rests_while_the_orbit_is_out_of_sight(browser, live_server, catalog):
-    """A hidden tab, a scene scrolled away or a phone's hidden scene does no work; the
-    price catches up the moment the orbit is seen again."""
+def test_a_free_service_reads_free_in_the_opened_card(browser, live_server, catalog):
+    Plan.objects.filter(product=catalog["ChatGPT Plus"]).update(sale_price=0)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        page.locator("[data-showcase-trigger]").first.click()
+        expect(page.locator("[data-showcase-card] .po-price")).to_have_text("رایگان")
+    finally:
+        page.close()
+
+
+def test_held_html_delivery_past_a_promo_deadline_starts_with_the_post_promo_price(
+    browser, live_server, catalog
+):
+    plan = catalog["ChatGPT Plus"].plans.get()
+    plan.promo_price = Decimal(500_000)
+    plan.promo_ends_at = timezone.now() + timedelta(seconds=2)
+    plan.save()
+    before = format_toman(500_000, with_unit=False)
+    after = format_toman(plan.sale_price, with_unit=False)
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    fetched_bodies: list[str] = []
+    try:
+
+        def hold_document(route):
+            resp = route.fetch()
+            fetched_bodies.append(resp.text())
+            time.sleep(2.6)
+            route.fulfill(response=resp)
+
+        page.route(live_server.url + "/", hold_document, times=1)
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        assert fetched_bodies and before in fetched_bodies[0]
+        first = page.locator("[data-showcase-trigger]").first
+        expect(first).to_have_accessible_name(re.compile(rf"^ChatGPT Plus\s*، {after} تومان\s*، "))
+        first.click()
+        expect(page.locator("[data-showcase-card] .price__num")).to_have_text(after)
+        expect(page.locator("[data-showcase-card] .price__was")).to_have_count(0)
+    finally:
+        page.close()
+
+
+def test_held_deferred_script_past_a_promo_deadline_starts_with_the_post_promo_price(
+    browser, live_server, catalog
+):
+    plan = catalog["ChatGPT Plus"].plans.get()
+    plan.promo_price = Decimal(500_000)
+    plan.promo_ends_at = timezone.now() + timedelta(seconds=2)
+    plan.save()
+    after = format_toman(plan.sale_price, with_unit=False)
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+
+        def hold_script(route):
+            time.sleep(2.6)
+            route.continue_()
+
+        page.route("**/static/js/hero-showcase.js", hold_script, times=1)
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        first = page.locator("[data-showcase-trigger]").first
+        expect(first).to_have_accessible_name(re.compile(rf"^ChatGPT Plus\s*، {after} تومان\s*، "))
+        first.click()
+        expect(page.locator("[data-showcase-card] .price__num")).to_have_text(after)
+        expect(page.locator("[data-showcase-card] .price__was")).to_have_count(0)
+    finally:
+        page.close()
+
+
+def test_the_price_check_rests_while_hidden_and_updates_without_losing_focus(
+    browser, live_server, catalog
+):
     plan = catalog["ChatGPT Plus"].plans.get()
     plan.promo_price = Decimal(500_000)
     plan.promo_ends_at = timezone.now() + timedelta(seconds=60)
     plan.save()
-    before, after = format_toman(500_000, with_unit=False), format_toman(
-        plan.sale_price, with_unit=False
-    )
-    page = browser.new_page(viewport={"width": 1440, "height": 1000}, reduced_motion="reduce")
+    before = format_toman(500_000, with_unit=False)
+    after = format_toman(plan.sale_price, with_unit=False)
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
     stop_time(page)
     try:
         page.goto(live_server.url + "/")
-        price = page.locator(".po-core .price__num")
-        expect(price).to_have_text(before)
+        page.wait_for_function(STYLED)
+        first = page.locator("[data-showcase-trigger]").first
+        expect(first).to_have_accessible_name(
+            re.compile(rf"^ChatGPT Plus\s*، قیمت قبلی {after}\s*قیمت با تخفیف {before} تومان\s*، ")
+        )
+        first.click()
+        card = page.locator("[data-showcase-card]")
+        price_num = card.locator(".price__num")
+        expect(price_num).to_have_text(before)
+        expect(card.locator(".price__was")).to_have_text(re.compile(rf"{after}$"))
+
+        go = card.locator(".po-card__go")
+        go.focus()
+        expect(go).to_be_focused()
+
         page.evaluate(
-            "Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))"
+            "Object.defineProperty(document,'hidden',{value:true,configurable:true});"
+            "document.dispatchEvent(new Event('visibilitychange'))"
         )
         page.clock.run_for(62_000)
-        assert price.inner_text() == before
+        assert price_num.inner_text() == before
+
         page.evaluate(
-            "Object.defineProperty(document,'hidden',{value:false,configurable:true});document.dispatchEvent(new Event('visibilitychange'))"
+            "Object.defineProperty(document,'hidden',{value:false,configurable:true});"
+            "document.dispatchEvent(new Event('visibilitychange'))"
         )
-        expect(price).to_have_text(after)
-    finally:
-        page.close()
-
-
-def test_the_focused_centre_link_keeps_its_focus_and_its_product(browser, live_server, catalog):
-    product = catalog["ChatGPT Plus"]
-    plan = product.plans.get()
-    plan.promo_price = Decimal(500_000)
-    plan.promo_ends_at = timezone.now() + timedelta(seconds=60)
-    plan.save()
-    focused = (
-        "() => [document.activeElement.className, document.activeElement.getAttribute('href')]"
-    )
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        page.locator(".po-core__go").focus()
-        held = ["po-core__go", product.get_absolute_url()]
-        page.clock.run_for(62_000)
-        expect(page.locator(".po-core .price__num")).to_have_text(
-            format_toman(plan.sale_price, with_unit=False)
-        )
-        assert page.evaluate(focused) == held
-        page.locator('.v-hero__chip[data-dept="media"]').hover()
-        page.locator(".po-node a").nth(5).hover()
-        assert page.evaluate(focused) == held
-        expect(page.locator(".po-core .po-core__name")).to_have_text(product.name)
-    finally:
-        page.close()
-
-
-# How far the farthest corner of anything in the centre reaches past its circle.
-PAST_THE_CIRCLE = """() => {
-    const core = document.querySelector('.po-core'), c = core.getBoundingClientRect();
-    const cx = c.left + c.width / 2, cy = c.top + c.height / 2, r = c.width / 2;
-    return Math.max(...[...core.children].map(e => e.getBoundingClientRect()).flatMap(b =>
-        [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]]
-            .map(([x, y]) => Math.hypot(x - cx, y - cy) - r)));
-}"""
-# The smallest size any text a reader sees inside the selector is set in.
-SMALLEST_TEXT = """selector => Math.min(...[...document.querySelectorAll(selector + ' *')]
-    .filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())
-        && e.getClientRects().length && !e.closest('.sr-only'))
-    .map(e => parseFloat(getComputedStyle(e).fontSize)))"""
-# Where the beam ends, as an angle in degrees round the centre.
-BEAM = """() => { const b = document.querySelector('.po-beam');
-    return Math.atan2(b.getAttribute('y2') - 320, b.getAttribute('x2') - 320) * 180 / Math.PI; }"""
-
-
-def test_the_beam_sweeps_round_to_a_newly_lit_logo(browser, live_server, catalog):
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        logos = page.locator(".po-node a")
-        logos.nth(0).hover()
-        page.clock.run_for(1000)
-        start = page.evaluate(BEAM)
-        logos.nth(2).hover()
-        page.clock.run_for(150)
-        middle = page.evaluate(BEAM)
-        page.clock.run_for(1000)
-        end = page.evaluate(BEAM)
-        # Partway along the short arc between the two logos, then on the second.
-        arc, done = ((a - start + 540) % 360 - 180 for a in (end, middle))
-        assert abs(arc) > 30
-        assert 0 < done / arc < 1, (start, middle, end)
-    finally:
-        page.close()
-
-
-@pytest.mark.parametrize("discounted", [False, True])
-@pytest.mark.parametrize("width", [1200, 1920])
-def test_the_centre_keeps_a_long_name_note_and_price_inside_its_circle(
-    browser, live_server, catalog, width, discounted
-):
-    product = catalog["ChatGPT Plus"]
-    product.name = "Adobe Creative Cloud All Apps with Stock and Fonts"
-    product.delivery_note = (
-        "به‌علت محدودیت پرداخت بین‌المللی، تحویل این اشتراک ممکن است تا سه روز کاری"
-        " پس از پرداخت طول بکشد."
-    )
-    product.save()
-    product.plans.update(sale_price=12_345_678)
-    if discounted:
-        # A discount adds the struck original as one more line.
-        product.plans.update(
-            sale_price=99_345_678,
-            promo_price=12_345_678,
-            promo_ends_at=timezone.now() + timedelta(days=10),
-        )
-    Plan.objects.create(product=product, title="۱ ساله", cost_price=1, sale_price=199_000_000)
-    page = browser.new_page(viewport={"width": width, "height": 1000})
-    stop_time(page)
-    try:
-        page.goto(live_server.url + "/")
-        page.wait_for_function(STYLED)
-        page.evaluate("() => document.fonts.ready")
-        expect(page.locator(".po-core .po-price")).to_have_text(
-            re.compile(r"از.*۱۲,۳۴۵,۶۷۸\s*تومان")
-        )
-        expect(page.locator(".po-core .price__was")).to_have_count(1 if discounted else 0)
-        assert page.evaluate(PAST_THE_CIRCLE) <= 0
-        # Persian detail needs 12px: nothing in the centre is set smaller.
-        assert page.evaluate(SMALLEST_TEXT, ".po-core") >= 12
-        # Cut short in the centre, whole in the logo's accessible name.
-        expect(page.locator(".po-node a").first).to_have_accessible_name(
-            re.compile(f"^{product.name}.*{product.delivery_note}")
-        )
+        expect(price_num).to_have_text(after)
+        expect(card.locator(".price__was")).to_have_count(0)
+        expect(first).to_have_accessible_name(re.compile(rf"^ChatGPT Plus\s*، {after} تومان\s*، "))
+        expect(go).to_be_focused()
     finally:
         page.close()
