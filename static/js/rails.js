@@ -161,7 +161,7 @@
     // holds while pointed at or touched, while a key has moved focus into it, off screen and in a
     // hidden tab and while a dialog is open, waits longer once a visitor has moved it, and never
     // moves under reduced motion.
-    // It has no pause button: the owner's call, as for the orbit.
+    // It has no pause button: the owner's call.
     if (!root.hasAttribute('data-rail-auto')) return;
     const STEP = 4500, AFTER_VISITOR = 9000;
     let pointed = false, touched = false, focused = false, seen = false;

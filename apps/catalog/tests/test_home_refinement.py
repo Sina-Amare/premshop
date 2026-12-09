@@ -1,5 +1,3 @@
-import re
-
 import pytest
 from playwright.sync_api import expect
 
@@ -43,38 +41,5 @@ def test_a_phone_department_is_one_row_that_scrolls_inside_its_panel(
         assert track.evaluate("el => el.scrollWidth > el.clientWidth")
         expect(section.locator(".v-dept-more")).to_have_count(1)
         assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
-    finally:
-        page.close()
-
-
-def test_the_orbit_moves_without_a_pause_button_and_stops_for_a_visitor(
-    browser, live_server, products
-):
-    """The owner removed the pause button on 2026-10-28. The orbit still stops
-    while a logo is pointed at, never moves under reduced motion, and a pause
-    stored by the old button no longer freezes it."""
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
-    try:
-        page.add_init_script(
-            "try { localStorage.setItem('premshop.orbitPaused', 'true') } catch {}"
-        )
-        page.goto(live_server.url + "/")
-        scene = page.locator("[data-hero-scene]")
-        expect(scene).to_have_class(re.compile(r"\bis-orbit\b"))
-        assert page.locator("[data-orbit-toggle]").count() == 0
-        item = page.locator(".po-node").first
-        before = item.get_attribute("style")
-        page.wait_for_timeout(350)
-        assert item.get_attribute("style") != before, "the orbit should move on its own"
-        item.locator("a").hover(force=True)
-        stopped = item.get_attribute("style")
-        page.wait_for_timeout(350)
-        assert item.get_attribute("style") == stopped
-        page.mouse.move(5, 5)
-        page.emulate_media(reduced_motion="reduce")
-        expect(page.locator("html")).to_have_attribute("data-motion", "off")
-        stopped = item.get_attribute("style")
-        page.wait_for_timeout(350)
-        assert item.get_attribute("style") == stopped
     finally:
         page.close()

@@ -1,4 +1,4 @@
-"""Rails and the orbit move on their own, hold for a visitor, and never under reduced motion."""
+"""Home rails move on their own, hold for a visitor, and never under reduced motion."""
 
 import pytest
 from playwright.sync_api import expect
@@ -65,20 +65,6 @@ def test_manual_browsing_resumes_motion_without_a_settings_menu(browser, live_se
     try:
         page.goto(live_server.url + "/")
         expect(page.locator("[data-motion-settings],[data-motion-preference]")).to_have_count(0)
-        page.mouse.move(0, 0)
-        item = page.locator(".po-node").first
-        page.wait_for_timeout(250)
-        moving = item.get_attribute("style")
-        page.wait_for_timeout(350)
-        assert item.get_attribute("style") != moving
-        item.locator("a").focus()
-        page.evaluate("document.activeElement.blur()")
-        page.wait_for_timeout(250)
-        expect(page.locator("html")).to_have_attribute("data-motion", "on")
-        stopped = item.get_attribute("style")
-        page.wait_for_timeout(350)
-        assert item.get_attribute("style") != stopped
-        page.reload()
         expect(page.locator("html")).to_have_attribute("data-motion", "on")
         rail = page.locator("[data-rail]").first
         rail.locator("[data-rail-next]").click()

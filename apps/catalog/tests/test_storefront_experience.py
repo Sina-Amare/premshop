@@ -64,12 +64,28 @@ def test_orbit_takes_the_interleaved_shelfs_first_twelve_in_fixed_queries(client
     assert body.count('<li class="po-node') == 12
 
 
-def test_the_first_paint_waits_for_the_orbit_marker(client, db):
-    """rel=expect names the marker the inline orbit script leaves behind it;
-    with the two apart, the logos jumped into place after the first paint."""
+def test_the_home_showcase_uses_a_self_hosted_deferred_script(client, db):
+    from apps.catalog.models import Category, Product
+
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai")
+    Product.objects.create(
+        category=category, name="ChatGPT Plus", slug="chatgpt-plus", status="active"
+    )
     body = client.get(reverse("home")).content.decode()
     head = body.split("</head>", 1)[0]
-    assert '<link rel="expect" href="#orbit-placed" blocking="render">' in head
-    assert body.index('id="orbit-placed"') > body.index(
-        "document.querySelector('[data-hero-scene]')"
+    assert 'rel="expect"' not in head
+    assert 'id="orbit-placed"' not in body
+    assert 'src="/static/js/hero-showcase.js" defer' in body
+    assert body.index('src="/static/js/search.js" defer') < body.index(
+        'src="/static/js/hero-showcase.js" defer'
     )
+    assert body.index('src="/static/js/rails.js" defer') < body.index(
+        'src="/static/js/hero-showcase.js" defer'
+    )
+
+
+def test_an_empty_home_page_omits_the_showcase_script_and_renders_one_empty_notice(client, db):
+    empty = client.get(reverse("home")).content.decode()
+    assert 'rel="expect"' not in empty
+    assert "hero-showcase" not in empty
+    assert empty.count("فعلاً محصولی برای فروش نداریم.") == 1

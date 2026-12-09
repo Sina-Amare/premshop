@@ -81,7 +81,7 @@ def test_the_hero_shows_the_shelfs_first_twelve_services_each_a_link(client, sho
     nodes = ORBIT_NODE.findall(client.get(reverse("home")).content.decode())
 
     assert len(nodes) == 12
-    assert f'<a href="{shop.get_absolute_url()}"' in nodes[0]
+    assert f'<a class="po-tile" data-showcase-trigger href="{shop.get_absolute_url()}"' in nodes[0]
 
 
 def test_each_logo_names_its_service_price_and_delivery(client, shop):
@@ -94,13 +94,16 @@ def test_each_logo_names_its_service_price_and_delivery(client, shop):
     assert "۱,۳۹۰,۰۰۰" in link and "تومان" in link and "تحویل تا ۱۲ ساعت" in link
 
 
-def test_the_centre_shows_the_first_service_without_a_script(client, shop):
+def test_the_showcase_starts_closed_and_keeps_every_service_in_its_templates(client, shop):
     body = client.get(reverse("home")).content.decode()
-    core = body.split('<div class="po-core">', 1)[1].split("</div>", 1)[0]
+    assert '<li class="po-card" id="hero-showcase-card" data-showcase-card hidden></li>' in body
+    node = ORBIT_NODE.search(body).group(0)
+    template = re.search(r'<template data-from="0">(.*?)</template>', node, re.DOTALL).group(1)
 
-    assert shop.category.name in core and f"<bdi>{shop.name}</bdi>" in core
-    assert "۱,۳۹۰,۰۰۰" in core and "تحویل تا ۱۲ ساعت" in core
-    assert f'href="{shop.get_absolute_url()}"' in core and "دیدن محصول" in core
+    assert shop.category.name in template and f"<bdi>{shop.name}</bdi>" in template
+    assert "۱,۳۹۰,۰۰۰" in template and "تحویل تا ۱۲ ساعت" in template
+    assert f'href="{shop.get_absolute_url()}"' in template and "دیدن محصول" in template
+    assert template.index("دیدن محصول") < template.index('aria-label="بستن"')
 
 
 def test_a_logo_carries_the_price_its_discount_ends_into(client, shop):
@@ -111,10 +114,38 @@ def test_a_logo_carries_the_price_its_discount_ends_into(client, shop):
     plan.promo_ends_at = timezone.now() + timedelta(hours=1)
     plan.save()
     node = ORBIT_NODE.search(client.get(reverse("home")).content.decode()).group(0)
-    steps = re.findall(r'<template data-from="(\d+)">(.*?)</template>', node, re.DOTALL)
+    steps = re.findall(r'<template data-from="([\d.]+)">(.*?)</template>', node, re.DOTALL)
 
-    assert [int(start) for start, _ in steps][0] == 0
-    assert 3590 <= int(steps[1][0]) <= 3600
+    assert float(steps[0][0]) == 0
+    assert 3590 <= float(steps[1][0]) <= 3600
+    assert "۱,۱۹۰,۰۰۰" in steps[0][1] and "۱,۳۹۰,۰۰۰" in steps[1][1]
+
+
+def test_showcase_price_offsets_count_from_request_start_and_keep_fractional_seconds(
+    client, shop, monkeypatch
+):
+    from django.shortcuts import render as django_render
+
+    import apps.catalog.views as catalog_views
+
+    t0 = timezone.now()
+    plan = shop.plans.get()
+    plan.promo_price = Decimal(1190000)
+    plan.promo_ends_at = t0 + timedelta(seconds=5.6)
+    plan.save()
+
+    clock = {"now": t0}
+    monkeypatch.setattr("django.utils.timezone.now", lambda: clock["now"])
+
+    def slow_render(request, template_name, context=None, *args, **kwargs):
+        clock["now"] = t0 + timedelta(seconds=3)
+        return django_render(request, template_name, context, *args, **kwargs)
+
+    monkeypatch.setattr(catalog_views, "render", slow_render)
+    node = ORBIT_NODE.search(client.get(reverse("home")).content.decode()).group(0)
+    steps = re.findall(r'<template data-from="([\d.]+)">(.*?)</template>', node, re.DOTALL)
+
+    assert [start for start, _ in steps] == ["0", "5.6"]
     assert "۱,۱۹۰,۰۰۰" in steps[0][1] and "۱,۳۹۰,۰۰۰" in steps[1][1]
 
 
