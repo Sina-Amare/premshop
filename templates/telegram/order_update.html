@@ -9,7 +9,7 @@
 <tr><th>{{ e.DEADLINE }} پایان اشتراک</th><td>{{ ends_on|jalali }}</td></tr>{% endif %}
 </table>{% if template_name == "renewal_reminder" %}
 <p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p>{% endif %}{% if template_name == "delivery_completed" %}
-<p>برای دیدن اطلاعات تحویل، در صفحه‌ی سفارش کد را به ایمیل یا با پیامک بگیرید و همان‌جا وارد کنید.</p>{% endif %}{% if template_name == "replacement_rejected" %}
+<p>برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید.</p>{% endif %}{% if template_name == "replacement_rejected" %}
 <p>برای اطلاع از دلیل، به {{ support.telegram }} پیام بدهید.</p>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
 <p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p>{% endif %}{% if template_name == "input_requested" %}
 <blockquote><p>اگر تا پایان {{ due_at|jalali }} اطلاعات به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></blockquote>{% endif %}{% if template_name == "input_reminder" or template_name == "input_final_warning" %}

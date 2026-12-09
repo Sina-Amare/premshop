@@ -267,8 +267,13 @@ HANDLE = support.details()["telegram"]
         ("expired", {}, "مهلت ۲۴ ساعته‌ی پرداخت تمام شده است."),
         (
             "cancelled",
-            {},
+            {"reason": "customer_before_payment"},
             f"این سفارش را پیش از ثبت پرداخت لغو کردید. اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را برای {HANDLE} بفرستید.",
+        ),
+        (
+            "cancelled",
+            {"reason": ""},
+            f"این سفارش پیش از ثبت پرداخت لغو شد. اگر مبلغی واریز کرده‌اید یا درباره‌ی لغو سؤالی دارید، شماره‌ی سفارش را برای {HANDLE} بفرستید.",
         ),
         (
             "cancelled",
@@ -287,6 +292,23 @@ def test_every_state_names_its_next_step_as_the_order_page_does(buyer, plan, sta
         assert "<blockquote>" not in text
     else:
         assert sentence in text
+
+
+def test_mixed_unpaid_cancellation_reasons_do_not_blame_the_buyer(buyer, plan, operator):
+    plan.max_quantity = 2
+    plan.save(update_fields=["max_quantity"])
+    order = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 2)])
+    first_item = order.items.order_by("pk").first()
+    OrderItem.objects.filter(pk=first_item.pk).update(
+        status=OrderItem.Status.CANCELLED,
+        cancel_reason=OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT,
+    )
+    orders.cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو باقی سفارش")
+    text, buttons = telegram_panel.render(buyer, f"o:{order.order_number}")
+    framed(text, buttons)
+    assert "لغو کردید" not in text
+    assert "این سفارش پیش از ثبت پرداخت لغو شد." in text
+    assert f"شماره‌ی سفارش را برای {HANDLE} بفرستید." in text
 
 
 @pytest.mark.parametrize(

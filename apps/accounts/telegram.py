@@ -122,6 +122,10 @@ def _current_key(user_id: int) -> str:
     return f"telegram-link-user:{user_id}"
 
 
+def _confirmed_key(token: str) -> str:
+    return f"telegram-link-done:{_digest(token)}"
+
+
 def _account_url() -> str:
     return settings.SITE_URL + reverse("account")
 
@@ -203,6 +207,9 @@ def confirm_link(token: str, sender: dict[str, Any]) -> User | None:
         # A relink that changes nothing sends nothing: each email draws on the mail budget.
         if changed:
             transaction.on_commit(partial(_notify, user, "linked", handle))
+    # Remember which link this token completed so a double-tap says «already linked»,
+    # while an expired token for another account still says the link expired.
+    cache.set(_confirmed_key(token), (user.pk, telegram_id), timeout=LINK_SECONDS)
     return user
 
 
@@ -331,7 +338,11 @@ def _pressed(callback: dict[str, Any]) -> None:
         screen = (LIMITED, [])
     elif (user := confirm_link(token, sender)) is not None:
         screen = (LINKED, [[_link_settings(f"{emoji.LINK} مدیریت اتصال")]])
-    elif User.objects.filter(telegram_id=sender["id"]).exists():
+    elif (
+        (done := cache.get(_confirmed_key(token)))
+        and done[1] == int(sender["id"])
+        and User.objects.filter(pk=done[0], telegram_id=done[1], is_active=True).exists()
+    ):
         screen = (ALREADY, [])
     else:
         screen = _expired()

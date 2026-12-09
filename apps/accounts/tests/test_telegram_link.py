@@ -252,6 +252,28 @@ def test_a_second_press_after_linking_says_it_is_already_linked(bot, user):
     framed(body(edited))
 
 
+def test_expired_link_for_another_account_says_expired_when_telegram_is_already_linked(
+    bot, user, settings
+):
+    linked(user)
+    other = User.objects.create_user("other-account@example.test")
+    token = links.start_link(other)
+    with time_machine.travel(timezone.now() + timedelta(minutes=11), tick=False):
+        bot.clear()
+        links.handle_update(press(f"link:{token}"))
+    edited = dict(bot)["editMessageText"]
+    text = body(edited)
+    buttons = edited["reply_markup"]["inline_keyboard"]
+    framed(text, buttons)
+    assert "اعتبار لینک تمام شد" in text
+    assert "از صفحه‌ی حساب کاربری لینک جدیدی بگیرید." in text
+    assert "وصل است" not in text
+    assert buttons == [[account_button(f"{emoji.LINK} دریافت لینک جدید", settings)]]
+    user.refresh_from_db()
+    other.refresh_from_db()
+    assert user.telegram_id == 555 and other.telegram_id is None
+
+
 def test_an_expired_or_made_up_token_links_nothing(bot, user, settings):
     token = links.start_link(user)
     with time_machine.travel(timezone.now() + timedelta(minutes=11), tick=False):

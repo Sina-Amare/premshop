@@ -560,6 +560,8 @@ def test_recovery_telegram_message_preserves_conditional_support_sharing_excepti
     assert chat_id == buyer.telegram_id
     assert to_persian_digits(order.order_number) in text
     assert "buyer.new@gmail.com" in text
+    assert "اگر خودتان از پشتیبانی خواسته‌اید ایمیل این سفارش عوض شود" in text
+    assert "ایمیل بالا درست است" in text
     assert "این کد را برای پشتیبانی بفرستید؛ وگرنه آن را به کسی ندهید." in text
     assert "تا ۱۰ دقیقه اعتبار دارد." in text
     assert "کد ورود به سایت را برای پشتیبانی نفرستید." in text
