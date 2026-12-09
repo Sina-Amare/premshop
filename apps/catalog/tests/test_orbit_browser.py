@@ -226,6 +226,52 @@ def test_modified_click_on_a_tile_is_left_to_the_browser(browser, live_server, c
         page.close()
 
 
+def test_clicking_a_tile_focuses_it_so_escape_closes_the_card(browser, live_server, catalog):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        main = page.locator("#main")
+        first = page.locator("[data-showcase-trigger]").first
+        card = page.locator("[data-showcase-card]")
+
+        main.focus()
+        expect(main).to_be_focused()
+        first.evaluate(
+            "el => el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0}))"
+        )
+        expect(card).to_be_visible()
+        expect(first).to_be_focused()
+
+        page.keyboard.press("Escape")
+        expect(card).to_be_hidden()
+        expect(first).to_be_focused()
+    finally:
+        page.close()
+
+
+def test_repeated_space_keydown_leaves_the_opened_card_open(browser, live_server, catalog):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        first = page.locator("[data-showcase-trigger]").first
+        card = page.locator("[data-showcase-card]")
+
+        first.focus()
+        page.keyboard.press(" ")
+        expect(card).to_be_visible()
+
+        prevented = first.evaluate(
+            "el => !el.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true, repeat: true}))"
+        )
+        assert prevented is True
+        expect(card).to_be_visible()
+        expect(first).to_have_attribute("aria-expanded", "true")
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize(
     "width,cols,pick_index,row_end_index",
     [(1440, 4, 1, 3), (900, 3, 1, 2)],

@@ -99,12 +99,13 @@
     trigger.addEventListener('click', event => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      trigger.focus({ preventScroll: true });
       open(i);
     });
     trigger.addEventListener('keydown', event => {
       if (event.key !== ' ') return;
       event.preventDefault();
-      open(i);
+      if (!event.repeat) open(i);
     });
   });
 
