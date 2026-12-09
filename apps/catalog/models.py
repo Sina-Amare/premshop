@@ -1356,8 +1356,8 @@ class Plan(ChecksNameTheirField, PageRow):
                 name="plan_promo_window_starts_before_it_ends",
                 violation_error_message=_("شروع تخفیف باید قبل از پایان آن باشد."),
             ),
-            # Zero stays allowed — data-model §3 says `>= 0`, and whether a
-            # zero-priced plan may be sold is a checkout question for S4b.
+            # Zero stays allowed by `plan_prices_not_negative` (`>= 0`); checkout
+            # separately refuses a zero-total order.
             models.CheckConstraint(
                 condition=Q(cost_price__gte=0) & Q(sale_price__gte=0),
                 name="plan_prices_not_negative",

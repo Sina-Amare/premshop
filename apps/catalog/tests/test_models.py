@@ -141,9 +141,7 @@ def test_the_checks_reach_the_admin_form_in_persian(product):
     assert "قیمت تخفیفی" in str(excinfo.value)
 
 
-# --- The rest of data-model §3's CHECKs --------------------------------------
-# The contract specified these for the catalog at S3; the S3 migration shipped
-# with only the two promotion checks. Added 2026-09-21 (catalog 0002).
+# --- Additional catalog CheckConstraints (catalog 0002) -----------------------
 
 
 @pytest.mark.parametrize("hours", [0, -1, 49])

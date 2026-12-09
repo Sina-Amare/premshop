@@ -54,5 +54,5 @@ Older records refer to documents that have since been reorganised or were never 
 | Older name | Now |
 |---|---|
 | `services-and-modules.md`, `notifications-and-bot.md` | [architecture.md](../architecture.md) |
-| `state-machine.md`, with transition IDs A1–A14 | [order-lifecycle.md](../order-lifecycle.md), which keeps the same IDs |
+| `state-machine.md`, with transition IDs A1–A14 | [order-lifecycle.md](../order-lifecycle.md), which keeps A1–A12 for the built transitions; A13 and A14 are not built |
 | `open-questions.md` | An internal planning note, kept outside this repository |
