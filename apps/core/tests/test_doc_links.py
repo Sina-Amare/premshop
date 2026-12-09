@@ -43,6 +43,11 @@ def broken_links(page: Path, root: Path = ROOT) -> list[str]:
 
 
 @pytest.mark.parametrize("page", public_pages(), ids=lambda page: page.relative_to(ROOT).as_posix())
+def test_every_in_page_link_has_its_heading(page: Path) -> None:
+    assert [t for t in broken_links(page) if t.startswith("#")] == []
+
+
+@pytest.mark.parametrize("page", public_pages(), ids=lambda page: page.relative_to(ROOT).as_posix())
 def test_every_relative_link_and_heading_anchor_resolves(page: Path) -> None:
     assert broken_links(page) == []
 
