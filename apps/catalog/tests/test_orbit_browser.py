@@ -590,6 +590,40 @@ def test_on_a_phone_the_hero_ends_at_its_buttons(browser, live_server, catalog, 
         page.close()
 
 
+def test_holding_the_showcase_script_on_a_phone_does_not_block_search_suggestions(
+    browser, live_server, catalog
+):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    held = []
+    released = False
+    try:
+
+        def hold_showcase(route):
+            if released:
+                route.continue_()
+            else:
+                held.append(route)
+
+        page.route("**/static/js/hero-showcase.js", hold_showcase)
+        page.goto(live_server.url + "/", wait_until="commit")
+        page.wait_for_function(STYLED)
+        deadline = time.monotonic() + 3
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert len(held) == 1
+
+        search = page.locator('input[name="q"]')
+        expect(search).to_have_attribute("role", "combobox", timeout=2000)
+        search.fill("ChatGPT")
+        expect(page.locator("#search-suggest [role='option']")).to_have_count(1, timeout=3000)
+        assert len(held) == 1
+    finally:
+        released = True
+        for route in held:
+            route.continue_()
+        page.close()
+
+
 def test_an_empty_catalogue_omits_the_showcase_and_renders_one_empty_state(browser, live_server):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors: list[str] = []

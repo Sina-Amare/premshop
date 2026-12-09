@@ -76,6 +76,12 @@ def test_the_home_showcase_uses_a_self_hosted_deferred_script(client, db):
     assert 'rel="expect"' not in head
     assert 'id="orbit-placed"' not in body
     assert 'src="/static/js/hero-showcase.js" defer' in body
+    assert body.index('src="/static/js/search.js" defer') < body.index(
+        'src="/static/js/hero-showcase.js" defer'
+    )
+    assert body.index('src="/static/js/rails.js" defer') < body.index(
+        'src="/static/js/hero-showcase.js" defer'
+    )
 
 
 def test_an_empty_home_page_omits_the_showcase_script_and_renders_one_empty_notice(client, db):
