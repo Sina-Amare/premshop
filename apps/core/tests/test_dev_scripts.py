@@ -45,6 +45,46 @@ def test_the_quick_check_quotes_pytests_last_line():
     assert check.summary(output) == "1 passed in 0.31s"
 
 
+@pytest.mark.parametrize(("returncode", "expected"), [(0, 0), (1, 1)])
+def test_docs_flag_runs_all_doc_guards_and_propagates_exit_code(
+    monkeypatch, capsys, returncode, expected
+):
+    commands = []
+    monkeypatch.setattr(check.sys, "argv", ["check.py", "--docs"])
+    monkeypatch.setattr(check, "changed_files", lambda: ["README.md", "docs/persian-voice.md"])
+    monkeypatch.setattr(
+        check.subprocess,
+        "Popen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("full gate should not start for docs-only changes")
+        ),
+    )
+    monkeypatch.setattr(
+        check.subprocess,
+        "run",
+        lambda command, **kwargs: commands.append(command)
+        or SimpleNamespace(
+            returncode=returncode,
+            stdout=b"5 passed in 0.12s\n" if returncode == 0 else b"1 failed in 0.12s\n",
+        ),
+    )
+
+    assert check.main() == expected
+    assert len(commands) == 1
+    assert set(commands[0][-5:]) == {
+        "apps/core/tests/test_written_voice.py",
+        "apps/core/tests/test_public_docs.py",
+        "apps/core/tests/test_doc_links.py",
+        "apps/core/tests/test_owner_lines.py",
+        "apps/core/tests/test_runbooks.py",
+    }
+    out = capsys.readouterr().out
+    if expected == 1:
+        assert "FAILED:" in out
+    else:
+        assert "all checks passed (text only)" in out
+
+
 def _run(run_id: int, status: str = "completed", conclusion: str = "success") -> dict:
     return {"databaseId": run_id, "event": "push", "status": status, "conclusion": conclusion}
 

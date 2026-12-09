@@ -10,7 +10,7 @@ every push — a local pass is evidence, the workflow run is the verdict.
 Each step prints one line, and its full output only when it fails; pytest adds its
 summary line. `--verbose` prints everything as it runs. `--no-audit` skips pip-audit,
 which needs the network. `--docs` is for a change that touches
-only `docs/` and Markdown files: it runs the written-voice test alone, and falls back
+only `docs/` and Markdown files: it runs the pure-file documentation guards, and falls back
 to the whole gate when anything else has changed. Installing packages is not mirrored:
 `npm ci` and Playwright's Chromium are set up once (docs/development.md), as `uv sync` is.
 
@@ -42,7 +42,14 @@ STEPS: list[tuple[str, list[str]]] = [
     ("pip-audit", [PY, "-m", "pip_audit", "--skip-editable"]),
     ("bandit", [PY, "-m", "bandit", "-q", "-r", "apps", "config", "-x", "*/tests/*"]),
 ]
-VOICE = [PY, "-m", "pytest", "-q", "apps/core/tests/test_written_voice.py"]
+DOC_TESTS = [
+    "apps/core/tests/test_written_voice.py",
+    "apps/core/tests/test_public_docs.py",
+    "apps/core/tests/test_doc_links.py",
+    "apps/core/tests/test_owner_lines.py",
+    "apps/core/tests/test_runbooks.py",
+]
+DOCS = [PY, "-m", "pytest", "-q", *DOC_TESTS]
 
 
 def changed_files() -> list[str] | None:
@@ -110,10 +117,10 @@ def main() -> int:
         paths = changed_files()
         if text_only(paths):
             result = subprocess.run(  # noqa: S603
-                VOICE, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
+                DOCS, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
             )
             report(
-                "written voice",
+                "docs",
                 result.returncode == 0,
                 result.stdout,
                 f" ({summary(result.stdout)})",
