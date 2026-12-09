@@ -40,8 +40,9 @@ def test_offers_hold_while_a_key_is_in_them_and_advance_manually(browser, live_s
         page.wait_for_timeout(600)
         assert track.evaluate("e=>e.scrollLeft") == before
         rail.locator("[data-rail-next]").click()
-        page.clock.run_for(500)
-        assert abs(track.evaluate("e=>e.scrollLeft")) > 50
+        page.wait_for_function(
+            'Math.abs(document.querySelector("[data-rail-track]").scrollLeft) > 50'
+        )
         assert (
             rail.locator(".v-section-mark").evaluate("e=>getComputedStyle(e).animationName")
             == "none"

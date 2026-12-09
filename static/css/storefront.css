@@ -93,7 +93,7 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
    ends at its buttons so the services below are not repeated. */
 .po{min-width:0;width:100%;max-width:660px;justify-self:end}
 .po-frame{background:#fff;border:1px solid var(--v-line);border-radius:18px;padding:14px;box-shadow:0 10px 30px -22px rgb(20 30 50/.24)}
-.po-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-block-end:12px;padding-block-end:10px;border-block-end:1px solid var(--v-line)}
+.po-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:21px;margin-block-end:12px;padding-block-end:10px;border-block-end:1px solid var(--v-line)}
 .po-head__title{margin:0;font:600 14px/1.5 var(--font-head);color:var(--v-ink)}
 .po-head__hint{margin:0;font:400 12px/1.6 var(--font-body);color:var(--v-text)}
 .po-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
@@ -104,7 +104,7 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
 .po-mark{display:grid;place-items:center;flex:none;width:48px;height:48px;border:1px solid color-mix(in srgb,var(--brand,var(--v-accent)) 22%,#e4e8ef);border-radius:13px;background:#fff;box-shadow:0 8px 18px -12px color-mix(in srgb,var(--brand,var(--v-accent)) 65%,rgb(20 30 50/.45))}
 .po-mark img{width:28px;height:28px;object-fit:contain}
 .po-mono{font:600 20px/1 var(--font-head);color:var(--v-accent)}
-.po-label{max-width:100%;font:500 12px/1.4 var(--font-body);color:var(--v-ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.po-label{max-width:100%;min-height:calc(2 * 1.4em);font:500 12px/1.4 var(--font-body);color:var(--v-ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .po-card{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;margin-block:2px;padding:14px;border:1px solid color-mix(in srgb,var(--brand,var(--v-accent)) 28%,var(--v-line));border-radius:14px;background:color-mix(in srgb,var(--brand,var(--v-accent)) 5%,#fff);animation:po-in 180ms var(--ease-out) both}
 @keyframes po-in{from{opacity:0}}
 .po-card__mark{display:grid;place-items:center;flex:none;width:48px;height:48px;border:1px solid color-mix(in srgb,var(--brand,var(--v-accent)) 24%,var(--v-line));border-radius:13px;background:#fff}

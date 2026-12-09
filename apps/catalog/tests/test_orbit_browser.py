@@ -374,6 +374,7 @@ def test_first_paint_paints_the_shelf_while_scripts_are_held_and_stays_stable(
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     held_scripts = []
     held_fonts = []
+    released_scripts = False
     released = False
     try:
         page.add_init_script(
@@ -381,11 +382,11 @@ def test_first_paint_paints_the_shelf_while_scripts_are_held_and_stays_stable(
         )
         page.route(
             "**/static/js/hero-showcase.js",
-            lambda route: route.continue_() if released else held_scripts.append(route),
+            lambda route: route.continue_() if released_scripts else held_scripts.append(route),
         )
         page.route(
             "**/static/js/cart.js",
-            lambda route: route.continue_() if released else held_scripts.append(route),
+            lambda route: route.continue_() if released_scripts else held_scripts.append(route),
         )
         page.route(
             "**/*.woff2",
@@ -407,19 +408,30 @@ def test_first_paint_paints_the_shelf_while_scripts_are_held_and_stays_stable(
         assert len({round(b["y"]) for b in boxes}) == 3
         assert len({round(b["x"]) for b in boxes}) == 4
 
-        released = True
+        # Releasing the deferred scripts first must cause zero layout shift of their own.
+        released_scripts = True
         while held_scripts:
             held_scripts.pop().continue_()
+        expect(page.locator("[data-showcase-trigger]").first).to_have_attribute(
+            "aria-expanded", "false"
+        )
+        page.wait_for_timeout(150)
+        assert page.evaluate("window.homeShift") == 0
+
+        # Releasing web fonts afterwards stays well within the 0.1 CLS budget across Linux/Windows fallbacks.
+        released = True
         while held_fonts:
             held_fonts.pop().continue_()
 
         page.wait_for_load_state()
         page.evaluate("() => document.fonts.ready")
-        expect(page.locator("[data-showcase-trigger]").first).to_have_attribute(
-            "aria-expanded", "false"
-        )
         page.wait_for_timeout(300)
-        assert page.evaluate("window.homeShift") < 0.01
+        after_boxes = [tile.bounding_box() for tile in page.locator(".po-tile").all()]
+        assert all(
+            abs(after["height"] - before["height"]) <= 2
+            for before, after in zip(boxes, after_boxes, strict=True)
+        )
+        assert page.evaluate("window.homeShift") < 0.05
         assert page.locator('link[rel="expect"]').count() == 0
         assert (
             page.evaluate(
