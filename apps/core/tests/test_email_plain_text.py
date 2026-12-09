@@ -21,13 +21,26 @@ LINK = "https://premshop.ir/d/x?a=1&b=2"
 PRODUCT = "Tom's AT&T <Plus>"
 
 
-@pytest.mark.parametrize("name", sorted(EMAIL_PREVIEWS))
+OPERATOR_ALERTS = {"customer_claim", "sms_budget"}
+
+
+@pytest.mark.parametrize("name", sorted(set(EMAIL_PREVIEWS) - OPERATOR_ALERTS))
 def test_both_parts_point_to_telegram_support(name):
     details = support.details()
     _, text, html = render_email(name, EMAIL_PREVIEWS[name])
 
     assert details["telegram"] in text
     assert f'href="{details["telegram_url"]}"' in html
+
+
+@pytest.mark.parametrize("name", sorted(OPERATOR_ALERTS))
+def test_operator_alerts_omit_customer_support_footer(name):
+    details = support.details()
+    _, text, html = render_email(name, EMAIL_PREVIEWS[name])
+
+    assert details["telegram"] not in text
+    assert details["telegram_url"] not in html
+    assert "premshop.ir" in text and "premshop.ir" in html
 
 
 @pytest.mark.django_db(transaction=True)

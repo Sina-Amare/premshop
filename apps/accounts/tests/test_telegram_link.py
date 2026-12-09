@@ -164,6 +164,8 @@ def test_a_confirmed_link_offers_its_settings_and_opens_the_panel_beneath(bot, u
     links.handle_update(press(f"link:{links.start_link(user)}"))
     (linked_text, linked_buttons), (panel_text, panel_buttons) = shown(bot)
     framed(linked_text, linked_buttons)
+    assert "تلگرام به حساب کاربری PremShop شما وصل شد" in linked_text
+    assert "این حساب تلگرام به حساب کاربری PremShop شما وصل است" in links.ALREADY
     assert linked_buttons == [
         [
             {
@@ -248,6 +250,49 @@ def test_a_second_press_after_linking_says_it_is_already_linked(bot, user):
     edited = dict(bot)["editMessageText"]
     assert "وصل است" in body(edited)
     framed(body(edited))
+
+
+def test_a_cache_timeout_on_the_confirm_marker_still_shows_linked_and_opens_the_panel(
+    bot, user, monkeypatch
+):
+    token = links.start_link(user)
+    real_set = cache.set
+
+    def flaky_set(key, value, *args, **kwargs):
+        if str(key).startswith("telegram-link-done:"):
+            raise TimeoutError("cache write timed out")
+        return real_set(key, value, *args, **kwargs)
+
+    monkeypatch.setattr(cache, "set", flaky_set)
+    links.handle_update(press(f"link:{token}"))
+    user.refresh_from_db()
+    assert user.telegram_id == 555
+    (linked_text, linked_buttons), (panel_text, panel_buttons) = shown(bot)
+    framed(linked_text, linked_buttons)
+    assert "تلگرام به حساب کاربری PremShop شما وصل شد" in linked_text
+    assert panel_buttons[0][0]["callback_data"] == "p:l:unpaid"
+
+
+def test_expired_link_for_another_account_says_expired_when_telegram_is_already_linked(
+    bot, user, settings
+):
+    linked(user)
+    other = User.objects.create_user("other-account@example.test")
+    token = links.start_link(other)
+    with time_machine.travel(timezone.now() + timedelta(minutes=11), tick=False):
+        bot.clear()
+        links.handle_update(press(f"link:{token}"))
+    edited = dict(bot)["editMessageText"]
+    text = body(edited)
+    buttons = edited["reply_markup"]["inline_keyboard"]
+    framed(text, buttons)
+    assert "اعتبار لینک تمام شد" in text
+    assert "از صفحه‌ی حساب کاربری لینک جدیدی بگیرید." in text
+    assert "وصل است" not in text
+    assert buttons == [[account_button(f"{emoji.LINK} دریافت لینک جدید", settings)]]
+    user.refresh_from_db()
+    other.refresh_from_db()
+    assert user.telegram_id == 555 and other.telegram_id is None
 
 
 def test_an_expired_or_made_up_token_links_nothing(bot, user, settings):

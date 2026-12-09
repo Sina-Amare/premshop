@@ -3,16 +3,16 @@
 <div class="panel-notice__body">
 <h2>{% include "admin/notice_cue.html" with tone=tone only %} {% translate "ارسال ایمیل" %}</h2>
 {% if mail_quota.unavailable %}
-<p>{% translate "تعداد ایمیل‌های ارسالی خوانده نشد. تا رفع مشکل فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم. تنظیمات و اتصال پایگاه داده را بررسی کنید." %}</p>
+<p>{% translate "تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم. تنظیمات و اتصال پایگاه داده را ببینید." %}</p>
 {% else %}
-{% if mail_quota.exhausted %}<p class="mail-quota__state">{% translate "ارسال ایمیل به سقف مجاز رسیده و تا آزاد شدن ظرفیت متوقف است." %}</p>
-{% elif mail_quota.provider_full %}<p class="mail-quota__state">{% translate "ظرفیت ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط برای ایمیل‌های امنیتی ارسال را امتحان می‌کنیم." %}</p>
-{% elif mail_quota.reserve %}<p class="mail-quota__state">{% translate "ظرفیت باقی‌مانده برای ایمیل‌های امنیتی نگه داشته شده و ایمیل‌های سفارش تا آزاد شدن ظرفیت منتظر می‌مانند." %}</p>
-{% elif not mail_quota.provider_error %}<p class="mail-quota__state">{% translate "ایمیل‌ها عادی ارسال می‌شوند." %}</p>
+{% if mail_quota.exhausted %}<p class="mail-quota__state">{% translate "سهمیه‌ی ایمیل تمام شده است. تا آزاد شود، هیچ ایمیلی نمی‌فرستیم." %}</p>
+{% elif mail_quota.provider_full %}<p class="mail-quota__state">{% translate "سهمیه‌ی ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم، اگر SMTP2GO بپذیرد." %}</p>
+{% elif mail_quota.reserve %}<p class="mail-quota__state">{% translate "باقی‌مانده‌ی سهمیه را برای ایمیل‌های امنیتی نگه داشته‌ایم. ایمیل‌های سفارش در صف می‌مانند تا سهمیه آزاد شود." %}</p>
+{% elif not mail_quota.provider_error %}<p class="mail-quota__state">{% translate "ایمیل‌ها مثل همیشه فرستاده می‌شوند." %}</p>
 {% endif %}
 {% if mail_quota.provider_enabled %}
 {% if mail_quota.provider_error == "gap" %}<p class="mail-quota__state">{% translate "شمارش فروشگاه و SMTP2GO بیش از ۵ ایمیل با هم فرق دارد." %}</p>
-{% elif mail_quota.provider_error == "failed" %}<p class="mail-quota__state">{% translate "آخرین خواندن شمارش SMTP2GO ناموفق بود." %}</p>
+{% elif mail_quota.provider_error == "failed" %}<p class="mail-quota__state">{% translate "آخرین بار نتوانستیم شمارش SMTP2GO را بخوانیم." %}</p>
 {% elif mail_quota.provider_error == "stale" %}<p class="mail-quota__state">{% translate "شمارش SMTP2GO به‌روز نیست." %}</p>
 {% elif mail_quota.provider_error == "cycle" %}<p class="mail-quota__state">{% blocktranslate with provider=mail_quota.provider_cycle_start|panel_date shop=mail_quota.monthly_start|panel_date %}ماه SMTP2GO از {{ provider }} شروع شده، ولی فروشگاه آن را از {{ shop }} حساب می‌کند.{% endblocktranslate %}</p>
 {% endif %}
@@ -25,7 +25,7 @@
 </tbody>
 </table>
 {% if mail_quota.warning or mail_quota.reserve or mail_quota.exhausted or mail_quota.provider_full %}
-<p class="mail-quota__when">{% blocktranslate with day=mail_quota.daily_reset|panel_date hour=mail_quota.daily_reset|time:"H:i"|panel_digits month=mail_quota.monthly_reset|panel_date %}ظرفیت روزانه از {{ day }}، ساعت {{ hour }} آزاد می‌شود و ماه بعد از {{ month }} شروع می‌شود.{% endblocktranslate %}</p>
+<p class="mail-quota__when">{% blocktranslate with day=mail_quota.daily_reset|panel_date hour=mail_quota.daily_reset|time:"H:i"|panel_digits month=mail_quota.monthly_reset|panel_date %}سهمیه‌ی روزانه از {{ day }}، ساعت {{ hour }} آزاد می‌شود. سهمیه‌ی ماه بعد از {{ month }} شروع می‌شود.{% endblocktranslate %}</p>
 {% endif %}
 {% endif %}
 {% if perms.core.view_mailattempt and request.resolver_match.url_name != "core_mailattempt_changelist" %}<a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}

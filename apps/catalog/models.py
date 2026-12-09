@@ -1116,11 +1116,11 @@ def placeholders_in(row: models.Model) -> list[tuple[str, str]]:
         # Isolated, like Plan.__str__: a Latin title would otherwise pull the
         # Persian around it out of order.
         names = {"kind": row._meta.verbose_name, "row": f"\u2068{row}\u2069"}
-        where = gettext("%(kind)s «%(row)s»، ") % names
+        where = gettext("در %(kind)s «%(row)s»، ") % names
     found = []
     for name in row.PAGE_TEXT:  # type: ignore[attr-defined]
         if match := PLACEHOLDER.search(getattr(row, name)):
-            message = gettext("%(where)s%(field)s: جای خالی «%(marker)s» هنوز پر نشده است.") % {
+            message = gettext("%(where)s%(field)s هنوز جای خالی «%(marker)s» دارد.") % {
                 "where": where,
                 "field": cast(models.Field, row._meta.get_field(name)).verbose_name,
                 "marker": Truncator(match.group(0)).chars(60),
@@ -1550,7 +1550,7 @@ class ProductSection(ChecksNameTheirField, PageRow):
 
     class Kind(models.TextChoices):
         BENEFITS = "benefits", _("مزیت‌ها و کاربردها")
-        INCLUDES = "includes", _("چه چیزهایی می‌گیرید")
+        INCLUDES = "includes", _("امکانات")
         COMPARISON = "comparison", _("مقایسه")
         AFTER_PAYMENT = "after_payment", _("بعد از پرداخت")
         BEFORE_BUYING = "before_buying", _("پیش از خرید")

@@ -663,8 +663,8 @@ def test_search_rate_limited(client, product):
     response = client.get(reverse("search") + "?q=a")
 
     assert response.status_code == 429
-    assert "از این شبکه پشت سر هم جستجو شده است." in response.content.decode()
-    assert "یک دقیقه دیگر دوباره جستجو کنید." in response.content.decode()
+    assert "فعلاً نمی‌توانید جستجو کنید." in response.content.decode()
+    assert "یک دقیقه دیگر دوباره امتحان کنید." in response.content.decode()
 
 
 @pytest.mark.parametrize("query", ["خرید اکانت جمینای", "خرید اکانت جمینای پرو", "اکانت gemini"])

@@ -24,8 +24,8 @@ from apps.orders.models import Order, OrderEmailRecovery
 
 logger = logging.getLogger(__name__)
 TTL = 600
-UNSENT = "کد به ایمیل سفارش فرستاده نشد. چند دقیقه دیگر دوباره کد بگیرید."
-SMS_UNSENT = "نتوانستیم کد را پیامک کنیم. چند دقیقه دیگر دوباره کد بگیرید."
+UNSENT = "ارسال کد ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید."
+SMS_UNSENT = "ارسال پیامک ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید."
 NO_EMAIL = "برای این سفارش ایمیلی ثبت نشده است."
 NO_PHONE = "برای این سفارش نمی‌توانیم کد پیامک کنیم."
 CHANGED = "ایمیل یا شماره‌ی این سفارش همین حالا تغییر کرد. کد جدیدی بگیرید."
@@ -241,7 +241,7 @@ def start_recovery(*, order_id: int, actor: User, email: str) -> None:
         telegram.send_message(chat_id, str(text))
     except Exception:  # noqa: BLE001 — never echo transport payloads in command errors
         raise ValidationError(
-            "کد تغییر ایمیل در تلگرام فرستاده نشد. چند دقیقه دیگر دوباره امتحان کنید."
+            "ارسال کد تغییر ایمیل در تلگرام ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید."
         ) from None
     with transaction.atomic():
         order, owner = locked_order(order_id, actor, operator=True)

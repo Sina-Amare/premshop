@@ -193,7 +193,7 @@ Give the reader enough to understand what happened and decide what to do. That c
 
 The examples in this section carry the judgment; the rules only name it. Before writing, read the examples for the surface at hand, then take every new or changed line through these steps in order:
 
-1. **The situation, in Persian.** Who reads the line, what just happened and what they do next. The line is said the way a Persian speaker would say it to that reader (Written in Persian).
+1. **The situation, in Persian.** Who actually sees the line and what they know, what just happened and what they do next. A buyer knows nothing of the shop's counters, limits or networks; an operator knows the shop but not its code. The line is said the way a Persian speaker would say it to that reader, never translated from the system's view (Written in Persian, How a translated line gives itself away).
 2. **Whether it belongs.** Read it beside the heading, status, labels and buttons already on screen. Keeping, rewriting, shortening and deleting are equally good outcomes (Decide whether the text belongs, Editorial review guide).
 3. **The facts behind it.** A line is a claim about one code branch. Check the recipient, amount, limit and deadline, and what has and has not happened in that branch (Editorial review guide, its paragraphs on money, errors, sign-in and delivery).
 4. **The words.** Write for the surface and in the owner's taste (Register, Rules for every register, Building a line, Glossary, Lines the owner rewrote).
@@ -205,6 +205,22 @@ An example is a judgment to reuse, never a wording to stamp. Copying one example
 ### Written in Persian
 
 The owner's strict rule, 2026-11-14: a line is thought and written in Persian, starting from its situation (who reads it, what just happened, what they do next) and said the way a Persian speaker would say it to that reader. It is never an English sentence carried over word by word, however correct: «درخواست کد ثبت شد» is "request submitted", «بررسی کنید» is "check", «در اختیار کسی نگذارید» is "do not share", and each is rewritten from the situation, not polished.
+
+### How a translated line gives itself away
+
+A line can be true to its code, spelled right and still read as a machine's. That happens when it starts from what the system knows (a count, a limit, a status) and is then put into Persian word by word. Checking a line against its code proves it true, not natural; naturalness is judged from the reader's seat (steps 1 and 4).
+
+| Tell | Translated | Said in Persian | Why |
+|---|---|---|---|
+| The system's state instead of the reader's | «از این شبکه پشت سر هم جستجو شده است.» | «فعلاً نمی‌توانید جستجو کنید.» and «یک دقیقه دیگر دوباره امتحان کنید.» | The buyer knows nothing of a network or a limit, and on a shared connection did nothing wrong. They know search stopped; say that and when to try again (owner, 2026-12-06). |
+| An English heading kept in its shape | «چه چیزهایی می‌گیرید» ("What you get") | «امکانات» | A Persian product page names this part in one word; the question is an English marketing habit (owner, 2026-12-06). |
+| A noun where a person says a verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.», and for one buyer «از این کد تخفیف قبلاً استفاده کرده‌اید.» | "Allowed count" is a database column. A shopkeeper says the code is used up, or that you already used it. |
+| A passive with nobody doing it | «تعداد ایمیل‌های ارسالی خوانده نشد.» | «تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم.» | Say what the reader faces and what the shop does about it; «ما» for the shop's own acts. A status every app uses, «ارسال کد ناموفق بود», is natural as it is (Lines the owner rewrote): the tell is a passive whose subject the reader cannot picture, like a count being read. |
+| A manual's clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان محصولی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask the question the buyer has, then give the step; the link is the verb. |
+| A status said as a report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید. تا فرم را ذخیره نکنید، در سایت چیزی عوض نمی‌شود.» | Say what the operator sees and the one fact that matters: nothing is live yet. |
+| Two words for one thing | «ظرفیت» in one line and «سقف» in the next, for the same email quota | «سهمیه» in every line about it | The operator learns one word per thing; a new word reads as a new thing. |
+
+The method: never edit the old sentence, since a polished translation is still a translation. Put it away, picture the reader at that moment (what they just did, what is on their screen, what they will do next) and say the line to them aloud as a Persian shopkeeper would. Write down what you said, then check it against the code (step 3). A line that cannot be said aloud without sounding like a form is still translated. `apps/core/tests/test_persian_register.py` lists the tells a pattern can catch; a tell found in review joins it with one line it catches and one it leaves alone.
 
 
 ### Decide whether the text belongs
@@ -260,6 +276,7 @@ The owner's rewrites are the model to imitate. Every line the owner rewrites joi
 | «روزی که توضیحات محصول را با منابع بررسی کردید.» | «تاریخ آخرین بررسی صحت اطلاعات محصول» | A field hint names what the date vouches for. The relative clause dangled under its label. |
 | «از این گزینه تا ۳ مورد می‌توانید بخرید.» | «از این محصول تا ۳ عدد می‌توانید بخرید.» | A buyer does not call what they buy a «گزینه»: name it «محصول» or «اشتراک». They count it in «عدد», not «مورد». |
 | «وضعیت تعطیلی تغییر کرد. صفحه را دوباره باز کنید.» | «تعطیلات تمام شد و برگشتیم.» | Shown when the holiday ends or the operator submits an old form after reopening. When a different holiday is open, the panel names that state instead. |
+| «نتوانستیم کد را به ایمیل سفارش بفرستیم. چند دقیقه دیگر دوباره کد بگیرید.» | «ارسال کد ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید.» | A failed send is said the way every app says it, and the next step is the ordinary «دوباره امتحان کنید»; «کد بگیرید» named a button, not what to do. The SMS route says «ارسال پیامک ناموفق بود» in the same shape (2026-12-06). |
 
 ### Building a line
 

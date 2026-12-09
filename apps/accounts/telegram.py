@@ -48,10 +48,10 @@ CONFIRM = (
 ACCOUNT_LINE = f"<p><b>{emoji.ACCOUNT} حساب کاربری:</b> <code>{{label}}</code></p>"
 CONFIRM_BUTTON = f"{emoji.CONFIRM} تأیید اتصال"
 LINKED = (
-    f"<h2>{emoji.CONFIRM} تلگرام شما به حساب PremShop وصل شد</h2>"
+    f"<h2>{emoji.CONFIRM} تلگرام به حساب کاربری PremShop شما وصل شد</h2>"
     "<p>از این پس خبرهای سفارش، از تأیید پرداخت تا تحویل، به این حساب تلگرام هم می‌رسد.</p>"
 )
-ALREADY = f"<h2>{emoji.CONFIRM} این تلگرام به حساب PremShop شما وصل است</h2>"
+ALREADY = f"<h2>{emoji.CONFIRM} این حساب تلگرام به حساب کاربری PremShop شما وصل است</h2>"
 SLOW = "چند لحظه صبر کنید و دوباره امتحان کنید."
 COMMAND = "پنل سفارش‌ها"
 
@@ -120,6 +120,22 @@ def _record_key(token: str) -> str:
 
 def _current_key(user_id: int) -> str:
     return f"telegram-link-user:{user_id}"
+
+
+def _confirmed_key(token: str) -> str:
+    return f"telegram-link-done:{_digest(token)}"
+
+
+def _confirmed_for(token: str, telegram_id: int) -> bool:
+    try:
+        done = cache.get(_confirmed_key(token))
+    except Exception:  # noqa: BLE001 - fall back to expired when cache is unreachable
+        return False
+    return bool(
+        done
+        and done[1] == telegram_id
+        and User.objects.filter(pk=done[0], telegram_id=telegram_id, is_active=True).exists()
+    )
 
 
 def _account_url() -> str:
@@ -203,6 +219,13 @@ def confirm_link(token: str, sender: dict[str, Any]) -> User | None:
         # A relink that changes nothing sends nothing: each email draws on the mail budget.
         if changed:
             transaction.on_commit(partial(_notify, user, "linked", handle))
+    # Remember which link this token completed so a double-tap says «already linked»,
+    # while an expired token for another account still says the link expired. Best-effort:
+    # a cache hiccup must never hide a link that already committed.
+    try:
+        cache.set(_confirmed_key(token), (user.pk, telegram_id), timeout=LINK_SECONDS)
+    except Exception as error:  # noqa: BLE001
+        logger.warning("telegram link confirm marker not cached: %s", type(error).__name__)
     return user
 
 
@@ -331,7 +354,7 @@ def _pressed(callback: dict[str, Any]) -> None:
         screen = (LIMITED, [])
     elif (user := confirm_link(token, sender)) is not None:
         screen = (LINKED, [[_link_settings(f"{emoji.LINK} مدیریت اتصال")]])
-    elif User.objects.filter(telegram_id=sender["id"]).exists():
+    elif _confirmed_for(token, int(sender["id"])):
         screen = (ALREADY, [])
     else:
         screen = _expired()

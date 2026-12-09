@@ -124,6 +124,22 @@ def test_an_item_update_names_the_product_and_a_delay_its_new_deadline(buyer, pl
     assert f"<tr><th>{emoji.DEADLINE} زمان تحویل جدید</th><td>تا " in text
 
 
+def test_delivery_notice_points_to_order_page_without_assuming_email_or_sms(
+    buyer, plan, operator, telegram
+):
+    from apps.orders.tests.test_delivery import deliver, queued
+
+    linked(buyer)
+    _, item = queued(buyer, plan, operator)
+    deliver(item, operator)
+    text = Notification.objects.get(
+        template_name="delivery_completed", channel="telegram"
+    ).text_body
+    framed(text)
+    assert "برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید." in text
+    assert "ایمیل" not in text and "پیامک" not in text
+
+
 @pytest.mark.parametrize(
     "template_name",
     sorted(set(Notification.Template.values) - {"purchase_confirmation", "customer_claim"}),
