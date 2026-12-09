@@ -162,7 +162,7 @@ The README lists every document. They follow four rules:
 - **Accessibility.** `apps/core/tests/test_accessibility_browser.py` runs axe-core on the key pages at 390 and 1280 pixels wide: the storefront as a visitor, the account page signed in, and the panel's product list and form. Any serious or critical WCAG 2.2 A or AA violation fails. It also holds fields, code cells and the header search to 3:1 contrast, the search placeholder to 4.5:1, and every focus ring to 3:1. `apps/catalog/tests/test_admin_browser.py` scans the rest of the panel. The list of allowed exceptions is empty; an exception would name one rule, page and element with its reason.
 - **Query budgets.** Nine queries on the home page, including one for the current campaign. The legal-page links in the footer cost one query however many pages are published, tested separately so a query per link cannot hide inside a budget.
 - **Written voice.** `apps/core/tests/test_written_voice.py` scans every tracked text file for emoji, brochure adjectives, tutorial and essay openers, and attribution lines.
-- **Persian copy.** `apps/catalog/tests/test_storefront_copy.py`, `apps/core/tests/test_persian_register.py` and `apps/accounts/tests/test_copy.py` hold the [voice and glossary](design-language.md#voice) rules that a pattern can check.
+- **Persian copy.** `apps/catalog/tests/test_storefront_copy.py`, `apps/core/tests/test_persian_register.py` and `apps/accounts/tests/test_copy.py` hold the [Persian voice](persian-voice.md) rules that a pattern can check.
 
 ## Front-end assets
 

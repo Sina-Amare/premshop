@@ -426,7 +426,7 @@ def test_catalogue_text_is_escaped_in_every_screen(buyer, plan):
 
 def test_no_panel_button_opens_with_a_latin_letter(buyer, plan):
     # Telegram sets a button's direction from its first letter: a label opening with «Poe»
-    # turns left to right and scrambles its Persian (design-language, Voice). The screens
+    # turns left to right and scrambles its Persian (docs/persian-voice.md). The screens
     # are rich messages laid out right to left as a whole (core.telegram).
     plan.product.name = "Poe"
     plan.product.save(update_fields=["name"])

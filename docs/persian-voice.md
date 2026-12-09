@@ -1,0 +1,161 @@
+# Persian voice
+
+How PremShop speaks across the storefront, the operator panel, emails, Telegram and SMS. Visual tokens, layout and component rules live in [design language](design-language.md).
+
+Persian copy is short, clear and natural. State the next action directly without repeating the visible status or adding filler. Give enough to understand what happened and decide what to do — reassurance, a reason to buy, or a condition affecting price, delivery or access. Professional is not formal, natural is not colloquial, and longer is not better; only the FAQ uses conversational Persian ([Register](#register)).
+
+- [How to write a line](#how-to-write-a-line)
+- [Lines the owner rewrote](#lines-the-owner-rewrote)
+- [Building a line](#building-a-line)
+- [Register](#register)
+- [Rules for every register](#rules-for-every-register)
+- [Glossary](#glossary)
+- [Editorial review guide](#editorial-review-guide)
+
+## How to write a line
+
+The examples carry the judgment; the rules only name it. Take every new or changed line through six steps:
+
+1. **Situation, in Persian.** Who sees the line, what they know, what happened and what they do next. Buyers do not know internal counters or buckets; operators know the shop, not its code.
+2. **Whether it belongs.** Read it beside the heading, status pill, labels and buttons already on screen. Keeping, rewriting, shortening and deleting are equally valid ([Editorial review guide](#editorial-review-guide)).
+3. **Facts behind it.** Check the code branch's actual recipient, amount, limit, deadline and completed event.
+4. **Words.** Match [Register](#register), [Building a line](#building-a-line), [Glossary](#glossary) and [Lines the owner rewrote](#lines-the-owner-rewrote).
+5. **Rendered result.** Check 390 and 1440 widths across states, plain-text email beside HTML, and bot or SMS messages standalone.
+6. **Second reader.** Another reader checks it in rendered context.
+
+Reuse the judgment, never stamp one sentence's shape onto unrelated copy.
+
+### Written in Persian
+
+Think and write in Persian from the situation, said the way a Persian shopkeeper would say it to that reader. Never translate an English draft word by word: «درخواست کد ثبت شد» ("request submitted"), «بررسی کنید» ("check") and «در اختیار کسی نگذارید» ("do not share") are rewritten from scratch, not polished.
+
+### How a translated line gives itself away
+
+Checking a line against code proves it true, not natural. Put the draft away, say the thought aloud to the reader, write what you said, then re-check the code. `apps/core/tests/test_persian_register.py` catches pattern-level tells.
+
+| Tell | Translated | Said in Persian | Why |
+|---|---|---|---|
+| System state over reader state | «از این شبکه پشت سر هم جستجو شده است.» | «فعلاً نمی‌توانید جستجو کنید.» / «یک دقیقه دیگر دوباره امتحان کنید.» | Shared-IP buyers did nothing wrong; say search paused and when to retry. |
+| English heading shape | «چه چیزهایی می‌گیرید» | «امکانات» | One Persian noun beats an English marketing question. |
+| Noun for verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.» / «از این کد تخفیف قبلاً استفاده کرده‌اید.» | "Allowed count" is a column; say the code ran out or was already used. |
+| Subjectless passive | «تعداد ایمیل‌های ارسالی خوانده نشد.» | «تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم.» | Name the consequence and shop action; standard idioms like «ارسال کد ناموفق بود» stay. |
+| Manual clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان محصولی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask the buyer's question, then give the action. |
+| Status as report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید. تا فرم را ذخیره نکنید، در سایت چیزی عوض نمی‌شود.» | State what shows and that nothing is live yet. |
+| Two words, one concept | «ظرفیت» then «سقف» for mail quota | «سهمیه» everywhere | One word per concept. |
+
+## Lines the owner rewrote
+
+Every line the owner rewrites joins this table beside what it replaced. `apps/core/tests/test_owner_lines.py` fails if an owner line leaves the shipped copy or a rejected line returns.
+
+| Rejected | The owner's line | What changed |
+|---|---|---|
+| «برای دریافت کد در تلگرام، باید قبلاً آن را از صفحه‌ی حساب کاربری وصل کرده باشید.» | «برای دریافت کد در تلگرام باید از قبل آن را از صفحه‌ی حساب کاربری به حساب تلگرامتان متصل کرده باشید.» | Names both ends. |
+| «درخواست کد ثبت شد. ربات پریمشاپ را در تلگرام بررسی کنید.» | «کد به ربات پرم‌شاپ در حساب تلگرام شما فرستاده شد.», with «ربات پرم‌شاپ» linking straight to the bot | Drops translated «ثبت شد» / «بررسی کنید» and fixes spelling; shipped as «اگر حساب تلگرامتان به حساب کاربری متصل باشد، کد ورود را در ربات پرم‌شاپ می‌بینید.» because the request is queued before delivery is known. |
+| «این کد را در اختیار کسی نگذارید.» | «این کد را به کسی ندهید.» | Plain Persian warning. |
+| «اطلاعات ورود اکانت یا کد تحویل‌شده کار نمی‌کند.» | «اطلاعات ورود اکانت یا کد تحویل‌داده‌شده درست نیست.» | «تحویل‌داده‌شده» and «درست نیست». |
+| «نظر می‌تواند تا ۱۰۰۰ نویسه باشد.» | «تا ۱۰۰۰ کاراکتر می‌توانید بنویسید.» | Everyday «کاراکتر», buyer-addressed. |
+| «۴ از ۵، بر اساس ۱ نظر» | «۴ از ۵ · ۱ نظر» | Drops filler preposition. |
+| «خریدار تأییدشده» | «خریدار» | Purchase already gates reviews. |
+| «نظرتان در انتظار بررسی است.» | «اگر نظرتان تأیید شود، در صفحه‌ی محصول دیده می‌شود.» | States outcome, not queue state. |
+| «با این حساب تلگرام در هر ۲۴ ساعت بیشتر از ۵ بار نمی‌توانید اتصال را تأیید کنید. پس از پایان این بازه دوباره امتحان کنید.» | «با این حساب تلگرام در هر ۲۴ ساعت بیشتر از ۵ بار نمی‌توانید اتصال را تأیید کنید.» | Window implies retry. |
+| «برای ادامه‌ی اتصال، از صفحه‌ی حساب کاربری لینک جدیدی بگیرید.» | «از صفحه‌ی حساب کاربری لینک جدیدی بگیرید.» | Heading already states expiry. |
+| «اگر درباره‌ی خرید یا سفارشتان سؤالی دارید، از دکمه‌ی «پشتیبانی» پیام بدهید تا پیام به دست ما برسد.» | «به پشتیبانی پیام بدهید.» | «پشتیبانی» is the link. |
+| «می‌توانید جزئیات و اقدامات موردنیاز برای تحویل سفارش را در صفحه‌ی سفارش ببینید.» | «مراحل تحویل را در صفحه‌ی سفارش ببینید.» | Cuts heavy noun stack. |
+| «رسید و خبرهای سفارش‌های بعدی به این نشانی می‌رسد. ایمیل سفارش‌هایی که قبلاً ثبت کرده‌اید، عوض نمی‌شود.» | «رسید و اطلاعات سفارش‌های بعدی به ایمیل شما ارسال می‌شود.» | Direct address purpose. |
+| «ایمیل Gmail خود را وارد کنید. برای دیدن اطلاعات تحویل، کد را به همین ایمیل می‌فرستیم.» | «ایمیل Gmail خود را وارد کنید.» | Hint above already explains delivery. |
+| «اگر از لینک یک محصول به این صفحه رسیده‌اید، نامش را جستجو کنید یا از فهرست محصولات به خرید ادامه دهید.» | «شاید آدرس اشتباه است، یا این محصول را دیگر نمی‌فروشیم.» | Plain 404 cause. |
+| «اگر می‌خواهید خرید بقیه‌ی محصولات را ادامه دهید، این مورد را از سبد خرید حذف کنید.» | «برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید.» | Direct action on marked item. |
+| «برای خرید، محصولتان را از فهرست پیدا کنید و به سبد اضافه کنید.» | «برای شروع، یک محصول را انتخاب کنید.» | One empty-cart step. |
+| «با ساخت شناسه‌ی جدید، شناسه‌ی قبلی همان لحظه از اعتبار می‌افتد.» | «با ساخت شناسه‌ی جدید، شناسه‌ی قبلی باطل می‌شود.» | «باطل می‌شود». |
+| «برای تحویل فعلاً کاری لازم نیست.» | «فعلاً نیازی نیست کاری انجام دهید.» | Stands alone under deadline heading. |
+| «این سفارش ایمیل ندارد.» | «برای این سفارش ایمیلی ثبت نشده است.» | States what was recorded. |
+| «اطلاعات فعال‌سازی لازم است» | «برای فعال‌سازی به اطلاعات شما نیاز داریم» | Active shop voice. |
+| «روزی که توضیحات محصول را با منابع بررسی کردید.» | «تاریخ آخرین بررسی صحت اطلاعات محصول» | Noun-phrase field hint. |
+| «از این گزینه تا ۳ مورد می‌توانید بخرید.» | «از این محصول تا ۳ عدد می‌توانید بخرید.» | «محصول» and «عدد», not «گزینه» / «مورد». |
+| «وضعیت تعطیلی تغییر کرد. صفحه را دوباره باز کنید.» | «تعطیلات تمام شد و برگشتیم.» | Natural reopening notice. |
+| «نتوانستیم کد را به ایمیل سفارش بفرستیم. چند دقیقه دیگر دوباره کد بگیرید.» | «ارسال کد ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید.» | Standard failure and retry; SMS says «ارسال پیامک ناموفق بود». |
+
+## Building a line
+
+Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گزارش هر سفارش را هم در تلگرام پیگیری کنید.»
+
+- **Content first, then one verb.** Name the concrete items, then the single verb acting on them.
+- **A second verb only for a second real action:** «رمز ایمیلتان را عوض کنید و به پشتیبانی خبر بدهید.» Avoid narrating chains of consequences.
+- **One fluent sentence per message,** even with a condition, place and action; split only for a second distinct thought or chained «که» clauses, and keep labels as labels («پشتیبانی: @premshop_support»).
+
+## Register
+
+| Surface | Register |
+|---|---|
+| FAQ questions and answers | Polite conversational Persian: «می‌تونید», «رو», «می‌شه», «تومن» |
+| Storefront, product prose, cart, checkout, account, orders, emails, bot, errors | Standard written Persian, natural and polite: «می‌توانید», «را», «می‌شود» |
+| Buttons, navigation, field labels | Short neutral verbal nouns naming the outcome: «دریافت کد ورود», «ثبت سفارش», never «ـید» |
+| Operator panel | Standard written Persian; labels are noun phrases |
+| Legal and SEO prose | Standard written Persian without bureaucratic verbs |
+
+## Rules for every register
+
+- **Address and consistency:** «شما» through «ـید» without repeating «شما» in every sentence; never «تو», «واسه», «می‌تونین» or «می‌باشه». Never mix registers in one sentence («حسابتان» + «می‌توانید» ✓ · «حسابتون» + «می‌تونید» in FAQ ✓ · «حسابتان» + «می‌تونید» ✗).
+- **No bureaucratic markers:** «می‌باشد», «می‌گردد», «صورت می‌گیرد», «جهت», «لذا», «نمایید», «مذکور», or passive «توسط».
+- **Orthography and bidi:** Half-space in «می‌» and «ها»; ezafe «ـه‌ی» after silent ه («مشاهده‌ی همه»), never «ـهٔ»; clitics joined except after ه («شماره‌تان»); «تأیید», Persian «ی» and «ک». Never open a Persian line with a Latin word («سرویس Netflix …»), because Telegram and plain-text email set line direction from the first character.
+- **Commitments and promises:** Every money or time commitment names the number, the starting event («پس از تأیید پرداخت», «پس از تحویل») and the shop as actor. Site-wide promises live in `apps/catalog/promises.py` and hold for every public product (`test_promises.py`).
+- **Limits, numbers and names:** «از این محصول تا ۳ عدد می‌توانید بخرید.», never «قابل» + infinitive; «تا ۱۲ ساعت», never «سریع» or superlatives («بهترین», «سریع‌ترین»). Product names stay in English except in search aliases and page titles. Currency is «تومان» («تومن» allowed only in conversational FAQ).
+- **Formatting and market terms:** Operator text stands alone without template wrapping; punctuation uses «،», «؟» and «» with no em dash and at most one «؛» per page. FAQ answers target two sentences and 30 words without cutting money terms. Use market words («۲ کاربره», «پخش هم‌زمان: ۲ دستگاه», «نوع اکانت: اختصاصی / اشتراکی»), concrete product capabilities, and honest limitations («سرویس Netflix با آی‌پی ایران باز نمی‌شود.»).
+- **No generated clichés:** Avoid «همچنین», «علاوه بر این», «لازم به ذکر است», «با خیال راحت», «نگران نباشید», «به راحتی», «تنها با چند کلیک», «تجربه‌ای بی‌نظیر», «ما در پرم‌شاپ», «در دنیای امروز», «نه تنها … بلکه», synonym pairs («امن و مطمئن») and three-adjective cadences.
+
+## Glossary
+
+| Concept | Write | Not |
+|---|---|---|
+| PremShop customer account | «حساب کاربری» («ورود به حساب», «خروج از حساب») | «حساب» for both shop and third-party services |
+| Third-party service account | «اکانت» | «حساب», «ایمیل حساب OpenAI» |
+| Customer's Telegram | «حساب تلگرام» («حساب تلگرامتان») | «اکانت تلگرام» |
+| Delivered login credentials | «اطلاعات ورود اکانت» | «اطلاعات حساب» |
+| Activation on buyer's account | «فعال‌سازی روی اکانت شخصی»; «روی اکانت خودتان فعال می‌شود» | «روی اکانت شخصی شما», «روی ایمیل شما» |
+| Private ready-made account | «اکانت آماده‌ی اختصاصی» | «اختصاصی» for an upgrade on buyer's account |
+| Shared ready-made account | «اکانت آماده‌ی اشتراکی»; «پروفایل اختصاصی» only when sold per profile | «یک پروفایل اختصاصی» beside «نوع اکانت: اختصاصی» |
+| License and gift card codes | «کد لایسنس», «کد گیفت کارت» | «کد / لایسنس»; «گیفت کارت» as delivery type |
+| Gift card | «گیفت کارت» | «کارت‌های هدیه», «گیفت‌کارت» |
+| Option picked by buyer | Shop: «مدت اشتراک» / «مبلغ کارت»; prose: «محصول» / «اشتراک»; panel: «پلن» | «پلن» or «گزینه» to customers |
+| Delivery window | Customer: «زمان تحویل»; operator: «مهلت تحویل» | «مهلت هر محصول» to customers |
+| Warranty | «گارانتی» with length and start | «پشتیبانی: تا پایان دوره» |
+| Refund | Customer: «بازگشت وجه» with condition; operator: «بازپرداخت» | «ضمانت بازگشت وجه», «پول برمی‌گرده» |
+| Remaining | «مانده», «باقی‌مانده» | «مونده», «باقی‌مونده» |
+| Ended discount / section | «تخفیف تمام شد» / «تخفیف‌ها» | «تخفیف تموم شد» / «تخفیف‌دارها» |
+| Mobile number / member since | «شماره‌ی موبایل» / «تاریخ عضویت» | «شماره تماس», «شماره موبایل» / «عضو از» |
+| Sign-in code | «کد ورود» | «کد تأیید» |
+| Off-sale product | «ناموجود» (public page stays while valid, buying off) | «ناموجود» meaning hidden draft |
+| Empty search / search label | «پیدا نکردیم» / «جستجو» | «پیدا نشد», «رو نداریم» |
+| Support hours | «هر روز، ساعت ۱۰ تا ۲۲» | «هر روز ۱۰ تا ۲۲», «بین ساعت ۱۰ تا ۲۲» |
+| Panel sections / row / new / add | «فروشگاه», «حساب‌ها» / «مورد» / «جدید» / «افزودن» | «کاتالوگ», «مشتریان» / «رکورد» / «تازه» / «اضافه کردن», «ایجاد» |
+| Ezafe after silent ه | «ـه‌ی» («مشاهده‌ی همه») | «مشاهده همه» |
+
+Automated checks live in `test_storefront_copy.py`, `test_persian_register.py`, `test_copy.py` and `test_owner_lines.py`.
+
+## Editorial review guide
+
+### When text earns its place
+
+Read the heading, badge, label and button together before editing. Remove copy that repeats what is already visible: in `supply_delayed`, the heading says delivery moved and the next line gives the new deadline, so a prose sentence saying delivery was deferred only delays the date; on an empty cart, the title and «دیدن محصولات» button already tell the buyer to browse, whereas signing in to recover an earlier cart is a distinct action that earns a sentence; on an order awaiting details, a visible input form needs no «اطلاعات فعال‌سازی را در فرم زیر وارد کنید.», though mixed orders or Telegram-only items without a form still need their instructions.
+
+Keep copy that states an unshown consequence or irreversible rule: the panel's refund form must explain that the bank transfer happens outside the site first and the recorded entry cannot be edited after saving, because «ثبت واریز بازپرداخت» alone does not carry either fact; a disabled checkout or cart button keeps its reason right beside it.
+
+### Surface needs
+
+- **Home and search:** Reason to browse and path forward; on missed search, keep both the catalogue list and the Telegram invitation.
+- **Product page:** Concrete tasks (listening with the screen off), aligned price and duration units, «مدت اشتراک» or «مبلغ کارت», and real limitations.
+- **Cart and checkout:** Only what changes the total, blocks checkout or starts a deadline.
+- **Account and orders:** Which account, order or item is affected; on mixed orders, each item's state and next action.
+- **Email, Telegram, SMS:** Subject, title, body and button read as one message — warm complete email, concise bot message, minimal SMS (code, purpose, «این کد را به کسی ندهید.»).
+- **Operator panel:** Short labels, what blank means or when changes go live, and full consequences for irreversible or customer-messaging actions («درخواست اطلاعات از مشتری» notes clock pause, notice and day-21 cancellation).
+
+### Matching the exact code branch
+
+- **Synchronous SMS vs. queued Telegram:** SMS.ir has accepted the send at «کد جدید را برایتان پیامک کردیم.»; Telegram is queued asynchronously before link status is known, so say «اگر حساب تلگرامتان به حساب کاربری متصل باشد، کد ورود را در ربات پرم‌شاپ می‌بینید.».
+- **503 outage page:** Never promise «این مشکل روی سفارش‌های ثبت‌شده اثری ندارد.» — an error page cannot verify outage scope; offer retry or support instead.
+- **Validator messages:** State the actual check («رمز عبور نباید فقط عدد باشد.», «شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.»).
+- **Money owed vs. sent:** Owed refunds ask for a self-named card or Sheba and state the 1-working-day commitment in the future tense without implying money moved; zero paid share says «این خرید بازگشت وجهی ندارد.» (panel: «مبلغ بازپرداخت: ندارد.»), never «رایگان».
+- **Unrequested delivery code:** Only a signed-in session triggers a delivery code, so warn «اگر خودتان این کد را نخواسته‌اید، ممکن است کس دیگری وارد حساب کاربری‌تان شده باشد. به پشتیبانی پیام بدهید.» instead of «کاری لازم نیست».
+- **Delivery notice & bot footer:** Name the buyer's action («در صفحه‌ی سفارش کد را به ایمیل یا با پیامک بگیرید و همان‌جا وارد کنید.») and the consequence («پیام‌هایی که اینجا می‌نویسید به پشتیبانی نمی‌رسد.» beside the support button).
+
+**Three reviewer mechanics:** check panel strings in the rendered panel because `locale/fa/LC_MESSAGES/django.po` overrides matching Python `msgid`s; keep model `help_text` within 18 words (`test_persian_register.py`); use a singular verb for inanimate plural subjects («تا این موارد درست نشود»).
