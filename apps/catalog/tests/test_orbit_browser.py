@@ -721,6 +721,55 @@ def test_an_open_visible_card_updates_its_price_when_the_offer_expires(
         page.close()
 
 
+def test_crossing_the_deadline_during_a_timer_check_still_expires_the_final_offer(
+    browser, live_server, catalog
+):
+    plan = catalog["ChatGPT Plus"].plans.get()
+    plan.promo_price = Decimal(500_000)
+    before = format_toman(500_000, with_unit=False)
+    after = format_toman(plan.sale_price, with_unit=False)
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    stop_time(page)
+    try:
+        plan.promo_ends_at = timezone.now() + timedelta(seconds=20)
+        plan.save()
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        first = page.locator("[data-showcase-trigger]").first
+        first.click()
+        card = page.locator("[data-showcase-card]")
+        price_num = card.locator(".price__num")
+        expect(price_num).to_have_text(before)
+        expect(first).to_have_accessible_name(
+            re.compile(rf"^ChatGPT Plus\s*، قیمت قبلی {after}\s*قیمت با تخفیف {before} تومان\s*، ")
+        )
+
+        page.evaluate("""() => {
+                const orig = performance.now.bind(performance);
+                const nav = performance.getEntriesByType?.('navigation')?.[0];
+                const born = nav && nav.requestStart > 0 && nav.requestStart <= orig() ? nav.requestStart : 0;
+                const from = +document.querySelectorAll('[data-showcase-item] template[data-from]')[1].dataset.from;
+                const deadline = born + from * 1000;
+                let calls = 0, sawReprice = false, crossed = false;
+                performance.now = () => {
+                    const stack = new Error().stack || '';
+                    if (!stack.includes('hero-showcase.js')) return orig();
+                    if (stack.includes('reprice')) sawReprice = true;
+                    else if (sawReprice || ++calls > 1) crossed = true;
+                    return crossed ? deadline + 1 : deadline - 1;
+                };
+            }""")
+        page.clock.run_for(2_000)
+        expect(price_num).to_have_text(after, timeout=500)
+        expect(card.locator(".price__was")).to_have_count(0)
+        expect(first).to_have_accessible_name(
+            re.compile(rf"^ChatGPT Plus\s*، {after} تومان\s*، "), timeout=500
+        )
+    finally:
+        page.close()
+
+
 def test_held_html_delivery_past_a_promo_deadline_starts_with_the_post_promo_price(
     browser, live_server, catalog
 ):

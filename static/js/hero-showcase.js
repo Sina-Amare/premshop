@@ -17,7 +17,7 @@
   const elapsed = () => (performance.now() - born) / 1000;
 
   const steps = nodes.map(node => [...node.querySelectorAll('template[data-from]')]);
-  const step = i => steps[i].filter(t => +t.dataset.from <= elapsed()).pop() || steps[i][0];
+  const step = (i, at) => steps[i].filter(t => +t.dataset.from <= at).pop() || steps[i][0];
   const priced = nodes.map((_, i) => steps[i][0]);
   const timed = steps.some(list => list.length > 1);
 
@@ -32,8 +32,8 @@
     focused?.focus({ preventScroll: true });
   };
 
-  const reprice = () => nodes.forEach((node, i) => {
-    const now = step(i);
+  const reprice = (at = elapsed()) => nodes.forEach((node, i) => {
+    const now = step(i, at);
     if (!now || now === priced[i]) return;
     priced[i] = now;
     const nextPrice = () => now.content.querySelector('.po-price').cloneNode(true);
@@ -68,28 +68,28 @@
     else card.style.removeProperty('--brand');
     card.dataset.dept = nodes[i].dataset.dept || '';
     card.dataset.deptTone = nodes[i].dataset.deptTone || '';
-    card.replaceChildren(step(i).content.cloneNode(true));
+    card.replaceChildren(priced[i].content.cloneNode(true));
     placeCard();
     card.hidden = false;
   };
 
-  const nextWait = () => {
-    const now = elapsed();
+  const nextWait = at => {
     let soonest = Infinity;
     for (const list of steps) {
       for (const t of list) {
-        const at = +t.dataset.from;
-        if (at > now && at < soonest) soonest = at;
+        const from = +t.dataset.from;
+        if (from > at && from < soonest) soonest = from;
       }
     }
-    return soonest < Infinity ? Math.min(1000, Math.max(10, Math.ceil((soonest - now) * 1000))) : 0;
+    return soonest < Infinity ? Math.min(1000, Math.max(10, Math.ceil((soonest - at) * 1000))) : 0;
   };
 
   const syncTimer = () => {
     if (check) { clearTimeout(check); check = 0; }
     if (!timed || !visible || document.hidden) return;
-    reprice();
-    const wait = nextWait();
+    const at = elapsed();
+    reprice(at);
+    const wait = nextWait(at);
     if (wait) check = setTimeout(syncTimer, wait);
   };
 
