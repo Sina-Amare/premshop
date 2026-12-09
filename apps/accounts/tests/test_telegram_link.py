@@ -252,6 +252,27 @@ def test_a_second_press_after_linking_says_it_is_already_linked(bot, user):
     framed(body(edited))
 
 
+def test_a_cache_timeout_on_the_confirm_marker_still_shows_linked_and_opens_the_panel(
+    bot, user, monkeypatch
+):
+    token = links.start_link(user)
+    real_set = cache.set
+
+    def flaky_set(key, value, *args, **kwargs):
+        if str(key).startswith("telegram-link-done:"):
+            raise TimeoutError("cache write timed out")
+        return real_set(key, value, *args, **kwargs)
+
+    monkeypatch.setattr(cache, "set", flaky_set)
+    links.handle_update(press(f"link:{token}"))
+    user.refresh_from_db()
+    assert user.telegram_id == 555
+    (linked_text, linked_buttons), (panel_text, panel_buttons) = shown(bot)
+    framed(linked_text, linked_buttons)
+    assert "تلگرام به حساب کاربری PremShop شما وصل شد" in linked_text
+    assert panel_buttons[0][0]["callback_data"] == "p:l:unpaid"
+
+
 def test_expired_link_for_another_account_says_expired_when_telegram_is_already_linked(
     bot, user, settings
 ):
