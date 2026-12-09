@@ -10,8 +10,8 @@
 
   const wideGrid = matchMedia('(min-width: 1051px)');
   const cols = () => (wideGrid.matches ? 4 : 3);
-  // Django calculates `data-from` seconds when rendering the response, so elapsed time
-  // counts from `requestStart` to include both HTML delivery and deferred script load.
+  // Django measures `data-from` seconds from the start of the home request, matching
+  // `requestStart` across slow rendering, HTML delivery and deferred script load.
   const nav = performance.getEntriesByType?.('navigation')?.[0];
   const born = nav && nav.requestStart > 0 && nav.requestStart <= performance.now() ? nav.requestStart : 0;
   const elapsed = () => (performance.now() - born) / 1000;
@@ -73,11 +73,24 @@
     card.hidden = false;
   };
 
+  const nextWait = () => {
+    const now = elapsed();
+    let soonest = Infinity;
+    for (const list of steps) {
+      for (const t of list) {
+        const at = +t.dataset.from;
+        if (at > now && at < soonest) soonest = at;
+      }
+    }
+    return soonest < Infinity ? Math.min(1000, Math.max(10, Math.ceil((soonest - now) * 1000))) : 0;
+  };
+
   const syncTimer = () => {
-    const seen = timed && visible && !document.hidden;
-    if (seen) reprice();
-    if (seen && !check) check = setInterval(reprice, 1000);
-    if (!seen && check) { clearInterval(check); check = 0; }
+    if (check) { clearTimeout(check); check = 0; }
+    if (!timed || !visible || document.hidden) return;
+    reprice();
+    const wait = nextWait();
+    if (wait) check = setTimeout(syncTimer, wait);
   };
 
   triggers.forEach((trigger, i) => {

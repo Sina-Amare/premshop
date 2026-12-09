@@ -572,6 +572,75 @@ def test_a_free_service_reads_free_in_the_opened_card(browser, live_server, cata
         page.close()
 
 
+def test_slow_server_rendering_does_not_expire_a_valid_offer_early(
+    browser, live_server, catalog, monkeypatch
+):
+    from django.shortcuts import render as django_render
+
+    import apps.catalog.views as catalog_views
+
+    plan = catalog["ChatGPT Plus"].plans.get()
+    plan.promo_price = Decimal(500_000)
+    before = format_toman(500_000, with_unit=False)
+    after = format_toman(plan.sale_price, with_unit=False)
+
+    def slow_render(request, template_name, context=None, *args, **kwargs):
+        time.sleep(3.0)
+        return django_render(request, template_name, context, *args, **kwargs)
+
+    monkeypatch.setattr(catalog_views, "render", slow_render)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        plan.promo_ends_at = timezone.now() + timedelta(seconds=5.6)
+        plan.save()
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        first = page.locator("[data-showcase-trigger]").first
+        first.click()
+        card = page.locator("[data-showcase-card]")
+        expect(card.locator(".price__num")).to_have_text(before, timeout=500)
+        expect(card.locator(".price__was")).to_have_text(re.compile(rf"{after}$"), timeout=500)
+    finally:
+        page.close()
+
+
+def test_an_open_visible_card_updates_its_price_when_the_offer_expires(
+    browser, live_server, catalog
+):
+    plan = catalog["ChatGPT Plus"].plans.get()
+    plan.promo_price = Decimal(500_000)
+    before = format_toman(500_000, with_unit=False)
+    after = format_toman(plan.sale_price, with_unit=False)
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    stop_time(page)
+    try:
+        plan.promo_ends_at = timezone.now() + timedelta(seconds=20.4)
+        plan.save()
+        page.goto(live_server.url + "/")
+        page.wait_for_function(STYLED)
+        first = page.locator("[data-showcase-trigger]").first
+        first.click()
+        card = page.locator("[data-showcase-card]")
+        price_num = card.locator(".price__num")
+        expect(price_num).to_have_text(before)
+        expect(card.locator(".price__was")).to_have_text(re.compile(rf"{after}$"))
+
+        remaining_ms = page.evaluate(
+            "() => (+document.querySelectorAll('[data-showcase-item] template[data-from]')[1].dataset.from) * 1000 - performance.now()"
+        )
+        assert remaining_ms > 5_000
+        page.clock.run_for(int(remaining_ms - 400))
+        assert price_num.inner_text() == before
+
+        page.clock.run_for(600)
+        expect(price_num).to_have_text(after)
+        expect(card.locator(".price__was")).to_have_count(0)
+        expect(first).to_have_accessible_name(re.compile(rf"^ChatGPT Plus\s*، {after} تومان\s*، "))
+    finally:
+        page.close()
+
+
 def test_held_html_delivery_past_a_promo_deadline_starts_with_the_post_promo_price(
     browser, live_server, catalog
 ):

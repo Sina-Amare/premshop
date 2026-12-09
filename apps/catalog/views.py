@@ -52,6 +52,7 @@ def _for_cards(products: ProductQuerySet | None = None) -> ProductQuerySet:
 
 
 def home(request: HttpRequest) -> HttpResponse:
+    started_at = timezone.now()
     # Headings for the product grid, in the operator's order. The count is
     # over every active product in the department, which can exceed what the
     # cap below lets onto the page; that is what the link out is for.
@@ -118,6 +119,7 @@ def home(request: HttpRequest) -> HttpResponse:
             "discounted": discounted,
             "offer_peak": offer_peak,
             "by_category": by_category,
+            "request_started_at": started_at,
             "quick_plan_products": featured,
             "structured_data": website_schema(),
         },

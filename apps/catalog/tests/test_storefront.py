@@ -114,10 +114,38 @@ def test_a_logo_carries_the_price_its_discount_ends_into(client, shop):
     plan.promo_ends_at = timezone.now() + timedelta(hours=1)
     plan.save()
     node = ORBIT_NODE.search(client.get(reverse("home")).content.decode()).group(0)
-    steps = re.findall(r'<template data-from="(\d+)">(.*?)</template>', node, re.DOTALL)
+    steps = re.findall(r'<template data-from="([\d.]+)">(.*?)</template>', node, re.DOTALL)
 
-    assert [int(start) for start, _ in steps][0] == 0
-    assert 3590 <= int(steps[1][0]) <= 3600
+    assert float(steps[0][0]) == 0
+    assert 3590 <= float(steps[1][0]) <= 3600
+    assert "۱,۱۹۰,۰۰۰" in steps[0][1] and "۱,۳۹۰,۰۰۰" in steps[1][1]
+
+
+def test_showcase_price_offsets_count_from_request_start_and_keep_fractional_seconds(
+    client, shop, monkeypatch
+):
+    from django.shortcuts import render as django_render
+
+    import apps.catalog.views as catalog_views
+
+    t0 = timezone.now()
+    plan = shop.plans.get()
+    plan.promo_price = Decimal(1190000)
+    plan.promo_ends_at = t0 + timedelta(seconds=5.6)
+    plan.save()
+
+    clock = {"now": t0}
+    monkeypatch.setattr("django.utils.timezone.now", lambda: clock["now"])
+
+    def slow_render(request, template_name, context=None, *args, **kwargs):
+        clock["now"] = t0 + timedelta(seconds=3)
+        return django_render(request, template_name, context, *args, **kwargs)
+
+    monkeypatch.setattr(catalog_views, "render", slow_render)
+    node = ORBIT_NODE.search(client.get(reverse("home")).content.decode()).group(0)
+    steps = re.findall(r'<template data-from="([\d.]+)">(.*?)</template>', node, re.DOTALL)
+
+    assert [start for start, _ in steps] == ["0", "5.6"]
     assert "۱,۱۹۰,۰۰۰" in steps[0][1] and "۱,۳۹۰,۰۰۰" in steps[1][1]
 
 
