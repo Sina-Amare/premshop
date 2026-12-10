@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -49,6 +49,8 @@ CODE_RESENT = "کد جدید را برایتان پیامک کردیم."
 # Shown on the code page by its script and on the number page without one, so
 # it names the page that ran out.
 PAGE_EXPIRED = "درخواست کد ورود را پیدا نکردیم. شماره‌ی موبایلتان را دوباره وارد کنید."
+# On the sign-in page, for a session too old to link a Telegram (services.signed_in_lately).
+SIGN_IN_TO_LINK = "برای اتصال تلگرام، یک بار دیگر وارد حساب کاربری شوید."
 
 
 def _safe_next(request: HttpRequest) -> str:
@@ -371,6 +373,11 @@ def account_telegram_state(request: HttpRequest) -> JsonResponse:
 def account_telegram(request: HttpRequest) -> HttpResponse:
     user = cast(User, request.user)
     action = request.POST.get("action")
+    if action == "link" and not services.signed_in_lately(request):
+        django_logout(request)
+        messages.info(request, SIGN_IN_TO_LINK)
+        back = urlencode({"next": reverse("account") + "#telegram"})
+        return redirect(f"{reverse('login-code')}?{back}")
     # Unlink is never limited: it is what the link alert tells a customer to do, and only a
     # linked account can send its email, each link already bounded below and in the bot.
     if action == "link" and not ratelimit.hit(ratelimit.TELEGRAM_CHANGES_PER_ACCOUNT, str(user.pk)):

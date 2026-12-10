@@ -7,3 +7,10 @@ class AccountsConfig(AppConfig):
     name = "apps.accounts"
     label = "accounts"
     verbose_name = _("حساب‌ها")
+
+    def ready(self) -> None:
+        from django.contrib.auth.signals import user_logged_in
+
+        from apps.accounts.services import stamp_sign_in
+
+        user_logged_in.connect(stamp_sign_in, dispatch_uid="accounts.stamp_sign_in")

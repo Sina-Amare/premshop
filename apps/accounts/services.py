@@ -101,6 +101,22 @@ TOO_MANY_ATTEMPTS = "با این شماره در ۱۵ دقیقه فقط ۱۰ ب�
 TOO_MANY_FROM_NETWORK = "از این شبکه بارها برای ورود تلاش شده است. یک ساعت دیگر دوباره امتحان کنید."
 
 
+# When this session last signed in. Linking a Telegram, which then receives sign-in codes,
+# asks for a sign-in this recent, so a session left open cannot add someone else's.
+SIGNED_IN_AT_KEY = "accounts.signed_in_at"
+FRESH_SIGN_IN_SECONDS = 10 * 60
+
+
+def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object) -> None:
+    """Connected to user_logged_in (AccountsConfig.ready), so every way in stamps it."""
+    if request is not None and hasattr(request, "session"):
+        request.session[SIGNED_IN_AT_KEY] = int(time.time())
+
+
+def signed_in_lately(request: HttpRequest) -> bool:
+    return time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
+
+
 def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
     """Count a password attempt; the message to show when a budget is spent.
 
