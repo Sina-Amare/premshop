@@ -52,8 +52,9 @@ PAGE_EXPIRED = "درخواست کد ورود را پیدا نکردیم. شما�
 # On the sign-in page, for a session too old to link a Telegram or set a new email
 # (services.signed_in_lately).
 SIGN_IN_TO_LINK = "برای اتصال تلگرام، یک بار دیگر وارد حساب کاربری شوید."
+# After signing in, the form shows the old address, so the new one is typed again.
 SIGN_IN_TO_CHANGE_EMAIL = (
-    "ایمیل جدید هنوز ذخیره نشده است. یک بار دیگر وارد حساب کاربری شوید و دوباره ذخیره‌اش کنید."
+    "ایمیل جدیدتان ذخیره نشد. یک بار دیگر وارد حساب کاربری شوید و آن را دوباره بنویسید."
 )
 
 
