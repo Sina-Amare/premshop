@@ -395,7 +395,7 @@ def test_an_in_page_jump_lands_below_the_header(browser, live_server, discounted
         page.goto(f"{live_server.url}/")
         assert page.evaluate(STYLED)
         page.click('a[href="#products"]')
-        page.wait_for_function("location.hash === '#products'")
+        page.wait_for_function("() => location.hash === '#products'")
         # Unstyled, the header scrolls away and anything clears it.
         assert header_bottom(page) > 0, "positive control: the header is pinned"
         top = page.evaluate("document.getElementById('products').getBoundingClientRect().top")
@@ -438,7 +438,7 @@ def test_the_sticky_buy_box_stays_below_the_header(browser, live_server, discoun
         page.goto(f"{live_server.url}/p/netflix/")
         assert page.evaluate(STYLED)
         page.mouse.wheel(0, 500)
-        page.wait_for_function("window.scrollY > 400")
+        page.wait_for_function("() => window.scrollY > 400")
         # Unstyled, neither the box nor the header sticks, and the box's top is
         # above a header that has scrolled off.
         box = page.locator(".pdp__buy")
@@ -610,7 +610,7 @@ def test_a_queued_phone_header_reshape_waits_until_the_plan_dialog_closes(
         }""")
         # The frame queue is paused, so poll independently of animation frames.
         page.wait_for_function(
-            "window.headerFrames.length > 0 && document.querySelector('.v-header').style.visibility === 'hidden'",
+            "() => window.headerFrames.length > 0 && document.querySelector('.v-header').style.visibility === 'hidden'",
             polling=10,
         )
         before = page.evaluate("""() => {
@@ -650,7 +650,7 @@ def test_widening_the_window_clears_the_phone_headers_state(browser, live_server
         page.evaluate("document.body.style.minHeight = '4000px'")
         page.mouse.wheel(0, 1200)
         page.wait_for_function(
-            "document.querySelector('.v-header').classList.contains('v-header--compact')"
+            "() => document.querySelector('.v-header').classList.contains('v-header--compact')"
         )
         assert page.evaluate("document.querySelector('.v-header').style.marginBlockEnd") != ""
         page.set_viewport_size(DESKTOP)

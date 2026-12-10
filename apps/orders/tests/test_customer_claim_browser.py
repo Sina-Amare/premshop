@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from apps.core.tests.test_accessibility_browser import AXE, RUN_AXE, SERIOUS, STYLED
+from apps.core.tests.test_accessibility_browser import RUN_AXE, SERIOUS, STYLED, add_axe
 from apps.orders.models import Delivery
 from apps.orders.tests.test_customer_browser import capture, context_for
 from apps.orders.tests.test_customer_claim import LABEL_A, A, B, C, delivered, submit
@@ -110,7 +110,7 @@ def test_customer_claim_states(browser, live_server, buyer, plan, operator, widt
                 box.get_by_role("button", name="ثبت درخواست تعویض", exact=True).click()
                 expect(page.get_by_role("alert")).to_contain_text("وضعیت محصول تغییر کرده است")
         assert page.locator("html").get_attribute("dir") == "rtl"
-        page.add_script_tag(path=str(AXE))
+        add_axe(page)
         violations = page.evaluate(RUN_AXE, STYLED)["violations"]
         assert not [issue for issue in violations if issue["impact"] in SERIOUS]
         capture(page, f"claim-{state}", width, tmp_path)

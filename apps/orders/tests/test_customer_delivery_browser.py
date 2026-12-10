@@ -16,7 +16,7 @@ from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from apps.core.tests.test_accessibility_browser import AXE, RUN_AXE, SERIOUS, STYLED
+from apps.core.tests.test_accessibility_browser import RUN_AXE, SERIOUS, STYLED, add_axe
 from apps.orders import models
 from apps.orders.tests.test_customer_delivery import code_from_mail, delivered, verified
 from apps.orders.tests.test_input_clock import operator as operator
@@ -109,6 +109,8 @@ def customer_context(browser, url, buyer, width):
 def capture(page, url, landmark, name, width, tmp_path):
     assert page.url == url
     expect(page.locator(landmark)).to_be_visible()
+    # A page reached by a form's POST still loads its stylesheets after the response.
+    page.wait_for_load_state("load")
     page.evaluate("document.fonts.ready")
     assert page.evaluate(STYLED), "A page with missing styles cannot prove its layout."
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -116,7 +118,7 @@ def capture(page, url, landmark, name, width, tmp_path):
 
 
 def scan(page):
-    page.add_script_tag(path=str(AXE))
+    add_axe(page)
     failures = [row for row in page.evaluate(RUN_AXE)["violations"] if row["impact"] in SERIOUS]
     assert not failures, [
         (row["id"], [node["target"] for node in row["nodes"]]) for row in failures

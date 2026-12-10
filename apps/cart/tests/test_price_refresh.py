@@ -21,7 +21,9 @@ def test_polling_refreshes_changed_offer_deadlines_and_removed_promotions(
         Plan.objects.filter(pk=plan.pk).update(promo_ends_at=timezone.now() + timedelta(hours=3))
         with page.expect_response("**/cart/availability/**"):
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        page.wait_for_function("+document.querySelector('.plans .deadline').dataset.left > 10000")
+        page.wait_for_function(
+            "() => +document.querySelector('.plans .deadline').dataset.left > 10000"
+        )
         Plan.objects.filter(pk=plan.pk).update(promo_price=None)
         with page.expect_response("**/cart/availability/**"):
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")

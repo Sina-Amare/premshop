@@ -1,13 +1,12 @@
 from importlib import import_module
-from pathlib import Path
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.cms.models import Page
+from apps.core.tests.test_accessibility_browser import add_axe
 from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
@@ -174,7 +173,7 @@ def test_refund_preview_has_no_serious_accessibility_violations(browser, live_se
     try:
         page = context.new_page()
         assert page.goto(live_server.url + saved("refunds")).status == 200
-        page.add_script_tag(path=str(Path(settings.BASE_DIR) / "node_modules/axe-core/axe.min.js"))
+        add_axe(page)
         result = page.evaluate("async () => await axe.run(document)")
         assert result["passes"]
         assert not [v for v in result["violations"] if v["impact"] in {"serious", "critical"}]

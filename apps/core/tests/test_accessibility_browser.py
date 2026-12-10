@@ -23,6 +23,7 @@ from cryptography.fernet import Fernet
 from django.conf import settings
 from django.test import Client
 from django.utils import timezone
+from playwright.sync_api import Page
 
 from apps.accounts.models import User
 from apps.catalog.models import Category, Plan, Product
@@ -36,6 +37,16 @@ from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 AXE = Path(settings.BASE_DIR) / "node_modules" / "axe-core" / "axe.min.js"
+
+
+def add_axe(page: Page) -> None:
+    """axe from the page's own host: the shop's policy refuses an inline script."""
+    page.route(
+        "**/test-axe.js", lambda route: route.fulfill(path=AXE, content_type="text/javascript")
+    )
+    page.add_script_tag(url="/test-axe.js")
+
+
 # The 2.1 and 2.2 tags add, among others, the 24px minimum target (2.5.8)
 # that the panel's sort and search icons missed.
 RUN_AXE = """() => axe.run(document, {
@@ -118,7 +129,7 @@ def context_for(browser, live_server, width: int, user: User | None):
 
 def axe(page) -> list[dict]:
     assert page.evaluate(STYLED), f"a stylesheet on {page.url} did not load"
-    page.add_script_tag(path=str(AXE))
+    add_axe(page)
     result = page.evaluate(RUN_AXE)
     # A run that checked no rule would report no violation either.
     assert result["passes"], f"axe checked nothing on {page.url}"
@@ -410,7 +421,7 @@ def test_no_email_has_a_serious_accessibility_violation(browser, live_server, se
     try:
         response = page.goto(f"{live_server.url}/dev/emails/{name}/")
         assert response.status == 200
-        page.add_script_tag(path=str(AXE))
+        add_axe(page)
         result = page.evaluate(RUN_AXE)
     finally:
         context.close()

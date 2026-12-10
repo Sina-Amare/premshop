@@ -18,9 +18,7 @@ PIXEL = b64decode(
 )
 
 
-def test_the_preview_cannot_reach_the_panel_yet_renders_its_fonts_and_images(
-    open_panel, product
-):
+def test_the_preview_cannot_reach_the_panel_yet_renders_its_fonts_and_images(open_panel, product):
     """The preview runs content the operator wrote; in the panel's origin a script in it
     could read the page, its CSRF token and every staff action."""
     ProductSection.objects.create(

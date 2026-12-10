@@ -4,8 +4,7 @@ One thing is allowed: a style attribute that only sets `--brand`, a product's
 own colour, which a class cannot hold; the launch step moves those into one
 nonce-carrying style block. A JSON-LD block is data, not a script.
 
-The scan reads script elements and style attributes only. A `<style>` element,
-such as the product page's `<noscript>` rule, is not read.
+The scan reads script elements, style elements and style attributes.
 """
 
 from __future__ import annotations
@@ -39,16 +38,18 @@ PROMOTION_MARKS = ("pcard__deal", "plan__promotion", "plan__monthly", "deadline_
 
 
 class Inline(HTMLParser):
-    """The inline scripts and style attributes of one page."""
+    """The inline scripts, style elements and style attributes of one page."""
 
     def __init__(self) -> None:
         super().__init__()
         self.scripts: list[str] = []
         self.styles: list[str] = []
+        self.style_elements = 0
         self.reading = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        self.style_elements += tag == "style"
         if "style" in values:
             self.styles.append(values["style"] or "")
         if tag == "script" and "src" not in values and values.get("type") != "application/ld+json":
@@ -68,6 +69,7 @@ def offences(label: str, body: str) -> list[str]:
     page = Inline()
     page.feed(body)
     found = [f"{label}: inline script {script[:50]!r}" for script in page.scripts]
+    found += [f"{label}: style element"] * page.style_elements
     found += [
         f"{label}: style attribute {style!r}"
         for style in page.styles
@@ -82,10 +84,12 @@ def test_the_scan_finds_what_it_forbids_and_lets_the_allowed_through():
         "<script type='application/ld+json'>{}</script>"
         "<p style='margin:0'>x</p><div style='--brand: #10a37f'>y</div>"
         "<div style='--brand: red; margin: 0'>z</div>"
+        "<noscript><style>p{}</style></noscript>"
     )
 
     assert offences("sample", body) == [
         "sample: inline script 'run()'",
+        "sample: style element",
         "sample: style attribute 'margin:0'",
         "sample: style attribute '--brand: red; margin: 0'",
     ]

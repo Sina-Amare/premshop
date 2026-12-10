@@ -1,0 +1,6 @@
+/* Linked inside <noscript>: only a browser without JavaScript loads it. */
+
+/* Only the buy box script keeps «انتخاب شما» in step with the checked radio. */
+.buybox__selection {
+  display: none !important;
+}
