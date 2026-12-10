@@ -105,7 +105,7 @@ def test_a_malformed_code_answers_json_with_the_form_error(waiting):
 
 
 def test_too_many_guesses_answer_429_in_json(waiting):
-    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
+    for _ in range(ratelimit.CODE_ATTEMPTS_PER_PHONE.times):
         waiting.post(reverse("login-code-verify"), {"code": "000000"}, **JSON)
 
     response = waiting.post(reverse("login-code-verify"), {"code": "000000"}, **JSON)

@@ -104,8 +104,8 @@ TOO_MANY_FROM_NETWORK = "از این شبکه بارها برای ورود تل�
 def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
     """Count a password attempt; the message to show when a budget is spent.
 
-    The panel's password and the shop's code checks share these budgets under the
-    same keys, so an account has one budget wherever it is guessed at."""
+    Only the network's budget is shared with the shop's code checks: the number's is the
+    password's alone (ratelimit.CODE_ATTEMPTS_PER_PHONE)."""
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
         return TOO_MANY_ATTEMPTS
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ratelimit.client_ip(request)):
@@ -265,7 +265,7 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
     phone = normalize_mobile_phone(phone)
     ip = ratelimit.client_ip(request)
 
-    if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
+    if not ratelimit.hit(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone):
         raise RateLimited(TOO_MANY_ATTEMPTS)
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ip):
         raise RateLimited(TOO_MANY_FROM_NETWORK)
@@ -285,7 +285,7 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
         if message := record.get("telegram_message"):
             transaction.on_commit(partial(_queue_code_deletion, *message))
 
-    ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+    ratelimit.reset(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone)
     return user
 
 
