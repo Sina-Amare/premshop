@@ -128,7 +128,7 @@ def test_the_sidebar_leaves_the_digits_of_an_address_alone(client):
 def test_page_numbers_are_spaced_on_their_inline_end(client, operator, monkeypatch):
     """Unfold's pr-2 and pr-4 are the right side, which in RTL is the side before the
     next number, so the last one touched the count's hyphen."""
-    monkeypatch.setattr(admin.site._registry[User], "list_per_page", 2)
+    monkeypatch.setattr(type(admin.site._registry[User]), "list_per_page", 2)
     for n in range(4):
         User.objects.create_user(f"page{n}@example.test")
     body = client.get(reverse("admin:accounts_user_changelist")).content.decode()
