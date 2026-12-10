@@ -73,13 +73,17 @@ def words(text: str) -> int:
     return len(text.split())
 
 
+def strip_fences(text: str) -> str:
+    return re.sub(r"```.*?```", " ", text, flags=re.S)
+
+
 def strip_code(text: str) -> str:
-    without_fences = re.sub(r"```.*?```", " ", text, flags=re.S)
-    return re.sub(r"`[^`\n]*`", " ", without_fences)
+    return re.sub(r"`[^`\n]*`", " ", strip_fences(text))
 
 
+# Inline code is scanned too: a marker in backticks is still a marker.
 def date_and_amendment_offences(text: str) -> list[str]:
-    prose = strip_code(text)
+    prose = strip_fences(text)
     return [
         f"{label}: {match.group(0)!r}"
         for label, pattern in DATE_AND_AMENDMENT_PATTERNS
@@ -88,7 +92,7 @@ def date_and_amendment_offences(text: str) -> list[str]:
 
 
 def step_code_offences(text: str) -> list[str]:
-    prose = strip_code(text)
+    prose = strip_fences(text)
     return [
         f"{label}: {match.group(0)!r}"
         for label, pattern in STEP_CODE_PATTERNS
@@ -201,6 +205,8 @@ def test_public_docs_and_new_adrs_carry_no_step_codes() -> None:
         "Visual tokens settled in F1.",
         "Wording changed in step ۰.",
         "Reviewed during PLR and CP2.",
+        "Replaced in `GM.2`.",
+        "Reviewed on `2026-12-10`.",
     ],
 )
 def test_work_marker_scan_catches_dates_amendments_and_step_codes(sample: str) -> None:
