@@ -192,14 +192,16 @@ def test_the_pages_scanned_render_every_promotion_template(client, shelf):
     assert [mark for mark in PROMOTION_MARKS if mark not in shown] == []
 
 
-def test_the_home_page_carries_no_inline_script_and_defers_its_showcase(client, shelf):
+def test_the_home_page_carries_no_inline_script_and_places_its_orbit_before_paint(client, shelf):
     pages = dict(visits(client, shelf))
     body = pages["home"].content.decode()
     home = Inline()
     home.feed(body)
 
     assert home.scripts == []
-    assert re.search(r'<script[^>]+src="[^"]*hero-showcase[^"]*\.js"[^>]+defer', body)
+    # Deferred, it would run after the render-blocking rel=expect lets the first paint through.
+    orbit = re.search(r'<script src="[^"]*/orbit[^"]*\.js"[^>]*>', body)
+    assert orbit and "defer" not in orbit.group() and "async" not in orbit.group()
 
 
 def test_the_empty_and_limited_states_carry_no_inline_code(client):

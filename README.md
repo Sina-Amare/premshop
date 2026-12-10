@@ -10,7 +10,7 @@ An online shop for digital subscriptions and accounts for Iranian customers (pre
 
 ## Features
 
-- **Persian right-to-left storefront:** home page with a keyboard- and click-accessible brand showcase, scheduled campaigns, category shelves, structured product pages, published buyer reviews, and search handling Arabic-keyboard spellings, half-spaces, Persian digits and trigram near misses.
+- **Persian right-to-left storefront:** home page with a rotating service orbit, scheduled campaigns, category shelves, structured product pages, published buyer reviews, and search handling Arabic-keyboard spellings, half-spaces, Persian digits and trigram near misses.
 - **Single-path server pricing:** every price shown or charged flows through `effective_price`, with live promotion countdowns and row-locked discount codes.
 - **Sign-in and isolated sessions:** unified registration and login with a mobile number and six-digit code over SMS or linked Telegram, rate-limited per number, per IP and against a daily SMS budget; staff sign in with a password on a separate panel session cookie.
 - **Persistent cart and atomic checkout:** guest and account carts merge on sign-in without reserving stock; checkout claims finite stock, records discount redemptions and freezes product and policy terms in one idempotent transaction, closing cleanly while a holiday is open.
