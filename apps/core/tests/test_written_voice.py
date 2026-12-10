@@ -60,7 +60,7 @@ BANNED = [
 
 # Pictographs, and anything forced into emoji presentation by U+FE0F.
 # Typographic marks are not emoji and are not what the rule is about: ✓ and ✗
-# head a do/don't table in design-language.md, and ✕ names the dismiss glyph
+# mark right and wrong examples in persian-voice.md, and ✕ names the dismiss glyph
 # in a CSS comment.
 EMOJI = re.compile("[\\U0001f000-\\U0001faff\\u2705\\u274c\\u2728\\u2049\\u2757]|\\ufe0f")
 
