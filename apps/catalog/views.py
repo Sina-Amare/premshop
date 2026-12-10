@@ -33,7 +33,7 @@ SEARCH_RESULT_CAP = 50
 SUGGESTION_CAP = 5
 SUGGESTION_MIN_LENGTH = 2
 HOME_RAIL_SIZE = 12
-ORBIT_SIZE = 12  # three rows of four in the hero showcase
+ORBIT_SIZE = 12  # eight on the outer ring, four on the inner
 CATEGORY_SORTS = ("new", "cheap", "expensive")
 
 
@@ -52,7 +52,6 @@ def _for_cards(products: ProductQuerySet | None = None) -> ProductQuerySet:
 
 
 def home(request: HttpRequest) -> HttpResponse:
-    started_at = timezone.now()
     # Headings for the product grid, in the operator's order. The count is
     # over every active product in the department, which can exceed what the
     # cap below lets onto the page; that is what the link out is for.
@@ -77,7 +76,7 @@ def home(request: HttpRequest) -> HttpResponse:
         .order_by("-created_at", "-pk")
     )
     # The shelf is every service the shop stocks, departments taking turns, in
-    # one flat query; the hero showcase shows its first twelve.
+    # one flat query; the hero's orbit shows its first twelve.
     index = list(Product.objects.public().order_by("created_at", "id").only("category_id"))
     shelf = [
         item
@@ -87,7 +86,7 @@ def home(request: HttpRequest) -> HttpResponse:
         for item in group
         if item is not None
     ][:ORBIT_SIZE]
-    # Each showcase tile carries the price and delivery steps its inline card opens with. A
+    # The orbit's centre names each one's price and delivery, as its card does. A
     # service withdrawn between the two queries is skipped.
     loaded = _for_cards().in_bulk([item.pk for item in shelf])
     orbit = [loaded[item.pk] for item in shelf if item.pk in loaded]
@@ -119,7 +118,6 @@ def home(request: HttpRequest) -> HttpResponse:
             "discounted": discounted,
             "offer_peak": offer_peak,
             "by_category": by_category,
-            "request_started_at": started_at,
             "quick_plan_products": featured,
             "structured_data": website_schema(),
         },

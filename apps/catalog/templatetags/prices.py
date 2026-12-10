@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -23,16 +22,12 @@ def price_when_promo_ends(plan: Plan) -> Decimal:
 
 
 @register.filter
-def card_price_steps(
-    product: Product, started_at: datetime | str | None = None
-) -> list[dict[str, object]]:
+def card_price_steps(product: Product) -> list[dict[str, object]]:
     """Server-computed starting prices after each upcoming offer expiry."""
     plans = product.available_plans()
     if not plans:
         return []
     now = timezone.now()
-    from_start = isinstance(started_at, datetime)
-    origin: datetime = started_at if isinstance(started_at, datetime) else now
     ends = sorted(
         {
             p.promo_ends_at
@@ -40,19 +35,14 @@ def card_price_steps(
             if p.promo_price is not None and p.promo_ends_at and p.promo_ends_at > now
         }
     )
-    steps: list[dict[str, object]] = []
+    steps = []
     for moment in [now, *ends]:
         plan = min(plans, key=lambda p: effective_price(p, at=moment))
-        if moment == now:
-            left: int | str | None = None
-        else:
-            elapsed = max(0.0, (moment - origin).total_seconds())
-            left = (f"{elapsed:.3f}".rstrip("0").rstrip(".") or "0") if from_start else int(elapsed)
         steps.append(
             {
                 "plan": plan,
                 "price": effective_price(plan, at=moment),
-                "left": left,
+                "left": None if moment == now else max(0, int((moment - now).total_seconds())),
             }
         )
     return steps
