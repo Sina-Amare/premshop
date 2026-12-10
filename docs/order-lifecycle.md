@@ -59,12 +59,12 @@ stateDiagram-v2
 | A3 | `PENDING_PAYMENT` → `CANCELLED` | 24-hour expiry sweep, customer cancel, or operator service call | system, customer, operator |
 | A4 | `QUEUED` → `AWAITING_INPUT` | Activation details requested (or initial Telegram payment handoff) | operator |
 | A5 | `QUEUED` → `DELIVERED` | Encrypted credential set stored | operator |
-| A6 | `QUEUED` → `CANCELLED` | Supply failure; creates owed `Refund` | operator |
+| A6 | `QUEUED` → `CANCELLED` | Supply failure; creates owed `Refund` when the refund amount is positive | operator |
 | A7 | `AWAITING_INPUT` → `QUEUED` | Customer submits form input, or operator confirms receipt/resume | customer, operator |
-| A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing at 21:00 Tehran on day 21; creates owed `Refund` | operator, system |
+| A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing at 21:00 Tehran on day 21; creates owed `Refund` when the refund amount is positive | operator, system |
 | A9 | `DELIVERED` → `REPLACEMENT_REQUESTED` | Warranty claim opened inside eligible window | customer, operator |
 | A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
-| A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim; creates owed `Refund` | operator |
+| A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim; creates owed `Refund` when the refund amount is positive | operator |
 | A12 | `CANCELLED` → `REFUNDED` | Completed manual bank transfer recorded against owed `Refund` | operator |
 
 ### Every ordered pair
@@ -104,7 +104,7 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 - **+48 hours:** `input_reminder` naming the 20th Tehran day as the last day to send.
 - **>7 days:** flagged on the panel dashboard and shown in overdue tone in the queue.
 - **Day 14 Tehran:** `input_final_warning`.
-- **Day 21 Tehran from 21:00:** cancelled (`A8`) for `input_timeout` with system-attributed owed `Refund` (`created_by = NULL`), returning the unit to stock.
+- **Day 21 Tehran from 21:00:** cancelled (`A8`) for `input_timeout`, with a system-attributed owed `Refund` (`created_by = NULL`) when the refund amount is positive, returning the unit to stock.
 
 **Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts while keeping carts intact, blocks `delay_supply`, and still permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
 
