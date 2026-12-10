@@ -62,7 +62,7 @@ stateDiagram-v2
 | A6 | `QUEUED` → `CANCELLED` | Supply failure; creates owed `Refund` when the refund amount is positive | operator |
 | A7 | `AWAITING_INPUT` → `QUEUED` | Customer submits form input, or operator confirms receipt/resume | customer, operator |
 | A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing at 21:00 Tehran on day 21; creates owed `Refund` when the refund amount is positive | operator, system |
-| A9 | `DELIVERED` → `REPLACEMENT_REQUESTED` | Warranty claim opened inside eligible window | customer, operator |
+| A9 | `DELIVERED` → `REPLACEMENT_REQUESTED` | Warranty claim: by the buyer inside a reason's window, or recorded by the operator for a reason the item allows | customer, operator |
 | A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
 | A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim; creates owed `Refund` when the refund amount is positive | operator |
 | A12 | `CANCELLED` → `REFUNDED` | Completed manual bank transfer recorded against owed `Refund` | operator |
@@ -116,7 +116,7 @@ The order list (`25` per page) tabs across queued work (sorted by earliest runni
 
 `deliver_item` (`A5`) validates active staff permissions and `expected_event_id`, stores a `Delivery` with up to six encrypted `DeliveryField` lines, optional encrypted `note`, `expires_at` (required for full-period warranties, freezing `warranty_ends_on` and `first_expires_on`) and `actual_cost`. Double-submits from the same page warn that the typed values were not saved rather than feigning success.
 
-**Warranty claims:** Operators (`open_claim`) or buyers (`open_customer_claim`, `A9`) file reason `details_failed` / `subscription_mismatch` (48 hours from current delivery, or only `details_failed` when undated), `stopped_early` (through frozen `warranty_ends_on`) or `other` (requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus optional Telegram handle). `replace_delivery` (`A10a`) appends a new `Delivery` generation and adds extra supply cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) records a note and returns to `DELIVERED`.
+**Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a claim the customer reported with no time window: `details_failed`, `subscription_mismatch` or `stopped_early` on a dated item, only `details_failed` on an undated one, and never `other`, since the operator's note says what is wrong. `replace_delivery` (`A10a`) appends a new `Delivery` generation and adds extra supply cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) records a note and returns to `DELIVERED`.
 
 **Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 days after each replacement, 30 days after undelivered cancellation, and never while a claim is open).
 
