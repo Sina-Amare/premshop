@@ -1,9 +1,12 @@
 """Every shop page and error page under the policy, with and without JavaScript: its
 assets load, its forms post here, and the browser reports no violation."""
 
+import re
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from django.conf import settings
 from django.urls import reverse
 from playwright.sync_api import Page
 
@@ -17,13 +20,14 @@ from apps.orders.tests.test_customer_browser import context_for
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
-UNLOADED = """() => [
+UNLOADED = """device => [
   ...[...document.styleSheets]
     .filter(s => { try { return !s.cssRules.length } catch { return true } })
     .map(s => `stylesheet ${s.href}`),
   ...[...document.images].filter(i => i.getAttribute('src') && i.complete && !i.naturalWidth)
     .map(i => `image ${i.src}`),
-  ...[...document.fonts].filter(f => f.status === 'error').map(f => `font ${f.family}`),
+  ...[...document.fonts].filter(f => f.status === 'error' && !device.includes(f.family))
+    .map(f => `font ${f.family}`),
   ...[...document.forms].map(f => f.action)
     .filter(a => new URL(a).origin !== location.origin).map(a => `form to ${a}`),
 ]"""
@@ -34,6 +38,20 @@ def add_style(page: Page, css: str) -> None:
     url = f"/test-style-{uuid4().hex}.css"
     page.route(f"**{url}", lambda route: route.fulfill(body=css, content_type="text/css"))
     page.add_style_tag(url=url)
+
+
+def device_fonts() -> list[str]:
+    """Families whose faces name only a font on the visitor's device (`local()`): where it is
+    missing, as Tahoma is on CI's Linux, the browser moves to the next family and no download
+    failed."""
+    css = "".join(
+        path.read_text(encoding="utf-8")
+        for path in Path(settings.BASE_DIR, "static", "css").glob("*.css")
+    )
+    faces = re.findall(r"@font-face\s*\{([^}]*)\}", css)
+    return sorted(
+        {re.findall(r'font-family:\s*"?([^";]+)', face)[0] for face in faces if "url(" not in face}
+    )
 
 
 def watch(page, problems):
@@ -56,7 +74,7 @@ def visit(page, url, status, problems):
     assert response.status == status, url
     assert response.headers["content-security-policy"] == POLICY, url
     page.wait_for_load_state("networkidle")
-    problems += [f"{url}: {problem}" for problem in page.evaluate(UNLOADED)]
+    problems += [f"{url}: {problem}" for problem in page.evaluate(UNLOADED, device_fonts())]
 
 
 @pytest.mark.parametrize("javascript", [True, False], ids=["javascript", "no-javascript"])
@@ -102,7 +120,7 @@ def test_every_shop_page_works_under_the_policy(
                 page.get_by_role("button", name="بله، لغو سفارش").click()
             assert refused.value.status == 403
             assert refused.value.headers["content-security-policy"] == POLICY
-            problems += page.evaluate(UNLOADED)
+            problems += page.evaluate(UNLOADED, device_fonts())
 
         def fails(*args, **kwargs):
             raise RuntimeError("forced")

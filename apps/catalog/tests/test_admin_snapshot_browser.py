@@ -10,6 +10,7 @@ from apps.catalog.models import Category, Plan, Product, ProductSection
 from apps.catalog.tests.test_admin_browser import change_form, with_sections_and_a_question
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
+from apps.core.tests.test_content_security_policy_browser import device_fonts
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -40,9 +41,10 @@ def test_the_preview_cannot_reach_the_panel_yet_renders_its_fonts_and_images(ope
     assert body.evaluate("() => self.origin") == "null"
     assert body.evaluate("() => { try { parent.document; return false } catch { return true } }")
     fonts = body.evaluate(
-        "async () => { await document.fonts.ready;"
-        " return [...document.fonts].filter(f => f.status !== 'unloaded')"
-        ".map(f => `${f.family} ${f.weight} ${f.status}`) }"
+        "async (_, device) => { await document.fonts.ready; return [...document.fonts]"
+        ".filter(f => f.status !== 'unloaded' && !device.includes(f.family))"
+        ".map(f => `${f.family} ${f.weight} ${f.status}`) }",
+        device_fonts(),
     )
     assert fonts and all(font.endswith(" loaded") for font in fonts), fonts
     image = page.frame_locator(".snapshot-panel iframe").locator("img.pdp__img")
