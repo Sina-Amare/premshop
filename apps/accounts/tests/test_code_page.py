@@ -365,7 +365,7 @@ def test_a_session_signed_in_long_ago_signs_in_again_before_it_changes_the_email
     assert response.redirect_chain[0][0] == (
         reverse("login-code") + "?" + urlencode({"next": reverse("account")})
     )
-    assert "ایمیل جدید هنوز ذخیره نشده است." in response.content.decode()
+    assert "ایمیل جدیدتان ذخیره نشد." in response.content.decode()
 
 
 def test_a_fresh_sign_in_changes_the_email_at_once(client, user):
