@@ -103,7 +103,7 @@ Each item below changes only with the owner's explicit agreement:
 - **Department banners on the home page**, each in its own category colour with an inline SVG loop.
 - **Amber means attention** (customer's move or time running out) and **cancelled orders read red** with the cross icon.
 - **Checkout identifier warning** stays verbatim («امکان تغییر … پس از ثبت سفارش وجود ندارد. پیش از ثبت نهایی از درستی … وارد شده اطمینان حاصل کنید.»), pinned in `apps/payments/tests/test_views.py`.
-- **Emoji live in exactly two files:** `apps/core/telegram_emoji.py` for text-only Telegram bot buttons and `templates/storefront/offer-art.html` for the offers seal; the rest of the repository uses SVG icons (`test_written_voice.py`).
+- **Emoji in the Telegram bot and the offers seal only:** every bot panel button carries a related emoji, and every order its product's own, picked from the name with a plain box for a name the list does not know, because a bot button holds text only (`apps/core/telegram_emoji.py`); the offers seal floats one per kind of thing the shop sells (`templates/storefront/offer-art.html`). Those are the two files the emoji check in `test_written_voice.py` allows; the site uses SVG icons.
 - **Hero headline carries no full stop** beneath department pills, while desktop header tabs stay uncoloured.
 - **«محصولات دیگر» shuffles the whole shop** rather than ranking within one category.
 - **Sign-out asks for confirmation** before ending the session.
