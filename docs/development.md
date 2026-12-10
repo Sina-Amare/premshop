@@ -39,7 +39,7 @@ Every placed order encrypts its support identifier (and any activation input, de
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set the new `FIELD_ENCRYPTION_KEY`, run `python manage.py reencrypt_fields --batch-size 200`, and verify every encrypted column with `python manage.py verify_decrypt` (prints key fingerprints and counts, never secrets).
+To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set the new `FIELD_ENCRYPTION_KEY`, and run `python manage.py reencrypt_fields --batch-size 200`, which is safe to repeat. `python manage.py verify_decrypt` prints the current key's fingerprint and per-column counts, never a secret, but it also accepts values under a fallback key, so prove the rotation with the fallback removed: `FIELD_ENCRYPTION_KEY_FALLBACKS= python manage.py verify_decrypt`. Keep the retired key in offline escrow while any retained backup still holds values under it.
 
 ## Running locally
 
