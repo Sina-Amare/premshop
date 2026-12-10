@@ -38,7 +38,7 @@ def test_an_old_poll_body_cannot_undo_a_successful_cart_change(
             };
             document.dispatchEvent(new Event('visibilitychange'));
         }""")
-        page.wait_for_function("typeof window.releasePoll === 'function'")
+        page.wait_for_function("() => typeof window.releasePoll === 'function'")
         if surface == "product":
             page.locator(".buybox__cta").click()
             expected = "۱"

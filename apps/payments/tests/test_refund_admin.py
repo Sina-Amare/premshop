@@ -90,12 +90,14 @@ def test_foreign_refund_ids_and_object_permission_are_checked(
     foreign = Refund.objects.get(order_item=items[0])
     client.force_login(operator)
     assert client.post(url(order), post_data([foreign])).status_code == 400
-    model_admin = admin.site._registry[Order]
+    # On the class: undoing a patch on the registered instance would leave the bound
+    # method in the instance's own attributes, where it hides any later patch of the class.
+    model_admin = type(admin.site._registry[Order])
     original = model_admin.has_view_permission
     monkeypatch.setattr(
         model_admin,
         "has_view_permission",
-        lambda request, obj=None: obj is None and original(request),
+        lambda self, request, obj=None: obj is None and original(self, request),
     )
     assert client.get(url(order)).status_code == 403
     assert client.post(url(order), post_data(refunds)).status_code == 403
@@ -265,10 +267,12 @@ def test_the_report_and_reference_links_respect_the_admin_queryset(
     foreign, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
     Payment.objects.filter(order=foreign).update(bank_ref="hidden-other-order-reference")
     execute(order, refunds, operator, bank_ref="hidden-other-order-reference")
-    model_admin = admin.site._registry[Order]
+    model_admin = type(admin.site._registry[Order])
     original = model_admin.get_queryset
     monkeypatch.setattr(
-        model_admin, "get_queryset", lambda request: original(request).filter(pk=order.pk)
+        model_admin,
+        "get_queryset",
+        lambda self, request: original(self, request).filter(pk=order.pk),
     )
     client.force_login(operator)
     response = client.get(report_url())
@@ -291,12 +295,13 @@ def test_out_of_day_reference_matches_respect_object_permissions(
         bank_ref=reference, verified_at=timezone.now() - timedelta(days=1)
     )
     execute(order, refunds[:1], operator, bank_ref=reference)
-    model_admin = admin.site._registry[Order]
+    model_admin = type(admin.site._registry[Order])
     original = model_admin.has_view_permission
     monkeypatch.setattr(
         model_admin,
         "has_view_permission",
-        lambda request, obj=None: original(request, obj) and (obj is None or obj.pk != foreign.pk),
+        lambda self, request, obj=None: original(self, request, obj)
+        and (obj is None or obj.pk != foreign.pk),
     )
     client.force_login(operator)
     if surface == "report":

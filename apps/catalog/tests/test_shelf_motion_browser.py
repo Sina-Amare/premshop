@@ -109,7 +109,7 @@ def test_reduced_motion_shelves_do_not_advance(browser, live_server, catalog, wi
         assert rail.locator("[data-rail-track]").evaluate("e=>e.scrollLeft") == 0
         rail.locator("[data-rail-next]").click()
         page.wait_for_function(
-            'Math.abs(document.querySelector("[data-rail-track]").scrollLeft)>50'
+            '() => Math.abs(document.querySelector("[data-rail-track]").scrollLeft)>50'
         )
     finally:
         page.close()

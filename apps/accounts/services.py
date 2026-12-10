@@ -101,11 +101,27 @@ TOO_MANY_ATTEMPTS = "با این شماره در ۱۵ دقیقه فقط ۱۰ ب�
 TOO_MANY_FROM_NETWORK = "از این شبکه بارها برای ورود تلاش شده است. یک ساعت دیگر دوباره امتحان کنید."
 
 
+# When this session last signed in. Linking a Telegram, which then receives sign-in codes,
+# asks for a sign-in this recent, so a session left open cannot add someone else's.
+SIGNED_IN_AT_KEY = "accounts.signed_in_at"
+FRESH_SIGN_IN_SECONDS = 10 * 60
+
+
+def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object) -> None:
+    """Connected to user_logged_in (AccountsConfig.ready), so every way in stamps it."""
+    if request is not None and hasattr(request, "session"):
+        request.session[SIGNED_IN_AT_KEY] = int(time.time())
+
+
+def signed_in_lately(request: HttpRequest) -> bool:
+    return time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
+
+
 def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
     """Count a password attempt; the message to show when a budget is spent.
 
-    The panel's password and the shop's code checks share these budgets under the
-    same keys, so an account has one budget wherever it is guessed at."""
+    Only the network's budget is shared with the shop's code checks: the number's is the
+    password's alone (ratelimit.CODE_ATTEMPTS_PER_PHONE)."""
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
         return TOO_MANY_ATTEMPTS
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ratelimit.client_ip(request)):
@@ -265,7 +281,7 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
     phone = normalize_mobile_phone(phone)
     ip = ratelimit.client_ip(request)
 
-    if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
+    if not ratelimit.hit(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone):
         raise RateLimited(TOO_MANY_ATTEMPTS)
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ip):
         raise RateLimited(TOO_MANY_FROM_NETWORK)
@@ -285,7 +301,7 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
         if message := record.get("telegram_message"):
             transaction.on_commit(partial(_queue_code_deletion, *message))
 
-    ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+    ratelimit.reset(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone)
     return user
 
 

@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 from apps.catalog.models import Banner
 from apps.catalog.tests.test_banners import media as media
 from apps.catalog.tests.test_banners import payload, upload
+from apps.core.tests.test_content_security_policy_browser import add_style
 from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = pytest.mark.browser
@@ -168,7 +169,7 @@ def test_home_banner_loads_one_image_without_moving_content(
         )
         if phone:
             page.set_viewport_size({"width": 320, "height": 900})
-            page.add_style_tag(content="html {font-size: 200%;}")
+            add_style(page, "html {font-size: 200%;}")
             assert banner.evaluate("""el => {
                 const outer = el.getBoundingClientRect();
                 const copy = el.querySelector('.v-home-banner__copy');
@@ -232,7 +233,7 @@ def test_home_banner_copy_stays_readable_on_light_art(
         )
         page.goto(live_server.url + reverse("home"))
         if large_text:
-            page.add_style_tag(content="html {font-size: 200%;}")
+            add_style(page, "html {font-size: 200%;}")
         banner = page.locator("#home-banner")
         banner.scroll_into_view_if_needed()
         expect(banner.locator("img")).to_have_js_property("complete", True)
@@ -242,9 +243,10 @@ def test_home_banner_copy_stays_readable_on_light_art(
             ".map(selector => getComputedStyle(el.querySelector(selector)).color)"
         )
         # Hide the words but keep their boxes, then read what is left behind them.
-        page.add_style_tag(
-            content=".v-home-banner__title, .v-home-banner__mark"
-            " {color: transparent !important; background: none !important}"
+        add_style(
+            page,
+            ".v-home-banner__title, .v-home-banner__mark"
+            " {color: transparent !important; background: none !important}",
         )
         behind = Image.open(BytesIO(banner.locator(".v-home-banner__title").screenshot()))
         brightest = luminance(high for _low, high in behind.convert("RGB").getextrema())

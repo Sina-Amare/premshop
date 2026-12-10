@@ -141,7 +141,7 @@ def test_plan_snapshot_uses_parent_permissions_and_never_exposes_internal_values
     plan.refresh_from_db()
     assert plan.title != "Special preview plan"
     monkeypatch.setattr(
-        admin.site._registry[Product], "has_view_or_change_permission", lambda *args: False
+        type(admin.site._registry[Product]), "has_view_or_change_permission", lambda *args: False
     )
     assert client.post(url, data).status_code == 403
 

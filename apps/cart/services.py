@@ -158,13 +158,15 @@ def renewable(item: OrderItem) -> bool:
     """When an order item offers renewal: delivered, its product ticked renewable, and its
     same plan on sale and in stock as the cart counts it."""
     plan = item.plan
+    # A list of items carries the answer (selectors.customer_orders) instead of asking per item.
+    renewed = getattr(item, "renewed", None)
     return (
         item.status == OrderItem.Status.DELIVERED
         and plan.product.renewable
         and plan.product.is_public
         and plan.is_available
         and _capacity(plan) > 0
-        and not renewed_items().filter(pk=item.pk).exists()
+        and not (renewed_items().filter(pk=item.pk).exists() if renewed is None else renewed)
     )
 
 

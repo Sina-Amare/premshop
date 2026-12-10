@@ -18,6 +18,7 @@ import pytest
 from apps.accounts.models import User
 from apps.accounts.tests.test_auth import ASCII_TO_PERSIAN, PASSWORD, code_from
 from apps.core import ratelimit, sms
+from apps.core.tests.test_content_security_policy_browser import add_style
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -175,7 +176,7 @@ def test_the_clock_runs_out_and_resend_brings_a_new_code(page, live_server, user
     # The fake clock freezes CSS transitions mid-way, so a screenshot taken under
     # it shows colours no real user sees (measured: values strictly between the
     # focused and disabled states). Settle them for this test's captures only.
-    page.add_style_tag(content="* { transition: none !important; animation: none !important; }")
+    add_style(page, "* { transition: none !important; animation: none !important; }")
     assert re.search(r"[۰-۹]+:[۰-۹]{2} مانده", page.locator("#code-clock").inner_text())
     # The clock changes every second, so it is not what a screen reader hears;
     # the status line speaks at one minute left and at expiry, and not before.

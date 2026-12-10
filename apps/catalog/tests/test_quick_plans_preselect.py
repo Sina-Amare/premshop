@@ -1,8 +1,11 @@
 """A plan picked in the quick-plans sheet arrives chosen on the product page."""
 
 import re
+from pathlib import Path
 
 import pytest
+from django.conf import settings
+from django.contrib.staticfiles import finders
 from django.urls import reverse
 from playwright.sync_api import expect
 
@@ -151,7 +154,11 @@ def test_without_scripts_the_summary_is_not_shown(client, offers):
     # Only the script keeps the summary in step with the radio a visitor checks.
     head = _page(client, offers, offers.plans.get(title="۳ ماهه").pk).split("</head>", 1)[0]
     hidden_without_scripts = "".join(re.findall(r"<noscript>(.*?)</noscript>", head, re.S))
-    assert re.search(r"<style>[^<]*\.buybox__selection\{display:none", hidden_without_scripts)
+    sheet = re.search(r'<link rel="stylesheet" href="([^"]+)">', hidden_without_scripts)
+    assert sheet, hidden_without_scripts
+    found = finders.find(sheet[1].removeprefix(settings.STATIC_URL))
+    assert isinstance(found, str), sheet[1]
+    assert re.search(r"\.buybox__selection\s*\{\s*display:\s*none", Path(found).read_text("utf-8"))
 
 
 @pytest.mark.browser

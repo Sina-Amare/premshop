@@ -104,7 +104,8 @@ class Thumbnail:
 
 
 class SuggestingTextInput(UnfoldAdminTextInputWidget):
-    """A text input with a <datalist> of titles already in use.
+    """A text input suggesting the titles already in use, from the one list under
+    the spec table (spec_titles.html).
 
     The operator types «ری» and sees «ریجن»; the same fact is spelled the same
     way on every product, which is what makes a spec table read as one system
@@ -117,15 +118,6 @@ class SuggestingTextInput(UnfoldAdminTextInputWidget):
 
     def __init__(self, attrs: dict[str, Any] | None = None) -> None:
         super().__init__({**(attrs or {}), "list": "spec-title-suggestions"})
-
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> SafeString:
-        titles = (
-            ProductSpec.objects.order_by("title").values_list("title", flat=True).distinct()[:200]
-        )
-        options = format_html_join("", '<option value="{}"></option>', ((t,) for t in titles))
-        return super().render(name, value, attrs, renderer) + format_html(
-            '<datalist id="spec-title-suggestions">{}</datalist>', options
-        )
 
 
 class BrandColourWidget(UnfoldAdminTextInputWidget):
@@ -239,6 +231,7 @@ class ProductSpecInline(TabularInline):
     # input a drag reordered the rows on screen and saved nothing.
     fields = ["title", "value", "is_key", "sort_order"]
     ordering = ["sort_order", "id"]
+    template_after = "admin/catalog/product/spec_titles.html"
     # Drag the row instead of typing a number into it. The owner could not
     # read «ترتیب نمایش» and no wording fixes that: a sort key is a control
     # problem, not a labelling one.
@@ -339,6 +332,11 @@ class PlanInline(StackedInline):
     hide_ordering_field = True
     readonly_fields = ["stock_levels"]
     stock_levels = staticmethod(stock_levels)
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Plan]:
+        # A row's title is the plan's name, which names its product (Plan.__str__).
+        return super().get_queryset(request).select_related("product")
+
     fieldsets = [
         (
             None,
@@ -1042,6 +1040,9 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         elif form.data.get("status") == Product.Status.ACTIVE and not (obj and obj.is_live_in_db()):
             formsets = [inline.formset for inline in context["inline_admin_formsets"]]
             context["readiness"] = refusal_reasons(form, formsets) or None
+        context["spec_titles"] = (
+            ProductSpec.objects.order_by("title").values_list("title", flat=True).distinct()[:200]
+        )
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def get_search_results(

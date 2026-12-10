@@ -7,3 +7,8 @@ class CoreConfig(AppConfig):
     name = "apps.core"
     label = "core"
     verbose_name = _("فروشگاه")
+
+    def ready(self) -> None:
+        from apps.core.staticfiles import serve_static_like_nginx
+
+        serve_static_like_nginx()

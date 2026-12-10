@@ -107,6 +107,19 @@ def test_staff_who_may_not_record_refunds_see_no_form_and_cannot_post(buyer, pla
     assert not Refund.objects.exists()
 
 
+def test_the_order_page_offers_cancelling_only_to_staff_who_may_record_refunds(
+    buyer, plan, operator
+):
+    order, item = queued(buyer, plan, operator, telegram=True)
+    page = reverse("admin:orders_order_change", args=[order.pk])
+    link = f'href="{delivery_url(item)}">لغو و بازپرداخت</a>'
+    assert link in signed_in(operator).get(page).content.decode()
+    user = clerk("view_order", "change_order", "change_orderitem")
+    assert link not in signed_in(user).get(page).content.decode()
+    user.user_permissions.add(Permission.objects.get(codename="add_refund"))
+    assert link in signed_in(User.objects.get(pk=user.pk)).get(page).content.decode()
+
+
 def test_a_cancellation_without_its_csrf_token_is_refused(buyer, plan, operator):
     _, item = queued(buyer, plan, operator)
     response = post_cancel(signed_in(operator, enforce_csrf_checks=True), item)

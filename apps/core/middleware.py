@@ -30,6 +30,39 @@ from apps.core.observability import redact_url
 logger = logging.getLogger(__name__)
 
 
+class ContentSecurityPolicy:
+    """The shop's pages run and load only what this host serves, so a script slipped into
+    one cannot run or reach another host. The panel waits for its own subdomain; the
+    styleguide and the email previews are development pages."""
+
+    POLICY = "; ".join(
+        (
+            "default-src 'self'",
+            "script-src 'self'",
+            # The orbit and the brand colours write style attributes, until S12 moves them.
+            "style-src-attr 'unsafe-inline'",
+            # The order pages' icons are data: SVGs, and an image runs no script.
+            "img-src 'self' data:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+        )
+    )
+    OUTSIDE = {"styleguide", "email-previews", "email-preview"}
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        # Routing decides, as for the session: an unrouted address is a shop 404.
+        match = request.resolver_match
+        if match is None or (match.namespace != "admin" and match.url_name not in self.OUTSIDE):
+            response.headers.setdefault("Content-Security-Policy", self.POLICY)
+        return response
+
+
 class OrderPagePrivacy:
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         self.get_response = get_response
@@ -40,7 +73,12 @@ class OrderPagePrivacy:
         if tracking and response.status_code >= 400:
             retained = {
                 name: response[name]
-                for name in ("Allow", "Strict-Transport-Security", "Cross-Origin-Opener-Policy")
+                for name in (
+                    "Allow",
+                    "Strict-Transport-Security",
+                    "Cross-Origin-Opener-Policy",
+                    "Content-Security-Policy",
+                )
                 if name in response
             }
             response = render(

@@ -12,7 +12,6 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -30,7 +29,7 @@ from apps.catalog.models import (
     ProductSpec,
 )
 from apps.core.formatting import format_jalali, format_toman
-from apps.core.tests.test_accessibility_browser import RUN_AXE, contrast
+from apps.core.tests.test_accessibility_browser import RUN_AXE, add_axe, contrast
 from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -629,11 +628,9 @@ def test_no_panel_page_is_wider_than_a_small_phone(open_panel, product):
 
 # --- The pages the storefront's scan does not reach --------------------------
 
-AXE = Path(settings.BASE_DIR) / "node_modules" / "axe-core" / "axe.min.js"
-
 
 def serious_violations(page: Page) -> list[str]:
-    page.add_script_tag(path=str(AXE))
+    add_axe(page)
     result = page.evaluate(RUN_AXE)
     assert result["passes"], f"axe checked nothing on {page.url}"
     return [

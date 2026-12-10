@@ -96,6 +96,11 @@ css=$(grep -Eo '/static/css/app\.[0-9a-f]{12}\.css' "$work/page" | head -1)
 headers=$(curl -sk -D - -o /dev/null -H 'Accept-Encoding: gzip' "$url$css")
 grep -qi '^cache-control: .*immutable' <<<"$headers" || fail "$css is not cached as immutable"
 grep -qi '^content-encoding: gzip' <<<"$headers" || fail "$css is not compressed"
+# The panel's preview frame has an opaque origin, and fonts load in CORS mode.
+font=$(curl -sk "$url$css" | grep -Eo '/static/fonts/[^")]+\.woff2' | head -1)
+[ -n "$font" ] || fail "$css names no font"
+curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font" | grep -qi '^access-control-allow-origin: \*' \
+    || fail "$font is refused to the panel's preview frame"
 
 [ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
 [ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"

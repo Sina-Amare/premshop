@@ -295,11 +295,12 @@ class OrderItemInline(TabularInline):
         return False
 
     # Set per request: the admin builds a fresh inline for each one (get_inline_instances).
-    may_act = False
+    may_act = may_refund = False
 
     def get_formset(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> Any:
         # The pages behind the action links refuse without change rights, so a viewer gets none.
         self.may_act = request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
+        self.may_refund = self.may_act and request.user.has_perm("payments.add_refund")
         return super().get_formset(request, obj, **kwargs)
 
     @admin.display(description=_("اطلاعات فعال‌سازی"))
@@ -340,6 +341,8 @@ class OrderItemInline(TabularInline):
                 _("تحویل"),
             )
         if obj.status in (OrderItem.Status.AWAITING_INPUT, OrderItem.Status.QUEUED):
+            if not self.may_refund:
+                return "—"
             return format_html(
                 '<a class="order-input-action" data-danger href="{}">{}</a>',
                 reverse("admin:orders_order_deliver", args=[obj.order_id, obj.pk]),
@@ -797,6 +800,8 @@ class OrderAdmin(ModelAdmin):
         if service is None:
             raise Http404
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         get_object_or_404(OrderItem.objects.only("pk"), pk=item_id, order_id=order_id)
         try:
             try:
@@ -854,6 +859,8 @@ class OrderAdmin(ModelAdmin):
             raise PermissionDenied
         service, title = actions[action]
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         get_object_or_404(OrderItem.objects.only("pk"), pk=item_id, order_id=order_id)
         changes: dict[str, Any] = {}
         try:
@@ -907,6 +914,8 @@ class OrderAdmin(ModelAdmin):
         if not (self.has_view_permission(request) and inline.has_view_permission(request)):
             raise PermissionDenied
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         item = get_object_or_404(
             OrderItem.objects.defer("customer_input"), pk=item_id, order_id=order_id
         )
@@ -961,6 +970,8 @@ class OrderAdmin(ModelAdmin):
         if request.method not in ("GET", "POST"):
             return HttpResponseNotAllowed(["GET", "POST"])
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         item = get_object_or_404(
             OrderItem.objects.defer("customer_input").select_related("plan__product"),
             pk=item_id,
@@ -1566,6 +1577,10 @@ class RedemptionInline(TabularInline):
 
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[DiscountRedemption]:
+        # Each row links its order and customer.
+        return super().get_queryset(request).select_related("order", "user")
 
     @admin.display(description=_("مبلغ تخفیف"))
     def discount_amount(self, obj: DiscountRedemption) -> str:

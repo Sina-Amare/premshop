@@ -1050,6 +1050,15 @@ def test_the_spec_title_box_keeps_unfolds_styling(client, operator, catalogue):
     assert 'list="spec-title-suggestions"' in box.group(0)
 
 
+def test_the_spec_rows_share_one_list_of_titles_in_use(client, operator, catalogue):
+    # A copy of the list in every row asked the database once per row.
+    ProductSpec.objects.create(product=catalogue["live"], title="ریجن", value="ترکیه")
+    body = client.get(change_url(catalogue["live"])).content.decode()
+
+    assert body.count('<datalist id="spec-title-suggestions">') == 1
+    assert '<option value="ریجن">' in body
+
+
 # --- Django's and Unfold's Persian -----------------------------------------
 
 

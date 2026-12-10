@@ -112,7 +112,7 @@ def test_the_orbit_is_laid_out_before_unrelated_cart_code_finishes(browser, live
         page.route("**/static/js/cart.js", lambda route: held.append(route))
         page.goto(live_server.url + "/", wait_until="commit")
         page.wait_for_function(
-            "performance.getEntriesByType('paint').some(x=>x.name==='first-contentful-paint')"
+            "() => performance.getEntriesByType('paint').some(x=>x.name==='first-contentful-paint')"
         )
         assert len(held) == 1
         placed = page.evaluate("window.firstFrame")
@@ -158,7 +158,7 @@ def test_a_whole_turn_keeps_logos_names_and_the_centre_apart(
         page.goto(live_server.url + "/")
         page.wait_for_function(STYLED)
         page.evaluate("() => document.fonts.ready")
-        page.wait_for_function("typeof window.orbitFrame === 'function'", polling=50)
+        page.wait_for_function("() => typeof window.orbitFrame === 'function'", polling=50)
         stage = page.locator(".po-stage").bounding_box()
         assert abs(stage["width"] - stage["height"]) < 1 and stage["width"] >= 560, stage
         assert page.locator(".po-node").count() == count
