@@ -25,6 +25,7 @@ from apps.accounts.models import User
 from apps.catalog.models import Product
 from apps.orders import status as order_status
 from apps.orders.models import Delivery, Order, OrderItem, OrderItemEvent
+from apps.orders.services import renewed_items
 from apps.payments.models import Payment, Refund
 
 S = OrderItem.Status
@@ -100,8 +101,15 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 "expires_at",
                 "warranty_ends_on",
                 "plan",
+                # What the renewal offer and the review's product link read on every item.
+                "plan__is_available",
+                "plan__stock_quantity",
+                "plan__max_quantity",
                 "plan__product",
                 "plan__product__name",
+                "plan__product__slug",
+                "plan__product__status",
+                "plan__product__renewable",
                 "plan__product__image",
                 "plan__product__brand_colour",
                 "refund__order_item",
@@ -129,6 +137,7 @@ def customer_orders(user: User) -> QuerySet[Order]:
             .annotate(
                 moved_with_delivery=Exists(Delivery.objects.filter(event_id=OuterRef("moved_by"))),
                 kept_sets=Exists(Delivery.objects.filter(order_item_id=OuterRef("pk"))),
+                renewed=Exists(renewed_items().filter(pk=OuterRef("pk"))),
             )
             .order_by("pk"),
         ),
