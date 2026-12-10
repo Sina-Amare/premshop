@@ -2,6 +2,7 @@ import logging
 import re
 import time
 from datetime import timedelta
+from urllib.parse import urlencode
 
 import pytest
 import time_machine
@@ -376,6 +377,31 @@ def test_a_repeated_start_leaves_one_pointer_and_no_commands(bot, user):
     deleted = sorted(payload["message_id"] for method, payload in bot if method == "deleteMessage")
     # Both commands (message 10) go, and the first pointer (99) once the second is sent.
     assert len(sent) == 2 and deleted == [10, 10, 99]
+
+
+def test_a_session_signed_in_long_ago_signs_in_again_before_it_links(bot, client, user):
+    """A linked Telegram receives sign-in codes: a session left open on a shared phone must
+    not add the next holder's Telegram as a way back into the account."""
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        client.force_login(user)
+        clock.shift(11 * 60)
+        response = client.post(reverse("account-telegram"), {"action": "link"}, follow=True)
+
+    assert TELEGRAM_LINK_KEY not in client.session
+    assert "_auth_user_id" not in client.session
+    assert response.redirect_chain[0][0] == (
+        reverse("login-code") + "?" + urlencode({"next": reverse("account") + "#telegram"})
+    )
+    assert "برای اتصال تلگرام، یک بار دیگر وارد حساب کاربری شوید." in response.content.decode()
+
+
+def test_a_fresh_sign_in_links_at_once(bot, client, user):
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        client.force_login(user)
+        clock.shift(9 * 60)
+        client.post(reverse("account-telegram"), {"action": "link"})
+
+    assert links.link_owner(client.session[TELEGRAM_LINK_KEY]) == user
 
 
 def test_the_waiting_page_can_ask_whether_the_link_went_through(bot, client, user):

@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -49,6 +49,12 @@ CODE_RESENT = "کد جدید را برایتان پیامک کردیم."
 # Shown on the code page by its script and on the number page without one, so
 # it names the page that ran out.
 PAGE_EXPIRED = "درخواست کد ورود را پیدا نکردیم. شماره‌ی موبایلتان را دوباره وارد کنید."
+# On the sign-in page, for a session too old to link a Telegram or set a new email
+# (services.signed_in_lately).
+SIGN_IN_TO_LINK = "برای اتصال تلگرام، یک بار دیگر وارد حساب کاربری شوید."
+SIGN_IN_TO_CHANGE_EMAIL = (
+    "ایمیل جدید هنوز ذخیره نشده است. یک بار دیگر وارد حساب کاربری شوید و دوباره ذخیره‌اش کنید."
+)
 
 
 def _safe_next(request: HttpRequest) -> str:
@@ -314,9 +320,15 @@ def account(request: HttpRequest) -> HttpResponse:
     """
     user = cast(User, request.user)  # @login_required guarantees this
     # Read before the form, which writes the posted address onto this same object.
-    had_email = bool(user.email)
+    previous = user.email
+    had_email = bool(previous)
     form = ProfileForm(request.POST or None, instance=user)
     if request.method == "POST" and form.is_valid():
+        # A new address receives the next orders' delivery codes, so only a fresh sign-in sets it.
+        if user.email and user.email != previous and not services.signed_in_lately(request):
+            django_logout(request)
+            messages.info(request, SIGN_IN_TO_CHANGE_EMAIL)
+            return redirect(f"{reverse('login-code')}?{urlencode({'next': reverse('account')})}")
         form.save(commit=False).save(update_fields=["email"])
         if user.email or had_email:
             saved = "ذخیره شد" if user.email else "حذف شد"
@@ -371,6 +383,11 @@ def account_telegram_state(request: HttpRequest) -> JsonResponse:
 def account_telegram(request: HttpRequest) -> HttpResponse:
     user = cast(User, request.user)
     action = request.POST.get("action")
+    if action == "link" and not services.signed_in_lately(request):
+        django_logout(request)
+        messages.info(request, SIGN_IN_TO_LINK)
+        back = urlencode({"next": reverse("account") + "#telegram"})
+        return redirect(f"{reverse('login-code')}?{back}")
     # Unlink is never limited: it is what the link alert tells a customer to do, and only a
     # linked account can send its email, each link already bounded below and in the bot.
     if action == "link" and not ratelimit.hit(ratelimit.TELEGRAM_CHANGES_PER_ACCOUNT, str(user.pk)):

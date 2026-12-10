@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import re
 import time
+from urllib.parse import urlencode
 
 import pytest
 import time_machine
 from django.core.cache import cache
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts import otp, services
 from apps.accounts.models import User
@@ -105,7 +107,7 @@ def test_a_malformed_code_answers_json_with_the_form_error(waiting):
 
 
 def test_too_many_guesses_answer_429_in_json(waiting):
-    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
+    for _ in range(ratelimit.CODE_ATTEMPTS_PER_PHONE.times):
         waiting.post(reverse("login-code-verify"), {"code": "000000"}, **JSON)
 
     response = waiting.post(reverse("login-code-verify"), {"code": "000000"}, **JSON)
@@ -346,6 +348,34 @@ def test_a_rejected_email_paints_one_field_and_nothing_else(client, user):
     body = client.post(reverse("account"), {"email": "nope"}).content.decode()
 
     assert body.count("field__error") == 1
+
+
+def test_a_session_signed_in_long_ago_signs_in_again_before_it_changes_the_email(client, user):
+    """Checkout sends an order's delivery code to the account's email: a session left open
+    on a shared phone must not point that code at the next holder's inbox."""
+    before = user.email
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        client.force_login(user)
+        clock.shift(11 * 60)
+        response = client.post(reverse("account"), {"email": "taker@gmail.com"}, follow=True)
+
+    user.refresh_from_db()
+    assert user.email == before
+    assert "_auth_user_id" not in client.session
+    assert response.redirect_chain[0][0] == (
+        reverse("login-code") + "?" + urlencode({"next": reverse("account")})
+    )
+    assert "ایمیل جدید هنوز ذخیره نشده است." in response.content.decode()
+
+
+def test_a_fresh_sign_in_changes_the_email_at_once(client, user):
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        client.force_login(user)
+        clock.shift(9 * 60)
+        client.post(reverse("account"), {"email": "newbuyer@gmail.com"})
+
+    user.refresh_from_db()
+    assert user.email == "newbuyer@gmail.com"
 
 
 # --- The header ------------------------------------------------------------

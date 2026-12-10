@@ -29,15 +29,15 @@ from apps.core.templatetags.fa import panel_date, panel_when
 
 
 class PanelLoginForm(AuthenticationForm):
-    """The panel's sign-in, on the storefront's budget.
+    """The panel's sign-in, with a budget of its own.
 
     Unfold's form underneath, which is Django's admin form with Unfold's
     styling on the two inputs.
 
     The panel is where every price on the shop is changed, and its sign-in was
-    the one without a limit. These are the shop's two budgets under the same
-    keys, so an account has one budget wherever it is guessed at: ten tries per
-    number in fifteen minutes and thirty per IP in an hour. The window opens
+    the one without a limit. Ten tries per number in fifteen minutes, a budget the
+    shop's code form cannot spend, and thirty per IP in an hour, shared with the
+    shop's sign-in. The window opens
     with the first attempt and no later guess moves it (ratelimit.hit). Staff
     sign in by phone, the account's username.
     """

@@ -24,6 +24,7 @@ from apps.accounts import otp, services, views
 from apps.accounts.models import User
 from apps.core import ratelimit, sms, support
 from apps.core.observability import sentry_options
+from apps.core.tests.test_panel_session import panel_session
 
 pytestmark = pytest.mark.django_db
 
@@ -127,6 +128,22 @@ def test_every_password_attempt_costs_exactly_one_hash(client, user, monkeypatch
     client.post(reverse("admin:login"), {"username": username, "password": password})
 
     assert len(hashes) == 1, f"{case}: {len(hashes)} hashes"
+
+
+def test_wrong_codes_on_the_shop_cannot_lock_the_operator_out_of_the_panel(client, user):
+    """No code opens a staff account, so the shop's code form spending the panel's budget
+    only let anyone who knows the operator's number keep the panel shut, a window at a time."""
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    client.post(reverse("login-code"), {"phone": user.phone})
+    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times + 1):
+        client.post(reverse("login-code-verify"), {"code": "000000"})
+
+    operator = Client()
+    response = operator.post(reverse("admin:login"), {"username": user.phone, "password": PASSWORD})
+
+    assert services.TOO_MANY_ATTEMPTS not in response.content.decode()
+    assert panel_session(operator).get("_auth_user_id") == str(user.pk)
 
 
 # --- OTP login -------------------------------------------------------------
@@ -351,8 +368,8 @@ def test_a_successful_login_clears_the_attempt_budget(client, user):
     client.post(reverse("login-code-verify"), {"code": wrong})
     client.post(reverse("login-code-verify"), {"code": code})
 
-    assert ratelimit.remaining(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, user.phone) == (
-        ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times
+    assert ratelimit.remaining(ratelimit.CODE_ATTEMPTS_PER_PHONE, user.phone) == (
+        ratelimit.CODE_ATTEMPTS_PER_PHONE.times
     )
 
 
@@ -764,11 +781,14 @@ def test_an_empty_search_goes_to_the_shelf_instead_of_a_blank_page(client):
     assert response.headers["Location"] == reverse("home")
 
 
-@pytest.mark.parametrize("method", ["code", "password"])
-def test_shared_attempt_limit_does_not_blame_the_new_authentication_method(rf, method):
+@pytest.mark.parametrize(
+    ("method", "limit"),
+    [("code", ratelimit.CODE_ATTEMPTS_PER_PHONE), ("password", ratelimit.LOGIN_ATTEMPTS_PER_PHONE)],
+)
+def test_the_attempt_limit_does_not_blame_the_new_authentication_method(rf, method, limit):
     phone = "09125550008"
-    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
-        assert ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+    for _ in range(limit.times):
+        assert ratelimit.hit(limit, phone)
     request = rf.post("/login/")
     if method == "code":
         with pytest.raises(services.RateLimited) as caught:
