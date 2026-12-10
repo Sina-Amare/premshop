@@ -140,9 +140,7 @@ def test_wrong_codes_on_the_shop_cannot_lock_the_operator_out_of_the_panel(clien
         client.post(reverse("login-code-verify"), {"code": "000000"})
 
     operator = Client()
-    response = operator.post(
-        reverse("admin:login"), {"username": user.phone, "password": PASSWORD}
-    )
+    response = operator.post(reverse("admin:login"), {"username": user.phone, "password": PASSWORD})
 
     assert services.TOO_MANY_ATTEMPTS not in response.content.decode()
     assert panel_session(operator).get("_auth_user_id") == str(user.pk)
