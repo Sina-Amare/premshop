@@ -45,21 +45,21 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 Prerequisites: Python 3.14, [uv](https://docs.astral.sh/uv/), Node.js 20+, PostgreSQL 15 and Redis 7. Full setup and troubleshooting: [development](docs/development.md).
 
 ```bash
-cp .env.example .env              # fill SECRET_KEY, DATABASE_URL, FIELD_ENCRYPTION_KEY and EMAIL_*
+cp .env.example .env                     # fill SECRET_KEY, DATABASE_URL, FIELD_ENCRYPTION_KEY and EMAIL_*
 uv sync
 npm ci && npm run css
-python manage.py migrate
-python manage.py seed_catalog     # 12 sample products for local development
-python manage.py runserver        # http://127.0.0.1:8000
-python manage.py run_huey         # background worker, in a second terminal
+uv run python manage.py migrate
+uv run python manage.py seed_catalog     # 12 sample products for local development
+uv run python manage.py runserver        # http://127.0.0.1:8000
+uv run python manage.py run_huey         # background worker, in a second terminal
 ```
 
 ## Testing
 
 ```bash
-python scripts/check.py           # full local gate mirroring CI (except Docker image jobs)
-python scripts/check.py --docs    # fast documentation guards for Markdown-only changes
-python -m pytest apps/orders -q   # one application's tests
+uv run python scripts/check.py           # full local gate mirroring CI (except Docker image jobs)
+uv run python scripts/check.py --docs    # fast documentation guards for Markdown-only changes
+uv run python -m pytest apps/orders -q   # one application's tests
 ```
 
 ## Documentation

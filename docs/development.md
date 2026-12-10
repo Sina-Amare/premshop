@@ -18,16 +18,16 @@ How to set up, run, test and build PremShop locally. System structure lives in [
 Requires **Python 3.14** (`.python-version`), **uv**, **Node.js 20+**, **PostgreSQL 15**, **Redis 7**, and **Docker** (inside WSL on Windows for Redis and production-image checks). Tests always run on PostgreSQL, never SQLite.
 
 ```bash
-cp .env.example .env                    # fill SECRET_KEY, DATABASE_URL, FIELD_ENCRYPTION_KEY and EMAIL_*
+cp .env.example .env                           # fill SECRET_KEY, DATABASE_URL, FIELD_ENCRYPTION_KEY and EMAIL_*
 uv sync
 npm ci && npm run css
-python -m playwright install chromium
-python manage.py migrate
-python manage.py seed_catalog           # 12 sample products for development
-python manage.py runserver              # http://127.0.0.1:8000
+uv run python -m playwright install chromium
+uv run python manage.py migrate
+uv run python manage.py seed_catalog           # 12 sample products for development
+uv run python manage.py runserver              # http://127.0.0.1:8000
 ```
 
-On Windows, invoke `.venv/Scripts/python.exe` directly when `python` points at a global interpreter; Linux and CI use `uv run`.
+Every command runs through `uv run`, which uses the project's `.venv` whatever `python` on the path points at; on Windows that is often a global interpreter without Django.
 
 ## Configuration and encryption keys
 
@@ -36,17 +36,17 @@ Settings live in `config/settings/{base,dev,prod}.py`, reading environment varia
 Every placed order encrypts its support identifier (and any activation input, delivery or claim text) with Fernet, so generate `FIELD_ENCRYPTION_KEY` before placing local orders and keep it separate from `SECRET_KEY`:
 
 ```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set the new `FIELD_ENCRYPTION_KEY`, and run `python manage.py reencrypt_fields --batch-size 200`, which is safe to repeat. `python manage.py verify_decrypt` prints the current key's fingerprint and per-column counts, never a secret, but it also accepts values under a fallback key, so prove the rotation with the fallback removed: `FIELD_ENCRYPTION_KEY_FALLBACKS= python manage.py verify_decrypt`. Keep the retired key in offline escrow while any retained backup still holds values under it.
+To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set the new `FIELD_ENCRYPTION_KEY`, and run `uv run python manage.py reencrypt_fields --batch-size 200`, which is safe to repeat. `uv run python manage.py verify_decrypt` prints the current key's fingerprint and per-column counts, never a secret, but it also accepts values under a fallback key, so prove the rotation with the fallback removed: `FIELD_ENCRYPTION_KEY_FALLBACKS= uv run python manage.py verify_decrypt`. Keep the retired key in offline escrow while any retained backup still holds values under it.
 
 ## Running locally
 
 | Process | Command | Notes |
 |---|---|---|
-| Web | `python manage.py runserver` | Serves `http://127.0.0.1:8000`; requires Redis for sign-in and rate limits. |
-| Worker | `python manage.py run_huey` | Run one consumer per database in a second terminal; stop with Ctrl+C. |
+| Web | `uv run python manage.py runserver` | Serves `http://127.0.0.1:8000`; requires Redis for sign-in and rate limits. |
+| Worker | `uv run python manage.py run_huey` | Run one consumer per database in a second terminal; stop with Ctrl+C. |
 | Redis (Windows WSL) | `wsl -d Ubuntu-24.04 -u root -e bash -lc 'service docker start && docker start premshop-redis'` | Container stops when WSL idles. |
 
 `/healthz` checks PostgreSQL and Redis connectivity and reports `GIT_COMMIT`. With `DEBUG=true`, `/dev/emails/` previews all templated emails and `/styleguide/` renders typography and bidirectional regression specimens (both 404 when `DEBUG=false`).
@@ -57,22 +57,22 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 
 | Command | Purpose |
 |---|---|
-| `python scripts/check.py` | Full local gate mirroring CI except Docker (`--no-audit` skips `pip-audit`; `--verbose` streams output). |
-| `python scripts/check.py --docs` | Fast check when only `docs/` or `*.md` changed: runs the five pure-file doc guards, else falls back to the full gate. |
-| `python -m pytest apps/orders -q -n auto` | Parallel tests for one app (drop `-n auto` for a single test or small `-k` filter). |
-| `python -m pytest -m "not browser" -q -n auto` | Full non-browser suite (`REQUIRE_BROWSER=1` turns skipped browser runs into failures). |
-| `python scripts/ci.py` | Polls GitHub Actions for `HEAD` until settled and prints one verdict line per workflow. |
-| `python scripts/review_branch.py <branch>` | Flags migrations, money/auth edits, test assertion changes, query budgets and diff size thresholds. |
+| `uv run python scripts/check.py` | Full local gate mirroring CI except Docker (`--no-audit` skips `pip-audit`; `--verbose` streams output). |
+| `uv run python scripts/check.py --docs` | Fast check when only `docs/` or `*.md` changed: runs the five pure-file doc guards, else falls back to the full gate. |
+| `uv run python -m pytest apps/orders -q -n auto` | Parallel tests for one app (drop `-n auto` for a single test or small `-k` filter). |
+| `uv run python -m pytest -m "not browser" -q -n auto` | Full non-browser suite (`REQUIRE_BROWSER=1` turns skipped browser runs into failures). |
+| `uv run python scripts/ci.py` | Polls GitHub Actions for `HEAD` until settled and prints one verdict line per workflow. |
+| `uv run python scripts/review_branch.py <branch>` | Flags migrations, money/auth edits, test assertion changes, query budgets and diff size thresholds. |
 | `npm run css` / `npm run css:watch` | Build `static/css/app.css` once or watch `templates/` and stylesheets. |
-| `python scripts/compile_messages.py` | Compile `locale/{fa,en}/LC_MESSAGES/django.po` and reject malformed entries. |
-| `python scripts/subset_fonts.py` | Re-subset Estedad and Vazirmatn (`uv pip install fonttools brotli` first). |
-| `python manage.py render_share_images` | Render `static/img/share.png`, `--products` cards and favicons via Chromium. |
+| `uv run python scripts/compile_messages.py` | Compile `locale/{fa,en}/LC_MESSAGES/django.po` and reject malformed entries. |
+| `uv run python scripts/subset_fonts.py` | Re-subset Estedad and Vazirmatn (`uv pip install fonttools brotli` first). |
+| `uv run python manage.py render_share_images` | Render `static/img/share.png`, `--products` cards and favicons via Chromium. |
 
 ## Quality gate and CI
 
 `.github/workflows/ci.yml` and `scripts/check.py` stay in lockstep across `ruff check .`, `black --check .`, `mypy apps config`, the five pure-file documentation guards (run inside CI's unconditional `lint` job so Markdown-only pull requests are still checked when `changes` skips PostgreSQL/Chromium), `npm run css`, `manage.py makemigrations --check --dry-run`, `pytest -q -n auto` (`REQUIRE_BROWSER=1`), `pip-audit --skip-editable` and `bandit -q -r apps config -x "*/tests/*"` (suppress Bandit only with `# nosec B###` and a reason). `.github/workflows/codeql.yml` runs required data-flow analysis on every PR and push to `main`.
 
-`main` is protected: changes merge via pull requests with green, up-to-date checks. Never pipe `gh run watch --exit-status` into `tail`, which masks a non-zero exit code; use `python scripts/ci.py`.
+`main` is protected: changes merge via pull requests with green, up-to-date checks. Never pipe `gh run watch --exit-status` into `tail`, which masks a non-zero exit code; use `uv run python scripts/ci.py`.
 
 ## Tests
 
@@ -108,4 +108,4 @@ bash deploy/rehearse.sh "premshop:$COMMIT" "$COMMIT"
 | New template class has no visual effect | Rebuild git-ignored `static/css/app.css` with `npm run css`. |
 | `uv sync` fails mid-install on Windows | Stop running Python processes holding `.pyd` extensions, then `uv sync --frozen`. |
 | Garbled Persian or broken quotes in shell | Windows cp1256 console or shell escaping; set `PYTHONIOENCODING=utf-8` (`-Encoding utf8` in PowerShell) and edit Persian files from scripts/editors rather than heredocs. |
-| Browser tests skip locally | Install Playwright's browser: `python -m playwright install chromium`. |
+| Browser tests skip locally | Install Playwright's browser: `uv run python -m playwright install chromium`. |
