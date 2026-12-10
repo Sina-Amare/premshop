@@ -1570,6 +1570,10 @@ class RedemptionInline(TabularInline):
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[DiscountRedemption]:
+        # Each row links its order and customer.
+        return super().get_queryset(request).select_related("order", "user")
+
     @admin.display(description=_("مبلغ تخفیف"))
     def discount_amount(self, obj: DiscountRedemption) -> str:
         return panel_toman(obj.amount)
