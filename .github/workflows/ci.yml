@@ -39,6 +39,14 @@ jobs:
         run: uv run black --check .
       - name: mypy (types)
         run: uv run mypy apps config
+      - name: Public documentation guards
+        run: >-
+          uv run pytest -q
+          apps/core/tests/test_written_voice.py
+          apps/core/tests/test_public_docs.py
+          apps/core/tests/test_doc_links.py
+          apps/core/tests/test_owner_lines.py
+          apps/core/tests/test_runbooks.py
 
   changes:
     name: What changed

@@ -1,7 +1,7 @@
 """The Persian the operator reads is held to the same rules as the shop's.
 
-`docs/design-language.md` §Voice governs customer copy. An admin panel is a
-different register — it is all labels, hints and errors, which §Voice already
+`docs/persian-voice.md` governs customer copy. An admin panel is a
+different register — it is all labels, hints and errors, which the voice guide already
 exempts from the contracted colloquial style — but the bans survive, and a few
 more apply that only matter when the reader is the owner.
 
@@ -50,21 +50,21 @@ BANNED = [
     (r"وب‌گاه", "«سایت» / «پنل»"),
     (r"گذرواژه", "«رمز عبور», which this shop has said since S2"),
     (r"بانک اطلاعاتی", "«پایگاه داده»"),
-    # §Voice bans the em dash in body copy; two help strings had slipped.
+    # docs/persian-voice.md bans the em dash in body copy; two help strings had slipped.
     (r"—", "«:» or a full stop"),
     (r"بهترین|سریع‌ترین", "a number, not a superlative"),
-    # The glossary's panel words (docs/design-language.md, Glossary).
+    # The glossary's panel words (docs/persian-voice.md, Glossary).
     (r"رکورد", "«مورد»"),
     (r"(?<![\w‌])تازه(?:‌(?:ای|ها|های))?(?![\w‌])", "«جدید»"),
     (r"پیدا نشد", "«پیدا نکردیم»"),
     (r"(?<=\w)هٔ|(?<=\w)ۀ", "ezafe with «ه‌ی»"),
     (r"بررسی‌نشده‌اند", "finite verb with a space: «بررسی نشده‌اند»"),
     # The brand has one spelling, and «do not share» carried over word for word
-    # reads as a bank form (docs/design-language.md, Written in Persian).
+    # reads as a bank form (docs/persian-voice.md, Written in Persian).
     (r"پریم[‌ ]?شاپ|پرم ?شاپ", "«پرم‌شاپ», with a half-space"),
     (r"در اختیار (?:کسی|دیگران) (?:نگذارید|قرار ندهید)", "«به کسی ندهید»"),
     # English carried over word for word: «allowed count», «sent emails», «was not read»
-    # (docs/design-language.md, How a translated line gives itself away).
+    # (docs/persian-voice.md, How a translated line gives itself away).
     (
         r"(?:تعداد|سقف|دفعات) مجاز",
         "the limit as a person says it: «ظرفیت این کد تخفیف تمام شده است»",
@@ -75,7 +75,7 @@ BANNED = [
     (r"(?<![\w‌])می [اآبپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی]", "a half-space: «می‌…»"),
 ]
 
-# Spoken Persian belongs to the FAQ alone (docs/design-language.md, §Register);
+# Spoken Persian belongs to the FAQ alone (docs/persian-voice.md, Register);
 # the operator panel is written. Each marker is a form that only speech has,
 # matched as a whole word so «روی» and «روز» stay clean, and «می‌توان» and
 # «می‌خواند» are not read as «می‌شه» and «می‌خوان».

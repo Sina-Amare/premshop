@@ -1,6 +1,6 @@
 """The table of the owner's rewrites matches the shipped copy in both directions.
 
-The table in docs/design-language.md («Lines the owner rewrote») is the model other copy
+The table in docs/persian-voice.md («Lines the owner rewrote») is the model other copy
 imitates. Each owner line must still be shipped, and the line it replaced must not be: a row
 whose line left the code teaches wording the shop no longer uses, and a returned line silently
 overrides the owner. Changing one is the owner's decision and updates its row.
@@ -10,9 +10,11 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
 from django.conf import settings
 
 ROOT = Path(settings.BASE_DIR)
+VOICE_DOC = ROOT / "docs" / "persian-voice.md"
 
 # Owner lines shipped in another form, mapped to the source text that ships them: a rendered
 # value is checked against its template, and the Telegram line is conditional because the request
@@ -43,11 +45,18 @@ def quoted(cell: str) -> str:
     raise AssertionError(f"unbalanced guillemets: {cell}")
 
 
-def table() -> list[tuple[str, str]]:
-    doc = (ROOT / "docs" / "design-language.md").read_text(encoding="utf-8")
-    section = doc.split("### Lines the owner rewrote", 1)[1].split("\n### ", 1)[0]
-    rows = [line for line in section.splitlines() if line.startswith("| ")][2:]
-    return [(quoted(row.split(" | ")[0][2:]), quoted(row.split(" | ")[1])) for row in rows]
+def table(doc: str | None = None) -> list[tuple[str, str]]:
+    text = VOICE_DOC.read_text(encoding="utf-8") if doc is None else doc
+    parts = re.split(r"^#{2,3} +Lines the owner rewrote *$", text, maxsplit=1, flags=re.M)
+    assert len(parts) == 2, "missing 'Lines the owner rewrote' heading"
+    section = re.split(r"^#{1,3} +", parts[1], maxsplit=1, flags=re.M)[0]
+    lines = [line.strip() for line in section.splitlines() if line.strip().startswith("|")]
+    assert len(lines) >= 3 and re.fullmatch(r"\|\s*:?-+[\s|:-]*", lines[1])
+    rows = []
+    for row in lines[2:]:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        rows.append((quoted(cells[0]), quoted(cells[1])))
+    return rows
 
 
 def template_text(path: Path) -> str:
@@ -78,10 +87,34 @@ def shipped_text() -> str:
     return re.sub(r"\s+", " ", "\n".join(texts))
 
 
+@pytest.mark.parametrize("separator", ["|---|---|---|", "| --- | --- | --- |"])
+def test_table_parser_keeps_the_first_row_under_either_separator_style(separator: str) -> None:
+    sample = "\n".join(
+        [
+            "## Lines the owner rewrote",
+            "",
+            "| Rejected | The owner's line | What changed |",
+            separator,
+            "| «رد اول» | «تأیید اول» | اول |",
+            "| «رد دوم» | «تأیید دوم»، با توضیح | دوم |",
+            "",
+            "## Glossary",
+        ]
+    )
+    assert table(sample) == [("رد اول", "تأیید اول"), ("رد دوم", "تأیید دوم")]
+
+
 def test_every_row_of_the_table_is_read() -> None:
     rows = table()
-    assert len(rows) > 15
+    assert len(rows) >= 25
     assert all(rejected and owner for rejected, owner in rows)
+
+
+def test_the_first_telegram_rewrite_is_checked() -> None:
+    assert table()[0] == (
+        "برای دریافت کد در تلگرام، باید قبلاً آن را از صفحه‌ی حساب کاربری وصل کرده باشید.",
+        "برای دریافت کد در تلگرام باید از قبل آن را از صفحه‌ی حساب کاربری به حساب تلگرامتان متصل کرده باشید.",
+    )
 
 
 def test_every_owner_line_is_shipped() -> None:
