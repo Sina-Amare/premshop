@@ -1,0 +1,5 @@
+{% comment %}
+The spec titles already in use, under the spec table: one list that every row's title box
+suggests from (SuggestingTextInput).
+{% endcomment %}
+<datalist id="spec-title-suggestions">{% for title in spec_titles %}<option value="{{ title }}"></option>{% endfor %}</datalist>
