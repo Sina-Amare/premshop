@@ -295,11 +295,12 @@ class OrderItemInline(TabularInline):
         return False
 
     # Set per request: the admin builds a fresh inline for each one (get_inline_instances).
-    may_act = False
+    may_act = may_refund = False
 
     def get_formset(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> Any:
         # The pages behind the action links refuse without change rights, so a viewer gets none.
         self.may_act = request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
+        self.may_refund = self.may_act and request.user.has_perm("payments.add_refund")
         return super().get_formset(request, obj, **kwargs)
 
     @admin.display(description=_("اطلاعات فعال‌سازی"))
@@ -340,6 +341,8 @@ class OrderItemInline(TabularInline):
                 _("تحویل"),
             )
         if obj.status in (OrderItem.Status.AWAITING_INPUT, OrderItem.Status.QUEUED):
+            if not self.may_refund:
+                return "—"
             return format_html(
                 '<a class="order-input-action" data-danger href="{}">{}</a>',
                 reverse("admin:orders_order_deliver", args=[obj.order_id, obj.pk]),
