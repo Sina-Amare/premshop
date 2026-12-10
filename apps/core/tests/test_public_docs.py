@@ -15,6 +15,7 @@ README = ROOT / "README.md"
 DOCS = ROOT / "docs"
 DECISIONS = DOCS / "decisions"
 RUNBOOKS = DOCS / "runbooks"
+SCREENSHOT = "docs/storefront.png"
 
 README_MAX_WORDS = 800
 PAGE_MAX_WORDS = 3_000
@@ -140,7 +141,8 @@ def test_readme_stays_within_word_limit_and_embeds_a_screenshot() -> None:
         for target in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", strip_code(text))
         if not target.startswith(("http://", "https://"))
     ]
-    assert images, "README.md must embed a local screenshot"
+    assert SCREENSHOT in images, f"README.md must embed {SCREENSHOT}"
+    assert (ROOT / SCREENSHOT).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), SCREENSHOT
     for target in images:
         resolved = (README.parent / target).resolve()
         assert resolved.is_relative_to(ROOT.resolve()) and resolved.is_file(), target
