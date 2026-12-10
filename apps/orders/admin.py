@@ -800,6 +800,8 @@ class OrderAdmin(ModelAdmin):
         if service is None:
             raise Http404
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         get_object_or_404(OrderItem.objects.only("pk"), pk=item_id, order_id=order_id)
         try:
             try:
@@ -857,6 +859,8 @@ class OrderAdmin(ModelAdmin):
             raise PermissionDenied
         service, title = actions[action]
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         get_object_or_404(OrderItem.objects.only("pk"), pk=item_id, order_id=order_id)
         changes: dict[str, Any] = {}
         try:
@@ -910,6 +914,8 @@ class OrderAdmin(ModelAdmin):
         if not (self.has_view_permission(request) and inline.has_view_permission(request)):
             raise PermissionDenied
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         item = get_object_or_404(
             OrderItem.objects.defer("customer_input"), pk=item_id, order_id=order_id
         )
@@ -964,6 +970,8 @@ class OrderAdmin(ModelAdmin):
         if request.method not in ("GET", "POST"):
             return HttpResponseNotAllowed(["GET", "POST"])
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
         item = get_object_or_404(
             OrderItem.objects.defer("customer_input").select_related("plan__product"),
             pk=item_id,
