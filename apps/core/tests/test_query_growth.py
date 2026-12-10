@@ -100,7 +100,10 @@ class Shop:
                 product=self.product, question=f"پرسش {row}؟", answer="پاسخ.", sort_order=row
             )
             ProductSection.objects.create(
-                product=self.product, kind=SECTIONS[row % len(SECTIONS)], body="متن.", sort_order=row
+                product=self.product,
+                kind=SECTIONS[row % len(SECTIONS)],
+                body="متن.",
+                sort_order=row,
             )
 
     def add_orders(self, count: int, rows: int) -> None:
@@ -139,7 +142,10 @@ SURFACES = {
     "product": ("visitor", lambda shop: reverse("product", args=[shop.product.slug])),
     "search": ("visitor", lambda shop: reverse("search") + "?q=سرویس"),
     "search suggestions": ("visitor", lambda shop: reverse("search-suggest") + "?q=سرویس"),
-    "tracking": ("visitor", lambda shop: reverse("order-tracking", args=[shop.order.tracking_token])),
+    "tracking": (
+        "visitor",
+        lambda shop: reverse("order-tracking", args=[shop.order.tracking_token]),
+    ),
     "cart": ("buyer", lambda shop: reverse("cart")),
     "checkout": ("buyer", lambda shop: reverse("checkout")),
     "account": ("buyer", lambda shop: reverse("account")),
@@ -164,8 +170,14 @@ SURFACES = {
     "panel customer": ("staff", lambda shop: panel("accounts_user_change", shop.buyer.pk)),
     "panel category": ("staff", lambda shop: panel("catalog_category_change", shop.category.pk)),
     "panel product": ("staff", lambda shop: panel("catalog_product_change", shop.product.pk)),
-    "panel product preview": ("staff", lambda shop: panel("catalog_product_saved", shop.product.pk)),
-    "panel plan": ("staff", lambda shop: panel("catalog_plan_change", shop.product.plans.first().pk)),
+    "panel product preview": (
+        "staff",
+        lambda shop: panel("catalog_product_saved", shop.product.pk),
+    ),
+    "panel plan": (
+        "staff",
+        lambda shop: panel("catalog_plan_change", shop.product.plans.first().pk),
+    ),
     "panel review": ("staff", lambda shop: panel("orders_review_change", Review.objects.last().pk)),
     "panel discount code": (
         "staff",
