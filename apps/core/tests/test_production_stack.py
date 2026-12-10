@@ -159,6 +159,18 @@ def test_hashed_static_files_are_cached_as_immutable():
     )
 
 
+def test_every_static_file_answers_the_panels_preview_frame():
+    # The preview frame has an opaque origin, and a browser fetches fonts in CORS mode.
+    # A block with an add_header of its own inherits none from the block around it.
+    headers: dict[tuple[str, ...], set[str]] = {}
+    for blocks, line in nginx_directives():
+        if line.startswith("add_header") and any(b.startswith("location /static/") for b in blocks):
+            headers.setdefault(blocks, set()).add(line)
+    assert headers
+    for blocks, lines in headers.items():
+        assert 'add_header Access-Control-Allow-Origin "*"' in lines, blocks
+
+
 def test_the_proxy_overwrites_the_client_address_headers():
     # Appending would keep whatever the visitor wrote in front of the real address.
     lines = {line for _, line in nginx_directives()}

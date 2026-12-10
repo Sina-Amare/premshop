@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (full) panel.setAttribute('aria-modal','true');else panel.removeAttribute('aria-modal');
     document.body.classList.toggle('snapshot-modal', !panel.hidden && full);
     if (!panel.hidden && full && !panel.contains(document.activeElement)) panel.querySelector('[data-snapshot-close]').focus();
-    frame.contentWindow?.postMessage({type:'snapshot-modal',modal:!panel.hidden && full},location.origin);
+    frame.contentWindow?.postMessage({type:'snapshot-modal',modal:!panel.hidden && full},'*');
     const content = document.getElementById('content-main');
     for (const child of content.children) if (child !== panel) child.inert = !panel.hidden && full;
     for (const selector of ['#nav-sidebar','#header','#submit-row']) {
@@ -51,13 +51,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const highlight = () => {
     if (!target) return;
     const deleted = target.row && form.elements.namedItem(`${target.row}-DELETE`)?.checked;
-    frame.contentWindow.postMessage({type:'snapshot-target',...target,empty:deleted ? text.deleted : text.empty},location.origin);
+    frame.contentWindow.postMessage({type:'snapshot-target',...target,empty:deleted ? text.deleted : text.empty},'*');
   };
   const refresh = async () => {
     const request = ++sequence, submitted = revision;
     status.textContent = text.busy;
     panel.setAttribute('aria-busy','true');
-    frame.contentWindow?.postMessage({type:'snapshot-clear'},location.origin);
+    frame.contentWindow?.postMessage({type:'snapshot-clear'},'*');
     try {
       const response = await fetch(panel.dataset.snapshotUrl, {method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value}});
       const html = await response.text();
@@ -105,8 +105,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const field = document.getElementById(link.dataset.field);
     if (field) {for (let ancestor = field.parentElement;ancestor;ancestor=ancestor.parentElement) if (ancestor.tagName==='DETAILS') ancestor.open=true;field.scrollIntoView({block:'center'});if (field.tabIndex<0) field.tabIndex=-1;field.focus();}
   });
+  // The sandbox gives the frame an opaque origin: messages to it can name no origin, and its window is the check.
   window.addEventListener('message', event => {
-    if (event.source !== frame.contentWindow || event.origin !== location.origin) return;
+    if (event.source !== frame.contentWindow) return;
     if (event.data?.type === 'snapshot-missing') status.textContent = text.absent;
     if (event.data?.type === 'snapshot-escape') close();
     if (event.data?.type === 'snapshot-tab' && panel.getAttribute('aria-modal') === 'true') {

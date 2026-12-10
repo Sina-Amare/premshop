@@ -13,6 +13,68 @@ from apps.catalog.tests.test_admin_browser import product as product
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
+PIXEL = b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7gAAAABJRU5ErkJggg=="
+)
+
+
+def test_the_preview_cannot_reach_the_panel_yet_renders_its_fonts_and_images(
+    open_panel, product
+):
+    """The preview runs content the operator wrote; in the panel's origin a script in it
+    could read the page, its CSRF token and every staff action."""
+    ProductSection.objects.create(
+        product=product,
+        kind="benefits",
+        body="توضیح محصول.",
+        image="sections/inspection.png",
+        image_alt="نمونه‌ی تنظیمات",
+    )
+    page = open_panel(change_form(product))
+    page.route(
+        "**/media/sections/inspection.png",
+        lambda route: route.fulfill(content_type="image/png", body=PIXEL),
+    )
+    page.locator("[data-snapshot-field=sections-0-image]").click()
+    expect(page.locator("[data-snapshot-status]")).to_contain_text("هنوز چیزی ذخیره نشده")
+    expect(page.locator(".snapshot-panel iframe")).to_have_attribute("sandbox", "allow-scripts")
+    body = page.frame_locator(".snapshot-panel iframe").locator("body")
+    assert body.evaluate("() => self.origin") == "null"
+    assert body.evaluate("() => { try { parent.document; return false } catch { return true } }")
+    fonts = body.evaluate(
+        "async () => { await document.fonts.ready;"
+        " return [...document.fonts].filter(f => f.status !== 'unloaded')"
+        ".map(f => `${f.family} ${f.weight} ${f.status}`) }"
+    )
+    assert fonts and all(font.endswith(" loaded") for font in fonts), fonts
+    image = page.frame_locator(".snapshot-panel iframe").locator("img.pdp__img")
+    expect(image).to_have_class(re.compile("snapshot-highlight"))
+    assert image.evaluate(
+        "i => i.complete ? i.naturalWidth : new Promise(done => {"
+        " i.onload = () => done(i.naturalWidth); i.onerror = () => done(0) })"
+    )
+
+
+def test_tab_and_escape_inside_the_preview_reach_the_panel(open_panel, product):
+    page = open_panel(change_form(product))
+    opener = page.locator("[data-snapshot-open]")
+    opener.click()
+    expect(page.locator("[data-snapshot-status]")).to_contain_text("هنوز چیزی ذخیره نشده")
+    page.locator("[data-snapshot-expand]").click()
+    panel = page.locator(".snapshot-panel")
+    expect(panel).to_have_attribute("aria-modal", "true")
+    body = page.frame_locator(".snapshot-panel iframe").locator("body")
+    body.evaluate(
+        "() => [...document.querySelectorAll('a[href],button,input,summary,[tabindex]')]"
+        ".filter(e => !e.disabled && e.tabIndex >= 0 && e.getClientRects().length).at(-1).focus()"
+    )
+    page.keyboard.press("Tab")
+    expect(panel.locator("header button").first).to_be_focused()
+    body.evaluate("() => document.querySelector('a[href]').focus()")
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    expect(opener).to_be_focused()
+
 
 def test_escape_closes_quick_plans_before_the_enclosing_admin_preview(open_panel, product):
     page = open_panel(change_form(product), width=390)
@@ -406,12 +468,7 @@ def test_existing_lazy_section_image_is_not_reported_as_empty(open_panel, produc
     page = open_panel(change_form(product))
     page.route(
         "**/media/sections/inspection.png",
-        lambda route: route.fulfill(
-            content_type="image/png",
-            body=b64decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7gAAAABJRU5ErkJggg=="
-            ),
-        ),
+        lambda route: route.fulfill(content_type="image/png", body=PIXEL),
     )
     page.locator("[data-snapshot-open]").click()
     expect(page.locator("[data-snapshot-status]")).to_contain_text("هنوز چیزی ذخیره نشده")
