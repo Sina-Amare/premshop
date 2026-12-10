@@ -77,7 +77,7 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 ## Tests
 
 - **Isolation and parallelism:** `apps/conftest.py` swaps in an in-memory cache and fast password hasher; `pytest-xdist` (`-n auto`) gives each worker its own PostgreSQL database (`test_premshop_gwN`), live server port and Chromium instance. Write temporary files only to `tmp_path`, use `time-machine` for clocks, and wait on observable DOM state rather than fixed sleeps in Playwright (`browser` marker).
-- **Sessions, accessibility and copy:** `force_login` logs staff into the isolated panel session only (`apps/core/tests/test_panel_session.py` provides helpers) and customers into the storefront session. `test_accessibility_browser.py` and `test_admin_browser.py` enforce zero serious/critical WCAG 2.2 AA axe-core violations plus field/focus contrast at 390 and 1280px. Query-budget tests cap storefront queries, `test_written_voice.py` guards repository prose, and copy guards enforce [Persian voice](persian-voice.md).
+- **Sessions, accessibility and copy:** `force_login` logs staff into the isolated panel session only (`apps/core/tests/test_panel_session.py` provides helpers) and customers into the storefront session. `test_accessibility_browser.py` and `test_admin_browser.py` enforce zero serious/critical WCAG 2.2 AA axe-core violations plus field/focus contrast at 390 and 1280px. Query-budget tests cap storefront queries, `test_query_growth.py` holds every page's count steady as products and orders grow, `test_written_voice.py` guards repository prose, and copy guards enforce [Persian voice](persian-voice.md).
 
 ## Front-end assets
 
