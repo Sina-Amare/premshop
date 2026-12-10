@@ -49,8 +49,12 @@ CODE_RESENT = "کد جدید را برایتان پیامک کردیم."
 # Shown on the code page by its script and on the number page without one, so
 # it names the page that ran out.
 PAGE_EXPIRED = "درخواست کد ورود را پیدا نکردیم. شماره‌ی موبایلتان را دوباره وارد کنید."
-# On the sign-in page, for a session too old to link a Telegram (services.signed_in_lately).
+# On the sign-in page, for a session too old to link a Telegram or set a new email
+# (services.signed_in_lately).
 SIGN_IN_TO_LINK = "برای اتصال تلگرام، یک بار دیگر وارد حساب کاربری شوید."
+SIGN_IN_TO_CHANGE_EMAIL = (
+    "ایمیل جدید هنوز ذخیره نشده است. یک بار دیگر وارد حساب کاربری شوید و دوباره ذخیره‌اش کنید."
+)
 
 
 def _safe_next(request: HttpRequest) -> str:
@@ -316,9 +320,15 @@ def account(request: HttpRequest) -> HttpResponse:
     """
     user = cast(User, request.user)  # @login_required guarantees this
     # Read before the form, which writes the posted address onto this same object.
-    had_email = bool(user.email)
+    previous = user.email
+    had_email = bool(previous)
     form = ProfileForm(request.POST or None, instance=user)
     if request.method == "POST" and form.is_valid():
+        # A new address receives the next orders' delivery codes, so only a fresh sign-in sets it.
+        if user.email and user.email != previous and not services.signed_in_lately(request):
+            django_logout(request)
+            messages.info(request, SIGN_IN_TO_CHANGE_EMAIL)
+            return redirect(f"{reverse('login-code')}?{urlencode({'next': reverse('account')})}")
         form.save(commit=False).save(update_fields=["email"])
         if user.email or had_email:
             saved = "ذخیره شد" if user.email else "حذف شد"
