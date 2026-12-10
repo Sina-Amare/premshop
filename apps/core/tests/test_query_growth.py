@@ -31,16 +31,17 @@ from apps.catalog.models import (
 )
 from apps.orders import services, telegram_panel
 from apps.orders import status as order_status
-from apps.orders.models import DiscountCode, Review
+from apps.orders.models import DiscountCode, Order, Review
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
 from apps.orders.tests.test_delivery import deliver
+from apps.orders.tests.test_input_clock import act
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.orders.tests.test_replacement import claim
 
 pytestmark = pytest.mark.django_db
 
-# Each paid order's items, in turn: delivered and reviewed, refunded, queued, claimed.
-KINDS = 4
+# Each paid order's items, in turn: delivered and reviewed, refunded, queued, claimed, waiting.
+KINDS = 5
 SECTIONS = [
     ProductSection.Kind.BENEFITS,
     ProductSection.Kind.INCLUDES,
@@ -57,6 +58,7 @@ class Shop:
         self.cart = Cart.objects.create(user=self.buyer)
         DiscountCode.objects.create(code="SALE", kind="percent", value=Decimal("10"))
         self.products = self.orders = 0
+        self.open_order: Order | None = None
         self.product = self._product()
         self.add_products(1, rows=KINDS)
         self.add_orders(1, rows=KINDS)
@@ -111,6 +113,12 @@ class Shop:
         for _ in range(count):
             self.orders += 1
             lines = [services.OrderLine(plan, 1) for plan in plans]
+            # A customer holds one unpaid order at a time: the last one is cancelled first.
+            if self.open_order is None:
+                self.open_order = services.place_order(user=self.buyer, lines=lines[:1])
+            services.cancel_unpaid_order(
+                order_id=self.open_order.pk, actor=self.operator, note="مشتری منصرف شد."
+            )
             self.order, items = paid_order(self.buyer, self.operator, lines, code="SALE")
             for row, item in enumerate(items):
                 kind = row % KINDS
@@ -125,6 +133,16 @@ class Shop:
                     cancel(item, self.operator)
                 elif kind == 3:
                     claim(item, self.operator)
+                elif kind == 4:
+                    act(services.request_input, item, self.operator)
+            # Beside it, one order for each list that groups orders apart: a renewal, then
+            # orders that are wholly delivered, cancelled (above) and unpaid.
+            renewed = items[0]
+            renewal = services.OrderLine(renewed.plan, 1, renews_id=renewed.pk)
+            paid_order(self.buyer, self.operator, [renewal])
+            _, [delivered] = paid_order(self.buyer, self.operator, lines[:1])
+            deliver(delivered, self.operator)
+            self.open_order = services.place_order(user=self.buyer, lines=lines[:1])
             stranger = User.objects.create_user(f"customer-{self.orders}@example.test")
             self.unpaid = services.place_order(user=stranger, lines=lines[:1])
 
@@ -134,6 +152,9 @@ class Shop:
 
 def panel(name: str, *args: object) -> str:
     return reverse(f"admin:{name}", args=args)
+
+
+ORDER_TABS = ("unpaid", "queued", "waiting", "claims", "renewals", "refunds", "all")
 
 
 SURFACES = {
@@ -165,7 +186,7 @@ SURFACES = {
             "staff",
             lambda shop, tab=tab: panel("orders_order_changelist") + f"?tab={tab}",
         )
-        for tab in ("unpaid", "queued", "waiting", "claims", "renewals", "refunds", "all")
+        for tab in ORDER_TABS
     },
     "panel customer": ("staff", lambda shop: panel("accounts_user_change", shop.buyer.pk)),
     "panel category": ("staff", lambda shop: panel("catalog_category_change", shop.category.pk)),
@@ -235,6 +256,44 @@ def test_the_shop_holds_every_kind_it_promises():
     # Positive control: a kind missing here would leave its queries uncounted above.
     shop = Shop()
     statuses = set(shop.order.items.values_list("status", flat=True))
-    assert {"DELIVERED", "CANCELLED", "QUEUED", "REPLACEMENT_REQUESTED"} <= statuses
+    assert {
+        "DELIVERED",
+        "CANCELLED",
+        "QUEUED",
+        "REPLACEMENT_REQUESTED",
+        "AWAITING_INPUT",
+    } <= statuses
     assert Review.objects.filter(status="published").exists()
     assert shop.order.discount_amount > 0 and shop.unpaid.items.get().status == "PENDING_PAYMENT"
+
+
+@pytest.mark.parametrize("tab", ORDER_TABS)
+def test_every_order_tab_gains_rows_as_orders_grow(client, tab):
+    # Positive control: a tab empty at both sizes would compare no rows with no rows.
+    shop = Shop()
+    client.force_login(shop.operator)
+
+    def rows() -> int:
+        page = client.get(panel("orders_order_changelist"), {"tab": tab})
+        return int(page.context_data["cl"].result_count)
+
+    few = rows()
+    shop.add_orders(1, rows=KINDS)
+    assert 0 < few < rows()
+
+
+@pytest.mark.parametrize("key", order_status.TABS)
+def test_every_bot_list_gains_rows_as_orders_grow(key):
+    shop = Shop()
+
+    def rows() -> int:
+        _, buttons = telegram_panel.render(shop.buyer, f"l:{key}")
+        return sum(
+            button.get("callback_data", "").startswith("p:o:") for row in buttons for button in row
+        )
+
+    few = rows()
+    shop.add_orders(1, rows=KINDS)
+    grown = rows()
+    # One unpaid order at a time: that list holds its one order at every size.
+    assert few > 0 and (grown > few or (key == "unpaid" and grown == few))
