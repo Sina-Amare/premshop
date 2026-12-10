@@ -21,8 +21,10 @@ def test_shop_pages_and_a_missing_one_carry_the_policy(client, plan):
         reverse("product", args=[plan.product.slug]),
         reverse("login-code"),
         "/no-such-page/",
+        # The tracking page draws its own errors (OrderPagePrivacy), the policy kept.
+        "/track/not-a-token/",
     ):
-        assert client.get(path)["Content-Security-Policy"] == POLICY, path
+        assert client.get(path).get("Content-Security-Policy") == POLICY, path
 
 
 def test_a_server_error_carries_the_policy(client, monkeypatch):

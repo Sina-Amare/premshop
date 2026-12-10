@@ -73,7 +73,12 @@ class OrderPagePrivacy:
         if tracking and response.status_code >= 400:
             retained = {
                 name: response[name]
-                for name in ("Allow", "Strict-Transport-Security", "Cross-Origin-Opener-Policy")
+                for name in (
+                    "Allow",
+                    "Strict-Transport-Security",
+                    "Cross-Origin-Opener-Policy",
+                    "Content-Security-Policy",
+                )
                 if name in response
             }
             response = render(
