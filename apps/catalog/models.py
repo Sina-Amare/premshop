@@ -1624,7 +1624,10 @@ class ProductSection(ChecksNameTheirField, PageRow):
         _("متن"),
         blank=True,
         default="",
-        help_text=_("Markdown ساده: **پررنگ**، فهرست با - یا ۱.، پیوند، جدول و تیتر ###."),
+        help_text=_(
+            "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. "
+            "در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
+        ),
     )
     image = ReencodedImageField(
         _("تصویر"),

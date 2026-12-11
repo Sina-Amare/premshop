@@ -271,6 +271,20 @@ def isolate_latin(text: str) -> SafeString:
     return format_html_join("", "{}<bdi>{}</bdi>", pieces) + escape(text[at:])
 
 
+def grouped_by_heading(html: SafeString) -> SafeString:
+    """Each <h3> and what follows it, up to the next, as one block of a grid.
+
+    Works on `render_markdown`'s output, where nh3 has left every heading as a bare
+    «<h3>» and an <h3> the operator typed as escaped text, so only real headings split.
+    Text before the first heading stays above the grid as the section's opening.
+    """
+    opening, *blocks = str(html).split("<h3>")
+    if not blocks:
+        return html
+    grid = "".join(f'<div class="rich__block"><h3>{block}</div>' for block in blocks)
+    return mark_safe(f'{opening}<div class="rich__blocks">{grid}</div>')  # noqa: S308  # nosec
+
+
 def render_markdown(text: str, heading_levels: Collection[int] = (3,)) -> SafeString:
     """Operator-written Markdown as HTML that is safe on any page.
 

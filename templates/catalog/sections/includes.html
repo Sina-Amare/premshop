@@ -1,6 +1,6 @@
 {% load fa richtext %}{% comment %}«امکانات»: one line per feature, the free tier's figure in the same line.{% endcomment %}<section data-preview-row="{{ section.preview_key }}" data-preview-field="kind sort_order" class="pdp__section" data-section-kind="includes" id="section-{{ section.pk }}">
   <h2 data-preview-field="title" class="pdp__h2">{{ section.title|default:section.get_kind_display|bdi }}</h2>
-  <div data-preview-field="body"{% if snapshot and not section.body %} data-preview-empty hidden{% endif %} class="prose rich">{{ section.body|markdown }}</div>
+  <div data-preview-field="body"{% if snapshot and not section.body %} data-preview-empty hidden{% endif %} class="prose rich">{{ section.body|markdown_blocks }}</div>
   {% if product_demos.includes %}{% include "catalog/sections/_demo.html" with demo=product_demos.includes title=section.title only %}{% endif %}
   {% include "catalog/sections/_image.html" %}
 </section>

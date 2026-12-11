@@ -1118,6 +1118,23 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__section .rich{line-height:1.95;overflow-wrap:anywhere}
 .pdp__section .rich>h3{margin-block-start:22px;color:var(--pdp-ink,var(--v-ink))}
 .pdp__section .rich>p+p{margin-block-start:12px}
+/* A section reads at a glance whatever the operator writes. A «###» heading outranks the text under it (Estedad draws at 82%, so 21px reads as 17px set heavier), a bold phrase takes the section's ink, a list in a selling section is a checklist (cautions keep plain bullets), and in the feature kinds each heading opens a card: grouped_by_heading wraps it. */
+.pdp__section .prose{max-inline-size:none}
+.pdp__section .rich>p{max-inline-size:42rem}
+.pdp__section .rich>h3{font-size:21px;line-height:1.5}
+.pdp__section .rich strong{color:var(--pdp-ink,var(--v-ink))}
+.pdp__section .rich li{font-size:inherit}
+.pdp__section:is([data-section-kind="benefits"],[data-section-kind="includes"],[data-section-kind="comparison"],[data-section-kind="free"]) .rich ul{padding-inline-start:0;list-style:none}
+:is([data-section-kind="benefits"],[data-section-kind="includes"],[data-section-kind="comparison"],[data-section-kind="free"]) .rich ul>li{position:relative;padding-inline-start:32px}
+:is([data-section-kind="benefits"],[data-section-kind="includes"],[data-section-kind="comparison"],[data-section-kind="free"]) .rich ul>li::before{content:"";position:absolute;inset-inline-start:0;inset-block-start:calc(.975em - 11px);inline-size:22px;block-size:22px;border-radius:50%;background:color-mix(in oklab,var(--pdp-ink,var(--v-accent)) 14%,white)}
+:is([data-section-kind="benefits"],[data-section-kind="includes"],[data-section-kind="comparison"],[data-section-kind="free"]) .rich ul>li::after{content:"";position:absolute;inset-inline-start:8px;inset-block-start:calc(.975em - 7px);inline-size:5px;block-size:10px;border:solid var(--pdp-ink,var(--v-accent));border-width:0 2px 2px 0;transform:rotate(45deg)}
+.rich__blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px}
+.rich>.rich__blocks{margin-block-start:20px}
+.rich__block{padding:18px 20px 20px;border:1px solid color-mix(in oklab,var(--pdp-ink,var(--v-accent)) 16%,white);border-radius:16px;background:color-mix(in oklab,var(--pdp-wash,#eef1f7) 55%,white)}
+.rich__block>h3{margin:0;font-size:21px;line-height:1.5;color:var(--pdp-ink,var(--v-ink))}
+.rich__block>h3::before{content:"";display:inline-block;inline-size:9px;block-size:9px;margin-inline-end:11px;vertical-align:.12em;border-radius:2px;background:var(--pdp-ink,var(--v-accent));transform:rotate(45deg)}
+.rich__block>*+*{margin-block-start:8px}
+.rich__block>p{font-size:16px;line-height:1.9}
 .pdp__section .rich__scroll{max-inline-size:100%}
 .pdp__section .rich__scroll .prose{max-inline-size:none}
 .pdp__section .rich__scroll .prose>p{max-inline-size:36rem}
