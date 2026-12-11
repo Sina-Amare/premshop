@@ -103,7 +103,9 @@ def test_search_finds_a_product_by_each_category_that_lists_it(client, operator,
     assert not Product.objects.public().search("پادکست").exists()
 
 
-def test_category_visuals_are_selected_in_panel_and_previewed_before_save(client, operator):
+def test_category_visuals_are_selected_in_panel_and_previewed_before_save(
+    client, operator, catalogue
+):
     add = reverse("admin:catalog_category_add")
     data = {
         "name": "Audio",
@@ -121,6 +123,8 @@ def test_category_visuals_are_selected_in_panel_and_previewed_before_save(client
     assert not Category.objects.filter(slug="audio").exists()
 
     assert client.post(add, data).status_code == 302
+    live = catalogue["live"]
+    live.additional_categories.add(Category.objects.get(slug="audio"))
     page = client.get(reverse("category", args=["audio"])).content.decode()
     assert 'data-dept-tone="plum"' in page
     assert "#i-music" in page
@@ -128,6 +132,7 @@ def test_category_visuals_are_selected_in_panel_and_previewed_before_save(client
 
     data.update(slug="collection", icon="game", tone="olive", art="generic")
     assert client.post(add, data).status_code == 302
+    live.additional_categories.add(Category.objects.get(slug="collection"))
     generic = client.get(reverse("category", args=["collection"])).content.decode()
     assert 'data-dept-tone="olive"' in generic
     assert 'href="#i-game"' in generic

@@ -147,6 +147,8 @@ def category(request: HttpRequest, slug: str) -> HttpResponse:
     sort = request.GET.get("sort", "")
     sort = sort if sort in CATEGORY_SORTS else "new"
     products = list(_for_cards().in_category(cat).order_by("-created_at", "-pk"))
+    if not products:
+        raise Http404
     if sort != "new":
         products = _by_price(products, sort)
     return render(
@@ -200,18 +202,22 @@ def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> Htt
             {"stars": stars, "count": sum(row["rating"] == stars for row in reviews)}
             for stars in range(5, 0, -1)
         ]
+    hide_category = obj.status == Product.Status.UNAVAILABLE and not (
+        Product.objects.public().in_category(obj.category).exists()
+    )
     response = render(
         request,
         "catalog/product.html",
         {
             **product_context(obj, related=_related_to(obj)),
+            "hide_category": hide_category,
             "show_reviews": public,
             "product_reviews": reviews,
             "review_average": average,
             "review_clip": clip,
             "review_bars": bars,
             "structured_data": (
-                product_breadcrumb(obj) if obj.status != Product.Status.DRAFT else None
+                product_breadcrumb(obj, include_category=not hide_category) if public else None
             ),
             # A quick-plans row links here with its plan; the buy box decides
             # whether that plan can be chosen.
