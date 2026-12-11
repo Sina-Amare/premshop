@@ -1119,6 +1119,8 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__section .rich>h3{margin-block-start:22px;color:var(--pdp-ink,var(--v-ink))}
 .pdp__section .rich>p+p{margin-block-start:12px}
 /* A section reads at a glance whatever the operator writes. A «###» heading outranks the text under it (Estedad draws at 82%, so 21px reads as 17px set heavier), a bold phrase takes the section's ink, a list in a selling section is a checklist (cautions keep plain bullets), and in the feature kinds each heading opens a card: grouped_by_heading wraps it. */
+/* Estedad's word space is 2.7px where Vazirmatn's is 4.6px at 17px, so its titles ran together; the extra brings the proportion level. */
+h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1em}
 .pdp__section .prose{max-inline-size:none}
 .pdp__section .rich>p{max-inline-size:42rem}
 .pdp__section .rich>h3{font-size:21px;line-height:1.5}
