@@ -1107,6 +1107,8 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__section .rich>h3{margin-block-start:22px;color:var(--pdp-ink,var(--v-ink))}
 .pdp__section .rich>p+p{margin-block-start:12px}
 .pdp__section .rich__scroll{max-inline-size:100%}
+.pdp__section .rich__scroll .prose{max-inline-size:none}
+.pdp__section .rich__scroll .prose>p{max-inline-size:36rem}
 .pdp__section .rich table{inline-size:100%;margin-block:14px;border:1px solid var(--v-line);table-layout:fixed}
 .pdp__section .rich :is(th,td){padding:10px;overflow-wrap:anywhere}
 .pdp__section .rich th{background:var(--pdp-wash,#eef1f7);color:var(--pdp-ink,var(--v-ink));font-weight:700}
