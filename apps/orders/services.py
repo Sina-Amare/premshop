@@ -750,7 +750,7 @@ def retention_deadline(
     A set delivered later, such as a replacement after the warranty, is kept 30 days too.
     """
     delivered = timezone.localdate(delivered_at)
-    warranty_end = delivered + timedelta(days=7 if warranty == Product.Warranty.DAYS_7 else 0)
+    warranty_end = delivered + timedelta(days=Product.Warranty.fixed_days(warranty))
     # A full-period warranty ends at expires_at, which its delivery cannot leave empty.
     end = max(expires_at or delivered, warranty_end)
     if latest_set_at is not None:

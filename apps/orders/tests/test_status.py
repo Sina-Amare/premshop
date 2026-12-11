@@ -134,6 +134,7 @@ def test_a_paused_queued_item_never_reads_as_late(minutes):
         (Product.Warranty.DAYS_7, 3),
         (Product.Warranty.DAYS_7, 30),
         (Product.Warranty.DAYS_7, None),
+        ("days_28", 30),
         (Product.Warranty.FULL_PERIOD, 20),
     ],
 )
@@ -149,6 +150,8 @@ def test_the_warranty_last_day_is_the_last_day_refund_amount_accepts(
         item.refresh_from_db()
         last = status.warranty_last_day(item)
         assert last is not None
+        if warranty == "days_28":
+            assert last == timezone.localdate(item.delivered_at) + timedelta(days=28)
         day = last + timedelta(days=offset)
         noon = timezone.make_aware(datetime.combine(day, time(12)))
         with time_machine.travel(noon, tick=False):

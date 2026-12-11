@@ -3135,3 +3135,6 @@ msgstr "%(days)s d"
 
 msgid "%(days)s روز و %(hours)s ساعت"
 msgstr "%(days)s d %(hours)s h"
+
+msgid "۲۸ روز پس از تحویل"
+msgstr "28 days after delivery"

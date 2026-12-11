@@ -1092,6 +1092,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__facts .fact__k{font-size:13px}
 .pdp__facts .fact__v{font-size:16px;font-weight:700;line-height:1.6}
 .pdp__section{margin-block-start:20px;padding:0 30px 26px;border:1px solid var(--v-line);border-radius:20px;background:#fff;overflow:hidden}
+.pdp__demo{display:block;width:100%;height:auto;aspect-ratio:16/9;margin-block-start:20px;border-radius:12px;background:#091918}
 .pdp__h2{display:flex;align-items:center;gap:12px;margin:0 -30px 22px;padding:17px 30px;border-bottom:1px solid color-mix(in oklab,var(--dept,var(--v-accent)) 18%,white);background:color-mix(in oklab,var(--dept,var(--v-accent)) 8%,white);font-size:20px}
 .pdp__h2::before{content:"";flex:none;width:6px;height:24px;border-radius:3px;background:var(--dept,var(--v-accent))}
 .pdp__section .faq>div{padding-block:15px;border-bottom:1px solid var(--v-line)}

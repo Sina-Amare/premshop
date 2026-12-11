@@ -6,6 +6,7 @@ import random
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import zip_longest
 
+from django.core.files.storage import default_storage
 from django.db.models import F, Prefetch, Window
 from django.db.models.functions import RowNumber
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
@@ -239,6 +240,15 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
     ceilings = [p.max_quantity for p in available] or [1]
     sections = sorted(obj.sections.all(), key=lambda s: (s.sort_order, s.pk))
     before_buying = next((s for s in sections if s.kind == "before_buying"), None)
+    demos = {}
+    if obj.slug == "chatgpt-plus":
+        for kind, name in (("benefits", "files"), ("includes", "codex")):
+            path = f"videos/chatgpt-plus/{name}.mp4"
+            if default_storage.exists(path):
+                demos[kind] = {
+                    "video": default_storage.url(path),
+                    "poster": default_storage.url(f"videos/chatgpt-plus/{name}.webp"),
+                }
     return {
         "product": obj,
         "preview": obj.status == Product.Status.DRAFT,
@@ -253,6 +263,7 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
         # has not thought about shows exactly what it showed before.
         "key_specs": [spec for spec in obj.specs.all() if spec.is_key],
         "sections": sections,
+        "product_demos": demos,
         # At most one, by a constraint. Its facts come from their own fields,
         # so it is printed without a row too, but only when it says more than
         # the warranty, which the badge and the answers already give.
