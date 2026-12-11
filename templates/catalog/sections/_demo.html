@@ -1,3 +1,6 @@
-<video class="pdp__demo" controls playsinline preload="none" width="1920" height="1080" poster="{{ demo.poster }}">
-  <source src="{{ demo.video }}" type="video/mp4">
-</video>
+<div class="pdp__demo" data-product-demo>
+  <video controls playsinline preload="none" width="1920" height="1080" poster="{{ demo.poster }}" aria-label="{{ title }}">
+    <source src="{{ demo.video }}" type="video/mp4">
+  </video>
+  <button type="button" class="pdp__demo-play" aria-label="پخش ویدیو: {{ title }}" hidden>پخش ویدیو</button>
+</div>
