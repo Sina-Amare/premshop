@@ -1097,6 +1097,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__demo-play:not([hidden]){position:absolute;inset:auto 12px 12px auto;display:flex;gap:10px;align-items:center;padding:0 16px;min-height:44px;border:0;border-radius:999px;background:#fff;color:#16382d;font:inherit;font-weight:700;box-shadow:0 4px 18px #0005;cursor:pointer}
 .pdp__demo-play::before{content:"";width:0;height:0;border-block:6px solid transparent;border-left:9px solid currentColor}
 .pdp__demo-play:focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(max-width:760px){.pdp__demo-play:not([hidden]){position:static;margin:0 12px 12px}}
 .pdp__h2{display:flex;align-items:center;gap:12px;margin:0 -30px 22px;padding:17px 30px;border-bottom:1px solid color-mix(in oklab,var(--dept,var(--v-accent)) 18%,white);background:color-mix(in oklab,var(--dept,var(--v-accent)) 8%,white);font-size:20px}
 .pdp__h2::before{content:"";flex:none;width:6px;height:24px;border-radius:3px;background:var(--dept,var(--v-accent))}
 .pdp__section .faq>div{padding-block:15px;border-bottom:1px solid var(--v-line)}
