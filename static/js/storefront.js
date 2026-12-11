@@ -112,6 +112,45 @@
     lastY = y;
   }, {passive: true});
 
+  // The product page's index stays under the header, or at the top while the phone header is
+  // away; the sections' scroll margins read the same offset. Its entry for the section under
+  // it is marked current, and scrolled into the row when the row is wider than the screen.
+  const index = document.querySelector('[data-page-index]');
+  if (index) {
+    const list = index.querySelector('ul');
+    const entries = [...list.querySelectorAll('a')]
+      .map(link => [link, document.querySelector(link.getAttribute('href'))])
+      .filter(([, target]) => target);
+    let top = 0, current = null, queued = false;
+    const spy = () => {
+      queued = false;
+      const box = index.getBoundingClientRect();
+      index.classList.toggle('pdp__index--stuck', box.top <= top + 1);
+      // At the very bottom the last sections may never reach the line, so what is on screen counts.
+      const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+      const line = bottom ? innerHeight - 1 : top + box.height + 32;
+      let found = null;
+      for (const [link, target] of entries) if (target.getBoundingClientRect().top <= line) found = link;
+      if (found === current) return;
+      current?.removeAttribute('aria-current');
+      current = found;
+      if (!current) return;
+      current.setAttribute('aria-current', 'true');
+      const row = list.getBoundingClientRect(), entry = current.getBoundingClientRect();
+      const shift = entry.left < row.left ? entry.left - row.left - 24 : entry.right > row.right ? entry.right - row.right + 24 : 0;
+      if (shift) list.scrollBy({left: shift, behavior: reduced.matches ? 'auto' : 'smooth'});
+    };
+    const place = () => {
+      top = header && !header.classList.contains('v-header--away') ? header.offsetHeight : 0;
+      index.parentElement.style.setProperty('--pdp-index-top', `${top}px`);
+      spy();
+    };
+    if (header) new MutationObserver(place).observe(header, {attributes: true, attributeFilter: ['class']});
+    addEventListener('resize', place, {passive: true});
+    addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(spy); } }, {passive: true});
+    place();
+  }
+
   // The buy bar repeats the buy box's button while that button is out of sight. It mirrors
   // the button's state and never decides one, so it cannot offer what the box would refuse.
   const bar = document.querySelector('[data-buy-bar]');

@@ -14,7 +14,7 @@ from cryptography.fernet import Fernet
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
-from apps.catalog.models import Category, Plan, Product
+from apps.catalog.models import Category, Plan, Product, ProductSection
 from apps.cms.models import Page
 from apps.core.tests.test_accessibility_browser import STYLED, context_for
 from apps.core.tests.test_phone_layout_browser import shop as shop
@@ -170,6 +170,38 @@ def test_the_toast_keeps_below_the_header_when_the_header_slides_back(browser, l
         page.wait_for_timeout(600)
         bar, toast = header.bounding_box(), page.locator("#cart-toast").bounding_box()
         assert toast["y"] >= bar["y"] + bar["height"] + 8, (toast, bar)
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_page_index_stays_under_the_header_and_marks_the_section_it_jumped_to(
+    browser, live_server, shop, width
+):
+    product = Product.objects.get(slug="chatgpt-plus")
+    for order, kind in enumerate(("benefits", "comparison", "includes")):
+        ProductSection.objects.create(
+            product=product, kind=kind, body="یک بند بلند. " * 300, sort_order=order
+        )
+    context, page = open_page(browser, live_server, width, "/p/chatgpt-plus/")
+    try:
+        entry = page.locator(".pdp__index a").nth(2)
+        entry.click()
+        expect(entry).to_have_attribute("aria-current", "true")
+        expect(page.locator(".pdp__index [aria-current]")).to_have_count(1)
+        page.wait_for_timeout(600)
+        header, index = (
+            page.locator(".v-header").bounding_box(),
+            page.locator(".pdp__index").bounding_box(),
+        )
+        heading = page.locator(entry.get_attribute("href") + " h2").bounding_box()
+        assert index["y"] >= header["y"] + header["height"] - 1, (index, header)
+        assert (
+            heading["y"] >= index["y"] + index["height"]
+        ), "the index covers the heading it jumped to"
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= innerWidth"
+        ), "the row widens the page"
     finally:
         context.close()
 

@@ -1092,27 +1092,26 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__facts .fact__k{font-size:13px}
 .pdp__facts .fact__v{font-size:16px;font-weight:700;line-height:1.6}
 .pdp__main{min-inline-size:0}
-.pdp__index{margin-block:20px 24px;padding:14px 16px 8px;border:1px solid var(--v-line);border-radius:16px;background:#fff}
-.pdp__index-title{margin-inline:8px;color:var(--v-ink);font-weight:700;font-size:13px}
-.pdp__index-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));margin:6px 0 0;padding:0;border-block-start:1px solid var(--v-line);list-style:none}
-.pdp__index-list li{display:flex;min-inline-size:0}
-.pdp__index-list a{display:flex;align-items:center;gap:7px;inline-size:100%;min-block-size:44px;padding:6px 8px;border-radius:6px;color:var(--v-ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
-.pdp__index-list a::after{content:"";flex:none;inline-size:6px;block-size:6px;margin-inline-start:auto;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);opacity:.65}
-.pdp__index-list a:is(:hover,:focus-visible){background:var(--v-mint);color:var(--v-accent)}
+/* The page index rides under the header for the whole main column. Each entry carries its section's marker colour, and the one on screen wears that section's wash. storefront.js sets --pdp-index-top to the header's height, or 0 while the phone header is away; 58px is the bar's own height. */
+.pdp__index{position:sticky;inset-block-start:var(--pdp-index-top,var(--hdr-h));z-index:20;margin-block-start:20px;padding:6px;border:1px solid var(--v-line);border-radius:16px;background:#fff;transition:inset-block-start 200ms ease,box-shadow 200ms ease}
+.pdp__index--stuck{box-shadow:0 14px 26px -18px rgb(32 37 46/.45)}
+.pdp__index-list{display:flex;gap:4px;margin:0;padding:0;list-style:none;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.pdp__index-list::-webkit-scrollbar{display:none}
+.pdp__index-list li{display:flex;flex:1 0 auto}
+.pdp__index-list a{display:flex;align-items:center;justify-content:center;gap:8px;inline-size:100%;min-block-size:44px;padding-inline:14px;border-radius:11px;color:var(--v-text);font-size:14px;font-weight:600;white-space:nowrap;transition:background-color 160ms,color 160ms}
+.pdp__index-list a::before{content:"";flex:none;inline-size:4px;block-size:15px;border-radius:2px;background:var(--pdp-ink,var(--dept,var(--v-accent)))}
+.pdp__index-list a[aria-current]{background:var(--pdp-wash,#f3f5fa);color:var(--pdp-ink,var(--v-ink))}
+@media(hover:hover){.pdp__index-list a:hover{background:color-mix(in oklab,var(--pdp-wash,#f3f5fa) 60%,white);color:var(--pdp-ink,var(--v-ink))}}
 .pdp__index-list a:focus-visible{outline-offset:-2px}
-@media(max-width:600px){
-  .pdp__index{padding:12px 12px 4px}
-  .pdp__index-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
-  .pdp__index-list li:nth-child(n+3){border-block-start:1px solid var(--v-line)}
-  .pdp__index-list li:last-child:nth-child(odd){grid-column:1/-1}
-}
+/* On a phone the row scrolls: its end fades so the entries past the edge read as more, and the last one can scroll clear of the fade. */
+@media(max-width:600px){.pdp__index{margin-inline:-4px;padding:5px;border-radius:14px}.pdp__index-list{padding-inline-end:24px;mask-image:linear-gradient(to right,transparent,#000 32px)}.pdp__index-list a{padding-inline:12px;font-size:13px}}
 .pdp [data-section-kind="benefits"]{--pdp-wash:#e8f5ee;--pdp-ink:#205e46}
 .pdp [data-section-kind="includes"]{--pdp-wash:#eeedfa;--pdp-ink:#49347d}
 .pdp [data-section-kind="comparison"]{--pdp-wash:#e8f2fe;--pdp-ink:#254e7c}
 .pdp [data-section-kind="free"]{--pdp-wash:#eef1f7;--pdp-ink:#394b6c}
 .pdp [data-section-kind="before_buying"],.pdp [data-section-kind="after_payment"]{--pdp-wash:#fff3de;--pdp-ink:#714510}
-.pdp__section{margin-block-start:24px;padding:0 30px 26px;border:1px solid var(--v-line);border-radius:20px;background:#fff;overflow:hidden;scroll-margin-block-start:110px}
-#questions-title{scroll-margin-block-start:110px}
+.pdp__section{margin-block-start:24px;padding:0 30px 26px;border:1px solid var(--v-line);border-radius:20px;background:#fff;overflow:hidden}
+.pdp__section,#questions-title{scroll-margin-block-start:calc(var(--pdp-index-top,var(--hdr-h)) + 58px + 14px)}
 .pdp__section:target{border-color:var(--pdp-ink,var(--v-accent))}
 .pdp__section .rich{line-height:1.95;overflow-wrap:anywhere}
 .pdp__section .rich>h3{margin-block-start:22px;color:var(--pdp-ink,var(--v-ink))}

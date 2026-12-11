@@ -57,17 +57,17 @@
 
     {% if not snapshot %}
       {% if sections or before_buying_shown or specs or product_reviews %}
-        <nav class="pdp__index" aria-labelledby="product-index">
-          <div class="pdp__index-title" id="product-index">در این صفحه</div>
+        {# Each entry wears its section's colour; storefront.js marks the one on screen. #}
+        <nav class="pdp__index" aria-label="در این صفحه" data-page-index>
           <ul class="pdp__index-list">
             {% for section in sections %}
               {% if section.kind != "before_buying" %}
                 {% if section.title or section.kind != "free" %}
-                  <li><a href="#section-{{ section.pk }}"><span>{{ section.title|default:section.get_kind_display|bdi }}</span></a></li>
+                  <li data-section-kind="{{ section.kind }}"><a href="#section-{{ section.pk }}"><span>{{ section.title|default:section.get_kind_display|bdi }}</span></a></li>
                 {% endif %}
               {% endif %}
             {% endfor %}
-            {% if before_buying_shown %}<li><a href="#before-buying"><span>پیش از خرید</span></a></li>{% endif %}
+            {% if before_buying_shown %}<li data-section-kind="before_buying"><a href="#before-buying"><span>پیش از خرید</span></a></li>{% endif %}
             {% if specs %}<li><a href="#product-specs"><span>مشخصات</span></a></li>{% endif %}
             {% if product_reviews %}<li><a href="#product-reviews"><span>نظر خریداران</span></a></li>{% endif %}
             <li><a href="#questions-title"><span>سؤال‌های پرتکرار</span></a></li>
