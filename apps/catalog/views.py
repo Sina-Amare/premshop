@@ -242,7 +242,7 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
     before_buying = next((s for s in sections if s.kind == "before_buying"), None)
     demos = {}
     if obj.slug == "chatgpt-plus":
-        for kind, name in (("benefits", "files"), ("includes", "codex")):
+        for kind, name in (("benefits", "work-demo"), ("includes", "codex-demo")):
             path = f"videos/chatgpt-plus/{name}.mp4"
             if default_storage.exists(path):
                 demos[kind] = {

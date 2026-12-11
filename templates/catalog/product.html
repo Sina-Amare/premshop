@@ -44,6 +44,17 @@
   </header>
 
   <div class="pdp__main">
+    {% if not snapshot and sections %}
+      <nav class="pdp__jump" aria-label="بخش‌های محصول">
+        {% for section in sections %}
+          {% if section.kind != "before_buying" %}
+            {% if section.title or section.kind != "free" %}<a href="#section-{{ section.pk }}" data-section-kind="{{ section.kind }}">{{ section.title|default:section.get_kind_display|bdi }}</a>{% endif %}
+          {% endif %}
+        {% endfor %}
+        {% if before_buying_shown %}<a href="#before-buying" data-section-kind="before_buying">پیش از خرید</a>{% endif %}
+        <a href="#questions-title">سؤال‌های پرتکرار</a>
+      </nav>
+    {% endif %}
     {% comment %}
     The ledger keeps short answers still. Renewal is left out where the product does not
     renew, because absence claims nothing and «قابل تمدید نیست» would.
@@ -100,7 +111,7 @@
       {% if product.delivery_type %}<details class="buybox__facts"><summary>{% include 'storefront/icon.html' with name='info' %}<span>{% if product.delivery_type == "ready_account" or product.delivery_type == "on_customer_account" %}اکانت{% else %}نوع تحویل{% endif %}</span><span class="buybox__type">{{ product.get_delivery_type_display }}</span>{% include 'storefront/icon.html' with name='chevron' %}</summary>{% include 'catalog/_delivery_type_note.html' %}</details>{% endif %}
       {% if product.status == "unavailable" and not snapshot %}
       <button type="button" class="btn btn--primary buybox__cta" disabled>ناموجود</button>
-      <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
+      <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
       {% else %}
       {% cart_purchase plans wanted_plan as purchase %}
       {% with available_plans=purchase.selectable max_quantity=purchase.maximum %}
@@ -144,11 +155,11 @@
         <p data-preview-target="customer-input" data-preview-field="input_type telegram_required customer_input_label" class="micro buybox__hint" id="asks-hint" hidden></p>
         {% include 'catalog/_buybox_selection.html' %}
         {% if available_plans %}<button type="submit" class="btn btn--primary buybox__cta"{% if snapshot or preview %} disabled{% elif purchase.chosen.max_add == 0 %} hidden{% endif %}>افزودن به سبد خرید</button>
-        {% else %}<button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button><p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>{% endif %}
+        {% else %}<button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button><p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>{% endif %}
         <a class="btn btn--primary buybox__cart" href="{% url 'cart' %}"{% if not purchase.chosen or purchase.chosen.max_add != 0 %} hidden{% endif %}>مشاهده‌ی سبد خرید{% include 'storefront/icon.html' with name='cart' %}</a>
         {% else %}
         <button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button>
-        <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
+        <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
         {% endif %}
         <p class="notice cart-add-error" data-notice="error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
       </form>
@@ -156,7 +167,7 @@
       {% endif %}
       {% if before_buying_shown %}<p class="micro buybox__note"><a href="#before-buying">گارانتی و شرایط خرید</a></p>{% endif %}
     </div>
-    <p class="micro buybox__help"><a href="{{ support.telegram_url }}" rel="noopener"><span class="buybox__help-icon">{% include 'storefront/icon.html' with name='telegram' %}</span><span><b>پشتیبانی در تلگرام</b><small>{{ support.hours }}</small></span></a></p>
+    <p class="micro buybox__help"><a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer"><span class="buybox__help-icon">{% include 'storefront/icon.html' with name='telegram' %}</span><span><b>پشتیبانی در تلگرام</b><small>{{ support.hours }}</small></span></a></p>
   </aside>
   {% include "catalog/_buy_bar.html" %}
 </div>

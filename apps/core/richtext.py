@@ -171,8 +171,11 @@ def _link_open(
     self: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
     token = tokens[idx]
-    if not _is_internal(str(token.attrGet("href") or "")):
+    href = str(token.attrGet("href") or "")
+    if not _is_internal(href):
         token.attrSet("rel", EXTERNAL_REL)
+        if href.lower().startswith(("http:", "https:")):
+            token.attrSet("target", "_blank")
     return self.renderToken(tokens, idx, options, env)
 
 
@@ -246,7 +249,7 @@ def _sanitize(html: str, headings: set[str]) -> str:
         tags=_TAGS | headings,
         # "*" replaces nh3's default lang and title on every tag.
         attributes={"*": set(), "a": {"href"}, "ol": {"start"}},
-        tag_attribute_values={"a": {"rel": {EXTERNAL_REL}}},
+        tag_attribute_values={"a": {"rel": {EXTERNAL_REL}, "target": {"_blank"}}},
         url_schemes=_SCHEMES,
         url_relative=_site_path_or_none,
         link_rel=None,
