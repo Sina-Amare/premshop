@@ -181,7 +181,9 @@ main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any
 /* Compact both columns together so centering does not move whitespace below the copy. */
 .v-hero__inner{padding-block:20px}
 .v-hero h1{font-size:clamp(32px,3.6vw,48px);line-height:1.45;text-wrap:balance}
-.pcard__description{font-size:12px;line-height:1.9;color:var(--v-text);margin:8px 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* A card's tags are its own short words, tinted with the product's colour. At most two rows of 26px; a tag that wraps past them is hidden whole, never cut. */
+.pcard__tags{display:flex;flex-wrap:wrap;gap:6px;max-block-size:58px;margin:10px 0 4px;padding:0;overflow:hidden;list-style:none}
+.pcard__tags li{max-inline-size:100%;padding-inline:10px;border:1px solid color-mix(in oklab,var(--brand,var(--v-accent)) 22%,white);border-radius:999px;background:color-mix(in oklab,var(--brand,var(--v-accent)) 8%,white);color:var(--v-ink);font-size:12px;font-weight:600;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .v-hero__eyebrow{margin:0 0 10px;font-size:14px;font-weight:600;line-height:1.8;text-wrap:balance;color:var(--v-text)}
 .v-hero__proof{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0 0 26px;padding:0;list-style:none;font-size:13px;line-height:1.8;color:var(--v-text)}
 .v-hero__deal{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 0 18px;padding:4px 12px;border-radius:999px;background:var(--v-mint);color:var(--v-accent);font-size:13px;font-weight:600;line-height:1.6}.v-hero__deal:hover{text-decoration:underline}.v-hero__deal .v-icon{flex:none;width:16px;height:16px}
@@ -2055,7 +2057,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .v-offers-band .v-section__head.v-offer-banner,.v-dept .v-section__head.v-dept-banner{margin-inline:8px}
   :is(.v-offers-band,.v-dept) .v-track{grid-auto-columns:calc((100% - 20px)/2.12);gap:10px;padding-inline:10px;scroll-padding-inline:10px}
   :is(.v-offers-band,.v-dept) .v-rail-foot{padding-inline:12px}
-  :is(.v-offers-band,.v-dept) .v-track .pcard__description{display:none}
+  :is(.v-offers-band,.v-dept) .v-track .pcard__tags{margin-block:8px 2px}
   :is(.v-offers-band,.v-dept) .v-track .pcard__body,:is(.v-offers-band,.v-dept) .v-track .pcard__foot{padding:10px 11px}
   :is(.v-offers-band,.v-dept) .v-track .pcard__name{font-size:14px;line-height:1.6}
   :is(.v-offers-band,.v-dept) .v-track .pcard__terms{margin-top:4px;font-size:12px}

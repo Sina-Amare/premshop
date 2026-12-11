@@ -188,3 +188,34 @@ def test_the_hero_states_the_deepest_running_discount_as_a_number(client, offers
     offers.plans.update(promo_price=None, promo_ends_at=None)
     hero = client.get(reverse("home")).content.decode().split('class="v-hero__actions"', 1)[0]
     assert "v-hero__deal" not in hero
+
+
+def test_a_card_shows_its_own_tags_and_never_the_description(offers):
+    offers.short_description = "یک جمله‌ی معرفی برای زیر نام محصول."
+    offers.card_tags = "نوشتن متن، Projects ,  ، تحلیل فایل"
+    body = render_to_string("catalog/_card.html", {"product": offers})
+    assert re.findall(
+        r"<li>(.*?)</li>", body.split('class="pcard__tags"', 1)[1].split("</ul>")[0]
+    ) == [
+        "نوشتن متن",
+        "<bdi>Projects</bdi>",
+        "تحلیل فایل",
+    ]
+    assert offers.short_description not in body
+    offers.card_tags = ""
+    assert "pcard__tags" not in render_to_string("catalog/_card.html", {"product": offers})
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("card_tags", "یک، دو، سه، چهار"),
+        ("card_tags", "برچسبی که از بیست کاراکتر بلندتر است"),
+        ("short_description", "الف" * 91),
+    ],
+)
+def test_card_tags_and_the_line_under_the_name_stay_short(offers, field, value):
+    setattr(offers, field, value)
+    with pytest.raises(ValidationError) as refused:
+        offers.full_clean()
+    assert field in refused.value.message_dict

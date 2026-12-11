@@ -710,7 +710,7 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                 ]
             },
         ),
-        (_("توضیحات محصول"), {"fields": ["short_description", "usage_notes"]}),
+        (_("توضیحات محصول"), {"fields": ["short_description", "card_tags", "usage_notes"]}),
         (
             _("شرایط و بررسی اطلاعات"),
             {

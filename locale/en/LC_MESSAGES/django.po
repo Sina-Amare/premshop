@@ -3138,3 +3138,21 @@ msgstr "%(days)s d %(hours)s h"
 
 msgid "۲۸ روز پس از تحویل"
 msgstr "28 days after delivery"
+
+msgid "برچسب‌های کارت"
+msgstr "Card tags"
+
+msgid "تا ۳ برچسب کوتاه برای کارت محصول. برچسب‌ها را با «،» از هم جدا کنید."
+msgstr "Up to 3 short tags for the product card, separated by commas."
+
+msgid "روی کارت محصول، زیر نام آن دیده می‌شوند."
+msgstr "Shown on the product card, under its name."
+
+msgid "تا ۳ برچسب می‌توانید بنویسید."
+msgstr "You can write up to 3 tags."
+
+msgid "هر برچسب را تا ۲۰ کاراکتر بنویسید."
+msgstr "Keep each tag to 20 characters."
+
+msgid "تا ۹۰ کاراکتر می‌توانید بنویسید."
+msgstr "You can write up to 90 characters."

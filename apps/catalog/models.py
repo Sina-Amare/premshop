@@ -27,7 +27,12 @@ from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import TrigramWordSimilarity
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.files.base import ContentFile
-from django.core.validators import RegexValidator, URLValidator, validate_slug
+from django.core.validators import (
+    MaxLengthValidator,
+    RegexValidator,
+    URLValidator,
+    validate_slug,
+)
 from django.db import models, transaction
 from django.db.models import Count, F, Q
 from django.db.models.expressions import CombinedExpression
@@ -238,6 +243,19 @@ class ReencodedImageField(models.ImageField):
 
 
 TELEGRAM_PREFIX = "https://t.me/"
+
+
+def card_tag_list(value: str) -> list[str]:
+    """The tags an operator wrote, split on a Persian or a Latin comma."""
+    return [tag for tag in (part.strip() for part in re.split("[،,]", value)) if tag]
+
+
+def validate_card_tags(value: str) -> None:
+    tags = card_tag_list(value)
+    if len(tags) > 3:
+        raise ValidationError(_("تا ۳ برچسب می‌توانید بنویسید."))
+    if any(len(tag) > 20 for tag in tags):
+        raise ValidationError(_("هر برچسب را تا ۲۰ کاراکتر بنویسید."))
 
 
 def validate_banner_target(value: str) -> None:
@@ -694,6 +712,7 @@ class Product(ChecksNameTheirField, models.Model):
     PAGE_TEXT: ClassVar[tuple[str, ...]] = (
         "name",
         "short_description",
+        "card_tags",
         "usage_notes",
         "refund_note",
         "delivery_note",
@@ -729,12 +748,23 @@ class Product(ChecksNameTheirField, models.Model):
         ),
     )
     # Plain text, never Markdown: with no seo_description it is the meta description.
+    # It sits under the name beside the logo, so it is held to one short sentence.
     short_description = models.CharField(
         _("جمع‌بندی یک‌خطی"),
         max_length=300,
         blank=True,
         default="",
+        validators=[MaxLengthValidator(90, _("تا ۹۰ کاراکتر می‌توانید بنویسید."))],
         help_text=_("یک جمله: محصول برای خریدار چه می‌کند و به کار چه کسی می‌آید."),
+    )
+    # The card's own words, never the description cut short: a card is scanned, not read.
+    card_tags = models.CharField(
+        _("برچسب‌های کارت"),
+        max_length=100,
+        blank=True,
+        default="",
+        validators=[validate_card_tags],
+        help_text=_("تا ۳ برچسب کوتاه برای کارت محصول. برچسب‌ها را با «،» از هم جدا کنید."),
     )
     # Off the form and off the page: 0020 moved it into a «متن آزاد» section.
     # The column stays until that migration no longer needs reversing.
@@ -1067,6 +1097,10 @@ class Product(ChecksNameTheirField, models.Model):
         if self.delivery_note:
             return self.delivery_note
         return f"تا {to_persian_digits(self.delivery_hours)} ساعت"
+
+    @property
+    def card_tag_list(self) -> list[str]:
+        return card_tag_list(self.card_tags)
 
     @property
     def delivery_sentence(self) -> str:
