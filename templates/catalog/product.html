@@ -44,17 +44,6 @@
   </header>
 
   <div class="pdp__main">
-    {% if not snapshot and sections %}
-      <nav class="pdp__jump" aria-label="بخش‌های محصول">
-        {% for section in sections %}
-          {% if section.kind != "before_buying" %}
-            {% if section.title or section.kind != "free" %}<a href="#section-{{ section.pk }}" data-section-kind="{{ section.kind }}">{{ section.title|default:section.get_kind_display|bdi }}</a>{% endif %}
-          {% endif %}
-        {% endfor %}
-        {% if before_buying_shown %}<a href="#before-buying" data-section-kind="before_buying">پیش از خرید</a>{% endif %}
-        <a href="#questions-title">سؤال‌های پرتکرار</a>
-      </nav>
-    {% endif %}
     {% comment %}
     The ledger keeps short answers still. Renewal is left out where the product does not
     renew, because absence claims nothing and «قابل تمدید نیست» would.
@@ -66,6 +55,26 @@
       {% if product.renewable %}<div data-preview-field="renewable" class="fact"><dt class="fact__k">تمدید</dt><dd class="fact__v">روی همین اکانت، با قیمت روز</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='renewable' %}{% endif %}
     </dl>
 
+    {% if not snapshot %}
+      {% if sections or before_buying_shown or specs or product_reviews %}
+        <nav class="pdp__index" aria-labelledby="product-index">
+          <div class="pdp__index-title" id="product-index">در این صفحه</div>
+          <ul class="pdp__index-list">
+            {% for section in sections %}
+              {% if section.kind != "before_buying" %}
+                {% if section.title or section.kind != "free" %}
+                  <li><a href="#section-{{ section.pk }}"><span>{{ section.title|default:section.get_kind_display|bdi }}</span></a></li>
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if before_buying_shown %}<li><a href="#before-buying"><span>پیش از خرید</span></a></li>{% endif %}
+            {% if specs %}<li><a href="#product-specs"><span>مشخصات</span></a></li>{% endif %}
+            {% if product_reviews %}<li><a href="#product-reviews"><span>نظر خریداران</span></a></li>{% endif %}
+            <li><a href="#questions-title"><span>سؤال‌های پرتکرار</span></a></li>
+          </ul>
+        </nav>
+      {% endif %}
+    {% endif %}
 
     {% comment %}The operator's sections in the operator's order; «پیش از خرید» has a fixed place below.{% endcomment %}
     {% if snapshot %}<div data-preview-target="sections">{% endif %}
@@ -76,7 +85,7 @@
 
     {# The full table after the benefits: what the product does sells, the specs confirm; key specs are chips above. #}
     {% if specs or snapshot %}
-    <section class="pdp__section">
+    <section class="pdp__section" id="product-specs">
       <h2 class="pdp__h2">مشخصات</h2>
       <table data-preview-target="specs" class="table spec">
         <tbody>
