@@ -2,8 +2,8 @@
   <video controls playsinline preload="none" width="1920" height="1080" poster="{{ demo.poster }}" aria-label="{{ title }}">
     <source src="{{ demo.video }}" type="video/mp4">
   </video>
-  <button type="button" class="pdp__demo-play" aria-label="تماشای ویدیو: {{ title }}{% if demo.duration %} ({{ demo.duration }}){% endif %}" hidden>
+  <button type="button" class="pdp__demo-play" aria-label="تماشای ویدیو: {{ title }}" hidden>
     <span class="pdp__demo-disc" aria-hidden="true"></span>
-    <span class="pdp__demo-pill"><span>تماشای ویدیو</span>{% if demo.duration %}<span class="pdp__demo-dur">{{ demo.duration }}</span>{% endif %}</span>
+    <span class="pdp__demo-pill">تماشای ویدیو</span>
   </button>
 </div>

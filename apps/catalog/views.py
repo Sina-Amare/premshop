@@ -251,17 +251,13 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
     before_buying = next((s for s in sections if s.kind == "before_buying"), None)
     demos = {}
     if obj.slug == "chatgpt-plus":
-        for kind, name, duration in (
-            ("benefits", "work-demo", "۴۵ ثانیه"),
-            ("includes", "codex-demo", "۴۴ ثانیه"),
-        ):
+        for kind, name in (("benefits", "work-demo"), ("includes", "codex-demo")):
             path = f"videos/chatgpt-plus/{name}.mp4"
             if default_storage.exists(path):
                 poster_path = f"videos/chatgpt-plus/{name}.webp"
                 demos[kind] = {
                     "video": _versioned_media_url(path),
                     "poster": _versioned_media_url(poster_path),
-                    "duration": duration,
                 }
     return {
         "product": obj,
