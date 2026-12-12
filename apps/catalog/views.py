@@ -231,6 +231,15 @@ def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> Htt
     return response
 
 
+def _versioned_media_url(path: str) -> str:
+    url = default_storage.url(path)
+    try:
+        stamp = int(default_storage.get_modified_time(path).timestamp())
+    except (NotImplementedError, OSError):
+        return url
+    return f"{url}?v={stamp}"
+
+
 def product_context(obj: Product, *, related: list[Product] | None = None) -> dict[str, object]:
     plans = list(obj.plans.all())  # prefetched: available and not, so the disabled state can render
     available = [p for p in plans if p.is_in_stock]
@@ -245,9 +254,10 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
         for kind, name in (("benefits", "work-demo"), ("includes", "codex-demo")):
             path = f"videos/chatgpt-plus/{name}.mp4"
             if default_storage.exists(path):
+                poster_path = f"videos/chatgpt-plus/{name}.webp"
                 demos[kind] = {
-                    "video": default_storage.url(path),
-                    "poster": default_storage.url(f"videos/chatgpt-plus/{name}.webp"),
+                    "video": _versioned_media_url(path),
+                    "poster": _versioned_media_url(poster_path),
                 }
     return {
         "product": obj,
