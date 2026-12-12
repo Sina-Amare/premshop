@@ -168,8 +168,9 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
 html body a:any-link,html body a:any-link:is(:hover,:focus-visible){text-decoration:none}
 main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link{
   border:1px solid #b5c4df;border-radius:4px;padding:0 4px;
-  background:var(--v-mint);color:var(--v-accent);font-weight:500;box-decoration-break:clone
+  background:var(--v-mint);color:var(--v-accent);font-weight:500
 }
+main :is(.prose,.rich) p>a:only-child:any-link{display:inline-block;max-width:100%;padding:2px 8px}
 main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:hover{border-color:var(--v-accent);background:#e1e9ff}
 .v-desktop-cats a:not(.v-all):hover,.v-mobile-cats nav a:hover{background:var(--v-mint);color:var(--v-accent)}
 .v-footer nav a:hover{color:#fff;background:#ffffff0d;border-radius:4px}
