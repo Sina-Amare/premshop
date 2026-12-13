@@ -277,6 +277,11 @@ _EXCLUSION_RE = re.compile(
     r"|loss\s+of\s+benefits\s+and\s+no\s+warranty)\b",
     re.I,
 )
+_SCOPED_CAVEAT_RE = re.compile(
+    r"\b(?:if|when|unless|except|for|on|violat\w*|abuse\w*|misuse\w*|kick\w*|delet\w*"
+    r"|beyond|after|using|caused\s+by|related\s+to|in\s+case)\b",
+    re.I,
+)
 _LEADING_NUMBER_RE = re.compile(r"^\d+[.)]\s*")
 _FULL_WARRANTY_RE = re.compile(
     r"\b(?:full\s+warranty|warranty\s*:?\s*full(?:\s+package|\s+duration|\s+time)?)\b", re.I
@@ -1235,11 +1240,26 @@ def _extract_caveat_line(description: str) -> str:
     return ""
 
 
+def _extract_outright_denial_line(description: str) -> str:
+    """Return a description line that denies warranty outright rather than scoping a caveat."""
+    for line in description.splitlines():
+        cleaned = _clean_excerpt_line(line)
+        if (
+            cleaned
+            and _NO_WARRANTY_RE.search(cleaned)
+            and not _EXCLUSION_RE.search(cleaned)
+            and not _SCOPED_CAVEAT_RE.search(cleaned)
+        ):
+            return cleaned[:90]
+    return ""
+
+
 def extract_warranty(name: str, description: str) -> WarrantyInfo:
     """Inspect both name and description and surface supplier wording honestly."""
     name_no = _NO_WARRANTY_RE.search(name)
     desc_no = _NO_WARRANTY_RE.search(description)
     desc_excl = _EXCLUSION_RE.search(description)
+    outright_denial_line = _extract_outright_denial_line(description) if desc_no else ""
     name_full = _FULL_WARRANTY_RE.search(name)
     desc_full = _FULL_WARRANTY_RE.search(description)
     name_durs = _extract_duration_days(name)
@@ -1248,8 +1268,11 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
 
     distinct_hours = {hours for hours, _days, _label in all_durs}
     duration_conflict = len(distinct_hours) > 1
+    denied_outright = bool(name_no or outright_denial_line)
     min_days = (
-        min(days for _hours, days, _label in all_durs) if (all_durs and not name_no) else None
+        min(days for _hours, days, _label in all_durs)
+        if (all_durs and not denied_outright)
+        else None
     )
 
     # Build concise verbatim snippets covering stated durations, conflicts, and caveats.
@@ -1285,6 +1308,8 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
             _add_snippet(name_no.group(0))
 
     has_positive_claim = bool(all_durs or name_full or desc_full)
+    if outright_denial_line and has_positive_claim:
+        _add_snippet(outright_denial_line)
     caveat_line = (
         _extract_caveat_line(description) if (desc_excl or (desc_no and has_positive_claim)) else ""
     )
@@ -1302,7 +1327,7 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
 
     if name_no and not all_durs and not name_full and not desc_full:
         return WarrantyInfo(bucket="none", summary=summary, min_days=None)
-    if name_no and has_positive_claim:
+    if (name_no or outright_denial_line) and has_positive_claim:
         return WarrantyInfo(bucket="conditional", summary=summary, min_days=None)
     if desc_excl or duration_conflict or (desc_no and has_positive_claim):
         return WarrantyInfo(bucket="conditional", summary=summary, min_days=min_days)

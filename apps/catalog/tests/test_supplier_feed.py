@@ -549,7 +549,7 @@ class TestRetryAfterAndParsing:
         snap = SupplierSnapshot.objects.create(
             key="primary",
             currency="USD",
-            item_count=4,
+            item_count=6,
             fetched_at=timezone.now(),
             items=[
                 {
@@ -581,8 +581,36 @@ class TestRetryAfterAndParsing:
                     "purchase_requirements": {},
                 },
                 {
-                    "product_id": "downgrade-28-to-24h",
+                    "product_id": "outright-denied-28",
                     "source_index": 2,
+                    "name": "Contradicted Plan (28D warranty)",
+                    "description": "No warranty.",
+                    "product_type": "account",
+                    "price_amount": "9",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 1,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "title-denied-desc-28",
+                    "source_index": 3,
+                    "name": "Basic Plan (No Warranty)",
+                    "description": "Warranty: 28 days.",
+                    "product_type": "account",
+                    "price_amount": "7",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 1,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "downgrade-28-to-24h",
+                    "source_index": 4,
                     "name": "Mismatch Plan (28D warranty)",
                     "description": "Actual coverage: 24H warranty only.",
                     "product_type": "slot",
@@ -596,7 +624,7 @@ class TestRetryAfterAndParsing:
                 },
                 {
                     "product_id": "short-full",
-                    "source_index": 3,
+                    "source_index": 5,
                     "name": "API 1 Day - full warranty",
                     "description": "Valid for 1 day.",
                     "product_type": "account",
@@ -617,6 +645,15 @@ class TestRetryAfterAndParsing:
         by_id = {item["product_id"]: item for item in items_28}
         assert by_id["clean-28"]["warranty_bucket"] == "days_28_plus"
         assert by_id["cond-28"]["warranty_bucket"] == "conditional"
+
+        cond_items, _ = query_snapshot_items(snap, warranty="conditional")
+        cond_by_id = {item["product_id"]: item for item in cond_items}
+        assert "outright-denied-28" in cond_by_id
+        assert cond_by_id["outright-denied-28"]["warranty_min_days"] is None
+        assert "28D warranty" in cond_by_id["outright-denied-28"]["warranty_summary"]
+        assert "No warranty." in cond_by_id["outright-denied-28"]["warranty_summary"]
+        assert "title-denied-desc-28" in cond_by_id
+        assert cond_by_id["title-denied-desc-28"]["warranty_min_days"] is None
 
 
 @pytest.mark.django_db
