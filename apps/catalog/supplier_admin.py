@@ -130,12 +130,28 @@ def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpRe
 
 
 def _avatar_url(snapshot: SupplierSnapshot | None) -> str:
-    if snapshot is None or not snapshot.avatar:
+    if snapshot is None or not snapshot.avatar_sha256:
         return ""
-    try:
-        return str(snapshot.avatar.url)
-    except ValueError:
-        return ""
+    base = reverse("admin:catalog_product_supplier_avatar", kwargs={"supplier_key": snapshot.key})
+    return f"{base}?v={snapshot.avatar_sha256[:12]}"
+
+
+def supplier_avatar_view(
+    admin_instance: Any, request: HttpRequest, *, supplier_key: str
+) -> HttpResponse:
+    """Serve one private supplier avatar exclusively to authenticated owners."""
+    _require_owner(request)
+    if request.method not in ("GET", "HEAD"):
+        return HttpResponseNotAllowed(["GET", "HEAD"])
+    payload = supplier_feed.get_supplier_avatar(supplier_key)
+    if payload is None:
+        raise Http404
+    raw_bytes, mime = payload
+    response = HttpResponse(raw_bytes if request.method == "GET" else b"", content_type=mime)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    response["Content-Disposition"] = "inline"
+    return _private(response)
 
 
 def _supplier_card_data(snapshot: SupplierSnapshot, *, index: int) -> dict[str, Any]:

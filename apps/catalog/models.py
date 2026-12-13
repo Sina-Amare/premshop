@@ -15,12 +15,14 @@ order snapshot. The same definition is used by every money column in the project
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 from collections.abc import Callable, Collection, Iterator
 from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 from typing import Any, ClassVar, cast
 
 from django.contrib.postgres.indexes import GinIndex
@@ -215,6 +217,39 @@ def reencoded(file: Any, max_side: int) -> tuple[ContentFile[bytes], str]:
     else:
         image.save(out, "JPEG", quality=85, optimize=True, progressive=True, **extra)
     return ContentFile(out.getvalue()), secrets.token_hex(8) + IMAGE_SUFFIXES[kind]
+
+
+_AVATAR_MIME_BY_SUFFIX: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+
+def encode_private_avatar(file: Any, *, max_side: int = 256) -> tuple[bytes, str, str]:
+    """Validate and re-encode an uploaded avatar into private DB-ready bytes, mime, and sha256."""
+    size = getattr(file, "size", None)
+    if size is not None and size > MAX_UPLOAD_BYTES:
+        raise ValidationError(_("حداکثر حجم تصویر ۵ مگابایت است."))
+    try:
+        file.seek(0)
+        with Image.open(file) as image:
+            kind, (width, height) = image.format, image.size
+            if kind in IMAGE_SUFFIXES and width * height <= MAX_UPLOAD_PIXELS:
+                image.load()
+    except OSError, SyntaxError, Image.DecompressionBombError:
+        kind, width, height = None, 0, 0
+    finally:
+        file.seek(0)
+    if kind not in IMAGE_SUFFIXES:
+        raise ValidationError(_("این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است."))
+    if width * height > MAX_UPLOAD_PIXELS:
+        raise ValidationError(_("ابعاد تصویر بیشتر از ۲۵ مگاپیکسل است."))
+    content_file, generated_name = reencoded(file, max_side)
+    raw_bytes = content_file.read()
+    suffix = Path(generated_name).suffix.lower()
+    mime = _AVATAR_MIME_BY_SUFFIX.get(suffix, "image/jpeg")
+    return raw_bytes, mime, hashlib.sha256(raw_bytes).hexdigest()
 
 
 class ReencodedImageField(models.ImageField):
@@ -1811,12 +1846,9 @@ class SupplierSnapshot(models.Model):
     external_id = models.CharField(_("شناسه‌ی عددی"), max_length=64, blank=True, default="")
     language = models.CharField(_("زبان"), max_length=24, blank=True, default="")
     notes = models.TextField(_("توضیحات"), blank=True, default="")
-    avatar = ReencodedImageField(
-        _("تصویر"),
-        upload_to="suppliers/",
-        blank=True,
-        max_side=256,
-    )
+    avatar_data = models.BinaryField(_("داده‌ی تصویر"), blank=True, default=b"")
+    avatar_mime = models.CharField(_("نوع تصویر"), max_length=32, blank=True, default="")
+    avatar_sha256 = models.CharField(_("اثر انگشت تصویر"), max_length=64, blank=True, default="")
     sort_order = models.PositiveSmallIntegerField(_("ترتیب نمایش"), default=10)
     usdt_rate_toman = MoneyField(
         verbose_name=_("نرخ تتر (تومان)"),

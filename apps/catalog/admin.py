@@ -732,13 +732,26 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
     ]
 
     def get_urls(self) -> Any:
-        from apps.catalog.supplier_admin import supplier_catalog_view, supplier_directory_view
+        from apps.catalog.supplier_admin import (
+            supplier_avatar_view,
+            supplier_catalog_view,
+            supplier_directory_view,
+        )
 
         return [
             path(
                 "supplier/",
                 self.admin_site.admin_view(lambda request: supplier_directory_view(self, request)),
                 name="catalog_product_supplier",
+            ),
+            path(
+                "supplier/<slug:supplier_key>/avatar/",
+                self.admin_site.admin_view(
+                    lambda request, supplier_key: supplier_avatar_view(
+                        self, request, supplier_key=supplier_key
+                    )
+                ),
+                name="catalog_product_supplier_avatar",
             ),
             path(
                 "supplier/<slug:supplier_key>/",

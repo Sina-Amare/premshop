@@ -31,7 +31,7 @@ from django.utils import timezone
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog.models import SupplierSnapshot
+from apps.catalog.models import SupplierSnapshot, encode_private_avatar
 from apps.core import formatting
 
 logger = logging.getLogger(__name__)
@@ -795,11 +795,25 @@ def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
 
 def list_suppliers() -> list[SupplierSnapshot]:
     """Return all configured supplier profiles in operator display order."""
-    return list(SupplierSnapshot.objects.order_by("sort_order", "id"))
+    return list(SupplierSnapshot.objects.defer("avatar_data").order_by("sort_order", "id"))
 
 
 def get_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot | None:
-    return SupplierSnapshot.objects.filter(key=key).first()
+    return SupplierSnapshot.objects.defer("avatar_data").filter(key=key).first()
+
+
+_ALLOWED_AVATAR_MIMES = frozenset({"image/png", "image/jpeg", "image/webp"})
+
+
+def get_supplier_avatar(key: str) -> tuple[bytes, str] | None:
+    """Return private re-encoded avatar bytes and MIME type for one supplier."""
+    row = SupplierSnapshot.objects.filter(key=key).values_list("avatar_data", "avatar_mime").first()
+    if row is None:
+        return None
+    raw_data, mime = row
+    if not raw_data or mime not in _ALLOWED_AVATAR_MIMES:
+        return None
+    return bytes(raw_data), str(mime)
 
 
 def is_api_configured_for(key: str) -> bool:
@@ -879,6 +893,12 @@ def create_supplier(
     else:
         cleaned_key = _next_supplier_key(clean_name or clean_handle)
 
+    avatar_data = b""
+    avatar_mime = ""
+    avatar_sha256 = ""
+    if avatar:
+        avatar_data, avatar_mime, avatar_sha256 = encode_private_avatar(avatar)
+
     existing_count = SupplierSnapshot.objects.count()
     row = SupplierSnapshot(
         key=cleaned_key,
@@ -888,10 +908,11 @@ def create_supplier(
         external_id=clean_ext,
         language=clean_lang,
         notes=clean_notes,
+        avatar_data=avatar_data,
+        avatar_mime=avatar_mime,
+        avatar_sha256=avatar_sha256,
         sort_order=(existing_count + 1) * 10,
     )
-    if avatar:
-        row.avatar = avatar
     row.full_clean()
     row.save()
     return row
@@ -921,6 +942,10 @@ def update_supplier_profile(
     clean_lang = _clean_profile_text(language, max_len=24, field_label=_("زبان"))
     clean_notes = _clean_profile_text(notes, max_len=2000, field_label=_("توضیحات"))
 
+    encoded_avatar: tuple[bytes, str, str] | None = None
+    if avatar:
+        encoded_avatar = encode_private_avatar(avatar)
+
     with transaction.atomic():
         row = _get_or_create_locked_snapshot(key)
         row.display_name = clean_name
@@ -930,14 +955,17 @@ def update_supplier_profile(
         row.language = clean_lang
         row.notes = clean_notes
         updated_fields = ["display_name", "kind", "handle", "external_id", "language", "notes"]
-        if avatar:
-            row.avatar = avatar
-            updated_fields.append("avatar")
-        elif clear_avatar and row.avatar:
-            row.avatar = ""
-            updated_fields.append("avatar")
+        if encoded_avatar is not None:
+            row.avatar_data, row.avatar_mime, row.avatar_sha256 = encoded_avatar
+            updated_fields.extend(["avatar_data", "avatar_mime", "avatar_sha256"])
+        elif clear_avatar and (row.avatar_sha256 or row.avatar_data):
+            row.avatar_data = b""
+            row.avatar_mime = ""
+            row.avatar_sha256 = ""
+            updated_fields.extend(["avatar_data", "avatar_mime", "avatar_sha256"])
         row.full_clean(
             exclude=[
+                "avatar_data",
                 "usdt_rate_toman",
                 "items",
                 "item_count",

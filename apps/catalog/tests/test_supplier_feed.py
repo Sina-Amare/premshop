@@ -1667,7 +1667,7 @@ class TestSupplierPanelView:
         assert "@example_primary_bot" in dir_html
         assert "1234567890" in dir_html
 
-        # Add a second supplier with a valid PNG avatar uploaded through ReencodedImageField.
+        # Add a second supplier with a valid PNG avatar stored privately (never in MEDIA_ROOT).
         buf = io.BytesIO()
         Image.new("RGB", (64, 64), color=(36, 89, 211)).save(buf, format="PNG")
         avatar = SimpleUploadedFile("bot.png", buf.getvalue(), content_type="image/png")
@@ -1689,7 +1689,76 @@ class TestSupplierPanelView:
         second = SupplierSnapshot.objects.exclude(key="primary").get()
         assert second.display_name == "Second Site Supplier"
         assert second.kind == SupplierSnapshot.Kind.WEBSITE
-        assert second.avatar
+        assert second.avatar_sha256
+        assert second.avatar_mime == "image/png"
+        # No file may touch public MEDIA_ROOT.
+        media_dir = tmp_path / "media"
+        assert not media_dir.exists() or not list(media_dir.rglob("*"))
+
+        # Verify owner-only authorization on the avatar route itself.
+        from django.contrib.auth.models import Permission
+        from django.test import Client as DjangoClient
+
+        avatar_url = reverse(
+            "admin:catalog_product_supplier_avatar", kwargs={"supplier_key": second.key}
+        )
+        anon = DjangoClient()
+        anon_resp = anon.get(avatar_url)
+        assert anon_resp.status_code == 302
+        assert reverse("admin:login") in anon_resp["Location"]
+
+        storefront_client = DjangoClient()
+        storefront_client.force_login(owner, backend="apps.accounts.backends.CodeSignInBackend")
+        sf_resp = storefront_client.get(avatar_url)
+        assert sf_resp.status_code == 302
+        assert reverse("admin:login") in sf_resp["Location"]
+
+        staff_editor = User.objects.create_user(phone="09120000195", is_staff=True)
+        staff_editor.user_permissions.set(
+            Permission.objects.filter(codename__in=["view_product", "change_product"])
+        )
+        staff_client = DjangoClient()
+        staff_client.force_login(staff_editor, backend=PASSWORD_BACKEND)
+        assert staff_client.get(avatar_url).status_code == 403
+
+        owner_avatar_resp = client.get(avatar_url)
+        assert owner_avatar_resp.status_code == 200
+        assert owner_avatar_resp["Content-Type"] == "image/png"
+        assert "no-store" in owner_avatar_resp.headers.get("Cache-Control", "")
+        assert owner_avatar_resp.headers.get("X-Content-Type-Options") == "nosniff"
+        assert owner_avatar_resp.content.startswith(b"\x89PNG")
+
+        # Clearing the avatar retires it immediately (404 even for owner).
+        second_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": second.key}
+        )
+        clear_resp = client.post(
+            second_url,
+            {
+                "action": "update_profile",
+                "display_name": "Second Site Supplier",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "clear_avatar": "1",
+            },
+        )
+        assert clear_resp.status_code == 302
+        assert client.get(avatar_url).status_code == 404
+
+        # Hostile SVG upload is refused without changing stored avatar state.
+        svg_bad = SimpleUploadedFile(
+            "evil.svg", b"<svg onload='alert(1)'></svg>", content_type="image/svg+xml"
+        )
+        bad_resp = client.post(
+            second_url,
+            {
+                "action": "update_profile",
+                "display_name": "Second Site Supplier",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "avatar": svg_bad,
+            },
+        )
+        assert bad_resp.status_code == 200
+        assert not SupplierSnapshot.objects.get(key=second.key).avatar_sha256
 
         # Non-primary supplier must NEVER invoke upstream HTTP using primary credentials.
         monkeypatch.setattr(
@@ -1697,9 +1766,6 @@ class TestSupplierPanelView:
             lambda **kw: (_ for _ in ()).throw(
                 AssertionError("non-primary must not call primary API")
             ),
-        )
-        second_url = reverse(
-            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": second.key}
         )
         ref_resp = client.post(second_url, {"action": "refresh"}, follow=True)
         assert ref_resp.status_code == 200

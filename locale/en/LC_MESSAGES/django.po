@@ -3598,6 +3598,15 @@ msgstr "Manual / other"
 msgid "تصویر پروفایل"
 msgstr "Profile image"
 
+msgid "داده‌ی تصویر"
+msgstr "Avatar data"
+
+msgid "نوع تصویر"
+msgstr "Avatar MIME type"
+
+msgid "اثر انگشت تصویر"
+msgstr "Avatar digest"
+
 msgid "افزودن تأمین‌کننده"
 msgstr "Add supplier"
 
