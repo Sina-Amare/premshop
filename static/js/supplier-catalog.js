@@ -152,6 +152,13 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const MAX_QUERY_CODEPOINTS = 120;
+
+    const clampQuery = (value) =>
+      Array.from(String(value || '').trim())
+        .slice(0, MAX_QUERY_CODEPOINTS)
+        .join('');
+
     const foldForMatch = (value) =>
       String(value || '')
         .normalize('NFC')
@@ -231,7 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const activePill = sectionPills.find((p) => p.getAttribute('aria-current') === 'true');
     const state = {
       section: activePill ? activePill.dataset.sectionPill || 'all' : 'all',
-      q: searchInput ? searchInput.value.trim() : '',
+      q: searchInput ? clampQuery(searchInput.value) : '',
       stock: stockSelect ? stockSelect.value : 'all',
       warranty: warrantySelect ? warrantySelect.value : 'all',
       type: typeSelect ? typeSelect.value : 'all',
@@ -394,12 +401,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     filterForm.addEventListener('submit', (event) => {
       event.preventDefault();
-      state.q = searchInput ? searchInput.value.trim() : '';
+      state.q = searchInput ? clampQuery(searchInput.value) : '';
       applyFilters();
     });
     if (searchInput) {
       searchInput.addEventListener('input', () => {
-        state.q = searchInput.value.trim();
+        state.q = clampQuery(searchInput.value);
         applyFilters();
       });
     }

@@ -119,11 +119,11 @@ def _read_filters(request: HttpRequest) -> dict[str, str]:
 
 def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpResponse:
     base = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key})
-    params = {
-        key: request.GET.get(key, "").strip()
-        for key in FILTER_QUERY_KEYS
-        if request.GET.get(key, "").strip()
-    }
+    params: dict[str, str] = {}
+    for key in FILTER_QUERY_KEYS:
+        raw = request.GET.get(key, "").strip()
+        if raw:
+            params[key] = raw[:120] if key == "q" else raw
     if params:
         return redirect(f"{base}?{urlencode(params)}")
     return redirect(base)

@@ -438,3 +438,89 @@ def test_english_drop_confirmation_warning_has_no_overflow_at_320px(browser, liv
         assert overflow <= 1, f"English drop warning overflowed by {overflow}px at 320px"
     finally:
         context.close()
+
+
+def test_long_search_clamps_by_unicode_code_points_matching_server_reload(
+    live_server,
+    browser,
+):
+    """Queries over 120 code points clamp identically in Chromium and Django before reload."""
+    from urllib.parse import parse_qs, urlparse
+
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog.models import SupplierSnapshot
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    ascii_120 = "a" * 120
+    astral_120 = ("b" * 119) + "\U0001f680"  # 120 code points, 121 UTF-16 code units
+    SupplierSnapshot.objects.create(
+        key="primary",
+        currency="USD",
+        item_count=2,
+        fetched_at=timezone.now(),
+        items=[
+            {
+                "product_id": "long-ascii",
+                "source_index": 0,
+                "name": f"Plan {ascii_120}",
+                "description": "",
+                "product_type": "account",
+                "price_amount": "5.00",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": 2,
+                "sold": 1,
+                "promotions": [],
+                "purchase_requirements": {},
+            },
+            {
+                "product_id": "long-astral",
+                "source_index": 1,
+                "name": f"Plan {astral_120}",
+                "description": "",
+                "product_type": "account",
+                "price_amount": "6.00",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": 2,
+                "sold": 1,
+                "promotions": [],
+                "purchase_requirements": {},
+            },
+        ],
+    )
+    operator = User.objects.create_superuser("operator-longq@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.goto(live_server.url + _detail_url())
+
+        # 121-char ASCII query: trailing 'z' must be dropped before matching and URL sync.
+        page.fill("#supplier-q", ascii_120 + "z")
+        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
+        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_hidden()
+        assert parse_qs(urlparse(page.url).query).get("q") == [ascii_120]
+
+        page.reload()
+        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
+        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_hidden()
+
+        # 121-codepoint query containing a non-BMP emoji (122 UTF-16 units) must keep all
+        # 120 code points intact, including the emoji at index 119.
+        page.goto(live_server.url + _detail_url())
+        page.fill("#supplier-q", astral_120 + "z")
+        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_visible()
+        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_hidden()
+        assert parse_qs(urlparse(page.url).query).get("q") == [astral_120]
+
+        page.reload()
+        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_visible()
+        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_hidden()
+    finally:
+        context.close()
