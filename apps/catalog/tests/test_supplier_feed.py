@@ -983,6 +983,61 @@ class TestRefreshConcurrencyAndCoexistence:
         snap = SupplierSnapshot.objects.get(key="primary")
         assert snap.item_count == 0
 
+    def test_claim_expiring_while_waiting_for_publish_lock_refuses_to_publish(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.db import transaction
+
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import (
+            SupplierFeedError,
+            UpstreamResponse,
+            refresh_snapshot,
+        )
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        monkeypatch.setattr("apps.catalog.supplier_feed.CLAIM_TTL_SECONDS", 0.25)
+
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        raw = json.dumps(_synthetic_payload([_synthetic_item(99)])).encode()
+        lock_acquired = threading.Event()
+        holder_errors: list[Exception] = []
+
+        def hold_row_lock() -> None:
+            close_old_connections()
+            try:
+                with transaction.atomic():
+                    SupplierSnapshot.objects.select_for_update().get(key="primary")
+                    lock_acquired.set()
+                    time.sleep(0.45)
+            except Exception as err:  # noqa: BLE001
+                holder_errors.append(err)
+            finally:
+                close_old_connections()
+
+        holder = threading.Thread(target=hold_row_lock)
+
+        def fast_fetch(**kw: Any) -> UpstreamResponse:
+            holder.start()
+            assert lock_acquired.wait(timeout=5.0)
+            return UpstreamResponse(status=200, body=raw)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fast_fetch)
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        holder.join(timeout=5.0)
+        assert not holder_errors
+        assert exc.value.code == "claim_expired"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+
 
 @pytest.mark.django_db
 class TestSupplierCatalogCLI:

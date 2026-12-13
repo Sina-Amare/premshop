@@ -799,10 +799,10 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
     if not url or not api_key:
         raise SupplierNotConfiguredError()
 
-    now = timezone.now()
     token = uuid.uuid4().hex
     with transaction.atomic():
         row = _get_or_create_locked_snapshot()
+        now = timezone.now()
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
@@ -837,11 +837,11 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
     # Phase 3: verify ownership AND unexpired claim before writing.
     # Raise outside transaction.atomic() so recorded error codes, retry_after_until,
     # and cleared refresh tokens actually commit rather than rolling back.
-    finished = timezone.now()
     pending_error: SupplierFeedError | None = None
     published: SupplierSnapshot | None = None
     with transaction.atomic():
         row = _get_or_create_locked_snapshot()
+        finished = timezone.now()
         if (
             row.refresh_token != token
             or row.refresh_expires_at is None
