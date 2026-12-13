@@ -1317,4 +1317,94 @@ class TestSupplierPanelView:
         )
         res_drop = client.post(url, {"action": "refresh"}, follow=True)
         assert SupplierSnapshot.objects.get(key="primary").item_count == 24
-        assert 'name="allow_drop"' in res_drop.content.decode()
+        drop_html = res_drop.content.decode()
+        assert 'name="confirm_drop_token"' in drop_html
+        assert 'name="allow_drop"' not in drop_html
+
+    def test_stale_browser_drop_confirmation_cannot_replace_newer_snapshot(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import re
+
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        owner = User.objects.create_superuser("owner-stale-drop@example.test", phone="09120000191")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier")
+
+        # Seed 24 items, then trigger a suspicious drop in Tab A to obtain its warning token.
+        seed_24 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 25)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=seed_24),
+        )
+        client.post(url, {"action": "refresh"})
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 24
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        res_warn = client.post(url, {"action": "refresh"}, follow=True)
+        match = re.search(r'name="confirm_drop_token"\s+value="([^"]+)"', res_warn.content.decode())
+        assert match is not None
+        stale_token = match.group(1)
+
+        # Tab B refreshes successfully with 30 items, clearing the warning.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        fresh_30 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 31)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=fresh_30),
+        )
+        client.post(url, {"action": "refresh"})
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 30
+
+        # Submitting Tab A's stale confirmation must be refused without calling upstream.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        upstream_called = False
+
+        def fail_if_called(**kw: Any) -> UpstreamResponse:
+            nonlocal upstream_called
+            upstream_called = True
+            return UpstreamResponse(status=200, body=shrunk)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fail_if_called)
+        res_stale = client.post(
+            url,
+            {"action": "refresh", "confirm_drop_token": stale_token},
+            follow=True,
+        )
+        assert res_stale.status_code == 200
+        assert not upstream_called
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 30
+
+        # A fresh drop warning issues a new token that DOES authorize replacement when current.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        res_warn_2 = client.post(url, {"action": "refresh"}, follow=True)
+        match_2 = re.search(
+            r'name="confirm_drop_token"\s+value="([^"]+)"', res_warn_2.content.decode()
+        )
+        assert match_2 is not None
+        current_token = match_2.group(1)
+        assert current_token != stale_token
+
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        client.post(url, {"action": "refresh", "confirm_drop_token": current_token})
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 1

@@ -84,10 +84,10 @@
               {% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).
             {% endif %}
           </p>
-          {% if last_error_code == "suspicious_drop" and configured %}
+          {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
             <form method="post" class="supplier-drop-confirm">
               {% csrf_token %}
-              <input type="hidden" name="allow_drop" value="1">
+              <input type="hidden" name="confirm_drop_token" value="{{ drop_confirm_token }}">
               <button
                 type="submit"
                 name="action"
@@ -95,7 +95,7 @@
                 class="supplier-btn supplier-btn--danger"
                 {% if wait_reason %}disabled{% endif %}
               >
-                {% translate "تأیید و جایگزینی با فهرست جدید" %}
+                {% translate "اجازه‌ی کاهش زیاد در دریافت بعدی" %}
               </button>
             </form>
           {% endif %}

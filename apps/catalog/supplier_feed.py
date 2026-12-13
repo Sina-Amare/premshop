@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import subprocess  # nosec B404
 import sys
 import unicodedata
@@ -81,6 +82,9 @@ ERROR_MESSAGES: dict[str, Any] = {
     "empty_feed": _("فهرست دریافتی خالی بود، بنابراین نسخه‌ی قبلی نگه داشته شد."),
     "suspicious_drop": _(
         "تعداد محصول‌های دریافتی بیش از نصف کاهش یافته است. برای جایگزینی باید دوباره تأیید کنید."
+    ),
+    "stale_drop_confirmation": _(
+        "تأیید کاهش زیاد باطل شده است. اگر هنوز لازم است، دوباره بروزرسانی کنید."
     ),
     "secret_echoed": _("پاسخ دریافتی کلید امنیتی را برگرداند و برای محافظت رد شد."),
     "invalid_payload": _("ساختار داده‌ی تأمین‌کننده معتبر نبود و نسخه‌ی قبلی نگه داشته شد."),
@@ -791,7 +795,21 @@ def save_usdt_rate(rate_toman: int | None) -> SupplierSnapshot:
         return row
 
 
-def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
+def drop_warning_token(snapshot: SupplierSnapshot | None) -> str:
+    """Bind a browser large-drop confirmation to one active warning revision."""
+    if (
+        snapshot is None
+        or snapshot.last_error_code != "suspicious_drop"
+        or snapshot.last_error_at is None
+    ):
+        return ""
+    fetched = snapshot.fetched_at.isoformat() if snapshot.fetched_at is not None else ""
+    return f"{snapshot.last_error_at.isoformat()}|{snapshot.item_count}|{fetched}"
+
+
+def refresh_snapshot(
+    *, allow_drop: bool = False, confirm_drop_token: str | None = None
+) -> SupplierSnapshot:
     """Claim one refresh, fetch and validate outside the DB lock, then publish safely."""
     url = str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
     api_key = str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
@@ -803,6 +821,12 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
     with transaction.atomic():
         row = _get_or_create_locked_snapshot()
         now = timezone.now()
+        if confirm_drop_token is not None:
+            active_drop_token = drop_warning_token(row)
+            if not active_drop_token or not secrets.compare_digest(
+                active_drop_token, confirm_drop_token
+            ):
+                raise SupplierFeedError("stale_drop_confirmation")
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
@@ -871,8 +895,13 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
             pending_error = SupplierFeedError("invalid_payload")
         else:
             items, currency, source_lang = validated
+            drop_authorized = allow_drop or (
+                confirm_drop_token is not None
+                and bool(drop_warning_token(row))
+                and secrets.compare_digest(drop_warning_token(row), confirm_drop_token)
+            )
             if (
-                not allow_drop
+                not drop_authorized
                 and row.item_count >= MAX_ITEM_COUNT_DROP_FLOOR
                 and 2 * len(items) < row.item_count
             ):

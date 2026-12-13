@@ -201,9 +201,13 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     if request.method == "POST":
         action = request.POST.get("action", "")
         if action == "refresh":
-            allow_drop = request.POST.get("allow_drop") == "1"
+            confirm_drop_token = (
+                request.POST["confirm_drop_token"].strip()
+                if "confirm_drop_token" in request.POST
+                else None
+            )
             try:
-                refreshed = supplier_feed.refresh_snapshot(allow_drop=allow_drop)
+                refreshed = supplier_feed.refresh_snapshot(confirm_drop_token=confirm_drop_token)
             except supplier_feed.SupplierFeedError as exc:
                 messages.error(
                     request,
@@ -401,6 +405,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         ),
         "last_error_code": last_error_code,
         "last_error_message": last_error_message,
+        "drop_confirm_token": supplier_feed.drop_warning_token(snapshot),
         "rate_input_value": rate_input_value,
         "rate_error": rate_error,
         "saved_rate": saved_rate,

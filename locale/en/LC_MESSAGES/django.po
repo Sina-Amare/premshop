@@ -3528,6 +3528,12 @@ msgstr "Copy ID"
 msgid "گران‌ترین"
 msgstr "Highest price"
 
+msgid "اجازه‌ی کاهش زیاد در دریافت بعدی"
+msgstr "Allow a large drop on the next fetch"
+
+msgid "تأیید کاهش زیاد باطل شده است. اگر هنوز لازم است، دوباره بروزرسانی کنید."
+msgstr "That large-drop confirmation is no longer valid. Refresh again if you still need it."
+
 msgid "۲۸ روز و بیشتر"
 msgstr "28+ days"
 
