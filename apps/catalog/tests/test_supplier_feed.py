@@ -910,6 +910,36 @@ class TestFeedValidationAndPersistence:
         assert snap.refresh_token == ""
         assert snap.refresh_expires_at is None
 
+    def test_high_precision_price_is_rejected_without_context_rounding(self) -> None:
+        from apps.catalog.supplier_feed import (
+            MAX_PRICE_USD,
+            SupplierFeedError,
+            _canonical_decimal_str,
+            validate_products_payload,
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            _canonical_decimal_str("1.0000000000000000000000000000001", max_value=MAX_PRICE_USD)
+        assert exc.value.code == "invalid_payload"
+
+        # End-to-end JSON payload with high-precision float must also be rejected.
+        raw = (
+            b'{"success":true,"walletCurrency":"USD","lang":"en","products":['
+            b'{"productId":"p-prec","name":"Plan","description":"","productType":"account",'
+            b'"price":{"amount":1.0000000000000000000000000000001,"currency":"USD"},'
+            b'"availability":{"available":1,"sold":0}}]}'
+        )
+        with pytest.raises(SupplierFeedError) as exc2:
+            validate_products_payload(raw)
+        assert exc2.value.code == "invalid_payload"
+
+        assert (
+            _canonical_decimal_str("1.5000000000000000000000000000000", max_value=MAX_PRICE_USD)
+            == "1.5"
+        )
+        assert _canonical_decimal_str("0.0000", max_value=MAX_PRICE_USD) == "0"
+        assert _canonical_decimal_str("100", max_value=MAX_PRICE_USD) == "100"
+
 
 @pytest.mark.django_db(transaction=True)
 class TestRefreshConcurrencyAndCoexistence:

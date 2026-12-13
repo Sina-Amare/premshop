@@ -474,21 +474,31 @@ def _canonical_decimal_str(raw: Any, *, max_value: Decimal, max_places: int = 4)
     elif isinstance(raw, int):
         val = Decimal(raw)
     elif isinstance(raw, str):
+        text = raw.strip()
+        if not text or len(text) > 64:
+            raise SupplierFeedError("invalid_payload")
         try:
-            val = Decimal(raw.strip())
+            val = Decimal(text)
         except InvalidOperation:
             raise SupplierFeedError("invalid_payload") from None
     else:
         raise SupplierFeedError("invalid_payload")
     if not val.is_finite() or val < 0 or val > max_value:
         raise SupplierFeedError("invalid_payload")
-    normalized = val.normalize()
-    exponent = normalized.as_tuple().exponent
-    if not isinstance(exponent, int) or (-exponent) > max_places:
+    sign, digits, exponent = val.as_tuple()
+    if sign or not isinstance(exponent, int):
         raise SupplierFeedError("invalid_payload")
-    if normalized == 0:
+    if not digits or all(d == 0 for d in digits):
         return "0"
-    rendered = format(normalized, "f")
+    trimmed = list(digits)
+    while trimmed and trimmed[-1] == 0:
+        trimmed.pop()
+        exponent += 1
+    while len(trimmed) > 1 and trimmed[0] == 0:
+        trimmed.pop(0)
+    if -exponent > max_places:
+        raise SupplierFeedError("invalid_payload")
+    rendered = format(Decimal((0, tuple(trimmed), exponent)), "f")
     if "." in rendered:
         rendered = rendered.rstrip("0").rstrip(".")
     return rendered
