@@ -97,7 +97,7 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
     if env_header:
         headers.add(env_header)
     env_key = os.environ.get("SUPPLIER_API_KEY", "").strip()
-    if len(env_key) >= 4:
+    if env_key:
         values.add(env_key)
     # Read Django settings only if already configured, preserving zero top-level Django imports.
     django_conf = sys.modules.get("django.conf")
@@ -108,7 +108,7 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
             if hdr:
                 headers.add(hdr)
             key = str(getattr(settings_obj, "SUPPLIER_API_KEY", "") or "").strip()
-            if len(key) >= 4:
+            if key:
                 values.add(key)
     return headers, values
 
@@ -143,7 +143,7 @@ def redact_url(text: str) -> str:
     source = decoded if _PRIVATE_LINK_RE.search(decoded) else text
     redacted = _BOT_TOKEN_RE.sub(REDACTED, _PRIVATE_LINK_RE.sub(r"\1" + REDACTED, source))
     _, secrets = _configured_supplier_secrets()
-    for secret in secrets:
+    for secret in sorted(secrets, key=len, reverse=True):
         if secret in redacted:
             redacted = redacted.replace(secret, REDACTED)
     return redacted
