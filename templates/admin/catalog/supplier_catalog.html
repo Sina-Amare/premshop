@@ -31,13 +31,13 @@
             name="action"
             value="refresh"
             class="supplier-btn supplier-btn--primary"
-            {% if not configured or wait_reason %}disabled{% endif %}
+            {% if not configured %}disabled{% elif wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}
           >{% translate "بروزرسانی فهرست" %}</button>
         </form>
         {% if not configured %}
           <p class="supplier-action-note">{% translate "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید." %}</p>
         {% elif wait_message %}
-          <p class="supplier-action-note">{{ wait_message }}</p>
+          <p class="supplier-action-note" data-supplier-wait-note>{{ wait_message }}</p>
         {% endif %}
       </div>
     </div>
@@ -93,7 +93,7 @@
                 name="action"
                 value="refresh"
                 class="supplier-btn supplier-btn--danger"
-                {% if wait_reason %}disabled{% endif %}
+                {% if wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}
               >
                 {% translate "اجازه‌ی کاهش زیاد در دریافت بعدی" %}
               </button>

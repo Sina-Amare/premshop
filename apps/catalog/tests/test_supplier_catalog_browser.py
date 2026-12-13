@@ -4,6 +4,7 @@ layouts at 320px, 390px, and 1440px across light and dark modes."""
 
 from __future__ import annotations
 
+import datetime
 from decimal import Decimal
 
 import pytest
@@ -149,3 +150,26 @@ def test_responsive_layout_has_no_horizontal_overflow_and_works_without_clipboar
         "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
     )
     assert overflow <= 1, f"horizontal overflow of {overflow}px at width={width}, dark={dark}"
+
+
+def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
+    open_panel, settings
+):
+    settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+    settings.SUPPLIER_API_KEY = "valid-secret"
+    snap = _seed_snapshot(rate=Decimal("90000"))
+    recent = timezone.now() - datetime.timedelta(seconds=18)
+    snap.last_attempted_at = recent
+    snap.last_error_code = "suspicious_drop"
+    snap.last_error_at = recent
+    snap.save(update_fields=["last_attempted_at", "last_error_code", "last_error_at"])
+
+    page = open_panel(reverse("admin:catalog_product_supplier"))
+    refresh_btn = page.locator('form.supplier-refresh-form button[value="refresh"]')
+    confirm_btn = page.locator('form.supplier-drop-confirm button[value="refresh"]')
+    expect(refresh_btn).to_be_disabled()
+    expect(confirm_btn).to_be_disabled()
+
+    # Without reloading the page, both buttons unlock once the 2-second remaining cooldown ends.
+    expect(refresh_btn).to_be_enabled(timeout=4500)
+    expect(confirm_btn).to_be_enabled(timeout=4500)

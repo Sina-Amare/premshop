@@ -101,6 +101,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // Auto-unlock temporary refresh / drop-confirm cooldown buttons once wall-clock wait elapses.
+  const waitButtons = [...document.querySelectorAll('[data-supplier-wait-btn][data-wait-seconds]')];
+  const waitNote = document.querySelector('[data-supplier-wait-note]');
+  if (waitButtons.length > 0) {
+    const initialSeconds = Math.max(
+      ...waitButtons.map((btn) => Number.parseInt(btn.dataset.waitSeconds || '0', 10) || 0),
+    );
+    if (initialSeconds > 0) {
+      const deadline = Date.now() + initialSeconds * 1000;
+      for (const btn of waitButtons) {
+        btn.disabled = true;
+      }
+      const tick = () => {
+        if (Date.now() >= deadline) {
+          window.clearInterval(timer);
+          for (const btn of waitButtons) {
+            btn.disabled = false;
+            delete btn.dataset.waitSeconds;
+          }
+          if (waitNote) waitNote.hidden = true;
+        }
+      };
+      const timer = window.setInterval(tick, 250);
+    }
+  }
+
   for (const toggleBtn of document.querySelectorAll('[data-supplier-toggle-all]')) {
     toggleBtn.addEventListener('click', () => {
       const shouldOpen = toggleBtn.dataset.supplierToggleAll === 'open';

@@ -325,6 +325,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
             and snapshot.refresh_expires_at
             and snapshot.refresh_expires_at > now
         ):
+            wait_seconds = max(1, int((snapshot.refresh_expires_at - now).total_seconds()))
             wait_reason = "refresh_in_progress"
         elif snapshot.last_attempted_at is not None:
             elapsed = (now - snapshot.last_attempted_at).total_seconds()
@@ -401,6 +402,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "type_options": type_options,
         "configured": configured,
         "wait_reason": wait_reason,
+        "wait_seconds": wait_seconds or 0,
         "wait_message": (
             supplier_feed.error_message(wait_reason, wait_seconds=wait_seconds)
             if wait_reason
