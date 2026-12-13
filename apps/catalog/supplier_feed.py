@@ -277,11 +277,181 @@ _EXCLUSION_RE = re.compile(
     r"|loss\s+of\s+benefits\s+and\s+no\s+warranty)\b",
     re.I,
 )
-_SCOPED_CAVEAT_RE = re.compile(
-    r"\b(?:if|when|unless|except|for|on|violat\w*|abuse\w*|misuse\w*|kick\w*|delet\w*"
-    r"|beyond|after|using|caused\s+by|related\s+to|in\s+case)\b",
+_WHOLE_OFFER_DENIAL_RE = re.compile(
+    r"\b(?:no\s+warranty|without\s+warranty|not\s+warrant(?:ied|ed)|not\s+covered)\s+"
+    r"(?:for|on|of)\s+(?:(?:this|the|these|all|any|purchased|entire|whole)\s+)*"
+    r"(?:products?|items?|plans?|packages?|orders?|purchases?|subscriptions?|"
+    r"services?|accounts?|slots?|offers?|all|any|everything|anything|it|this|that)\b",
     re.I,
 )
+_MISUSE_CAVEAT_RE = re.compile(
+    r"\b(?:violat\w*|abuse\w*|misuse\w*|immediate\s+kick|kick\w*\s+from|delet\w*"
+    r"|prohibit\w*|forbidden|forgot\w*|forget\w*|voluntar\w*"
+    r"|frequent\s+(?:access|login)|multiple\s+devices?|too\s+many\s+devices?"
+    r"|changing\s+(?:the\s+)?(?:password|email|2fa|region)|changes\s+account\s+information"
+    r"|leaving\s+(?:the\s+)?(?:family|group)|leave\s+(?:the\s+)?(?:family|group)"
+    r"|unused\s+(?:videos?|balance|credits?)|region\s+errors?|eligibilit\w*"
+    r"|customer\s+cards?|payment\s+methods?|third[- ]party|wrong\s+pass"
+    r"|beyond\s+(?:the\s+)?committed\s+scope|outside\s+the\s+above|besides\s+the\s+two"
+    r"|other\s+errors\s+(?:outside|beyond|besides)"
+    r"|void\s+(?:the\s+)?warranty|not\s+responsible\s+if|loss\s+of\s+benefits"
+    r"|cases\s+not\s+covered)\b",
+    re.I,
+)
+_DENIAL_FOR_TARGET_RE = re.compile(
+    r"\b(?:no\s+warranty|without\s+warranty|not\s+warrant(?:ied|ed)|not\s+covered)\s+"
+    r"(?:for|on)\s+([^.!?,;)\]]+)",
+    re.I,
+)
+_SUBJECT_NOT_COVERED_RE = re.compile(
+    r"([A-Za-z0-9][A-Za-z0-9 &.+/-]{0,60}?)\s+(?:is|are)\s+not\s+covered\b",
+    re.I,
+)
+_SENTENCE_SPLIT_RE = re.compile(r"[;|]+|\.+\s+")
+_CLAUSE_SPLIT_RE = re.compile(r"[,/]+|\s+[–—-]\s+|\)\s*\(|\s*\(")
+_GENERIC_DENIAL_TOKENS = frozenset(
+    {
+        "for",
+        "on",
+        "of",
+        "the",
+        "and",
+        "or",
+        "in",
+        "to",
+        "with",
+        "by",
+        "from",
+        "under",
+        "at",
+        "as",
+        "is",
+        "are",
+        "be",
+        "this",
+        "that",
+        "these",
+        "those",
+        "it",
+        "its",
+        "them",
+        "all",
+        "any",
+        "everything",
+        "anything",
+        "nothing",
+        "else",
+        "other",
+        "others",
+        "entire",
+        "whole",
+        "full",
+        "purchased",
+        "product",
+        "products",
+        "item",
+        "items",
+        "plan",
+        "plans",
+        "package",
+        "packages",
+        "order",
+        "orders",
+        "purchase",
+        "purchases",
+        "subscription",
+        "subscriptions",
+        "service",
+        "services",
+        "account",
+        "accounts",
+        "acc",
+        "slot",
+        "slots",
+        "offer",
+        "offers",
+        "key",
+        "keys",
+        "link",
+        "links",
+        "code",
+        "codes",
+        "cdk",
+        "buyer",
+        "buyers",
+        "customer",
+        "customers",
+        "user",
+        "users",
+        "member",
+        "members",
+        "refund",
+        "refunds",
+        "replacement",
+        "replacements",
+        "warranty",
+        "issue",
+        "issues",
+        "error",
+        "errors",
+        "problem",
+        "problems",
+        "failure",
+        "failures",
+        "ban",
+        "bans",
+        "lock",
+        "locks",
+        "downgrade",
+        "downgrades",
+        "dead",
+        "activation",
+        "delivery",
+        "usage",
+        "use",
+        "loss",
+        "expiration",
+        "expiry",
+        "login",
+        "version",
+        "ver",
+        "number",
+        "numbers",
+        "verification",
+        "tool",
+        "tools",
+        "etc",
+        "plus",
+        "pro",
+        "max",
+        "ultra",
+        "vip",
+        "sale",
+        "basic",
+        "starter",
+        "standard",
+        "premium",
+        "team",
+        "business",
+        "personal",
+        "family",
+        "official",
+        "new",
+        "old",
+        "free",
+        "trial",
+        "month",
+        "months",
+        "day",
+        "days",
+        "year",
+        "years",
+        "hour",
+        "hours",
+    }
+)
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+_DURATION_TOKEN_RE = re.compile(r"^\d+[hdmy]$", re.I)
 _LEADING_NUMBER_RE = re.compile(r"^\d+[.)]\s*")
 _FULL_WARRANTY_RE = re.compile(
     r"\b(?:full\s+warranty|warranty\s*:?\s*full(?:\s+package|\s+duration|\s+time)?)\b", re.I
@@ -1240,35 +1410,111 @@ def _clean_excerpt_line(line: str) -> str:
     return text.strip()
 
 
-def _extract_caveat_line(description: str) -> str:
-    for pattern in (_EXCLUSION_RE, _NO_WARRANTY_RE):
-        for line in description.splitlines():
-            cleaned = _clean_excerpt_line(line)
-            if cleaned and pattern.search(cleaned):
-                return cleaned[:90]
-    return ""
+def _subject_tokens(text: str) -> set[str]:
+    """Extract non-generic identifying tokens (brand/feature names) from a phrase."""
+    tokens: set[str] = set()
+    for raw in _WORD_TOKEN_RE.findall(text.lower()):
+        if len(raw) < 2 or _DURATION_TOKEN_RE.match(raw):
+            continue
+        if raw in _GENERIC_DENIAL_TOKENS:
+            continue
+        tokens.add(raw)
+    return tokens
 
 
-def _extract_outright_denial_line(description: str) -> str:
-    """Return a description line that denies warranty outright rather than scoping a caveat."""
-    for line in description.splitlines():
-        cleaned = _clean_excerpt_line(line)
-        if (
-            cleaned
-            and _NO_WARRANTY_RE.search(cleaned)
-            and not _EXCLUSION_RE.search(cleaned)
-            and not _SCOPED_CAVEAT_RE.search(cleaned)
-        ):
-            return cleaned[:90]
-    return ""
+def _offered_product_tokens(name: str) -> set[str]:
+    """Identify the offered product's core tokens from its title, excluding warranty clauses."""
+    # Strip parenthetical notes and trailing warranty/denial segments so add-on exclusions
+    # placed in the title don't pollute the offered product's own identity.
+    head = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", name)
+    head = _SUBJECT_NOT_COVERED_RE.sub(" ", head)
+    for marker in (_NO_WARRANTY_RE, _EXCLUSION_RE, _FULL_WARRANTY_RE):
+        match = marker.search(head)
+        if match:
+            head = head[: match.start()]
+    return _subject_tokens(head)
+
+
+def _is_scoped_target(target_phrase: str, product_tokens: set[str]) -> bool:
+    """Return True only when a denial targets a concrete add-on distinct from the offered product."""
+    if _WHOLE_OFFER_DENIAL_RE.search(f"no warranty for {target_phrase}"):
+        return False
+    target_tokens = _subject_tokens(target_phrase)
+    if not target_tokens:
+        return False
+    if target_tokens & product_tokens:
+        return False
+    return True
+
+
+def _iter_warranty_clauses(text: str) -> list[str]:
+    """Split text into cleaned clauses, separating mixed positive and negative segments."""
+    clauses: list[str] = []
+    for raw_line in text.splitlines():
+        for sentence in _SENTENCE_SPLIT_RE.split(raw_line):
+            cleaned = _clean_excerpt_line(sentence).strip("()[] ")
+            if not cleaned:
+                continue
+            has_pos = bool(_extract_duration_days(cleaned) or _FULL_WARRANTY_RE.search(cleaned))
+            has_neg = bool(_NO_WARRANTY_RE.search(cleaned) or _EXCLUSION_RE.search(cleaned))
+            if has_pos and has_neg and _CLAUSE_SPLIT_RE.search(cleaned):
+                for part in _CLAUSE_SPLIT_RE.split(cleaned):
+                    piece = _clean_excerpt_line(part).strip("()[] ")
+                    if piece:
+                        clauses.append(piece)
+            else:
+                clauses.append(cleaned)
+    return clauses
+
+
+def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
+    """Classify denial clauses symmetrically into (outright_or_ambiguous, scoped_caveat)."""
+    outright = ""
+    scoped = ""
+    for clause in _iter_warranty_clauses(text):
+        has_no = bool(_NO_WARRANTY_RE.search(clause))
+        has_excl = bool(_EXCLUSION_RE.search(clause))
+        if not has_no and not has_excl:
+            continue
+        if _MISUSE_CAVEAT_RE.search(clause):
+            if not scoped:
+                scoped = clause[:90]
+            continue
+        if _WHOLE_OFFER_DENIAL_RE.search(clause):
+            if not outright:
+                outright = clause[:90]
+            continue
+        for_match = _DENIAL_FOR_TARGET_RE.search(clause)
+        if for_match:
+            if _is_scoped_target(for_match.group(1), product_tokens):
+                if not scoped:
+                    scoped = for_match.group(0).strip()[:90]
+                continue
+            if not outright:
+                outright = clause[:90]
+            continue
+        subj_match = _SUBJECT_NOT_COVERED_RE.search(clause)
+        if subj_match:
+            if _is_scoped_target(subj_match.group(1), product_tokens):
+                if not scoped:
+                    scoped = clause[:90]
+                continue
+            if not outright:
+                outright = clause[:90]
+            continue
+        if not outright:
+            outright = clause[:90]
+    return outright, scoped
 
 
 def extract_warranty(name: str, description: str) -> WarrantyInfo:
-    """Inspect both name and description and surface supplier wording honestly."""
-    name_no = _NO_WARRANTY_RE.search(name)
-    desc_no = _NO_WARRANTY_RE.search(description)
-    desc_excl = _EXCLUSION_RE.search(description)
-    outright_denial_line = _extract_outright_denial_line(description) if desc_no else ""
+    """Inspect both name and description symmetrically and surface supplier wording honestly."""
+    product_tokens = _offered_product_tokens(name)
+    name_outright, name_scoped = _inspect_denials(name, product_tokens)
+    desc_outright, desc_scoped = _inspect_denials(description, product_tokens)
+    outright_excerpt = name_outright or desc_outright
+    scoped_excerpt = name_scoped or desc_scoped
+
     name_full = _FULL_WARRANTY_RE.search(name)
     desc_full = _FULL_WARRANTY_RE.search(description)
     name_durs = _extract_duration_days(name)
@@ -1277,10 +1523,10 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
 
     distinct_hours = {hours for hours, _days, _label in all_durs}
     duration_conflict = len(distinct_hours) > 1
-    denied_outright = bool(name_no or outright_denial_line)
+    has_positive_claim = bool(all_durs or name_full or desc_full)
     min_days = (
         min(days for _hours, days, _label in all_durs)
-        if (all_durs and not denied_outright)
+        if (all_durs and not outright_excerpt)
         else None
     )
 
@@ -1302,8 +1548,9 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     elif desc_durs:
         if name_full:
             _add_snippet(name_full.group(0))
-        if name_no:
-            _add_snippet(name_no.group(0))
+        if name_outright:
+            no_match = _NO_WARRANTY_RE.search(name_outright)
+            _add_snippet(no_match.group(0) if no_match else name_outright)
         _add_snippet(desc_durs[0][2])
         primary_hours = desc_durs[0][0]
         for hours, _days, label in desc_durs[1:]:
@@ -1313,17 +1560,14 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     else:
         if name_full:
             _add_snippet(name_full.group(0))
-        if name_no:
-            _add_snippet(name_no.group(0))
+        if name_outright:
+            no_match = _NO_WARRANTY_RE.search(name_outright)
+            _add_snippet(no_match.group(0) if no_match else name_outright)
 
-    has_positive_claim = bool(all_durs or name_full or desc_full)
-    if outright_denial_line and has_positive_claim:
-        _add_snippet(outright_denial_line)
-    caveat_line = (
-        _extract_caveat_line(description) if (desc_excl or (desc_no and has_positive_claim)) else ""
-    )
-    if caveat_line and not (name_no and not has_positive_claim):
-        _add_snippet(caveat_line)
+    if outright_excerpt and has_positive_claim:
+        _add_snippet(outright_excerpt)
+    if scoped_excerpt and (has_positive_claim or not outright_excerpt):
+        _add_snippet(scoped_excerpt)
 
     if not snippets:
         for line in description.splitlines():
@@ -1334,11 +1578,11 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
 
     summary = " · ".join(snippets[:3])
 
-    if name_no and not all_durs and not name_full and not desc_full:
+    if outright_excerpt and not has_positive_claim:
         return WarrantyInfo(bucket="none", summary=summary, min_days=None)
-    if (name_no or outright_denial_line) and has_positive_claim:
+    if outright_excerpt and has_positive_claim:
         return WarrantyInfo(bucket="conditional", summary=summary, min_days=None)
-    if desc_excl or duration_conflict or (desc_no and has_positive_claim):
+    if scoped_excerpt or duration_conflict:
         return WarrantyInfo(bucket="conditional", summary=summary, min_days=min_days)
     if all_durs:
         return WarrantyInfo(
@@ -1348,8 +1592,6 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
         )
     if name_full or desc_full:
         return WarrantyInfo(bucket="full_term", summary=summary, min_days=None)
-    if desc_no:
-        return WarrantyInfo(bucket="none", summary=summary, min_days=None)
     return WarrantyInfo(bucket="unknown", summary=summary, min_days=None)
 
 

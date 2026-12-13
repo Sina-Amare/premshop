@@ -655,6 +655,69 @@ class TestRetryAfterAndParsing:
         assert "title-denied-desc-28" in cond_by_id
         assert cond_by_id["title-denied-desc-28"]["warranty_min_days"] is None
 
+    def test_warranty_denial_and_scoped_exclusion_apply_symmetrically_across_title_and_description(
+        self,
+    ) -> None:
+        from apps.catalog.supplier_feed import extract_warranty
+
+        # Whole-product, generic, ambiguous, and self-referential denials must withhold
+        # duration eligibility identically whether placed in the description OR the title.
+        for name, desc in [
+            ("ChatGPT Plus (28D warranty)", "No warranty for this product."),
+            ("ChatGPT Plus (28D warranty, no warranty for this product)", ""),
+            ("ChatGPT Plus (28D warranty)", "No warranty on this subscription."),
+            ("ChatGPT Plus (28D warranty)", "No warranty for all accounts."),
+            ("ChatGPT Plus (28D warranty)", "No warranty for ChatGPT Plus."),
+            ("ChatGPT Plus (28D warranty, no warranty for ChatGPT)", ""),
+            ("ChatGPT Plus (28D warranty)", "This product is not covered."),
+            ("ChatGPT Plus (28D warranty)", "ChatGPT Plus is not covered under warranty."),
+            ("ChatGPT Plus (28D warranty)", "No warranty if it stops working."),
+            (
+                "ChatGPT Plus (28D warranty)",
+                "Violation voids warranty. No warranty for this product.",
+            ),
+        ]:
+            info = extract_warranty(name, desc)
+            assert info.bucket == "conditional", (name, desc)
+            assert info.min_days is None, (name, desc)
+            assert "28D warranty" in info.summary
+            assert "no warranty" in info.summary.lower() or "not covered" in info.summary.lower()
+
+        # Genuine scoped add-on exclusions must behave identically in title and description.
+        for name, desc, token in [
+            ("ChatGPT Plus 1 Month (28D warranty)", "No warranty for Codex", "Codex"),
+            (
+                "ChatGPT Plus 1 Month (28D warranty, no warranty for Codex)",
+                "",
+                "Codex",
+            ),
+            (
+                "ChatGPT Plus 1 Month (28D warranty) - no warranty for Codex",
+                "",
+                "Codex",
+            ),
+            (
+                "Business Suite 1 Month (28D warranty, no warranty for Office 365)",
+                "",
+                "Office 365",
+            ),
+            (
+                "ChatGPT Plus 1 Month (28D warranty)",
+                "Codex is not covered under warranty.",
+                "Codex",
+            ),
+            (
+                "ChatGPT Plus 1 Month (28D warranty, Codex is not covered)",
+                "",
+                "Codex",
+            ),
+        ]:
+            info = extract_warranty(name, desc)
+            assert info.bucket == "conditional", (name, desc)
+            assert info.min_days == 28, (name, desc)
+            assert "28D warranty" in info.summary, (name, desc)
+            assert token in info.summary, (name, desc)
+
 
 @pytest.mark.django_db
 class TestFeedValidationAndPersistence:
