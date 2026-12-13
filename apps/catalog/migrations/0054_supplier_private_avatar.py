@@ -58,11 +58,15 @@ def _restore_private_avatars_to_public(apps: Any, schema_editor: Any) -> None:
             suffix = _SUFFIX_BY_MIME.get(str(row.avatar_mime), ".jpg")
             digest = str(row.avatar_sha256) or hashlib.sha256(raw_bytes).hexdigest()
             target_name = f"suppliers/{digest[:16]}{suffix}"
-            if not default_storage.exists(target_name):
+            reuse_existing = False
+            if default_storage.exists(target_name):
+                with default_storage.open(target_name, "rb") as existing_handle:
+                    reuse_existing = existing_handle.read() == raw_bytes
+            if reuse_existing:
+                saved_name = target_name
+            else:
                 saved_name = default_storage.save(target_name, ContentFile(raw_bytes))
                 created_files.append(saved_name)
-            else:
-                saved_name = target_name
             row.avatar = saved_name
             row.save(update_fields=["avatar"])
     except Exception:
