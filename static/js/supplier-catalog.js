@@ -148,12 +148,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const sortSelect = document.getElementById('supplier-sort');
 
     if (!isFullSnapshot) {
-      // On a pre-narrowed deep link, changing a dropdown submits immediately.
-      for (const sel of [stockSelect, warrantySelect, typeSelect, sortSelect]) {
-        if (sel) sel.addEventListener('change', () => filterForm.submit());
-      }
+      // On a pre-narrowed deep link, keep the visible Apply Filters button for explicit submit.
       return;
     }
+
+    const foldForMatch = (value) =>
+      String(value || '')
+        .normalize('NFC')
+        .toLowerCase()
+        .replace(/[\u00df\u1e9e]/g, 'ss');
+
+    const compareCodePoints = (a, b) => {
+      const iterA = a[Symbol.iterator]();
+      const iterB = b[Symbol.iterator]();
+      while (true) {
+        const nextA = iterA.next();
+        const nextB = iterB.next();
+        if (nextA.done && nextB.done) return 0;
+        if (nextA.done) return -1;
+        if (nextB.done) return 1;
+        const cpA = nextA.value.codePointAt(0);
+        const cpB = nextB.value.codePointAt(0);
+        if (cpA !== cpB) return cpA - cpB;
+      }
+    };
 
     filterForm.dataset.instantActive = 'true';
     const baseUrl = pageRoot.dataset.baseUrl || window.location.pathname;
@@ -205,8 +223,8 @@ document.addEventListener('DOMContentLoaded', () => {
         sold: Number.parseInt(el.dataset.sold || '0', 10) || 0,
         sourceIndex: Number.parseInt(el.dataset.sourceIndex || '0', 10) || 0,
         id: el.dataset.id || '',
-        nameLower: (el.dataset.name || '').toLowerCase(),
-        haystack: `${el.dataset.name || ''} ${el.dataset.id || ''} ${descText}`.toLowerCase(),
+        nameKey: foldForMatch(el.dataset.name || ''),
+        haystack: foldForMatch(`${el.dataset.name || ''} ${el.dataset.id || ''} ${descText}`),
       };
     });
 
@@ -239,9 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const compareTie = (a, b) => {
       if (a.sourceIndex !== b.sourceIndex) return a.sourceIndex - b.sourceIndex;
-      if (a.id < b.id) return -1;
-      if (a.id > b.id) return 1;
-      return 0;
+      return compareCodePoints(a.id, b.id);
     };
 
     const compareRecords = (a, b, sortKey) => {
@@ -258,8 +274,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (ra !== rb) return ra - rb;
         if (a.available !== b.available) return b.available - a.available;
       }
-      if (sortKey === 'name' && a.nameLower !== b.nameLower) {
-        return a.nameLower < b.nameLower ? -1 : 1;
+      if (sortKey === 'name') {
+        const cmp = compareCodePoints(a.nameKey, b.nameKey);
+        if (cmp !== 0) return cmp;
       }
       return compareTie(a, b);
     };
@@ -278,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const applyFilters = () => {
-      const needle = state.q.toLowerCase();
+      const needle = foldForMatch(state.q);
       const sectionCounts = Object.create(null);
       let preSectionTotal = 0;
       const bySection = new Map();

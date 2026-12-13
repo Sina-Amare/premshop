@@ -298,3 +298,143 @@ def test_instant_client_filtering_sorting_and_section_switching_without_page_rel
     page.locator("[data-supplier-reset]").first.click()
     expect(page.locator("article.supplier-item:visible")).to_have_count(3)
     assert page.evaluate("window.__noReloadToken") == 42
+
+    # Polite live status region announces match and zero-match updates while focus stays on search.
+    status = page.locator("[data-supplier-results-count]")
+    expect(status).to_have_attribute("role", "status")
+    expect(status).to_have_attribute("aria-live", "polite")
+    search = page.locator("#supplier-q")
+    search.focus()
+    search.fill("zzz-no-match")
+    expect(page.locator("article.supplier-item:visible")).to_have_count(0)
+    expect(page.locator("[data-supplier-empty-filter]")).to_be_visible()
+    expect(status).to_contain_text("۰")
+    assert (
+        page.evaluate("() => document.activeElement && document.activeElement.id") == "supplier-q"
+    )
+
+
+def test_instant_search_and_name_sort_match_server_reload_on_unicode_folding(open_panel):
+    SupplierSnapshot.objects.create(
+        key="primary",
+        display_name="Unicode Parity Bot",
+        currency="USD",
+        item_count=2,
+        fetched_at=timezone.now(),
+        items=[
+            {
+                "product_id": "u-strasz",
+                "source_index": 0,
+                "name": "Strasz Plan",
+                "description": "Item A",
+                "product_type": "account",
+                "price_amount": "5",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": 2,
+                "sold": 1,
+                "promotions": [],
+                "purchase_requirements": {},
+            },
+            {
+                "product_id": "u-strasse",
+                "source_index": 1,
+                "name": "Stra\u00dfe Plan",
+                "description": "Item B",
+                "product_type": "account",
+                "price_amount": "6",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": 2,
+                "sold": 1,
+                "promotions": [],
+                "purchase_requirements": {},
+            },
+        ],
+    )
+    page = open_panel(_detail_url())
+
+    # Searching "strasse" must match "Straße" both live AND after reloading the synced URL.
+    page.locator("#supplier-q").fill("strasse")
+    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
+    live_ids = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert live_ids == ["u-strasse"]
+
+    page.reload(wait_until="load")
+    reloaded_ids = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert reloaded_ids == live_ids
+
+    # Name sort order must agree between instant JS and server reload.
+    page = open_panel(_detail_url())
+    page.locator("#supplier-sort").select_option("name")
+    live_order = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert live_order == ["u-strasse", "u-strasz"]
+
+    page.reload(wait_until="load")
+    reloaded_order = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert reloaded_order == live_order
+
+
+def test_filtered_deep_link_does_not_auto_navigate_on_keyboard_select(open_panel):
+    _seed_snapshot(rate=Decimal("90000"))
+    page = open_panel(f"{_detail_url()}?section=chatgpt")
+    page.evaluate("() => { window.__deepLinkMarker = 77; }")
+
+    # Typing draft search text and using ArrowDown on a select must NOT navigate away.
+    page.locator("#supplier-q").fill("draft")
+    stock_select = page.locator("#supplier-stock")
+    stock_select.focus()
+    stock_select.press("ArrowDown")
+    page.wait_for_timeout(150)
+    assert page.evaluate("window.__deepLinkMarker") == 77
+    assert (
+        page.evaluate("() => document.activeElement && document.activeElement.id")
+        == "supplier-stock"
+    )
+
+    # Submitting via the explicit Apply Filters button navigates cleanly.
+    page.locator("button.supplier-filter-submit").click()
+    page.wait_for_load_state("load")
+    assert "q=draft" in page.url
+    assert "stock=" in page.url
+
+
+def test_english_drop_confirmation_warning_has_no_overflow_at_320px(browser, live_server, settings):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+    settings.SUPPLIER_API_KEY = "valid-secret"
+    snap = _seed_snapshot(rate=Decimal("90000"))
+    snap.last_error_code = "suspicious_drop"
+    snap.last_error_at = timezone.now() - datetime.timedelta(seconds=30)
+    snap.save(update_fields=["last_error_code", "last_error_at"])
+
+    operator = User.objects.create_superuser("operator-en320@example.test")
+    client = Client()
+    client.force_login(operator)
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+
+    context = browser.new_context(viewport={"width": 320, "height": 844})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.goto(live_server.url + _detail_url())
+        confirm_btn = page.locator('form.supplier-drop-confirm button[value="refresh"]')
+        expect(confirm_btn).to_be_visible()
+        overflow = page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert overflow <= 1, f"English drop warning overflowed by {overflow}px at 320px"
+    finally:
+        context.close()

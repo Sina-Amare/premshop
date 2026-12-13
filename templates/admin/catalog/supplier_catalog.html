@@ -286,7 +286,13 @@
     </section>
 
     <div class="supplier-results-bar">
-      <p class="supplier-results-count" data-supplier-results-count>
+      <p
+        class="supplier-results-count"
+        data-supplier-results-count
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {% blocktranslate with shown=matched_count|panel_digits total=stats.total|panel_digits %}نمایش {{ shown }} از {{ total }} محصول{% endblocktranslate %}
       </p>
       <div class="supplier-group-toggles">

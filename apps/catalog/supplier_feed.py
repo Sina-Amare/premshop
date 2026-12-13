@@ -1428,6 +1428,13 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
     }
 
 
+def fold_for_match(text: str) -> str:
+    """Shared Unicode normalization and folding matched verbatim by supplier-catalog.js."""
+    return (
+        unicodedata.normalize("NFC", text).lower().replace("\u00df", "ss").replace("\u1e9e", "ss")
+    )
+
+
 def sort_enriched_items(items: list[dict[str, Any]], sort_key: str) -> list[dict[str, Any]]:
     """Deterministic sort with (source_index, product_id) tie-breaker."""
 
@@ -1451,7 +1458,7 @@ def sort_enriched_items(items: list[dict[str, Any]], sort_key: str) -> list[dict
             ),
         )
     if sort_key == "name":
-        return sorted(items, key=lambda i: (str(i.get("name", "")).casefold(), tie(i)))
+        return sorted(items, key=lambda i: (fold_for_match(str(i.get("name", ""))), tie(i)))
     return sorted(items, key=tie)
 
 
@@ -1476,7 +1483,7 @@ def query_snapshot_items(
         else (int(snapshot.usdt_rate_toman) if snapshot.usdt_rate_toman is not None else None)
     )
     enriched = [enrich_item(raw, rate_toman=rate) for raw in snapshot.items]
-    needle = q.strip().casefold()
+    needle = fold_for_match(q.strip())
 
     pre_section: list[dict[str, Any]] = []
     for item in enriched:
@@ -1504,7 +1511,7 @@ def query_snapshot_items(
         if product_type != "all" and item["product_type"] != product_type:
             continue
         if needle:
-            haystack = f"{item['name']} {item['product_id']} {item['description']}".casefold()
+            haystack = fold_for_match(f"{item['name']} {item['product_id']} {item['description']}")
             if needle not in haystack:
                 continue
         pre_section.append(item)
