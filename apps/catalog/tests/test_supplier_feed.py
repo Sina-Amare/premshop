@@ -2024,19 +2024,59 @@ class TestSupplierPanelView:
         orphan = media_root / "suppliers" / "orphan.png"
         orphan.parent.mkdir(parents=True, exist_ok=True)
         orphan.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        public_img = media_root / "products" / "ok.png"
+        public_img.parent.mkdir(parents=True, exist_ok=True)
+        public_img.write_bytes(b"\x89PNG\r\n\x1a\npublic")
+        sibling_img = media_root / "suppliers-public" / "ok.png"
+        sibling_img.parent.mkdir(parents=True, exist_ok=True)
+        sibling_img.write_bytes(b"\x89PNG\r\n\x1a\nsibling")
         settings.MEDIA_ROOT = str(media_root)
 
-        resp = client.get("/media/suppliers/orphan.png")
-        assert resp.status_code == 404
+        # Test the real Django dev URLconf (DEBUG=True) via reloaded config.urls.
+        from django.test import override_settings
 
-        # Production nginx config must deny /media/suppliers/ before serving /media/.
+        import config.urls as root_urls
+
+        blocked_urls = (
+            "/media/suppliers/orphan.png",
+            "/media//suppliers/orphan.png",
+            "/media///suppliers//orphan.png",
+            "/media/Suppliers/orphan.png",
+            "/media/SUPPLIERS/orphan.png",
+            "/media/./suppliers/orphan.png",
+            "/media/products/../suppliers/orphan.png",
+            "/media/suppliers%5Corphan.png",
+            "/media/suppliers",
+            "/media/suppliers/",
+        )
+        try:
+            with override_settings(DEBUG=True, MEDIA_ROOT=str(media_root)):
+                importlib.reload(root_urls)
+                with override_settings(ROOT_URLCONF=root_urls):
+                    ok_resp = client.get("/media/products/ok.png")
+                    assert ok_resp.status_code == 200
+                    assert b"".join(ok_resp.streaming_content) == b"\x89PNG\r\n\x1a\npublic"
+                    sib_resp = client.get("/media/suppliers-public/ok.png")
+                    assert sib_resp.status_code == 200
+                    assert b"".join(sib_resp.streaming_content) == b"\x89PNG\r\n\x1a\nsibling"
+                    for blocked_url in blocked_urls:
+                        blocked_resp = client.get(blocked_url)
+                        assert blocked_resp.status_code == 404, (
+                            blocked_url,
+                            blocked_resp.status_code,
+                        )
+        finally:
+            importlib.reload(root_urls)
+
+        # Production nginx config must deny /media/suppliers (all case/slash forms) before /media/.
         nginx_conf = (Path(settings.BASE_DIR) / "deploy" / "nginx" / "premshop.conf").read_text(
             encoding="utf-8"
         )
-        deny_pos = nginx_conf.find("location ^~ /media/suppliers/")
+        deny_pos = nginx_conf.find("location ~* ^/media/suppliers(?:/|$)")
         media_pos = nginx_conf.find("location /media/")
         assert deny_pos != -1 and media_pos != -1 and deny_pos < media_pos
         assert "return 404;" in nginx_conf[deny_pos:media_pos]
+        assert "merge_slashes off" not in nginx_conf
 
         # Migration 0055 retires every legacy/orphan file under suppliers/ cleanly,
         # and an injected failure mid-cleanup leaves committed DB avatars untouched.

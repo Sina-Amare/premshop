@@ -105,6 +105,30 @@ curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font" | grep -qi '^access-con
 [ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
 [ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"
 
+# Public media answers through nginx; legacy supplier avatars stay 404 across equivalent paths.
+stack exec -T web python - <<'EOF'
+from pathlib import Path
+for rel, body in (
+    ("products/smoke-ok.txt", "public-media-ok"),
+    ("suppliers/smoke-orphan.txt", "private-supplier-avatar"),
+):
+    target = Path("/app/media") / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+EOF
+[ "$(fetch /media/products/smoke-ok.txt)" = 200 ] || fail "public media did not answer 200"
+for blocked in \
+    /media/suppliers \
+    /media/suppliers/ \
+    /media/suppliers/smoke-orphan.txt \
+    /media//suppliers/smoke-orphan.txt \
+    /media/Suppliers/smoke-orphan.txt \
+    /media/./suppliers/smoke-orphan.txt \
+    /media/products/../suppliers/smoke-orphan.txt; do
+    code=$(curl -sk --path-as-is -o /dev/null -w '%{http_code}' "$url$blocked")
+    [ "$code" = 404 ] || fail "legacy supplier path $blocked answered $code instead of 404"
+done
+
 # Headers a visitor writes buy no fresh search budget: nginx overwrites X-Real-IP,
 # and X-Forwarded-For is never read (apps/core/ratelimit.py).
 limit=$(stack exec -T web python -c \
