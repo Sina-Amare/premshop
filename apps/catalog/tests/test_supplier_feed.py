@@ -1611,6 +1611,59 @@ class TestSupplierPanelView:
         client.post(url, {"action": "refresh", "confirm_drop_token": current_token})
         assert SupplierSnapshot.objects.get(key="primary").item_count == 1
 
+    def test_non_ascii_drop_confirmation_token_is_rejected_without_500_or_fetch(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        owner = User.objects.create_superuser("owner-nonascii@example.test", phone="09120000196")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+
+        seed_24 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 25)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=seed_24),
+        )
+        client.post(url, {"action": "refresh"})
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        client.post(url, {"action": "refresh"})
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        fetched = False
+
+        def fail_if_called(**kw: Any) -> UpstreamResponse:
+            nonlocal fetched
+            fetched = True
+            return UpstreamResponse(status=200, body=shrunk)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fail_if_called)
+        resp = client.post(
+            url,
+            {"action": "refresh", "confirm_drop_token": "تأیید-غیرمجاز"},
+            follow=True,
+        )
+        assert resp.status_code == 200
+        assert not fetched
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 24
+        assert snap.last_error_code == "suspicious_drop"
+
     def test_section_navigation_preserves_literal_all_search(self, client: Any) -> None:
         from django.urls import reverse
 

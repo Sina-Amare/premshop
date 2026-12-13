@@ -1010,6 +1010,18 @@ def drop_warning_token(snapshot: SupplierSnapshot | None) -> str:
     return f"{snapshot.last_error_at.isoformat()}|{snapshot.item_count}|{fetched}"
 
 
+def _tokens_match(expected: str, submitted: str) -> bool:
+    if (
+        not expected
+        or not submitted
+        or not expected.isascii()
+        or not submitted.isascii()
+        or len(submitted) > 128
+    ):
+        return False
+    return secrets.compare_digest(expected.encode("ascii"), submitted.encode("ascii"))
+
+
 def refresh_snapshot(
     *,
     allow_drop: bool = False,
@@ -1031,9 +1043,7 @@ def refresh_snapshot(
         now = timezone.now()
         if confirm_drop_token is not None:
             active_drop_token = drop_warning_token(row)
-            if not active_drop_token or not secrets.compare_digest(
-                active_drop_token, confirm_drop_token
-            ):
+            if not _tokens_match(active_drop_token, confirm_drop_token):
                 raise SupplierFeedError("stale_drop_confirmation")
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
@@ -1105,8 +1115,7 @@ def refresh_snapshot(
             items, currency, source_lang = validated
             drop_authorized = allow_drop or (
                 confirm_drop_token is not None
-                and bool(drop_warning_token(row))
-                and secrets.compare_digest(drop_warning_token(row), confirm_drop_token)
+                and _tokens_match(drop_warning_token(row), confirm_drop_token)
             )
             if (
                 not drop_authorized
