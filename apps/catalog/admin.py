@@ -737,9 +737,7 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         return [
             path(
                 "supplier/",
-                self.admin_site.admin_view(
-                    lambda request: supplier_catalog_view(self, request)
-                ),
+                self.admin_site.admin_view(lambda request: supplier_catalog_view(self, request)),
                 name="catalog_product_supplier",
             ),
             path(

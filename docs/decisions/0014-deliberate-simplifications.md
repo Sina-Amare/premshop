@@ -39,3 +39,5 @@ No page filters the catalog. The `region` column was dropped in catalog 0003; a 
 
 
 **Amendment — 2026-11-21: purchase-backed reviews in phase 1.** A recorded delivery permits its buyer to leave one rating and optional text per item. The product page counts published reviews and shows their average from the first one. Submissions start pending for manual moderation. The form rejects contact identifiers and the public label identifies a buyer without publishing account details. Helpfulness voting, automatic credential scanning, seeded reviews and rating structured data stay out of scope.
+
+**Amendment — 2026-12-13: read-only supplier snapshot and operator reference rate.** The operator panel keeps one `SupplierSnapshot` row storing the latest validated supplier catalog list alongside an optional owner-entered toman-per-dollar reference rate for cost estimation. Refreshes are manual and read-only; automated repricing, live FX feeds, supplier order links and automated purchasing remain out of scope.

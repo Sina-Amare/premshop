@@ -32,9 +32,7 @@ def _seed_snapshot(*, rate: Decimal | None = None) -> SupplierSnapshot:
                 "source_index": 0,
                 "name": "ChatGPT Plus 1 Month (28D warranty)",
                 "description": (
-                    "- Warranty: 1 month\n"
-                    "- No warranty for add-on tools\n"
-                    f"- Docs: {long_url}"
+                    "- Warranty: 1 month\n" "- No warranty for add-on tools\n" f"- Docs: {long_url}"
                 ),
                 "product_type": "account",
                 "price_amount": "0.29",
@@ -62,7 +60,7 @@ def _seed_snapshot(*, rate: Decimal | None = None) -> SupplierSnapshot:
             {
                 "product_id": '<img src=x onerror="window.__xss=1">',
                 "source_index": 2,
-                "name": '<script>window.__xss=2</script> hostile-item',
+                "name": "<script>window.__xss=2</script> hostile-item",
                 "description": '<img src=x onerror="window.__xss=3"><script>window.__xss=4</script>',
                 "product_type": "upgrade_account",
                 "price_amount": "10.01",
@@ -128,7 +126,9 @@ def test_responsive_layout_has_no_horizontal_overflow_and_works_without_clipboar
     _seed_snapshot(rate=Decimal("92000"))
     page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
     # Simulate non-HTTPS LAN HTTP where navigator.clipboard is unavailable.
-    page.evaluate("() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); }")
+    page.evaluate(
+        "() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); }"
+    )
     if dark:
         page.evaluate("() => document.documentElement.classList.add('dark')")
 

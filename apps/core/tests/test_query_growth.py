@@ -28,6 +28,7 @@ from apps.catalog.models import (
     ProductQuestion,
     ProductSection,
     ProductSpec,
+    SupplierSnapshot,
 )
 from apps.orders import services, telegram_panel
 from apps.orders import status as order_status
@@ -217,6 +218,7 @@ SURFACES = {
     "panel report": ("staff", lambda shop: panel("orders_order_report")),
     "panel reconciliation": ("staff", lambda shop: panel("orders_order_reconciliation")),
     "panel holiday": ("staff", lambda shop: panel("orders_order_holiday")),
+    "panel supplier catalog": ("staff", lambda shop: panel("catalog_product_supplier")),
 }
 
 
@@ -297,3 +299,48 @@ def test_every_bot_list_gains_rows_as_orders_grow(key):
     grown = rows()
     # One unpaid order at a time: that list holds its one order at every size.
     assert few > 0 and (grown > few or (key == "unpaid" and grown == few))
+
+
+def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, queries_for):
+    from django.utils import timezone
+
+    owner = User.objects.create_superuser("sup-growth@example.test", phone="09120000881")
+    client.force_login(owner)
+
+    def make_items(count: int) -> list[dict[str, object]]:
+        return [
+            {
+                "product_id": f"sup-{idx:03d}",
+                "source_index": idx,
+                "name": f"ChatGPT Plus Plan {idx:03d} (28D warranty)",
+                "description": f"Details for item {idx:03d}.",
+                "product_type": "account",
+                "price_amount": "10.00",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": idx + 1,
+                "sold": idx * 2,
+                "promotions": [],
+                "purchase_requirements": {},
+            }
+            for idx in range(count)
+        ]
+
+    snap = SupplierSnapshot.objects.create(
+        key="primary",
+        usdt_rate_toman=Decimal("95000"),
+        currency="USD",
+        item_count=5,
+        fetched_at=timezone.now(),
+        items=make_items(5),
+    )
+    url = panel("catalog_product_supplier")
+    few, res_few = queries_for(url)
+    assert "ChatGPT Plus Plan 004" in res_few.content.decode()
+
+    snap.items = make_items(50)
+    snap.item_count = 50
+    snap.save(update_fields=["items", "item_count"])
+    many, res_many = queries_for(url)
+    assert "ChatGPT Plus Plan 049" in res_many.content.decode()
+    assert many == few

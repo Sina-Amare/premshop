@@ -362,7 +362,9 @@ class TestRetryAfterAndParsing:
 
         assert parse_toman_rate(raw) == expected
 
-    @pytest.mark.parametrize("raw", ["0", "-50", "1,5", "95,00", "1,,000", "100000001", "12.5", "abc"])
+    @pytest.mark.parametrize(
+        "raw", ["0", "-50", "1,5", "95,00", "1,,000", "100000001", "12.5", "abc"]
+    )
     def test_parse_toman_rate_invalid(self, raw: str) -> None:
         from apps.catalog.supplier_feed import parse_toman_rate
 
@@ -461,8 +463,16 @@ class TestFeedValidationAndPersistence:
             (_synthetic_payload([_synthetic_item(1)], nextCursor="abc"), "incomplete_feed"),
             (_synthetic_payload([_synthetic_item(1)], hasMore=True), "incomplete_feed"),
             (_synthetic_payload([_synthetic_item(1)], total=10), "incomplete_feed"),
-            (_synthetic_payload([_synthetic_item(1, currency="VND")], walletCurrency="VND"), "invalid_payload"),
-            (_synthetic_payload([_synthetic_item(1, product_id="dup"), _synthetic_item(2, product_id="dup")]), "invalid_payload"),
+            (
+                _synthetic_payload([_synthetic_item(1, currency="VND")], walletCurrency="VND"),
+                "invalid_payload",
+            ),
+            (
+                _synthetic_payload(
+                    [_synthetic_item(1, product_id="dup"), _synthetic_item(2, product_id="dup")]
+                ),
+                "invalid_payload",
+            ),
             (_synthetic_payload([_synthetic_item(1, available=True)]), "invalid_payload"),
             (_synthetic_payload([_synthetic_item(1, amount=1_000_001)]), "invalid_payload"),
             (_synthetic_payload([_synthetic_item(1, amount=1.12345)]), "invalid_payload"),
@@ -725,7 +735,9 @@ class TestSupplierCatalogCLI:
         settings.SUPPLIER_API_KEY = "top-secret-token"
         monkeypatch.setattr(
             "apps.catalog.supplier_feed.fetch_upstream_products",
-            lambda **kw: UpstreamResponse(status=401, body=b"raw upstream secret body", error_code="auth_failed"),
+            lambda **kw: UpstreamResponse(
+                status=401, body=b"raw upstream secret body", error_code="auth_failed"
+            ),
         )
         out = io.StringIO()
         err = io.StringIO()
@@ -926,5 +938,3 @@ class TestSupplierPanelView:
         res_drop = client.post(url, {"action": "refresh"}, follow=True)
         assert SupplierSnapshot.objects.get(key="primary").item_count == 24
         assert 'name="allow_drop"' in res_drop.content.decode()
-
-

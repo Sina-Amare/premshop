@@ -32,7 +32,7 @@ def main() -> int:
         api_key = str(params["api_key"])
         max_bytes = int(params["max_bytes"])
         timeout = float(params["timeout"])
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         _emit({"status": 0, "error_code": "invalid_config"})
         return 0
 
@@ -109,7 +109,7 @@ def main() -> int:
     except TimeoutError:
         _emit({"status": 0, "error_code": "timeout"})
         return 0
-    except (OSError, http.client.HTTPException, ssl.SSLError):
+    except OSError, http.client.HTTPException, ssl.SSLError:
         _emit({"status": 0, "error_code": "upstream_error"})
         return 0
     finally:

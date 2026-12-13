@@ -215,17 +215,49 @@ STOCK_LABELS: dict[str, Any] = {
 }
 
 _BRAND_BADGES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
-    (re.compile(r"\b(chatgpt|openai|sora|codex|gpt\s*business)\b", re.I), "openai", "GP", "emerald"),
+    (
+        re.compile(r"\b(chatgpt|openai|sora|codex|gpt\s*business)\b", re.I),
+        "openai",
+        "GP",
+        "emerald",
+    ),
     (re.compile(r"\b(claude|anthropic)\b", re.I), "claude", "CL", "amber"),
-    (re.compile(r"\b(gemini|google|veo|antigravity|ultra|gmail)\b", re.I), "google", "GG", "cobalt"),
+    (
+        re.compile(r"\b(gemini|google|veo|antigravity|ultra|gmail)\b", re.I),
+        "google",
+        "GG",
+        "cobalt",
+    ),
     (re.compile(r"\b(grok|supergrok|xai)\b", re.I), "grok", "GK", "slate"),
-    (re.compile(r"\b(kling|pixverse|runway|heygen|higgsfield|minimax|open\s*art|krea|suno)\b", re.I), "media-ai", "AI", "plum"),
+    (
+        re.compile(
+            r"\b(kling|pixverse|runway|heygen|higgsfield|minimax|open\s*art|krea|suno)\b", re.I
+        ),
+        "media-ai",
+        "AI",
+        "plum",
+    ),
     (re.compile(r"\b(eleven\s*labs?|elevanlabs|elevenslabs)\b", re.I), "eleven", "EL", "plum"),
     (re.compile(r"\b(cursor|github|copilot|jetbrain|kiro)\b", re.I), "dev", "DV", "indigo"),
-    (re.compile(r"\b(canva|figma|adobe|photoshop|capcut|meitu|xingtu)\b", re.I), "design", "DS", "teal"),
+    (
+        re.compile(r"\b(canva|figma|adobe|photoshop|capcut|meitu|xingtu)\b", re.I),
+        "design",
+        "DS",
+        "teal",
+    ),
     (re.compile(r"\b(youtube|netflix|spotify)\b", re.I), "stream", "MD", "rose"),
-    (re.compile(r"\b(telegram|tiktok|linkedin|microsoft|office|windows)\b", re.I), "social", "TG", "sky"),
-    (re.compile(r"\b(vpn|nord|express|surfshark|purevpn|hma|kaspersky)\b", re.I), "vpn", "VP", "indigo"),
+    (
+        re.compile(r"\b(telegram|tiktok|linkedin|microsoft|office|windows)\b", re.I),
+        "social",
+        "TG",
+        "sky",
+    ),
+    (
+        re.compile(r"\b(vpn|nord|express|surfshark|purevpn|hma|kaspersky)\b", re.I),
+        "vpn",
+        "VP",
+        "indigo",
+    ),
 )
 
 _NO_WARRANTY_RE = re.compile(
@@ -374,7 +406,7 @@ def fetch_upstream_products(
         return UpstreamResponse(error_code="upstream_error")
     try:
         result = json.loads(stdout_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except UnicodeDecodeError, json.JSONDecodeError:
         return UpstreamResponse(error_code="upstream_error")
     if not isinstance(result, dict):
         return UpstreamResponse(error_code="upstream_error")
@@ -389,7 +421,7 @@ def fetch_upstream_products(
         return UpstreamResponse(status=status, error_code="upstream_error")
     try:
         body = base64.b64decode(body_b64.encode("ascii"), validate=True)
-    except (ValueError, UnicodeEncodeError):
+    except ValueError, UnicodeEncodeError:
         return UpstreamResponse(status=status, error_code="upstream_error")
     return UpstreamResponse(status=status, body=body)
 
@@ -406,7 +438,7 @@ def parse_retry_after(header_value: str, *, now: datetime | None = None) -> int:
         return min(seconds, MAX_RETRY_AFTER_SECONDS)
     try:
         parsed = parsedate_to_datetime(raw)
-    except (TypeError, ValueError, IndexError, OverflowError):
+    except TypeError, ValueError, IndexError, OverflowError:
         return FALLBACK_RETRY_AFTER_SECONDS
     if parsed is None:
         return FALLBACK_RETRY_AFTER_SECONDS
@@ -540,7 +572,7 @@ def validate_products_payload(
     """Validate and whitelist the complete supplier response into JSON-safe primitives."""
     try:
         envelope = json.loads(raw_body.decode("utf-8"), parse_float=Decimal)
-    except (UnicodeDecodeError, json.JSONDecodeError, InvalidOperation):
+    except UnicodeDecodeError, json.JSONDecodeError, InvalidOperation:
         raise SupplierFeedError("invalid_payload") from None
 
     if not isinstance(envelope, dict) or envelope.get("success") is not True:
@@ -667,7 +699,7 @@ def validate_products_payload(
         raise SupplierFeedError("secret_echoed")
     try:
         serialized = json.dumps(cleaned_items)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise SupplierFeedError("invalid_payload") from None
     if api_key and api_key in serialized:
         raise SupplierFeedError("secret_echoed")
@@ -778,8 +810,9 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
                 pending_error = SupplierRateLimitError(retry_wait)
             else:
                 pending_error = SupplierFeedError(err_code)
+        elif validated is None:
+            pending_error = SupplierFeedError("invalid_payload")
         else:
-            assert validated is not None
             items, currency, source_lang = validated
             if (
                 not allow_drop
@@ -828,12 +861,13 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
 
     if pending_error is not None:
         raise pending_error
-    assert published is not None
+    if published is None:
+        raise SupplierFeedError("upstream_error")
     return published
 
 
 def classify_section(name: str) -> str:
-    for key, _, pattern in SECTIONS:
+    for key, _label, pattern in SECTIONS:
         if pattern.search(name):
             return key
     return "other"
@@ -887,7 +921,7 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
 
     snippets: list[str] = []
     for candidate in (
-        [m for _, m in name_durs[:1]]
+        [m for _days, m in name_durs[:1]]
         + ([name_full.group(0).strip()] if name_full else [])
         + ([name_no.group(0).strip()] if name_no else [])
         + ([desc_excl.group(0).strip()] if desc_excl else [])
@@ -1052,16 +1086,21 @@ def query_snapshot_items(
     for item in enriched:
         if stock == "available" and item["stock_status"] not in ("in_stock", "manual"):
             continue
-        if stock in ("in_stock", "manual", "out_of_stock", "unknown") and item["stock_status"] != stock:
+        if (
+            stock in ("in_stock", "manual", "out_of_stock", "unknown")
+            and item["stock_status"] != stock
+        ):
             continue
-        if warranty != "all" and warranty in WARRANTY_LABELS and item["warranty_bucket"] != warranty:
+        if (
+            warranty != "all"
+            and warranty in WARRANTY_LABELS
+            and item["warranty_bucket"] != warranty
+        ):
             continue
         if product_type != "all" and item["product_type"] != product_type:
             continue
         if needle:
-            haystack = (
-                f"{item['name']} {item['product_id']} {item['description']}".casefold()
-            )
+            haystack = f"{item['name']} {item['product_id']} {item['description']}".casefold()
             if needle not in haystack:
                 continue
         pre_section.append(item)

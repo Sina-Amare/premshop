@@ -140,7 +140,11 @@ class Command(BaseCommand):
             f"matched {len(items)}, rate={effective_rate or 'unset'}"
         )
         for item in items:
-            est = f" (~{item['estimated_toman']:,} toman)" if item["estimated_toman"] is not None else ""
+            est = (
+                f" (~{item['estimated_toman']:,} toman)"
+                if item["estimated_toman"] is not None
+                else ""
+            )
             stock = (
                 str(item["available"])
                 if item["stock_status"] == "in_stock"
@@ -161,9 +165,9 @@ class Command(BaseCommand):
             self.stdout.write(
                 json.dumps(
                     {
-                        "fetched_at": snapshot.fetched_at.isoformat()
-                        if snapshot.fetched_at
-                        else None,
+                        "fetched_at": (
+                            snapshot.fetched_at.isoformat() if snapshot.fetched_at else None
+                        ),
                         "item_count": snapshot.item_count,
                         "currency": snapshot.currency,
                     }

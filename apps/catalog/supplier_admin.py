@@ -162,9 +162,7 @@ def _build_groups(items: list[dict[str, Any]], *, sort: str) -> list[dict[str, A
     for item in items:
         grouped.setdefault(item["section_key"], []).append(item)
     groups: list[dict[str, Any]] = []
-    ordered_keys = sorted(
-        grouped.keys(), key=lambda key: supplier_feed.SECTION_ORDER.get(key, 999)
-    )
+    ordered_keys = sorted(grouped.keys(), key=lambda key: supplier_feed.SECTION_ORDER.get(key, 999))
     for key in ordered_keys:
         sec_items = grouped[key]
         prices = [Decimal(str(it["price_amount"])) for it in sec_items]
@@ -266,10 +264,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     )
     type_options = [
         ("all", _("همه‌ی نوع‌ها")),
-        *[
-            (pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt)))
-            for pt in product_types
-        ],
+        *[(pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt))) for pt in product_types],
     ]
 
     # Build section pills preserving active non-section filters.
@@ -314,7 +309,11 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         if snapshot.retry_after_until and snapshot.retry_after_until > now:
             wait_seconds = max(1, int((snapshot.retry_after_until - now).total_seconds()))
             wait_reason = "rate_limited"
-        elif snapshot.refresh_token and snapshot.refresh_expires_at and snapshot.refresh_expires_at > now:
+        elif (
+            snapshot.refresh_token
+            and snapshot.refresh_expires_at
+            and snapshot.refresh_expires_at > now
+        ):
             wait_reason = "refresh_in_progress"
         elif snapshot.last_attempted_at is not None:
             elapsed = (now - snapshot.last_attempted_at).total_seconds()
@@ -375,7 +374,10 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "matched_count": len(filtered_items),
         "sort_options": SORT_OPTIONS,
         "stock_options": STOCK_FILTER_OPTIONS,
-        "warranty_options": [("all", _("همه‌ی وضعیت‌های گارانتی")), *supplier_feed.WARRANTY_BUCKETS],
+        "warranty_options": [
+            ("all", _("همه‌ی وضعیت‌های گارانتی")),
+            *supplier_feed.WARRANTY_BUCKETS,
+        ],
         "type_options": type_options,
         "configured": configured,
         "wait_reason": wait_reason,
