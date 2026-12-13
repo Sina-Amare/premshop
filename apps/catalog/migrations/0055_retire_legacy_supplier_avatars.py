@@ -11,7 +11,7 @@ from django.db import migrations
 def _delete_tree(prefix: str) -> None:
     try:
         dirs, files = default_storage.listdir(prefix)
-    except OSError:
+    except FileNotFoundError:
         return
     for filename in files:
         default_storage.delete(f"{prefix}/{filename}")

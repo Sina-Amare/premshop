@@ -2117,3 +2117,61 @@ class TestSupplierPanelView:
         mig55._retire_legacy_supplier_media(None, None)
         assert not orphan.exists()
         assert not second_file.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0055_propagates_storage_errors_and_leaves_migration_unrecorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected storage error during 0055 must not record the migration as applied."""
+    import importlib
+
+    from django.core.files.storage import FileSystemStorage
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.recorder import MigrationRecorder
+
+    mig55 = importlib.import_module("apps.catalog.migrations.0055_retire_legacy_supplier_avatars")
+    media_root = tmp_path / "media"
+    orphan = media_root / "suppliers" / "orphan.png"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"\x89PNG\r\n\x1a\norphan")
+
+    fs = FileSystemStorage(location=str(media_root))
+    empty_fs = FileSystemStorage(location=str(tmp_path / "empty"))
+    monkeypatch.setattr(mig55, "default_storage", fs)
+
+    # Step back from 0055 -> 0054 (data-only noop reverse) so MigrationExecutor replays 0055.
+    MigrationExecutor(connection).migrate([("catalog", "0054_supplier_private_avatar")])
+    try:
+        orig_listdir = fs.listdir
+
+        def deny_listdir(_path: str) -> tuple[list[str], list[str]]:
+            raise PermissionError("simulated permission denied")
+
+        monkeypatch.setattr(fs, "listdir", deny_listdir)
+        with pytest.raises(PermissionError):
+            MigrationExecutor(connection).migrate(
+                [("catalog", "0055_retire_legacy_supplier_avatars")]
+            )
+
+        assert orphan.exists()
+        applied = MigrationRecorder(connection).applied_migrations()
+        assert ("catalog", "0055_retire_legacy_supplier_avatars") not in applied
+
+        # Once storage recovers, retrying 0055 deletes the orphan and records the migration.
+        monkeypatch.setattr(fs, "listdir", orig_listdir)
+        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
+        assert not orphan.exists()
+        applied = MigrationRecorder(connection).applied_migrations()
+        assert ("catalog", "0055_retire_legacy_supplier_avatars") in applied
+
+        # A missing suppliers/ directory (FileNotFoundError) is treated cleanly as already empty.
+        MigrationExecutor(connection).migrate([("catalog", "0054_supplier_private_avatar")])
+        monkeypatch.setattr(mig55, "default_storage", empty_fs)
+        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
+        applied = MigrationRecorder(connection).applied_migrations()
+        assert ("catalog", "0055_retire_legacy_supplier_avatars") in applied
+    finally:
+        monkeypatch.setattr(mig55, "default_storage", empty_fs)
+        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
