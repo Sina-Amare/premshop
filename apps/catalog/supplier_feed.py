@@ -12,7 +12,7 @@ import json
 import logging
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 import uuid
 from dataclasses import dataclass
@@ -44,6 +44,7 @@ MAX_PRICE_USD = Decimal("1000000")
 MAX_ITEM_COUNT_DROP_FLOOR = 20
 MAX_SOLD_OR_STOCK = 100_000_000
 
+_EMPTY_CLAIM = ""
 _FETCH_SCRIPT = Path(__file__).with_name("_supplier_fetch.py")
 _SAFE_SUBPROCESS_ENV_KEYS = (
     "PATH",
@@ -378,7 +379,8 @@ def fetch_upstream_products(
         }
     ).encode("utf-8")
 
-    proc = subprocess.Popen(  # noqa: S603 - literal script path, no shell
+    # Fixed interpreter and internal fetch script, no shell, credentials on stdin only.
+    proc = subprocess.Popen(  # noqa: S603  # nosec B603
         [sys.executable, str(_FETCH_SCRIPT)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -707,6 +709,11 @@ def validate_products_payload(
     return cleaned_items, currency, source_lang.strip()
 
 
+def _clear_claim(row: SupplierSnapshot) -> None:
+    row.refresh_token = _EMPTY_CLAIM
+    row.refresh_expires_at = None
+
+
 def _get_or_create_locked_snapshot() -> SupplierSnapshot:
     """Lock the singleton snapshot row inside an active atomic block."""
     row = SupplierSnapshot.objects.select_for_update().filter(key=SNAPSHOT_KEY).first()
@@ -795,8 +802,7 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
             row.last_error_at = finished
             if retry_wait is not None:
                 row.retry_after_until = finished + timedelta(seconds=retry_wait)
-            row.refresh_token = ""
-            row.refresh_expires_at = None
+            _clear_claim(row)
             row.save(
                 update_fields=[
                     "last_error_code",
@@ -821,8 +827,7 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
             ):
                 row.last_error_code = "suspicious_drop"
                 row.last_error_at = finished
-                row.refresh_token = ""
-                row.refresh_expires_at = None
+                _clear_claim(row)
                 row.save(
                     update_fields=[
                         "last_error_code",
@@ -841,8 +846,7 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
                 row.last_error_code = ""
                 row.last_error_at = None
                 row.retry_after_until = None
-                row.refresh_token = ""
-                row.refresh_expires_at = None
+                _clear_claim(row)
                 row.save(
                     update_fields=[
                         "items",

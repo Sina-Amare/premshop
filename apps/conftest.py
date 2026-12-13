@@ -166,7 +166,7 @@ def ordinary_catalog(settings: Any) -> None:
 def supplier_feed_off(settings: Any) -> None:
     """Supplier refreshes are opt-in per test, whatever local .env holds."""
     settings.SUPPLIER_PRODUCTS_URL = ""
-    settings.SUPPLIER_API_KEY = ""  # nosec B105 - empty key switches refreshes off
+    settings.SUPPLIER_API_KEY = ""
 
 
 @pytest.fixture(autouse=True)
