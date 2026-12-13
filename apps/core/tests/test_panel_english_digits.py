@@ -191,6 +191,7 @@ def every_page(shop) -> list[tuple[str, dict[str, str]]]:
     pages = [
         (reverse("admin:index"), {}),
         (reverse("admin:catalog_product_supplier"), {}),
+        (reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}), {}),
     ] + order_pages(shop)
     for model in sorted(admin.site._registry, key=lambda m: m._meta.label):
         label = f"{model._meta.app_label}_{model._meta.model_name}"
@@ -224,6 +225,7 @@ def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
         reverse("admin:orders_order_support_lookup"): {},
         reverse("admin:accounts_user_changelist"): {},
         reverse("admin:catalog_product_supplier"): {},
+        reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}): {},
     }
     for url, query in pages.items():
         assert persian_digits_in(shown(client, url, "fa", **query)), url
@@ -246,7 +248,13 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     assert re.search(r"\b\d+ d \d+ h\b", plans), "the offer's time left, days and hours"
     holiday_page = shown(client, reverse("admin:orders_order_holiday"), "en")
     assert re.search(r"\d\d:\d\d:\d\d", holiday_page), "the length of the holiday that ended"
-    supplier_page = shown(client, reverse("admin:catalog_product_supplier"), "en")
+    supplier_dir = shown(client, reverse("admin:catalog_product_supplier"), "en")
+    assert "Supplier directory" in supplier_dir
+    supplier_page = shown(
+        client,
+        reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+        "en",
+    )
     assert "15 toman" in supplier_page
     assert "0 toman" in supplier_page
     assert "English supplier text stays verbatim." in supplier_page

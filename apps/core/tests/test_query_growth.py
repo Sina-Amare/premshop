@@ -218,7 +218,11 @@ SURFACES = {
     "panel report": ("staff", lambda shop: panel("orders_order_report")),
     "panel reconciliation": ("staff", lambda shop: panel("orders_order_reconciliation")),
     "panel holiday": ("staff", lambda shop: panel("orders_order_holiday")),
-    "panel supplier catalog": ("staff", lambda shop: panel("catalog_product_supplier")),
+    "panel supplier directory": ("staff", lambda shop: panel("catalog_product_supplier")),
+    "panel supplier catalog": (
+        "staff",
+        lambda shop: panel("catalog_product_supplier_detail", "primary"),
+    ),
 }
 
 
@@ -328,13 +332,28 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
 
     snap = SupplierSnapshot.objects.create(
         key="primary",
+        display_name="Primary Bot",
         usdt_rate_toman=Decimal("95000"),
         currency="USD",
         item_count=5,
         fetched_at=timezone.now(),
         items=make_items(5),
     )
-    url = panel("catalog_product_supplier")
+    dir_url = panel("catalog_product_supplier")
+    dir_few, dir_res_few = queries_for(dir_url)
+    assert "Primary Bot" in dir_res_few.content.decode()
+    for extra in range(2, 9):
+        SupplierSnapshot.objects.create(
+            key=f"extra-{extra}",
+            display_name=f"Extra Supplier {extra}",
+            kind=SupplierSnapshot.Kind.WEBSITE,
+            sort_order=extra * 10,
+        )
+    dir_many, dir_res_many = queries_for(dir_url)
+    assert "Extra Supplier 8" in dir_res_many.content.decode()
+    assert dir_many == dir_few
+
+    url = panel("catalog_product_supplier_detail", "primary")
     few, res_few = queries_for(url)
     assert "ChatGPT Plus Plan 004" in res_few.content.decode()
 

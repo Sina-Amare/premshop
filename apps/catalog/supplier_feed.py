@@ -65,6 +65,7 @@ _SAFE_SUBPROCESS_ENV_KEYS = (
 _ALL_DIGITS_TO_LATIN = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _PLAIN_RATE_RE = re.compile(r"^[0-9]+$")
 _GROUPED_RATE_RE = re.compile(r"^[0-9]{1,3}(?:[,٬][0-9]{3})+$")
+_SUPPLIER_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 _PAGINATION_KEYS = ("nextCursor", "next_cursor", "nextPage", "next_page")
 _HAS_MORE_KEYS = ("hasMore", "has_more")
@@ -779,27 +780,181 @@ def _clear_claim(row: SupplierSnapshot) -> None:
     row.refresh_expires_at = None
 
 
-def _get_or_create_locked_snapshot() -> SupplierSnapshot:
-    """Lock the singleton snapshot row inside an active atomic block."""
-    row = SupplierSnapshot.objects.select_for_update().filter(key=SNAPSHOT_KEY).first()
+def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
+    """Lock the named supplier snapshot row inside an active atomic block."""
+    row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
     if row is not None:
         return row
     try:
         with transaction.atomic():
-            SupplierSnapshot.objects.create(key=SNAPSHOT_KEY)
+            SupplierSnapshot.objects.create(key=key)
     except IntegrityError:
         pass
-    return SupplierSnapshot.objects.select_for_update().get(key=SNAPSHOT_KEY)
+    return SupplierSnapshot.objects.select_for_update().get(key=key)
 
 
-def get_snapshot() -> SupplierSnapshot | None:
-    return SupplierSnapshot.objects.filter(key=SNAPSHOT_KEY).first()
+def list_suppliers() -> list[SupplierSnapshot]:
+    """Return all configured supplier profiles in operator display order."""
+    return list(SupplierSnapshot.objects.order_by("sort_order", "id"))
 
 
-def save_usdt_rate(rate_toman: int | None) -> SupplierSnapshot:
+def get_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot | None:
+    return SupplierSnapshot.objects.filter(key=key).first()
+
+
+def is_api_configured_for(key: str) -> bool:
+    """Only the primary `.env`-bound supplier slot may execute live HTTP fetches."""
+    if key != SNAPSHOT_KEY:
+        return False
+    return bool(
+        str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
+        and str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
+    )
+
+
+def _clean_profile_text(raw: str, *, max_len: int, field_label: Any, required: bool = False) -> str:
+    text = (raw or "").strip()
+    if "\x00" in text:
+        raise ValidationError(_("متن %(field)s کاراکتر غیرمجاز دارد.") % {"field": field_label})
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValidationError(
+            _("متن %(field)s کاراکتر غیرمجاز دارد.") % {"field": field_label}
+        ) from None
+    if required and not text:
+        raise ValidationError(_("فیلد %(field)s را وارد کنید.") % {"field": field_label})
+    if len(text) > max_len:
+        raise ValidationError(_("متن %(field)s بیش از حد مجاز است.") % {"field": field_label})
+    return text
+
+
+def _next_supplier_key(preferred_name: str) -> str:
+    """Generate a unique safe ASCII slug key for a newly added supplier."""
+    if not SupplierSnapshot.objects.filter(key=SNAPSHOT_KEY).exists():
+        return SNAPSHOT_KEY
+    raw_slug = re.sub(r"[^a-z0-9]+", "-", preferred_name.lower()).strip("-")[:24]
+    base = raw_slug if raw_slug and _SUPPLIER_KEY_RE.fullmatch(raw_slug) else "supplier"
+    if base != SNAPSHOT_KEY and not SupplierSnapshot.objects.filter(key=base).exists():
+        return base
+    for idx in range(2, 1000):
+        candidate = f"{base[:26]}-{idx}"
+        if not SupplierSnapshot.objects.filter(key=candidate).exists():
+            return candidate
+    return f"s-{uuid.uuid4().hex[:12]}"
+
+
+def create_supplier(
+    *,
+    display_name: str,
+    kind: str,
+    handle: str = "",
+    external_id: str = "",
+    language: str = "",
+    notes: str = "",
+    avatar: Any = None,
+    key: str = "",
+) -> SupplierSnapshot:
+    """Create a validated supplier profile row without touching `.env` credentials."""
+    clean_name = _clean_profile_text(
+        display_name, max_len=120, field_label=_("نام تأمین‌کننده"), required=True
+    )
+    clean_kind = (kind or SupplierSnapshot.Kind.TELEGRAM_BOT).strip()
+    if clean_kind not in SupplierSnapshot.Kind.values:
+        raise ValidationError(_("نوع تأمین‌کننده معتبر نیست."))
+    clean_handle = _clean_profile_text(handle, max_len=160, field_label=_("شناسه یا آدرس"))
+    clean_ext = _clean_profile_text(external_id, max_len=64, field_label=_("شناسه‌ی عددی"))
+    clean_lang = _clean_profile_text(language, max_len=24, field_label=_("زبان"))
+    clean_notes = _clean_profile_text(notes, max_len=2000, field_label=_("توضیحات"))
+
+    cleaned_key = key.strip().lower()
+    if cleaned_key:
+        if not _SUPPLIER_KEY_RE.fullmatch(cleaned_key):
+            raise ValidationError(_("کلید تأمین‌کننده باید فقط شامل حروف انگلیسی و عدد باشد."))
+    else:
+        cleaned_key = _next_supplier_key(clean_name or clean_handle)
+
+    existing_count = SupplierSnapshot.objects.count()
+    row = SupplierSnapshot(
+        key=cleaned_key,
+        display_name=clean_name,
+        kind=clean_kind,
+        handle=clean_handle,
+        external_id=clean_ext,
+        language=clean_lang,
+        notes=clean_notes,
+        sort_order=(existing_count + 1) * 10,
+    )
+    if avatar:
+        row.avatar = avatar
+    row.full_clean()
+    row.save()
+    return row
+
+
+def update_supplier_profile(
+    key: str,
+    *,
+    display_name: str,
+    kind: str,
+    handle: str = "",
+    external_id: str = "",
+    language: str = "",
+    notes: str = "",
+    avatar: Any = None,
+    clear_avatar: bool = False,
+) -> SupplierSnapshot:
+    """Update only profile metadata under row lock so concurrent refreshes/rates stay intact."""
+    clean_name = _clean_profile_text(
+        display_name, max_len=120, field_label=_("نام تأمین‌کننده"), required=True
+    )
+    clean_kind = (kind or SupplierSnapshot.Kind.TELEGRAM_BOT).strip()
+    if clean_kind not in SupplierSnapshot.Kind.values:
+        raise ValidationError(_("نوع تأمین‌کننده معتبر نیست."))
+    clean_handle = _clean_profile_text(handle, max_len=160, field_label=_("شناسه یا آدرس"))
+    clean_ext = _clean_profile_text(external_id, max_len=64, field_label=_("شناسه‌ی عددی"))
+    clean_lang = _clean_profile_text(language, max_len=24, field_label=_("زبان"))
+    clean_notes = _clean_profile_text(notes, max_len=2000, field_label=_("توضیحات"))
+
+    with transaction.atomic():
+        row = _get_or_create_locked_snapshot(key)
+        row.display_name = clean_name
+        row.kind = clean_kind
+        row.handle = clean_handle
+        row.external_id = clean_ext
+        row.language = clean_lang
+        row.notes = clean_notes
+        updated_fields = ["display_name", "kind", "handle", "external_id", "language", "notes"]
+        if avatar:
+            row.avatar = avatar
+            updated_fields.append("avatar")
+        elif clear_avatar and row.avatar:
+            row.avatar = ""
+            updated_fields.append("avatar")
+        row.full_clean(
+            exclude=[
+                "usdt_rate_toman",
+                "items",
+                "item_count",
+                "currency",
+                "source_lang",
+                "fetched_at",
+                "last_attempted_at",
+                "last_error_code",
+                "last_error_at",
+                "retry_after_until",
+                "refresh_token",
+                "refresh_expires_at",
+            ]
+        )
+        row.save(update_fields=updated_fields)
+        return row
+
+
+def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     """Persist only `usdt_rate_toman` under row lock so concurrent refreshes stay intact."""
     with transaction.atomic():
-        row = _get_or_create_locked_snapshot()
+        row = _get_or_create_locked_snapshot(key)
         row.usdt_rate_toman = Decimal(rate_toman) if rate_toman is not None else None
         row.save(update_fields=["usdt_rate_toman"])
         return row
@@ -818,9 +973,14 @@ def drop_warning_token(snapshot: SupplierSnapshot | None) -> str:
 
 
 def refresh_snapshot(
-    *, allow_drop: bool = False, confirm_drop_token: str | None = None
+    *,
+    allow_drop: bool = False,
+    confirm_drop_token: str | None = None,
+    key: str = SNAPSHOT_KEY,
 ) -> SupplierSnapshot:
     """Claim one refresh, fetch and validate outside the DB lock, then publish safely."""
+    if key != SNAPSHOT_KEY:
+        raise SupplierNotConfiguredError()
     url = str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
     api_key = str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
     header_name = str(getattr(settings, "SUPPLIER_API_KEY_HEADER", "X-Api-Key") or "").strip()
@@ -829,7 +989,7 @@ def refresh_snapshot(
 
     token = uuid.uuid4().hex
     with transaction.atomic():
-        row = _get_or_create_locked_snapshot()
+        row = _get_or_create_locked_snapshot(key)
         now = timezone.now()
         if confirm_drop_token is not None:
             active_drop_token = drop_warning_token(row)
@@ -874,7 +1034,7 @@ def refresh_snapshot(
     pending_error: SupplierFeedError | None = None
     published: SupplierSnapshot | None = None
     with transaction.atomic():
-        row = _get_or_create_locked_snapshot()
+        row = _get_or_create_locked_snapshot(key)
         finished = timezone.now()
         if (
             row.refresh_token != token

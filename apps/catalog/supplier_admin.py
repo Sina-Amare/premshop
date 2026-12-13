@@ -6,10 +6,15 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 
-from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, HttpResponseNotAllowed
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseNotAllowed,
+)
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -18,6 +23,7 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import supplier_feed
+from apps.catalog.models import SupplierSnapshot
 from apps.core import formatting
 
 SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
@@ -111,8 +117,8 @@ def _read_filters(request: HttpRequest) -> dict[str, str]:
     }
 
 
-def _redirect_with_filters(request: HttpRequest) -> HttpResponse:
-    base = reverse("admin:catalog_product_supplier")
+def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpResponse:
+    base = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key})
     params = {
         key: request.GET.get(key, "").strip()
         for key in FILTER_QUERY_KEYS
@@ -121,6 +127,112 @@ def _redirect_with_filters(request: HttpRequest) -> HttpResponse:
     if params:
         return redirect(f"{base}?{urlencode(params)}")
     return redirect(base)
+
+
+def _avatar_url(snapshot: SupplierSnapshot | None) -> str:
+    if snapshot is None or not snapshot.avatar:
+        return ""
+    try:
+        return str(snapshot.avatar.url)
+    except ValueError:
+        return ""
+
+
+def _supplier_card_data(snapshot: SupplierSnapshot, *, index: int) -> dict[str, Any]:
+    raw_items = snapshot.items or []
+    avail_count = sum(1 for row in raw_items if row.get("stock_status") in ("in_stock", "manual"))
+    api_connected = supplier_feed.is_api_configured_for(snapshot.key)
+    return {
+        "index": index,
+        "key": snapshot.key,
+        "label": snapshot.label,
+        "display_name": snapshot.display_name,
+        "kind": snapshot.kind,
+        "kind_label": snapshot.get_kind_display(),
+        "handle": snapshot.handle,
+        "external_id": snapshot.external_id,
+        "language": snapshot.language,
+        "notes": snapshot.notes,
+        "avatar_url": _avatar_url(snapshot),
+        "monogram": snapshot.monogram,
+        "item_count": snapshot.item_count,
+        "available_count": avail_count,
+        "fetched_at": snapshot.fetched_at,
+        "last_error_code": snapshot.last_error_code,
+        "api_connected": api_connected,
+        "detail_url": reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": snapshot.key}
+        ),
+    }
+
+
+def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
+    """List all owner-managed suppliers first, with add-supplier support."""
+    _require_owner(request)
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+
+    form_error = ""
+    form_values = {
+        "display_name": "",
+        "kind": SupplierSnapshot.Kind.TELEGRAM_BOT,
+        "handle": "",
+        "external_id": "",
+        "language": "",
+        "notes": "",
+    }
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        if action != "add_supplier":
+            return HttpResponseBadRequest()
+        for field in form_values:
+            form_values[field] = request.POST.get(field, "").strip()
+        try:
+            created = supplier_feed.create_supplier(
+                display_name=form_values["display_name"],
+                kind=form_values["kind"],
+                handle=form_values["handle"],
+                external_id=form_values["external_id"],
+                language=form_values["language"],
+                notes=form_values["notes"],
+                avatar=request.FILES.get("avatar"),
+            )
+        except ValidationError as exc:
+            form_error = " ".join(exc.messages)
+        else:
+            messages.success(
+                request,
+                gettext("تأمین‌کننده‌ی «%(name)s» اضافه شد.") % {"name": created.label},
+            )
+            return redirect(
+                reverse(
+                    "admin:catalog_product_supplier_detail",
+                    kwargs={"supplier_key": created.key},
+                )
+            )
+
+    suppliers = supplier_feed.list_suppliers()
+    cards = [_supplier_card_data(row, index=idx) for idx, row in enumerate(suppliers, start=1)]
+    primary_configured = supplier_feed.is_api_configured_for(supplier_feed.SNAPSHOT_KEY)
+    primary_exists = any(row.key == supplier_feed.SNAPSHOT_KEY for row in suppliers)
+    context = {
+        **admin_instance.admin_site.each_context(request),
+        "opts": admin_instance.opts,
+        "title": _("فهرست تأمین‌کننده‌ها"),
+        "suppliers": cards,
+        "supplier_count": len(cards),
+        "kind_choices": SupplierSnapshot.Kind.choices,
+        "form_values": form_values,
+        "form_error": form_error,
+        "form_open": bool(form_error) or not cards,
+        "primary_configured": primary_configured,
+        "primary_exists": primary_exists,
+        "primary_detail_url": reverse(
+            "admin:catalog_product_supplier_detail",
+            kwargs={"supplier_key": supplier_feed.SNAPSHOT_KEY},
+        ),
+    }
+    return _private(render(request, "admin/catalog/supplier_directory.html", context))
 
 
 def _format_requirements(reqs: dict[str, Any]) -> list[str]:
@@ -198,14 +310,22 @@ def _build_groups(items: list[dict[str, Any]], *, sort: str) -> list[dict[str, A
     return groups
 
 
-def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
-    """Render the cached supplier catalog or handle owner refresh / USDT rate actions."""
+def supplier_catalog_view(
+    admin_instance: Any, request: HttpRequest, *, supplier_key: str = supplier_feed.SNAPSHOT_KEY
+) -> HttpResponse:
+    """Render one supplier's cached catalog or handle refresh, rate, and profile edits."""
     _require_owner(request)
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
 
+    snapshot = supplier_feed.get_snapshot(key=supplier_key)
+    if snapshot is None and supplier_key != supplier_feed.SNAPSHOT_KEY:
+        raise Http404
+
     rate_error = ""
     rate_input_override: str | None = None
+    profile_error = ""
+    profile_values: dict[str, str] | None = None
     if request.method == "POST":
         action = request.POST.get("action", "")
         if action == "refresh":
@@ -215,7 +335,9 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                 else None
             )
             try:
-                refreshed = supplier_feed.refresh_snapshot(confirm_drop_token=confirm_drop_token)
+                refreshed = supplier_feed.refresh_snapshot(
+                    confirm_drop_token=confirm_drop_token, key=supplier_key
+                )
             except supplier_feed.SupplierFeedError as exc:
                 messages.error(
                     request,
@@ -228,7 +350,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                     gettext("فهرست تأمین‌کننده با %(count)s محصول بروزرسانی شد.")
                     % {"count": count_text},
                 )
-            return _redirect_with_filters(request)
+            return _redirect_with_filters(request, supplier_key=supplier_key)
         if action == "save_rate":
             if "usdt_rate" not in request.POST:
                 rate_error = str(_("مقدار نرخ تتر فرستاده نشد."))
@@ -240,7 +362,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                     rate_error = " ".join(exc.messages)
                     rate_input_override = raw_rate
                 else:
-                    supplier_feed.save_usdt_rate(parsed_rate)
+                    supplier_feed.save_usdt_rate(parsed_rate, key=supplier_key)
                     if parsed_rate is None:
                         messages.success(request, _("نرخ تتر پاک شد."))
                     else:
@@ -249,11 +371,37 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                             gettext("نرخ تتر روی %(rate)s ذخیره شد.")
                             % {"rate": supplier_feed.format_estimate_toman(parsed_rate)},
                         )
-                    return _redirect_with_filters(request)
+                    return _redirect_with_filters(request, supplier_key=supplier_key)
+        elif action == "update_profile":
+            profile_values = {
+                "display_name": request.POST.get("display_name", "").strip(),
+                "kind": request.POST.get("kind", SupplierSnapshot.Kind.TELEGRAM_BOT).strip(),
+                "handle": request.POST.get("handle", "").strip(),
+                "external_id": request.POST.get("external_id", "").strip(),
+                "language": request.POST.get("language", "").strip(),
+                "notes": request.POST.get("notes", "").strip(),
+            }
+            try:
+                supplier_feed.update_supplier_profile(
+                    supplier_key,
+                    display_name=profile_values["display_name"],
+                    kind=profile_values["kind"],
+                    handle=profile_values["handle"],
+                    external_id=profile_values["external_id"],
+                    language=profile_values["language"],
+                    notes=profile_values["notes"],
+                    avatar=request.FILES.get("avatar"),
+                    clear_avatar=request.POST.get("clear_avatar") == "1",
+                )
+            except ValidationError as exc:
+                profile_error = " ".join(exc.messages)
+            else:
+                messages.success(request, _("مشخصات تأمین‌کننده ذخیره شد."))
+                return _redirect_with_filters(request, supplier_key=supplier_key)
         else:
             return HttpResponseBadRequest()
 
-    snapshot = supplier_feed.get_snapshot()
+    snapshot = supplier_feed.get_snapshot(key=supplier_key)
     filters = _read_filters(request)
     filtered_items, section_counts = supplier_feed.query_snapshot_items(
         snapshot,
@@ -292,7 +440,9 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         for k, v in filters.items()
         if k != "section" and v and v != _FILTER_DEFAULTS.get(k, "")
     }
-    base_url = reverse("admin:catalog_product_supplier")
+    base_url = reverse(
+        "admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key}
+    )
     section_pills: list[dict[str, Any]] = [
         {
             "key": "all",
@@ -318,10 +468,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         )
 
     now = timezone.now()
-    configured = bool(
-        str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
-        and str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
-    )
+    configured = supplier_feed.is_api_configured_for(supplier_key)
     wait_seconds: int | None = None
     wait_reason = ""
     if snapshot is not None:
@@ -387,10 +534,36 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "maxRate": supplier_feed.SupplierSnapshot.MAX_USDT_RATE_TOMAN,
     }
 
+    supplier_label = snapshot.label if snapshot is not None else str(_("فهرست تأمین‌کننده"))
+    if profile_values is None:
+        profile_values = {
+            "display_name": snapshot.display_name if snapshot is not None else "",
+            "kind": (snapshot.kind if snapshot is not None else SupplierSnapshot.Kind.TELEGRAM_BOT),
+            "handle": snapshot.handle if snapshot is not None else "",
+            "external_id": snapshot.external_id if snapshot is not None else "",
+            "language": snapshot.language if snapshot is not None else "",
+            "notes": snapshot.notes if snapshot is not None else "",
+        }
+
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
-        "title": _("فهرست تأمین‌کننده"),
+        "title": supplier_label,
+        "supplier_key": supplier_key,
+        "supplier_label": supplier_label,
+        "supplier_kind_label": (
+            snapshot.get_kind_display()
+            if snapshot is not None
+            else str(SupplierSnapshot.Kind.TELEGRAM_BOT.label)
+        ),
+        "supplier_avatar_url": _avatar_url(snapshot),
+        "supplier_monogram": snapshot.monogram if snapshot is not None else "SP",
+        "directory_url": reverse("admin:catalog_product_supplier"),
+        "detail_url": base_url,
+        "kind_choices": SupplierSnapshot.Kind.choices,
+        "profile_values": profile_values,
+        "profile_error": profile_error,
+        "is_primary_slot": supplier_key == supplier_feed.SNAPSHOT_KEY,
         "snapshot": snapshot,
         "stats": stats,
         "filters": filters,

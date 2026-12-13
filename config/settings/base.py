@@ -581,10 +581,13 @@ UNFOLD = {
                         or request.user.has_perm("catalog.change_plan"),
                     },
                     {
-                        # Owner-only cached supplier catalog snapshot and USDT cost estimator.
-                        "title": _("فهرست تأمین‌کننده"),
+                        # Owner-only supplier directory, snapshots, and USDT cost estimator.
+                        "title": _("فهرست تأمین‌کننده‌ها"),
                         "icon": "storefront",
                         "link": reverse_lazy("admin:catalog_product_supplier"),
+                        "active": lambda request: request.path.startswith(
+                            str(reverse_lazy("admin:catalog_product_supplier"))
+                        ),
                         "permission": lambda request: request.user.is_active
                         and request.user.is_superuser,
                     },

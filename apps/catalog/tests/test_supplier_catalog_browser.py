@@ -18,10 +18,20 @@ from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 
+def _detail_url(key: str = "primary") -> str:
+    return reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": key})
+
+
 def _seed_snapshot(*, rate: Decimal | None = None) -> SupplierSnapshot:
     long_url = "https://supplier.example/" + "segment/" * 24 + "very-long-unbroken-token"
     return SupplierSnapshot.objects.create(
         key="primary",
+        display_name="Example Bot Supplier",
+        kind=SupplierSnapshot.Kind.TELEGRAM_BOT,
+        handle="@example_supplier_bot",
+        external_id="100200300",
+        language="EN",
+        notes="Automated supplier catalog.",
         usdt_rate_toman=rate,
         currency="USD",
         source_lang="en",
@@ -76,9 +86,27 @@ def _seed_snapshot(*, rate: Decimal | None = None) -> SupplierSnapshot:
     )
 
 
+def test_directory_opens_supplier_catalog_and_escapes_hostile_profile_text(open_panel):
+    snap = _seed_snapshot(rate=Decimal("50"))
+    snap.display_name = "<script>window.__xss=9</script> Bot One"
+    snap.notes = '<img src=x onerror="window.__xss=10"> Bio'
+    snap.save(update_fields=["display_name", "notes"])
+
+    page = open_panel(reverse("admin:catalog_product_supplier"))
+    assert page.evaluate("window.__xss") is None
+    card = page.locator("article.supplier-dir-card").first
+    expect(card).to_contain_text("<script>window.__xss=9</script> Bot One")
+    expect(card).to_contain_text("@example_supplier_bot")
+    card.locator("a.supplier-btn--primary").click()
+    page.wait_for_load_state("load")
+    assert _detail_url() in page.url
+    assert page.evaluate("window.__xss") is None
+    expect(page.locator("#supplier-page-title")).to_contain_text("Bot One")
+
+
 def test_hostile_supplier_text_cannot_execute_script_in_real_unfold_shell(open_panel):
     _seed_snapshot(rate=Decimal("50"))
-    page = open_panel(reverse("admin:catalog_product_supplier"))
+    page = open_panel(_detail_url())
 
     assert page.evaluate("window.__xss") is None
     # Expand the hostile item's details and confirm literal text renders without executing.
@@ -91,7 +119,7 @@ def test_hostile_supplier_text_cannot_execute_script_in_real_unfold_shell(open_p
 
 def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     _seed_snapshot(rate=None)
-    page = open_panel(reverse("admin:catalog_product_supplier"))
+    page = open_panel(_detail_url())
 
     rate_input = page.locator("#supplier-usdt-rate")
     est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
@@ -134,7 +162,17 @@ def test_responsive_layout_has_no_horizontal_overflow_and_meets_touch_floor(
     open_panel, width: int, dark: bool
 ):
     _seed_snapshot(rate=Decimal("92000"))
-    page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
+    dir_page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
+    if dark:
+        dir_page.evaluate("() => document.documentElement.classList.add('dark')")
+    dir_overflow = dir_page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert (
+        dir_overflow <= 1
+    ), f"directory overflow of {dir_overflow}px at width={width}, dark={dark}"
+
+    page = open_panel(_detail_url(), width=width)
     if dark:
         page.evaluate("() => document.documentElement.classList.add('dark')")
 
@@ -183,7 +221,7 @@ def test_lan_http_without_clipboard_hides_copy_button_and_keeps_manual_id_select
             "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });"
         )
         page = context.new_page()
-        page.goto(live_server.url + reverse("admin:catalog_product_supplier"))
+        page.goto(live_server.url + _detail_url())
 
         first_details = page.locator("details.supplier-details").first
         first_details.locator("summary").click()
@@ -218,7 +256,7 @@ def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
     snap.last_error_at = recent
     snap.save(update_fields=["last_attempted_at", "last_error_code", "last_error_at"])
 
-    page = open_panel(reverse("admin:catalog_product_supplier"))
+    page = open_panel(_detail_url())
     refresh_btn = page.locator('form.supplier-refresh-form button[value="refresh"]')
     confirm_btn = page.locator('form.supplier-drop-confirm button[value="refresh"]')
     expect(refresh_btn).to_be_disabled()
@@ -231,7 +269,7 @@ def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
 
 def test_instant_client_filtering_sorting_and_section_switching_without_page_reload(open_panel):
     _seed_snapshot(rate=Decimal("90000"))
-    page = open_panel(reverse("admin:catalog_product_supplier"))
+    page = open_panel(_detail_url())
     page.evaluate("() => { window.__noReloadToken = 42; }")
 
     # Section pill click filters immediately without reloading the document.

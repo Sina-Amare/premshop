@@ -528,7 +528,9 @@ class TestRetryAfterAndParsing:
 
         owner = User.objects.create_superuser("owner-hugew@example.test", phone="09120000189")
         client.force_login(owner, backend=PASSWORD_BACKEND)
-        resp = client.get(reverse("admin:catalog_product_supplier"))
+        resp = client.get(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        )
         assert resp.status_code == 200
 
         out = io.StringIO()
@@ -900,7 +902,10 @@ class TestFeedValidationAndPersistence:
 
         owner = User.objects.create_superuser(f"owner-{case}@example.test", phone="09120000188")
         client.force_login(owner, backend=PASSWORD_BACKEND)
-        resp = client.post(reverse("admin:catalog_product_supplier"), {"action": "refresh"})
+        resp = client.post(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+            {"action": "refresh"},
+        )
         assert resp.status_code == 302
 
         snap = SupplierSnapshot.objects.get(key="primary")
@@ -1278,6 +1283,20 @@ class TestSupplierPanelView:
         assert "no-store" in response.headers.get("Cache-Control", "")
         assert "private" in response.headers.get("Cache-Control", "")
 
+        detail_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}
+        )
+        detail_resp = client.get(detail_url)
+        assert detail_resp.status_code == 200
+        assert "no-store" in detail_resp.headers.get("Cache-Control", "")
+        assert "private" in detail_resp.headers.get("Cache-Control", "")
+
+        # Unknown supplier slug returns 404.
+        missing_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "does-not-exist"}
+        )
+        assert client.get(missing_url).status_code == 404
+
     def test_non_superuser_staff_and_storefront_sessions_are_refused(self, client: Any) -> None:
         from django.contrib.auth.models import Permission
         from django.urls import reverse
@@ -1291,20 +1310,31 @@ class TestSupplierPanelView:
         )
         client.force_login(editor, backend=PASSWORD_BACKEND)
         url = reverse("admin:catalog_product_supplier")
+        detail_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}
+        )
         assert client.get(url).status_code == 403
-        assert client.post(url, {"action": "save_rate", "usdt_rate": "90000"}).status_code == 403
-        assert client.post(url, {"action": "refresh"}).status_code == 403
+        assert (
+            client.post(url, {"action": "add_supplier", "display_name": "Bot"}).status_code == 403
+        )
+        assert client.get(detail_url).status_code == 403
+        assert (
+            client.post(detail_url, {"action": "save_rate", "usdt_rate": "90000"}).status_code
+            == 403
+        )
+        assert client.post(detail_url, {"action": "refresh"}).status_code == 403
         # Sidebar link is hidden for non-superusers too.
         index = client.get(reverse("admin:index"))
         assert url not in index.content.decode()
 
-        # Storefront-authenticated staff session cannot enter panel view.
+        # Storefront-authenticated staff session cannot enter panel views.
         client.logout()
         owner = User.objects.create_superuser("owner-code@example.test", phone="09120000113")
         client.force_login(owner, backend="apps.accounts.backends.CodeSignInBackend")
-        resp = client.get(url)
-        assert resp.status_code == 302
-        assert reverse("admin:login") in resp["Location"]
+        for protected_url in (url, detail_url):
+            resp = client.get(protected_url)
+            assert resp.status_code == 302
+            assert reverse("admin:login") in resp["Location"]
 
     def test_csrf_required_on_both_post_actions(self) -> None:
         from django.test import Client
@@ -1316,10 +1346,19 @@ class TestSupplierPanelView:
         owner = User.objects.create_superuser("owner-csrf@example.test", phone="09120000114")
         csrf_client = Client(enforce_csrf_checks=True)
         csrf_client.force_login(owner, backend=PASSWORD_BACKEND)
-        url = reverse("admin:catalog_product_supplier")
+        dir_url = reverse("admin:catalog_product_supplier")
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        assert (
+            csrf_client.post(dir_url, {"action": "add_supplier", "display_name": "Bot"}).status_code
+            == 403
+        )
         assert csrf_client.post(url, {"action": "refresh"}).status_code == 403
         assert (
             csrf_client.post(url, {"action": "save_rate", "usdt_rate": "90000"}).status_code == 403
+        )
+        assert (
+            csrf_client.post(url, {"action": "update_profile", "display_name": "Bot"}).status_code
+            == 403
         )
 
     def test_save_rate_edge_cases_and_exact_toman_rendering(
@@ -1369,7 +1408,7 @@ class TestSupplierPanelView:
                 },
             ],
         )
-        url = reverse("admin:catalog_product_supplier")
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
 
         # Save rate 50 using Arabic digits -> 0.29 * 50 = 15 toman.
         res = client.post(url, {"action": "save_rate", "usdt_rate": "٥٠"}, follow=True)
@@ -1427,7 +1466,7 @@ class TestSupplierPanelView:
             "apps.catalog.supplier_feed.fetch_upstream_products",
             lambda **kw: UpstreamResponse(status=200, body=raw),
         )
-        url = reverse("admin:catalog_product_supplier")
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
         res = client.post(f"{url}?section=chatgpt&sort=price_asc", {"action": "refresh"})
         assert res.status_code == 302
         assert "section=chatgpt" in res["Location"]
@@ -1463,7 +1502,7 @@ class TestSupplierPanelView:
         settings.SUPPLIER_API_KEY = "valid-secret"
         owner = User.objects.create_superuser("owner-stale-drop@example.test", phone="09120000191")
         client.force_login(owner, backend=PASSWORD_BACKEND)
-        url = reverse("admin:catalog_product_supplier")
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
 
         # Seed 24 items, then trigger a suspicious drop in Tab A to obtain its warning token.
         seed_24 = json.dumps(
@@ -1566,8 +1605,125 @@ class TestSupplierPanelView:
         )
         owner = User.objects.create_superuser("owner-qall@example.test", phone="09120000192")
         client.force_login(owner, backend=PASSWORD_BACKEND)
-        url = reverse("admin:catalog_product_supplier")
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
         resp = client.get(f"{url}?q=all")
         assert resp.status_code == 200
         body = resp.content.decode()
         assert "q=all&amp;section=chatgpt" in body or "section=chatgpt&amp;q=all" in body
+
+    def test_directory_add_edit_avatar_and_non_primary_cannot_call_primary_api(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.urls import reverse
+        from PIL import Image
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.MEDIA_ROOT = str(tmp_path / "media")
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+
+        SupplierSnapshot.objects.create(
+            key="primary",
+            display_name="Primary Bot",
+            kind=SupplierSnapshot.Kind.TELEGRAM_BOT,
+            handle="@example_primary_bot",
+            external_id="1234567890",
+            language="EN",
+            notes="Main automated supplier.",
+            usdt_rate_toman=Decimal("95000"),
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-keep",
+                    "source_index": 0,
+                    "name": "ChatGPT Plus 1 Month (28D warranty)",
+                    "description": "Clean plan.",
+                    "product_type": "account",
+                    "price_amount": "10",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 12,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        owner = User.objects.create_superuser("owner-dir@example.test", phone="09120000193")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        dir_resp = client.get(dir_url)
+        assert dir_resp.status_code == 200
+        dir_html = dir_resp.content.decode()
+        assert "Primary Bot" in dir_html
+        assert "@example_primary_bot" in dir_html
+        assert "1234567890" in dir_html
+
+        # Add a second supplier with a valid PNG avatar uploaded through ReencodedImageField.
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), color=(36, 89, 211)).save(buf, format="PNG")
+        avatar = SimpleUploadedFile("bot.png", buf.getvalue(), content_type="image/png")
+
+        add_resp = client.post(
+            dir_url,
+            {
+                "action": "add_supplier",
+                "display_name": "Second Site Supplier",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "handle": "https://vendor.example",
+                "external_id": "V-202",
+                "language": "EN",
+                "notes": "Backup website catalog.",
+                "avatar": avatar,
+            },
+        )
+        assert add_resp.status_code == 302
+        second = SupplierSnapshot.objects.exclude(key="primary").get()
+        assert second.display_name == "Second Site Supplier"
+        assert second.kind == SupplierSnapshot.Kind.WEBSITE
+        assert second.avatar
+
+        # Non-primary supplier must NEVER invoke upstream HTTP using primary credentials.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (_ for _ in ()).throw(
+                AssertionError("non-primary must not call primary API")
+            ),
+        )
+        second_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": second.key}
+        )
+        ref_resp = client.post(second_url, {"action": "refresh"}, follow=True)
+        assert ref_resp.status_code == 200
+        assert SupplierSnapshot.objects.get(key=second.key).item_count == 0
+
+        # Updating primary supplier profile preserves cached items and saved USDT rate.
+        primary_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}
+        )
+        edit_resp = client.post(
+            primary_url,
+            {
+                "action": "update_profile",
+                "display_name": "Updated Primary Bot",
+                "kind": SupplierSnapshot.Kind.TELEGRAM_BOT,
+                "handle": "@updated_bot",
+                "external_id": "987654321",
+                "language": "EN",
+                "notes": "Updated notes.",
+            },
+        )
+        assert edit_resp.status_code == 302
+        primary = SupplierSnapshot.objects.get(key="primary")
+        assert primary.display_name == "Updated Primary Bot"
+        assert primary.item_count == 1
+        assert primary.usdt_rate_toman == Decimal("95000")
+        assert primary.items[0]["product_id"] == "p-keep"

@@ -51,6 +51,7 @@ class Command(BaseCommand):
             "read",
             help="Read the cached PostgreSQL snapshot without calling the supplier API.",
         )
+        read_parser.add_argument("--supplier", default=supplier_feed.SNAPSHOT_KEY)
         read_parser.add_argument("--section", default="all")
         read_parser.add_argument("--search", default="")
         read_parser.add_argument(
@@ -91,7 +92,7 @@ class Command(BaseCommand):
             self._handle_refresh(options)
 
     def _handle_read(self, options: dict[str, Any]) -> None:
-        snapshot = supplier_feed.get_snapshot()
+        snapshot = supplier_feed.get_snapshot(key=options["supplier"])
         use_override = options["rate"] is not None
         rate_override: int | None = None
         if use_override:

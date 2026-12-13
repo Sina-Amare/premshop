@@ -1785,15 +1785,39 @@ class ProductQuestion(PageRow):
 
 
 class SupplierSnapshot(models.Model):
-    """Single last-known-good supplier catalog snapshot for operator reference.
+    """Owner-managed supplier profile and last-known-good catalog snapshot.
 
-    Holds whitelisted, JSON-safe supplier items, refresh claim metadata, and an
-    optional operator-entered USDT rate in toman. Never exposed on the storefront.
+    Holds one supplier's profile metadata, whitelisted JSON-safe items, refresh
+    claim metadata, and optional operator-entered USDT rate in toman. Never
+    exposed on the storefront; API endpoints and keys remain strictly in `.env`.
     """
+
+    class Kind(models.TextChoices):
+        TELEGRAM_BOT = "telegram_bot", _("ربات تلگرام")
+        WEBSITE = "website", _("وب‌سایت")
+        MANUAL = "manual", _("دستی / سایر")
 
     MAX_USDT_RATE_TOMAN = 100_000_000
 
     key = models.CharField(_("کلید"), max_length=32, unique=True, default="primary")
+    display_name = models.CharField(_("نام تأمین‌کننده"), max_length=120, blank=True, default="")
+    kind = models.CharField(
+        _("نوع تأمین‌کننده"),
+        max_length=24,
+        choices=Kind.choices,
+        default=Kind.TELEGRAM_BOT,
+    )
+    handle = models.CharField(_("شناسه یا آدرس"), max_length=160, blank=True, default="")
+    external_id = models.CharField(_("شناسه‌ی عددی"), max_length=64, blank=True, default="")
+    language = models.CharField(_("زبان"), max_length=24, blank=True, default="")
+    notes = models.TextField(_("توضیحات"), blank=True, default="")
+    avatar = ReencodedImageField(
+        _("تصویر"),
+        upload_to="suppliers/",
+        blank=True,
+        max_side=256,
+    )
+    sort_order = models.PositiveSmallIntegerField(_("ترتیب نمایش"), default=10)
     usdt_rate_toman = MoneyField(
         verbose_name=_("نرخ تتر (تومان)"),
         null=True,
@@ -1815,6 +1839,7 @@ class SupplierSnapshot(models.Model):
     class Meta:
         verbose_name = _("فهرست تأمین‌کننده")
         verbose_name_plural = _("فهرست‌های تأمین‌کننده")
+        ordering = ["sort_order", "id"]
         constraints = [
             models.CheckConstraint(
                 condition=Q(usdt_rate_toman__isnull=True)
@@ -1825,7 +1850,22 @@ class SupplierSnapshot(models.Model):
                 name="supplier_snapshot_usdt_rate_bounds",
                 violation_error_message=_("نرخ تتر باید عددی مثبت و معتبر به تومان باشد."),
             ),
+            models.CheckConstraint(
+                condition=Q(kind__in=["telegram_bot", "website", "manual"]),
+                name="supplier_snapshot_kind_valid",
+                violation_error_message=_("نوع تأمین‌کننده معتبر نیست."),
+            ),
         ]
 
     def __str__(self) -> str:
-        return self.key
+        return self.label
+
+    @property
+    def label(self) -> str:
+        return self.display_name or self.handle or self.key
+
+    @property
+    def monogram(self) -> str:
+        source = self.display_name or self.handle or self.key
+        letters = "".join(ch for ch in source if ch.isascii() and ch.isalnum())[:2].upper()
+        return letters or "SP"

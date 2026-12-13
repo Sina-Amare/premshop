@@ -3528,8 +3528,118 @@ msgstr "Copy ID"
 msgid "گران‌ترین"
 msgstr "Highest price"
 
-msgid "اجازه‌ی کاهش زیاد در دریافت بعدی"
-msgstr "Allow a large drop on the next fetch"
+msgid "دریافت دوباره و جایگزینی فهرست"
+msgstr "Fetch again and replace catalog"
+
+msgid "فهرست تأمین‌کننده‌ها"
+msgstr "Supplier directory"
+
+msgid "تأمین‌کننده"
+msgstr "suppliers"
+
+msgid "هر تأمین‌کننده را باز کنید تا فهرست محصول‌ها، قیمت دلاری و برآورد تومانی آن را ببینید. ربات یا وب‌سایت جدید هم همین‌جا اضافه می‌شود."
+msgstr "Open any supplier to browse its products, USD prices, and toman estimates. Add new bots or websites right here."
+
+msgid "باز کردن فهرست اصلی"
+msgstr "Open primary catalog"
+
+msgid "تأمین‌کننده‌های ثبت‌شده"
+msgstr "Saved suppliers"
+
+#, python-format
+msgid "تأمین‌کننده‌ی %(num)s"
+msgstr "Supplier %(num)s"
+
+msgid "متصل به API"
+msgstr "API connected"
+
+msgid "ثبت دستی"
+msgstr "Manual entry"
+
+msgid "شناسه یا آدرس"
+msgstr "Handle or URL"
+
+msgid "شناسه‌ی عددی"
+msgstr "Numeric ID"
+
+msgid "زبان"
+msgstr "Language"
+
+msgid "توضیحات"
+msgstr "Notes"
+
+msgid "هنوز دریافت نشده است"
+msgstr "Not fetched yet"
+
+msgid "مشاهده‌ی محصولات"
+msgstr "View products"
+
+msgid "هنوز تأمین‌کننده‌ای ثبت نشده است. از فرم پایین اولین ربات یا وب‌سایت تأمین‌کننده را اضافه کنید."
+msgstr "No suppliers added yet. Use the form below to add your first supplier bot or website."
+
+msgid "افزودن تأمین‌کننده‌ی جدید"
+msgstr "Add new supplier"
+
+msgid "نام تأمین‌کننده"
+msgstr "Supplier name"
+
+msgid "نوع تأمین‌کننده"
+msgstr "Supplier type"
+
+msgid "ربات تلگرام"
+msgstr "Telegram bot"
+
+msgid "وب‌سایت"
+msgstr "Website"
+
+msgid "دستی / سایر"
+msgstr "Manual / other"
+
+msgid "تصویر پروفایل"
+msgstr "Profile image"
+
+msgid "افزودن تأمین‌کننده"
+msgstr "Add supplier"
+
+msgid "بازگشت به فهرست تأمین‌کننده‌ها"
+msgstr "Back to supplier directory"
+
+msgid "برای این تأمین‌کننده اتصال API تنظیم نشده است."
+msgstr "No API connection is configured for this supplier."
+
+msgid "ویرایش مشخصات تأمین‌کننده"
+msgstr "Edit supplier details"
+
+msgid "حذف تصویر فعلی"
+msgstr "Remove current image"
+
+msgid "ذخیره‌ی مشخصات"
+msgstr "Save details"
+
+msgid "مشخصات تأمین‌کننده ذخیره شد."
+msgstr "Supplier details saved."
+
+#, python-format
+msgid "تأمین‌کننده‌ی «%(name)s» اضافه شد."
+msgstr "Added supplier \"%(name)s\"."
+
+msgid "نوع تأمین‌کننده معتبر نیست."
+msgstr "Invalid supplier type."
+
+#, python-format
+msgid "متن %(field)s کاراکتر غیرمجاز دارد."
+msgstr "%(field)s contains an unsupported character."
+
+#, python-format
+msgid "فیلد %(field)s را وارد کنید."
+msgstr "Enter %(field)s."
+
+#, python-format
+msgid "متن %(field)s بیش از حد مجاز است."
+msgstr "%(field)s is too long."
+
+msgid "کلید تأمین‌کننده باید فقط شامل حروف انگلیسی و عدد باشد."
+msgstr "Supplier key must contain only Latin letters and digits."
 
 msgid "تأیید کاهش زیاد باطل شده است. اگر هنوز لازم است، دوباره بروزرسانی کنید."
 msgstr "That large-drop confirmation is no longer valid. Refresh again if you still need it."
