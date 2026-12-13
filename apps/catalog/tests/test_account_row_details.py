@@ -304,7 +304,10 @@ def test_the_keyboard_opens_the_row_and_the_plans_move_down(
             assert chips["y"] + chips["height"] <= row.bounding_box()["y"], "not under the chips"
         assert not row.evaluate("e => e.open")
         expect(note).to_be_hidden()
-        closed = first_plan.bounding_box()["y"]
+        plan_offset = (
+            "e => e.getBoundingClientRect().top - e.closest('.buybox').getBoundingClientRect().top"
+        )
+        closed = first_plan.evaluate(plan_offset)
         pointing = chevron.evaluate("e => getComputedStyle(e).transform")
         page.screenshot(path=str(tmp_path / f"closed-{width}.png"))
 
@@ -328,9 +331,14 @@ def test_the_keyboard_opens_the_row_and_the_plans_move_down(
         assert note.evaluate("e => getComputedStyle(e).color") == page.evaluate(
             COLOUR_OF, "--v-text"
         )
-        # The note pushes the plans down rather than covering them.
-        opened, plan_top = note.bounding_box(), first_plan.bounding_box()["y"]
-        assert plan_top > closed and plan_top >= opened["y"] + opened["height"]
+        # Compare layout inside the buy box even when keyboard focus scrolls the phone.
+        if viewport is PHONE:
+            first_plan.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
+        plan_top = first_plan.evaluate(plan_offset)
+        note_bottom = note.evaluate(
+            "e => e.getBoundingClientRect().bottom - e.closest('.buybox').getBoundingClientRect().top"
+        )
+        assert plan_top > closed and plan_top >= note_bottom
         # The plan's own hint stays where it was.
         expect(page.locator("#asks-hint")).to_have_text(
             f"برای فعال‌سازی، {ASKS} را از شما می‌خواهیم."
