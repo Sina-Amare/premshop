@@ -13,7 +13,9 @@ deep in a local variable is redacted the same as one in a form field.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import sys
 import traceback
 from copy import copy
 from typing import TYPE_CHECKING, Any
@@ -39,6 +41,8 @@ SENSITIVE_KEY_PARTS: tuple[str, ...] = (
     "csrf",
     "api_key",
     "apikey",
+    "buyer_key",
+    "supplier_api_key",
     "credential",
     "customer_input",
     "bank_ref",
@@ -85,17 +89,45 @@ def _key_words(key: str) -> set[str]:
     return {word for word in _WORD_SPLIT_RE.split(spaced.lower()) if word}
 
 
+def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
+    """Return configured supplier header names (lowercased) and live secret values."""
+    headers: set[str] = set()
+    values: set[str] = set()
+    env_header = os.environ.get("SUPPLIER_API_KEY_HEADER", "").strip().lower()
+    if env_header:
+        headers.add(env_header)
+    env_key = os.environ.get("SUPPLIER_API_KEY", "").strip()
+    if env_key:
+        values.add(env_key)
+    # Read Django settings only if already configured, preserving zero top-level Django imports.
+    django_conf = sys.modules.get("django.conf")
+    if django_conf is not None:
+        settings_obj = getattr(django_conf, "settings", None)
+        if settings_obj is not None and getattr(settings_obj, "configured", False):
+            hdr = str(getattr(settings_obj, "SUPPLIER_API_KEY_HEADER", "") or "").strip().lower()
+            if hdr:
+                headers.add(hdr)
+            key = str(getattr(settings_obj, "SUPPLIER_API_KEY", "") or "").strip()
+            if key:
+                values.add(key)
+    return headers, values
+
+
 def _is_sensitive_key(key: str) -> bool:
     lowered = key.lower()
     if lowered in SENSITIVE_KEY_EXACT:
         return True
     if any(part in lowered for part in SENSITIVE_KEY_PARTS):
         return True
+    headers, _ = _configured_supplier_secrets()
+    if lowered in headers:
+        return True
     return bool(_key_words(key) & SENSITIVE_KEY_WORDS)
 
 
 def redact_url(text: str) -> str:
-    """Remove delivery and tracking tokens, including encoded return links, and bot tokens."""
+    """Remove delivery and tracking tokens, including encoded return links, bot tokens,
+    and any live configured supplier key."""
 
     def unescape(match: re.Match[str]) -> str:
         character = chr(int(match[1], 16))
@@ -109,7 +141,12 @@ def redact_url(text: str) -> str:
     for _ in range(2):
         decoded = re.sub(r"%([0-9a-f]{2})", unescape, decoded, flags=re.IGNORECASE)
     source = decoded if _PRIVATE_LINK_RE.search(decoded) else text
-    return _BOT_TOKEN_RE.sub(REDACTED, _PRIVATE_LINK_RE.sub(r"\1" + REDACTED, source))
+    redacted = _BOT_TOKEN_RE.sub(REDACTED, _PRIVATE_LINK_RE.sub(r"\1" + REDACTED, source))
+    _, secrets = _configured_supplier_secrets()
+    for secret in sorted(secrets, key=len, reverse=True):
+        if secret in redacted:
+            redacted = redacted.replace(secret, REDACTED)
+    return redacted
 
 
 class PrivateLinkFilter(logging.Filter):

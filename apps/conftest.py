@@ -163,6 +163,13 @@ def ordinary_catalog(settings: Any) -> None:
 
 
 @pytest.fixture(autouse=True)
+def supplier_feed_off(settings: Any) -> None:
+    """Supplier refreshes are opt-in per test, whatever local .env holds."""
+    settings.SUPPLIER_PRODUCTS_URL = ""
+    settings.SUPPLIER_API_KEY = ""
+
+
+@pytest.fixture(autouse=True)
 def clean_mail_accounting(
     settings: Any, request: Any, django_db_blocker: Any, monkeypatch: Any
 ) -> Iterator[None]:

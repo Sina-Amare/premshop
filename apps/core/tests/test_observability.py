@@ -29,10 +29,42 @@ class TestScrubKeys:
             "card_number",
             "sheba",
             "bank_ref",
+            "buyer_key",
+            "supplier_api_key",
         ],
     )
     def test_sensitive_keys_are_redacted(self, key: str) -> None:
         assert scrub({key: "hunter2"})[key] == REDACTED
+
+    def test_configured_supplier_header_and_secret_value_are_redacted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        secret = r"custom-supplier\secret" + '"99'
+        monkeypatch.setenv("SUPPLIER_API_KEY", secret)
+        monkeypatch.setenv("SUPPLIER_API_KEY_HEADER", "X-Feed-Auth")
+        event = {
+            "message": f"upstream failed with {secret}",
+            "extra": {"X-Feed-Auth": secret, "safe": "ok"},
+        }
+        scrubbed = scrub_event(event)
+        assert secret not in repr(scrubbed)
+        assert scrubbed["extra"]["X-Feed-Auth"] == REDACTED
+        assert scrubbed["extra"]["safe"] == "ok"
+        assert REDACTED in scrubbed["message"]
+
+    def test_short_configured_supplier_key_is_redacted_from_env_and_settings(
+        self, settings: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SUPPLIER_API_KEY", "k1")
+        scrubbed_env = scrub_event({"message": "failed with token k1 in body"})
+        assert "k1" not in repr(scrubbed_env)
+        assert REDACTED in scrubbed_env["message"]
+
+        monkeypatch.delenv("SUPPLIER_API_KEY", raising=False)
+        settings.SUPPLIER_API_KEY = "z9"  # type: ignore[attr-defined]
+        scrubbed_settings = scrub_event({"message": "failed with token z9 in body"})
+        assert "z9" not in repr(scrubbed_settings)
+        assert REDACTED in scrubbed_settings["message"]
 
     def test_ordinary_keys_survive(self) -> None:
         event = {"order_number": 1041, "product": "Claude Pro", "amount": 1_200_000}

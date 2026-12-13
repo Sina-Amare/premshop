@@ -1,0 +1,2177 @@
+"""Settings, model constraints, feed transport, concurrency, validation, CLI, and panel
+tests for the read-only supplier catalog."""
+
+from __future__ import annotations
+
+import datetime
+import io
+import ipaddress
+import json
+import socket
+import ssl
+import threading
+import time
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import IntegrityError, close_old_connections, transaction
+from django.utils import timezone
+
+
+def _synthetic_item(
+    idx: int = 1,
+    *,
+    product_id: str | None = None,
+    name: str | None = None,
+    description: str = "Standard plan notes.",
+    product_type: str = "account",
+    amount: Any = 10.0,
+    currency: str = "USD",
+    available: Any = 5,
+    include_available: bool = True,
+    sold: int = 10,
+    promotions: list[Any] | None = None,
+    purchase_requirements: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    availability: dict[str, Any] = {"sold": sold}
+    if include_available:
+        availability["available"] = available
+    return {
+        "productId": product_id or f"item-{idx:03d}",
+        "name": name or f"ChatGPT Plus 1 Month ({idx}) - 28D warranty",
+        "description": description,
+        "productType": product_type,
+        "price": {"amount": amount, "currency": currency},
+        "availability": availability,
+        "promotions": promotions if promotions is not None else [],
+        "purchaseRequirements": (
+            purchase_requirements if purchase_requirements is not None else {}
+        ),
+    }
+
+
+def _synthetic_payload(items: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
+    return {
+        "success": True,
+        "lang": "en",
+        "walletCurrency": "USD",
+        "products": items if items is not None else [_synthetic_item(1)],
+        **extra,
+    }
+
+
+def _make_local_tls_cert(tmp_path: Path) -> tuple[Path, Path]:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.IPv4Address("127.0.0.1"))]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path = tmp_path / "cert.pem"
+    key_path = tmp_path / "key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
+    )
+    return cert_path, key_path
+
+
+class TestSupplierSettings:
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "http://supplier.example/api/products",
+            "https://supplier.example",
+            "https://supplier.example/",
+            "https://supplier.example/api/products?key=abc",
+            "https://supplier.example/api/products#frag",
+            "https://user:pass@supplier.example/api/products",
+            "ftp://supplier.example/api/products",
+        ],
+    )
+    def test_invalid_supplier_products_url_is_rejected(self, raw: str) -> None:
+        from config.settings.base import supplier_products_url
+
+        with pytest.raises(ImproperlyConfigured):
+            supplier_products_url(raw)
+
+    def test_valid_and_blank_supplier_products_url(self) -> None:
+        from config.settings.base import supplier_products_url
+
+        assert supplier_products_url("") == ""
+        assert (
+            supplier_products_url(" https://supplier.example/v1/products ")
+            == "https://supplier.example/v1/products"
+        )
+
+    @pytest.mark.parametrize("raw", ["Bad Header", "X-Key\r\nInjected: 1", "X:Key", ""])
+    def test_invalid_supplier_header_name_is_rejected(self, raw: str) -> None:
+        from config.settings.base import supplier_header_name
+
+        with pytest.raises(ImproperlyConfigured):
+            supplier_header_name(raw)
+
+    def test_valid_supplier_header_name(self) -> None:
+        from config.settings.base import supplier_header_name
+
+        assert supplier_header_name("X-Api-Key") == "X-Api-Key"
+
+
+@pytest.mark.django_db
+class TestSupplierSnapshotModel:
+    @pytest.mark.parametrize("rate", [Decimal("0"), Decimal("-5"), Decimal("100000001")])
+    def test_usdt_rate_check_constraint_rejects_out_of_bounds(self, rate: Decimal) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            SupplierSnapshot.objects.create(key="primary", usdt_rate_toman=rate)
+
+    @pytest.mark.parametrize("rate", [None, Decimal("1"), Decimal("100000000")])
+    def test_usdt_rate_check_constraint_accepts_valid_values(self, rate: Decimal | None) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        snap = SupplierSnapshot.objects.create(key=f"k-{rate}", usdt_rate_toman=rate)
+        assert snap.usdt_rate_toman == rate
+
+
+def _start_tls_server(cert_path: Path, key_path: Path, handler: Any) -> tuple[int, threading.Event]:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+    raw_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    raw_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    raw_sock.bind(("127.0.0.1", 0))
+    port = raw_sock.getsockname()[1]
+    raw_sock.listen(5)
+    raw_sock.settimeout(0.2)
+    stop = threading.Event()
+
+    def serve() -> None:
+        try:
+            while not stop.is_set():
+                try:
+                    client_sock, _ = raw_sock.accept()
+                except TimeoutError:
+                    continue
+                try:
+                    with ctx.wrap_socket(client_sock, server_side=True) as tls_sock:
+                        handler(tls_sock)
+                except OSError:
+                    pass
+        finally:
+            raw_sock.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return port, stop
+
+
+class TestSubprocessTransport:
+    def test_connection_close_header_auth_and_no_query_key(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_feed import fetch_upstream_products
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+        seen_request: list[str] = []
+        body = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            raw = conn.recv(4096).decode("latin1")
+            seen_request.append(raw)
+            response = (
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: application/json\r\n"
+                b"Connection: close\r\n\r\n" + body
+            )
+            conn.sendall(response)
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        try:
+            res = fetch_upstream_products(
+                url=f"https://127.0.0.1:{port}/api/products",
+                header_name="X-Feed-Key",
+                api_key="test-secret-001",
+                timeout=5.0,
+            )
+        finally:
+            stop.set()
+
+        assert res.error_code == ""
+        assert res.status == 200
+        assert res.body == body
+        assert seen_request
+        head = seen_request[0]
+        assert head.startswith("GET /api/products HTTP/1.1\r\n")
+        assert "test-secret-001" not in head.splitlines()[0]
+        assert "x-feed-key: test-secret-001" in head.lower()
+
+    def test_redirects_are_refused_without_following(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_feed import fetch_upstream_products
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+        hits = 0
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            nonlocal hits
+            hits += 1
+            conn.recv(4096)
+            conn.sendall(
+                b"HTTP/1.1 302 Found\r\n"
+                b"Location: https://127.0.0.1/other\r\n"
+                b"Content-Length: 0\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        try:
+            res = fetch_upstream_products(
+                url=f"https://127.0.0.1:{port}/api/products",
+                header_name="X-Feed-Key",
+                api_key="test-secret-001",
+                timeout=5.0,
+            )
+        finally:
+            stop.set()
+
+        assert hits == 1
+        assert res.error_code == "redirect_refused"
+
+    def test_slow_headers_exceeding_deadline_are_killed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_feed import fetch_upstream_products
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 OK\r\n")
+            for idx in range(25):
+                time.sleep(0.08)
+                conn.sendall(f"X-Drip-{idx}: value\r\n".encode())
+            conn.sendall(b"\r\n{}")
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        started = time.monotonic()
+        try:
+            res = fetch_upstream_products(
+                url=f"https://127.0.0.1:{port}/api/products",
+                header_name="X-Feed-Key",
+                api_key="test-secret-001",
+                timeout=0.5,
+            )
+        finally:
+            stop.set()
+
+        elapsed = time.monotonic() - started
+        assert res.error_code == "timeout"
+        assert elapsed < 2.0
+
+    def test_slow_body_exceeding_deadline_are_killed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_feed import fetch_upstream_products
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            conn.recv(4096)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+            )
+            for _ in range(25):
+                time.sleep(0.08)
+                conn.sendall(b" ")
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        started = time.monotonic()
+        try:
+            res = fetch_upstream_products(
+                url=f"https://127.0.0.1:{port}/api/products",
+                header_name="X-Feed-Key",
+                api_key="test-secret-001",
+                timeout=0.5,
+            )
+        finally:
+            stop.set()
+
+        elapsed = time.monotonic() - started
+        assert res.error_code == "timeout"
+        assert elapsed < 2.0
+
+    @pytest.mark.django_db
+    def test_truncated_content_length_response_is_rejected_and_preserves_cache(
+        self, tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, refresh_snapshot
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+        body = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+        declared_length = len(body) + 32
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            conn.recv(4096)
+            response = (
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {declared_length}\r\n".encode("ascii")
+                + b"Connection: close\r\n\r\n"
+                + body
+            )
+            conn.sendall(response)
+
+        existing_fetched = timezone.now() - datetime.timedelta(hours=1)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=existing_fetched,
+        )
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        settings.SUPPLIER_PRODUCTS_URL = f"https://127.0.0.1:{port}/api/products"
+        settings.SUPPLIER_API_KEY = "test-secret-001"
+        try:
+            with pytest.raises(SupplierFeedError) as exc:
+                refresh_snapshot()
+        finally:
+            stop.set()
+
+        assert exc.value.code == "incomplete_feed"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+        assert snap.fetched_at == existing_fetched
+        assert snap.last_error_code == "incomplete_feed"
+        assert snap.refresh_token == ""
+
+
+class TestRetryAfterAndParsing:
+    def test_retry_after_honors_delta_long_duration_http_date_and_fallback(self) -> None:
+        from apps.catalog.supplier_feed import parse_retry_after
+
+        now = datetime.datetime(2026, 12, 13, 12, 0, 0, tzinfo=datetime.UTC)
+        assert parse_retry_after("120", now=now) == 120
+        assert parse_retry_after("43200", now=now) == 43200  # 12 hours honored verbatim
+        assert parse_retry_after("Sun, 13 Dec 2026 22:00:00 GMT", now=now) == 36000
+        assert parse_retry_after("", now=now) == 60
+        assert parse_retry_after("0", now=now) == 60
+        assert parse_retry_after("nonsense", now=now) == 60
+        assert parse_retry_after("Sun, 13 Dec 2026 11:00:00 GMT", now=now) == 60
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("", None),
+            ("   ", None),
+            ("95000", 95000),
+            ("95,000", 95000),
+            ("۹۵۰۰۰", 95000),
+            ("۹۵٬۰۰۰", 95000),
+            ("٩٥٠٠٠", 95000),
+            ("٩٥٬٠٠٠", 95000),
+            ("1,000,000", 1_000_000),
+        ],
+    )
+    def test_parse_toman_rate_valid(self, raw: str, expected: int | None) -> None:
+        from apps.catalog.supplier_feed import parse_toman_rate
+
+        assert parse_toman_rate(raw) == expected
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "0",
+            "-50",
+            "1,5",
+            "1 5",
+            "95 000",
+            "५०",
+            "５０",
+            "9" * 5000,
+            "95,00",
+            "1,,000",
+            "100000001",
+            "12.5",
+            "abc",
+        ],
+    )
+    def test_parse_toman_rate_invalid(self, raw: str) -> None:
+        from apps.catalog.supplier_feed import parse_toman_rate
+
+        with pytest.raises(ValidationError):
+            parse_toman_rate(raw)
+
+    def test_estimate_toman_exact_half_up_and_zero_rounding(self) -> None:
+        from apps.catalog.supplier_feed import estimate_toman
+
+        assert estimate_toman("0.29", 50) == 15
+        assert estimate_toman("0.01", 10) == 0
+        assert estimate_toman("10.01", 92000) == 920920
+        assert estimate_toman("10.01", None) is None
+
+    def test_warranty_extraction_separates_full_term_and_flags_conditional(self) -> None:
+        from apps.catalog.supplier_feed import extract_warranty
+
+        w1 = extract_warranty("ChatGPT Plus 1 Month (28D warranty)", "Full support for 1 month.")
+        assert w1.bucket == "days_28_plus"
+        assert "28D" in w1.summary
+
+        w2 = extract_warranty("Claude API 1 Day - full warranty", "Valid for 1 day.")
+        assert w2.bucket == "full_term"
+
+        w3 = extract_warranty(
+            "ChatGPT Plus 1 Month (28D warranty)",
+            "- Warranty: 1 month\n- No warranty for Codex & tools",
+        )
+        assert w3.bucket == "conditional"
+        assert "No warranty" in w3.summary or "28D" in w3.summary
+
+        w4 = extract_warranty("Starter Plan 1 Month (No Warranty)", "")
+        assert w4.bucket == "none"
+
+        w5 = extract_warranty("Plan 1 Month (24H Warranty)", "24h replacement.")
+        assert w5.bucket == "short"
+
+    def test_warranty_conflicts_within_same_bucket_and_office_365_digits_preserved(self) -> None:
+        from apps.catalog.supplier_feed import extract_warranty
+
+        conflict = extract_warranty("Plan 1 Month (28D warranty)", "Warranty: 60 days replacement.")
+        assert conflict.bucket == "conditional"
+        assert "28D warranty" in conflict.summary
+        assert "Warranty: 60 days" in conflict.summary
+        assert conflict.min_days == 28
+
+        excl = extract_warranty(
+            "Business Suite 1 Month (28D warranty)",
+            "- No warranty for Office 365",
+        )
+        assert excl.bucket == "conditional"
+        assert "Office 365" in excl.summary
+        assert excl.min_days == 28
+
+        antigravity_like = extract_warranty(
+            "Ultra Slot 30D - (warranty 28D)",
+            "If an account using AI Credit affects the fam -> immediate kick + no warranty",
+        )
+        assert antigravity_like.bucket == "conditional"
+        assert antigravity_like.min_days == 28
+        assert "warranty 28D" in antigravity_like.summary
+        assert "no warranty" in antigravity_like.summary.lower()
+
+    @pytest.mark.django_db
+    def test_oversized_warranty_numeral_does_not_break_panel_or_cli_readers(
+        self, client: Any
+    ) -> None:
+        from django.core.management import call_command
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        huge_desc = f"Guaranteed {'9' * 5000} days warranty on this plan."
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "huge-w",
+                    "source_index": 0,
+                    "name": "Example Plan",
+                    "description": huge_desc,
+                    "product_type": "account",
+                    "price_amount": "5",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 3,
+                    "sold": 1,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        owner = User.objects.create_superuser("owner-hugew@example.test", phone="09120000189")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        resp = client.get(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        )
+        assert resp.status_code == 200
+
+        out = io.StringIO()
+        call_command("supplier_catalog", "read", "--json", stdout=out)
+        data = json.loads(out.getvalue())
+        assert data["items"][0]["warranty_bucket"] == "unknown"
+        assert data["items"][0]["description"] == huge_desc
+
+    @pytest.mark.django_db
+    def test_days_28_plus_filter_includes_conditional_28d_and_excludes_downgrade_or_unqualified_full(
+        self,
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import query_snapshot_items
+
+        snap = SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=6,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "clean-28",
+                    "source_index": 0,
+                    "name": "Clean Plan (28D warranty)",
+                    "description": "Standard replacement.",
+                    "product_type": "slot",
+                    "price_amount": "10",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 10,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "cond-28",
+                    "source_index": 1,
+                    "name": "Ultra Slot 30D - (warranty 28D)",
+                    "description": "If you misuse credits -> immediate kick + no warranty",
+                    "product_type": "slot",
+                    "price_amount": "15.97",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 475,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "outright-denied-28",
+                    "source_index": 2,
+                    "name": "Contradicted Plan (28D warranty)",
+                    "description": "No warranty.",
+                    "product_type": "account",
+                    "price_amount": "9",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 1,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "title-denied-desc-28",
+                    "source_index": 3,
+                    "name": "Basic Plan (No Warranty)",
+                    "description": "Warranty: 28 days.",
+                    "product_type": "account",
+                    "price_amount": "7",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 1,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "downgrade-28-to-24h",
+                    "source_index": 4,
+                    "name": "Mismatch Plan (28D warranty)",
+                    "description": "Actual coverage: 24H warranty only.",
+                    "product_type": "slot",
+                    "price_amount": "8",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 2,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "short-full",
+                    "source_index": 5,
+                    "name": "API 1 Day - full warranty",
+                    "description": "Valid for 1 day.",
+                    "product_type": "account",
+                    "price_amount": "2",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 2,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+            ],
+        )
+
+        items_28, _ = query_snapshot_items(snap, warranty="days_28_plus")
+        ids_28 = [item["product_id"] for item in items_28]
+        assert ids_28 == ["clean-28", "cond-28"]
+        by_id = {item["product_id"]: item for item in items_28}
+        assert by_id["clean-28"]["warranty_bucket"] == "days_28_plus"
+        assert by_id["cond-28"]["warranty_bucket"] == "conditional"
+
+        cond_items, _ = query_snapshot_items(snap, warranty="conditional")
+        cond_by_id = {item["product_id"]: item for item in cond_items}
+        assert "outright-denied-28" in cond_by_id
+        assert cond_by_id["outright-denied-28"]["warranty_min_days"] is None
+        assert "28D warranty" in cond_by_id["outright-denied-28"]["warranty_summary"]
+        assert "No warranty." in cond_by_id["outright-denied-28"]["warranty_summary"]
+        assert "title-denied-desc-28" in cond_by_id
+        assert cond_by_id["title-denied-desc-28"]["warranty_min_days"] is None
+
+    def test_warranty_denial_and_scoped_exclusion_apply_symmetrically_across_title_and_description(
+        self,
+    ) -> None:
+        from apps.catalog.supplier_feed import extract_warranty
+
+        # Whole-product, generic, ambiguous, and self-referential denials must withhold
+        # duration eligibility identically whether placed in the description OR the title.
+        for name, desc in [
+            ("ChatGPT Plus (28D warranty)", "No warranty for this product."),
+            ("ChatGPT Plus (28D warranty, no warranty for this product)", ""),
+            ("ChatGPT Plus (28D warranty)", "No warranty on this subscription."),
+            ("ChatGPT Plus (28D warranty)", "No warranty for all accounts."),
+            ("ChatGPT Plus (28D warranty)", "No warranty for ChatGPT Plus."),
+            ("ChatGPT Plus (28D warranty, no warranty for ChatGPT)", ""),
+            ("ChatGPT Plus (28D warranty)", "This product is not covered."),
+            ("ChatGPT Plus (28D warranty)", "ChatGPT Plus is not covered under warranty."),
+            ("ChatGPT Plus (28D warranty)", "No warranty if it stops working."),
+            (
+                "ChatGPT Plus (28D warranty)",
+                "Violation voids warranty. No warranty for this product.",
+            ),
+        ]:
+            info = extract_warranty(name, desc)
+            assert info.bucket == "conditional", (name, desc)
+            assert info.min_days is None, (name, desc)
+            assert "28D warranty" in info.summary
+            assert "no warranty" in info.summary.lower() or "not covered" in info.summary.lower()
+
+        # Genuine scoped add-on exclusions must behave identically in title and description.
+        for name, desc, token in [
+            ("ChatGPT Plus 1 Month (28D warranty)", "No warranty for Codex", "Codex"),
+            (
+                "ChatGPT Plus 1 Month (28D warranty, no warranty for Codex)",
+                "",
+                "Codex",
+            ),
+            (
+                "ChatGPT Plus 1 Month (28D warranty) - no warranty for Codex",
+                "",
+                "Codex",
+            ),
+            (
+                "Business Suite 1 Month (28D warranty, no warranty for Office 365)",
+                "",
+                "Office 365",
+            ),
+            (
+                "ChatGPT Plus 1 Month (28D warranty)",
+                "Codex is not covered under warranty.",
+                "Codex",
+            ),
+            (
+                "ChatGPT Plus 1 Month (28D warranty, Codex is not covered)",
+                "",
+                "Codex",
+            ),
+        ]:
+            info = extract_warranty(name, desc)
+            assert info.bucket == "conditional", (name, desc)
+            assert info.min_days == 28, (name, desc)
+            assert "28D warranty" in info.summary, (name, desc)
+            assert token in info.summary, (name, desc)
+
+
+@pytest.mark.django_db
+class TestFeedValidationAndPersistence:
+    def test_valid_feed_with_decimal_promotions_persists_to_postgres(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse, refresh_snapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        # Existing snapshot replaced by a valid feed containing float promo amounts.
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "old-1", "name": "Old"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        payload = _synthetic_payload(
+            [
+                _synthetic_item(
+                    1,
+                    amount=0.29,
+                    available=12,
+                    promotions=[
+                        {"type": "bulk_discount", "minQty": 5, "percent": 3.5},
+                        {"type": "bulk_price", "minQty": 10, "unitUsdPrice": 4.75},
+                    ],
+                ),
+                _synthetic_item(2, amount=0.01, available=None),
+                _synthetic_item(3, amount=5.0, available=0),
+                _synthetic_item(4, amount=7.5, include_available=False),
+            ]
+        )
+        raw = json.dumps(payload).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=raw),
+        )
+
+        snap = refresh_snapshot()
+        snap.refresh_from_db()
+        assert snap.item_count == 4
+        assert snap.last_error_code == ""
+        by_id = {item["product_id"]: item for item in snap.items}
+        assert by_id["item-001"]["price_amount"] == "0.29"
+        assert by_id["item-001"]["stock_status"] == "in_stock"
+        assert by_id["item-001"]["promotions"][0]["percent"] == "3.5"
+        assert by_id["item-001"]["promotions"][1]["unit_usd_price"] == "4.75"
+        assert by_id["item-002"]["stock_status"] == "manual"
+        assert by_id["item-003"]["stock_status"] == "out_of_stock"
+        assert by_id["item-004"]["stock_status"] == "unknown"
+
+    @pytest.mark.parametrize(
+        ("payload", "expected_code"),
+        [
+            (_synthetic_payload([]), "empty_feed"),
+            (_synthetic_payload([_synthetic_item(1)], nextCursor="abc"), "incomplete_feed"),
+            (_synthetic_payload([_synthetic_item(1)], hasMore=True), "incomplete_feed"),
+            (_synthetic_payload([_synthetic_item(1)], total=10), "incomplete_feed"),
+            (
+                _synthetic_payload([_synthetic_item(1, currency="VND")], walletCurrency="VND"),
+                "invalid_payload",
+            ),
+            (
+                _synthetic_payload(
+                    [_synthetic_item(1, product_id="dup"), _synthetic_item(2, product_id="dup")]
+                ),
+                "invalid_payload",
+            ),
+            (_synthetic_payload([_synthetic_item(1, available=True)]), "invalid_payload"),
+            (_synthetic_payload([_synthetic_item(1, amount=1_000_001)]), "invalid_payload"),
+            (_synthetic_payload([_synthetic_item(1, amount=1.12345)]), "invalid_payload"),
+        ],
+    )
+    def test_bad_feeds_preserve_previous_snapshot(
+        self,
+        settings: Any,
+        monkeypatch: pytest.MonkeyPatch,
+        payload: dict[str, Any],
+        expected_code: str,
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, UpstreamResponse, refresh_snapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        earlier = timezone.now() - datetime.timedelta(hours=2)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=earlier,
+        )
+        raw = json.dumps(payload).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=raw),
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        assert exc.value.code == expected_code
+
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 1
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+        assert snap.fetched_at == earlier
+        assert snap.last_error_code == expected_code
+
+    @pytest.mark.parametrize("secret", [r'abc\def"quoted', "k1"])
+    def test_echoed_secret_in_decoded_field_is_rejected(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch, secret: str
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, UpstreamResponse, refresh_snapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = secret
+        payload = _synthetic_payload([_synthetic_item(1, description=f"oops {secret} leaked")])
+        raw = json.dumps(payload).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=raw),
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        assert exc.value.code == "secret_echoed"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 0
+        assert snap.items == []
+
+    def test_suspicious_drop_is_blocked_unless_explicitly_confirmed(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, UpstreamResponse, refresh_snapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        existing_items = [{"product_id": f"old-{i}", "name": f"Old {i}"} for i in range(24)]
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=existing_items,
+            item_count=24,
+            currency="USD",
+            fetched_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(i) for i in range(1, 6)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        assert exc.value.code == "suspicious_drop"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 24
+
+        # After cooldown clears, explicit allow_drop=True replaces the snapshot.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        snap = refresh_snapshot(allow_drop=True)
+        assert snap.item_count == 5
+
+    def test_odd_count_over_half_drop_requires_confirmation(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, UpstreamResponse, refresh_snapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        existing_items = [{"product_id": f"old-{i}", "name": f"Old {i}"} for i in range(371)]
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=existing_items,
+            item_count=371,
+            currency="USD",
+            fetched_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        shrunk_185 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 186)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk_185),
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        assert exc.value.code == "suspicious_drop"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 371
+        assert snap.refresh_token == ""
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            "nul_in_description",
+            "lone_surrogate",
+            "oversized_json_int",
+            "deeply_nested_metadata",
+            "oversized_retry_after",
+        ],
+    )
+    def test_malformed_upstream_data_returns_typed_error_preserves_cache_and_releases_claim(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch, case: str
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        existing_fetched = timezone.now() - datetime.timedelta(hours=1)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=existing_fetched,
+        )
+
+        if case == "nul_in_description":
+            raw = (
+                json.dumps(_synthetic_payload([_synthetic_item(1, description="ok")]))
+                .replace('"ok"', r'"bad\u0000desc"')
+                .encode()
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        elif case == "lone_surrogate":
+            raw = (
+                json.dumps(_synthetic_payload([_synthetic_item(1, description="ok")]))
+                .replace('"ok"', r'"bad\ud800desc"')
+                .encode()
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        elif case == "oversized_json_int":
+            big_int = "9" * 5000
+            raw = (
+                b'{"success":true,"walletCurrency":"USD","lang":"en","extra":'
+                + big_int.encode("ascii")
+                + b',"products":['
+                + json.dumps(_synthetic_item(1)).encode()
+                + b"]}"
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        elif case == "deeply_nested_metadata":
+            depth = 1500
+            nested = ("[" * depth) + "1" + ("]" * depth)
+            raw = (
+                b'{"success":true,"walletCurrency":"USD","lang":"en","meta":'
+                + nested.encode("ascii")
+                + b',"products":['
+                + json.dumps(_synthetic_item(1)).encode()
+                + b"]}"
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        else:
+            upstream = UpstreamResponse(
+                status=429,
+                retry_after="9" * 5000,
+                error_code="rate_limited",
+            )
+            expected_code = "rate_limited"
+
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: upstream,
+        )
+
+        owner = User.objects.create_superuser(f"owner-{case}@example.test", phone="09120000188")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        resp = client.post(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+            {"action": "refresh"},
+        )
+        assert resp.status_code == 302
+
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+        assert snap.fetched_at == existing_fetched
+        assert snap.last_error_code == expected_code
+        assert snap.refresh_token == ""
+        assert snap.refresh_expires_at is None
+
+    def test_high_precision_price_is_rejected_without_context_rounding(self) -> None:
+        from apps.catalog.supplier_feed import (
+            MAX_PRICE_USD,
+            SupplierFeedError,
+            _canonical_decimal_str,
+            validate_products_payload,
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            _canonical_decimal_str("1.0000000000000000000000000000001", max_value=MAX_PRICE_USD)
+        assert exc.value.code == "invalid_payload"
+
+        # End-to-end JSON payload with high-precision float must also be rejected.
+        raw = (
+            b'{"success":true,"walletCurrency":"USD","lang":"en","products":['
+            b'{"productId":"p-prec","name":"Plan","description":"","productType":"account",'
+            b'"price":{"amount":1.0000000000000000000000000000001,"currency":"USD"},'
+            b'"availability":{"available":1,"sold":0}}]}'
+        )
+        with pytest.raises(SupplierFeedError) as exc2:
+            validate_products_payload(raw)
+        assert exc2.value.code == "invalid_payload"
+
+        assert (
+            _canonical_decimal_str("1.5000000000000000000000000000000", max_value=MAX_PRICE_USD)
+            == "1.5"
+        )
+        assert _canonical_decimal_str("0.0000", max_value=MAX_PRICE_USD) == "0"
+        assert _canonical_decimal_str("100", max_value=MAX_PRICE_USD) == "100"
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRefreshConcurrencyAndCoexistence:
+    def test_overlapping_refreshes_call_upstream_once_and_preserve_concurrent_rate_save(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import (
+            SupplierRefreshInProgressError,
+            UpstreamResponse,
+            refresh_snapshot,
+            save_usdt_rate,
+        )
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        entered_http = threading.Event()
+        release_http = threading.Event()
+        calls = 0
+        raw = json.dumps(_synthetic_payload([_synthetic_item(1), _synthetic_item(2)])).encode()
+
+        def slow_fetch(**kw: Any) -> UpstreamResponse:
+            nonlocal calls
+            calls += 1
+            entered_http.set()
+            assert release_http.wait(timeout=5.0)
+            return UpstreamResponse(status=200, body=raw)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", slow_fetch)
+        errors: list[Exception] = []
+
+        def worker() -> None:
+            close_old_connections()
+            try:
+                refresh_snapshot()
+            except Exception as err:  # noqa: BLE001
+                errors.append(err)
+            finally:
+                close_old_connections()
+
+        t1 = threading.Thread(target=worker)
+        t1.start()
+        assert entered_http.wait(timeout=5.0)
+
+        # Competing refresh on another DB connection is rejected immediately.
+        with pytest.raises(SupplierRefreshInProgressError):
+            refresh_snapshot()
+        assert calls == 1
+
+        # Saving USDT rate during the in-flight refresh succeeds without clobbering refresh.
+        save_usdt_rate(98_000)
+
+        release_http.set()
+        t1.join(timeout=5.0)
+        assert not errors
+        assert calls == 1
+
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 2
+        assert snap.usdt_rate_toman == Decimal("98000")
+
+    def test_expired_claim_refuses_to_publish_stale_result(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import (
+            SupplierFeedError,
+            UpstreamResponse,
+            refresh_snapshot,
+        )
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        raw = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+
+        def expiring_fetch(**kw: Any) -> UpstreamResponse:
+            SupplierSnapshot.objects.filter(key="primary").update(
+                refresh_expires_at=timezone.now() - datetime.timedelta(seconds=5)
+            )
+            return UpstreamResponse(status=200, body=raw)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", expiring_fetch)
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        assert exc.value.code == "claim_expired"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 0
+
+    def test_claim_expiring_while_waiting_for_publish_lock_refuses_to_publish(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.db import transaction
+
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import (
+            SupplierFeedError,
+            UpstreamResponse,
+            refresh_snapshot,
+        )
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        monkeypatch.setattr("apps.catalog.supplier_feed.CLAIM_TTL_SECONDS", 0.25)
+
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        raw = json.dumps(_synthetic_payload([_synthetic_item(99)])).encode()
+        lock_acquired = threading.Event()
+        holder_errors: list[Exception] = []
+
+        def hold_row_lock() -> None:
+            close_old_connections()
+            try:
+                with transaction.atomic():
+                    SupplierSnapshot.objects.select_for_update().get(key="primary")
+                    lock_acquired.set()
+                    time.sleep(0.45)
+            except Exception as err:  # noqa: BLE001
+                holder_errors.append(err)
+            finally:
+                close_old_connections()
+
+        holder = threading.Thread(target=hold_row_lock)
+
+        def fast_fetch(**kw: Any) -> UpstreamResponse:
+            holder.start()
+            assert lock_acquired.wait(timeout=5.0)
+            return UpstreamResponse(status=200, body=raw)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fast_fetch)
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        holder.join(timeout=5.0)
+        assert not holder_errors
+        assert exc.value.code == "claim_expired"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+
+
+@pytest.mark.django_db
+class TestSupplierCatalogCLI:
+    def test_cli_read_makes_zero_supplier_http_calls_and_matches_rounding(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = ""
+        settings.SUPPLIER_API_KEY = ""
+
+        def forbid_http(**kw: Any) -> Any:
+            raise AssertionError("supplier HTTP must never run during read")
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", forbid_http)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            usdt_rate_toman=Decimal("50"),
+            currency="USD",
+            item_count=2,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-round",
+                    "source_index": 0,
+                    "name": "ChatGPT Plus 1 Month (28D warranty)",
+                    "description": "Clean plan.",
+                    "product_type": "account",
+                    "price_amount": "0.29",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 3,
+                    "sold": 10,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "p-zero",
+                    "source_index": 1,
+                    "name": "Mini Plan 1 Month (No Warranty)",
+                    "description": "",
+                    "product_type": "account",
+                    "price_amount": "0.01",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 0,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+            ],
+        )
+
+        out = io.StringIO()
+        call_command("supplier_catalog", "read", "--json", stdout=out)
+        data = json.loads(out.getvalue())
+        assert data["item_count"] == 2
+        assert data["usdt_rate_toman"] == 50
+        by_id = {item["product_id"]: item for item in data["items"]}
+        assert by_id["p-round"]["price_amount"] == "0.29"
+        assert by_id["p-round"]["estimated_toman"] == 15
+
+        out_zero = io.StringIO()
+        call_command("supplier_catalog", "read", "--rate", "۱۰", "--json", stdout=out_zero)
+        data_zero = json.loads(out_zero.getvalue())
+        by_id_zero = {item["product_id"]: item for item in data_zero["items"]}
+        assert by_id_zero["p-zero"]["estimated_toman"] == 0
+
+    def test_cli_refresh_surfaces_sanitized_error_only(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_feed import UpstreamResponse
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "top-secret-token"
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(
+                status=401, body=b"raw upstream secret body", error_code="auth_failed"
+            ),
+        )
+        out = io.StringIO()
+        err = io.StringIO()
+        with pytest.raises(CommandError) as exc:
+            call_command("supplier_catalog", "refresh", stdout=out, stderr=err)
+        assert "raw upstream secret body" not in str(exc.value)
+        assert "top-secret-token" not in str(exc.value)
+        assert "auth_failed" in str(exc.value)
+
+    def test_cli_human_output_escapes_terminal_controls_while_json_preserves_content(self) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        tricky_id = "id\r\nforged"
+        tricky_name = "Plan\nfake | chatgpt | $0.01\x1b[31mRED"
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": tricky_id,
+                    "source_index": 0,
+                    "name": tricky_name,
+                    "description": "Line 1\nLine 2",
+                    "product_type": "account",
+                    "price_amount": "5",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 1,
+                    "sold": 0,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        human_out = io.StringIO()
+        call_command("supplier_catalog", "read", stdout=human_out)
+        lines = human_out.getvalue().splitlines()
+        assert len(lines) == 2
+        assert "\x1b" not in lines[1]
+        assert "\\x1b" in lines[1]
+        assert "\\n" in lines[1]
+
+        json_out = io.StringIO()
+        call_command("supplier_catalog", "read", "--json", stdout=json_out)
+        data = json.loads(json_out.getvalue())
+        assert data["items"][0]["product_id"] == tricky_id
+        assert data["items"][0]["name"] == tricky_name
+
+    def test_cli_json_output_survives_cp1252_windows_pipe_and_round_trips_unicode(self) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        vietnamese_name = "G\u00f3i Si\u00eau C\u1ea5p B\u1ea3o h\u00e0nh 28 ng\u00e0y \U0001f680"
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "vn-1",
+                    "source_index": 0,
+                    "name": vietnamese_name,
+                    "description": "Ti\u1ebfng Vi\u1ec7t \u00b7 \u0641\u0627\u0631\u0633\u06cc",
+                    "product_type": "account",
+                    "price_amount": "4.5",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 3,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        raw_buf = io.BytesIO()
+        pipe = io.TextIOWrapper(raw_buf, encoding="cp1252", errors="strict")
+        call_command("supplier_catalog", "read", "--json", stdout=pipe)
+        pipe.flush()
+        decoded = json.loads(raw_buf.getvalue().decode("cp1252"))
+        assert decoded["items"][0]["name"] == vietnamese_name
+        assert (
+            decoded["items"][0]["description"]
+            == "Ti\u1ebfng Vi\u1ec7t \u00b7 \u0641\u0627\u0631\u0633\u06cc"
+        )
+
+
+@pytest.mark.django_db
+class TestSupplierPanelView:
+    def test_owner_can_open_empty_unconfigured_page_without_http(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = ""
+        settings.SUPPLIER_API_KEY = ""
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (_ for _ in ()).throw(AssertionError("GET must be cache-only")),
+        )
+        owner = User.objects.create_superuser("owner-sup@example.test", phone="09120000111")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        url = reverse("admin:catalog_product_supplier")
+        response = client.get(url)
+        assert response.status_code == 200
+        assert "no-store" in response.headers.get("Cache-Control", "")
+        assert "private" in response.headers.get("Cache-Control", "")
+
+        detail_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}
+        )
+        detail_resp = client.get(detail_url)
+        assert detail_resp.status_code == 200
+        assert "no-store" in detail_resp.headers.get("Cache-Control", "")
+        assert "private" in detail_resp.headers.get("Cache-Control", "")
+
+        # Unknown supplier slug returns 404.
+        missing_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "does-not-exist"}
+        )
+        assert client.get(missing_url).status_code == 404
+
+    def test_non_superuser_staff_and_storefront_sessions_are_refused(self, client: Any) -> None:
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        editor = User.objects.create_user(phone="09120000112", is_staff=True)
+        editor.user_permissions.set(
+            Permission.objects.filter(codename__in=["view_product", "change_product"])
+        )
+        client.force_login(editor, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier")
+        detail_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}
+        )
+        assert client.get(url).status_code == 403
+        assert (
+            client.post(url, {"action": "add_supplier", "display_name": "Bot"}).status_code == 403
+        )
+        assert client.get(detail_url).status_code == 403
+        assert (
+            client.post(detail_url, {"action": "save_rate", "usdt_rate": "90000"}).status_code
+            == 403
+        )
+        assert client.post(detail_url, {"action": "refresh"}).status_code == 403
+        # Sidebar link is hidden for non-superusers too.
+        index = client.get(reverse("admin:index"))
+        assert url not in index.content.decode()
+
+        # Storefront-authenticated staff session cannot enter panel views.
+        client.logout()
+        owner = User.objects.create_superuser("owner-code@example.test", phone="09120000113")
+        client.force_login(owner, backend="apps.accounts.backends.CodeSignInBackend")
+        for protected_url in (url, detail_url):
+            resp = client.get(protected_url)
+            assert resp.status_code == 302
+            assert reverse("admin:login") in resp["Location"]
+
+    def test_csrf_required_on_both_post_actions(self) -> None:
+        from django.test import Client
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-csrf@example.test", phone="09120000114")
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(owner, backend=PASSWORD_BACKEND)
+        dir_url = reverse("admin:catalog_product_supplier")
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        assert (
+            csrf_client.post(dir_url, {"action": "add_supplier", "display_name": "Bot"}).status_code
+            == 403
+        )
+        assert csrf_client.post(url, {"action": "refresh"}).status_code == 403
+        assert (
+            csrf_client.post(url, {"action": "save_rate", "usdt_rate": "90000"}).status_code == 403
+        )
+        assert (
+            csrf_client.post(url, {"action": "update_profile", "display_name": "Bot"}).status_code
+            == 403
+        )
+
+    def test_save_rate_edge_cases_and_exact_toman_rendering(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-rate@example.test", phone="09120000115")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=2,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-29",
+                    "source_index": 0,
+                    "name": "Plan A (28D warranty)",
+                    "description": "<script>window.__xss=1</script>",
+                    "product_type": "account",
+                    "price_amount": "0.29",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 4,
+                    "sold": 12,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "p-01",
+                    "source_index": 1,
+                    "name": "Plan B (No Warranty)",
+                    "description": "",
+                    "product_type": "slot",
+                    "price_amount": "0.01",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 0,
+                    "promotions": [],
+                    "purchase_requirements": {"customer_email": True},
+                },
+            ],
+        )
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+
+        # Save rate 50 using Arabic digits -> 0.29 * 50 = 15 toman.
+        res = client.post(url, {"action": "save_rate", "usdt_rate": "٥٠"}, follow=True)
+        assert res.status_code == 200
+        body = res.content.decode()
+        assert "۱۵ تومان" in body
+        assert "<script>window.__xss=1</script>" not in body
+        assert "&lt;script&gt;window.__xss=1&lt;/script&gt;" in body
+
+        # Malformed grouping (1,5), internal space (1 5), oversized paste, or missing field must leave rate=50 intact.
+        for bad_value in ("1,5", "1 5", "9" * 5000):
+            res_bad = client.post(url, {"action": "save_rate", "usdt_rate": bad_value}, follow=True)
+            assert res_bad.status_code == 200
+            assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
+
+        res_missing = client.post(url, {"action": "save_rate"}, follow=True)
+        assert res_missing.status_code == 200
+        assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
+
+        # Rate 10 -> 0.01 * 10 = 0 toman (numeric zero, never "رایگان" / "Free").
+        res_zero = client.post(url, {"action": "save_rate", "usdt_rate": "10"}, follow=True)
+        body_zero = res_zero.content.decode()
+        assert "۰ تومان" in body_zero
+        assert "رایگان" not in body_zero
+
+        # English mode renders Latin digits and "0 toman" (never "Free").
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        en_body = client.get(url).content.decode()
+        assert "0 toman" in en_body
+        assert "3 toman" in en_body
+
+        # Explicitly submitted blank field clears the saved rate.
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fa"
+        res_clear = client.post(url, {"action": "save_rate", "usdt_rate": ""}, follow=True)
+        assert res_clear.status_code == 200
+        assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman is None
+
+    def test_post_refresh_preserves_filters_and_shows_suspicious_drop_confirm(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        owner = User.objects.create_superuser("owner-ref@example.test", phone="09120000116")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        raw = json.dumps(_synthetic_payload([_synthetic_item(i) for i in range(1, 25)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=raw),
+        )
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        res = client.post(f"{url}?section=chatgpt&sort=price_asc", {"action": "refresh"})
+        assert res.status_code == 302
+        assert "section=chatgpt" in res["Location"]
+        assert "sort=price_asc" in res["Location"]
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 24
+
+        # Subsequent drop triggers confirmation banner without losing existing 24 items.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(1), _synthetic_item(2)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        res_drop = client.post(url, {"action": "refresh"}, follow=True)
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 24
+        drop_html = res_drop.content.decode()
+        assert 'name="confirm_drop_token"' in drop_html
+        assert 'name="allow_drop"' not in drop_html
+
+    def test_stale_browser_drop_confirmation_cannot_replace_newer_snapshot(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import re
+
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        owner = User.objects.create_superuser("owner-stale-drop@example.test", phone="09120000191")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+
+        # Seed 24 items, then trigger a suspicious drop in Tab A to obtain its warning token.
+        seed_24 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 25)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=seed_24),
+        )
+        client.post(url, {"action": "refresh"})
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 24
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        res_warn = client.post(url, {"action": "refresh"}, follow=True)
+        match = re.search(r'name="confirm_drop_token"\s+value="([^"]+)"', res_warn.content.decode())
+        assert match is not None
+        stale_token = match.group(1)
+
+        # Tab B refreshes successfully with 30 items, clearing the warning.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        fresh_30 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 31)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=fresh_30),
+        )
+        client.post(url, {"action": "refresh"})
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 30
+
+        # Submitting Tab A's stale confirmation must be refused without calling upstream.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        upstream_called = False
+
+        def fail_if_called(**kw: Any) -> UpstreamResponse:
+            nonlocal upstream_called
+            upstream_called = True
+            return UpstreamResponse(status=200, body=shrunk)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fail_if_called)
+        res_stale = client.post(
+            url,
+            {"action": "refresh", "confirm_drop_token": stale_token},
+            follow=True,
+        )
+        assert res_stale.status_code == 200
+        assert not upstream_called
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 30
+
+        # A fresh drop warning issues a new token that DOES authorize replacement when current.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        res_warn_2 = client.post(url, {"action": "refresh"}, follow=True)
+        match_2 = re.search(
+            r'name="confirm_drop_token"\s+value="([^"]+)"', res_warn_2.content.decode()
+        )
+        assert match_2 is not None
+        current_token = match_2.group(1)
+        assert current_token != stale_token
+
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        client.post(url, {"action": "refresh", "confirm_drop_token": current_token})
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 1
+
+    def test_non_ascii_drop_confirmation_token_is_rejected_without_500_or_fetch(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        owner = User.objects.create_superuser("owner-nonascii@example.test", phone="09120000196")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+
+        seed_24 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 25)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=seed_24),
+        )
+        client.post(url, {"action": "refresh"})
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        client.post(url, {"action": "refresh"})
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        fetched = False
+
+        def fail_if_called(**kw: Any) -> UpstreamResponse:
+            nonlocal fetched
+            fetched = True
+            return UpstreamResponse(status=200, body=shrunk)
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fail_if_called)
+        resp = client.post(
+            url,
+            {"action": "refresh", "confirm_drop_token": "تأیید-غیرمجاز"},
+            follow=True,
+        )
+        assert resp.status_code == 200
+        assert not fetched
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 24
+        assert snap.last_error_code == "suspicious_drop"
+
+    def test_section_navigation_preserves_literal_all_search(self, client: Any) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-all",
+                    "source_index": 0,
+                    "name": "ChatGPT All-in-One Plan (28D warranty)",
+                    "description": "All features included.",
+                    "product_type": "account",
+                    "price_amount": "12",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 3,
+                    "sold": 5,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+        owner = User.objects.create_superuser("owner-qall@example.test", phone="09120000192")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        resp = client.get(f"{url}?q=all")
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "q=all&amp;section=chatgpt" in body or "section=chatgpt&amp;q=all" in body
+
+    def test_directory_add_edit_avatar_and_non_primary_cannot_call_primary_api(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.urls import reverse
+        from PIL import Image
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.MEDIA_ROOT = str(tmp_path / "media")
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+
+        SupplierSnapshot.objects.create(
+            key="primary",
+            display_name="Primary Bot",
+            kind=SupplierSnapshot.Kind.TELEGRAM_BOT,
+            handle="@example_primary_bot",
+            external_id="1234567890",
+            language="EN",
+            notes="Main automated supplier.",
+            usdt_rate_toman=Decimal("95000"),
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-keep",
+                    "source_index": 0,
+                    "name": "ChatGPT Plus 1 Month (28D warranty)",
+                    "description": "Clean plan.",
+                    "product_type": "account",
+                    "price_amount": "10",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 12,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        owner = User.objects.create_superuser("owner-dir@example.test", phone="09120000193")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        dir_resp = client.get(dir_url)
+        assert dir_resp.status_code == 200
+        dir_html = dir_resp.content.decode()
+        assert "Primary Bot" in dir_html
+        assert "@example_primary_bot" in dir_html
+        assert "1234567890" in dir_html
+
+        # Add a second supplier with a valid PNG avatar stored privately (never in MEDIA_ROOT).
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), color=(36, 89, 211)).save(buf, format="PNG")
+        avatar = SimpleUploadedFile("bot.png", buf.getvalue(), content_type="image/png")
+
+        add_resp = client.post(
+            dir_url,
+            {
+                "action": "add_supplier",
+                "display_name": "Second Site Supplier",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "handle": "https://vendor.example",
+                "external_id": "V-202",
+                "language": "EN",
+                "notes": "Backup website catalog.",
+                "avatar": avatar,
+            },
+        )
+        assert add_resp.status_code == 302
+        second = SupplierSnapshot.objects.exclude(key="primary").get()
+        assert second.display_name == "Second Site Supplier"
+        assert second.kind == SupplierSnapshot.Kind.WEBSITE
+        assert second.avatar_sha256
+        assert second.avatar_mime == "image/png"
+        # No file may touch public MEDIA_ROOT.
+        media_dir = tmp_path / "media"
+        assert not media_dir.exists() or not list(media_dir.rglob("*"))
+
+        # Verify owner-only authorization on the avatar route itself.
+        from django.contrib.auth.models import Permission
+        from django.test import Client as DjangoClient
+
+        avatar_url = reverse(
+            "admin:catalog_product_supplier_avatar", kwargs={"supplier_key": second.key}
+        )
+        anon = DjangoClient()
+        anon_resp = anon.get(avatar_url)
+        assert anon_resp.status_code == 302
+        assert reverse("admin:login") in anon_resp["Location"]
+
+        storefront_client = DjangoClient()
+        storefront_client.force_login(owner, backend="apps.accounts.backends.CodeSignInBackend")
+        sf_resp = storefront_client.get(avatar_url)
+        assert sf_resp.status_code == 302
+        assert reverse("admin:login") in sf_resp["Location"]
+
+        staff_editor = User.objects.create_user(phone="09120000195", is_staff=True)
+        staff_editor.user_permissions.set(
+            Permission.objects.filter(codename__in=["view_product", "change_product"])
+        )
+        staff_client = DjangoClient()
+        staff_client.force_login(staff_editor, backend=PASSWORD_BACKEND)
+        assert staff_client.get(avatar_url).status_code == 403
+
+        owner_avatar_resp = client.get(avatar_url)
+        assert owner_avatar_resp.status_code == 200
+        assert owner_avatar_resp["Content-Type"] == "image/png"
+        assert "no-store" in owner_avatar_resp.headers.get("Cache-Control", "")
+        assert owner_avatar_resp.headers.get("X-Content-Type-Options") == "nosniff"
+        assert owner_avatar_resp.content.startswith(b"\x89PNG")
+
+        # Clearing the avatar retires it immediately (404 even for owner).
+        second_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": second.key}
+        )
+        clear_resp = client.post(
+            second_url,
+            {
+                "action": "update_profile",
+                "display_name": "Second Site Supplier",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "clear_avatar": "1",
+            },
+        )
+        assert clear_resp.status_code == 302
+        assert client.get(avatar_url).status_code == 404
+
+        # Hostile SVG upload is refused without changing stored avatar state.
+        svg_bad = SimpleUploadedFile(
+            "evil.svg", b"<svg onload='alert(1)'></svg>", content_type="image/svg+xml"
+        )
+        bad_resp = client.post(
+            second_url,
+            {
+                "action": "update_profile",
+                "display_name": "Second Site Supplier",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "avatar": svg_bad,
+            },
+        )
+        assert bad_resp.status_code == 200
+        assert not SupplierSnapshot.objects.get(key=second.key).avatar_sha256
+
+        # Non-primary supplier must NEVER invoke upstream HTTP using primary credentials.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (_ for _ in ()).throw(
+                AssertionError("non-primary must not call primary API")
+            ),
+        )
+        ref_resp = client.post(second_url, {"action": "refresh"}, follow=True)
+        assert ref_resp.status_code == 200
+        assert SupplierSnapshot.objects.get(key=second.key).item_count == 0
+
+        # Updating primary supplier profile preserves cached items and saved USDT rate.
+        primary_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}
+        )
+        edit_resp = client.post(
+            primary_url,
+            {
+                "action": "update_profile",
+                "display_name": "Updated Primary Bot",
+                "kind": SupplierSnapshot.Kind.TELEGRAM_BOT,
+                "handle": "@updated_bot",
+                "external_id": "987654321",
+                "language": "EN",
+                "notes": "Updated notes.",
+            },
+        )
+        assert edit_resp.status_code == 302
+        primary = SupplierSnapshot.objects.get(key="primary")
+        assert primary.display_name == "Updated Primary Bot"
+        assert primary.item_count == 1
+        assert primary.usdt_rate_toman == Decimal("95000")
+        assert primary.items[0]["product_id"] == "p-keep"
+
+    def test_first_manual_supplier_never_claims_primary_slot_or_api_binding(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import is_api_configured_for
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-nopri@example.test", phone="09120000194")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        dir_url = reverse("admin:catalog_product_supplier")
+
+        # Case 1: Empty DB with API credentials already configured.
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        resp = client.post(
+            dir_url,
+            {
+                "action": "add_supplier",
+                "display_name": "Primary",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "handle": "https://unrelated.example",
+            },
+        )
+        assert resp.status_code == 302
+        created = SupplierSnapshot.objects.get()
+        assert created.key != "primary"
+        assert not is_api_configured_for(created.key)
+        assert not SupplierSnapshot.objects.filter(key="primary").exists()
+
+        # Refreshing that manually added profile must not invoke upstream HTTP.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (_ for _ in ()).throw(AssertionError("manual supplier must not call API")),
+        )
+        detail_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": created.key}
+        )
+        assert client.post(detail_url, {"action": "refresh"}).status_code == 302
+
+        # Case 2: Empty DB with credentials blank first, then configured later.
+        SupplierSnapshot.objects.all().delete()
+        settings.SUPPLIER_PRODUCTS_URL = ""
+        settings.SUPPLIER_API_KEY = ""
+        resp2 = client.post(
+            dir_url,
+            {
+                "action": "add_supplier",
+                "display_name": "Later Site",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "handle": "https://later.example",
+            },
+        )
+        assert resp2.status_code == 302
+        later = SupplierSnapshot.objects.get()
+        assert later.key != "primary"
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        assert not is_api_configured_for(later.key)
+        assert is_api_configured_for("primary")
+
+    def test_legacy_public_supplier_media_is_blocked_and_retired_safely(
+        self, client: Any, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import importlib
+
+        from django.core.files.storage import FileSystemStorage
+
+        from apps.catalog.models import SupplierSnapshot
+
+        # Anonymous request to a legacy orphan under /media/suppliers/ must 404.
+        media_root = tmp_path / "media"
+        orphan = media_root / "suppliers" / "orphan.png"
+        orphan.parent.mkdir(parents=True, exist_ok=True)
+        orphan.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        public_img = media_root / "products" / "ok.png"
+        public_img.parent.mkdir(parents=True, exist_ok=True)
+        public_img.write_bytes(b"\x89PNG\r\n\x1a\npublic")
+        sibling_img = media_root / "suppliers-public" / "ok.png"
+        sibling_img.parent.mkdir(parents=True, exist_ok=True)
+        sibling_img.write_bytes(b"\x89PNG\r\n\x1a\nsibling")
+        settings.MEDIA_ROOT = str(media_root)
+
+        # Test the real Django dev URLconf (DEBUG=True) via reloaded config.urls.
+        from django.test import override_settings
+
+        import config.urls as root_urls
+
+        blocked_urls = (
+            "/media/suppliers/orphan.png",
+            "/media//suppliers/orphan.png",
+            "/media///suppliers//orphan.png",
+            "/media/Suppliers/orphan.png",
+            "/media/SUPPLIERS/orphan.png",
+            "/media/./suppliers/orphan.png",
+            "/media/products/../suppliers/orphan.png",
+            "/media/suppliers%5Corphan.png",
+            "/media/suppliers",
+            "/media/suppliers/",
+        )
+        try:
+            with override_settings(DEBUG=True, MEDIA_ROOT=str(media_root)):
+                importlib.reload(root_urls)
+                with override_settings(ROOT_URLCONF=root_urls):
+                    ok_resp = client.get("/media/products/ok.png")
+                    assert ok_resp.status_code == 200
+                    assert b"".join(ok_resp.streaming_content) == b"\x89PNG\r\n\x1a\npublic"
+                    sib_resp = client.get("/media/suppliers-public/ok.png")
+                    assert sib_resp.status_code == 200
+                    assert b"".join(sib_resp.streaming_content) == b"\x89PNG\r\n\x1a\nsibling"
+                    for blocked_url in blocked_urls:
+                        blocked_resp = client.get(blocked_url)
+                        assert blocked_resp.status_code == 404, (
+                            blocked_url,
+                            blocked_resp.status_code,
+                        )
+        finally:
+            importlib.reload(root_urls)
+
+        # Production nginx config must deny /media/suppliers (all case/slash forms) before /media/.
+        nginx_conf = (Path(settings.BASE_DIR) / "deploy" / "nginx" / "premshop.conf").read_text(
+            encoding="utf-8"
+        )
+        deny_pos = nginx_conf.find("location ~* ^/media/suppliers(?:/|$)")
+        media_pos = nginx_conf.find("location /media/")
+        assert deny_pos != -1 and media_pos != -1 and deny_pos < media_pos
+        assert "return 404;" in nginx_conf[deny_pos:media_pos]
+        assert "merge_slashes off" not in nginx_conf
+
+        # Migration 0055 retires every legacy/orphan file under suppliers/ cleanly,
+        # and an injected failure mid-cleanup leaves committed DB avatars untouched.
+        mig55 = importlib.import_module(
+            "apps.catalog.migrations.0055_retire_legacy_supplier_avatars"
+        )
+        second_file = media_root / "suppliers" / "second.png"
+        second_file.write_bytes(b"\x89PNG\r\n\x1a\nsecond")
+        SupplierSnapshot.objects.create(
+            key="primary",
+            avatar_data=b"\x89PNG\r\n\x1a\ncommitted",
+            avatar_mime="image/png",
+            avatar_sha256="a" * 64,
+        )
+        fs = FileSystemStorage(location=str(media_root))
+        monkeypatch.setattr(mig55, "default_storage", fs)
+
+        orig_delete = fs.delete
+        calls = 0
+
+        def fail_on_second(name: str) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("simulated unlink failure")
+            orig_delete(name)
+
+        monkeypatch.setattr(fs, "delete", fail_on_second)
+        with pytest.raises(OSError):
+            mig55._retire_legacy_supplier_media(None, None)
+
+        # Committed DB avatar is unaffected even when post-commit cleanup fails midway.
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert bytes(snap.avatar_data) == b"\x89PNG\r\n\x1a\ncommitted"
+
+        # Retry finishes deleting every remaining file under suppliers/.
+        monkeypatch.setattr(fs, "delete", orig_delete)
+        mig55._retire_legacy_supplier_media(None, None)
+        assert not orphan.exists()
+        assert not second_file.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0055_propagates_storage_errors_and_leaves_migration_unrecorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected storage error during 0055 must not record the migration as applied."""
+    import importlib
+
+    from django.core.files.storage import FileSystemStorage
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.recorder import MigrationRecorder
+
+    mig55 = importlib.import_module("apps.catalog.migrations.0055_retire_legacy_supplier_avatars")
+    media_root = tmp_path / "media"
+    orphan = media_root / "suppliers" / "orphan.png"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"\x89PNG\r\n\x1a\norphan")
+
+    fs = FileSystemStorage(location=str(media_root))
+    empty_fs = FileSystemStorage(location=str(tmp_path / "empty"))
+    monkeypatch.setattr(mig55, "default_storage", fs)
+
+    # Step back from 0055 -> 0054 (data-only noop reverse) so MigrationExecutor replays 0055.
+    MigrationExecutor(connection).migrate([("catalog", "0054_supplier_private_avatar")])
+    try:
+        orig_listdir = fs.listdir
+
+        def deny_listdir(_path: str) -> tuple[list[str], list[str]]:
+            raise PermissionError("simulated permission denied")
+
+        monkeypatch.setattr(fs, "listdir", deny_listdir)
+        with pytest.raises(PermissionError):
+            MigrationExecutor(connection).migrate(
+                [("catalog", "0055_retire_legacy_supplier_avatars")]
+            )
+
+        assert orphan.exists()
+        applied = MigrationRecorder(connection).applied_migrations()
+        assert ("catalog", "0055_retire_legacy_supplier_avatars") not in applied
+
+        # Once storage recovers, retrying 0055 deletes the orphan and records the migration.
+        monkeypatch.setattr(fs, "listdir", orig_listdir)
+        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
+        assert not orphan.exists()
+        applied = MigrationRecorder(connection).applied_migrations()
+        assert ("catalog", "0055_retire_legacy_supplier_avatars") in applied
+
+        # A missing suppliers/ directory (FileNotFoundError) is treated cleanly as already empty.
+        MigrationExecutor(connection).migrate([("catalog", "0054_supplier_private_avatar")])
+        monkeypatch.setattr(mig55, "default_storage", empty_fs)
+        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
+        applied = MigrationRecorder(connection).applied_migrations()
+        assert ("catalog", "0055_retire_legacy_supplier_avatars") in applied
+    finally:
+        monkeypatch.setattr(mig55, "default_storage", empty_fs)
+        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])

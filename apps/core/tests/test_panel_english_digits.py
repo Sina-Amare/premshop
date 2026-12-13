@@ -18,7 +18,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone, translation
 
-from apps.catalog.models import Plan
+from apps.catalog.models import Plan, SupplierSnapshot
 from apps.core import formatting
 from apps.core.models import MailAttempt
 from apps.orders import holiday
@@ -112,6 +112,43 @@ def shop(client, buyer, plan, operator) -> SimpleNamespace:
     unpaid = make_order(buyer, plan, "PENDING_PAYMENT")
     put_on_sale()
     holiday.start(actor=operator, expected_latest=over.pk)
+    SupplierSnapshot.objects.create(
+        key="primary",
+        usdt_rate_toman=50,
+        currency="USD",
+        item_count=2,
+        fetched_at=now,
+        items=[
+            {
+                "product_id": "sup-29",
+                "source_index": 0,
+                "name": "ChatGPT Plus 1 Month (28D warranty)",
+                "description": "English supplier text stays verbatim.",
+                "product_type": "account",
+                "price_amount": "0.29",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": 12,
+                "sold": 100,
+                "promotions": [],
+                "purchase_requirements": {},
+            },
+            {
+                "product_id": "sup-01",
+                "source_index": 1,
+                "name": "Mini Access 1 Day (No Warranty)",
+                "description": "",
+                "product_type": "slot",
+                "price_amount": "0.005",
+                "price_currency": "USD",
+                "stock_status": "manual",
+                "available": None,
+                "sold": 3,
+                "promotions": [],
+                "purchase_requirements": {"customer_email": True},
+            },
+        ],
+    )
     return SimpleNamespace(
         paid=paid,
         delivered_item=items[0],
@@ -151,7 +188,11 @@ def order_pages(shop) -> list[tuple[str, dict[str, str]]]:
 def every_page(shop) -> list[tuple[str, dict[str, str]]]:
     """The home page, the orders' own pages, and the list and first change page of every
     registered model, so a model nobody listed here is still read."""
-    pages = [(reverse("admin:index"), {})] + order_pages(shop)
+    pages = [
+        (reverse("admin:index"), {}),
+        (reverse("admin:catalog_product_supplier"), {}),
+        (reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}), {}),
+    ] + order_pages(shop)
     for model in sorted(admin.site._registry, key=lambda m: m._meta.label):
         label = f"{model._meta.app_label}_{model._meta.model_name}"
         pages.append((reverse(f"admin:{label}_changelist"), {}))
@@ -183,6 +224,8 @@ def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
         reverse("admin:orders_order_holiday"): {},
         reverse("admin:orders_order_support_lookup"): {},
         reverse("admin:accounts_user_changelist"): {},
+        reverse("admin:catalog_product_supplier"): {},
+        reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}): {},
     }
     for url, query in pages.items():
         assert persian_digits_in(shown(client, url, "fa", **query)), url
@@ -205,6 +248,16 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     assert re.search(r"\b\d+ d \d+ h\b", plans), "the offer's time left, days and hours"
     holiday_page = shown(client, reverse("admin:orders_order_holiday"), "en")
     assert re.search(r"\d\d:\d\d:\d\d", holiday_page), "the length of the holiday that ended"
+    supplier_dir = shown(client, reverse("admin:catalog_product_supplier"), "en")
+    assert "Supplier directory" in supplier_dir
+    supplier_page = shown(
+        client,
+        reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+        "en",
+    )
+    assert "15 toman" in supplier_page
+    assert "0 toman" in supplier_page
+    assert "English supplier text stays verbatim." in supplier_page
 
 
 def test_a_message_the_panel_shows_after_an_action_counts_in_latin_digits(client, shop):

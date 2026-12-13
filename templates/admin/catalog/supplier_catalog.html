@@ -1,0 +1,449 @@
+{% extends "admin/base_site.html" %}
+{% load i18n fa static %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
+{% block content %}
+{{ supplier_i18n|json_script:"supplier-i18n" }}
+<div
+  class="supplier-page"
+  data-supplier-page
+  data-full-snapshot="{% if is_full_snapshot %}true{% else %}false{% endif %}"
+  data-total-items="{{ stats.total }}"
+  data-base-url="{{ detail_url }}"
+>
+  <nav class="supplier-back-nav" aria-label='{% translate "بازگشت به فهرست تأمین‌کننده‌ها" %}'>
+    <a href="{{ directory_url }}" class="supplier-back-link">
+      {% translate "بازگشت به فهرست تأمین‌کننده‌ها" %}
+    </a>
+  </nav>
+
+  <section class="supplier-head-card" aria-labelledby="supplier-page-title">
+    <div class="supplier-head-top">
+      <div class="supplier-head-meta">
+        <div class="supplier-identity-head">
+          {% if supplier_avatar_url %}
+            <img
+              src="{{ supplier_avatar_url }}"
+              alt="{{ supplier_label }}"
+              class="supplier-avatar"
+              width="56"
+              height="56"
+            >
+          {% else %}
+            <span class="supplier-avatar supplier-avatar--mono" aria-hidden="true">{{ supplier_monogram }}</span>
+          {% endif %}
+          <div class="supplier-identity-head__body">
+            <div class="supplier-title-row">
+              <h2 id="supplier-page-title" dir="auto">{{ supplier_label }}</h2>
+              <span class="supplier-chip">{{ supplier_kind_label }}</span>
+              {% if snapshot and snapshot.fetched_at %}
+                <span class="panel-pill" data-tone="done">{% translate "آخرین دریافت موفق" %}: {{ snapshot.fetched_at|panel_when }}</span>
+              {% else %}
+                <span class="panel-pill" data-tone="neutral">{% translate "هنوز فهرستی دریافت نشده است" %}</span>
+              {% endif %}
+            </div>
+            {% if snapshot and snapshot.handle or snapshot and snapshot.external_id or snapshot and snapshot.language %}
+              <div class="supplier-identity-facts">
+                {% if snapshot.handle %}<span class="supplier-fact-chip" dir="ltr">{{ snapshot.handle }}</span>{% endif %}
+                {% if snapshot.external_id %}<span class="supplier-fact-chip" dir="ltr">ID: {{ snapshot.external_id }}</span>{% endif %}
+                {% if snapshot.language %}<span class="supplier-fact-chip" dir="ltr">{{ snapshot.language }}</span>{% endif %}
+              </div>
+            {% endif %}
+            {% if snapshot and snapshot.notes %}
+              <p class="supplier-identity-notes" dir="auto">{{ snapshot.notes }}</p>
+            {% endif %}
+          </div>
+        </div>
+        <dl class="supplier-stats">
+          <div class="supplier-stat-card"><dt>{% translate "کل محصول‌ها" %}</dt><dd>{{ stats.total|panel_digits }}</dd></div>
+          <div class="supplier-stat-card supplier-stat-card--ok"><dt>{% translate "موجود" %}</dt><dd class="supplier-stat--ok">{{ stats.in_stock|panel_digits }}</dd></div>
+          <div class="supplier-stat-card supplier-stat-card--info"><dt>{% translate "سفارشی / دستی" %}</dt><dd class="supplier-stat--info">{{ stats.manual|panel_digits }}</dd></div>
+          <div class="supplier-stat-card supplier-stat-card--out"><dt>{% translate "ناموجود" %}</dt><dd class="supplier-stat--out">{{ stats.out_of_stock|panel_digits }}</dd></div>
+        </dl>
+      </div>
+
+      <div class="supplier-head-actions">
+        <form method="post" class="supplier-refresh-form">
+          {% csrf_token %}
+          <button
+            type="submit"
+            name="action"
+            value="refresh"
+            class="supplier-btn supplier-btn--primary"
+            {% if not configured %}disabled{% elif wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}
+          >{% translate "بروزرسانی فهرست" %}</button>
+        </form>
+        {% if not configured %}
+          {% if is_primary_slot %}
+            <p class="supplier-action-note">{% translate "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید." %}</p>
+          {% else %}
+            <p class="supplier-action-note">{% translate "برای این تأمین‌کننده اتصال API تنظیم نشده است." %}</p>
+          {% endif %}
+        {% elif wait_message %}
+          <p class="supplier-action-note" data-supplier-wait-note>{{ wait_message }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <form method="post" class="supplier-rate-bar" novalidate>
+      {% csrf_token %}
+      <div class="supplier-rate-field">
+        <label for="supplier-usdt-rate">{% translate "نرخ فعلی تتر (تومان)" %}</label>
+        <div class="supplier-rate-controls">
+          <input
+            id="supplier-usdt-rate"
+            name="usdt_rate"
+            type="text"
+            dir="ltr"
+            inputmode="numeric"
+            autocomplete="off"
+            value="{{ rate_input_value }}"
+            placeholder="95,000"
+            aria-describedby="supplier-rate-hint"
+            {% if rate_error %}aria-invalid="true"{% endif %}
+          >
+          <button type="submit" name="action" value="save_rate" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره نرخ" %}</button>
+        </div>
+        <p id="supplier-rate-hint" class="supplier-rate-hint" data-rate-status aria-live="polite">
+          {% translate "با تایپ عدد، تخمین هزینه‌ی تومانی همه‌ی محصول‌ها در لحظه حساب می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند." %}
+        </p>
+      </div>
+    </form>
+
+    {% if rate_error %}
+      <div role="alert" class="supplier-notice" data-panel-notice="error" data-rate-server-error>
+        {% include "admin/notice_cue.html" with tone="error" only %}
+        <p class="panel-notice__body">{{ rate_error }}</p>
+      </div>
+    {% endif %}
+
+    {% if last_error_message %}
+      <div role="alert" class="supplier-notice" data-panel-notice="error">
+        {% include "admin/notice_cue.html" with tone="error" only %}
+        <div class="panel-notice__body">
+          <p>
+            {{ last_error_message }}
+            {% if snapshot and snapshot.fetched_at %}
+              {% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).
+            {% endif %}
+          </p>
+          {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
+            <form method="post" class="supplier-drop-confirm">
+              {% csrf_token %}
+              <input type="hidden" name="confirm_drop_token" value="{{ drop_confirm_token }}">
+              <button
+                type="submit"
+                name="action"
+                value="refresh"
+                class="supplier-btn supplier-btn--danger"
+                {% if wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}
+              >
+                {% translate "دریافت دوباره و جایگزینی فهرست" %}
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+
+    <details class="supplier-profile-drawer"{% if profile_error %} open{% endif %}>
+      <summary>{% translate "ویرایش مشخصات تأمین‌کننده" %}</summary>
+      <div class="supplier-profile-drawer__body">
+        {% if profile_error %}
+          <div role="alert" class="supplier-notice" data-panel-notice="error">
+            {% include "admin/notice_cue.html" with tone="error" only %}
+            <p class="panel-notice__body">{{ profile_error }}</p>
+          </div>
+        {% endif %}
+        <form method="post" enctype="multipart/form-data" class="supplier-profile-form">
+          {% csrf_token %}
+          <div class="supplier-profile-grid">
+            <div class="supplier-filter-field">
+              <label for="edit-sup-name">{% translate "نام تأمین‌کننده" %}</label>
+              <input id="edit-sup-name" name="display_name" type="text" required maxlength="120" value="{{ profile_values.display_name }}">
+            </div>
+            <div class="supplier-filter-field">
+              <label for="edit-sup-kind">{% translate "نوع تأمین‌کننده" %}</label>
+              <select id="edit-sup-kind" name="kind">
+                {% for val, label in kind_choices %}
+                  <option value="{{ val }}"{% if profile_values.kind == val %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="supplier-filter-field">
+              <label for="edit-sup-handle">{% translate "شناسه یا آدرس" %}</label>
+              <input id="edit-sup-handle" name="handle" type="text" dir="ltr" maxlength="160" value="{{ profile_values.handle }}">
+            </div>
+            <div class="supplier-filter-field">
+              <label for="edit-sup-ext">{% translate "شناسه‌ی عددی" %}</label>
+              <input id="edit-sup-ext" name="external_id" type="text" dir="ltr" maxlength="64" value="{{ profile_values.external_id }}">
+            </div>
+            <div class="supplier-filter-field">
+              <label for="edit-sup-lang">{% translate "زبان" %}</label>
+              <input id="edit-sup-lang" name="language" type="text" dir="ltr" maxlength="24" value="{{ profile_values.language }}">
+            </div>
+            <div class="supplier-filter-field">
+              <label for="edit-sup-avatar">{% translate "تصویر پروفایل" %}</label>
+              <input id="edit-sup-avatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp">
+            </div>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="edit-sup-notes">{% translate "توضیحات" %}</label>
+            <textarea id="edit-sup-notes" name="notes" rows="3" maxlength="2000">{{ profile_values.notes }}</textarea>
+          </div>
+          <div class="supplier-profile-actions">
+            {% if supplier_avatar_url %}
+              <label class="supplier-clear-check">
+                <input type="checkbox" name="clear_avatar" value="1">
+                <span>{% translate "حذف تصویر فعلی" %}</span>
+              </label>
+            {% endif %}
+            <button type="submit" name="action" value="update_profile" class="supplier-btn supplier-btn--secondary">
+              {% translate "ذخیره‌ی مشخصات" %}
+            </button>
+          </div>
+        </form>
+      </div>
+    </details>
+  </section>
+
+  {% if snapshot and snapshot.items %}
+    <section class="supplier-controls" aria-label='{% translate "بخش‌ها و فیلترها" %}'>
+      <nav class="supplier-sections" aria-label='{% translate "بخش‌های تقریبی فهرست" %}'>
+        {% for pill in section_pills %}
+          <a
+            href="{{ pill.href }}"
+            class="supplier-section-pill"
+            data-section-pill="{{ pill.key }}"
+            {% if pill.active %}aria-current="true"{% endif %}
+          >
+            <span>{{ pill.label }}</span>
+            <span class="supplier-section-pill__count" data-pill-count>{{ pill.count|panel_digits }}</span>
+          </a>
+        {% endfor %}
+      </nav>
+      <p class="supplier-disclosure">{% translate "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ ترتیب پیش‌فرض هر بخش همان ترتیب تأمین‌کننده است." %}</p>
+
+      <form method="get" class="supplier-filters" data-supplier-filter-form>
+        {% if filters.section != "all" %}
+          <input type="hidden" name="section" value="{{ filters.section }}">
+        {% endif %}
+        <div class="supplier-filters__top">
+          <div class="supplier-filter-field supplier-filter-field--search">
+            <label for="supplier-q">{% translate "جستجو" %}</label>
+            <input
+              id="supplier-q"
+              type="search"
+              name="q"
+              value="{{ filters.q }}"
+              placeholder='{% translate "نام محصول، شناسه یا کلمه‌ای در توضیحات" %}'
+            >
+          </div>
+          <div class="supplier-filter-actions">
+            <button type="submit" class="supplier-btn supplier-btn--primary supplier-filter-submit">{% translate "اعمال فیلتر" %}</button>
+            <a
+              class="supplier-reset-link"
+              href="{{ detail_url }}"
+              data-supplier-reset
+              {% if not has_active_filters %}hidden{% endif %}
+            >{% translate "پاک کردن فیلترها" %}</a>
+          </div>
+        </div>
+        <div class="supplier-filters__selects">
+          <div class="supplier-filter-field">
+            <label for="supplier-stock">{% translate "موجودی" %}</label>
+            <select id="supplier-stock" name="stock">
+              {% for val, label in stock_options %}
+                <option value="{{ val }}"{% if filters.stock == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="supplier-warranty">{% translate "گارانتی" %}</label>
+            <select id="supplier-warranty" name="warranty">
+              {% for val, label in warranty_options %}
+                <option value="{{ val }}"{% if filters.warranty == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="supplier-type">{% translate "نوع تحویل" %}</label>
+            <select id="supplier-type" name="type">
+              {% for val, label in type_options %}
+                <option value="{{ val }}"{% if filters.type == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="supplier-sort">{% translate "مرتب‌سازی" %}</label>
+            <select id="supplier-sort" name="sort">
+              {% for val, label in sort_options %}
+                <option value="{{ val }}"{% if filters.sort == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <div class="supplier-results-bar">
+      <p
+        class="supplier-results-count"
+        data-supplier-results-count
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {% blocktranslate with shown=matched_count|panel_digits total=stats.total|panel_digits %}نمایش {{ shown }} از {{ total }} محصول{% endblocktranslate %}
+      </p>
+      <div class="supplier-group-toggles">
+        <button type="button" class="supplier-link-btn" data-supplier-toggle-all="open">{% translate "باز کردن همه‌ی بخش‌ها" %}</button>
+        <button type="button" class="supplier-link-btn" data-supplier-toggle-all="close">{% translate "بستن همه‌ی بخش‌ها" %}</button>
+      </div>
+    </div>
+
+    {% if groups %}
+      {% for group in groups %}
+        <details class="supplier-group" data-group-section="{{ group.key }}" open>
+          <summary class="supplier-group__head">
+            <div class="supplier-group__title">
+              <h3>{{ group.label }}</h3>
+              <span class="supplier-group__count" data-group-count>{{ group.count|panel_digits }} {% translate "محصول" %}</span>
+              <span class="supplier-group__avail" data-group-avail>{{ group.available_count|panel_digits }} {% translate "در دسترس" %}</span>
+            </div>
+            {% if group.min_price_display %}
+              <span class="supplier-group__range" dir="ltr" data-group-range>
+                {{ group.min_price_display }}{% if not group.same_price_bounds %} – {{ group.max_price_display }}{% endif %}
+              </span>
+            {% endif %}
+          </summary>
+
+          <div class="supplier-list">
+            {% for item in group.items %}
+              <article
+                class="supplier-item"
+                data-section="{{ item.section_key }}"
+                data-stock="{{ item.stock_status }}"
+                data-available="{% if item.available is not None %}{{ item.available }}{% else %}-1{% endif %}"
+                data-warranty="{{ item.warranty_bucket }}"
+                data-warranty-min-days="{% if item.warranty_min_days is not None %}{{ item.warranty_min_days }}{% endif %}"
+                data-type="{{ item.product_type }}"
+                data-price="{{ item.price_amount }}"
+                data-sold="{{ item.sold }}"
+                data-source-index="{{ item.source_index }}"
+                data-id="{{ item.product_id }}"
+                data-name="{{ item.name }}"
+              >
+                <div class="supplier-item__main">
+                  <div class="supplier-item__identity">
+                    <span class="supplier-badge supplier-badge--{{ item.brand_tone }}" aria-hidden="true">{{ item.brand_mono }}</span>
+                    <div class="supplier-item__titles">
+                      <h4 class="supplier-item__name" dir="ltr">{{ item.name }}</h4>
+                      <div class="supplier-item__tags">
+                        <span class="supplier-chip">{{ item.product_type_label }}</span>
+                        {% if item.promotion_chips %}
+                          <span class="supplier-chip supplier-chip--promo">{% translate "تخفیف عمده" %}</span>
+                        {% endif %}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="supplier-item__price">
+                    <span class="supplier-usd" dir="ltr">{{ item.price_usd_display }}</span>
+                    <span class="supplier-toman-label">{% translate "تخمین هزینه به تومان" %}</span>
+                    <span
+                      class="supplier-toman"
+                      data-supplier-estimate
+                      data-usd-price="{{ item.price_amount }}"
+                    >{% if item.estimated_toman_display %}{{ item.estimated_toman_display }}{% else %}{% translate "نرخ تتر را وارد کنید" %}{% endif %}</span>
+                  </div>
+
+                  <div class="supplier-item__warranty">
+                    <span class="panel-pill" data-tone="{{ item.warranty_tone }}">{{ item.warranty_label }}</span>
+                    {% if item.warranty_summary %}
+                      <span class="supplier-warranty-raw" dir="ltr">{{ item.warranty_summary }}</span>
+                    {% endif %}
+                  </div>
+
+                  <div class="supplier-item__stock">
+                    <span class="panel-pill" data-tone="{{ item.stock_tone }}">
+                      {% if item.stock_status == "in_stock" %}
+                        {{ item.available|panel_digits }} {% translate "موجود" %}
+                      {% else %}
+                        {{ item.stock_label }}
+                      {% endif %}
+                    </span>
+                    <span class="supplier-sold">{{ item.sold|panel_digits }} {% translate "فروش" %}</span>
+                  </div>
+                </div>
+
+                <details class="supplier-details">
+                  <summary>{% translate "توضیحات کامل و اطلاعات سفارش" %}</summary>
+                  <div class="supplier-details__body">
+                    <div class="supplier-details__desc-col">
+                      <span class="supplier-meta-label">{% translate "توضیحات تأمین‌کننده" %}</span>
+                      {% if item.description %}
+                        <div class="supplier-desc" dir="ltr">{{ item.description }}</div>
+                      {% else %}
+                        <p class="supplier-desc-empty">{% translate "توضیحی از سمت تأمین‌کننده ثبت نشده است." %}</p>
+                      {% endif %}
+                    </div>
+                    <div class="supplier-details__meta-col">
+                      <div class="supplier-meta-block">
+                        <span class="supplier-meta-label">{% translate "شناسه‌ی محصول در تأمین‌کننده" %}</span>
+                        <div class="supplier-id-row">
+                          <code class="supplier-id" dir="ltr">{{ item.product_id }}</code>
+                          <button
+                            type="button"
+                            class="supplier-copy-btn"
+                            data-supplier-copy="{{ item.product_id }}"
+                            hidden
+                          >{% translate "کپی شناسه" %}</button>
+                        </div>
+                      </div>
+                      <div class="supplier-meta-block">
+                        <span class="supplier-meta-label">{% translate "اطلاعات مورد نیاز هنگام سفارش" %}</span>
+                        {% if item.requirement_chips %}
+                          <ul class="supplier-chip-list">
+                            {% for chip in item.requirement_chips %}
+                              <li><span class="supplier-chip">{{ chip }}</span></li>
+                            {% endfor %}
+                          </ul>
+                        {% else %}
+                          <p class="supplier-meta-empty">{% translate "بدون نیاز به اطلاعات اضافه" %}</p>
+                        {% endif %}
+                      </div>
+                      {% if item.promotion_chips %}
+                        <div class="supplier-meta-block">
+                          <span class="supplier-meta-label">{% translate "شرایط خرید عمده" %}</span>
+                          <ul class="supplier-chip-list">
+                            {% for chip in item.promotion_chips %}
+                              <li><span class="supplier-chip supplier-chip--promo">{{ chip }}</span></li>
+                            {% endfor %}
+                          </ul>
+                        </div>
+                      {% endif %}
+                    </div>
+                  </div>
+                </details>
+              </article>
+            {% endfor %}
+          </div>
+        </details>
+      {% endfor %}
+      <section class="supplier-empty" data-supplier-empty-filter hidden>
+        <p>{% translate "با این فیلترها محصولی پیدا نکردیم." %}</p>
+        <a class="supplier-reset-link" href="{{ detail_url }}" data-supplier-reset>{% translate "پاک کردن فیلترها" %}</a>
+      </section>
+    {% else %}
+      <section class="supplier-empty">
+        <p>{% translate "با این فیلترها محصولی پیدا نکردیم." %}</p>
+        <a class="supplier-reset-link" href="{{ detail_url }}">{% translate "پاک کردن فیلترها" %}</a>
+      </section>
+    {% endif %}
+  {% else %}
+    <section class="supplier-empty">
+      <p>{% translate "هنوز محصولی ذخیره نشده است. برای دریافت فهرست، دکمه‌ی بروزرسانی فهرست را بزنید." %}</p>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}
