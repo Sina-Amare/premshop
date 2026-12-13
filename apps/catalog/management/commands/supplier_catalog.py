@@ -11,6 +11,36 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from apps.catalog import supplier_feed
 
 
+def _escape_terminal_text(value: Any) -> str:
+    """Escape control characters so untrusted supplier text cannot forge rows or ANSI sequences."""
+    out: list[str] = []
+    for ch in str(value):
+        code = ord(ch)
+        if ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif code < 0x20 or 0x7F <= code <= 0x9F:
+            out.append(f"\\x{code:02x}")
+        elif ch in ("\u2028", "\u2029"):
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _write_human_line(stdout: Any, line: str) -> None:
+    encoding = getattr(stdout, "encoding", None)
+    if encoding:
+        try:
+            line.encode(encoding)
+        except UnicodeEncodeError, LookupError:
+            line = line.encode(encoding, errors="backslashreplace").decode(encoding)
+    stdout.write(line)
+
+
 class Command(BaseCommand):
     help = "Read the cached supplier catalog (no supplier HTTP) or trigger one live refresh."
 
@@ -130,15 +160,16 @@ class Command(BaseCommand):
                     for item in items
                 ],
             }
-            self.stdout.write(json.dumps(payload, ensure_ascii=False))
+            self.stdout.write(json.dumps(payload, ensure_ascii=True))
             return
 
         if snapshot is None or not snapshot.items:
             self.stdout.write("No cached supplier snapshot.")
             return
-        self.stdout.write(
-            f"Snapshot: {snapshot.item_count} items ({snapshot.currency}), "
-            f"matched {len(items)}, rate={effective_rate or 'unset'}"
+        _write_human_line(
+            self.stdout,
+            f"Snapshot: {snapshot.item_count} items ({_escape_terminal_text(snapshot.currency)}), "
+            f"matched {len(items)}, rate={effective_rate or 'unset'}",
         )
         for item in items:
             est = (
@@ -149,11 +180,13 @@ class Command(BaseCommand):
             stock = (
                 str(item["available"])
                 if item["stock_status"] == "in_stock"
-                else item["stock_status"]
+                else _escape_terminal_text(item["stock_status"])
             )
-            self.stdout.write(
-                f"{item['product_id']} | {item['section_key']} | ${item['price_amount']}{est} | "
-                f"stock={stock} | warranty={item['warranty_bucket']} | {item['name']}"
+            _write_human_line(
+                self.stdout,
+                f"{_escape_terminal_text(item['product_id'])} | {item['section_key']} | "
+                f"${item['price_amount']}{est} | stock={stock} | "
+                f"warranty={item['warranty_bucket']} | {_escape_terminal_text(item['name'])}",
             )
 
     def _handle_refresh(self, options: dict[str, Any]) -> None:
@@ -171,7 +204,8 @@ class Command(BaseCommand):
                         ),
                         "item_count": snapshot.item_count,
                         "currency": snapshot.currency,
-                    }
+                    },
+                    ensure_ascii=True,
                 )
             )
             return

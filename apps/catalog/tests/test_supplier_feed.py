@@ -1172,6 +1172,86 @@ class TestSupplierCatalogCLI:
         assert "top-secret-token" not in str(exc.value)
         assert "auth_failed" in str(exc.value)
 
+    def test_cli_human_output_escapes_terminal_controls_while_json_preserves_content(self) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        tricky_id = "id\r\nforged"
+        tricky_name = "Plan\nfake | chatgpt | $0.01\x1b[31mRED"
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": tricky_id,
+                    "source_index": 0,
+                    "name": tricky_name,
+                    "description": "Line 1\nLine 2",
+                    "product_type": "account",
+                    "price_amount": "5",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 1,
+                    "sold": 0,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        human_out = io.StringIO()
+        call_command("supplier_catalog", "read", stdout=human_out)
+        lines = human_out.getvalue().splitlines()
+        assert len(lines) == 2
+        assert "\x1b" not in lines[1]
+        assert "\\x1b" in lines[1]
+        assert "\\n" in lines[1]
+
+        json_out = io.StringIO()
+        call_command("supplier_catalog", "read", "--json", stdout=json_out)
+        data = json.loads(json_out.getvalue())
+        assert data["items"][0]["product_id"] == tricky_id
+        assert data["items"][0]["name"] == tricky_name
+
+    def test_cli_json_output_survives_cp1252_windows_pipe_and_round_trips_unicode(self) -> None:
+        from apps.catalog.models import SupplierSnapshot
+
+        vietnamese_name = "G\u00f3i Si\u00eau C\u1ea5p B\u1ea3o h\u00e0nh 28 ng\u00e0y \U0001f680"
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "vn-1",
+                    "source_index": 0,
+                    "name": vietnamese_name,
+                    "description": "Ti\u1ebfng Vi\u1ec7t \u00b7 \u0641\u0627\u0631\u0633\u06cc",
+                    "product_type": "account",
+                    "price_amount": "4.5",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 3,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        raw_buf = io.BytesIO()
+        pipe = io.TextIOWrapper(raw_buf, encoding="cp1252", errors="strict")
+        call_command("supplier_catalog", "read", "--json", stdout=pipe)
+        pipe.flush()
+        decoded = json.loads(raw_buf.getvalue().decode("cp1252"))
+        assert decoded["items"][0]["name"] == vietnamese_name
+        assert (
+            decoded["items"][0]["description"]
+            == "Ti\u1ebfng Vi\u1ec7t \u00b7 \u0641\u0627\u0631\u0633\u06cc"
+        )
+
 
 @pytest.mark.django_db
 class TestSupplierPanelView:
