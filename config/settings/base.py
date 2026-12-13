@@ -561,6 +561,12 @@ UNFOLD = {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
+                        "active": lambda request: request.path.startswith(
+                            str(reverse_lazy("admin:catalog_product_changelist"))
+                        )
+                        and not request.path.startswith(
+                            str(reverse_lazy("admin:catalog_product_supplier"))
+                        ),
                         # Change rights open the list as view rights do. Not so for reviews,
                         # whose admin admits view rights only.
                         "permission": lambda request: request.user.has_perm("catalog.view_product")
@@ -573,6 +579,14 @@ UNFOLD = {
                         "link": reverse_lazy("admin:catalog_plan_changelist"),
                         "permission": lambda request: request.user.has_perm("catalog.view_plan")
                         or request.user.has_perm("catalog.change_plan"),
+                    },
+                    {
+                        # Owner-only cached supplier catalog snapshot and USDT cost estimator.
+                        "title": _("فهرست تأمین‌کننده"),
+                        "icon": "storefront",
+                        "link": reverse_lazy("admin:catalog_product_supplier"),
+                        "permission": lambda request: request.user.is_active
+                        and request.user.is_superuser,
                     },
                     {
                         "title": capfirst(_("دسته‌بندی‌ها")),

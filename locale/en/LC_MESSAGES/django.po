@@ -3178,3 +3178,358 @@ msgstr "Choose an MP4 file."
 
 msgid "ویدیو و تصویر روی آن بعد از ذخیره در همین بخش دیده می‌شوند."
 msgstr "The video and its poster appear in this section after saving."
+
+
+msgid "ChatGPT و OpenAI"
+msgstr "ChatGPT and OpenAI"
+
+msgid "Claude و Anthropic"
+msgstr "Claude and Anthropic"
+
+msgid "Google AI، Gemini و Veo"
+msgstr "Google AI, Gemini and Veo"
+
+msgid "Grok و xAI"
+msgstr "Grok and xAI"
+
+msgid "آخرین دریافت موفق"
+msgstr "Last successful fetch"
+
+msgid "آدرس یا کلید API تأمین‌کننده در تنظیمات سرور ثبت نشده است."
+msgstr "Supplier API URL or key is not set in server configuration."
+
+msgid "ارتباط با سرویس تأمین‌کننده برقرار نشد."
+msgstr "Could not reach the supplier service."
+
+msgid "ارتقای اکانت"
+msgstr "Account upgrade"
+
+msgid "ارزان‌ترین"
+msgstr "Lowest price"
+
+msgid "اسلات / دعوت به تیم"
+msgstr "Slot / team invite"
+
+msgid "اطلاعات مورد نیاز هنگام سفارش"
+msgstr "Required order details"
+
+msgid "اعمال فیلتر"
+msgstr "Apply filters"
+
+msgid "انتخاب مدت اسلات"
+msgstr "Slot duration selection"
+
+msgid "انقضای نشانه‌ی بروزرسانی"
+msgstr "Refresh token expiry"
+
+msgid "ایمیل و شماره‌ی OTP"
+msgstr "Email and OTP numbers"
+
+msgid "با این فیلترها محصولی پیدا نکردیم."
+msgstr "No products match these filters."
+
+msgid "با تایپ عدد، تخمین هزینه‌ی تومانی همه‌ی محصول‌ها در لحظه حساب می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
+msgstr "Typing a number updates estimated toman costs immediately. Saving an empty field clears the rate."
+
+msgid "باز کردن همه‌ی بخش‌ها"
+msgstr "Expand all sections"
+
+msgid "بخش‌ها و فیلترها"
+msgstr "Sections and filters"
+
+msgid "بخش‌های تقریبی فهرست"
+msgstr "Approximate catalog sections"
+
+msgid "بدون نیاز به اطلاعات اضافه"
+msgstr "No extra input required"
+
+msgid "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید."
+msgstr "Configure the supplier URL and API key on the server to enable refreshes."
+
+msgid "برنامه‌نویسی، آموزش و بهره‌وری"
+msgstr "Coding, study and productivity"
+
+msgid "بروزرسانی دیگری در حال اجرا است. چند ثانیه دیگر صفحه را ببینید."
+msgstr "Another refresh is already running. Reload in a few seconds."
+
+msgid "بروزرسانی فهرست"
+msgstr "Refresh catalog"
+
+msgid "بستن همه‌ی بخش‌ها"
+msgstr "Collapse all sections"
+
+msgid "به‌تازگی درخواست بروزرسانی فرستاده شده است. چند ثانیه صبر کنید."
+msgstr "A refresh ran just now. Wait a few seconds before trying again."
+
+msgid "بیشترین فروش"
+msgstr "Most sold"
+
+msgid "بیشترین موجودی"
+msgstr "Most in stock"
+
+msgid "تأمین‌کننده فعلاً درخواست جدید را محدود کرده است."
+msgstr "The supplier is currently rate-limiting new requests."
+
+msgid "تأیید و جایگزینی با فهرست جدید"
+msgstr "Confirm and replace with new list"
+
+msgid "تخفیف عمده"
+msgstr "Bulk discount"
+
+msgid "تخمین هزینه به تومان"
+msgstr "Estimated cost (toman)"
+
+msgid "تدوین، طراحی و سرگرمی"
+msgstr "Editing, design and media"
+
+msgid "ترتیب تأمین‌کننده در هر بخش"
+msgstr "Supplier order within each section"
+
+msgid "تعداد ثابت"
+msgstr "Fixed quantity"
+
+msgid "تعداد محصول‌های دریافتی بیش از نصف کاهش یافته است. برای جایگزینی باید دوباره تأیید کنید."
+msgstr "The received product count dropped by more than half. Confirm again to replace the snapshot."
+
+msgid "تعداد هدیه"
+msgstr "Bonus quantity"
+
+msgid "تغییر مسیر غیرمنتظره از سمت تأمین‌کننده رد شد."
+msgstr "Unexpected redirect from the supplier was rejected."
+
+msgid "تلگرام، شبکه‌های اجتماعی و اداری"
+msgstr "Telegram, social and office"
+
+msgid "تمام دوره (طبق مدت پلن)"
+msgstr "Full term (per plan length)"
+
+msgid "توضیحات تأمین‌کننده"
+msgstr "Supplier description"
+
+msgid "توضیحات کامل و اطلاعات سفارش"
+msgstr "Full description and order details"
+
+msgid "توضیحی از سمت تأمین‌کننده ثبت نشده است."
+msgstr "No description was provided by the supplier."
+
+msgid "ثانیه"
+msgstr "seconds"
+
+msgid "حداقل تعداد"
+msgstr "Minimum quantity"
+
+msgid "در دسترس"
+msgstr "available"
+
+msgid "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ ترتیب پیش‌فرض هر بخش همان ترتیب تأمین‌کننده است."
+msgstr "Groups are approximate and derived from product names; default order follows the supplier order within each section."
+
+msgid "دقیقه"
+msgstr "minutes"
+
+msgid "ذخیره نرخ"
+msgstr "Save rate"
+
+msgid "زبان فهرست"
+msgstr "Feed language"
+
+msgid "زمان آخرین تلاش"
+msgstr "Last attempt time"
+
+msgid "زمان آخرین خطا"
+msgstr "Last error time"
+
+msgid "زمان آخرین دریافت موفق"
+msgstr "Last successful fetch time"
+
+msgid "زمان انتظار"
+msgstr "Wait"
+
+msgid "زمان بروزرسانی تمام شد و نتیجه ذخیره نشد. دوباره امتحان کنید."
+msgstr "The refresh claim expired before saving. Try again."
+
+msgid "ساختار داده‌ی تأمین‌کننده معتبر نبود و نسخه‌ی قبلی نگه داشته شد."
+msgstr "The supplier payload was invalid; the previous snapshot was kept."
+
+msgid "سایر محصولات"
+msgstr "Other products"
+
+msgid "سفارشی / دستی"
+msgstr "Manual / on demand"
+
+msgid "شرایط خرید عمده"
+msgstr "Bulk pricing terms"
+
+msgid "شناسه‌ی محصول در تأمین‌کننده"
+msgstr "Supplier product ID"
+
+msgid "فروش"
+msgstr "sold"
+
+msgid "فقط در دسترس (موجود یا دستی)"
+msgstr "Available only (in stock or manual)"
+
+msgid "فهرست تأمین‌کننده"
+msgstr "Supplier catalog"
+
+#, python-format
+msgid "فهرست تأمین‌کننده با %(count)s محصول بروزرسانی شد."
+msgstr "Supplier catalog updated with %(count)s items."
+
+msgid "فهرست دریافتی خالی بود، بنابراین نسخه‌ی قبلی نگه داشته شد."
+msgstr "The received list was empty; the previous snapshot was kept."
+
+msgid "فهرست دریافتی ناقص یا صفحه‌بندی‌شده بود و جایگزین نشد."
+msgstr "The received list appeared incomplete or paginated and was not applied."
+
+msgid "فهرست‌های تأمین‌کننده"
+msgstr "Supplier catalogs"
+
+msgid "ماه‌های مجاز"
+msgstr "Allowed months"
+
+msgid "محصول‌های فهرست"
+msgstr "Catalog items"
+
+msgid "مرتب‌سازی"
+msgstr "Sort by"
+
+msgid "مشروط (توضیحات را ببینید)"
+msgstr "Conditional (check description)"
+
+msgid "مقدار نرخ تتر فرستاده نشد."
+msgstr "No USDT rate field was submitted."
+
+msgid "مهلت انتظار محدودیت"
+msgstr "Rate-limit wait until"
+
+msgid "موجود با تعداد مشخص"
+msgstr "In stock (counted)"
+
+msgid "موجودی نامشخص"
+msgstr "Unknown stock"
+
+msgid "نام محصول"
+msgstr "Product name"
+
+msgid "نام محصول، شناسه یا کلمه‌ای در توضیحات"
+msgstr "Product name, ID or text in description"
+
+msgid "نامشخص"
+msgstr "Unknown"
+
+msgid "نامشخص (توضیحات را ببینید)"
+msgstr "Unspecified (check description)"
+
+msgid "نرخ تتر (تومان)"
+msgstr "USDT rate (toman)"
+
+msgid "نرخ تتر باید بین ۱ تا ۱۰۰,۰۰۰,۰۰۰ تومان باشد."
+msgstr "The USDT rate must be between 1 and 100,000,000 toman."
+
+msgid "نرخ تتر باید عددی مثبت و معتبر به تومان باشد."
+msgstr "The USDT rate must be a valid positive amount in toman."
+
+msgid "نرخ تتر را فقط با عدد صحیح وارد کنید، مانند ۹۵,۰۰۰ یا ۹۵۰۰۰."
+msgstr "Enter the USDT rate as a whole number, such as 95,000 or 95000."
+
+msgid "نرخ تتر را وارد کنید"
+msgstr "Enter USDT rate"
+
+#, python-format
+msgid "نرخ تتر روی %(rate)s ذخیره شد."
+msgstr "USDT rate saved at %(rate)s."
+
+msgid "نرخ تتر معتبر نیست"
+msgstr "Invalid USDT rate"
+
+msgid "نرخ تتر پاک شد."
+msgstr "USDT rate cleared."
+
+msgid "نرخ فعلی تتر (تومان)"
+msgstr "Current USDT rate (toman)"
+
+msgid "نرخ هر دلار به تومان برای تخمین هزینه‌ی تأمین‌کننده"
+msgstr "Toman per USD rate for estimating supplier cost"
+
+msgid "نسخه‌ی قبلی همچنان نمایش داده می‌شود"
+msgstr "The previous snapshot is still shown"
+
+msgid "نشانه‌ی بروزرسانی"
+msgstr "Refresh token"
+
+#, python-format
+msgid "نمایش %(shown)s از %(total)s محصول"
+msgstr "Showing %(shown)s of %(total)s items"
+
+msgid "نیاز به ایمیل مشتری"
+msgstr "Requires customer email"
+
+msgid "نیاز به شناسه‌ی اکانت مشتری"
+msgstr "Requires customer account ID"
+
+msgid "همه‌ی بخش‌ها"
+msgstr "All sections"
+
+msgid "همه‌ی نوع‌ها"
+msgstr "All types"
+
+msgid "همه‌ی وضعیت‌های موجودی"
+msgstr "All stock states"
+
+msgid "همه‌ی وضعیت‌های گارانتی"
+msgstr "All warranty states"
+
+msgid "هنوز فهرستی دریافت نشده است"
+msgstr "No snapshot fetched yet"
+
+msgid "هنوز محصولی ذخیره نشده است. برای دریافت فهرست، دکمه‌ی بروزرسانی فهرست را بزنید."
+msgstr "No products are cached yet. Click Refresh catalog to fetch the list."
+
+msgid "هوش مصنوعی ویدیو، تصویر و صدا"
+msgstr "AI video, image and audio"
+
+msgid "واحد پول تأمین‌کننده"
+msgstr "Supplier currency"
+
+msgid "VPN و امنیت"
+msgstr "VPN and security"
+
+msgid "پاسخ تأمین‌کننده در زمان مجاز نرسید. کمی بعد دوباره امتحان کنید."
+msgstr "The supplier timed out. Try again shortly."
+
+msgid "پاسخ دریافتی کلید امنیتی را برگرداند و برای محافظت رد شد."
+msgstr "The supplier response echoed the API key and was rejected."
+
+msgid "پاک کردن فیلترها"
+msgstr "Clear filters"
+
+msgid "کد آخرین خطا"
+msgstr "Last error code"
+
+msgid "کل محصول‌ها"
+msgstr "Total items"
+
+msgid "کلید"
+msgstr "Key"
+
+msgid "کلید API تأمین‌کننده پذیرفته نشد. تنظیمات سرور را بررسی کنید."
+msgstr "The supplier API key was rejected. Check server settings."
+
+msgid "کوتاه‌مدت (تا ۷ روز)"
+msgstr "Short-term (up to 7 days)"
+
+msgid "کپی شد"
+msgstr "Copied"
+
+msgid "کپی شناسه"
+msgstr "Copy ID"
+
+msgid "گران‌ترین"
+msgstr "Highest price"
+
+msgid "۲۸ روز و بیشتر"
+msgstr "28+ days"
+
+msgid "۸ تا ۲۷ روز"
+msgstr "8 to 27 days"

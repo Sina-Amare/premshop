@@ -1,0 +1,109 @@
+document.addEventListener('DOMContentLoaded', () => {
+  const i18nNode = document.getElementById('supplier-i18n');
+  if (!i18nNode) return;
+  const i18n = JSON.parse(i18nNode.textContent || '{}');
+
+  const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+  const toLatinDigits = (value) =>
+    String(value || '')
+      .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+      .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
+
+  const formatPanelNumber = (bigIntValue) => {
+    const grouped = bigIntValue.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    if (i18n.english) return grouped;
+    return grouped.replace(/[0-9]/g, (d) => PERSIAN_DIGITS[Number(d)]);
+  };
+
+  // Exact scaled BigInt half-up multiplication matching Python Decimal(priceStr) * Decimal(rate).
+  const estimateTomanBigInt = (priceStr, rateBigInt) => {
+    const cleaned = String(priceStr || '').trim();
+    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) return null;
+    const parts = cleaned.split('.');
+    const wholePart = parts[0];
+    const fracPart = parts[1] || '';
+    const scale = 10n ** BigInt(fracPart.length);
+    const scaledPrice = BigInt(wholePart + fracPart);
+    const product = scaledPrice * rateBigInt;
+    const half = scale / 2n;
+    return (product + half) / scale;
+  };
+
+  const parseRateInput = (raw) => {
+    const compact = toLatinDigits(raw).replace(/\s+/g, '');
+    if (!compact) return { state: 'empty', value: null };
+    const valid = /^\d+$/.test(compact) || /^\d{1,3}(?:[,٬]\d{3})+$/.test(compact);
+    if (!valid) return { state: 'invalid', value: null };
+    const digits = compact.replace(/[,٬]/g, '');
+    const parsed = BigInt(digits);
+    const maxRate = BigInt(i18n.maxRate || 100000000);
+    if (parsed < 1n || parsed > maxRate) return { state: 'invalid', value: null };
+    return { state: 'valid', value: parsed };
+  };
+
+  const rateInput = document.getElementById('supplier-usdt-rate');
+  const rateHint = document.querySelector('[data-rate-status]');
+  const defaultHint = rateHint ? rateHint.textContent : '';
+  const estimateNodes = [...document.querySelectorAll('[data-supplier-estimate]')];
+
+  if (rateInput) {
+    const syncEstimates = () => {
+      const parsed = parseRateInput(rateInput.value);
+      if (parsed.state === 'invalid') {
+        rateInput.setAttribute('aria-invalid', 'true');
+        if (rateHint) rateHint.textContent = i18n.invalidRate || '';
+        for (const node of estimateNodes) {
+          node.textContent = i18n.invalidRate || '';
+        }
+        return;
+      }
+      rateInput.removeAttribute('aria-invalid');
+      if (rateHint) rateHint.textContent = defaultHint;
+      if (parsed.state === 'empty') {
+        for (const node of estimateNodes) {
+          node.textContent = i18n.unset || '';
+        }
+        return;
+      }
+      for (const node of estimateNodes) {
+        const est = estimateTomanBigInt(node.dataset.usdPrice, parsed.value);
+        if (est === null) continue;
+        node.textContent = `${formatPanelNumber(est)} ${i18n.currency || ''}`.trim();
+      }
+    };
+    rateInput.addEventListener('input', syncEstimates);
+  }
+
+  // Click-to-select always works (including LAN HTTP); clipboard button activates only when available.
+  const canCopy =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.clipboard) &&
+    typeof navigator.clipboard.writeText === 'function';
+
+  if (canCopy) {
+    for (const button of document.querySelectorAll('[data-supplier-copy]')) {
+      button.hidden = false;
+      button.addEventListener('click', async () => {
+        const value = button.dataset.supplierCopy || '';
+        try {
+          await navigator.clipboard.writeText(value);
+          button.textContent = i18n.copied || '';
+          window.setTimeout(() => {
+            button.textContent = i18n.copyLabel || '';
+          }, 1600);
+        } catch {
+          // Clipboard blocked at runtime; manual selection on the <code> element remains available.
+        }
+      });
+    }
+  }
+
+  for (const toggleBtn of document.querySelectorAll('[data-supplier-toggle-all]')) {
+    toggleBtn.addEventListener('click', () => {
+      const shouldOpen = toggleBtn.dataset.supplierToggleAll === 'open';
+      for (const group of document.querySelectorAll('details.supplier-group')) {
+        group.open = shouldOpen;
+      }
+    });
+  }
+});

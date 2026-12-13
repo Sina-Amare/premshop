@@ -1,0 +1,142 @@
+"""Browser checks for the owner-only supplier catalog panel: XSS safety in the real
+Unfold shell, exact BigInt USDT-to-toman parity, LAN HTTP ID selection, and responsive
+layouts at 320px, 390px, and 1440px across light and dark modes."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+from playwright.sync_api import expect
+
+from apps.catalog.models import SupplierSnapshot
+from apps.catalog.tests.test_admin_browser import open_panel as open_panel
+
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+
+def _seed_snapshot(*, rate: Decimal | None = None) -> SupplierSnapshot:
+    long_url = "https://supplier.example/" + "segment/" * 24 + "very-long-unbroken-token"
+    return SupplierSnapshot.objects.create(
+        key="primary",
+        usdt_rate_toman=rate,
+        currency="USD",
+        source_lang="en",
+        item_count=3,
+        fetched_at=timezone.now(),
+        items=[
+            {
+                "product_id": "item-rounding-29",
+                "source_index": 0,
+                "name": "ChatGPT Plus 1 Month (28D warranty)",
+                "description": (
+                    "- Warranty: 1 month\n"
+                    "- No warranty for add-on tools\n"
+                    f"- Docs: {long_url}"
+                ),
+                "product_type": "account",
+                "price_amount": "0.29",
+                "price_currency": "USD",
+                "stock_status": "in_stock",
+                "available": 42,
+                "sold": 1200,
+                "promotions": [{"type": "bulk_discount", "min_qty": 5, "percent": "3.5"}],
+                "purchase_requirements": {},
+            },
+            {
+                "product_id": "item-zero-01",
+                "source_index": 1,
+                "name": "Claude API 1 Day - full warranty",
+                "description": "Fast daily access.",
+                "product_type": "slot",
+                "price_amount": "0.01",
+                "price_currency": "USD",
+                "stock_status": "manual",
+                "available": None,
+                "sold": 35,
+                "promotions": [],
+                "purchase_requirements": {"customer_email": True, "quantity_fixed": 1},
+            },
+            {
+                "product_id": '<img src=x onerror="window.__xss=1">',
+                "source_index": 2,
+                "name": '<script>window.__xss=2</script> hostile-item',
+                "description": '<img src=x onerror="window.__xss=3"><script>window.__xss=4</script>',
+                "product_type": "upgrade_account",
+                "price_amount": "10.01",
+                "price_currency": "USD",
+                "stock_status": "out_of_stock",
+                "available": 0,
+                "sold": 0,
+                "promotions": [],
+                "purchase_requirements": {"customer_accounts": True},
+            },
+        ],
+    )
+
+
+def test_hostile_supplier_text_cannot_execute_script_in_real_unfold_shell(open_panel):
+    _seed_snapshot(rate=Decimal("50"))
+    page = open_panel(reverse("admin:catalog_product_supplier"))
+
+    assert page.evaluate("window.__xss") is None
+    # Expand the hostile item's details and confirm literal text renders without executing.
+    hostile_row = page.locator("article.supplier-item", has_text="hostile-item")
+    expect(hostile_row).to_be_visible()
+    hostile_row.locator("details.supplier-details summary").click()
+    expect(hostile_row.locator(".supplier-desc")).to_contain_text("<script>window.__xss=4</script>")
+    assert page.evaluate("window.__xss") is None
+
+
+def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
+    _seed_snapshot(rate=None)
+    page = open_panel(reverse("admin:catalog_product_supplier"))
+
+    rate_input = page.locator("#supplier-usdt-rate")
+    est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
+    est_01 = page.locator('[data-supplier-estimate][data-usd-price="0.01"]')
+
+    # Typing 50 reproduces Codex's exact $0.29 * 50 = 15 (not 14 from float drift).
+    rate_input.fill("50")
+    expect(est_29).to_have_text("۱۵ تومان")
+
+    # Typing 10 reproduces $0.01 * 10 = 0 تومان (never "رایگان").
+    rate_input.fill("10")
+    expect(est_01).to_have_text("۰ تومان")
+    assert "رایگان" not in est_01.inner_text()
+
+    # Malformed grouping (1,5) must not parse as 15.
+    rate_input.fill("1,5")
+    expect(rate_input).to_have_attribute("aria-invalid", "true")
+    assert "۴" not in est_29.inner_text()
+
+    # Valid Persian grouped input updates live and persists across submit.
+    rate_input.fill("۵۰")
+    expect(est_29).to_have_text("۱۵ تومان")
+    page.locator('button[name="action"][value="save_rate"]').click()
+    page.wait_for_load_state("load")
+    expect(page.locator('[data-supplier-estimate][data-usd-price="0.29"]')).to_have_text("۱۵ تومان")
+
+
+@pytest.mark.parametrize("width", [320, 390, 1440])
+@pytest.mark.parametrize("dark", [False, True])
+def test_responsive_layout_has_no_horizontal_overflow_and_works_without_clipboard(
+    open_panel, width: int, dark: bool
+):
+    _seed_snapshot(rate=Decimal("92000"))
+    page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
+    # Simulate non-HTTPS LAN HTTP where navigator.clipboard is unavailable.
+    page.evaluate("() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); }")
+    if dark:
+        page.evaluate("() => document.documentElement.classList.add('dark')")
+
+    first_details = page.locator("details.supplier-details").first
+    first_details.locator("summary").click()
+    expect(first_details.locator("code.supplier-id")).to_be_visible()
+
+    overflow = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow <= 1, f"horizontal overflow of {overflow}px at width={width}, dark={dark}"

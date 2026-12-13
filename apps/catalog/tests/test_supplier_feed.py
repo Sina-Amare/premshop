@@ -735,3 +735,196 @@ class TestSupplierCatalogCLI:
         assert "top-secret-token" not in str(exc.value)
         assert "auth_failed" in str(exc.value)
 
+
+@pytest.mark.django_db
+class TestSupplierPanelView:
+    def test_owner_can_open_empty_unconfigured_page_without_http(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = ""
+        settings.SUPPLIER_API_KEY = ""
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (_ for _ in ()).throw(AssertionError("GET must be cache-only")),
+        )
+        owner = User.objects.create_superuser("owner-sup@example.test", phone="09120000111")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        url = reverse("admin:catalog_product_supplier")
+        response = client.get(url)
+        assert response.status_code == 200
+        assert "no-store" in response.headers.get("Cache-Control", "")
+        assert "private" in response.headers.get("Cache-Control", "")
+
+    def test_non_superuser_staff_and_storefront_sessions_are_refused(self, client: Any) -> None:
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        editor = User.objects.create_user(phone="09120000112", is_staff=True)
+        editor.user_permissions.set(
+            Permission.objects.filter(codename__in=["view_product", "change_product"])
+        )
+        client.force_login(editor, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier")
+        assert client.get(url).status_code == 403
+        assert client.post(url, {"action": "save_rate", "usdt_rate": "90000"}).status_code == 403
+        assert client.post(url, {"action": "refresh"}).status_code == 403
+        # Sidebar link is hidden for non-superusers too.
+        index = client.get(reverse("admin:index"))
+        assert url not in index.content.decode()
+
+        # Storefront-authenticated staff session cannot enter panel view.
+        client.logout()
+        owner = User.objects.create_superuser("owner-code@example.test", phone="09120000113")
+        client.force_login(owner, backend="apps.accounts.backends.CodeSignInBackend")
+        resp = client.get(url)
+        assert resp.status_code == 302
+        assert reverse("admin:login") in resp["Location"]
+
+    def test_csrf_required_on_both_post_actions(self) -> None:
+        from django.test import Client
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-csrf@example.test", phone="09120000114")
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier")
+        assert csrf_client.post(url, {"action": "refresh"}).status_code == 403
+        assert (
+            csrf_client.post(url, {"action": "save_rate", "usdt_rate": "90000"}).status_code == 403
+        )
+
+    def test_save_rate_edge_cases_and_exact_toman_rendering(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-rate@example.test", phone="09120000115")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=2,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-29",
+                    "source_index": 0,
+                    "name": "Plan A (28D warranty)",
+                    "description": "<script>window.__xss=1</script>",
+                    "product_type": "account",
+                    "price_amount": "0.29",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 4,
+                    "sold": 12,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "p-01",
+                    "source_index": 1,
+                    "name": "Plan B (No Warranty)",
+                    "description": "",
+                    "product_type": "slot",
+                    "price_amount": "0.01",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 0,
+                    "promotions": [],
+                    "purchase_requirements": {"customer_email": True},
+                },
+            ],
+        )
+        url = reverse("admin:catalog_product_supplier")
+
+        # Save rate 50 using Arabic digits -> 0.29 * 50 = 15 toman.
+        res = client.post(url, {"action": "save_rate", "usdt_rate": "٥٠"}, follow=True)
+        assert res.status_code == 200
+        body = res.content.decode()
+        assert "۱۵ تومان" in body
+        assert "<script>window.__xss=1</script>" not in body
+        assert "&lt;script&gt;window.__xss=1&lt;/script&gt;" in body
+
+        # Malformed grouping (1,5) or missing field must leave rate=50 intact.
+        res_bad = client.post(url, {"action": "save_rate", "usdt_rate": "1,5"}, follow=True)
+        assert res_bad.status_code == 200
+        assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
+
+        res_missing = client.post(url, {"action": "save_rate"}, follow=True)
+        assert res_missing.status_code == 200
+        assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
+
+        # Rate 10 -> 0.01 * 10 = 0 toman (numeric zero, never "رایگان" / "Free").
+        res_zero = client.post(url, {"action": "save_rate", "usdt_rate": "10"}, follow=True)
+        body_zero = res_zero.content.decode()
+        assert "۰ تومان" in body_zero
+        assert "رایگان" not in body_zero
+
+        # English mode renders Latin digits and "0 toman" (never "Free").
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        en_body = client.get(url).content.decode()
+        assert "0 toman" in en_body
+        assert "3 toman" in en_body
+
+        # Explicitly submitted blank field clears the saved rate.
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fa"
+        res_clear = client.post(url, {"action": "save_rate", "usdt_rate": ""}, follow=True)
+        assert res_clear.status_code == 200
+        assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman is None
+
+    def test_post_refresh_preserves_filters_and_shows_suspicious_drop_confirm(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        owner = User.objects.create_superuser("owner-ref@example.test", phone="09120000116")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        raw = json.dumps(_synthetic_payload([_synthetic_item(i) for i in range(1, 25)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=raw),
+        )
+        url = reverse("admin:catalog_product_supplier")
+        res = client.post(f"{url}?section=chatgpt&sort=price_asc", {"action": "refresh"})
+        assert res.status_code == 302
+        assert "section=chatgpt" in res["Location"]
+        assert "sort=price_asc" in res["Location"]
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 24
+
+        # Subsequent drop triggers confirmation banner without losing existing 24 items.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        shrunk = json.dumps(_synthetic_payload([_synthetic_item(1), _synthetic_item(2)])).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk),
+        )
+        res_drop = client.post(url, {"action": "refresh"}, follow=True)
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 24
+        assert 'name="allow_drop"' in res_drop.content.decode()
+
+

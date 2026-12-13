@@ -175,7 +175,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "vpn_security",
-        _("وی‌پی‌ان و امنیت"),
+        _("VPN و امنیت"),
         re.compile(
             r"\b(vpn|nord(?:vpn)?|express(?:vpn)?|surfshark|purevpn|hma|pia|cyberghost"
             r"|proton|mullvad|windscribe|adguard|1password|bitwarden|dashlane|lastpass"
@@ -195,9 +195,9 @@ WARRANTY_BUCKETS: tuple[tuple[str, Any], ...] = (
     ("full_term", _("تمام دوره (طبق مدت پلن)")),
     ("days_8_27", _("۸ تا ۲۷ روز")),
     ("short", _("کوتاه‌مدت (تا ۷ روز)")),
-    ("conditional", _("مشروط — توضیحات را ببینید")),
+    ("conditional", _("مشروط (توضیحات را ببینید)")),
     ("none", _("بدون گارانتی")),
-    ("unknown", _("نامشخص — توضیحات را ببینید")),
+    ("unknown", _("نامشخص (توضیحات را ببینید)")),
 )
 WARRANTY_LABELS: dict[str, Any] = dict(WARRANTY_BUCKETS)
 
