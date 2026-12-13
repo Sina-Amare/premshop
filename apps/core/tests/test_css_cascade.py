@@ -46,6 +46,8 @@ tile--lg
 tile--mono
 deadline__label
 pcard__price
+pdp
+pdp__main
 acct
 acct__form--spaced
 acct__hint
@@ -91,6 +93,7 @@ price__was
 prose
 qa
 rich
+rich__scroll
 shelf__all
 small
 spec

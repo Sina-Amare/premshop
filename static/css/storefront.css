@@ -1119,7 +1119,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__section .rich{line-height:1.95;overflow-wrap:anywhere}
 .pdp__section .rich>h3{margin-block-start:22px;color:var(--pdp-ink,var(--v-ink))}
 .pdp__section .rich>p+p{margin-block-start:12px}
-/* A section reads at a glance whatever the operator writes. A «###» heading outranks the text under it (Estedad draws at 82%, so 21px reads as 17px set heavier), a bold phrase takes the section's ink, a list in a selling section is a checklist (cautions keep plain bullets), and in the feature kinds each heading opens a card: grouped_by_heading wraps it. */
+/* Top-level headings in selling sections open feature cards, while headings inside lists stay in the list. */
 /* Estedad's word space is 2.7px where Vazirmatn's is 4.6px at 17px, so its titles ran together; the extra brings the proportion level. */
 h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1em}
 .pdp__section .prose{max-inline-size:none}
@@ -1142,6 +1142,7 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 .pdp__section .rich__scroll .prose{max-inline-size:none}
 .pdp__section .rich__scroll .prose>p{max-inline-size:36rem}
 .pdp__section .rich table{inline-size:100%;margin-block:14px;border:1px solid var(--v-line);table-layout:fixed}
+.pdp__section[data-section-kind="comparison"] .rich table{min-inline-size:28rem}
 .pdp__section .rich :is(th,td){padding:10px;overflow-wrap:anywhere}
 .pdp__section .rich th{background:var(--pdp-wash,#eef1f7);color:var(--pdp-ink,var(--v-ink));font-weight:700}
 .pdp__section .rich tbody tr:nth-child(even){background:#f7f9fc}
@@ -1156,13 +1157,15 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 .pdp__demo-play:focus-visible{outline:3px solid #2459d3;outline-offset:-3px}
 .pdp__demo-disc{position:relative;display:grid;place-items:center;width:72px;height:72px;border-radius:50%;background:rgba(11,14,21,.84);backdrop-filter:blur(10px);border:2px solid rgba(255,255,255,.92);box-shadow:0 14px 36px rgba(11,14,21,.38);transition:transform .28s cubic-bezier(.22,1,.36,1),background .24s ease,box-shadow .28s ease}
 .pdp__demo-disc::before{content:"";width:0;height:0;margin-left:4px;border-block:12px solid transparent;border-left:19px solid #fff}
-.pdp__demo-disc::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(255,255,255,.68);animation:pdp-demo-pulse 2.4s cubic-bezier(.2,.7,.3,1) infinite;pointer-events:none}
+.pdp__demo-disc::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(255,255,255,.68);animation:pdp-demo-pulse 2.4s cubic-bezier(.2,.7,.3,1) 2;opacity:0;pointer-events:none}
 .pdp__demo-play:hover .pdp__demo-disc{transform:scale(1.1);background:var(--pdp-ink,#2459d3);box-shadow:0 18px 44px rgba(36,89,211,.46)}
 .pdp__demo-pill{display:inline-flex;align-items:center;padding:7px 18px;border-radius:999px;background:rgba(11,14,21,.82);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:14px;font-weight:700;box-shadow:0 8px 24px rgba(11,14,21,.28);transition:transform .24s ease,background .24s ease}
 .pdp__demo-play:hover .pdp__demo-pill{transform:translateY(-1px);background:rgba(11,14,21,.92)}
 @keyframes pdp-demo-pulse{0%{transform:scale(.94);opacity:.78}70%{transform:scale(1.36);opacity:0}100%{transform:scale(1.36);opacity:0}}
 @media(max-width:760px){.pdp__demo{border-radius:14px}.pdp__demo-play:not([hidden]){gap:10px}.pdp__demo-disc{width:58px;height:58px}.pdp__demo-disc::before{border-block:10px solid transparent;border-left:16px solid #fff}.pdp__demo-pill{padding:5px 13px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.pdp__demo video,.pdp__demo-disc,.pdp__demo-pill{transition:none}.pdp__demo-disc::after{animation:none;opacity:0}}
+html[data-motion=off] .pdp__demo-disc::after{animation:none}
+html[data-motion=off] .pdp__demo:not([data-playing]):hover video,html[data-motion=off] .pdp__demo-play:hover :is(.pdp__demo-disc,.pdp__demo-pill){transform:none}
 .pdp__h2{position:relative;margin:0 -30px 22px;padding:17px 30px;padding-inline-start:46px;border-bottom:1px solid var(--v-line);background:var(--pdp-wash,#f3f5fa);color:var(--pdp-ink,var(--v-ink));font-size:20px}
 .pdp__h2::before{content:"";position:absolute;inset-inline-start:30px;inset-block-start:20px;width:5px;height:22px;border-radius:3px;background:var(--pdp-ink,var(--dept,var(--v-accent)))}
 .pdp__section .faq>div{padding-block:15px;border-bottom:1px solid var(--v-line)}
