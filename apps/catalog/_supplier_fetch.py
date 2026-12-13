@@ -86,6 +86,27 @@ def main() -> int:
             _emit({"status": status, "error_code": "upstream_error"})
             return 0
 
+        declared_length: int | None = None
+        transfer_encoding = (response.getheader("Transfer-Encoding") or "").lower()
+        if "chunked" not in transfer_encoding:
+            raw_lengths = response.headers.get_all("Content-Length") or []
+            if raw_lengths:
+                parsed_lengths: set[int] = set()
+                for entry in raw_lengths:
+                    for part in entry.split(","):
+                        token = part.strip()
+                        if not token.isascii() or not token.isdigit() or len(token) > 15:
+                            _emit({"status": 200, "error_code": "invalid_payload"})
+                            return 0
+                        parsed_lengths.add(int(token))
+                if len(parsed_lengths) != 1:
+                    _emit({"status": 200, "error_code": "invalid_payload"})
+                    return 0
+                declared_length = next(iter(parsed_lengths))
+                if declared_length > max_bytes:
+                    _emit({"status": 200, "error_code": "invalid_payload"})
+                    return 0
+
         chunks: list[bytes] = []
         total = 0
         while True:
@@ -97,6 +118,12 @@ def main() -> int:
                 _emit({"status": 200, "error_code": "invalid_payload"})
                 return 0
             chunks.append(chunk)
+        if declared_length is not None and total != declared_length:
+            _emit({"status": 200, "error_code": "incomplete_feed"})
+            return 0
+        if getattr(response, "length", None) not in (None, 0):
+            _emit({"status": 200, "error_code": "incomplete_feed"})
+            return 0
         body = b"".join(chunks)
         _emit(
             {
@@ -108,6 +135,9 @@ def main() -> int:
         return 0
     except TimeoutError:
         _emit({"status": 0, "error_code": "timeout"})
+        return 0
+    except http.client.IncompleteRead:
+        _emit({"status": 200, "error_code": "incomplete_feed"})
         return 0
     except OSError, http.client.HTTPException, ssl.SSLError:
         _emit({"status": 0, "error_code": "upstream_error"})

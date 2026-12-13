@@ -823,7 +823,7 @@ def refresh_snapshot(*, allow_drop: bool = False) -> SupplierSnapshot:
             if (
                 not allow_drop
                 and row.item_count >= MAX_ITEM_COUNT_DROP_FLOOR
-                and len(items) < row.item_count // 2
+                and 2 * len(items) < row.item_count
             ):
                 row.last_error_code = "suspicious_drop"
                 row.last_error_at = finished

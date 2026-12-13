@@ -329,6 +329,54 @@ class TestSubprocessTransport:
         assert res.error_code == "timeout"
         assert elapsed < 2.0
 
+    @pytest.mark.django_db
+    def test_truncated_content_length_response_is_rejected_and_preserves_cache(
+        self, tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, refresh_snapshot
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+        body = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
+        declared_length = len(body) + 32
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            conn.recv(4096)
+            response = (
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {declared_length}\r\n".encode("ascii")
+                + b"Connection: close\r\n\r\n"
+                + body
+            )
+            conn.sendall(response)
+
+        existing_fetched = timezone.now() - datetime.timedelta(hours=1)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=existing_fetched,
+        )
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        settings.SUPPLIER_PRODUCTS_URL = f"https://127.0.0.1:{port}/api/products"
+        settings.SUPPLIER_API_KEY = "test-secret-001"
+        try:
+            with pytest.raises(SupplierFeedError) as exc:
+                refresh_snapshot()
+        finally:
+            stop.set()
+
+        assert exc.value.code == "incomplete_feed"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+        assert snap.fetched_at == existing_fetched
+        assert snap.last_error_code == "incomplete_feed"
+        assert snap.refresh_token == ""
+
 
 class TestRetryAfterAndParsing:
     def test_retry_after_honors_delta_long_duration_http_date_and_fallback(self) -> None:
@@ -569,6 +617,37 @@ class TestFeedValidationAndPersistence:
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
         snap = refresh_snapshot(allow_drop=True)
         assert snap.item_count == 5
+
+    def test_odd_count_over_half_drop_requires_confirmation(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import SupplierFeedError, UpstreamResponse, refresh_snapshot
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        existing_items = [{"product_id": f"old-{i}", "name": f"Old {i}"} for i in range(371)]
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=existing_items,
+            item_count=371,
+            currency="USD",
+            fetched_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        shrunk_185 = json.dumps(
+            _synthetic_payload([_synthetic_item(i) for i in range(1, 186)])
+        ).encode()
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=shrunk_185),
+        )
+
+        with pytest.raises(SupplierFeedError) as exc:
+            refresh_snapshot()
+        assert exc.value.code == "suspicious_drop"
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.item_count == 371
+        assert snap.refresh_token == ""
 
 
 @pytest.mark.django_db(transaction=True)
