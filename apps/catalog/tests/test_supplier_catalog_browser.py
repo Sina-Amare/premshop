@@ -97,7 +97,7 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
     est_01 = page.locator('[data-supplier-estimate][data-usd-price="0.01"]')
 
-    # Typing 50 reproduces Codex's exact $0.29 * 50 = 15 (not 14 from float drift).
+    # Typing 50 verifies exact $0.29 * 50 = 15 (not 14 from binary float drift).
     rate_input.fill("50")
     expect(est_29).to_have_text("۱۵ تومان")
 
@@ -130,26 +130,80 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
 
 @pytest.mark.parametrize("width", [320, 390, 1440])
 @pytest.mark.parametrize("dark", [False, True])
-def test_responsive_layout_has_no_horizontal_overflow_and_works_without_clipboard(
+def test_responsive_layout_has_no_horizontal_overflow_and_meets_touch_floor(
     open_panel, width: int, dark: bool
 ):
     _seed_snapshot(rate=Decimal("92000"))
     page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
-    # Simulate non-HTTPS LAN HTTP where navigator.clipboard is unavailable.
-    page.evaluate(
-        "() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); }"
-    )
     if dark:
         page.evaluate("() => document.documentElement.classList.add('dark')")
 
     first_details = page.locator("details.supplier-details").first
-    first_details.locator("summary").click()
+    summary = first_details.locator("summary")
+    summary.click()
     expect(first_details.locator("code.supplier-id")).to_be_visible()
 
     overflow = page.evaluate(
         "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
     )
     assert overflow <= 1, f"horizontal overflow of {overflow}px at width={width}, dark={dark}"
+
+    if width <= 390:
+        for selector in (
+            ".supplier-section-pill",
+            "details.supplier-details > summary",
+            "[data-supplier-copy]",
+        ):
+            loc = page.locator(selector).first
+            if loc.is_visible():
+                box = loc.bounding_box()
+                assert (
+                    box is not None and box["height"] >= 44
+                ), f"{selector} height {box} below 44px floor at width={width}"
+
+
+def test_lan_http_without_clipboard_hides_copy_button_and_keeps_manual_id_selection(
+    browser, live_server
+):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    _seed_snapshot(rate=Decimal("92000"))
+    operator = User.objects.create_superuser("operator-lan@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        # Define navigator.clipboard as unavailable BEFORE navigation / DOMContentLoaded.
+        context.add_init_script(
+            "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });"
+        )
+        page = context.new_page()
+        page.goto(live_server.url + reverse("admin:catalog_product_supplier"))
+
+        first_details = page.locator("details.supplier-details").first
+        first_details.locator("summary").click()
+        code = first_details.locator("code.supplier-id")
+        expect(code).to_be_visible()
+        expect(first_details.locator("[data-supplier-copy]")).to_be_hidden()
+
+        # Verify manual selection selects the full ID cleanly.
+        selected = code.evaluate("""(el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                return sel.toString();
+            }""")
+        assert selected == "item-rounding-29"
+        assert code.evaluate("(el) => getComputedStyle(el).userSelect") == "all"
+    finally:
+        context.close()
 
 
 def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(

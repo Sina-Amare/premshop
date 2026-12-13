@@ -41,6 +41,14 @@ STOCK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
 STOCK_FILTER_KEYS = {key for key, _ in STOCK_FILTER_OPTIONS}
 
 FILTER_QUERY_KEYS = ("section", "q", "stock", "warranty", "type", "sort")
+_FILTER_DEFAULTS = {
+    "section": "all",
+    "q": "",
+    "stock": "all",
+    "warranty": "all",
+    "type": "all",
+    "sort": "supplier",
+}
 
 WARRANTY_TONES: dict[str, str] = {
     "days_28_plus": "done",
@@ -278,11 +286,11 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         *[(pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt))) for pt in product_types],
     ]
 
-    # Build section pills preserving active non-section filters.
+    # Build section pills preserving active non-section filters (including q="all").
     base_params = {
         k: v
         for k, v in filters.items()
-        if k != "section" and v and v != "all" and not (k == "sort" and v == "supplier")
+        if k != "section" and v and v != _FILTER_DEFAULTS.get(k, "")
     }
     base_url = reverse("admin:catalog_product_supplier")
     section_pills: list[dict[str, Any]] = [

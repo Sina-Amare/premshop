@@ -1534,3 +1534,40 @@ class TestSupplierPanelView:
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
         client.post(url, {"action": "refresh", "confirm_drop_token": current_token})
         assert SupplierSnapshot.objects.get(key="primary").item_count == 1
+
+    def test_section_navigation_preserves_literal_all_search(self, client: Any) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "p-all",
+                    "source_index": 0,
+                    "name": "ChatGPT All-in-One Plan (28D warranty)",
+                    "description": "All features included.",
+                    "product_type": "account",
+                    "price_amount": "12",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 3,
+                    "sold": 5,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+        owner = User.objects.create_superuser("owner-qall@example.test", phone="09120000192")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        url = reverse("admin:catalog_product_supplier")
+        resp = client.get(f"{url}?q=all")
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "q=all&amp;section=chatgpt" in body or "section=chatgpt&amp;q=all" in body
