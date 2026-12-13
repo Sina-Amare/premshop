@@ -63,8 +63,8 @@ _SAFE_SUBPROCESS_ENV_KEYS = (
 )
 
 _ALL_DIGITS_TO_LATIN = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-_PLAIN_RATE_RE = re.compile(r"^\d+$")
-_GROUPED_RATE_RE = re.compile(r"^\d{1,3}(?:[,٬]\d{3})+$")
+_PLAIN_RATE_RE = re.compile(r"^[0-9]+$")
+_GROUPED_RATE_RE = re.compile(r"^[0-9]{1,3}(?:[,٬][0-9]{3})+$")
 
 _PAGINATION_KEYS = ("nextCursor", "next_cursor", "nextPage", "next_page")
 _HAS_MORE_KEYS = ("hasMore", "has_more")
@@ -1118,13 +1118,14 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
 
 def parse_toman_rate(raw: str) -> int | None:
     """Parse a positive bounded whole-toman USDT rate from Persian, Arabic, or Latin digits."""
-    cleaned = raw.translate(_ALL_DIGITS_TO_LATIN).strip()
+    cleaned = raw.strip().translate(_ALL_DIGITS_TO_LATIN)
     if not cleaned:
         return None
-    compact = re.sub(r"\s+", "", cleaned)
-    if not (_PLAIN_RATE_RE.fullmatch(compact) or _GROUPED_RATE_RE.fullmatch(compact)):
+    if len(cleaned) > 32 or not (
+        _PLAIN_RATE_RE.fullmatch(cleaned) or _GROUPED_RATE_RE.fullmatch(cleaned)
+    ):
         raise ValidationError(_("نرخ تتر را فقط با عدد صحیح وارد کنید، مانند ۹۵,۰۰۰ یا ۹۵۰۰۰."))
-    digits = compact.replace(",", "").replace("٬", "")
+    digits = cleaned.replace(",", "").replace("٬", "")
     value = int(digits)
     if value < 1 or value > SupplierSnapshot.MAX_USDT_RATE_TOMAN:
         raise ValidationError(_("نرخ تتر باید بین ۱ تا ۱۰۰,۰۰۰,۰۰۰ تومان باشد."))

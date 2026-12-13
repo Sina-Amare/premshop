@@ -105,13 +105,22 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     expect(est_01).to_have_text("۰ تومان")
     assert "رایگان" not in est_01.inner_text()
 
-    # Malformed grouping (1,5) must not parse as 15.
-    rate_input.fill("1,5")
-    expect(rate_input).to_have_attribute("aria-invalid", "true")
-    assert "۴" not in est_29.inner_text()
+    # Malformed grouping (1,5) and internal spaces (1 5) must both be rejected.
+    for bad_input in ("1,5", "1 5"):
+        rate_input.fill(bad_input)
+        expect(rate_input).to_have_attribute("aria-invalid", "true")
+        assert "۴" not in est_29.inner_text()
 
-    # Valid Persian grouped input updates live and persists across submit.
+    # Submitting an invalid rate shows the server error; correcting it clears that notice and restores helper text.
+    page.locator('button[name="action"][value="save_rate"]').click()
+    page.wait_for_load_state("load")
+    server_err = page.locator("[data-rate-server-error]")
+    expect(server_err).to_be_visible()
+    rate_input = page.locator("#supplier-usdt-rate")
+    est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
     rate_input.fill("۵۰")
+    expect(server_err).to_be_hidden()
+    expect(page.locator("[data-rate-status]")).not_to_contain_text("فقط با عدد صحیح")
     expect(est_29).to_have_text("۱۵ تومان")
     page.locator('button[name="action"][value="save_rate"]').click()
     page.wait_for_load_state("load")

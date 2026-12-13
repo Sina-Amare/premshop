@@ -366,6 +366,9 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "currency": gettext("تومان"),
         "unset": gettext("نرخ تتر را وارد کنید"),
         "invalidRate": gettext("نرخ تتر معتبر نیست"),
+        "rateHint": gettext(
+            "با تایپ عدد، تخمین هزینه‌ی تومانی همه‌ی محصول‌ها در لحظه حساب می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
+        ),
         "copied": gettext("کپی شد"),
         "copyLabel": gettext("کپی شناسه"),
         "english": formatting.panel_is_english(),

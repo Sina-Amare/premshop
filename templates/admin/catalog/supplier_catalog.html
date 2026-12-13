@@ -62,13 +62,13 @@
           <button type="submit" name="action" value="save_rate" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره نرخ" %}</button>
         </div>
         <p id="supplier-rate-hint" class="supplier-rate-hint" data-rate-status aria-live="polite">
-          {% if rate_error %}{{ rate_error }}{% else %}{% translate "با تایپ عدد، تخمین هزینه‌ی تومانی همه‌ی محصول‌ها در لحظه حساب می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند." %}{% endif %}
+          {% translate "با تایپ عدد، تخمین هزینه‌ی تومانی همه‌ی محصول‌ها در لحظه حساب می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند." %}
         </p>
       </div>
     </form>
 
     {% if rate_error %}
-      <div role="alert" class="supplier-notice" data-panel-notice="error">
+      <div role="alert" class="supplier-notice" data-panel-notice="error" data-rate-server-error>
         {% include "admin/notice_cue.html" with tone="error" only %}
         <p class="panel-notice__body">{{ rate_error }}</p>
       </div>

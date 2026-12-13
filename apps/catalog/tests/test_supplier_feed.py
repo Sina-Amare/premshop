@@ -411,7 +411,22 @@ class TestRetryAfterAndParsing:
         assert parse_toman_rate(raw) == expected
 
     @pytest.mark.parametrize(
-        "raw", ["0", "-50", "1,5", "95,00", "1,,000", "100000001", "12.5", "abc"]
+        "raw",
+        [
+            "0",
+            "-50",
+            "1,5",
+            "1 5",
+            "95 000",
+            "५०",
+            "５０",
+            "9" * 5000,
+            "95,00",
+            "1,,000",
+            "100000001",
+            "12.5",
+            "abc",
+        ],
     )
     def test_parse_toman_rate_invalid(self, raw: str) -> None:
         from apps.catalog.supplier_feed import parse_toman_rate
@@ -1254,10 +1269,11 @@ class TestSupplierPanelView:
         assert "<script>window.__xss=1</script>" not in body
         assert "&lt;script&gt;window.__xss=1&lt;/script&gt;" in body
 
-        # Malformed grouping (1,5) or missing field must leave rate=50 intact.
-        res_bad = client.post(url, {"action": "save_rate", "usdt_rate": "1,5"}, follow=True)
-        assert res_bad.status_code == 200
-        assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
+        # Malformed grouping (1,5), internal space (1 5), oversized paste, or missing field must leave rate=50 intact.
+        for bad_value in ("1,5", "1 5", "9" * 5000):
+            res_bad = client.post(url, {"action": "save_rate", "usdt_rate": bad_value}, follow=True)
+            assert res_bad.status_code == 200
+            assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
 
         res_missing = client.post(url, {"action": "save_rate"}, follow=True)
         assert res_missing.status_code == 200

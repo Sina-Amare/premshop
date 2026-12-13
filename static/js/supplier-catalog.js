@@ -30,11 +30,12 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const parseRateInput = (raw) => {
-    const compact = toLatinDigits(raw).replace(/\s+/g, '');
-    if (!compact) return { state: 'empty', value: null };
-    const valid = /^\d+$/.test(compact) || /^\d{1,3}(?:[,٬]\d{3})+$/.test(compact);
+    const trimmed = toLatinDigits(raw).trim();
+    if (!trimmed) return { state: 'empty', value: null };
+    if (trimmed.length > 32) return { state: 'invalid', value: null };
+    const valid = /^[0-9]+$/.test(trimmed) || /^[0-9]{1,3}(?:[,٬][0-9]{3})+$/.test(trimmed);
     if (!valid) return { state: 'invalid', value: null };
-    const digits = compact.replace(/[,٬]/g, '');
+    const digits = trimmed.replace(/[,٬]/g, '');
     const parsed = BigInt(digits);
     const maxRate = BigInt(i18n.maxRate || 100000000);
     if (parsed < 1n || parsed > maxRate) return { state: 'invalid', value: null };
@@ -43,11 +44,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const rateInput = document.getElementById('supplier-usdt-rate');
   const rateHint = document.querySelector('[data-rate-status]');
-  const defaultHint = rateHint ? rateHint.textContent : '';
+  const rateServerError = document.querySelector('[data-rate-server-error]');
+  const defaultHint = i18n.rateHint || (rateHint ? rateHint.textContent : '');
   const estimateNodes = [...document.querySelectorAll('[data-supplier-estimate]')];
 
   if (rateInput) {
     const syncEstimates = () => {
+      if (rateServerError) rateServerError.hidden = true;
       const parsed = parseRateInput(rateInput.value);
       if (parsed.state === 'invalid') {
         rateInput.setAttribute('aria-invalid', 'true');
