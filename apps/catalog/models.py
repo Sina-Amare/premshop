@@ -698,7 +698,7 @@ class Product(ChecksNameTheirField, models.Model):
     class Warranty(models.TextChoices):
         NONE = "none", _("بدون گارانتی")
         DAYS_7 = "days_7", _("۷ روز پس از تحویل")
-        DAYS_28 = "days_28", _("۲۸ روز پس از تحویل")
+        DAYS_28 = "days_28", _("تا ۲۸ روز پس از تحویل")
         FULL_PERIOD = "full_period", _("تا پایان دوره")
 
         @classmethod
