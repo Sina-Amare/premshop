@@ -5,10 +5,10 @@ from typing import Any
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotFound
 from django.shortcuts import redirect
 from django.templatetags.static import static as static_url
-from django.urls import include, path
+from django.urls import include, path, re_path
 
 from apps.core import views as core_views
 from config import seo
@@ -59,6 +59,17 @@ handler403 = "apps.core.errors.permission_denied"
 handler404 = "apps.core.errors.page_not_found"
 handler500 = "apps.core.errors.server_error"
 
+
+def _private_media_not_found(_request: HttpRequest, **_kwargs: Any) -> HttpResponse:
+    return HttpResponseNotFound()
+
+
 # Product images in development only. In production the reverse proxy serves
 # MEDIA_ROOT directly and this list is empty because DEBUG is False.
+# Legacy supplier avatars must never be served from public media storage.
+_media_prefix = settings.MEDIA_URL.lstrip("/")
+if _media_prefix:
+    urlpatterns.append(
+        re_path(rf"^{_media_prefix}suppliers(?:/.*)?$", _private_media_not_found),
+    )
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -1946,3 +1946,71 @@ class TestSupplierPanelView:
         settings.SUPPLIER_API_KEY = "valid-secret"
         assert not is_api_configured_for(later.key)
         assert is_api_configured_for("primary")
+
+    def test_legacy_public_supplier_media_is_blocked_and_retired_safely(
+        self, client: Any, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import importlib
+
+        from django.core.files.storage import FileSystemStorage
+
+        from apps.catalog.models import SupplierSnapshot
+
+        # Anonymous request to a legacy orphan under /media/suppliers/ must 404.
+        media_root = tmp_path / "media"
+        orphan = media_root / "suppliers" / "orphan.png"
+        orphan.parent.mkdir(parents=True, exist_ok=True)
+        orphan.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        settings.MEDIA_ROOT = str(media_root)
+
+        resp = client.get("/media/suppliers/orphan.png")
+        assert resp.status_code == 404
+
+        # Production nginx config must deny /media/suppliers/ before serving /media/.
+        nginx_conf = (Path(settings.BASE_DIR) / "deploy" / "nginx" / "premshop.conf").read_text(
+            encoding="utf-8"
+        )
+        deny_pos = nginx_conf.find("location ^~ /media/suppliers/")
+        media_pos = nginx_conf.find("location /media/")
+        assert deny_pos != -1 and media_pos != -1 and deny_pos < media_pos
+        assert "return 404;" in nginx_conf[deny_pos:media_pos]
+
+        # Migration 0055 retires every legacy/orphan file under suppliers/ cleanly,
+        # and an injected failure mid-cleanup leaves committed DB avatars untouched.
+        mig55 = importlib.import_module(
+            "apps.catalog.migrations.0055_retire_legacy_supplier_avatars"
+        )
+        second_file = media_root / "suppliers" / "second.png"
+        second_file.write_bytes(b"\x89PNG\r\n\x1a\nsecond")
+        SupplierSnapshot.objects.create(
+            key="primary",
+            avatar_data=b"\x89PNG\r\n\x1a\ncommitted",
+            avatar_mime="image/png",
+            avatar_sha256="a" * 64,
+        )
+        fs = FileSystemStorage(location=str(media_root))
+        monkeypatch.setattr(mig55, "default_storage", fs)
+
+        orig_delete = fs.delete
+        calls = 0
+
+        def fail_on_second(name: str) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("simulated unlink failure")
+            orig_delete(name)
+
+        monkeypatch.setattr(fs, "delete", fail_on_second)
+        with pytest.raises(OSError):
+            mig55._retire_legacy_supplier_media(None, None)
+
+        # Committed DB avatar is unaffected even when post-commit cleanup fails midway.
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert bytes(snap.avatar_data) == b"\x89PNG\r\n\x1a\ncommitted"
+
+        # Retry finishes deleting every remaining file under suppliers/.
+        monkeypatch.setattr(fs, "delete", orig_delete)
+        mig55._retire_legacy_supplier_media(None, None)
+        assert not orphan.exists()
+        assert not second_file.exists()
