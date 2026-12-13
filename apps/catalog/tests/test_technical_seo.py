@@ -66,7 +66,6 @@ def test_sitemap_excludes_drafts_and_private(client, settings, product):
     assert set(urls) == {
         SITE + "/",
         SITE + "/faq/",
-        SITE + reverse("category", args=[product.category.slug]),
         SITE + product.get_absolute_url(),
         SITE + about.get_absolute_url(),
     }
@@ -90,6 +89,8 @@ def test_sitemap_is_independent_of_staff_preview_and_request_host(admin_client, 
 
 
 def test_sitemap_escapes_legacy_category_addresses(client, settings, product):
+    product.status = Product.Status.ACTIVE
+    product.save(update_fields=["status"])
     Category.objects.filter(pk=product.category_id).update(slug="old&category")
     urls = sitemap(client, settings)
     assert SITE + "/c/old&category/" in urls
@@ -163,6 +164,9 @@ def test_unavailable_page_keeps_breadcrumbs_canonical_image_and_normal_caching(
         for value in re.findall(r'<script type="application/ld\+json">(.*?)</script>', body, re.S)
     ]
     assert any(schema.get("@type") == "BreadcrumbList" for schema in schemas)
+    category_path = reverse("category", args=[product.category.slug])
+    assert f'href="{category_path}"' not in body
+    assert len(response.context["structured_data"]["itemListElement"]) == 2
     assert (
         response.context["structured_data"]["itemListElement"][-1]["item"]
         == SITE + product.get_absolute_url()

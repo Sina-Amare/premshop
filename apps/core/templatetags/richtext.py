@@ -14,3 +14,9 @@ register = template.Library()
 def markdown(value: str | None, heading_levels: str | int = "3") -> SafeString:
     """`heading_levels` holds one digit per level the page leaves free: "23", or "" for none."""
     return render_markdown(value or "", [int(n) for n in str(heading_levels)])
+
+
+@register.filter(name="markdown_blocks")
+def markdown_blocks(value: str | None) -> SafeString:
+    """Markdown whose «###» headings each open a card: what a product's features read as."""
+    return render_markdown(value or "", group_headings=True)

@@ -101,6 +101,8 @@ Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گ�
 - **Commitments and promises:** Every money or time commitment names the number, the starting event («پس از تأیید پرداخت», «پس از تحویل») and the shop as actor. Site-wide promises live in `apps/catalog/promises.py` and hold for every public product (`test_promises.py`).
 - **Limits, numbers and names:** «از این محصول تا ۳ عدد می‌توانید بخرید.», never «قابل» + infinitive; «تا ۱۲ ساعت», never «سریع» or superlatives («بهترین», «سریع‌ترین»). Product names stay in English except in search aliases and page titles. Currency is «تومان» («تومن» allowed only in conversational FAQ).
 - **Formatting and market terms:** Operator text stands alone without template wrapping; punctuation uses «،», «؟» and «» with no em dash and at most one «؛» per page. FAQ answers target two sentences and 30 words without cutting money terms. Use market words («۲ کاربره», «پخش هم‌زمان: ۲ دستگاه», «نوع اکانت: اختصاصی / اشتراکی»), concrete product capabilities, and honest limitations («سرویس Netflix با آی‌پی ایران باز نمی‌شود.»).
+- **Product pages sell:** each line names what the buyer gets done, the feature only the means («ایده‌هایتان را به واقعیت تبدیل کنید»). The line under the name takes 90 characters, card tags three of 20, and selling sections open short, then one `###` per result, one feature each. No caveat guards the shop and nothing every buyer knows about Iran; a limit that decides the purchase goes in «پیش از خرید». «بهتر» for quality, «بیشتر» for quantity.
+- **One verb, two halves:** «تمام و … تبدیل کنید», not «تمام کنید و … تبدیل کنید»; fixed pairs stay («صبر کنید و دوباره امتحان کنید»).
 - **No generated clichés:** Avoid «همچنین», «علاوه بر این», «لازم به ذکر است», «با خیال راحت», «نگران نباشید», «به راحتی», «تنها با چند کلیک», «تجربه‌ای بی‌نظیر», «ما در پرم‌شاپ», «در دنیای امروز», «نه تنها … بلکه», synonym pairs («امن و مطمئن») and three-adjective cadences.
 
 ## Glossary
@@ -136,14 +138,14 @@ Automated checks live in `test_storefront_copy.py`, `test_persian_register.py`, 
 
 ### When text earns its place
 
-Read the heading, badge, label and button together before editing. Remove copy that repeats what is already visible: in `supply_delayed`, the heading says delivery moved and the next line gives the new deadline, so a prose sentence saying delivery was deferred only delays the date; on an empty cart, the title and «دیدن محصولات» button already tell the buyer to browse, whereas signing in to recover an earlier cart is a distinct action that earns a sentence; on an order awaiting details, a visible input form needs no «اطلاعات فعال‌سازی را در فرم زیر وارد کنید.», though mixed orders or Telegram-only items without a form still need their instructions.
+Read the heading, badge, label and button together before editing. Remove copy that repeats what is already visible: in `supply_delayed` the heading and new deadline already say delivery moved; an empty cart's «دیدن محصولات» button already says browse, while recovering an earlier cart by signing in earns a sentence.
 
-Keep copy that states an unshown consequence or irreversible rule: the panel's refund form must explain that the bank transfer happens outside the site first and the recorded entry cannot be edited after saving, because «ثبت واریز بازپرداخت» alone does not carry either fact; a disabled checkout or cart button keeps its reason right beside it.
+Keep copy that states an unshown consequence or irreversible rule: the panel's refund form explains that the bank transfer happens outside the site first and the recorded entry cannot be edited after saving; a disabled checkout or cart button keeps its reason beside it.
 
 ### Surface needs
 
 - **Home and search:** Reason to browse and path forward; on missed search, keep both the catalogue list and the Telegram invitation.
-- **Product page:** Concrete tasks (listening with the screen off), aligned price and duration units, «مدت اشتراک» or «مبلغ کارت», and real limitations.
+- **Product page:** Concrete tasks, aligned price and duration units, «مدت اشتراک» or «مبلغ کارت», and limitations.
 - **Cart and checkout:** Only what changes the total, blocks checkout or starts a deadline.
 - **Account and orders:** Which account, order or item is affected; on mixed orders, each item's state and next action.
 - **Email, Telegram, SMS:** Subject, title, body and button read as one message — warm complete email, concise bot message, minimal SMS (code, purpose, «این کد را به کسی ندهید.»).

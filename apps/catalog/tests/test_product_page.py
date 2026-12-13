@@ -108,6 +108,35 @@ def test_the_old_full_description_is_not_printed_beside_its_section(client, prod
     assert "متنی که به بخش رفت" not in page(client, product)
 
 
+def test_demo_urls_are_versioned_and_belong_only_to_their_section(
+    client, product, settings, tmp_path
+):
+    import os
+
+    settings.MEDIA_ROOT = tmp_path
+    for name in ("demo.mp4", "poster.webp"):
+        path = tmp_path / name
+        path.write_bytes(b"fixture")
+        os.utime(path, (1700000000, 1700000000))
+    without_video = section(product, "benefits", title="No film here")
+    with_video = section(
+        product, "benefits", title="A film", video="demo.mp4", poster="poster.webp"
+    )
+    section(product, "free", title="Missing film", video="not-there.mp4")
+
+    body = client.get(product.get_absolute_url()).content.decode()
+    assert body.count("data-product-demo") == 1
+    assert f'id="section-{without_video.pk}"' in body
+    assert f'id="section-{with_video.pk}"' in body
+    assert 'src="/media/demo.mp4?v=1700000000"' in body
+    assert 'poster="/media/poster.webp?v=1700000000"' in body
+    (tmp_path / "poster.webp").unlink()
+    os.utime(tmp_path / "demo.mp4", (1700000010, 1700000010))
+    body = client.get(product.get_absolute_url()).content.decode()
+    assert 'src="/media/demo.mp4?v=1700000010"' in body
+    assert "poster=" not in body
+
+
 def test_a_section_image_carries_its_alt_text(client, product, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     shot = section(product, Kind.AFTER_PAYMENT, "۱. تنظیمات", image_alt="صفحه‌ی تنظیمات ChatGPT")

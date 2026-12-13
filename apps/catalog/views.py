@@ -147,6 +147,8 @@ def category(request: HttpRequest, slug: str) -> HttpResponse:
     sort = request.GET.get("sort", "")
     sort = sort if sort in CATEGORY_SORTS else "new"
     products = list(_for_cards().in_category(cat).order_by("-created_at", "-pk"))
+    if not products:
+        raise Http404
     if sort != "new":
         products = _by_price(products, sort)
     return render(
@@ -200,18 +202,22 @@ def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> Htt
             {"stars": stars, "count": sum(row["rating"] == stars for row in reviews)}
             for stars in range(5, 0, -1)
         ]
+    hide_category = obj.status == Product.Status.UNAVAILABLE and not (
+        Product.objects.public().in_category(obj.category).exists()
+    )
     response = render(
         request,
         "catalog/product.html",
         {
             **product_context(obj, related=_related_to(obj)),
+            "hide_category": hide_category,
             "show_reviews": public,
             "product_reviews": reviews,
             "review_average": average,
             "review_clip": clip,
             "review_bars": bars,
             "structured_data": (
-                product_breadcrumb(obj) if obj.status != Product.Status.DRAFT else None
+                product_breadcrumb(obj, include_category=not hide_category) if public else None
             ),
             # A quick-plans row links here with its plan; the buy box decides
             # whether that plan can be chosen.
@@ -247,12 +253,16 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
         # has not thought about shows exactly what it showed before.
         "key_specs": [spec for spec in obj.specs.all() if spec.is_key],
         "sections": sections,
+        "has_product_demos": any(section.video for section in sections),
         # At most one, by a constraint. Its facts come from their own fields,
         # so it is printed without a row too, but only when it says more than
         # the warranty, which the badge and the answers already give.
         "before_buying": before_buying,
         "before_buying_shown": bool(
-            (before_buying and (before_buying.body or before_buying.image))
+            (
+                before_buying
+                and (before_buying.body or before_buying.image or before_buying.video_url)
+            )
             or obj.refund_note
             or obj.usage_notes_shown
         ),

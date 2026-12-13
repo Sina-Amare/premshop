@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import nh3
 from django.conf import settings
-from django.utils.html import escape, format_html_join
+from django.utils.html import escape, format_html, format_html_join
 from django.utils.safestring import SafeString, mark_safe
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
@@ -171,8 +171,11 @@ def _link_open(
     self: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
     token = tokens[idx]
-    if not _is_internal(str(token.attrGet("href") or "")):
+    href = str(token.attrGet("href") or "")
+    if not _is_internal(href):
         token.attrSet("rel", EXTERNAL_REL)
+        if href.lower().startswith(("http:", "https:")):
+            token.attrSet("target", "_blank")
     return self.renderToken(tokens, idx, options, env)
 
 
@@ -246,7 +249,7 @@ def _sanitize(html: str, headings: set[str]) -> str:
         tags=_TAGS | headings,
         # "*" replaces nh3's default lang and title on every tag.
         attributes={"*": set(), "a": {"href"}, "ol": {"start"}},
-        tag_attribute_values={"a": {"rel": {EXTERNAL_REL}}},
+        tag_attribute_values={"a": {"rel": {EXTERNAL_REL}, "target": {"_blank"}}},
         url_schemes=_SCHEMES,
         url_relative=_site_path_or_none,
         link_rel=None,
@@ -268,7 +271,15 @@ def isolate_latin(text: str) -> SafeString:
     return format_html_join("", "{}<bdi>{}</bdi>", pieces) + escape(text[at:])
 
 
-def render_markdown(text: str, heading_levels: Collection[int] = (3,)) -> SafeString:
+def _render_tokens(tokens: list[Token], headings: set[str]) -> SafeString:
+    html = _sanitize(_parser.renderer.render(tokens, _parser.options, {}), headings)
+    # The allowlist has just seen every byte of it.
+    return mark_safe(html)  # noqa: S308  # nosec B308, B703
+
+
+def render_markdown(
+    text: str, heading_levels: Collection[int] = (3,), *, group_headings: bool = False
+) -> SafeString:
     """Operator-written Markdown as HTML that is safe on any page.
 
     `heading_levels` are the levels the calling page leaves free below its own
@@ -290,6 +301,24 @@ def render_markdown(text: str, heading_levels: Collection[int] = (3,)) -> SafeSt
         elif token.type == "inline" and token.children:
             token.children = _isolated(_without_nested_links(token.children))
     headings = {f"h{n}" for n in levels}
-    html = _sanitize(_parser.renderer.render(tokens, _parser.options, {}), headings)
-    # The allowlist has just seen every byte of it.
-    return mark_safe(html)  # noqa: S308  # nosec B308, B703
+    starts = [
+        index
+        for index, token in enumerate(tokens)
+        if group_headings
+        and token.type == "heading_open"
+        and token.tag == "h3"
+        and token.level == 0
+    ]
+    if not starts:
+        return _render_tokens(tokens, headings)
+    # Split between top-level blocks so a heading inside a list keeps its parent.
+    opening = _render_tokens(tokens[: starts[0]], headings)
+    grid = format_html_join(
+        "",
+        '<div class="rich__block">{}</div>',
+        (
+            (_render_tokens(tokens[start:end], headings),)
+            for start, end in zip(starts, starts[1:] + [len(tokens)], strict=True)
+        ),
+    )
+    return format_html('{}<div class="rich__blocks">{}</div>', opening, grid)

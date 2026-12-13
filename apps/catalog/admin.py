@@ -379,7 +379,8 @@ class PlanInline(StackedInline):
 class ProductSectionForm(DraggedRowForm):
     class Meta:
         model = ProductSection
-        fields = ["kind", "title", "body", "image", "image_alt", "sort_order"]
+        fields = ["kind", "title", "body", "image", "image_alt", "video", "poster", "sort_order"]
+        widgets = {"video": forms.ClearableFileInput(attrs={"accept": "video/mp4"})}
 
 
 class ProductSectionInline(StackedInline):
@@ -400,7 +401,7 @@ class ProductSectionInline(StackedInline):
     template_before = "admin/catalog/product/section_guide.html"
     # `sort_order` on a row of its own, as on PlanInline: Unfold hides the row
     # that holds the ordering field.
-    fields = ["kind", "title", "body", ("image", "image_alt"), "sort_order"]
+    fields = ["kind", "title", "body", ("image", "image_alt"), ("video", "poster"), "sort_order"]
 
     def formfield_for_choice_field(self, db_field: Any, request: HttpRequest, **kwargs: Any) -> Any:
         if db_field.name == "kind":
@@ -507,7 +508,7 @@ def copy_sections_onto(source: Product, target: Product) -> tuple[list[ProductSe
     """Every section of `source` as new rows at the end of `target`.
 
     A copy is a row of its own, so editing it never changes the page it came
-    from. Its image is the same stored file, which nothing deletes; a new
+    from. Its media refer to the same stored files, which nothing deletes; a new
     upload on either row is a new file. A «پیش از خرید» is left out when
     `target` already has one, and the second value says so.
     """
@@ -522,6 +523,8 @@ def copy_sections_onto(source: Product, target: Product) -> tuple[list[ProductSe
             body=section.body,
             image=section.image.name,
             image_alt=section.image_alt,
+            video=section.video.name,
+            poster=section.poster.name,
             sort_order=start + position,
         )
         for position, section in enumerate(source.sections.all())
@@ -710,7 +713,7 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                 ]
             },
         ),
-        (_("توضیحات محصول"), {"fields": ["short_description", "usage_notes"]}),
+        (_("توضیحات محصول"), {"fields": ["short_description", "card_tags", "usage_notes"]}),
         (
             _("شرایط و بررسی اطلاعات"),
             {

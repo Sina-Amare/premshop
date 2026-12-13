@@ -81,10 +81,9 @@ def product_metadata(product: Product) -> dict:
     }
 
 
-def product_breadcrumb(product: Product) -> dict:
-    return breadcrumb_schema(
-        [
-            (product.category.name, reverse("category", args=[product.category.slug])),
-            (product.name, product.get_absolute_url()),
-        ]
-    )
+def product_breadcrumb(product: Product, *, include_category: bool) -> dict:
+    items = []
+    if include_category:
+        items.append((product.category.name, reverse("category", args=[product.category.slug])))
+    items.append((product.name, product.get_absolute_url()))
+    return breadcrumb_schema(items)

@@ -1,0 +1,2 @@
+{% with video=section.video_url %}{% if video %}{% include "catalog/sections/_demo.html" with video=video poster=section.poster_url title=section.title|default:section.get_kind_display only %}{% endif %}{% endwith %}
+{% if section.image %}<img class="pdp__img" src="{{ section.image.url }}" alt="{{ section.image_alt }}" loading="lazy" decoding="async"{% if snapshot %} data-preview-field="image image_alt"{% endif %}>{% else %}{% include 'admin/catalog/preview_slot.html' with field='image image_alt' %}{% endif %}

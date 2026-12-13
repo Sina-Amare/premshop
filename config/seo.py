@@ -7,13 +7,17 @@ from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 
-from apps.catalog.models import Category, Product
+from apps.catalog.models import Category, Product, category_product_count
 from apps.cms.models import Page
 
 
 def sitemap(request: HttpRequest) -> HttpResponse:
     paths = [reverse("home"), reverse("faq")]
-    paths += [reverse("category", args=[category.slug]) for category in Category.objects.all()]
+    categories = Category.objects.annotate(product_count=category_product_count(public_only=True))
+    paths += [
+        reverse("category", args=[category.slug])
+        for category in categories.filter(product_count__gt=0)
+    ]
     paths += [product.get_absolute_url() for product in Product.objects.public_pages()]
     paths += [page.get_absolute_url() for page in Page.objects.filter(is_published=True)]
     root = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")

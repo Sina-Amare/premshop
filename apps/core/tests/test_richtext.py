@@ -20,7 +20,7 @@ from apps.core import richtext
 from apps.core.richtext import EXTERNAL_REL, isolate_latin, render_markdown
 
 TAGS = set("p br strong a ul ol li table thead tbody tr th td bdi h3".split())
-ATTRIBUTES = {"a": {"href", "rel"}, "ol": {"start"}}
+ATTRIBUTES = {"a": {"href", "rel", "target"}, "ol": {"start"}}
 # What a browser may follow from here: http, https, mailto, or a path on this site.
 SAFE_HREF = re.compile(r"(?i)(https?|mailto):|/(?![/\\])")
 
@@ -55,6 +55,8 @@ def live_markup(html: str) -> list[str]:
                 found.append(f"{name} on <{tag}>")
             elif name == "rel" and value != EXTERNAL_REL:
                 found.append(f"rel={value!r}")
+            elif name == "target" and value != "_blank":
+                found.append(f"target={value!r}")
             elif name == "href" and (
                 not SAFE_HREF.match(value) or re.search(r"[\x00-\x20]", value)
             ):
@@ -207,9 +209,10 @@ def test_a_path_on_this_site_is_an_internal_link():
 @pytest.mark.parametrize(
     "url", ["https://help.openai.com/", "http://example.com/a", "mailto:support@premshop.ir"]
 )
-def test_any_other_link_is_external_and_opens_in_place(url):
+def test_external_web_links_open_in_a_new_tab(url):
+    target = ' target="_blank"' if url.startswith("http") else ""
     assert render_markdown(f"[پیوند]({url})") == (
-        f'<p><a href="{url}" rel="{EXTERNAL_REL}">پیوند</a></p>\n'
+        f'<p><a href="{url}" rel="{EXTERNAL_REL}"{target}>پیوند</a></p>\n'
     )
 
 
@@ -300,7 +303,7 @@ def test_tables_keep_their_header_row_and_lose_inline_style():
         ("    تورفته", "<p>تورفته</p>\n"),
         (
             "![عکس](https://example.com/a.png)",
-            f'<p>!<a href="https://example.com/a.png" rel="{EXTERNAL_REL}">عکس</a></p>\n',
+            f'<p>!<a href="https://example.com/a.png" rel="{EXTERNAL_REL}" target="_blank">عکس</a></p>\n',
         ),
     ],
 )
@@ -345,7 +348,7 @@ def test_a_run_is_escaped_before_it_is_wrapped():
         ("ChatGPT **Plus**", "<p><bdi>ChatGPT <strong>Plus</strong></bdi></p>\n"),
         (
             "[Google One](https://one.google.com/) AI Premium",
-            f'<p><bdi><a href="https://one.google.com/" rel="{EXTERNAL_REL}">Google One</a>'
+            f'<p><bdi><a href="https://one.google.com/" rel="{EXTERNAL_REL}" target="_blank">Google One</a>'
             " AI Premium</bdi></p>\n",
         ),
         (
@@ -479,7 +482,7 @@ def test_an_autolink_inside_link_text_does_not_nest_links(source, expected):
 
 def test_link_text_is_isolated_and_the_href_is_not():
     assert render_markdown("[ChatGPT Plus](https://openai.com/chatgpt/)") == (
-        f'<p><a href="https://openai.com/chatgpt/" rel="{EXTERNAL_REL}">'
+        f'<p><a href="https://openai.com/chatgpt/" rel="{EXTERNAL_REL}" target="_blank">'
         "<bdi>ChatGPT Plus</bdi></a></p>\n"
     )
 
@@ -518,3 +521,38 @@ def test_the_filter_output_is_not_escaped_twice():
 )
 def test_the_filter_takes_the_free_heading_levels(template, expected):
     assert render(template, "# تیتر") == expected
+
+
+def test_each_heading_opens_a_card_and_the_opening_stays_above_the_grid():
+    html = render_markdown(
+        "پیش از همه.\n\n### یک\nمتن یک.\n\n- مورد\n\n### دو\nمتن دو.", group_headings=True
+    )
+    assert html == (
+        "<p>پیش از همه.</p>\n"
+        '<div class="rich__blocks">'
+        '<div class="rich__block"><h3>یک</h3>\n<p>متن یک.</p>\n<ul>\n<li>مورد</li>\n</ul>\n</div>'
+        '<div class="rich__block"><h3>دو</h3>\n<p>متن دو.</p>\n</div>'
+        "</div>"
+    )
+    assert isinstance(html, SafeData)
+
+
+def test_text_without_a_heading_and_a_typed_heading_tag_open_no_card():
+    plain = render_markdown("یک بند.")
+    assert render_markdown("یک بند.", group_headings=True) == plain
+    typed = render_markdown("بنویسید <h3>تیتر</h3> و ببینید.", group_headings=True)
+    assert "rich__block" not in typed
+
+
+def test_the_blocks_filter_renders_the_same_restricted_markdown():
+    rendered = Template("{% load richtext %}{{ body|markdown_blocks }}").render(
+        Context({"body": "### تیتر\n<script>x</script>"})
+    )
+    assert "<script>" not in rendered and 'class="rich__block"' in rendered
+
+
+def test_a_heading_in_a_list_stays_inside_its_list_item():
+    rendered = render("{{ value|markdown_blocks }}", "- ### تیتر فهرست\n\n### تیتر بخش")
+
+    assert rendered.startswith("<ul>\n<li>\n<h3>تیتر فهرست</h3>\n</li>\n</ul>")
+    assert rendered.count('class="rich__block"') == 1

@@ -3,7 +3,7 @@
 {% block title %}{{ product_meta_title }}{% endblock %}
 {% block meta_description %}{{ product_meta_description }}{% endblock %}
 {% block meta_robots %}{% if preview or snapshot %}<meta name="robots" content="noindex">{% else %}{{ block.super }}{% endif %}{% endblock %}
-{% block head_extra %}<noscript><link rel="stylesheet" href="{% static 'css/noscript.css' %}"></noscript>{% endblock %}
+{% block head_extra %}<noscript><link rel="stylesheet" href="{% static 'css/noscript.css' %}"></noscript>{% if has_product_demos %}<script src="{% static 'js/product-demos.js' %}" defer></script>{% endif %}{% endblock %}
 
 {% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
@@ -14,7 +14,7 @@
 </div>
 {% endif %}
 <div class="wrap page v-dept-page" data-dept="{{ product.category.slug }}" data-dept-tone="{{ product.category.tone }}" style="--brand: {{ product.card_colour }}">
-<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span><a href="{% url 'category' product.category.slug %}">{{ product.category.name }}</a><span class="crumbs__sep">/</span><span aria-current="page"><bdi>{{ product.name }}</bdi></span></nav>
+<nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}{% if not hide_category %}<span class="crumbs__sep">/</span><a href="{% url 'category' product.category.slug %}">{{ product.category.name }}</a>{% endif %}<span class="crumbs__sep">/</span><span aria-current="page"><bdi>{{ product.name }}</bdi></span></nav>
 
 <div class="pdp">
   <header class="pdp__head" data-preview-target="header" data-preview-field="product">
@@ -55,6 +55,26 @@
       {% if product.renewable %}<div data-preview-field="renewable" class="fact"><dt class="fact__k">تمدید</dt><dd class="fact__v">روی همین اکانت، با قیمت روز</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='renewable' %}{% endif %}
     </dl>
 
+    {% if not snapshot %}
+      {% if sections or before_buying_shown or specs or product_reviews %}
+        {# Each entry wears its section's colour; storefront.js marks the one on screen. #}
+        <nav class="pdp__index" aria-label="در این صفحه" data-page-index>
+          <ul class="pdp__index-list">
+            {% for section in sections %}
+              {% if section.kind != "before_buying" %}
+                {% if section.title or section.kind != "free" %}
+                  <li data-section-kind="{{ section.kind }}"><a href="#section-{{ section.pk }}"><span>{{ section.title|default:section.get_kind_display|bdi }}</span></a></li>
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if before_buying_shown %}<li data-section-kind="before_buying"><a href="#before-buying"><span>پیش از خرید</span></a></li>{% endif %}
+            {% if specs %}<li><a href="#product-specs"><span>مشخصات</span></a></li>{% endif %}
+            {% if product_reviews %}<li><a href="#product-reviews"><span>نظر خریداران</span></a></li>{% endif %}
+            <li><a href="#questions-title"><span>سؤال‌های پرتکرار</span></a></li>
+          </ul>
+        </nav>
+      {% endif %}
+    {% endif %}
 
     {% comment %}The operator's sections in the operator's order; «پیش از خرید» has a fixed place below.{% endcomment %}
     {% if snapshot %}<div data-preview-target="sections">{% endif %}
@@ -65,7 +85,7 @@
 
     {# The full table after the benefits: what the product does sells, the specs confirm; key specs are chips above. #}
     {% if specs or snapshot %}
-    <section class="pdp__section">
+    <section class="pdp__section" id="product-specs">
       <h2 class="pdp__h2">مشخصات</h2>
       <table data-preview-target="specs" class="table spec">
         <tbody>
@@ -100,7 +120,7 @@
       {% if product.delivery_type %}<details class="buybox__facts"><summary>{% include 'storefront/icon.html' with name='info' %}<span>{% if product.delivery_type == "ready_account" or product.delivery_type == "on_customer_account" %}اکانت{% else %}نوع تحویل{% endif %}</span><span class="buybox__type">{{ product.get_delivery_type_display }}</span>{% include 'storefront/icon.html' with name='chevron' %}</summary>{% include 'catalog/_delivery_type_note.html' %}</details>{% endif %}
       {% if product.status == "unavailable" and not snapshot %}
       <button type="button" class="btn btn--primary buybox__cta" disabled>ناموجود</button>
-      <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
+      <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
       {% else %}
       {% cart_purchase plans wanted_plan as purchase %}
       {% with available_plans=purchase.selectable max_quantity=purchase.maximum %}
@@ -144,11 +164,11 @@
         <p data-preview-target="customer-input" data-preview-field="input_type telegram_required customer_input_label" class="micro buybox__hint" id="asks-hint" hidden></p>
         {% include 'catalog/_buybox_selection.html' %}
         {% if available_plans %}<button type="submit" class="btn btn--primary buybox__cta"{% if snapshot or preview %} disabled{% elif purchase.chosen.max_add == 0 %} hidden{% endif %}>افزودن به سبد خرید</button>
-        {% else %}<button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button><p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>{% endif %}
+        {% else %}<button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button><p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>{% endif %}
         <a class="btn btn--primary buybox__cart" href="{% url 'cart' %}"{% if not purchase.chosen or purchase.chosen.max_add != 0 %} hidden{% endif %}>مشاهده‌ی سبد خرید{% include 'storefront/icon.html' with name='cart' %}</a>
         {% else %}
         <button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button>
-        <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" rel="noopener">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
+        <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
         {% endif %}
         <p class="notice cart-add-error" data-notice="error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
       </form>
@@ -156,7 +176,7 @@
       {% endif %}
       {% if before_buying_shown %}<p class="micro buybox__note"><a href="#before-buying">گارانتی و شرایط خرید</a></p>{% endif %}
     </div>
-    <p class="micro buybox__help"><a href="{{ support.telegram_url }}" rel="noopener"><span class="buybox__help-icon">{% include 'storefront/icon.html' with name='telegram' %}</span><span><b>پشتیبانی در تلگرام</b><small>{{ support.hours }}</small></span></a></p>
+    <p class="micro buybox__help"><a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer"><span class="buybox__help-icon">{% include 'storefront/icon.html' with name='telegram' %}</span><span><b>پشتیبانی در تلگرام</b><small>{{ support.hours }}</small></span></a></p>
   </aside>
   {% include "catalog/_buy_bar.html" %}
 </div>

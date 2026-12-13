@@ -27,10 +27,16 @@ from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import TrigramWordSimilarity
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.files.base import ContentFile
-from django.core.validators import RegexValidator, URLValidator, validate_slug
+from django.core.validators import (
+    MaxLengthValidator,
+    RegexValidator,
+    URLValidator,
+    validate_slug,
+)
 from django.db import models, transaction
 from django.db.models import Count, F, Q
 from django.db.models.expressions import CombinedExpression
+from django.db.models.fields.files import FieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -238,6 +244,19 @@ class ReencodedImageField(models.ImageField):
 
 
 TELEGRAM_PREFIX = "https://t.me/"
+
+
+def card_tag_list(value: str) -> list[str]:
+    """The tags an operator wrote, split on a Persian or a Latin comma."""
+    return [tag for tag in (part.strip() for part in re.split("[،,]", value)) if tag]
+
+
+def validate_card_tags(value: str) -> None:
+    tags = card_tag_list(value)
+    if len(tags) > 3:
+        raise ValidationError(_("تا ۳ برچسب می‌توانید بنویسید."))
+    if any(len(tag) > 20 for tag in tags):
+        raise ValidationError(_("هر برچسب را تا ۲۰ کاراکتر بنویسید."))
 
 
 def validate_banner_target(value: str) -> None:
@@ -679,7 +698,12 @@ class Product(ChecksNameTheirField, models.Model):
     class Warranty(models.TextChoices):
         NONE = "none", _("بدون گارانتی")
         DAYS_7 = "days_7", _("۷ روز پس از تحویل")
+        DAYS_28 = "days_28", _("تا ۲۸ روز پس از تحویل")
         FULL_PERIOD = "full_period", _("تا پایان دوره")
+
+        @classmethod
+        def fixed_days(cls, value: str | None) -> int:
+            return {cls.DAYS_7.value: 7, cls.DAYS_28.value: 28}.get(value or "", 0)
 
     CHECK_FIELDS: ClassVar[dict[str, str]] = {
         "product_delivery_hours_1_to_48": "delivery_hours",
@@ -689,6 +713,7 @@ class Product(ChecksNameTheirField, models.Model):
     PAGE_TEXT: ClassVar[tuple[str, ...]] = (
         "name",
         "short_description",
+        "card_tags",
         "usage_notes",
         "refund_note",
         "delivery_note",
@@ -724,12 +749,23 @@ class Product(ChecksNameTheirField, models.Model):
         ),
     )
     # Plain text, never Markdown: with no seo_description it is the meta description.
+    # It sits under the name beside the logo, so it is held to one short sentence.
     short_description = models.CharField(
         _("جمع‌بندی یک‌خطی"),
         max_length=300,
         blank=True,
         default="",
+        validators=[MaxLengthValidator(90, _("تا ۹۰ کاراکتر می‌توانید بنویسید."))],
         help_text=_("یک جمله: محصول برای خریدار چه می‌کند و به کار چه کسی می‌آید."),
+    )
+    # The card's own words, never the description cut short: a card is scanned, not read.
+    card_tags = models.CharField(
+        _("برچسب‌های کارت"),
+        max_length=100,
+        blank=True,
+        default="",
+        validators=[validate_card_tags],
+        help_text=_("تا ۳ برچسب کوتاه برای کارت محصول. برچسب‌ها را با «،» از هم جدا کنید."),
     )
     # Off the form and off the page: 0020 moved it into a «متن آزاد» section.
     # The column stays until that migration no longer needs reversing.
@@ -1062,6 +1098,10 @@ class Product(ChecksNameTheirField, models.Model):
         if self.delivery_note:
             return self.delivery_note
         return f"تا {to_persian_digits(self.delivery_hours)} ساعت"
+
+    @property
+    def card_tag_list(self) -> list[str]:
+        return card_tag_list(self.card_tags)
 
     @property
     def delivery_sentence(self) -> str:
@@ -1538,6 +1578,41 @@ class Plan(ChecksNameTheirField, PageRow):
         return True
 
 
+def section_demo_path(section: ProductSection, filename: str) -> str:
+    return f"videos/{section.product.slug}/{filename}"
+
+
+def validate_section_video(file: FieldFile) -> None:
+    if getattr(file, "_committed", True):
+        return
+    if file.size > 12 * 1024**2:
+        raise ValidationError(_("ویدیو باید حداکثر ۱۲ مگابایت باشد."))
+    header = file.read(16)
+    file.seek(0)
+    if not (
+        file.name
+        and file.name.lower().endswith(".mp4")
+        and len(header) == 16
+        and header[4:8] == b"ftyp"
+    ):
+        raise ValidationError(_("یک فایل MP4 انتخاب کنید."))
+
+
+def versioned_demo_url(file: FieldFile) -> str:
+    # A new upload is visible after save, once it has a URL on the media host.
+    if not file or not getattr(file, "_committed", False) or not file.name:
+        return ""
+    try:
+        stamp = int(file.storage.get_modified_time(file.name).timestamp())
+    except OSError:
+        return ""
+    except NotImplementedError:
+        return file.url if file.storage.exists(file.name) else ""
+    url = file.url
+    separator = "&" if "?" in url else "?"
+    return f"{url}{separator}v={stamp}"
+
+
 class ProductSection(ChecksNameTheirField, PageRow):
     """One part of a product page's prose, of a fixed kind.
 
@@ -1585,7 +1660,10 @@ class ProductSection(ChecksNameTheirField, PageRow):
         _("متن"),
         blank=True,
         default="",
-        help_text=_("Markdown ساده: **پررنگ**، فهرست با - یا ۱.، پیوند، جدول و تیتر ###."),
+        help_text=_(
+            "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. "
+            "در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
+        ),
     )
     image = ReencodedImageField(
         _("تصویر"),
@@ -1602,6 +1680,21 @@ class ProductSection(ChecksNameTheirField, PageRow):
         blank=True,
         default="",
         help_text=_("با افزودن تصویر، توضیح کوتاهی از محتوای آن بنویسید."),
+    )
+    video = models.FileField(
+        _("ویدیو"),
+        upload_to=section_demo_path,
+        max_length=255,
+        blank=True,
+        validators=[validate_section_video],
+        help_text=_("MP4 تا ۱۲ مگابایت. ویدیو بعد از ذخیره در صفحه‌ی محصول دیده می‌شود."),
+    )
+    poster = ReencodedImageField(
+        _("تصویر روی ویدیو"),
+        upload_to=section_demo_path,
+        max_length=255,
+        blank=True,
+        max_side=1920,
     )
     sort_order = models.SmallIntegerField(
         _("ترتیب نمایش"), default=0, help_text=_("عدد کمتر، اولویت بیشتر")
@@ -1646,6 +1739,14 @@ class ProductSection(ChecksNameTheirField, PageRow):
 
     def __str__(self) -> str:
         return self.title or self.get_kind_display()
+
+    @property
+    def video_url(self) -> str:
+        return versioned_demo_url(self.video)
+
+    @property
+    def poster_url(self) -> str:
+        return versioned_demo_url(self.poster)
 
 
 class ProductQuestion(PageRow):

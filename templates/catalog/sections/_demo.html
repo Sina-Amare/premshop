@@ -1,0 +1,9 @@
+<div class="pdp__demo" data-product-demo>
+  <video controls playsinline preload="none" width="1920" height="1080"{% if poster %} poster="{{ poster }}"{% endif %} aria-label="{{ title }}">
+    <source src="{{ video }}" type="video/mp4">
+  </video>
+  <button type="button" class="pdp__demo-play" aria-label="تماشای ویدیو: {{ title }}" hidden>
+    <span class="pdp__demo-disc" aria-hidden="true"></span>
+    <span class="pdp__demo-pill">تماشای ویدیو</span>
+  </button>
+</div>

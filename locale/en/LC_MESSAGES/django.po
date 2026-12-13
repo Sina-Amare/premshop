@@ -452,8 +452,12 @@ msgstr "In %(kind)s “%(row)s”, "
 msgid "%(where)s%(field)s هنوز جای خالی «%(marker)s» دارد."
 msgstr "%(where)s%(field)s still has the placeholder “%(marker)s”."
 
-msgid "Markdown ساده: **پررنگ**، فهرست با - یا ۱.، پیوند، جدول و تیتر ###."
-msgstr "Plain Markdown: **bold**, lists with - or 1., links, tables and ### headings."
+msgid ""
+"Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. "
+"در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
+msgstr ""
+"Markdown: ### headings, lists, **bold**, links and tables. "
+"In Benefits and Features, each heading becomes a card."
 
 msgid "Markdown ساده: پاراگراف، **پررنگ**، پیوند و فهرست. تیتر به متن ساده تبدیل می‌شود."
 msgstr "Plain Markdown: paragraphs, **bold**, links and lists. A heading becomes plain text."
@@ -3135,3 +3139,42 @@ msgstr "%(days)s d"
 
 msgid "%(days)s روز و %(hours)s ساعت"
 msgstr "%(days)s d %(hours)s h"
+
+msgid "تا ۲۸ روز پس از تحویل"
+msgstr "Up to 28 days after delivery"
+
+msgid "برچسب‌های کارت"
+msgstr "Card tags"
+
+msgid "تا ۳ برچسب کوتاه برای کارت محصول. برچسب‌ها را با «،» از هم جدا کنید."
+msgstr "Up to 3 short tags for the product card, separated by commas."
+
+msgid "روی کارت محصول، زیر نام آن دیده می‌شوند."
+msgstr "Shown on the product card, under its name."
+
+msgid "تا ۳ برچسب می‌توانید بنویسید."
+msgstr "You can write up to 3 tags."
+
+msgid "هر برچسب را تا ۲۰ کاراکتر بنویسید."
+msgstr "Keep each tag to 20 characters."
+
+msgid "تا ۹۰ کاراکتر می‌توانید بنویسید."
+msgstr "You can write up to 90 characters."
+
+msgid "ویدیو"
+msgstr "Video"
+
+msgid "تصویر روی ویدیو"
+msgstr "Video poster"
+
+msgid "MP4 تا ۱۲ مگابایت. ویدیو بعد از ذخیره در صفحه‌ی محصول دیده می‌شود."
+msgstr "MP4 up to 12 MB. The video appears on the product page after saving."
+
+msgid "ویدیو باید حداکثر ۱۲ مگابایت باشد."
+msgstr "The video must be 12 MB or smaller."
+
+msgid "یک فایل MP4 انتخاب کنید."
+msgstr "Choose an MP4 file."
+
+msgid "ویدیو و تصویر روی آن بعد از ذخیره در همین بخش دیده می‌شوند."
+msgstr "The video and its poster appear in this section after saving."

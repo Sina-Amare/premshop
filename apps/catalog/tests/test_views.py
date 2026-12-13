@@ -125,14 +125,10 @@ def test_home_empty_state_is_designed_not_blank(client):
     assert "فعلاً محصولی برای فروش نداریم" in body
 
 
-def test_category_page_and_its_empty_state(client, category, product):
+def test_category_page_lists_its_products(client, category, product):
     body = client.get(reverse("category", args=[category.slug])).content.decode()
     assert "Claude Pro" in body
     assert "۱ محصول" in body
-
-    empty = Category.objects.create(name="خالی", slug="empty")
-    body = client.get(reverse("category", args=[empty.slug])).content.decode()
-    assert "فعلاً محصولی در این دسته نداریم" in body
 
 
 def test_a_category_page_offers_no_filter(client, category, product):
@@ -795,14 +791,24 @@ def test_a_category_intro_is_restricted_markdown_never_markup(client, category, 
     assert body.index('class="pcard__name"') < body.index("<strong>پررنگ</strong>")
 
 
-def test_an_empty_category_leads_with_its_empty_state(client):
-    empty = Category.objects.create(name="خالی", slug="empty", description="درباره‌ی این دسته")
+def test_a_category_appears_when_its_first_product_is_published(client, category, product):
+    path = reverse("category", args=[category.slug])
+    product.status = Product.Status.DRAFT
+    product.save(update_fields=["status"])
 
-    body = client.get(reverse("category", args=[empty.slug])).content.decode()
+    home = client.get(reverse("home")).content.decode()
+    assert 'class="v-desktop-cats"' not in home
+    assert 'class="v-mobile-cats"' not in home
+    assert f'href="{path}"' not in home
+    assert path.encode() not in client.get("/sitemap.xml").content
+    assert client.get(path).status_code == 404
 
-    assert body.index("فعلاً محصولی در این دسته نداریم") < body.index(
-        "درباره‌ی این دسته", body.index("<main")
-    )
+    product.status = Product.Status.ACTIVE
+    product.save(update_fields=["status"])
+
+    assert f'href="{path}"' in client.get(reverse("home")).content.decode()
+    assert path.encode() in client.get("/sitemap.xml").content
+    assert client.get(path).status_code == 200
 
 
 def test_a_discount_carries_the_price_it_falls_back_to(client, category):

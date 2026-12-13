@@ -150,8 +150,8 @@ def warranty_last_day(item: OrderItem) -> date | None:
         return None
     delivered = timezone.localdate(item.delivered_at)
     warranty = item.product_snapshot.get("warranty")
-    if warranty == Product.Warranty.DAYS_7:
-        end = delivered + timedelta(days=7)
+    if days := Product.Warranty.fixed_days(warranty):
+        end = delivered + timedelta(days=days)
         return min(end, item.expires_at) if item.expires_at else end
     if warranty == Product.Warranty.FULL_PERIOD:
         return item.expires_at
