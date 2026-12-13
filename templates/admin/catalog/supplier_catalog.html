@@ -124,53 +124,57 @@
         {% if filters.section != "all" %}
           <input type="hidden" name="section" value="{{ filters.section }}">
         {% endif %}
-        <div class="supplier-filter-field supplier-filter-field--search">
-          <label for="supplier-q">{% translate "جستجو" %}</label>
-          <input
-            id="supplier-q"
-            type="search"
-            name="q"
-            value="{{ filters.q }}"
-            placeholder='{% translate "نام محصول، شناسه یا کلمه‌ای در توضیحات" %}'
-          >
+        <div class="supplier-filters__top">
+          <div class="supplier-filter-field supplier-filter-field--search">
+            <label for="supplier-q">{% translate "جستجو" %}</label>
+            <input
+              id="supplier-q"
+              type="search"
+              name="q"
+              value="{{ filters.q }}"
+              placeholder='{% translate "نام محصول، شناسه یا کلمه‌ای در توضیحات" %}'
+            >
+          </div>
+          <div class="supplier-filter-actions">
+            <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "اعمال فیلتر" %}</button>
+            {% if has_active_filters %}
+              <a class="supplier-reset-link" href="{% url 'admin:catalog_product_supplier' %}">{% translate "پاک کردن فیلترها" %}</a>
+            {% endif %}
+          </div>
         </div>
-        <div class="supplier-filter-field">
-          <label for="supplier-stock">{% translate "موجودی" %}</label>
-          <select id="supplier-stock" name="stock">
-            {% for val, label in stock_options %}
-              <option value="{{ val }}"{% if filters.stock == val %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="supplier-filter-field">
-          <label for="supplier-warranty">{% translate "گارانتی" %}</label>
-          <select id="supplier-warranty" name="warranty">
-            {% for val, label in warranty_options %}
-              <option value="{{ val }}"{% if filters.warranty == val %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="supplier-filter-field">
-          <label for="supplier-type">{% translate "نوع تحویل" %}</label>
-          <select id="supplier-type" name="type">
-            {% for val, label in type_options %}
-              <option value="{{ val }}"{% if filters.type == val %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="supplier-filter-field">
-          <label for="supplier-sort">{% translate "مرتب‌سازی" %}</label>
-          <select id="supplier-sort" name="sort">
-            {% for val, label in sort_options %}
-              <option value="{{ val }}"{% if filters.sort == val %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="supplier-filter-actions">
-          <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "اعمال فیلتر" %}</button>
-          {% if has_active_filters %}
-            <a class="supplier-reset-link" href="{% url 'admin:catalog_product_supplier' %}">{% translate "پاک کردن فیلترها" %}</a>
-          {% endif %}
+        <div class="supplier-filters__selects">
+          <div class="supplier-filter-field">
+            <label for="supplier-stock">{% translate "موجودی" %}</label>
+            <select id="supplier-stock" name="stock">
+              {% for val, label in stock_options %}
+                <option value="{{ val }}"{% if filters.stock == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="supplier-warranty">{% translate "گارانتی" %}</label>
+            <select id="supplier-warranty" name="warranty">
+              {% for val, label in warranty_options %}
+                <option value="{{ val }}"{% if filters.warranty == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="supplier-type">{% translate "نوع تحویل" %}</label>
+            <select id="supplier-type" name="type">
+              {% for val, label in type_options %}
+                <option value="{{ val }}"{% if filters.type == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="supplier-sort">{% translate "مرتب‌سازی" %}</label>
+            <select id="supplier-sort" name="sort">
+              {% for val, label in sort_options %}
+                <option value="{{ val }}"{% if filters.sort == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
       </form>
     </section>
@@ -194,9 +198,9 @@
               <span class="supplier-group__count">{{ group.count|panel_digits }} {% translate "محصول" %}</span>
               <span class="supplier-group__avail">{{ group.available_count|panel_digits }} {% translate "در دسترس" %}</span>
             </div>
-            {% if group.min_price is not None %}
+            {% if group.min_price_display %}
               <span class="supplier-group__range" dir="ltr">
-                ${{ group.min_price }}{% if group.max_price != group.min_price %} – ${{ group.max_price }}{% endif %}
+                {{ group.min_price_display }}{% if not group.same_price_bounds %} – {{ group.max_price_display }}{% endif %}
               </span>
             {% endif %}
           </summary>
@@ -219,7 +223,7 @@
                   </div>
 
                   <div class="supplier-item__price">
-                    <span class="supplier-usd" dir="ltr">${{ item.price_amount }}</span>
+                    <span class="supplier-usd" dir="ltr">{{ item.price_usd_display }}</span>
                     <span class="supplier-toman-label">{% translate "تخمین هزینه به تومان" %}</span>
                     <span
                       class="supplier-toman"

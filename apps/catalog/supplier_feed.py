@@ -909,6 +909,14 @@ def _bucket_for_days(days: int) -> str:
     return "short"
 
 
+def _extract_exclusion_line(description: str) -> str:
+    for line in description.splitlines():
+        stripped = line.strip(" -*\t0123456789.)")
+        if stripped and _EXCLUSION_RE.search(stripped):
+            return stripped[:72]
+    return ""
+
+
 def extract_warranty(name: str, description: str) -> WarrantyInfo:
     """Inspect both name and description and surface supplier wording honestly."""
     name_no = _NO_WARRANTY_RE.search(name)
@@ -919,13 +927,25 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     name_durs = _extract_duration_days(name)
     desc_durs = _extract_duration_days(description)
 
+    # Determine primary name bucket if any.
+    name_bucket: str | None = None
+    if name_durs:
+        name_bucket = _bucket_for_days(min(days for days, _ in name_durs))
+    elif name_full:
+        name_bucket = "full_term"
+    elif name_no:
+        name_bucket = "none"
+
+    excl_line = _extract_exclusion_line(description) if desc_excl else ""
     snippets: list[str] = []
-    for candidate in (
-        [m for _days, m in name_durs[:1]]
-        + ([name_full.group(0).strip()] if name_full else [])
-        + ([name_no.group(0).strip()] if name_no else [])
-        + ([desc_excl.group(0).strip()] if desc_excl else [])
-    ):
+    candidates = [m for _days, m in name_durs[:1]]
+    if name_full:
+        candidates.append(name_full.group(0).strip())
+    if name_no:
+        candidates.append(name_no.group(0).strip())
+    if excl_line and name_bucket != "none":
+        candidates.append(excl_line)
+    for candidate in candidates:
         if candidate and candidate.lower() not in {s.lower() for s in snippets}:
             snippets.append(candidate)
     if not snippets:
@@ -936,15 +956,6 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
                 break
 
     summary = " · ".join(snippets[:2])
-
-    # Determine primary name bucket if any.
-    name_bucket: str | None = None
-    if name_durs:
-        name_bucket = _bucket_for_days(min(days for days, _ in name_durs))
-    elif name_full:
-        name_bucket = "full_term"
-    elif name_no:
-        name_bucket = "none"
 
     # Determine description bucket if any.
     desc_bucket: str | None = None
@@ -958,14 +969,11 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
         desc_bucket = "none"
 
     if desc_excl:
-        # An exclusion clause alongside any stated coverage requires reading the description.
         if name_bucket == "none" and not name_durs and not name_full:
             return WarrantyInfo(bucket="none", summary=summary)
         return WarrantyInfo(bucket="conditional", summary=summary)
 
     if name_bucket and desc_bucket and name_bucket != desc_bucket:
-        # "1 month" in description alongside "28D warranty" in name are both days_28_plus;
-        # any real bucket disagreement (e.g. 28D vs no warranty or 24H) is conditional.
         return WarrantyInfo(bucket="conditional", summary=summary)
 
     chosen = name_bucket or desc_bucket or "unknown"
@@ -995,6 +1003,18 @@ def estimate_toman(price_str: str, rate_toman: int | None) -> int | None:
         Decimal("1"), rounding=ROUND_HALF_UP
     )
     return int(result)
+
+
+def format_usd_display(price_str: str) -> str:
+    """Display USD amounts with at least two decimal places while keeping exact sub-cent precision."""
+    val = Decimal(price_str)
+    text = format(val, "f")
+    if "." not in text:
+        return f"${text}.00"
+    whole, frac = text.split(".", 1)
+    if len(frac) < 2:
+        frac = frac.ljust(2, "0")
+    return f"${whole}.{frac}"
 
 
 def format_estimate_toman(amount: int | None) -> str:
@@ -1029,6 +1049,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         "stock_label": str(STOCK_LABELS.get(stock_status, STOCK_LABELS["unknown"])),
         "estimated_toman": est,
         "estimated_toman_display": format_estimate_toman(est),
+        "price_usd_display": format_usd_display(price_amount),
     }
 
 

@@ -167,14 +167,21 @@ def _build_groups(items: list[dict[str, Any]], *, sort: str) -> list[dict[str, A
         sec_items = grouped[key]
         prices = [Decimal(str(it["price_amount"])) for it in sec_items]
         in_stock = sum(1 for it in sec_items if it["stock_status"] in ("in_stock", "manual"))
+        min_p = min(prices) if prices else None
+        max_p = max(prices) if prices else None
         groups.append(
             {
                 "key": key,
                 "label": str(supplier_feed.SECTION_LABELS.get(key, key)),
                 "count": len(sec_items),
                 "available_count": in_stock,
-                "min_price": min(prices) if prices else None,
-                "max_price": max(prices) if prices else None,
+                "min_price_display": (
+                    supplier_feed.format_usd_display(str(min_p)) if min_p is not None else ""
+                ),
+                "max_price_display": (
+                    supplier_feed.format_usd_display(str(max_p)) if max_p is not None else ""
+                ),
+                "same_price_bounds": min_p == max_p,
                 "items": sec_items,
             }
         )
