@@ -1782,3 +1782,50 @@ class ProductQuestion(PageRow):
 
     def __str__(self) -> str:
         return self.question
+
+
+class SupplierSnapshot(models.Model):
+    """Single last-known-good supplier catalog snapshot for operator reference.
+
+    Holds whitelisted, JSON-safe supplier items, refresh claim metadata, and an
+    optional operator-entered USDT rate in toman. Never exposed on the storefront.
+    """
+
+    MAX_USDT_RATE_TOMAN = 100_000_000
+
+    key = models.CharField(_("کلید"), max_length=32, unique=True, default="primary")
+    usdt_rate_toman = MoneyField(
+        verbose_name=_("نرخ تتر (تومان)"),
+        null=True,
+        blank=True,
+        help_text=_("نرخ هر دلار به تومان برای تخمین هزینه‌ی تأمین‌کننده"),
+    )
+    items = models.JSONField(_("محصول‌های فهرست"), default=list, blank=True)
+    item_count = models.PositiveIntegerField(_("تعداد محصول"), default=0)
+    currency = models.CharField(_("واحد پول تأمین‌کننده"), max_length=8, blank=True)
+    source_lang = models.CharField(_("زبان فهرست"), max_length=16, blank=True)
+    fetched_at = models.DateTimeField(_("زمان آخرین دریافت موفق"), null=True, blank=True)
+    last_attempted_at = models.DateTimeField(_("زمان آخرین تلاش"), null=True, blank=True)
+    last_error_code = models.CharField(_("کد آخرین خطا"), max_length=32, blank=True)
+    last_error_at = models.DateTimeField(_("زمان آخرین خطا"), null=True, blank=True)
+    retry_after_until = models.DateTimeField(_("مهلت انتظار محدودیت"), null=True, blank=True)
+    refresh_token = models.CharField(_("نشانه‌ی بروزرسانی"), max_length=36, blank=True)
+    refresh_expires_at = models.DateTimeField(_("انقضای نشانه‌ی بروزرسانی"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("فهرست تأمین‌کننده")
+        verbose_name_plural = _("فهرست‌های تأمین‌کننده")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(usdt_rate_toman__isnull=True)
+                | (
+                    Q(usdt_rate_toman__gte=Decimal("1"))
+                    & Q(usdt_rate_toman__lte=Decimal("100000000"))
+                ),
+                name="supplier_snapshot_usdt_rate_bounds",
+                violation_error_message=_("نرخ تتر باید عددی مثبت و معتبر به تومان باشد."),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.key

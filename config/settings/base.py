@@ -9,9 +9,10 @@ servers; .env is never committed.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from django.core.mail.utils import DNS_NAME
@@ -57,6 +58,43 @@ def env_bool(key: str, default: bool = False) -> bool:
 
 def env_list(key: str, default: str = "") -> list[str]:
     return [item.strip() for item in env(key, default).split(",") if item.strip()]
+
+
+_HEADER_TOKEN = re.compile(r"^[A-Za-z0-9-]+$")
+
+
+def supplier_products_url(value: str) -> str:
+    """Validate the single read-only HTTPS supplier endpoint from configuration."""
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    parsed = urlsplit(cleaned)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or not parsed.path
+        or parsed.path == "/"
+        or not parsed.path.startswith("/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ImproperlyConfigured(
+            "SUPPLIER_PRODUCTS_URL must be an explicit HTTPS URL with host and path, "
+            "and no query, fragment, or userinfo. See .env.example."
+        )
+    return cleaned
+
+
+def supplier_header_name(value: str) -> str:
+    """Validate the configured HTTP header name carrying the supplier key."""
+    cleaned = value.strip()
+    if not cleaned or not _HEADER_TOKEN.fullmatch(cleaned):
+        raise ImproperlyConfigured(
+            "SUPPLIER_API_KEY_HEADER must be a single ASCII HTTP header token. See .env.example."
+        )
+    return cleaned
 
 
 def site_url(value: str) -> str:
@@ -291,6 +329,13 @@ SMS_IR_API_KEY = env("SMS_IR_API_KEY")
 SMS_IR_TEMPLATE_ID = env("SMS_IR_TEMPLATE_ID")
 SMS_IR_DELIVERY_TEMPLATE_ID = env("SMS_IR_DELIVERY_TEMPLATE_ID")
 SMS_IR_LINE_NUMBER = env("SMS_IR_LINE_NUMBER")
+
+# Read-only supplier catalog snapshot feed. Blank disables live refreshes without
+# blocking startup; the real endpoint and credential live only in .env.
+SUPPLIER_PRODUCTS_URL = supplier_products_url(env("SUPPLIER_PRODUCTS_URL"))
+SUPPLIER_API_KEY = env("SUPPLIER_API_KEY").strip()
+SUPPLIER_API_KEY_HEADER = supplier_header_name(env("SUPPLIER_API_KEY_HEADER", "X-Api-Key"))
+SUPPLIER_API_TIMEOUT = 12.0
 if SMS_IR_API_KEY and not (SMS_IR_TEMPLATE_ID or SMS_IR_LINE_NUMBER):
     # With neither, every code would be refused by SMS.ir after the customer asked.
     raise ImproperlyConfigured(
