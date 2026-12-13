@@ -122,6 +122,7 @@ class Command(BaseCommand):
                         "sold": item["sold"],
                         "section_key": item["section_key"],
                         "warranty_bucket": item["warranty_bucket"],
+                        "warranty_min_days": item["warranty_min_days"],
                         "warranty_summary": item["warranty_summary"],
                         "promotions": item["promotions"],
                         "purchase_requirements": item["purchase_requirements"],

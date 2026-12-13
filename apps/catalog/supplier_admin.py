@@ -383,7 +383,13 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "stock_options": STOCK_FILTER_OPTIONS,
         "warranty_options": [
             ("all", _("همه‌ی وضعیت‌های گارانتی")),
-            *supplier_feed.WARRANTY_BUCKETS,
+            *[
+                (
+                    key,
+                    _("۲۸ روز و بیشتر (شامل مشروط‌ها)") if key == "days_28_plus" else label,
+                )
+                for key, label in supplier_feed.WARRANTY_BUCKETS
+            ],
         ],
         "type_options": type_options,
         "configured": configured,

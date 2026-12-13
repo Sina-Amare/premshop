@@ -450,6 +450,157 @@ class TestRetryAfterAndParsing:
         w5 = extract_warranty("Plan 1 Month (24H Warranty)", "24h replacement.")
         assert w5.bucket == "short"
 
+    def test_warranty_conflicts_within_same_bucket_and_office_365_digits_preserved(self) -> None:
+        from apps.catalog.supplier_feed import extract_warranty
+
+        conflict = extract_warranty("Plan 1 Month (28D warranty)", "Warranty: 60 days replacement.")
+        assert conflict.bucket == "conditional"
+        assert "28D warranty" in conflict.summary
+        assert "Warranty: 60 days" in conflict.summary
+        assert conflict.min_days == 28
+
+        excl = extract_warranty(
+            "Business Suite 1 Month (28D warranty)",
+            "- No warranty for Office 365",
+        )
+        assert excl.bucket == "conditional"
+        assert "Office 365" in excl.summary
+        assert excl.min_days == 28
+
+        antigravity_like = extract_warranty(
+            "Ultra Slot 30D - (warranty 28D)",
+            "If an account using AI Credit affects the fam -> immediate kick + no warranty",
+        )
+        assert antigravity_like.bucket == "conditional"
+        assert antigravity_like.min_days == 28
+        assert "warranty 28D" in antigravity_like.summary
+        assert "no warranty" in antigravity_like.summary.lower()
+
+    @pytest.mark.django_db
+    def test_oversized_warranty_numeral_does_not_break_panel_or_cli_readers(
+        self, client: Any
+    ) -> None:
+        from django.core.management import call_command
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        huge_desc = f"Guaranteed {'9' * 5000} days warranty on this plan."
+        SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=1,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "huge-w",
+                    "source_index": 0,
+                    "name": "Example Plan",
+                    "description": huge_desc,
+                    "product_type": "account",
+                    "price_amount": "5",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 3,
+                    "sold": 1,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                }
+            ],
+        )
+
+        owner = User.objects.create_superuser("owner-hugew@example.test", phone="09120000189")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        resp = client.get(reverse("admin:catalog_product_supplier"))
+        assert resp.status_code == 200
+
+        out = io.StringIO()
+        call_command("supplier_catalog", "read", "--json", stdout=out)
+        data = json.loads(out.getvalue())
+        assert data["items"][0]["warranty_bucket"] == "unknown"
+        assert data["items"][0]["description"] == huge_desc
+
+    @pytest.mark.django_db
+    def test_days_28_plus_filter_includes_conditional_28d_and_excludes_downgrade_or_unqualified_full(
+        self,
+    ) -> None:
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import query_snapshot_items
+
+        snap = SupplierSnapshot.objects.create(
+            key="primary",
+            currency="USD",
+            item_count=4,
+            fetched_at=timezone.now(),
+            items=[
+                {
+                    "product_id": "clean-28",
+                    "source_index": 0,
+                    "name": "Clean Plan (28D warranty)",
+                    "description": "Standard replacement.",
+                    "product_type": "slot",
+                    "price_amount": "10",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 10,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "cond-28",
+                    "source_index": 1,
+                    "name": "Ultra Slot 30D - (warranty 28D)",
+                    "description": "If you misuse credits -> immediate kick + no warranty",
+                    "product_type": "slot",
+                    "price_amount": "15.97",
+                    "price_currency": "USD",
+                    "stock_status": "manual",
+                    "available": None,
+                    "sold": 475,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "downgrade-28-to-24h",
+                    "source_index": 2,
+                    "name": "Mismatch Plan (28D warranty)",
+                    "description": "Actual coverage: 24H warranty only.",
+                    "product_type": "slot",
+                    "price_amount": "8",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 2,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+                {
+                    "product_id": "short-full",
+                    "source_index": 3,
+                    "name": "API 1 Day - full warranty",
+                    "description": "Valid for 1 day.",
+                    "product_type": "account",
+                    "price_amount": "2",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "available": 5,
+                    "sold": 2,
+                    "promotions": [],
+                    "purchase_requirements": {},
+                },
+            ],
+        )
+
+        items_28, _ = query_snapshot_items(snap, warranty="days_28_plus")
+        ids_28 = [item["product_id"] for item in items_28]
+        assert ids_28 == ["clean-28", "cond-28"]
+        by_id = {item["product_id"]: item for item in items_28}
+        assert by_id["clean-28"]["warranty_bucket"] == "days_28_plus"
+        assert by_id["cond-28"]["warranty_bucket"] == "conditional"
+
 
 @pytest.mark.django_db
 class TestFeedValidationAndPersistence:

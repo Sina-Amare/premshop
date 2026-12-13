@@ -14,6 +14,7 @@ import os
 import re
 import subprocess  # nosec B404
 import sys
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -265,10 +266,13 @@ _NO_WARRANTY_RE = re.compile(
     r"\b(?:no\s*warranty|without\s*warranty|no\s*bh|not\s*warrant(?:ied|ed))\b", re.I
 )
 _EXCLUSION_RE = re.compile(
-    r"\b(?:no\s+warranty\s+for|no\s+warranty\s+if|not\s+covered|not\s+responsible\s+if"
+    r"\b(?:no\s+warranty\s+(?:for|if|on)|not\s+covered|not\s+responsible\s+if"
+    r"|void\s+(?:the\s+)?warranty|will\s+not\s+warranty"
+    r"|immediate\s+kick\s*\+\s*no\s+warranty"
     r"|loss\s+of\s+benefits\s+and\s+no\s+warranty)\b",
     re.I,
 )
+_LEADING_NUMBER_RE = re.compile(r"^\d+[.)]\s*")
 _FULL_WARRANTY_RE = re.compile(
     r"\b(?:full\s+warranty|warranty\s*:?\s*full(?:\s+package|\s+duration|\s+time)?)\b", re.I
 )
@@ -299,6 +303,7 @@ class UpstreamResponse:
 class WarrantyInfo:
     bucket: str
     summary: str
+    min_days: int | None = None
 
 
 class SupplierFeedError(Exception):
@@ -931,23 +936,38 @@ def resolve_brand(name: str, section_key: str) -> tuple[str, str, str]:
     return section_key, letters, "slate"
 
 
-def _extract_duration_days(text: str) -> list[tuple[int, str]]:
-    found: list[tuple[int, str]] = []
+def _extract_duration_days(text: str) -> list[tuple[int, int, str]]:
+    """Return bounded (hours, days, excerpt) tuples for explicit warranty durations."""
+    found: list[tuple[int, int, str]] = []
     for pattern, unit in _DURATION_WARRANTY_PATTERNS:
         for match in pattern.finditer(text):
-            count = int(match.group(1))
+            raw_digits = match.group(1)
+            if not raw_digits.isascii() or len(raw_digits) > 4:
+                continue
+            count = int(raw_digits)
+            if count <= 0:
+                continue
             eff_unit = match.group(2).lower() if unit == "unit" else unit
             if eff_unit == "h":
-                days = 0
+                if count > 168:
+                    continue
+                hours = count
+                days = count // 24
             elif eff_unit == "d":
+                hours = count * 24
                 days = count
             elif eff_unit == "m":
+                hours = count * 30 * 24
                 days = count * 30
             elif eff_unit == "y":
+                hours = count * 365 * 24
                 days = count * 365
             else:
+                hours = count * 24
                 days = count
-            found.append((days, match.group(0).strip()))
+            if days > 3650:
+                continue
+            found.append((hours, days, match.group(0).strip()))
     return found
 
 
@@ -959,11 +979,27 @@ def _bucket_for_days(days: int) -> str:
     return "short"
 
 
-def _extract_exclusion_line(description: str) -> str:
-    for line in description.splitlines():
-        stripped = line.strip(" -*\t0123456789.)")
-        if stripped and _EXCLUSION_RE.search(stripped):
-            return stripped[:72]
+def _clean_excerpt_line(line: str) -> str:
+    """Strip leading bullet/symbol/numbering markers while keeping trailing digits intact."""
+    text = line.strip()
+    while text:
+        if text[0].isspace() or text[0] in "-*•·:" or unicodedata.category(text[0]) in ("So", "Cf"):
+            text = text[1:].lstrip()
+            continue
+        match = _LEADING_NUMBER_RE.match(text)
+        if match:
+            text = text[match.end() :].lstrip()
+            continue
+        break
+    return text.strip()
+
+
+def _extract_caveat_line(description: str) -> str:
+    for pattern in (_EXCLUSION_RE, _NO_WARRANTY_RE):
+        for line in description.splitlines():
+            cleaned = _clean_excerpt_line(line)
+            if cleaned and pattern.search(cleaned):
+                return cleaned[:90]
     return ""
 
 
@@ -976,58 +1012,79 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     desc_full = _FULL_WARRANTY_RE.search(description)
     name_durs = _extract_duration_days(name)
     desc_durs = _extract_duration_days(description)
+    all_durs = [*name_durs, *desc_durs]
 
-    # Determine primary name bucket if any.
-    name_bucket: str | None = None
-    if name_durs:
-        name_bucket = _bucket_for_days(min(days for days, _ in name_durs))
-    elif name_full:
-        name_bucket = "full_term"
-    elif name_no:
-        name_bucket = "none"
+    distinct_hours = {hours for hours, _days, _label in all_durs}
+    duration_conflict = len(distinct_hours) > 1
+    min_days = (
+        min(days for _hours, days, _label in all_durs) if (all_durs and not name_no) else None
+    )
 
-    excl_line = _extract_exclusion_line(description) if desc_excl else ""
+    # Build concise verbatim snippets covering stated durations, conflicts, and caveats.
     snippets: list[str] = []
-    candidates = [m for _days, m in name_durs[:1]]
-    if name_full:
-        candidates.append(name_full.group(0).strip())
-    if name_no:
-        candidates.append(name_no.group(0).strip())
-    if excl_line and name_bucket != "none":
-        candidates.append(excl_line)
-    for candidate in candidates:
-        if candidate and candidate.lower() not in {s.lower() for s in snippets}:
-            snippets.append(candidate)
+
+    def _add_snippet(text: str) -> None:
+        cleaned = text.strip()
+        if cleaned and cleaned.lower() not in {s.lower() for s in snippets}:
+            snippets.append(cleaned)
+
+    if name_durs:
+        _add_snippet(name_durs[0][2])
+        primary_hours = name_durs[0][0]
+        for hours, _days, label in all_durs[1:]:
+            if hours != primary_hours:
+                _add_snippet(label)
+                break
+    elif desc_durs:
+        if name_full:
+            _add_snippet(name_full.group(0))
+        if name_no:
+            _add_snippet(name_no.group(0))
+        _add_snippet(desc_durs[0][2])
+        primary_hours = desc_durs[0][0]
+        for hours, _days, label in desc_durs[1:]:
+            if hours != primary_hours:
+                _add_snippet(label)
+                break
+    else:
+        if name_full:
+            _add_snippet(name_full.group(0))
+        if name_no:
+            _add_snippet(name_no.group(0))
+
+    has_positive_claim = bool(all_durs or name_full or desc_full)
+    caveat_line = (
+        _extract_caveat_line(description) if (desc_excl or (desc_no and has_positive_claim)) else ""
+    )
+    if caveat_line and not (name_no and not has_positive_claim):
+        _add_snippet(caveat_line)
+
     if not snippets:
         for line in description.splitlines():
-            stripped = line.strip(" -*\t")
-            if stripped and _WARRANTY_LINE_RE.search(stripped):
-                snippets.append(stripped[:90])
+            cleaned = _clean_excerpt_line(line)
+            if cleaned and _WARRANTY_LINE_RE.search(cleaned):
+                _add_snippet(cleaned[:90])
                 break
 
-    summary = " · ".join(snippets[:2])
+    summary = " · ".join(snippets[:3])
 
-    # Determine description bucket if any.
-    desc_bucket: str | None = None
-    if desc_excl:
-        desc_bucket = "conditional"
-    elif desc_durs:
-        desc_bucket = _bucket_for_days(min(days for days, _ in desc_durs))
-    elif desc_full:
-        desc_bucket = "full_term"
-    elif desc_no:
-        desc_bucket = "none"
-
-    if desc_excl:
-        if name_bucket == "none" and not name_durs and not name_full:
-            return WarrantyInfo(bucket="none", summary=summary)
-        return WarrantyInfo(bucket="conditional", summary=summary)
-
-    if name_bucket and desc_bucket and name_bucket != desc_bucket:
-        return WarrantyInfo(bucket="conditional", summary=summary)
-
-    chosen = name_bucket or desc_bucket or "unknown"
-    return WarrantyInfo(bucket=chosen, summary=summary)
+    if name_no and not all_durs and not name_full and not desc_full:
+        return WarrantyInfo(bucket="none", summary=summary, min_days=None)
+    if name_no and has_positive_claim:
+        return WarrantyInfo(bucket="conditional", summary=summary, min_days=None)
+    if desc_excl or duration_conflict or (desc_no and has_positive_claim):
+        return WarrantyInfo(bucket="conditional", summary=summary, min_days=min_days)
+    if all_durs:
+        return WarrantyInfo(
+            bucket=_bucket_for_days(min_days or 0),
+            summary=summary,
+            min_days=min_days,
+        )
+    if name_full or desc_full:
+        return WarrantyInfo(bucket="full_term", summary=summary, min_days=None)
+    if desc_no:
+        return WarrantyInfo(bucket="none", summary=summary, min_days=None)
+    return WarrantyInfo(bucket="unknown", summary=summary, min_days=None)
 
 
 def parse_toman_rate(raw: str) -> int | None:
@@ -1092,6 +1149,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         "warranty_bucket": warranty.bucket,
         "warranty_label": str(WARRANTY_LABELS[warranty.bucket]),
         "warranty_summary": warranty.summary,
+        "warranty_min_days": warranty.min_days,
         "brand_key": brand_key,
         "brand_mono": brand_mono,
         "brand_tone": brand_tone,
@@ -1162,12 +1220,20 @@ def query_snapshot_items(
             and item["stock_status"] != stock
         ):
             continue
-        if (
-            warranty != "all"
-            and warranty in WARRANTY_LABELS
-            and item["warranty_bucket"] != warranty
-        ):
-            continue
+        if warranty != "all" and warranty in WARRANTY_LABELS:
+            bucket = item["warranty_bucket"]
+            min_days = item.get("warranty_min_days")
+            if bucket != warranty:
+                if not (
+                    bucket == "conditional"
+                    and isinstance(min_days, int)
+                    and (
+                        (warranty == "days_28_plus" and min_days >= 28)
+                        or (warranty == "days_8_27" and 8 <= min_days <= 27)
+                        or (warranty == "short" and min_days < 8)
+                    )
+                ):
+                    continue
         if product_type != "all" and item["product_type"] != product_type:
             continue
         if needle:

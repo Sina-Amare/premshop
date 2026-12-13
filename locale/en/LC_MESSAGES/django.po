@@ -3531,5 +3531,8 @@ msgstr "Highest price"
 msgid "۲۸ روز و بیشتر"
 msgstr "28+ days"
 
+msgid "۲۸ روز و بیشتر (شامل مشروط‌ها)"
+msgstr "28+ days (incl. conditional)"
+
 msgid "۸ تا ۲۷ روز"
 msgstr "8 to 27 days"
