@@ -351,16 +351,16 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         if rate_input_override is not None
         else (formatting.panel_toman(saved_rate, with_unit=False) if saved_rate is not None else "")
     )
-    has_active_filters = any(
+    has_narrowing_filter = any(
         [
             filters["section"] != "all",
             bool(filters["q"]),
             filters["stock"] != "all",
             filters["warranty"] != "all",
             filters["type"] != "all",
-            filters["sort"] != "supplier",
         ]
     )
+    has_active_filters = has_narrowing_filter or filters["sort"] != "supplier"
     last_error_code = snapshot.last_error_code if snapshot is not None else ""
     last_error_message = (
         supplier_feed.error_message(
@@ -378,6 +378,9 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "rateHint": gettext(
             "با تایپ عدد، تخمین هزینه‌ی تومانی همه‌ی محصول‌ها در لحظه حساب می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
         ),
+        "showingPattern": gettext("نمایش %(shown)s از %(total)s محصول"),
+        "itemUnit": gettext("محصول"),
+        "availUnit": gettext("در دسترس"),
         "copied": gettext("کپی شد"),
         "copyLabel": gettext("کپی شناسه"),
         "english": formatting.panel_is_english(),
@@ -392,6 +395,7 @@ def supplier_catalog_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "stats": stats,
         "filters": filters,
         "has_active_filters": has_active_filters,
+        "is_full_snapshot": not has_narrowing_filter,
         "section_pills": section_pills,
         "groups": _build_groups(filtered_items, sort=filters["sort"]),
         "matched_count": len(filtered_items),

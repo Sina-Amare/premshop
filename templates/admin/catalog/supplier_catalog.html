@@ -3,7 +3,13 @@
 {% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
-<div class="supplier-page">
+<div
+  class="supplier-page"
+  data-supplier-page
+  data-full-snapshot="{% if is_full_snapshot %}true{% else %}false{% endif %}"
+  data-total-items="{{ stats.total }}"
+  data-base-url="{% url 'admin:catalog_product_supplier' %}"
+>
   <section class="supplier-head-card" aria-labelledby="supplier-page-title">
     <div class="supplier-head-top">
       <div class="supplier-head-meta">
@@ -16,10 +22,10 @@
           {% endif %}
         </div>
         <dl class="supplier-stats">
-          <div><dt>{% translate "کل محصول‌ها" %}</dt><dd>{{ stats.total|panel_digits }}</dd></div>
-          <div><dt>{% translate "موجود" %}</dt><dd class="supplier-stat--ok">{{ stats.in_stock|panel_digits }}</dd></div>
-          <div><dt>{% translate "سفارشی / دستی" %}</dt><dd class="supplier-stat--info">{{ stats.manual|panel_digits }}</dd></div>
-          <div><dt>{% translate "ناموجود" %}</dt><dd class="supplier-stat--out">{{ stats.out_of_stock|panel_digits }}</dd></div>
+          <div class="supplier-stat-card"><dt>{% translate "کل محصول‌ها" %}</dt><dd>{{ stats.total|panel_digits }}</dd></div>
+          <div class="supplier-stat-card supplier-stat-card--ok"><dt>{% translate "موجود" %}</dt><dd class="supplier-stat--ok">{{ stats.in_stock|panel_digits }}</dd></div>
+          <div class="supplier-stat-card supplier-stat-card--info"><dt>{% translate "سفارشی / دستی" %}</dt><dd class="supplier-stat--info">{{ stats.manual|panel_digits }}</dd></div>
+          <div class="supplier-stat-card supplier-stat-card--out"><dt>{% translate "ناموجود" %}</dt><dd class="supplier-stat--out">{{ stats.out_of_stock|panel_digits }}</dd></div>
         </dl>
       </div>
 
@@ -111,16 +117,17 @@
           <a
             href="{{ pill.href }}"
             class="supplier-section-pill"
+            data-section-pill="{{ pill.key }}"
             {% if pill.active %}aria-current="true"{% endif %}
           >
             <span>{{ pill.label }}</span>
-            <span class="supplier-section-pill__count">{{ pill.count|panel_digits }}</span>
+            <span class="supplier-section-pill__count" data-pill-count>{{ pill.count|panel_digits }}</span>
           </a>
         {% endfor %}
       </nav>
       <p class="supplier-disclosure">{% translate "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ ترتیب پیش‌فرض هر بخش همان ترتیب تأمین‌کننده است." %}</p>
 
-      <form method="get" class="supplier-filters">
+      <form method="get" class="supplier-filters" data-supplier-filter-form>
         {% if filters.section != "all" %}
           <input type="hidden" name="section" value="{{ filters.section }}">
         {% endif %}
@@ -136,10 +143,13 @@
             >
           </div>
           <div class="supplier-filter-actions">
-            <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "اعمال فیلتر" %}</button>
-            {% if has_active_filters %}
-              <a class="supplier-reset-link" href="{% url 'admin:catalog_product_supplier' %}">{% translate "پاک کردن فیلترها" %}</a>
-            {% endif %}
+            <button type="submit" class="supplier-btn supplier-btn--primary supplier-filter-submit">{% translate "اعمال فیلتر" %}</button>
+            <a
+              class="supplier-reset-link"
+              href="{% url 'admin:catalog_product_supplier' %}"
+              data-supplier-reset
+              {% if not has_active_filters %}hidden{% endif %}
+            >{% translate "پاک کردن فیلترها" %}</a>
           </div>
         </div>
         <div class="supplier-filters__selects">
@@ -180,7 +190,7 @@
     </section>
 
     <div class="supplier-results-bar">
-      <p class="supplier-results-count">
+      <p class="supplier-results-count" data-supplier-results-count>
         {% blocktranslate with shown=matched_count|panel_digits total=stats.total|panel_digits %}نمایش {{ shown }} از {{ total }} محصول{% endblocktranslate %}
       </p>
       <div class="supplier-group-toggles">
@@ -191,15 +201,15 @@
 
     {% if groups %}
       {% for group in groups %}
-        <details class="supplier-group" open>
+        <details class="supplier-group" data-group-section="{{ group.key }}" open>
           <summary class="supplier-group__head">
             <div class="supplier-group__title">
               <h3>{{ group.label }}</h3>
-              <span class="supplier-group__count">{{ group.count|panel_digits }} {% translate "محصول" %}</span>
-              <span class="supplier-group__avail">{{ group.available_count|panel_digits }} {% translate "در دسترس" %}</span>
+              <span class="supplier-group__count" data-group-count>{{ group.count|panel_digits }} {% translate "محصول" %}</span>
+              <span class="supplier-group__avail" data-group-avail>{{ group.available_count|panel_digits }} {% translate "در دسترس" %}</span>
             </div>
             {% if group.min_price_display %}
-              <span class="supplier-group__range" dir="ltr">
+              <span class="supplier-group__range" dir="ltr" data-group-range>
                 {{ group.min_price_display }}{% if not group.same_price_bounds %} – {{ group.max_price_display }}{% endif %}
               </span>
             {% endif %}
@@ -207,7 +217,20 @@
 
           <div class="supplier-list">
             {% for item in group.items %}
-              <article class="supplier-item">
+              <article
+                class="supplier-item"
+                data-section="{{ item.section_key }}"
+                data-stock="{{ item.stock_status }}"
+                data-available="{% if item.available is not None %}{{ item.available }}{% else %}-1{% endif %}"
+                data-warranty="{{ item.warranty_bucket }}"
+                data-warranty-min-days="{% if item.warranty_min_days is not None %}{{ item.warranty_min_days }}{% endif %}"
+                data-type="{{ item.product_type }}"
+                data-price="{{ item.price_amount }}"
+                data-sold="{{ item.sold }}"
+                data-source-index="{{ item.source_index }}"
+                data-id="{{ item.product_id }}"
+                data-name="{{ item.name }}"
+              >
                 <div class="supplier-item__main">
                   <div class="supplier-item__identity">
                     <span class="supplier-badge supplier-badge--{{ item.brand_tone }}" aria-hidden="true">{{ item.brand_mono }}</span>
@@ -305,6 +328,10 @@
           </div>
         </details>
       {% endfor %}
+      <section class="supplier-empty" data-supplier-empty-filter hidden>
+        <p>{% translate "با این فیلترها محصولی پیدا نکردیم." %}</p>
+        <a class="supplier-reset-link" href="{% url 'admin:catalog_product_supplier' %}" data-supplier-reset>{% translate "پاک کردن فیلترها" %}</a>
+      </section>
     {% else %}
       <section class="supplier-empty">
         <p>{% translate "با این فیلترها محصولی پیدا نکردیم." %}</p>

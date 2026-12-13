@@ -227,3 +227,36 @@ def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
     # Without reloading the page, both buttons unlock once the 2-second remaining cooldown ends.
     expect(refresh_btn).to_be_enabled(timeout=4500)
     expect(confirm_btn).to_be_enabled(timeout=4500)
+
+
+def test_instant_client_filtering_sorting_and_section_switching_without_page_reload(open_panel):
+    _seed_snapshot(rate=Decimal("90000"))
+    page = open_panel(reverse("admin:catalog_product_supplier"))
+    page.evaluate("() => { window.__noReloadToken = 42; }")
+
+    # Section pill click filters immediately without reloading the document.
+    page.locator('[data-section-pill="claude"]').click()
+    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
+    expect(page.locator("article.supplier-item:visible")).to_contain_text("Claude API")
+    assert page.evaluate("window.__noReloadToken") == 42
+    assert "section=claude" in page.url
+
+    # Return to all sections and live-search as user types.
+    page.locator('[data-section-pill="all"]').click()
+    expect(page.locator("article.supplier-item:visible")).to_have_count(3)
+    page.locator("#supplier-q").fill("hostile")
+    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
+    expect(page.locator("article.supplier-item:visible")).to_contain_text("hostile-item")
+    assert page.evaluate("window.__noReloadToken") == 42
+
+    # Warranty 28+ filter works instantly and includes conditional 28D offers.
+    page.locator("#supplier-q").fill("")
+    page.locator("#supplier-warranty").select_option("days_28_plus")
+    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
+    expect(page.locator("article.supplier-item:visible")).to_contain_text("ChatGPT Plus")
+    assert page.evaluate("window.__noReloadToken") == 42
+
+    # Reset clears all active filters without a page reload.
+    page.locator("[data-supplier-reset]").first.click()
+    expect(page.locator("article.supplier-item:visible")).to_have_count(3)
+    assert page.evaluate("window.__noReloadToken") == 42
