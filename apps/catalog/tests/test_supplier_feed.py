@@ -649,6 +649,101 @@ class TestFeedValidationAndPersistence:
         assert snap.item_count == 371
         assert snap.refresh_token == ""
 
+    @pytest.mark.parametrize(
+        "case",
+        [
+            "nul_in_description",
+            "lone_surrogate",
+            "oversized_json_int",
+            "deeply_nested_metadata",
+            "oversized_retry_after",
+        ],
+    )
+    def test_malformed_upstream_data_returns_typed_error_preserves_cache_and_releases_claim(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch, case: str
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import UpstreamResponse
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret-key"
+        existing_fetched = timezone.now() - datetime.timedelta(hours=1)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            items=[{"product_id": "keep-1", "name": "Keep"}],
+            item_count=1,
+            currency="USD",
+            fetched_at=existing_fetched,
+        )
+
+        if case == "nul_in_description":
+            raw = (
+                json.dumps(_synthetic_payload([_synthetic_item(1, description="ok")]))
+                .replace('"ok"', r'"bad\u0000desc"')
+                .encode()
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        elif case == "lone_surrogate":
+            raw = (
+                json.dumps(_synthetic_payload([_synthetic_item(1, description="ok")]))
+                .replace('"ok"', r'"bad\ud800desc"')
+                .encode()
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        elif case == "oversized_json_int":
+            big_int = "9" * 5000
+            raw = (
+                b'{"success":true,"walletCurrency":"USD","lang":"en","extra":'
+                + big_int.encode("ascii")
+                + b',"products":['
+                + json.dumps(_synthetic_item(1)).encode()
+                + b"]}"
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        elif case == "deeply_nested_metadata":
+            depth = 1500
+            nested = ("[" * depth) + "1" + ("]" * depth)
+            raw = (
+                b'{"success":true,"walletCurrency":"USD","lang":"en","meta":'
+                + nested.encode("ascii")
+                + b',"products":['
+                + json.dumps(_synthetic_item(1)).encode()
+                + b"]}"
+            )
+            upstream = UpstreamResponse(status=200, body=raw)
+            expected_code = "invalid_payload"
+        else:
+            upstream = UpstreamResponse(
+                status=429,
+                retry_after="9" * 5000,
+                error_code="rate_limited",
+            )
+            expected_code = "rate_limited"
+
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: upstream,
+        )
+
+        owner = User.objects.create_superuser(f"owner-{case}@example.test", phone="09120000188")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        resp = client.post(reverse("admin:catalog_product_supplier"), {"action": "refresh"})
+        assert resp.status_code == 302
+
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
+        assert snap.fetched_at == existing_fetched
+        assert snap.last_error_code == expected_code
+        assert snap.refresh_token == ""
+        assert snap.refresh_expires_at is None
+
 
 @pytest.mark.django_db(transaction=True)
 class TestRefreshConcurrencyAndCoexistence:

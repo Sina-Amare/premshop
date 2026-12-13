@@ -433,11 +433,15 @@ def parse_retry_after(header_value: str, *, now: datetime | None = None) -> int:
     raw = (header_value or "").strip()
     if not raw:
         return FALLBACK_RETRY_AFTER_SECONDS
-    if raw.isdecimal():
-        seconds = int(raw)
-        if seconds <= 0:
+    if raw.isascii() and raw.isdigit():
+        nonzero = raw.lstrip("0")
+        if not nonzero:
             return FALLBACK_RETRY_AFTER_SECONDS
-        return min(seconds, MAX_RETRY_AFTER_SECONDS)
+        if len(nonzero) > 10:
+            return MAX_RETRY_AFTER_SECONDS
+        return min(int(nonzero), MAX_RETRY_AFTER_SECONDS)
+    if len(raw) > 128:
+        return FALLBACK_RETRY_AFTER_SECONDS
     try:
         parsed = parsedate_to_datetime(raw)
     except TypeError, ValueError, IndexError, OverflowError:
@@ -491,6 +495,33 @@ def _opt_nonneg_int(raw: Any, *, max_value: int = MAX_SOLD_OR_STOCK) -> int | No
     return raw
 
 
+def _validate_safe_text(value: str) -> str:
+    """Reject NUL bytes and lone surrogates that PostgreSQL JSONB or UTF-8 encoders reject."""
+    if "\x00" in value:
+        raise SupplierFeedError("invalid_payload")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise SupplierFeedError("invalid_payload") from None
+    return value
+
+
+def _parse_json_int(raw: str) -> int:
+    if len(raw) > 64:
+        raise SupplierFeedError("invalid_payload")
+    return int(raw)
+
+
+def _parse_json_float(raw: str) -> Decimal:
+    if len(raw) > 64:
+        raise SupplierFeedError("invalid_payload")
+    return Decimal(raw)
+
+
+def _reject_json_constant(_raw: str) -> Any:
+    raise SupplierFeedError("invalid_payload")
+
+
 def _whitelist_promotions(raw: Any) -> list[dict[str, Any]]:
     if raw is None:
         return []
@@ -503,7 +534,7 @@ def _whitelist_promotions(raw: Any) -> list[dict[str, Any]]:
         promo_type = entry.get("type")
         if not isinstance(promo_type, str) or not promo_type.strip() or len(promo_type) > 64:
             raise SupplierFeedError("invalid_payload")
-        item: dict[str, Any] = {"type": promo_type.strip()}
+        item: dict[str, Any] = {"type": _validate_safe_text(promo_type.strip())}
         if "minQty" in entry and entry["minQty"] is not None:
             item["min_qty"] = _opt_nonneg_int(entry["minQty"])
         if "percent" in entry and entry["percent"] is not None:
@@ -553,18 +584,27 @@ def _whitelist_requirements(raw: Any) -> dict[str, Any]:
 
 
 def _contains_secret(node: Any, secret: str) -> bool:
-    """Recursively check decoded fields before JSON serialization so escaped keys cannot hide."""
+    """Iteratively check decoded fields before JSON serialization so escaped keys cannot hide."""
     if not secret:
         return False
-    if isinstance(node, str):
-        return secret in node
-    if isinstance(node, dict):
-        return any(
-            (isinstance(k, str) and secret in k) or _contains_secret(v, secret)
-            for k, v in node.items()
-        )
-    if isinstance(node, list):
-        return any(_contains_secret(item, secret) for item in node)
+    stack: list[tuple[Any, int]] = [(node, 0)]
+    visited = 0
+    while stack:
+        current, depth = stack.pop()
+        visited += 1
+        if depth > 64 or visited > 250_000:
+            raise SupplierFeedError("invalid_payload")
+        if isinstance(current, str):
+            if secret in current:
+                return True
+        elif isinstance(current, dict):
+            for key, val in current.items():
+                if isinstance(key, str) and secret in key:
+                    return True
+                stack.append((val, depth + 1))
+        elif isinstance(current, list):
+            for item in current:
+                stack.append((item, depth + 1))
     return False
 
 
@@ -573,8 +613,13 @@ def validate_products_payload(
 ) -> tuple[list[dict[str, Any]], str, str]:
     """Validate and whitelist the complete supplier response into JSON-safe primitives."""
     try:
-        envelope = json.loads(raw_body.decode("utf-8"), parse_float=Decimal)
-    except UnicodeDecodeError, json.JSONDecodeError, InvalidOperation:
+        envelope = json.loads(
+            raw_body.decode("utf-8"),
+            parse_int=_parse_json_int,
+            parse_float=_parse_json_float,
+            parse_constant=_reject_json_constant,
+        )
+    except UnicodeDecodeError, json.JSONDecodeError, InvalidOperation, ValueError, RecursionError:
         raise SupplierFeedError("invalid_payload") from None
 
     if not isinstance(envelope, dict) or envelope.get("success") is not True:
@@ -587,6 +632,7 @@ def validate_products_payload(
     source_lang = envelope.get("lang", "")
     if not isinstance(source_lang, str) or len(source_lang) > 16:
         raise SupplierFeedError("invalid_payload")
+    source_lang = _validate_safe_text(source_lang)
 
     products = envelope.get("products")
     if not isinstance(products, list):
@@ -622,7 +668,7 @@ def validate_products_payload(
         raw_id = raw_item.get("productId")
         if not isinstance(raw_id, str) or not raw_id.strip() or len(raw_id.strip()) > 128:
             raise SupplierFeedError("invalid_payload")
-        product_id = raw_id.strip()
+        product_id = _validate_safe_text(raw_id.strip())
         if product_id in seen_ids:
             raise SupplierFeedError("invalid_payload")
         seen_ids.add(product_id)
@@ -630,20 +676,20 @@ def validate_products_payload(
         raw_name = raw_item.get("name")
         if not isinstance(raw_name, str) or not raw_name.strip() or len(raw_name.strip()) > 500:
             raise SupplierFeedError("invalid_payload")
-        name = raw_name.strip()
+        name = _validate_safe_text(raw_name.strip())
 
         raw_desc = raw_item.get("description", "")
         if raw_desc is None:
             description = ""
         elif isinstance(raw_desc, str) and len(raw_desc) <= 20_000:
-            description = raw_desc
+            description = _validate_safe_text(raw_desc)
         else:
             raise SupplierFeedError("invalid_payload")
 
         raw_type = raw_item.get("productType")
         if not isinstance(raw_type, str) or not raw_type.strip() or len(raw_type.strip()) > 64:
             raise SupplierFeedError("invalid_payload")
-        product_type = raw_type.strip()
+        product_type = _validate_safe_text(raw_type.strip())
 
         price = raw_item.get("price")
         if not isinstance(price, dict) or price.get("currency") != currency:
@@ -700,7 +746,7 @@ def validate_products_payload(
     if api_key and _contains_secret(cleaned_items, api_key):
         raise SupplierFeedError("secret_echoed")
     try:
-        serialized = json.dumps(cleaned_items)
+        serialized = json.dumps(cleaned_items, allow_nan=False)
     except TypeError, ValueError:
         raise SupplierFeedError("invalid_payload") from None
     if api_key and api_key in serialized:
