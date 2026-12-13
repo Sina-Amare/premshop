@@ -379,7 +379,14 @@ def test_the_downloaded_marks_are_svgs_in_their_own_colours():
     """A positive control over the files the seeder actually wrote. The old
     seeder cached a failed fetch forever, so an HTML error page could sit in
     MEDIA_ROOT named `.svg` and nothing would ever notice."""
-    files = list((Path(settings.MEDIA_ROOT) / "products").glob("*.svg"))
+    from apps.catalog.management.commands.seed_catalog import EXTENDED_MARKS, MARKS
+
+    seeded = MARKS.keys() | EXTENDED_MARKS.keys()
+    files = [
+        path
+        for path in (Path(settings.MEDIA_ROOT) / "products").glob("*.svg")
+        if path.stem in seeded
+    ]
     assert files, "seed the catalog first"
 
     monochrome = {
