@@ -1727,3 +1727,66 @@ class TestSupplierPanelView:
         assert primary.item_count == 1
         assert primary.usdt_rate_toman == Decimal("95000")
         assert primary.items[0]["product_id"] == "p-keep"
+
+    def test_first_manual_supplier_never_claims_primary_slot_or_api_binding(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.supplier_feed import is_api_configured_for
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-nopri@example.test", phone="09120000194")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        dir_url = reverse("admin:catalog_product_supplier")
+
+        # Case 1: Empty DB with API credentials already configured.
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        resp = client.post(
+            dir_url,
+            {
+                "action": "add_supplier",
+                "display_name": "Primary",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "handle": "https://unrelated.example",
+            },
+        )
+        assert resp.status_code == 302
+        created = SupplierSnapshot.objects.get()
+        assert created.key != "primary"
+        assert not is_api_configured_for(created.key)
+        assert not SupplierSnapshot.objects.filter(key="primary").exists()
+
+        # Refreshing that manually added profile must not invoke upstream HTTP.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (_ for _ in ()).throw(AssertionError("manual supplier must not call API")),
+        )
+        detail_url = reverse(
+            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": created.key}
+        )
+        assert client.post(detail_url, {"action": "refresh"}).status_code == 302
+
+        # Case 2: Empty DB with credentials blank first, then configured later.
+        SupplierSnapshot.objects.all().delete()
+        settings.SUPPLIER_PRODUCTS_URL = ""
+        settings.SUPPLIER_API_KEY = ""
+        resp2 = client.post(
+            dir_url,
+            {
+                "action": "add_supplier",
+                "display_name": "Later Site",
+                "kind": SupplierSnapshot.Kind.WEBSITE,
+                "handle": "https://later.example",
+            },
+        )
+        assert resp2.status_code == 302
+        later = SupplierSnapshot.objects.get()
+        assert later.key != "primary"
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+        assert not is_api_configured_for(later.key)
+        assert is_api_configured_for("primary")

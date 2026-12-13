@@ -830,16 +830,21 @@ def _clean_profile_text(raw: str, *, max_len: int, field_label: Any, required: b
 
 
 def _next_supplier_key(preferred_name: str) -> str:
-    """Generate a unique safe ASCII slug key for a newly added supplier."""
-    if not SupplierSnapshot.objects.filter(key=SNAPSHOT_KEY).exists():
-        return SNAPSHOT_KEY
+    """Generate a unique safe ASCII slug key without ever claiming the reserved primary slot."""
     raw_slug = re.sub(r"[^a-z0-9]+", "-", preferred_name.lower()).strip("-")[:24]
-    base = raw_slug if raw_slug and _SUPPLIER_KEY_RE.fullmatch(raw_slug) else "supplier"
+    base = (
+        raw_slug
+        if raw_slug and raw_slug != SNAPSHOT_KEY and _SUPPLIER_KEY_RE.fullmatch(raw_slug)
+        else "supplier"
+    )
     if base != SNAPSHOT_KEY and not SupplierSnapshot.objects.filter(key=base).exists():
         return base
     for idx in range(2, 1000):
         candidate = f"{base[:26]}-{idx}"
-        if not SupplierSnapshot.objects.filter(key=candidate).exists():
+        if (
+            candidate != SNAPSHOT_KEY
+            and not SupplierSnapshot.objects.filter(key=candidate).exists()
+        ):
             return candidate
     return f"s-{uuid.uuid4().hex[:12]}"
 
@@ -869,7 +874,7 @@ def create_supplier(
 
     cleaned_key = key.strip().lower()
     if cleaned_key:
-        if not _SUPPLIER_KEY_RE.fullmatch(cleaned_key):
+        if cleaned_key == SNAPSHOT_KEY or not _SUPPLIER_KEY_RE.fullmatch(cleaned_key):
             raise ValidationError(_("کلید تأمین‌کننده باید فقط شامل حروف انگلیسی و عدد باشد."))
     else:
         cleaned_key = _next_supplier_key(clean_name or clean_handle)
