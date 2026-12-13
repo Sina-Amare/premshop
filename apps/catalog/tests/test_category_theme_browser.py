@@ -153,7 +153,9 @@ def test_a_long_edited_category_name_fits_the_header(browser, live_server, categ
         assert page.evaluate("document.documentElement.scrollWidth") == width
 
 
-def test_the_phone_category_button_shows_keyboard_focus_with_its_fill(browser, live_server):
+def test_the_phone_category_button_shows_keyboard_focus_with_its_fill(
+    browser, live_server, categories
+):
     with browser.new_page(viewport={"width": 390, "height": 900}) as page:
         page.goto(live_server.url)
         menu = page.locator(".v-mobile-cats")
