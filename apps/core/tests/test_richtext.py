@@ -524,8 +524,8 @@ def test_the_filter_takes_the_free_heading_levels(template, expected):
 
 
 def test_each_heading_opens_a_card_and_the_opening_stays_above_the_grid():
-    html = richtext.grouped_by_heading(
-        render_markdown("پیش از همه.\n\n### یک\nمتن یک.\n\n- مورد\n\n### دو\nمتن دو.")
+    html = render_markdown(
+        "پیش از همه.\n\n### یک\nمتن یک.\n\n- مورد\n\n### دو\nمتن دو.", group_headings=True
     )
     assert html == (
         "<p>پیش از همه.</p>\n"
@@ -539,9 +539,9 @@ def test_each_heading_opens_a_card_and_the_opening_stays_above_the_grid():
 
 def test_text_without_a_heading_and_a_typed_heading_tag_open_no_card():
     plain = render_markdown("یک بند.")
-    assert richtext.grouped_by_heading(plain) == plain
-    typed = render_markdown("بنویسید <h3>تیتر</h3> و ببینید.")
-    assert "rich__block" not in richtext.grouped_by_heading(typed)
+    assert render_markdown("یک بند.", group_headings=True) == plain
+    typed = render_markdown("بنویسید <h3>تیتر</h3> و ببینید.", group_headings=True)
+    assert "rich__block" not in typed
 
 
 def test_the_blocks_filter_renders_the_same_restricted_markdown():
@@ -549,3 +549,10 @@ def test_the_blocks_filter_renders_the_same_restricted_markdown():
         Context({"body": "### تیتر\n<script>x</script>"})
     )
     assert "<script>" not in rendered and 'class="rich__block"' in rendered
+
+
+def test_a_heading_in_a_list_stays_inside_its_list_item():
+    rendered = render("{{ value|markdown_blocks }}", "- ### تیتر فهرست\n\n### تیتر بخش")
+
+    assert rendered.startswith("<ul>\n<li>\n<h3>تیتر فهرست</h3>\n</li>\n</ul>")
+    assert rendered.count('class="rich__block"') == 1

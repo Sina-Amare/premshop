@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import nh3
 from django.conf import settings
-from django.utils.html import escape, format_html_join
+from django.utils.html import escape, format_html, format_html_join
 from django.utils.safestring import SafeString, mark_safe
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
@@ -271,21 +271,15 @@ def isolate_latin(text: str) -> SafeString:
     return format_html_join("", "{}<bdi>{}</bdi>", pieces) + escape(text[at:])
 
 
-def grouped_by_heading(html: SafeString) -> SafeString:
-    """Each <h3> and what follows it, up to the next, as one block of a grid.
-
-    Works on `render_markdown`'s output, where nh3 has left every heading as a bare
-    «<h3>» and an <h3> the operator typed as escaped text, so only real headings split.
-    Text before the first heading stays above the grid as the section's opening.
-    """
-    opening, *blocks = str(html).split("<h3>")
-    if not blocks:
-        return html
-    grid = "".join(f'<div class="rich__block"><h3>{block}</div>' for block in blocks)
-    return mark_safe(f'{opening}<div class="rich__blocks">{grid}</div>')  # noqa: S308  # nosec
+def _render_tokens(tokens: list[Token], headings: set[str]) -> SafeString:
+    html = _sanitize(_parser.renderer.render(tokens, _parser.options, {}), headings)
+    # The allowlist has just seen every byte of it.
+    return mark_safe(html)  # noqa: S308  # nosec B308, B703
 
 
-def render_markdown(text: str, heading_levels: Collection[int] = (3,)) -> SafeString:
+def render_markdown(
+    text: str, heading_levels: Collection[int] = (3,), *, group_headings: bool = False
+) -> SafeString:
     """Operator-written Markdown as HTML that is safe on any page.
 
     `heading_levels` are the levels the calling page leaves free below its own
@@ -307,6 +301,24 @@ def render_markdown(text: str, heading_levels: Collection[int] = (3,)) -> SafeSt
         elif token.type == "inline" and token.children:
             token.children = _isolated(_without_nested_links(token.children))
     headings = {f"h{n}" for n in levels}
-    html = _sanitize(_parser.renderer.render(tokens, _parser.options, {}), headings)
-    # The allowlist has just seen every byte of it.
-    return mark_safe(html)  # noqa: S308  # nosec B308, B703
+    starts = [
+        index
+        for index, token in enumerate(tokens)
+        if group_headings
+        and token.type == "heading_open"
+        and token.tag == "h3"
+        and token.level == 0
+    ]
+    if not starts:
+        return _render_tokens(tokens, headings)
+    # Split between top-level blocks so a heading inside a list keeps its parent.
+    opening = _render_tokens(tokens[: starts[0]], headings)
+    grid = format_html_join(
+        "",
+        '<div class="rich__block">{}</div>',
+        (
+            (_render_tokens(tokens[start:end], headings),)
+            for start, end in zip(starts, starts[1:] + [len(tokens)], strict=True)
+        ),
+    )
+    return format_html('{}<div class="rich__blocks">{}</div>', opening, grid)
