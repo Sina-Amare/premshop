@@ -6,7 +6,6 @@ import random
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import zip_longest
 
-from django.core.files.storage import default_storage
 from django.db.models import F, Prefetch, Window
 from django.db.models.functions import RowNumber
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
@@ -231,15 +230,6 @@ def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> Htt
     return response
 
 
-def _versioned_media_url(path: str) -> str:
-    url = default_storage.url(path)
-    try:
-        stamp = int(default_storage.get_modified_time(path).timestamp())
-    except (NotImplementedError, OSError):
-        return url
-    return f"{url}?v={stamp}"
-
-
 def product_context(obj: Product, *, related: list[Product] | None = None) -> dict[str, object]:
     plans = list(obj.plans.all())  # prefetched: available and not, so the disabled state can render
     available = [p for p in plans if p.is_in_stock]
@@ -249,16 +239,6 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
     ceilings = [p.max_quantity for p in available] or [1]
     sections = sorted(obj.sections.all(), key=lambda s: (s.sort_order, s.pk))
     before_buying = next((s for s in sections if s.kind == "before_buying"), None)
-    demos = {}
-    if obj.slug == "chatgpt-plus":
-        for kind, name in (("benefits", "work-demo"), ("includes", "codex-demo")):
-            path = f"videos/chatgpt-plus/{name}.mp4"
-            if default_storage.exists(path):
-                poster_path = f"videos/chatgpt-plus/{name}.webp"
-                demos[kind] = {
-                    "video": _versioned_media_url(path),
-                    "poster": _versioned_media_url(poster_path),
-                }
     return {
         "product": obj,
         "preview": obj.status == Product.Status.DRAFT,
@@ -273,13 +253,16 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
         # has not thought about shows exactly what it showed before.
         "key_specs": [spec for spec in obj.specs.all() if spec.is_key],
         "sections": sections,
-        "product_demos": demos,
+        "has_product_demos": any(section.video for section in sections),
         # At most one, by a constraint. Its facts come from their own fields,
         # so it is printed without a row too, but only when it says more than
         # the warranty, which the badge and the answers already give.
         "before_buying": before_buying,
         "before_buying_shown": bool(
-            (before_buying and (before_buying.body or before_buying.image))
+            (
+                before_buying
+                and (before_buying.body or before_buying.image or before_buying.video_url)
+            )
             or obj.refund_note
             or obj.usage_notes_shown
         ),

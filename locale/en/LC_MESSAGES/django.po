@@ -3160,3 +3160,21 @@ msgstr "Keep each tag to 20 characters."
 
 msgid "تا ۹۰ کاراکتر می‌توانید بنویسید."
 msgstr "You can write up to 90 characters."
+
+msgid "ویدیو"
+msgstr "Video"
+
+msgid "تصویر روی ویدیو"
+msgstr "Video poster"
+
+msgid "MP4 تا ۱۲ مگابایت. ویدیو بعد از ذخیره در صفحه‌ی محصول دیده می‌شود."
+msgstr "MP4 up to 12 MB. The video appears on the product page after saving."
+
+msgid "ویدیو باید حداکثر ۱۲ مگابایت باشد."
+msgstr "The video must be 12 MB or smaller."
+
+msgid "یک فایل MP4 انتخاب کنید."
+msgstr "Choose an MP4 file."
+
+msgid "ویدیو و تصویر روی آن بعد از ذخیره در همین بخش دیده می‌شوند."
+msgstr "The video and its poster appear in this section after saving."

@@ -12,5 +12,5 @@ view leaves it out when it would hold the warranty and nothing else.
     {% if usage_notes %}<div><dt>نکات استفاده</dt><dd class="rich"{% if snapshot %} data-preview-field="usage_notes"{% endif %}>{{ usage_notes|markdown:"" }}</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='usage_notes' %}{% endif %}
   </dl>
   {% if section.body %}<div data-preview-field="body" class="prose rich">{{ section.body|markdown }}</div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='body' %}{% endif %}
-  {% include "catalog/sections/_image.html" %}
+  {% include "catalog/sections/_media.html" %}
 </section>

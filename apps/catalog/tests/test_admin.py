@@ -1720,6 +1720,60 @@ def test_copying_sections_makes_rows_of_their_own(client, operator, catalogue):
     assert "بخش محتوا" in entry.get_change_message()
 
 
+def test_the_panel_uploads_and_clears_a_product_section_demo(
+    client, operator, catalogue, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    product = catalogue["live"]
+    section = ProductSection.objects.create(product=product, kind="free", title="A film")
+    url = change_url(product)
+    data = form_of(client, url)
+    clip = settings.BASE_DIR / "apps/catalog/tests/fixtures/product-demo.mp4"
+    poster = BytesIO()
+    Image.new("RGB", (16, 9), "red").save(poster, format="WEBP")
+    data["sections-0-video"] = SimpleUploadedFile("clip.mp4", clip.read_bytes())
+    data["sections-0-poster"] = SimpleUploadedFile("poster.webp", poster.getvalue())
+
+    response = client.post(url, data)
+    assert response.status_code == 302
+    section.refresh_from_db()
+    assert (tmp_path / section.video.name).read_bytes() == clip.read_bytes()
+    assert (tmp_path / section.poster.name).is_file()
+    assert client.get(product.get_absolute_url()).content.count(b"data-product-demo") == 1
+
+    data = form_of(client, url)
+    data.update({"sections-0-video-clear": "on", "sections-0-poster-clear": "on"})
+    assert client.post(url, data).status_code == 302
+    section.refresh_from_db()
+    assert not section.video and not section.poster
+    assert b"data-product-demo" not in client.get(product.get_absolute_url()).content
+
+
+def test_the_panel_refuses_an_invalid_demo_before_writing_files(
+    client, operator, catalogue, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    product = catalogue["draft"]
+    section = ProductSection.objects.create(product=product, kind="benefits")
+    url = change_url(product)
+    data = form_of(client, url)
+    data["sections-0-video"] = SimpleUploadedFile("clip.mp4", b"unrecognizable data")
+    data["sections-0-poster"] = SimpleUploadedFile("poster.webp", b"unrecognizable data")
+
+    response = client.post(url, data)
+
+    assert response.status_code == 200
+    [product_sections] = [
+        inline.formset
+        for inline in response.context["inline_admin_formsets"]
+        if inline.formset.prefix == "sections"
+    ]
+    assert product_sections.forms[0].errors.keys() == {"video", "poster"}
+    assert not list(tmp_path.iterdir())
+    section.refresh_from_db()
+    assert not section.video and not section.poster
+
+
 def test_a_copy_never_gives_a_product_a_second_before_buying(client, operator, catalogue):
     source, target = catalogue["live"], catalogue["draft"]
     ProductSection.objects.create(product=source, kind="before_buying", body="منبع")

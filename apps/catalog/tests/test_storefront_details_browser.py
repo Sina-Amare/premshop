@@ -8,6 +8,7 @@ after the header has moved, a category's last row, the order list's tabs.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
@@ -22,6 +23,41 @@ from apps.orders import services
 from apps.orders.tests.test_paid_cancellation import paid_order
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_product_demo_can_play_on_a_fresh_load(
+    browser, live_server, shop, settings, tmp_path, width
+):
+    settings.MEDIA_ROOT = tmp_path
+    clip = Path(__file__).with_name("fixtures") / "product-demo.mp4"
+    (tmp_path / clip.name).write_bytes(clip.read_bytes())
+    product = Product.objects.public().first()
+    ProductSection.objects.create(product=product, kind="includes", video=clip.name)
+
+    with browser.new_page(viewport={"width": width, "height": 850}, has_touch=width == 390) as page:
+        page.route(
+            "**/media/product-demo.mp4*",
+            lambda route: route.fulfill(path=clip, content_type="video/mp4"),
+        )
+        page.goto(live_server.url + product.get_absolute_url())
+        demo = page.locator("[data-product-demo]")
+        video = demo.locator("video")
+        play = demo.get_by_role("button", name=re.compile("تماشای ویدیو"))
+        expect(play).to_be_visible()
+        expect(video).to_have_js_property("controls", False)
+        play.scroll_into_view_if_needed()
+        expect(play).to_be_in_viewport()
+        assert play.bounding_box() == video.bounding_box()
+        if width == 390:
+            play.tap()
+        else:
+            play.click()
+        expect(play).to_be_hidden()
+        expect(video).to_have_js_property("controls", True)
+        page.wait_for_function(
+            "() => document.querySelector('[data-product-demo] video').currentTime > 0"
+        )
 
 
 def open_page(browser, live_server, width, path, customer=None, height=900):

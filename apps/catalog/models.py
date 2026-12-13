@@ -36,6 +36,7 @@ from django.core.validators import (
 from django.db import models, transaction
 from django.db.models import Count, F, Q
 from django.db.models.expressions import CombinedExpression
+from django.db.models.fields.files import FieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -1577,6 +1578,41 @@ class Plan(ChecksNameTheirField, PageRow):
         return True
 
 
+def section_demo_path(section: ProductSection, filename: str) -> str:
+    return f"videos/{section.product.slug}/{filename}"
+
+
+def validate_section_video(file: FieldFile) -> None:
+    if getattr(file, "_committed", True):
+        return
+    if file.size > 12 * 1024**2:
+        raise ValidationError(_("ویدیو باید حداکثر ۱۲ مگابایت باشد."))
+    header = file.read(16)
+    file.seek(0)
+    if not (
+        file.name
+        and file.name.lower().endswith(".mp4")
+        and len(header) == 16
+        and header[4:8] == b"ftyp"
+    ):
+        raise ValidationError(_("یک فایل MP4 انتخاب کنید."))
+
+
+def versioned_demo_url(file: FieldFile) -> str:
+    # A new upload is visible after save, once it has a URL on the media host.
+    if not file or not getattr(file, "_committed", False) or not file.name:
+        return ""
+    try:
+        stamp = int(file.storage.get_modified_time(file.name).timestamp())
+    except OSError:
+        return ""
+    except NotImplementedError:
+        return file.url if file.storage.exists(file.name) else ""
+    url = file.url
+    separator = "&" if "?" in url else "?"
+    return f"{url}{separator}v={stamp}"
+
+
 class ProductSection(ChecksNameTheirField, PageRow):
     """One part of a product page's prose, of a fixed kind.
 
@@ -1645,6 +1681,21 @@ class ProductSection(ChecksNameTheirField, PageRow):
         default="",
         help_text=_("با افزودن تصویر، توضیح کوتاهی از محتوای آن بنویسید."),
     )
+    video = models.FileField(
+        _("ویدیو"),
+        upload_to=section_demo_path,
+        max_length=255,
+        blank=True,
+        validators=[validate_section_video],
+        help_text=_("MP4 تا ۱۲ مگابایت. ویدیو بعد از ذخیره در صفحه‌ی محصول دیده می‌شود."),
+    )
+    poster = ReencodedImageField(
+        _("تصویر روی ویدیو"),
+        upload_to=section_demo_path,
+        max_length=255,
+        blank=True,
+        max_side=1920,
+    )
     sort_order = models.SmallIntegerField(
         _("ترتیب نمایش"), default=0, help_text=_("عدد کمتر، اولویت بیشتر")
     )
@@ -1688,6 +1739,14 @@ class ProductSection(ChecksNameTheirField, PageRow):
 
     def __str__(self) -> str:
         return self.title or self.get_kind_display()
+
+    @property
+    def video_url(self) -> str:
+        return versioned_demo_url(self.video)
+
+    @property
+    def poster_url(self) -> str:
+        return versioned_demo_url(self.poster)
 
 
 class ProductQuestion(PageRow):

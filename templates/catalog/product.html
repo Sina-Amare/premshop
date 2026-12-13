@@ -3,7 +3,7 @@
 {% block title %}{{ product_meta_title }}{% endblock %}
 {% block meta_description %}{{ product_meta_description }}{% endblock %}
 {% block meta_robots %}{% if preview or snapshot %}<meta name="robots" content="noindex">{% else %}{{ block.super }}{% endif %}{% endblock %}
-{% block head_extra %}<noscript><link rel="stylesheet" href="{% static 'css/noscript.css' %}"></noscript>{% if product_demos %}<script src="{% static 'js/product-demos.js' %}" defer></script>{% endif %}{% endblock %}
+{% block head_extra %}<noscript><link rel="stylesheet" href="{% static 'css/noscript.css' %}"></noscript>{% if has_product_demos %}<script src="{% static 'js/product-demos.js' %}" defer></script>{% endif %}{% endblock %}
 
 {% block messages %}{% include 'storefront/messages.html' %}{% endblock %}
 {% block content %}
