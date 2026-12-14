@@ -312,7 +312,30 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
     assert "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." in body
     assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." in body
 
-    # Archive stopped after 500 rows with page 6 pending resume: shows waiting-to-resume state.
+    # Rate limit on page 2 retains cursor 2 with FAILED outcome: must show failure + cooldown,
+    # never "Waiting for remaining pages".
+    with travel(NOW + timedelta(minutes=8), tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(minutes=8),
+            read_at=NOW + timedelta(minutes=8),
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(minutes=8),
+            archive_outcome=SmsCreditReading.ArchiveOutcome.FAILED,
+            archive_attempted_at=NOW + timedelta(minutes=8),
+            archive_next_page=2,
+            archive_window_from=int((NOW - timedelta(days=30)).timestamp()),
+            archive_window_to=int(NOW.timestamp()),
+        )
+        resp_fail2 = client.get(url)
+    readings_fail2 = {item["key"]: item for item in resp_fail2.context["sms_section"]["readings"]}
+    body_fail2 = resp_fail2.content.decode()
+    assert readings_fail2["archive"]["tone"] == "problem"
+    assert "ناموفق (در انتظار نوبت بعدی)" in body_fail2
+    assert "در انتظار ادامه‌ی صفحه‌ها" not in body_fail2
+
+    # Archive paused cleanly after 500 rows with page 6 pending resume: shows waiting-to-resume.
     with travel(NOW + timedelta(minutes=16), tick=False):
         SmsCreditReading.objects.create(
             started_at=NOW + timedelta(minutes=16),
@@ -321,7 +344,7 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
             outcome=SmsCreditReading.Outcome.READ,
             live_outcome=SmsCreditReading.Outcome.READ,
             live_synced_at=NOW + timedelta(minutes=16),
-            archive_outcome=SmsCreditReading.Outcome.FAILED,
+            archive_outcome=SmsCreditReading.ArchiveOutcome.PAUSED,
             archive_attempted_at=NOW + timedelta(minutes=16),
             archive_next_page=6,
             archive_window_from=int((NOW - timedelta(days=30)).timestamp()),
@@ -329,8 +352,10 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
         )
         resp2 = client.get(url)
     readings2 = {item["key"]: item for item in resp2.context["sms_section"]["readings"]}
+    body2 = resp2.content.decode()
     assert readings2["archive"]["tone"] == "attention"
-    assert "در انتظار ادامه‌ی صفحه‌ها" in resp2.content.decode()
+    assert "در انتظار ادامه‌ی صفحه‌ها" in body2
+    assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." not in body2
 
     # Archive capped at 5,000 rows reports a terminal partial state and warning banner.
     with travel(NOW + timedelta(minutes=32), tick=False):

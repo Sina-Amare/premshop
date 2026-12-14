@@ -693,3 +693,90 @@ def test_archive_5000_row_boundary_completes_without_restarting_and_flags_overfl
     assert retried is not None
     assert retried.archive_outcome == SmsCreditReading.Outcome.FAILED
     assert retried.archive_next_page == 51
+
+
+def test_archive_rate_limit_on_page_2_records_failed_while_retaining_cursor_distinct_from_paused(
+    smsir,
+):
+    from urllib.parse import parse_qs, urlsplit
+
+    _, to_ts = sms_status._archive_window_bounds(NOW)
+    seen_pages: list[int] = []
+    fail_page2 = [True]
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        page = int(parse_qs(urlsplit(path).query)["pageNumber"][0])
+        seen_pages.append(page)
+        if page == 2 and fail_page2[0]:
+            return 429, {"status": 20, "message": "rate limit"}
+        count = 100 if page == 1 else (3 if page == 2 else 0)
+        start = 90_000 + (page - 1) * 100
+        return (
+            200,
+            {
+                "status": 1,
+                "data": [
+                    {
+                        "messageId": start + i,
+                        "mobile": 9123456789,
+                        "sendDateTime": to_ts - (page * 100 + i),
+                        "deliveryState": 1,
+                        "cost": 1.0,
+                    }
+                    for i in range(count)
+                ],
+            },
+        )
+
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    # Run 1 imports page 1 and hits 429 on page 2: outcome is FAILED, cursor retained at page 2.
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is False
+        state = sms_log.usage()
+    reading = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert reading is not None
+    assert reading.archive_outcome == SmsCreditReading.ArchiveOutcome.FAILED
+    assert reading.archive_next_page == 2
+    assert state["archive_outcome"] == SmsCreditReading.ArchiveOutcome.FAILED
+    assert state["archive_in_cooldown"] is True
+    assert state["report_error"] == "archive_failed"
+    assert SmsAttempt.objects.filter(message_id__gte=90_000).count() == 100
+
+    # After cooldown, poll resumes at page 2 and completes.
+    seen_pages.clear()
+    fail_page2[0] = False
+    with travel(NOW + timedelta(minutes=16), tick=False):
+        assert sms_status.poll() is True
+    assert seen_pages == [2]
+    assert SmsAttempt.objects.filter(message_id__gte=90_000).count() == 103
+
+    # Distinct nearby case: normal 5-page batch limit records PAUSED (not FAILED) with cursor 6.
+    seen_pages.clear()
+    smsir.routes["/v1/send/archive"] = lambda path: (
+        200,
+        {
+            "status": 1,
+            "data": [
+                {
+                    "messageId": 95_000
+                    + (int(parse_qs(urlsplit(path).query)["pageNumber"][0]) - 1) * 100
+                    + i,
+                    "mobile": 9123456789,
+                    "sendDateTime": to_ts - i,
+                    "deliveryState": 1,
+                    "cost": 1.0,
+                }
+                for i in range(100)
+            ],
+        },
+    )
+    with travel(NOW + timedelta(minutes=32), tick=False):
+        assert sms_status.poll() is False
+        paused_state = sms_log.usage()
+    paused = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert paused is not None
+    assert paused.archive_outcome == SmsCreditReading.ArchiveOutcome.PAUSED
+    assert paused.archive_next_page == 6
+    assert paused_state["archive_outcome"] == SmsCreditReading.ArchiveOutcome.PAUSED
+    assert paused_state["report_error"] != "archive_failed"

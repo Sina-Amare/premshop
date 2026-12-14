@@ -225,6 +225,8 @@ def usage() -> dict[str, Any]:
             )
             if archive_in_progress and latest_archive_result:
                 archive_outcome = latest_archive_result["archive_outcome"]
+            elif archive_outcome == "" and not archive_in_progress:
+                archive_outcome = SmsCreditReading.ArchiveOutcome.FAILED
         elif latest_archive_result:
             archive_outcome = latest_archive_result["archive_outcome"]
             archive_next_page = latest_archive_result["archive_next_page"]

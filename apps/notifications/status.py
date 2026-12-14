@@ -170,21 +170,20 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     else:
         live_tone, live_state = "done", _("به‌روز")
 
-    archive_next_page = quota.get("archive_next_page")
     archive_outcome = quota.get("archive_outcome", "")
     if quota.get("archive_in_progress"):
         archive_tone, archive_state = "progress", _("در حال دریافت")
     elif waiting and not quota.get("archive_in_cooldown"):
         archive_tone, archive_state = "progress", _("در انتظار به‌روزرسانی")
-    elif archive_next_page is not None and archive_next_page >= 2:
-        archive_tone, archive_state = "attention", _("در انتظار ادامه‌ی صفحه‌ها")
-    elif archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL:
-        archive_tone, archive_state = "attention", _("ناقص (بیش از ۵۰۰۰ پیامک)")
     elif archive_outcome == SmsCreditReading.ArchiveOutcome.FAILED:
         if quota.get("archive_in_cooldown"):
             archive_tone, archive_state = "problem", _("ناموفق (در انتظار نوبت بعدی)")
         else:
             archive_tone, archive_state = "problem", _("ناموفق")
+    elif archive_outcome == SmsCreditReading.ArchiveOutcome.PAUSED:
+        archive_tone, archive_state = "attention", _("در انتظار ادامه‌ی صفحه‌ها")
+    elif archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL:
+        archive_tone, archive_state = "attention", _("ناقص (بیش از ۵۰۰۰ پیامک)")
     elif quota.get("archive_synced_at") is None:
         if quota.get("provider_read_at") is None:
             archive_tone, archive_state = "progress", _("در انتظار نخستین گزارش")

@@ -401,6 +401,10 @@ def poll() -> bool:
             next_window_to = None
             next_window_opened_at = None
         else:
+            if archive_state == "paused" and archive_saved_ok:
+                archive_outcome = SmsCreditReading.ArchiveOutcome.PAUSED
+            else:
+                archive_outcome = SmsCreditReading.ArchiveOutcome.FAILED
             candidate = next_page if archive_saved_ok else start_page
             if candidate is not None and candidate >= 2:
                 next_cursor_page = candidate
