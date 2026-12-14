@@ -1,0 +1,240 @@
+"""SMS.ir credit and delivery-report polling, throttling, redaction, and retention."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from http.client import IncompleteRead
+from types import SimpleNamespace
+
+import pytest
+from time_machine import travel
+
+from apps.core import sms_log, sms_status, tasks
+from apps.core.models import SmsAttempt, SmsCreditReading
+
+NOW = datetime(2026, 12, 14, 8, 0, tzinfo=UTC)
+SECRET_KEY = "smsir-poll-secret-marker"  # noqa: S105
+pytestmark = pytest.mark.django_db
+
+
+class FakeConnection:
+    routes: dict[str, tuple[int, object]] = {}
+    calls: list[tuple[str, str, dict[str, str]]] = []
+    error: Exception | None = None
+
+    def __init__(self, host: str, timeout: float) -> None:
+        self.host, self.timeout = host, timeout
+        self._path = ""
+
+    def request(self, method: str, path: str, headers: dict[str, str]) -> None:
+        if FakeConnection.error is not None:
+            raise FakeConnection.error
+        FakeConnection.calls.append((method, path, headers))
+        self._path = path
+
+    def getresponse(self) -> SimpleNamespace:
+        prefix = self._path.split("?", 1)[0]
+        status, body = FakeConnection.routes[prefix]
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        return SimpleNamespace(status=status, read=lambda limit=None: raw[:limit] if limit else raw)
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def smsir(settings, monkeypatch):
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = SECRET_KEY
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+    FakeConnection.calls = []
+    FakeConnection.error = None
+    FakeConnection.routes = {
+        "/v1/credit": (200, {"status": 1, "message": "موفق", "data": 385.5}),
+        "/v1/send/live": (200, {"status": 1, "message": "موفق", "data": []}),
+        "/v1/send/archive": (200, {"status": 1, "message": "موفق", "data": []}),
+    }
+    monkeypatch.setattr(sms_status, "HTTPSConnection", FakeConnection)
+    return FakeConnection
+
+
+def test_successful_poll_syncs_credit_live_and_archive_without_leaking_text_or_mobile(
+    smsir, caplog
+):
+    existing = SmsAttempt.objects.create(
+        kind=SmsAttempt.Kind.LOGIN_CODE,
+        mode=SmsAttempt.Mode.BULK,
+        status=SmsAttempt.Status.ACCEPTED,
+        recipient_hash=sms_log.phone_fingerprint("09123456789"),
+        message_id=901,
+        created_at=NOW - timedelta(minutes=2),
+    )
+    send_ts = int((NOW - timedelta(minutes=2)).timestamp())
+    delivered_ts = int((NOW - timedelta(minutes=1)).timestamp())
+    old_ts = int((NOW - timedelta(days=5)).timestamp())
+    smsir.routes["/v1/send/live"] = (
+        200,
+        {
+            "status": 1,
+            "data": [
+                {
+                    "messageId": 901,
+                    "mobile": 9123456789,
+                    "messageText": "کد ورود: 999888",
+                    "sendDateTime": send_ts,
+                    "deliveryDateTime": delivered_ts,
+                    "deliveryState": 1,
+                    "cost": 1.0,
+                }
+            ],
+        },
+    )
+    smsir.routes["/v1/send/archive"] = (
+        200,
+        {
+            "status": 1,
+            "data": [
+                {
+                    "messageId": 801,
+                    "mobile": 9120001122,
+                    "messageText": "کد تحویل: 777666",
+                    "sendDateTime": old_ts,
+                    "deliveryDateTime": None,
+                    "deliveryState": 7,
+                    "cost": 2.0,
+                }
+            ],
+        },
+    )
+
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is True
+
+    reading = SmsCreditReading.objects.get()
+    assert reading.outcome == SmsCreditReading.Outcome.READ
+    assert reading.credit == Decimal("385.50")
+    assert reading.archive_synced_at == NOW
+
+    existing.refresh_from_db()
+    assert existing.kind == SmsAttempt.Kind.LOGIN_CODE
+    assert existing.mode == SmsAttempt.Mode.BULK
+    assert existing.delivery_state == SmsAttempt.DeliveryState.DELIVERED
+    assert existing.delivery_at == datetime.fromtimestamp(delivered_ts, UTC)
+    assert existing.cost == Decimal("1.00")
+
+    synced = SmsAttempt.objects.get(message_id=801)
+    assert synced.kind == SmsAttempt.Kind.PROVIDER_SYNC
+    assert synced.status == SmsAttempt.Status.ACCEPTED
+    assert synced.delivery_state == SmsAttempt.DeliveryState.BLACKLISTED
+    assert synced.cost == Decimal("2.00")
+    assert synced.recipient_hash == sms_log.phone_fingerprint("09120001122")
+
+    dumped = repr(list(SmsAttempt.objects.values())) + repr(list(SmsCreditReading.objects.values()))
+    for secret in ("999888", "777666", "9123456789", "9120001122", SECRET_KEY):
+        assert secret not in dumped and secret not in caplog.text
+
+
+def test_archive_is_throttled_and_429_preserves_credit_and_last_sync(smsir):
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is True
+    assert [path.split("?")[0] for _, path, _ in smsir.calls] == [
+        "/v1/credit",
+        "/v1/send/live",
+        "/v1/send/archive",
+    ]
+
+    smsir.calls.clear()
+    with travel(NOW + timedelta(minutes=5), tick=False):
+        assert sms_status.poll() is True
+    assert [path.split("?")[0] for _, path, _ in smsir.calls] == ["/v1/credit", "/v1/send/live"]
+
+    smsir.calls.clear()
+    smsir.routes["/v1/credit"] = (200, {"status": 1, "data": 384})
+    smsir.routes["/v1/send/archive"] = (429, {"status": 20, "message": "rate limit"})
+    with travel(NOW + timedelta(minutes=16), tick=False):
+        assert sms_status.poll() is True
+    assert [path.split("?")[0] for _, path, _ in smsir.calls] == [
+        "/v1/credit",
+        "/v1/send/live",
+        "/v1/send/archive",
+    ]
+    latest = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert latest is not None
+    assert latest.outcome == SmsCreditReading.Outcome.READ
+    assert latest.credit == Decimal("384.00")
+    assert latest.archive_synced_at == NOW
+
+
+@pytest.mark.parametrize("failure", ["invalid", "negative", "bool", "http500", "timeout", "cut"])
+def test_failed_credit_poll_records_failed_without_key_or_raw_reply(smsir, caplog, failure):
+    if failure == "invalid":
+        smsir.routes["/v1/credit"] = (200, {"status": 1, "data": f"raw-reply {SECRET_KEY}"})
+    elif failure == "negative":
+        smsir.routes["/v1/credit"] = (200, {"status": 1, "data": -5})
+    elif failure == "bool":
+        smsir.routes["/v1/credit"] = (200, {"status": 1, "data": True})
+    elif failure == "http500":
+        smsir.routes["/v1/credit"] = (500, f"raw-reply {SECRET_KEY}".encode())
+    elif failure == "timeout":
+        smsir.error = TimeoutError(f"raw-reply {SECRET_KEY}")
+    else:
+        smsir.error = IncompleteRead(f"raw-reply {SECRET_KEY}".encode())
+
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is False
+
+    reading = SmsCreditReading.objects.get()
+    assert reading.outcome == SmsCreditReading.Outcome.FAILED
+    assert reading.credit is None
+    stored = repr(list(SmsCreditReading.objects.values()))
+    assert "raw-reply" not in stored and SECRET_KEY not in stored
+    assert "raw-reply" not in caplog.text and SECRET_KEY not in caplog.text
+
+
+def test_poll_is_noop_when_smsir_disabled(settings, monkeypatch):
+    called = []
+    monkeypatch.setattr(sms_status, "HTTPSConnection", lambda *a, **kw: called.append(a))
+    settings.SMS_BACKEND = "fake"
+    settings.SMS_IR_API_KEY = SECRET_KEY
+    assert sms_status.poll() is False
+    assert not called and not SmsCreditReading.objects.exists()
+
+
+def test_clean_mail_attempts_purges_old_sms_rows_and_keeps_recent():
+    with travel(NOW, tick=False):
+        old_attempt = SmsAttempt.objects.create(
+            kind=SmsAttempt.Kind.LOGIN_CODE,
+            status=SmsAttempt.Status.ACCEPTED,
+            created_at=NOW - timedelta(days=91),
+        )
+        recent_attempt = SmsAttempt.objects.create(
+            kind=SmsAttempt.Kind.LOGIN_CODE,
+            status=SmsAttempt.Status.ACCEPTED,
+            created_at=NOW - timedelta(days=10),
+        )
+        old_reading = SmsCreditReading.objects.create(
+            started_at=NOW - timedelta(days=91),
+            read_at=NOW - timedelta(days=91),
+            credit=Decimal("100"),
+        )
+        recent_reading = SmsCreditReading.objects.create(
+            started_at=NOW - timedelta(days=1),
+            read_at=NOW - timedelta(days=1),
+            credit=Decimal("385"),
+        )
+
+        tasks.clean_mail_attempts.call_local()
+
+    assert not SmsAttempt.objects.filter(pk=old_attempt.pk).exists()
+    assert SmsAttempt.objects.filter(pk=recent_attempt.pk).exists()
+    assert not SmsCreditReading.objects.filter(pk=old_reading.pk).exists()
+    assert SmsCreditReading.objects.filter(pk=recent_reading.pk).exists()
+
+
+def test_read_sms_status_task_calls_poll(monkeypatch):
+    seen = []
+    monkeypatch.setattr(sms_status, "poll", lambda: seen.append(True))
+    tasks.read_sms_status.call_local()
+    assert seen == [True]
