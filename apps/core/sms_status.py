@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException, HTTPSConnection
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import connection, transaction
@@ -26,10 +25,10 @@ MAX_LIVE_PAGES = 10
 MAX_ARCHIVE_PAGES = 5
 MAX_ARCHIVE_TOTAL_PAGES = 50
 ARCHIVE_SYNC_INTERVAL = timedelta(minutes=15)
-ARCHIVE_WINDOW = timedelta(days=30)
+ARCHIVE_WINDOW = sms_log.ARCHIVE_WINDOW
 ARCHIVE_CURSOR_MAX_AGE = timedelta(hours=24)
 ARCHIVE_CLAIM_LOCK_ID = 0x534D5341
-TEHRAN = ZoneInfo("Asia/Tehran")
+TEHRAN = sms_log.TEHRAN
 VALID_DELIVERY_STATES = frozenset(choice.value for choice in SmsAttempt.DeliveryState)
 MAX_CREDIT = Decimal("1000000000")
 MAX_COST = Decimal("999999.99")
@@ -231,13 +230,7 @@ def _save_report_rows(rows: list[dict[str, Any]]) -> bool:
         return False
 
 
-def _archive_window_bounds(now: datetime) -> tuple[int, int]:
-    """Return `(FromDate, ToDate)` covering 30 complete Tehran days before today."""
-    today = timezone.localtime(now, TEHRAN).date()
-    today_start = datetime.combine(today, time.min, TEHRAN)
-    window_start = datetime.combine(today - ARCHIVE_WINDOW, time.min, TEHRAN)
-    window_end = today_start - timedelta(seconds=1)
-    return int(window_start.timestamp()), int(window_end.timestamp())
+_archive_window_bounds = sms_log.archive_window_bounds
 
 
 def _claim_poll_reading(
@@ -272,11 +265,17 @@ def _claim_poll_reading(
         last_attempt = (
             latest_attempt.archive_attempted_at if latest_attempt else None
         ) or last_archive_synced
-        should_sync_archive = (
+        from_ts, to_ts = _archive_window_bounds(started)
+        same_partial_window = (
+            latest_attempt is not None
+            and latest_attempt.archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL
+            and latest_attempt.archive_window_from == from_ts
+            and latest_attempt.archive_window_to == to_ts
+        )
+        should_sync_archive = not same_partial_window and (
             last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
         )
 
-        from_ts, to_ts = _archive_window_bounds(started)
         window_opened_at = started
         start_page = 1
         if should_sync_archive and latest_attempt is not None:
@@ -395,9 +394,9 @@ def poll() -> bool:
         elif archive_state == "partial" and archive_saved_ok:
             archive_outcome = SmsCreditReading.ArchiveOutcome.PARTIAL
             next_cursor_page = None
-            next_window_from = None
-            next_window_to = None
-            next_window_opened_at = None
+            next_window_from = from_ts
+            next_window_to = to_ts
+            next_window_opened_at = window_opened_at
         else:
             if archive_state == "paused" and archive_saved_ok:
                 archive_outcome = SmsCreditReading.ArchiveOutcome.PAUSED

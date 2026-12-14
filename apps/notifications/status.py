@@ -202,7 +202,9 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     archive_outcome = quota.get("archive_outcome", "")
     if quota.get("archive_in_progress"):
         archive_tone, archive_state = "progress", _("در حال دریافت")
-    elif waiting and not quota.get("archive_in_cooldown"):
+    elif (
+        waiting and not quota.get("archive_in_cooldown") and not quota.get("archive_window_capped")
+    ):
         archive_tone, archive_state = "progress", _("در انتظار به‌روزرسانی")
     elif archive_outcome == SmsCreditReading.ArchiveOutcome.FAILED:
         if quota.get("archive_in_cooldown"):

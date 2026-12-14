@@ -898,3 +898,94 @@ def test_legacy_0010_cursor_without_window_opened_at_restarts_from_page_1_with_c
         assert sms_status.poll() is True
     assert [int(q["pageNumber"][0]) for q in seen_queries] == [6]
     assert SmsAttempt.objects.filter(message_id__gte=61_000, message_id__lt=63_000).count() == 515
+
+
+def test_partial_overflow_stays_terminal_for_same_window_until_next_tehran_day(smsir):
+    from urllib.parse import parse_qs, urlsplit
+    from zoneinfo import ZoneInfo
+
+    tehran = ZoneInfo("Asia/Tehran")
+    day1 = datetime(2026, 12, 14, 10, 0, tzinfo=tehran)
+    day1_later = day1 + timedelta(minutes=20)
+    day1_much_later = day1 + timedelta(hours=2)
+    day2 = datetime(2026, 12, 15, 0, 15, tzinfo=tehran)
+
+    from_ts, to_ts = sms_status._archive_window_bounds(day1)
+    seen_archive_queries: list[dict[str, list[str]]] = []
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        qs = parse_qs(urlsplit(path).query)
+        seen_archive_queries.append(qs)
+        page = int(qs["pageNumber"][0])
+        if int(qs["ToDate"][0]) == to_ts:
+            count = 100 if page <= 50 else 1
+        else:
+            count = 2 if page == 1 else 0
+        return (
+            200,
+            {
+                "status": 1,
+                "data": [
+                    {
+                        "messageId": 99_000 + page * 100 + i,
+                        "mobile": 9123456789,
+                        "sendDateTime": int(qs["ToDate"][0]) - i,
+                        "deliveryState": 1,
+                        "cost": 1.0,
+                    }
+                    for i in range(count)
+                ],
+            },
+        )
+
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    # Seed cursor at page 51 for day1's window; poll hits overflow and records terminal PARTIAL.
+    SmsCreditReading.objects.create(
+        started_at=day1 - timedelta(minutes=20),
+        read_at=day1 - timedelta(minutes=20),
+        credit=Decimal("385.00"),
+        outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=day1 - timedelta(minutes=20),
+        archive_outcome=SmsCreditReading.ArchiveOutcome.PAUSED,
+        archive_attempted_at=day1 - timedelta(minutes=20),
+        archive_next_page=51,
+        archive_window_from=from_ts,
+        archive_window_to=to_ts,
+        archive_window_opened_at=day1 - timedelta(hours=2),
+    )
+    with travel(day1, tick=False):
+        assert sms_status.poll() is False
+        state1 = sms_log.usage()
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [51]
+    assert state1["archive_outcome"] == SmsCreditReading.ArchiveOutcome.PARTIAL
+    assert state1["report_error"] == "archive_partial"
+    partial_row = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert partial_row is not None
+    assert partial_row.archive_window_from == from_ts
+    assert partial_row.archive_window_to == to_ts
+    assert partial_row.archive_next_page is None
+
+    # 20 minutes later and 2 hours later on the SAME Tehran day: skip archive completely
+    # (no restart at page 1!) and preserve the partial overflow warning.
+    for later in (day1_later, day1_much_later):
+        seen_archive_queries.clear()
+        with travel(later, tick=False):
+            assert sms_status.poll() is False
+            state_later = sms_log.usage()
+        assert seen_archive_queries == []
+        assert state_later["archive_outcome"] == SmsCreditReading.ArchiveOutcome.PARTIAL
+        assert state_later["report_error"] == "archive_partial"
+
+    # After Tehran midnight, the window advances: worker polls page 1 of the NEW window cleanly.
+    seen_archive_queries.clear()
+    new_from, new_to = sms_status._archive_window_bounds(day2)
+    assert (new_from, new_to) != (from_ts, to_ts)
+    with travel(day2, tick=False):
+        assert sms_status.poll() is True
+        state2 = sms_log.usage()
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [1]
+    assert int(seen_archive_queries[0]["ToDate"][0]) == new_to
+    assert state2["archive_outcome"] == SmsCreditReading.ArchiveOutcome.READ
+    assert state2["report_error"] == ""

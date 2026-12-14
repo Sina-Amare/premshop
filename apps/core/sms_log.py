@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
@@ -20,7 +21,9 @@ logger = logging.getLogger(__name__)
 LOW_CREDIT = Decimal("50")
 PROVIDER_MAX_AGE = timedelta(minutes=15)
 ARCHIVE_SYNC_INTERVAL = timedelta(minutes=15)
+ARCHIVE_WINDOW = timedelta(days=30)
 ARCHIVE_MAX_AGE = timedelta(hours=1)
+TEHRAN = ZoneInfo("Asia/Tehran")
 WRITE_STATEMENT_TIMEOUT_MS = 1500
 WRITE_LOCK_TIMEOUT_MS = 1000
 BLOCKED_LOG_PER_PHONE = ratelimit.Limit("sms:blocked-log:phone", times=1, seconds=5 * 60)
@@ -46,6 +49,15 @@ def phone_fingerprint(mobile: object) -> str:
     if not normalized:
         return ""
     return salted_hmac("sms-recipient", normalized, algorithm="sha256").hexdigest()
+
+
+def archive_window_bounds(now: datetime) -> tuple[int, int]:
+    """Return `(FromDate, ToDate)` covering 30 complete Tehran days before today."""
+    today = timezone.localtime(now, TEHRAN).date()
+    today_start = datetime.combine(today, time.min, TEHRAN)
+    window_start = datetime.combine(today - ARCHIVE_WINDOW, time.min, TEHRAN)
+    window_end = today_start - timedelta(seconds=1)
+    return int(window_start.timestamp()), int(window_end.timestamp())
 
 
 def provider_enabled() -> bool:
@@ -170,6 +182,7 @@ def usage() -> dict[str, Any]:
     archive_next_page: int | None = None
     archive_in_progress = False
     archive_in_cooldown = False
+    archive_window_capped = False
     provider_error = ""
     report_error = ""
     low_credit = False
@@ -195,7 +208,13 @@ def usage() -> dict[str, Any]:
         latest_archive_attempt = (
             SmsCreditReading.objects.filter(archive_attempted_at__isnull=False)
             .order_by("-archive_attempted_at", "-id")
-            .values("archive_outcome", "archive_attempted_at", "archive_next_page")
+            .values(
+                "archive_outcome",
+                "archive_attempted_at",
+                "archive_next_page",
+                "archive_window_from",
+                "archive_window_to",
+            )
             .first()
         )
         latest_archive_result = (
@@ -248,6 +267,13 @@ def usage() -> dict[str, Any]:
         archive_in_cooldown = (
             last_attempt is not None and (now - last_attempt) < ARCHIVE_SYNC_INTERVAL
         )
+        current_from, current_to = archive_window_bounds(now)
+        archive_window_capped = (
+            archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL
+            and latest_archive_attempt is not None
+            and latest_archive_attempt["archive_window_from"] == current_from
+            and latest_archive_attempt["archive_window_to"] == current_to
+        )
 
         if latest and latest["outcome"] == SmsCreditReading.Outcome.FAILED:
             provider_error = "failed"
@@ -296,6 +322,7 @@ def usage() -> dict[str, Any]:
         "archive_next_page": archive_next_page,
         "archive_in_progress": archive_in_progress,
         "archive_in_cooldown": archive_in_cooldown,
+        "archive_window_capped": archive_window_capped,
         "provider_error": provider_error,
         "report_error": report_error,
         "daily_used": daily_used,

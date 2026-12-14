@@ -357,7 +357,9 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
     assert "در انتظار ادامه‌ی صفحه‌ها" in body2
     assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." not in body2
 
-    # Archive capped at 5,000 rows reports a terminal partial state and warning banner.
+    # Archive capped at 5,000 rows reports a terminal partial state and warning banner,
+    # and keeps that warning even when manual Refresh is clicked 20m later on the same day.
+    from_ts, to_ts = sms_log.archive_window_bounds(NOW + timedelta(minutes=32))
     with travel(NOW + timedelta(minutes=32), tick=False):
         SmsCreditReading.objects.create(
             started_at=NOW + timedelta(minutes=32),
@@ -369,6 +371,9 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
             archive_outcome=SmsCreditReading.ArchiveOutcome.PARTIAL,
             archive_attempted_at=NOW + timedelta(minutes=32),
             archive_next_page=None,
+            archive_window_from=from_ts,
+            archive_window_to=to_ts,
+            archive_window_opened_at=NOW,
         )
         resp3 = client.get(url)
     readings3 = {item["key"]: item for item in resp3.context["sms_section"]["readings"]}
@@ -376,6 +381,14 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
     assert readings3["archive"]["tone"] == "attention"
     assert "ناقص (بیش از ۵۰۰۰ پیامک)" in body3
     assert "بیش از ۵۰۰۰ پیامک دارد" in body3
+
+    with travel(NOW + timedelta(minutes=52), tick=False):
+        resp_refresh_partial = client.post(url, follow=True)
+    r_part = {item["key"]: item for item in resp_refresh_partial.context["sms_section"]["readings"]}
+    assert r_part["credit"]["tone"] == "progress"
+    assert r_part["live"]["tone"] == "progress"
+    assert r_part["archive"]["tone"] == "attention"
+    assert str(r_part["archive"]["state"]) == "ناقص (بیش از ۵۰۰۰ پیامک)"
 
 
 @pytest.mark.django_db(transaction=True)
