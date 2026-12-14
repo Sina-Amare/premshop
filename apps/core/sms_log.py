@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.conf import settings
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -18,6 +19,10 @@ from apps.core.models import SmsAttempt, SmsCreditReading
 logger = logging.getLogger(__name__)
 LOW_CREDIT = Decimal("50")
 PROVIDER_MAX_AGE = timedelta(minutes=15)
+WRITE_STATEMENT_TIMEOUT_MS = 1500
+WRITE_LOCK_TIMEOUT_MS = 1000
+BLOCKED_LOG_PER_PHONE = ratelimit.Limit("sms:blocked-log:phone", times=1, seconds=5 * 60)
+BLOCKED_LOG_SHOP_HOURLY = ratelimit.Limit("sms:blocked-log:shop", times=60, seconds=60 * 60)
 _ARABIC_PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _IRAN_MOBILE = re.compile(r"^09[0-9]{9}$")
 
@@ -53,6 +58,13 @@ def send_modes() -> tuple[str, str]:
     return login_mode, delivery_mode
 
 
+def _apply_short_write_timeout() -> None:
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL statement_timeout = %s", [WRITE_STATEMENT_TIMEOUT_MS])
+            cursor.execute("SET LOCAL lock_timeout = %s", [WRITE_LOCK_TIMEOUT_MS])
+
+
 def record_attempt(
     mobile: str,
     *,
@@ -65,26 +77,58 @@ def record_attempt(
     cost: Decimal | None = None,
     started_at: datetime | None = None,
 ) -> None:
-    """Persist one SMS attempt on a best-effort basis so logging never blocks a code send."""
+    """Persist one SMS attempt on a best-effort basis so logging never blocks a code send.
+
+    If a provider report already created the row by `message_id`, merge the local
+    send metadata (`kind`, `mode`, `status`, response codes) while keeping any
+    carrier delivery status already recorded.
+    """
     now = timezone.now()
+    hashed = phone_fingerprint(mobile)
     try:
-        SmsAttempt.objects.create(
-            kind=kind,
-            mode=mode,
-            recipient_hash=phone_fingerprint(mobile),
-            created_at=started_at or now,
-            completed_at=now,
-            status=status,
-            http_status=http_status,
-            provider_status=provider_status,
-            message_id=message_id,
-            cost=cost,
-        )
+        try:
+            with transaction.atomic():
+                _apply_short_write_timeout()
+                SmsAttempt.objects.create(
+                    kind=kind,
+                    mode=mode,
+                    recipient_hash=hashed,
+                    created_at=started_at or now,
+                    completed_at=now,
+                    status=status,
+                    http_status=http_status,
+                    provider_status=provider_status,
+                    message_id=message_id,
+                    cost=cost,
+                )
+        except IntegrityError:
+            if message_id is None:
+                raise
+            with transaction.atomic():
+                _apply_short_write_timeout()
+                updates: dict[str, Any] = {
+                    "kind": kind,
+                    "mode": mode,
+                    "status": status,
+                    "http_status": http_status,
+                    "provider_status": provider_status,
+                    "completed_at": now,
+                }
+                if hashed:
+                    updates["recipient_hash"] = hashed
+                if cost is not None:
+                    updates["cost"] = cost
+                SmsAttempt.objects.filter(message_id=message_id).update(**updates)
     except Exception as error:  # noqa: BLE001 — logging must never break sign-in or delivery
         logger.warning("SMS attempt record failed: %s", type(error).__name__)
 
 
 def record_blocked(mobile: str, *, kind: str) -> None:
+    hashed = phone_fingerprint(mobile) or "unknown"
+    if not ratelimit.hit(BLOCKED_LOG_PER_PHONE, f"{kind}:{hashed}"):
+        return
+    if not ratelimit.hit(BLOCKED_LOG_SHOP_HOURLY, "shop"):
+        return
     login_mode, delivery_mode = send_modes()
     mode = login_mode if kind == SmsAttempt.Kind.LOGIN_CODE else delivery_mode
     record_attempt(mobile, kind=kind, mode=mode, status=SmsAttempt.Status.BLOCKED)

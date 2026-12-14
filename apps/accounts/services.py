@@ -148,21 +148,23 @@ def authenticate_password(request: HttpRequest, phone: str, password: str) -> Us
 def _code_request_budget(request: HttpRequest, phone: str) -> None:
     """Check every budget before spending any; a longer refusal is named first."""
     ip = ratelimit.client_ip(request)
-    if not ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop"):
-        from apps.core import sms_log
-
-        sms_log.record_blocked(phone, kind="login_code")
-        raise CodeNotSent(_CODES_PAUSED)
     short = (
         (ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, phone, CODE_COOLDOWN),
         (ratelimit.OTP_REQUESTS_PER_PHONE, phone, TOO_MANY_CODES),
         (ratelimit.OTP_REQUESTS_PER_IP, ip, TOO_MANY_CODES_FROM_NETWORK),
     )
-    for limit, subject, message in (
+    tighter = (
         (ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone, TOO_MANY_CODES_DAILY),
         (ratelimit.OTP_REQUESTS_PER_IP_DAILY, ip, TOO_MANY_CODES_FROM_NETWORK_DAILY),
         *short,
-    ):
+    )
+    if not ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop"):
+        if all(ratelimit.remaining(limit, subject) for limit, subject, _ in tighter):
+            from apps.core import sms_log
+
+            sms_log.record_blocked(phone, kind="login_code")
+        raise CodeNotSent(_CODES_PAUSED)
+    for limit, subject, message in tighter:
         if not ratelimit.remaining(limit, subject):
             raise RateLimited(message)
     for limit, subject, message in short:

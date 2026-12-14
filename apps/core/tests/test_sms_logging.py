@@ -15,6 +15,10 @@ from time_machine import travel
 from apps.accounts import services as account_services
 from apps.core import ratelimit, sms, sms_log
 from apps.core.models import SmsAttempt, SmsCreditReading
+from apps.orders.tests.conftest import buyer as buyer
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
+from apps.orders.tests.conftest import plan as plan
+from apps.orders.tests.test_input_clock import operator as operator
 
 NOW = datetime(2026, 12, 14, 8, 0, tzinfo=UTC)
 PHONE = "09123456789"
@@ -203,3 +207,99 @@ def test_sms_usage_classifies_credit_staleness_and_failures(
     assert state["daily_remaining"] == ratelimit.SMS_DAILY_BUDGET.times
     assert state["login_mode"] == "bulk"
     assert state["delivery_mode"] == "bulk"
+
+
+def test_delivery_code_shop_cap_refusal_persists_outside_rolled_back_transaction(
+    buyer, plan, operator
+):
+    from django.core.exceptions import ValidationError
+
+    from apps.orders import proof
+    from apps.orders.tests.test_customer_delivery import give_phone
+    from apps.orders.tests.test_delivery import deliver, queued
+
+    order, item = queued(buyer, plan, operator)
+    deliver(item, operator)
+    give_phone(order, buyer)
+    order.refresh_from_db()
+    for _ in range(ratelimit.SMS_DAILY_BUDGET.times):
+        ratelimit.hit(ratelimit.SMS_DAILY_BUDGET, "shop")
+
+    with pytest.raises(ValidationError):
+        proof.request_code(
+            order_id=order.pk,
+            actor=buyer,
+            session_key="sess-1",
+            ip="198.51.100.11",
+            channel="sms",
+        )
+
+    row = SmsAttempt.objects.get()
+    assert row.kind == SmsAttempt.Kind.DELIVERY_CODE
+    assert row.status == SmsAttempt.Status.BLOCKED
+    assert row.recipient_hash == sms_log.phone_fingerprint(order.placement_phone)
+
+
+def test_login_cap_refusal_respects_tighter_limits_and_bounds_repeated_blocked_rows():
+    for _ in range(ratelimit.SMS_DAILY_BUDGET.times):
+        ratelimit.hit(ratelimit.SMS_DAILY_BUDGET, "shop")
+    request = RequestFactory().post("/account/login/code/")
+    request.META["REMOTE_ADDR"] = "198.51.100.12"
+
+    # Tighter per-phone cooldown already exhausted: refusal raises without logging a shop-cap row.
+    ratelimit.hit(ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, PHONE)
+    with pytest.raises(account_services.CodeNotSent):
+        account_services.request_login_code(request, PHONE)
+    assert not SmsAttempt.objects.exists()
+
+    # Fresh phone hitting the full shop cap repeatedly logs at most one blocked row per window.
+    other = "09123450000"
+    for _ in range(5):
+        with pytest.raises(account_services.CodeNotSent):
+            account_services.request_login_code(request, other)
+    assert SmsAttempt.objects.filter(status=SmsAttempt.Status.BLOCKED).count() == 1
+
+
+def test_provider_sync_arriving_before_local_send_merges_kind_and_mode_without_losing_delivery(
+    smsir, settings
+):
+    settings.SMS_IR_DELIVERY_TEMPLATE_ID = "654321"
+    smsir.reply = (
+        200,
+        {"status": 1, "message": "موفق", "data": {"messageId": 86522024, "cost": 2.0}},
+    )
+    SmsAttempt.objects.create(
+        kind=SmsAttempt.Kind.PROVIDER_SYNC,
+        mode=SmsAttempt.Mode.UNKNOWN,
+        recipient_hash="",
+        status=SmsAttempt.Status.ACCEPTED,
+        message_id=86522024,
+        delivery_state=SmsAttempt.DeliveryState.DELIVERED,
+        delivery_at=NOW,
+        cost=Decimal("2.00"),
+    )
+
+    sms.send_code(PHONE, CODE, kind="delivery_code")
+
+    row = SmsAttempt.objects.get()
+    assert row.kind == SmsAttempt.Kind.DELIVERY_CODE
+    assert row.mode == SmsAttempt.Mode.VERIFY
+    assert row.delivery_state == SmsAttempt.DeliveryState.DELIVERED
+    assert row.delivery_at == NOW
+    assert row.recipient_hash == sms_log.phone_fingerprint(PHONE)
+
+
+def test_sms_logging_sets_short_statement_and_lock_timeouts_on_postgres():
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    with CaptureQueriesContext(connection) as queries:
+        sms_log.record_attempt(
+            PHONE,
+            kind=SmsAttempt.Kind.LOGIN_CODE,
+            mode=SmsAttempt.Mode.BULK,
+            status=SmsAttempt.Status.ACCEPTED,
+        )
+
+    sql = "\n".join(entry["sql"] for entry in queries)
+    assert "statement_timeout" in sql and "lock_timeout" in sql
