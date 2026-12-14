@@ -365,9 +365,7 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
     assert many == few
 
 
-def test_messaging_status_and_sms_history_queries_stay_steady_as_attempts_grow(
-    client, queries_for
-):
+def test_messaging_status_and_sms_history_queries_stay_steady_as_attempts_grow(client, queries_for):
     from django.utils import timezone
 
     from apps.core.models import MailAttempt, SmsAttempt

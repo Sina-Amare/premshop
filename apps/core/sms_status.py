@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import logging
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException, HTTPSConnection
@@ -134,7 +134,10 @@ def _upsert_provider_rows(rows: list[dict[str, Any]]) -> None:
         attempt = existing.get(message_id)
         if attempt is not None:
             changed = False
-            if row["delivery_state"] is not None and attempt.delivery_state != row["delivery_state"]:
+            if (
+                row["delivery_state"] is not None
+                and attempt.delivery_state != row["delivery_state"]
+            ):
                 attempt.delivery_state = row["delivery_state"]
                 changed = True
             if row["delivery_at"] is not None and attempt.delivery_at != row["delivery_at"]:
@@ -200,9 +203,7 @@ def poll(*, force_archive: bool = False) -> bool:
     )
     archive_synced_at = last_archive
     should_sync_archive = (
-        force_archive
-        or last_archive is None
-        or (started - last_archive) >= ARCHIVE_SYNC_INTERVAL
+        force_archive or last_archive is None or (started - last_archive) >= ARCHIVE_SYNC_INTERVAL
     )
     if should_sync_archive:
         from_ts = int((started - ARCHIVE_WINDOW).timestamp())

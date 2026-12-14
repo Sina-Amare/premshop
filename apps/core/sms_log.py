@@ -46,9 +46,7 @@ def provider_enabled() -> bool:
 
 
 def send_modes() -> tuple[str, str]:
-    login_mode = (
-        SmsAttempt.Mode.VERIFY if settings.SMS_IR_TEMPLATE_ID else SmsAttempt.Mode.BULK
-    )
+    login_mode = SmsAttempt.Mode.VERIFY if settings.SMS_IR_TEMPLATE_ID else SmsAttempt.Mode.BULK
     delivery_mode = (
         SmsAttempt.Mode.VERIFY if settings.SMS_IR_DELIVERY_TEMPLATE_ID else SmsAttempt.Mode.BULK
     )

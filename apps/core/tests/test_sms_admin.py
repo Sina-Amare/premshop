@@ -56,8 +56,12 @@ def test_sms_admin_search_hashes_mobile_and_stays_read_only(client):
     assert row.recipient_hash not in detail.content.decode()
 
     assert client.post(reverse("admin:core_smsattempt_add"), {}).status_code == 403
-    assert client.post(reverse("admin:core_smsattempt_change", args=[row.pk]), {}).status_code == 403
-    assert client.post(reverse("admin:core_smsattempt_delete", args=[row.pk]), {}).status_code == 403
+    assert (
+        client.post(reverse("admin:core_smsattempt_change", args=[row.pk]), {}).status_code == 403
+    )
+    assert (
+        client.post(reverse("admin:core_smsattempt_delete", args=[row.pk]), {}).status_code == 403
+    )
 
 
 def test_sms_banner_respects_view_smsattempt_permission_and_tones(client, settings):

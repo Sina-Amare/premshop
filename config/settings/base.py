@@ -615,9 +615,7 @@ UNFOLD = {
                         "title": _("وضعیت ارسال‌ها"),
                         "icon": "cell_tower",
                         "link": reverse_lazy("admin:notifications_messaging_status"),
-                        "permission": lambda request: request.user.has_perm(
-                            "core.view_mailattempt"
-                        )
+                        "permission": lambda request: request.user.has_perm("core.view_mailattempt")
                         or request.user.has_perm("core.view_smsattempt")
                         or request.user.has_perm("notifications.view_notification"),
                     },
@@ -633,9 +631,7 @@ UNFOLD = {
                         "title": _("سابقه‌ی ارسال پیامک‌ها"),
                         "icon": "sms",
                         "link": reverse_lazy("admin:core_smsattempt_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "core.view_smsattempt"
-                        ),
+                        "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
                     },
                     {
                         "title": _("پیام‌های سفارش"),

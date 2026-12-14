@@ -101,9 +101,7 @@ def send_code(mobile: str, code: str, *, kind: str = "login_code") -> None:
     try:
         message_id, cost = _post(path, body)
     except SmsNotSent as error:
-        status = (
-            SmsAttempt.Status.UNCERTAIN if error.status is None else SmsAttempt.Status.REJECTED
-        )
+        status = SmsAttempt.Status.UNCERTAIN if error.status is None else SmsAttempt.Status.REJECTED
         sms_log.record_attempt(
             mobile,
             kind=kind,

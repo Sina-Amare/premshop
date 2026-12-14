@@ -139,8 +139,16 @@ class NotificationAdmin(ModelAdmin):
             raise PermissionDenied
         if request.method not in ("GET", "POST"):
             return HttpResponseNotAllowed(["GET", "POST"])
-        raw_period = request.POST.get("period", "") if request.method == "POST" else request.GET.get("period", "")
-        period = raw_period if raw_period in messaging_status.PERIODS else messaging_status.DEFAULT_PERIOD
+        raw_period = (
+            request.POST.get("period", "")
+            if request.method == "POST"
+            else request.GET.get("period", "")
+        )
+        period = (
+            raw_period
+            if raw_period in messaging_status.PERIODS
+            else messaging_status.DEFAULT_PERIOD
+        )
         if request.method == "POST":
             ran, refreshed = messaging_status.refresh_providers(user)
             if not ran:
@@ -152,7 +160,11 @@ class NotificationAdmin(ModelAdmin):
                 messages.success(request, _("وضعیت سرویس‌های ارسال به‌روزرسانی شد."))
             else:
                 messages.info(request, _("سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."))
-            target = request.path if not raw_period or raw_period not in messaging_status.PERIODS else f"{request.path}?period={period}"
+            target = (
+                request.path
+                if not raw_period or raw_period not in messaging_status.PERIODS
+                else f"{request.path}?period={period}"
+            )
             return HttpResponseRedirect(target)
         base = self.admin_site.each_context(request)
         start = messaging_status.period_start(period, timezone.now())
@@ -160,9 +172,7 @@ class NotificationAdmin(ModelAdmin):
             **base,
             "opts": self.opts,
             "title": _("وضعیت ارسال‌ها"),
-            "periods": [
-                (key, label) for key, (label, _days) in messaging_status.PERIODS.items()
-            ],
+            "periods": [(key, label) for key, (label, _days) in messaging_status.PERIODS.items()],
             "period": period,
             "start": start,
             "email_section": (

@@ -116,9 +116,7 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_sms_history_search_validates_and_hides_mobile_in_browser(
-    browser, live_server, width
-):
+def test_sms_history_search_validates_and_hides_mobile_in_browser(browser, live_server, width):
     SmsAttempt.objects.create(
         kind=SmsAttempt.Kind.LOGIN_CODE,
         mode=SmsAttempt.Mode.BULK,
@@ -146,9 +144,7 @@ def test_sms_history_search_validates_and_hides_mobile_in_browser(
 
         page.locator("#searchbar").fill(PHONE)
         page.locator("#changelist-search button").click()
-        expect(page).to_have_url(
-            live_server.url + path + "?q=" + sms_log.phone_fingerprint(PHONE)
-        )
+        expect(page).to_have_url(live_server.url + path + "?q=" + sms_log.phone_fingerprint(PHONE))
         assert PHONE not in page.content()
     finally:
         context.close()
