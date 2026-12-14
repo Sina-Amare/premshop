@@ -10,6 +10,7 @@ from http.client import HTTPException, HTTPSConnection
 from typing import Any
 
 from django.conf import settings
+from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.core import sms_log
@@ -22,8 +23,11 @@ MAX_RESPONSE_BYTES = 524_288
 PAGE_SIZE = 100
 MAX_LIVE_PAGES = 10
 MAX_ARCHIVE_PAGES = 5
+MAX_ARCHIVE_TOTAL_PAGES = 50
 ARCHIVE_SYNC_INTERVAL = timedelta(minutes=15)
 ARCHIVE_WINDOW = timedelta(days=30)
+ARCHIVE_CURSOR_MAX_AGE = timedelta(hours=24)
+ARCHIVE_CLAIM_LOCK_ID = 0x534D5341
 VALID_DELIVERY_STATES = frozenset(choice.value for choice in SmsAttempt.DeliveryState)
 MAX_CREDIT = Decimal("1000000000")
 MAX_COST = Decimal("999999.99")
@@ -124,20 +128,20 @@ def _fetch_report_page(path: str, key: str) -> tuple[list[dict[str, Any]] | None
 
 
 def _fetch_paginated_report(
-    base_path: str, key: str, *, max_pages: int
-) -> tuple[list[dict[str, Any]], bool]:
-    """Read pages of 100 items until a short page arrives or the safety cap is reached."""
+    base_path: str, key: str, *, start_page: int = 1, max_pages: int
+) -> tuple[list[dict[str, Any]], bool, int | None]:
+    """Read bounded pages of 100 items, returning `(rows, completed, next_page)`."""
     sep = "&" if "?" in base_path else "?"
     collected: list[dict[str, Any]] = []
-    for page in range(1, max_pages + 1):
+    for page in range(start_page, start_page + max_pages):
         path = f"{base_path}{sep}pageSize={PAGE_SIZE}&pageNumber={page}"
         rows, raw_count = _fetch_report_page(path, key)
         if rows is None:
-            return collected, False
+            return collected, False, page
         collected.extend(rows)
         if raw_count < PAGE_SIZE:
-            return collected, True
-    return collected, False
+            return collected, True, None
+    return collected, False, start_page + max_pages
 
 
 def _upsert_provider_rows(rows: list[dict[str, Any]]) -> None:
@@ -208,12 +212,93 @@ def _save_report_rows(rows: list[dict[str, Any]]) -> bool:
         return False
 
 
+def _claim_poll_reading(
+    *,
+    started: datetime,
+    credit: Decimal,
+    live_outcome: str,
+    live_ok: bool,
+) -> tuple[SmsCreditReading, bool, int, int, int, bool]:
+    """Persist the credit + live result and atomically claim the archive window before calling SMS.ir."""
+    with transaction.atomic():
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ARCHIVE_CLAIM_LOCK_ID])
+        last_live = (
+            SmsCreditReading.objects.filter(live_synced_at__isnull=False)
+            .order_by("-live_synced_at", "-id")
+            .values_list("live_synced_at", flat=True)
+            .first()
+        )
+        last_archive_synced = (
+            SmsCreditReading.objects.filter(archive_synced_at__isnull=False)
+            .order_by("-archive_synced_at", "-id")
+            .values_list("archive_synced_at", flat=True)
+            .first()
+        )
+        latest_attempt = (
+            SmsCreditReading.objects.filter(archive_attempted_at__isnull=False)
+            .order_by("-archive_attempted_at", "-id")
+            .first()
+        )
+        last_attempt = (
+            latest_attempt.archive_attempted_at if latest_attempt else None
+        ) or last_archive_synced
+        should_sync_archive = (
+            last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
+        )
+
+        from_ts = int((started - ARCHIVE_WINDOW).timestamp())
+        to_ts = int(started.timestamp())
+        start_page = 1
+        if should_sync_archive and latest_attempt is not None:
+            resume_page = latest_attempt.archive_next_page
+            resume_from = latest_attempt.archive_window_from
+            resume_to = latest_attempt.archive_window_to
+            if (
+                resume_page is not None
+                and 2 <= resume_page <= MAX_ARCHIVE_TOTAL_PAGES
+                and resume_from is not None
+                and resume_to is not None
+                and 0 <= (started.timestamp() - resume_to) < ARCHIVE_CURSOR_MAX_AGE.total_seconds()
+            ):
+                from_ts, to_ts, start_page = resume_from, resume_to, resume_page
+
+        reading = SmsCreditReading.objects.create(
+            started_at=started,
+            read_at=timezone.now(),
+            credit=credit,
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=live_outcome,
+            live_synced_at=timezone.now() if live_ok else last_live,
+            archive_outcome="",
+            archive_synced_at=last_archive_synced,
+            archive_attempted_at=started if should_sync_archive else None,
+            archive_next_page=start_page if should_sync_archive else None,
+            archive_window_from=from_ts if should_sync_archive else None,
+            archive_window_to=to_ts if should_sync_archive else None,
+        )
+        archive_healthy_when_skipped = (
+            latest_attempt is not None
+            and latest_attempt.archive_outcome == SmsCreditReading.Outcome.READ
+            and latest_attempt.archive_next_page is None
+        ) or (latest_attempt is None and last_archive_synced is not None)
+        return (
+            reading,
+            should_sync_archive,
+            from_ts,
+            to_ts,
+            start_page,
+            archive_healthy_when_skipped,
+        )
+
+
 def poll() -> bool:
     """Poll SMS.ir credit, today's live delivery report, and throttled 30-day archive.
 
-    Returns True only when credit and every attempted report succeeded; credit is
-    still stored whenever `/v1/credit` succeeds so credit visibility survives report
-    outages or HTTP 429 archive throttling.
+    Returns True only when credit, live report, and archive are all complete and
+    healthy; credit is stored whenever `/v1/credit` succeeds so credit visibility
+    survives report outages or HTTP 429 archive throttling.
     """
     if not sms_log.provider_enabled():
         return False
@@ -228,65 +313,65 @@ def poll() -> bool:
         )
         return False
 
-    last_live = (
-        SmsCreditReading.objects.filter(live_synced_at__isnull=False)
-        .order_by("-started_at", "-id")
-        .values_list("live_synced_at", flat=True)
-        .first()
-    )
-    last_archive_synced = (
-        SmsCreditReading.objects.filter(archive_synced_at__isnull=False)
-        .order_by("-started_at", "-id")
-        .values_list("archive_synced_at", flat=True)
-        .first()
-    )
-    last_archive_attempted = (
-        SmsCreditReading.objects.filter(archive_attempted_at__isnull=False)
-        .order_by("-started_at", "-id")
-        .values_list("archive_attempted_at", flat=True)
-        .first()
-    )
-
-    live_rows, live_fetched_ok = _fetch_paginated_report(
+    live_rows, live_fetched_ok, _ = _fetch_paginated_report(
         "/v1/send/live", key, max_pages=MAX_LIVE_PAGES
     )
     live_saved_ok = _save_report_rows(live_rows)
     live_ok = live_fetched_ok and live_saved_ok
     live_outcome = SmsCreditReading.Outcome.READ if live_ok else SmsCreditReading.Outcome.FAILED
-    live_synced_at = timezone.now() if live_ok else last_live
 
-    last_attempt = last_archive_attempted or last_archive_synced
-    should_sync_archive = last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
-    archive_synced_at = last_archive_synced
-    archive_attempted_at = last_archive_attempted
-    archive_outcome = ""
-    archive_ok = True
-    if should_sync_archive:
-        archive_attempted_at = started
-        from_ts = int((started - ARCHIVE_WINDOW).timestamp())
-        to_ts = int(started.timestamp())
-        archive_rows, archive_fetched_ok = _fetch_paginated_report(
+    (
+        reading,
+        should_sync_archive,
+        from_ts,
+        to_ts,
+        start_page,
+        archive_healthy_when_skipped,
+    ) = _claim_poll_reading(
+        started=started, credit=credit, live_outcome=live_outcome, live_ok=live_ok
+    )
+
+    if not should_sync_archive:
+        return live_ok and archive_healthy_when_skipped
+
+    archive_ok = False
+    archive_outcome = SmsCreditReading.Outcome.FAILED
+    archive_synced_at = reading.archive_synced_at
+    next_cursor_page: int | None = start_page if start_page >= 2 else None
+    next_window_from: int | None = from_ts if start_page >= 2 else None
+    next_window_to: int | None = to_ts if start_page >= 2 else None
+    try:
+        archive_rows, archive_completed, next_page = _fetch_paginated_report(
             f"/v1/send/archive?FromDate={from_ts}&ToDate={to_ts}",
             key,
+            start_page=start_page,
             max_pages=MAX_ARCHIVE_PAGES,
         )
         archive_saved_ok = _save_report_rows(archive_rows)
-        archive_ok = archive_fetched_ok and archive_saved_ok
+        archive_ok = archive_completed and archive_saved_ok
         if archive_ok:
             archive_outcome = SmsCreditReading.Outcome.READ
             archive_synced_at = timezone.now()
+            next_cursor_page = None
+            next_window_from = None
+            next_window_to = None
         else:
-            archive_outcome = SmsCreditReading.Outcome.FAILED
-
-    SmsCreditReading.objects.create(
-        started_at=started,
-        read_at=timezone.now(),
-        credit=credit,
-        outcome=SmsCreditReading.Outcome.READ,
-        live_outcome=live_outcome,
-        live_synced_at=live_synced_at,
-        archive_outcome=archive_outcome,
-        archive_synced_at=archive_synced_at,
-        archive_attempted_at=archive_attempted_at,
-    )
+            candidate = next_page if archive_saved_ok else start_page
+            if candidate is not None and candidate >= 2:
+                next_cursor_page = candidate
+                next_window_from = from_ts
+                next_window_to = to_ts
+            else:
+                next_cursor_page = None
+                next_window_from = None
+                next_window_to = None
+    finally:
+        SmsCreditReading.objects.filter(pk=reading.pk).update(
+            read_at=timezone.now(),
+            archive_outcome=archive_outcome,
+            archive_synced_at=archive_synced_at,
+            archive_next_page=next_cursor_page,
+            archive_window_from=next_window_from,
+            archive_window_to=next_window_to,
+        )
     return live_ok and archive_ok

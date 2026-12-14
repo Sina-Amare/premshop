@@ -338,10 +338,11 @@ def test_rate_limited_archive_respects_throttle_on_next_poll_and_manual_refresh(
         sms_status.poll()
     assert any(path.startswith("/v1/send/archive") for _, path, _ in smsir.calls)
 
-    # Five minutes later (and on a subsequent call): still throttled after 429 attempt.
+    # Five minutes later (and on a subsequent call): still throttled after 429 attempt,
+    # and poll() must not report full success while the archive remains failed.
     smsir.calls.clear()
     with travel(NOW + timedelta(minutes=21), tick=False):
-        sms_status.poll()
+        assert sms_status.poll() is False
     assert not any(path.startswith("/v1/send/archive") for _, path, _ in smsir.calls)
 
     # After 15 minutes from the 429 attempt, archive retries and succeeds.
@@ -362,3 +363,103 @@ def test_delivery_state_choices_match_official_sms_ir_rest_api_codes():
         6: "خطای ارسال",
         7: "لیست سیاه مخابرات",
     }
+
+
+def test_archive_pagination_resumes_past_500_rows_across_runs(smsir):
+    from urllib.parse import parse_qs, urlsplit
+
+    base_ts = int(NOW.timestamp())
+    seen_archive_queries: list[dict[str, list[str]]] = []
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        qs = parse_qs(urlsplit(path).query)
+        seen_archive_queries.append(qs)
+        page = int(qs["pageNumber"][0])
+        start = 5000 + (page - 1) * 100
+        count = 100 if page <= 5 else (1 if page == 6 else 0)
+        return (
+            200,
+            {
+                "status": 1,
+                "data": [
+                    {
+                        "messageId": start + i,
+                        "mobile": 9123456789,
+                        "sendDateTime": base_ts - (page * 100 + i),
+                        "deliveryState": 1,
+                        "cost": 1.0,
+                    }
+                    for i in range(count)
+                ],
+            },
+        )
+
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    # Run 1 reads pages 1..5 (500 rows) and records resume cursor at page 6.
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is False
+    assert SmsAttempt.objects.filter(message_id__gte=5000).count() == 500
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [1, 2, 3, 4, 5]
+    first_window = (seen_archive_queries[0]["FromDate"][0], seen_archive_queries[0]["ToDate"][0])
+
+    # Run 2 inside 15-min cooldown skips archive and does not falsely return True.
+    seen_archive_queries.clear()
+    with travel(NOW + timedelta(minutes=5), tick=False):
+        assert sms_status.poll() is False
+    assert seen_archive_queries == []
+
+    # Run 3 past cooldown resumes at page 6 in the exact same window and imports row #501.
+    with travel(NOW + timedelta(minutes=16), tick=False):
+        assert sms_status.poll() is True
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [6]
+    assert (
+        seen_archive_queries[0]["FromDate"][0],
+        seen_archive_queries[0]["ToDate"][0],
+    ) == first_window
+    assert SmsAttempt.objects.filter(message_id__gte=5000).count() == 501
+
+
+@pytest.mark.django_db(transaction=True)
+def test_overlapping_polls_claim_archive_before_calling_provider(smsir):
+    import threading
+
+    archive_calls = 0
+    archive_entered = threading.Event()
+    allow_archive_return = threading.Event()
+
+    def slow_archive(path: str) -> tuple[int, dict[str, object]]:
+        nonlocal archive_calls
+        archive_calls += 1
+        archive_entered.set()
+        allow_archive_return.wait(timeout=5)
+        return 200, {"status": 1, "data": []}
+
+    smsir.routes["/v1/send/archive"] = slow_archive
+    results: list[bool] = []
+
+    def worker() -> None:
+        from django.db import connections
+
+        try:
+            results.append(sms_status.poll())
+        finally:
+            connections.close_all()
+
+    with travel(NOW, tick=False):
+        t1 = threading.Thread(target=worker)
+        t1.start()
+        assert archive_entered.wait(timeout=5)
+        # Second poll starts while the first poll's archive HTTP request is still in-flight.
+        t2 = threading.Thread(target=worker)
+        t2.start()
+        t2.join(timeout=5)
+        assert not t2.is_alive()
+        allow_archive_return.set()
+        t1.join(timeout=5)
+        assert not t1.is_alive()
+        state = sms_log.usage()
+
+    assert archive_calls == 1
+    assert state["report_error"] == ""
+    assert state["archive_synced_at"] is not None

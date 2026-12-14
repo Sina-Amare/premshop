@@ -181,6 +181,9 @@ class SmsCreditReading(models.Model):
     archive_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
     archive_synced_at = models.DateTimeField(null=True)
     archive_attempted_at = models.DateTimeField(null=True)
+    archive_next_page = models.PositiveSmallIntegerField(null=True)
+    archive_window_from = models.BigIntegerField(null=True)
+    archive_window_to = models.BigIntegerField(null=True)
 
     class Meta:
         indexes = [models.Index(fields=["-started_at", "-id"])]

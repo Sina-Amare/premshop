@@ -19,6 +19,7 @@ from apps.core.models import SmsAttempt, SmsCreditReading
 logger = logging.getLogger(__name__)
 LOW_CREDIT = Decimal("50")
 PROVIDER_MAX_AGE = timedelta(minutes=15)
+ARCHIVE_SYNC_INTERVAL = timedelta(minutes=15)
 ARCHIVE_MAX_AGE = timedelta(hours=1)
 WRITE_STATEMENT_TIMEOUT_MS = 1500
 WRITE_LOCK_TIMEOUT_MS = 1000
@@ -147,8 +148,15 @@ def usage() -> dict[str, Any]:
 
     credit: Decimal | None = None
     read_at: datetime | None = None
+    last_reading_at: datetime | None = None
+    live_outcome = ""
     live_synced_at: datetime | None = None
+    archive_outcome = ""
     archive_synced_at: datetime | None = None
+    archive_attempted_at: datetime | None = None
+    archive_next_page: int | None = None
+    archive_in_progress = False
+    archive_in_cooldown = False
     provider_error = ""
     report_error = ""
     low_credit = False
@@ -156,40 +164,73 @@ def usage() -> dict[str, Any]:
     if enabled:
         latest = (
             SmsCreditReading.objects.order_by("-started_at", "-id")
-            .values_list("outcome", flat=True)
+            .values("outcome", "read_at")
             .first()
         )
         successful = (
             SmsCreditReading.objects.filter(outcome=SmsCreditReading.Outcome.READ)
             .order_by("-started_at", "-id")
-            .values(
-                "credit",
-                "read_at",
-                "live_outcome",
-                "live_synced_at",
-                "archive_outcome",
-                "archive_synced_at",
-            )
+            .values("credit", "read_at", "live_outcome", "live_synced_at")
             .first()
         )
-        last_archive_outcome = (
+        latest_live_sync = (
+            SmsCreditReading.objects.filter(live_synced_at__isnull=False)
+            .order_by("-live_synced_at", "-id")
+            .values_list("live_synced_at", flat=True)
+            .first()
+        )
+        latest_archive_attempt = (
+            SmsCreditReading.objects.filter(archive_attempted_at__isnull=False)
+            .order_by("-archive_attempted_at", "-id")
+            .values("archive_outcome", "archive_attempted_at", "archive_next_page")
+            .first()
+        )
+        latest_archive_result = (
             SmsCreditReading.objects.filter(
-                outcome=SmsCreditReading.Outcome.READ,
                 archive_outcome__in=[
                     SmsCreditReading.Outcome.READ,
                     SmsCreditReading.Outcome.FAILED,
-                ],
+                ]
             )
             .order_by("-started_at", "-id")
-            .values_list("archive_outcome", flat=True)
+            .values("archive_outcome", "archive_next_page")
             .first()
         )
+        latest_archive_sync = (
+            SmsCreditReading.objects.filter(archive_synced_at__isnull=False)
+            .order_by("-archive_synced_at", "-id")
+            .values_list("archive_synced_at", flat=True)
+            .first()
+        )
+        if latest:
+            last_reading_at = latest["read_at"]
         if successful:
             credit = successful["credit"]
             read_at = successful["read_at"]
-            live_synced_at = successful["live_synced_at"]
-            archive_synced_at = successful["archive_synced_at"]
-        if latest == SmsCreditReading.Outcome.FAILED:
+            live_outcome = successful["live_outcome"]
+        live_synced_at = latest_live_sync
+        archive_synced_at = latest_archive_sync
+        if latest_archive_attempt:
+            archive_attempted_at = latest_archive_attempt["archive_attempted_at"]
+            archive_outcome = latest_archive_attempt["archive_outcome"]
+            archive_next_page = latest_archive_attempt["archive_next_page"]
+            archive_in_progress = (
+                archive_outcome == ""
+                and archive_attempted_at is not None
+                and (now - archive_attempted_at) < ARCHIVE_SYNC_INTERVAL
+            )
+            if archive_in_progress and latest_archive_result:
+                archive_outcome = latest_archive_result["archive_outcome"]
+        elif latest_archive_result:
+            archive_outcome = latest_archive_result["archive_outcome"]
+            archive_next_page = latest_archive_result["archive_next_page"]
+
+        last_attempt = archive_attempted_at or archive_synced_at
+        archive_in_cooldown = (
+            last_attempt is not None and (now - last_attempt) < ARCHIVE_SYNC_INTERVAL
+        )
+
+        if latest and latest["outcome"] == SmsCreditReading.Outcome.FAILED:
             provider_error = "failed"
         elif read_at is None or now - read_at >= PROVIDER_MAX_AGE:
             provider_error = "stale"
@@ -199,13 +240,15 @@ def usage() -> dict[str, Any]:
             low_credit = True
 
         if not provider_error and successful:
-            if successful["live_outcome"] == SmsCreditReading.Outcome.FAILED:
+            if live_outcome == SmsCreditReading.Outcome.FAILED:
                 report_error = "failed"
             elif live_synced_at is None or now - live_synced_at >= PROVIDER_MAX_AGE:
                 report_error = "stale"
-            elif last_archive_outcome == SmsCreditReading.Outcome.FAILED:
+            elif archive_outcome == SmsCreditReading.Outcome.FAILED:
                 report_error = "archive_failed"
-            elif archive_synced_at is None or now - archive_synced_at >= ARCHIVE_MAX_AGE:
+            elif not archive_in_progress and (
+                archive_synced_at is None or now - archive_synced_at >= ARCHIVE_MAX_AGE
+            ):
                 report_error = "archive_stale"
 
     warning = low_credit or daily_warning or bool(report_error)
@@ -216,8 +259,15 @@ def usage() -> dict[str, Any]:
         "credit_low_threshold": LOW_CREDIT,
         "low_credit": low_credit,
         "provider_read_at": read_at,
+        "last_reading_at": last_reading_at,
+        "live_outcome": live_outcome,
         "live_synced_at": live_synced_at,
+        "archive_outcome": archive_outcome,
         "archive_synced_at": archive_synced_at,
+        "archive_attempted_at": archive_attempted_at,
+        "archive_next_page": archive_next_page,
+        "archive_in_progress": archive_in_progress,
+        "archive_in_cooldown": archive_in_cooldown,
         "provider_error": provider_error,
         "report_error": report_error,
         "daily_used": daily_used,
