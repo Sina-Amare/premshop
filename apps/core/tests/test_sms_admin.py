@@ -54,6 +54,13 @@ def test_sms_admin_search_hashes_mobile_and_stays_read_only(client):
     assert raw_query.context["cl"].result_count == 0
     assert PHONE not in raw_query.content.decode()
 
+    valid_hash = sms_log.phone_fingerprint(PHONE)
+    for query in (f"?q={PHONE}&q={valid_hash}", f"?q={valid_hash}&q={PHONE}"):
+        repeated = client.get(url + query)
+        assert repeated.status_code == 200
+        assert repeated.context["cl"].result_count == 0
+        assert PHONE not in repeated.content.decode()
+
     detail = client.get(reverse("admin:core_smsattempt_change", args=[row.pk]))
     assert detail.status_code == 200
     assert row.recipient_hash not in detail.content.decode()
@@ -89,6 +96,24 @@ def test_sms_banner_respects_view_smsattempt_permission_and_tones(client, settin
         staff_client(client, "09120000092", "view_smsattempt")
         index_low = client.get(reverse("admin:index"))
         assert 'data-sms-quota data-panel-notice="warning"' in index_low.content.decode()
+
+    # Low credit (49) AND failed archive must show BOTH the top-up prompt and the archive error.
+    with travel(NOW + timedelta(seconds=30), tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(seconds=30),
+            read_at=NOW + timedelta(seconds=30),
+            credit=Decimal("49.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(seconds=30),
+            archive_outcome=SmsCreditReading.Outcome.FAILED,
+            archive_attempted_at=NOW + timedelta(seconds=30),
+        )
+        index_both = client.get(reverse("admin:index"))
+        body_both = index_both.content.decode()
+        assert 'data-sms-quota data-panel-notice="warning"' in body_both
+        assert "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." in body_both
+        assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." in body_both
 
     # Healthy credit (> 50) with fresh reports: quiet on index, info card on SMS changelist.
     with travel(NOW + timedelta(minutes=1), tick=False):

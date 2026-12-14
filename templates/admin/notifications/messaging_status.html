@@ -116,13 +116,21 @@
   {% else %}
     {% if sms_section.quota.daily_exhausted %}
     <p class="report-result" data-tone="problem">{% translate "سقف روزانه‌ی پیامک فروشگاه پر شده است. تا آزاد شدن آن پیامکی فرستاده نمی‌شود." %}</p>
-    {% elif sms_section.quota.provider_error == "empty" %}
+    {% endif %}
+    {% if sms_section.quota.provider_error == "empty" %}
     <p class="report-result" data-tone="problem">{% translate "اعتبار SMS.ir تمام شده است. تا شارژ نشود، پیامکی فرستاده نمی‌شود." %}</p>
     {% elif sms_section.quota.provider_error == "failed" %}
     <p class="report-result" data-tone="problem">{% translate "آخرین بار نتوانستیم وضعیت SMS.ir را بخوانیم." %}</p>
     {% elif sms_section.quota.provider_error == "stale" %}
     <p class="report-result" data-tone="problem">{% translate "وضعیت SMS.ir به‌روز نیست." %}</p>
-    {% elif sms_section.quota.report_error == "failed" %}
+    {% endif %}
+    {% if sms_section.quota.low_credit %}
+    <p class="report-result" data-tone="attention">{% translate "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." %}</p>
+    {% endif %}
+    {% if sms_section.quota.daily_warning %}
+    <p class="report-result" data-tone="attention">{% translate "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است." %}</p>
+    {% endif %}
+    {% if sms_section.quota.report_error == "failed" %}
     <p class="report-result" data-tone="attention">{% translate "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم." %}</p>
     {% elif sms_section.quota.report_error == "stale" %}
     <p class="report-result" data-tone="attention">{% translate "گزارش تحویل SMS.ir به‌روز نیست." %}</p>
@@ -130,10 +138,6 @@
     <p class="report-result" data-tone="attention">{% translate "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." %}</p>
     {% elif sms_section.quota.report_error == "archive_stale" %}
     <p class="report-result" data-tone="attention">{% translate "آرشیو گزارش‌های SMS.ir به‌روز نیست." %}</p>
-    {% elif sms_section.quota.low_credit %}
-    <p class="report-result" data-tone="attention">{% translate "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." %}</p>
-    {% elif sms_section.quota.daily_warning %}
-    <p class="report-result" data-tone="attention">{% translate "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است." %}</p>
     {% endif %}
 
   <div class="panel-stats report-money status-kpis">

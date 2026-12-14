@@ -85,12 +85,12 @@ def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
         return "problem", _("اعتبار تمام شده")
     if quota.get("provider_error"):
         return "problem", _("نیاز به رسیدگی")
-    if quota.get("report_error"):
-        return "attention", _("گزارش تحویل به‌روز نیست")
     if quota.get("low_credit"):
         return "attention", _("اعتبار کم")
     if quota.get("daily_warning"):
         return "attention", _("مصرف روزانه بالا")
+    if quota.get("report_error"):
+        return "attention", _("گزارش تحویل به‌روز نیست")
     return "done", _("عادی")
 
 

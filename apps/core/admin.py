@@ -254,14 +254,18 @@ class SmsAttemptAdmin(ModelAdmin):
             return HttpResponseRedirect(
                 request.path + "?" + urlencode({"q": phone_fingerprint(raw)})
             )
-        raw_q = request.GET.get("q")
-        if raw_q is not None and raw_q != "" and not _HEX64.fullmatch(raw_q):
-            cleaned = request.GET.copy()
-            cleaned.pop("q", None)
-            cleaned._mutable = False
-            cast_req: Any = request
-            cast_req.GET = cleaned
-            cast_req._sms_invalid_search = True
+        if "q" in request.GET:
+            raw_values = request.GET.getlist("q")
+            valid_single = len(raw_values) == 1 and (
+                raw_values[0] == "" or bool(_HEX64.fullmatch(raw_values[0]))
+            )
+            if not valid_single:
+                cleaned = request.GET.copy()
+                cleaned.pop("q", None)
+                cleaned._mutable = False
+                cast_req: Any = request
+                cast_req.GET = cleaned
+                cast_req._sms_invalid_search = True
         return super().changelist_view(request, extra_context)
 
     def get_search_results(
