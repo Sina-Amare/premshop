@@ -83,3 +83,117 @@ class MailCycleReading(models.Model):
 
     def __str__(self) -> str:
         return f"{self.read_at.isoformat()} · {self.outcome}"
+
+
+class SmsAttempt(models.Model):
+    class Kind(models.TextChoices):
+        LOGIN_CODE = "login_code", _("کد ورود")
+        DELIVERY_CODE = "delivery_code", _("کد دیدن اطلاعات تحویل")
+        PROVIDER_SYNC = "provider_sync", _("گزارش سرویس پیامک")
+
+    class Mode(models.TextChoices):
+        VERIFY = "verify", _("قالب خدماتی")
+        BULK = "bulk", _("خط اختصاصی")
+        UNKNOWN = "unknown", _("نامشخص")
+
+    class Status(models.TextChoices):
+        IN_FLIGHT = "in_flight", _("در حال ارسال")
+        ACCEPTED = "accepted", _("سرویس پیامک پذیرفت")
+        REJECTED = "rejected", _("ارسال ناموفق")
+        UNCERTAIN = "uncertain", _("نتیجه نامشخص")
+        BLOCKED = "blocked", _("سقف روزانه پر بود")
+
+    class DeliveryState(models.IntegerChoices):
+        DELIVERED = 1, _("رسیده به گوشی")
+        UNDELIVERED = 2, _("نرسیده به گوشی")
+        PROCESSING = 3, _("در صف مخابرات")
+        NOT_REACHED_TELECOM = 4, _("نرسیده به مخابرات")
+        REACHED_TELECOM = 5, _("رسیده به مخابرات")
+        FAILED = 6, _("خطای ارسال")
+        BLACKLISTED = 7, _("لیست سیاه مخابرات")
+
+    kind = models.CharField(_("نوع پیامک"), max_length=24, choices=Kind)
+    mode = models.CharField(_("روش ارسال"), max_length=12, choices=Mode, default=Mode.UNKNOWN)
+    recipient_hash = models.CharField(
+        _("اثر انگشت گیرنده"), max_length=64, db_index=True, blank=True
+    )
+    created_at = models.DateTimeField(_("زمان درخواست"), default=timezone.now, db_index=True)
+    completed_at = models.DateTimeField(_("زمان ثبت نتیجه"), null=True, blank=True)
+    status = models.CharField(_("نتیجه"), max_length=12, choices=Status, default=Status.IN_FLIGHT)
+    http_status = models.PositiveSmallIntegerField(_("کد پاسخ HTTP"), null=True, blank=True)
+    provider_status = models.SmallIntegerField(_("کد پاسخ SMS.ir"), null=True, blank=True)
+    message_id = models.BigIntegerField(_("شناسه‌ی پیامک"), null=True, blank=True)
+    delivery_state = models.PositiveSmallIntegerField(
+        _("وضعیت تحویل"), choices=DeliveryState, null=True, blank=True
+    )
+    delivery_at = models.DateTimeField(_("زمان تحویل"), null=True, blank=True)
+    cost = models.DecimalField(
+        _("هزینه (اعتبار)"), max_digits=8, decimal_places=2, null=True, blank=True
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        verbose_name = _("سابقه‌ی ارسال پیامک")
+        verbose_name_plural = _("سابقه‌ی ارسال پیامک‌ها")
+        indexes = [models.Index(fields=["created_at", "status"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["login_code", "delivery_code", "provider_sync"]),
+                name="sms_attempt_known_kind",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=["verify", "bulk", "unknown"]),
+                name="sms_attempt_known_mode",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    status__in=["in_flight", "accepted", "rejected", "uncertain", "blocked"]
+                ),
+                name="sms_attempt_known_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(delivery_state__isnull=True)
+                | models.Q(delivery_state__in=[1, 2, 3, 4, 5, 6, 7]),
+                name="sms_attempt_known_delivery_state",
+            ),
+            models.UniqueConstraint(
+                fields=["message_id"],
+                condition=models.Q(message_id__isnull=False),
+                name="sms_attempt_unique_message_id",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} {to_panel_digits(self.pk)}"
+
+
+class SmsCreditReading(models.Model):
+    class Outcome(models.TextChoices):
+        READ = "read"
+        FAILED = "failed"
+
+    class ArchiveOutcome(models.TextChoices):
+        READ = "read"
+        PAUSED = "paused"
+        PARTIAL = "partial"
+        FAILED = "failed"
+
+    started_at = models.DateTimeField(db_index=True)
+    read_at = models.DateTimeField()
+    credit = models.DecimalField(max_digits=12, decimal_places=2, null=True)
+    outcome = models.CharField(max_length=6, choices=Outcome, default=Outcome.READ)
+    live_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
+    live_synced_at = models.DateTimeField(null=True)
+    archive_outcome = models.CharField(max_length=8, choices=ArchiveOutcome, blank=True, default="")
+    archive_synced_at = models.DateTimeField(null=True)
+    archive_attempted_at = models.DateTimeField(null=True)
+    archive_next_page = models.PositiveSmallIntegerField(null=True)
+    archive_window_from = models.BigIntegerField(null=True)
+    archive_window_to = models.BigIntegerField(null=True)
+    archive_window_opened_at = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["-started_at", "-id"])]
+
+    def __str__(self) -> str:
+        return f"{self.read_at.isoformat()} · {self.outcome}"

@@ -1,0 +1,14 @@
+{% extends "admin/change_list.html" %}
+{% load i18n %}
+{% block search %}
+<form id="changelist-search" class="mail-search" method="post" action="{{ request.path }}" role="search" novalidate>
+{% csrf_token %}
+<label for="searchbar">{% translate "جستجو با شماره‌ی کامل موبایل" %}</label>
+<div class="mail-search__box">
+<input type="tel" name="recipient" id="searchbar" dir="ltr" autocomplete="off" data-format="phone" class="border border-base-200 rounded-default min-w-0 grow px-3" aria-describedby="sms-search-help">
+<button type="submit" class="order-input-action">{% translate "جستجو" %}</button>
+</div>
+<p id="sms-search-help">{% translate "شماره‌ی موبایل در این گزارش ذخیره نمی‌شود. «سرویس پیامک پذیرفت» یعنی پیامک به سرویس پیامک رسیده است، نه لزوماً به گوشی گیرنده." %}</p>
+{% if cl.query %}<a class="mail-search__reset" href="{{ request.path }}">{% translate "نمایش همه" %}</a>{% endif %}
+</form>
+{% endblock %}

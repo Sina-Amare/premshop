@@ -16,11 +16,13 @@ whose text would tell the customer someone is signing in.
 from __future__ import annotations
 
 import json
+from decimal import Decimal, InvalidOperation
 from http.client import HTTPSConnection
 from typing import Any
 
 from django.conf import settings
 from django.template.loader import render_to_string
+from django.utils import timezone
 
 HOST = "api.sms.ir"
 TIMEOUT = 10
@@ -39,8 +41,37 @@ class SmsNotSent(Exception):
         self.provider_status = provider_status
 
 
+def _parse_send_data(payload: Any) -> tuple[int | None, Decimal | None]:
+    if not isinstance(payload, dict):
+        return None, None
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return None, None
+    message_id: int | None = None
+    raw_id = data.get("messageId")
+    if type(raw_id) is int and raw_id > 0:
+        message_id = raw_id
+    else:
+        raw_ids = data.get("messageIds")
+        if isinstance(raw_ids, list) and raw_ids and type(raw_ids[0]) is int and raw_ids[0] > 0:
+            message_id = raw_ids[0]
+    cost: Decimal | None = None
+    raw_cost = data.get("cost")
+    if raw_cost is not None and not isinstance(raw_cost, bool):
+        try:
+            parsed = Decimal(str(raw_cost))
+            if parsed.is_finite() and Decimal(0) <= parsed <= Decimal("999999.99"):
+                cost = parsed.quantize(Decimal("0.01"))
+        except InvalidOperation:
+            cost = None
+    return message_id, cost
+
+
 def send_code(mobile: str, code: str, *, kind: str = "login_code") -> None:
     """Send a sign-in or delivery code to an `09…` number, or raise SmsNotSent."""
+    from apps.core import sms_log
+    from apps.core.models import SmsAttempt
+
     text = render_to_string(f"sms/{kind}.txt", {"code": code}).strip()
     if settings.SMS_BACKEND == "fake":
         outbox.append((mobile, text))
@@ -48,29 +79,53 @@ def send_code(mobile: str, code: str, *, kind: str = "login_code") -> None:
     if not settings.SMS_IR_API_KEY:
         raise SmsNotSent(None)
     template = getattr(settings, TEMPLATE_SETTINGS[kind])
+    started_at = timezone.now()
     if template:
-        _post(
-            "/v1/send/verify",
-            {
-                "mobile": mobile,
-                "templateId": int(template),
-                "parameters": [{"name": "CODE", "value": code}],
-            },
-        )
+        mode = SmsAttempt.Mode.VERIFY
+        path = "/v1/send/verify"
+        body: dict[str, Any] = {
+            "mobile": mobile,
+            "templateId": int(template),
+            "parameters": [{"name": "CODE", "value": code}],
+        }
     elif not settings.SMS_IR_LINE_NUMBER:
         raise SmsNotSent(None)
     else:
-        _post(
-            "/v1/send/bulk",
-            {
-                "lineNumber": int(settings.SMS_IR_LINE_NUMBER),
-                "messageText": text,
-                "mobiles": [mobile],
-            },
+        mode = SmsAttempt.Mode.BULK
+        path = "/v1/send/bulk"
+        body = {
+            "lineNumber": int(settings.SMS_IR_LINE_NUMBER),
+            "messageText": text,
+            "mobiles": [mobile],
+        }
+    try:
+        message_id, cost = _post(path, body)
+    except SmsNotSent as error:
+        status = SmsAttempt.Status.UNCERTAIN if error.status is None else SmsAttempt.Status.REJECTED
+        sms_log.record_attempt(
+            mobile,
+            kind=kind,
+            mode=mode,
+            status=status,
+            http_status=error.status,
+            provider_status=error.provider_status,
+            started_at=started_at,
         )
+        raise
+    sms_log.record_attempt(
+        mobile,
+        kind=kind,
+        mode=mode,
+        status=SmsAttempt.Status.ACCEPTED,
+        http_status=200,
+        provider_status=1,
+        message_id=message_id,
+        cost=cost,
+        started_at=started_at,
+    )
 
 
-def _post(path: str, body: dict[str, Any]) -> None:
+def _post(path: str, body: dict[str, Any]) -> tuple[int | None, Decimal | None]:
     connection = HTTPSConnection(HOST, timeout=TIMEOUT)
     try:
         connection.request(
@@ -90,8 +145,10 @@ def _post(path: str, body: dict[str, Any]) -> None:
     finally:
         connection.close()
     try:
-        status = json.loads(raw).get("status")
+        parsed = json.loads(raw)
+        status = parsed.get("status")
     except Exception:  # noqa: BLE001 - a gateway's error page, or a reply of another shape
         raise SmsNotSent(response.status) from None
     if response.status != 200 or status != 1:
         raise SmsNotSent(response.status, status if isinstance(status, int) else None)
+    return _parse_send_data(parsed)

@@ -1,16 +1,21 @@
-from typing import Any
+from typing import Any, cast
 
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, HttpResponseRedirect
 from django.template.defaultfilters import linebreaksbr
+from django.template.response import TemplateResponse
+from django.urls import URLPattern, path
 from django.utils import timezone
 from django.utils.html import format_html, strip_tags
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
+from apps.accounts.models import User
 from apps.core.admin import detail_fields
 from apps.core.formatting import panel_moment, to_latin_digits, to_panel_digits
+from apps.notifications import status as messaging_status
 from apps.notifications.models import ConfirmationSweep, Notification
 
 
@@ -114,3 +119,92 @@ class NotificationAdmin(ModelAdmin):
 
     def has_delete_permission(self, request: HttpRequest, obj: Notification | None = None) -> bool:
         return False
+
+    def get_urls(self) -> list[URLPattern]:
+        return [
+            path(
+                "status/",
+                self.admin_site.admin_view(self.messaging_status_view),
+                name="notifications_messaging_status",
+            ),
+            *super().get_urls(),
+        ]
+
+    def messaging_status_view(self, request: HttpRequest) -> HttpResponse:
+        user = cast(User, request.user)
+        sees_email = user.has_perm("core.view_mailattempt")
+        sees_sms = user.has_perm("core.view_smsattempt")
+        sees_notifications = user.has_perm("notifications.view_notification")
+        if not (sees_email or sees_sms or sees_notifications):
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        raw_period = (
+            request.POST.get("period", "")
+            if request.method == "POST"
+            else request.GET.get("period", "")
+        )
+        period = (
+            raw_period
+            if raw_period in messaging_status.PERIODS
+            else messaging_status.DEFAULT_PERIOD
+        )
+        if request.method == "POST":
+            outcome = messaging_status.refresh_providers(user)
+            if not outcome["eligible"]:
+                messages.info(request, _("سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."))
+            elif not outcome["queued"] and not outcome["failed"]:
+                messages.info(
+                    request,
+                    _(
+                        "همین الان درخواست به‌روزرسانی ثبت شده است. یک دقیقه دیگر دوباره امتحان کنید."
+                    ),
+                )
+            elif outcome["queued"] and not outcome["failed"]:
+                messages.info(
+                    request,
+                    _(
+                        "درخواست به‌روزرسانی در صف پس‌زمینه ثبت شد. چند ثانیه بعد صفحه را دوباره بارگذاری کنید."
+                    ),
+                )
+            elif outcome["queued"] and outcome["failed"]:
+                messages.warning(
+                    request,
+                    _("فقط بخشی از درخواست‌های به‌روزرسانی در صف ثبت شد. وضعیت هر بخش را ببینید."),
+                )
+            else:
+                messages.error(
+                    request,
+                    _("ثبت درخواست به‌روزرسانی در صف ناموفق بود. کمی بعد دوباره امتحان کنید."),
+                )
+            target = (
+                request.path
+                if not raw_period or raw_period not in messaging_status.PERIODS
+                else f"{request.path}?period={period}"
+            )
+            return HttpResponseRedirect(target)
+        base = self.admin_site.each_context(request)
+        start = messaging_status.period_start(period, timezone.now())
+        context: dict[str, Any] = {
+            **base,
+            "opts": self.opts,
+            "title": _("وضعیت ارسال‌ها"),
+            "periods": [(key, label) for key, (label, _days) in messaging_status.PERIODS.items()],
+            "period": period,
+            "start": start,
+            "email_section": (
+                messaging_status.email_section(start, base.get("mail_quota") or {})
+                if sees_email
+                else None
+            ),
+            "sms_section": (
+                messaging_status.sms_section(start, base.get("sms_quota") or {})
+                if sees_sms
+                else None
+            ),
+            "notifications_section": (
+                messaging_status.notifications_section(start) if sees_notifications else None
+            ),
+            "row_limit": messaging_status.RECENT_ROWS,
+        }
+        return TemplateResponse(request, "admin/notifications/messaging_status.html", context)

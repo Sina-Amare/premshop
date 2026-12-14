@@ -180,3 +180,18 @@ def panel_moment(value: datetime, *, seconds: bool = False) -> str:
     local = timezone.localtime(value) if timezone.is_aware(value) else value
     clock = to_panel_digits(local.strftime("%H:%M:%S" if seconds else "%H:%M"))
     return f"{panel_jalali(local)}{', ' if panel_is_english() else '، '}{clock}"
+
+
+def panel_decimal(value: Decimal | int | float | None) -> str:
+    """Format a credit or count with thousands separators and no trailing zero decimals."""
+    if value is None:
+        return "—"
+    dec = value if isinstance(value, Decimal) else Decimal(str(value))
+    sign = "-" if dec < 0 else ""
+    whole, _, frac = f"{abs(dec):.2f}".partition(".")
+    frac = frac.rstrip("0")
+    formatted = f"{sign}{int(whole):,}"
+    if frac:
+        sep = "." if panel_is_english() else "٫"
+        formatted = f"{formatted}{sep}{frac}"
+    return to_panel_digits(formatted)

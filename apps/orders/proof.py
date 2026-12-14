@@ -83,11 +83,15 @@ def _instead(email: str) -> str:
     return "کد را به ایمیل سفارش بگیرید." if email else "به پشتیبانی پیام بدهید."
 
 
+class _ShopSmsBudgetFull(ValidationError):
+    """Raised inside the order lock so the blocked SMS row is recorded after rollback."""
+
+
 def _sms_budget(phone: str, *, email: str) -> None:
     """Delivery codes spend the sign-in SMS's daily budgets: each one is paid for."""
     then = _instead(email)
     if not ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop"):
-        raise ValidationError(f"فعلاً نمی‌توانیم کد را پیامک کنیم. {then}")
+        raise _ShopSmsBudgetFull(f"فعلاً نمی‌توانیم کد را پیامک کنیم. {then}")
     if not ratelimit.remaining(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone):
         daily = to_persian_digits(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY.times)
         raise ValidationError(f"برای این شماره در ۲۴ ساعت فقط {daily} کد پیامک می‌کنیم. {then}")
@@ -137,18 +141,26 @@ def request_code(
     """Send a code to the order's email or, with channel "sms", to the account's number."""
     if channel not in ("email", "sms"):
         raise ValidationError(UNSENT)
-    with transaction.atomic():
-        order, _ = locked_order(order_id, actor)
-        subject = _subject(order, session_key)
-        email, _ = email_for(order)
-        to = email if channel == "email" else phone_for(order)
-        if not to:
-            raise ValidationError(
-                NO_EMAIL if channel == "email" else f"{NO_PHONE} {_instead(email)}"
-            )
-        if channel == "sms":
-            _sms_budget(to, email=email)
-        _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITS)
+    blocked_phone = ""
+    try:
+        with transaction.atomic():
+            order, _ = locked_order(order_id, actor)
+            subject = _subject(order, session_key)
+            email, _ = email_for(order)
+            to = email if channel == "email" else phone_for(order)
+            if not to:
+                raise ValidationError(
+                    NO_EMAIL if channel == "email" else f"{NO_PHONE} {_instead(email)}"
+                )
+            if channel == "sms":
+                blocked_phone = to
+                _sms_budget(to, email=email)
+            _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITS)
+    except _ShopSmsBudgetFull:
+        from apps.core import sms_log
+
+        sms_log.record_blocked(blocked_phone, kind="delivery_code")
+        raise
     code = otp._new_code()
     if channel == "sms":
         try:
