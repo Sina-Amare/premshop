@@ -4019,3 +4019,9 @@ msgstr "Email provider readings"
 
 msgid "وضعیت خواندن سرویس پیامک"
 msgstr "SMS provider readings"
+
+msgid "ناقص (بیش از ۵۰۰۰ پیامک)"
+msgstr "Partial (over 5,000 SMS)"
+
+msgid "آرشیو ۳۰ روزه‌ی SMS.ir بیش از ۵۰۰۰ پیامک دارد و فقط ۵۰۰۰ مورد جدیدتر خوانده شد."
+msgstr "SMS.ir's 30-day archive has over 5,000 messages; only the latest 5,000 were synced."

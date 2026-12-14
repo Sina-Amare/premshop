@@ -332,6 +332,26 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
     assert readings2["archive"]["tone"] == "attention"
     assert "در انتظار ادامه‌ی صفحه‌ها" in resp2.content.decode()
 
+    # Archive capped at 5,000 rows reports a terminal partial state and warning banner.
+    with travel(NOW + timedelta(minutes=32), tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(minutes=32),
+            read_at=NOW + timedelta(minutes=32),
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(minutes=32),
+            archive_outcome=SmsCreditReading.ArchiveOutcome.PARTIAL,
+            archive_attempted_at=NOW + timedelta(minutes=32),
+            archive_next_page=None,
+        )
+        resp3 = client.get(url)
+    readings3 = {item["key"]: item for item in resp3.context["sms_section"]["readings"]}
+    body3 = resp3.content.decode()
+    assert readings3["archive"]["tone"] == "attention"
+    assert "ناقص (بیش از ۵۰۰۰ پیامک)" in body3
+    assert "بیش از ۵۰۰۰ پیامک دارد" in body3
+
 
 @pytest.mark.django_db(transaction=True)
 def test_queued_refresh_resolves_after_huey_execution_without_hiding_failed_archive(

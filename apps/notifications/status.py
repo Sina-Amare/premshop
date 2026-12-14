@@ -178,7 +178,9 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
         archive_tone, archive_state = "progress", _("در انتظار به‌روزرسانی")
     elif archive_next_page is not None and archive_next_page >= 2:
         archive_tone, archive_state = "attention", _("در انتظار ادامه‌ی صفحه‌ها")
-    elif archive_outcome == SmsCreditReading.Outcome.FAILED:
+    elif archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL:
+        archive_tone, archive_state = "attention", _("ناقص (بیش از ۵۰۰۰ پیامک)")
+    elif archive_outcome == SmsCreditReading.ArchiveOutcome.FAILED:
         if quota.get("archive_in_cooldown"):
             archive_tone, archive_state = "problem", _("ناموفق (در انتظار نوبت بعدی)")
         else:

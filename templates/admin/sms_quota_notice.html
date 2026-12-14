@@ -14,6 +14,7 @@
 {% if sms_quota.report_error == "failed" %}<p class="mail-quota__state">{% translate "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم." %}</p>
 {% elif sms_quota.report_error == "stale" %}<p class="mail-quota__state">{% translate "گزارش تحویل SMS.ir به‌روز نیست." %}</p>
 {% elif sms_quota.report_error == "archive_failed" %}<p class="mail-quota__state">{% translate "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." %}</p>
+{% elif sms_quota.report_error == "archive_partial" %}<p class="mail-quota__state">{% translate "آرشیو ۳۰ روزه‌ی SMS.ir بیش از ۵۰۰۰ پیامک دارد و فقط ۵۰۰۰ مورد جدیدتر خوانده شد." %}</p>
 {% elif sms_quota.report_error == "archive_stale" %}<p class="mail-quota__state">{% translate "آرشیو گزارش‌های SMS.ir به‌روز نیست." %}</p>{% endif %}
 {% if not sms_quota.daily_exhausted and not sms_quota.provider_error and not sms_quota.low_credit and not sms_quota.daily_warning and not sms_quota.report_error %}<p class="mail-quota__state">{% translate "پیامک‌ها مثل همیشه فرستاده می‌شوند." %}</p>{% endif %}
 <table class="mail-quota__table">

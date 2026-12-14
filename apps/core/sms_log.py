@@ -190,8 +190,10 @@ def usage() -> dict[str, Any]:
         latest_archive_result = (
             SmsCreditReading.objects.filter(
                 archive_outcome__in=[
-                    SmsCreditReading.Outcome.READ,
-                    SmsCreditReading.Outcome.FAILED,
+                    SmsCreditReading.ArchiveOutcome.READ,
+                    SmsCreditReading.ArchiveOutcome.PAUSED,
+                    SmsCreditReading.ArchiveOutcome.PARTIAL,
+                    SmsCreditReading.ArchiveOutcome.FAILED,
                 ]
             )
             .order_by("-started_at", "-id")
@@ -251,8 +253,10 @@ def usage() -> dict[str, Any]:
                 report_error = "failed"
             elif live_stale:
                 report_error = "stale"
-            elif archive_outcome == SmsCreditReading.Outcome.FAILED:
+            elif archive_outcome == SmsCreditReading.ArchiveOutcome.FAILED:
                 report_error = "archive_failed"
+            elif archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL:
+                report_error = "archive_partial"
             elif archive_stale:
                 report_error = "archive_stale"
 

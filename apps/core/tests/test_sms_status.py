@@ -577,3 +577,119 @@ def test_archive_window_freezes_at_prior_tehran_day_and_survives_midnight_resume
     with travel(after_24h, tick=False):
         sms_status.poll()
     assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [1, 2, 3, 4, 5]
+
+
+def test_archive_5000_row_boundary_completes_without_restarting_and_flags_overflow(smsir):
+    from urllib.parse import parse_qs, urlsplit
+
+    from_ts, to_ts = sms_status._archive_window_bounds(NOW)
+    seen_pages: list[int] = []
+    page51_count = [0]
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        qs = parse_qs(urlsplit(path).query)
+        page = int(qs["pageNumber"][0])
+        seen_pages.append(page)
+        count = 100 if page <= 50 else (page51_count[0] if page == 51 else 0)
+        start = 80_000 + (page - 1) * 100
+        return (
+            200,
+            {
+                "status": 1,
+                "data": [
+                    {
+                        "messageId": start + i,
+                        "mobile": 9123456789,
+                        "sendDateTime": to_ts - (page * 100 + i),
+                        "deliveryState": 1,
+                        "cost": 1.0,
+                    }
+                    for i in range(count)
+                ],
+            },
+        )
+
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    # Case 1: Exactly 5,000 rows (page 50 full, page 51 empty).
+    SmsCreditReading.objects.create(
+        started_at=NOW - timedelta(minutes=20),
+        read_at=NOW - timedelta(minutes=20),
+        credit=Decimal("385.00"),
+        outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=NOW - timedelta(minutes=20),
+        archive_outcome=SmsCreditReading.Outcome.FAILED,
+        archive_attempted_at=NOW - timedelta(minutes=20),
+        archive_next_page=46,
+        archive_window_from=from_ts,
+        archive_window_to=to_ts,
+        archive_window_opened_at=NOW - timedelta(hours=2),
+    )
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is False
+    assert seen_pages == [46, 47, 48, 49, 50]
+    after_50 = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert after_50 is not None and after_50.archive_next_page == 51
+
+    # Next poll checks page 51 ONLY, sees 0 rows, and completes instead of restarting at page 1.
+    seen_pages.clear()
+    with travel(NOW + timedelta(minutes=16), tick=False):
+        assert sms_status.poll() is True
+    assert seen_pages == [51]
+    done = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert done is not None
+    assert done.archive_outcome == SmsCreditReading.Outcome.READ
+    assert done.archive_next_page is None
+
+    # Case 2: Resuming at page 49 with > 5,000 rows stops at page 51 (never asks for 52/53)
+    # and records a terminal partial outcome with cleared cursor.
+    page51_count[0] = 1
+    seen_pages.clear()
+    SmsCreditReading.objects.create(
+        started_at=NOW + timedelta(minutes=32),
+        read_at=NOW + timedelta(minutes=32),
+        credit=Decimal("385.00"),
+        outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=NOW + timedelta(minutes=32),
+        archive_outcome=SmsCreditReading.Outcome.FAILED,
+        archive_attempted_at=NOW + timedelta(minutes=32),
+        archive_next_page=49,
+        archive_window_from=from_ts,
+        archive_window_to=to_ts,
+        archive_window_opened_at=NOW,
+    )
+    with travel(NOW + timedelta(minutes=48), tick=False):
+        assert sms_status.poll() is False
+        state = sms_log.usage()
+    assert seen_pages == [49, 50, 51]
+    overflow = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert overflow is not None
+    assert overflow.archive_outcome == "partial"
+    assert overflow.archive_next_page is None
+    assert state["report_error"] == "archive_partial"
+
+    # Case 3: HTTP 429 on page 51 completion check retains cursor 51 for retry.
+    seen_pages.clear()
+    SmsCreditReading.objects.create(
+        started_at=NOW + timedelta(minutes=64),
+        read_at=NOW + timedelta(minutes=64),
+        credit=Decimal("385.00"),
+        outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=NOW + timedelta(minutes=64),
+        archive_outcome=SmsCreditReading.Outcome.FAILED,
+        archive_attempted_at=NOW + timedelta(minutes=64),
+        archive_next_page=51,
+        archive_window_from=from_ts,
+        archive_window_to=to_ts,
+        archive_window_opened_at=NOW,
+    )
+    smsir.routes["/v1/send/archive"] = (429, {"status": 20, "message": "rate limit"})
+    with travel(NOW + timedelta(minutes=80), tick=False):
+        assert sms_status.poll() is False
+    retried = SmsCreditReading.objects.order_by("-started_at", "-id").first()
+    assert retried is not None
+    assert retried.archive_outcome == SmsCreditReading.Outcome.FAILED
+    assert retried.archive_next_page == 51

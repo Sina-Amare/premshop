@@ -130,20 +130,37 @@ def _fetch_report_page(path: str, key: str) -> tuple[list[dict[str, Any]] | None
 
 
 def _fetch_paginated_report(
-    base_path: str, key: str, *, start_page: int = 1, max_pages: int
-) -> tuple[list[dict[str, Any]], bool, int | None]:
-    """Read bounded pages of 100 items, returning `(rows, completed, next_page)`."""
+    base_path: str,
+    key: str,
+    *,
+    start_page: int = 1,
+    max_pages: int,
+    max_total_pages: int | None = None,
+) -> tuple[list[dict[str, Any]], str, int | None]:
+    """Read bounded pages of 100 items, returning `(rows, state, next_page)`.
+
+    `state` is `"complete"`, `"paused"`, `"partial"`, or `"failed"`. When
+    `max_total_pages` is set, page `max_total_pages + 1` is a final completion
+    check: empty confirms completion, while any row reports `"partial"`.
+    """
     sep = "&" if "?" in base_path else "?"
     collected: list[dict[str, Any]] = []
-    for page in range(start_page, start_page + max_pages):
+    end_page = start_page + max_pages - 1
+    if max_total_pages is not None:
+        end_page = min(end_page, max_total_pages + 1)
+    for page in range(start_page, end_page + 1):
         path = f"{base_path}{sep}pageSize={PAGE_SIZE}&pageNumber={page}"
         rows, raw_count = _fetch_report_page(path, key)
         if rows is None:
-            return collected, False, page
+            return collected, "failed", page
+        if max_total_pages is not None and page > max_total_pages:
+            if raw_count == 0:
+                return collected, "complete", None
+            return collected, "partial", None
         collected.extend(rows)
         if raw_count < PAGE_SIZE:
-            return collected, True, None
-    return collected, False, start_page + max_pages
+            return collected, "complete", None
+    return collected, "paused", end_page + 1
 
 
 def _upsert_provider_rows(rows: list[dict[str, Any]]) -> None:
@@ -271,7 +288,7 @@ def _claim_poll_reading(
             )
             if (
                 resume_page is not None
-                and 2 <= resume_page <= MAX_ARCHIVE_TOTAL_PAGES
+                and 2 <= resume_page <= MAX_ARCHIVE_TOTAL_PAGES + 1
                 and resume_from is not None
                 and resume_to is not None
                 and resume_opened_at is not None
@@ -331,11 +348,11 @@ def poll() -> bool:
         )
         return False
 
-    live_rows, live_fetched_ok, _ = _fetch_paginated_report(
+    live_rows, live_state, _ = _fetch_paginated_report(
         "/v1/send/live", key, max_pages=MAX_LIVE_PAGES
     )
     live_saved_ok = _save_report_rows(live_rows)
-    live_ok = live_fetched_ok and live_saved_ok
+    live_ok = live_state == "complete" and live_saved_ok
     live_outcome = SmsCreditReading.Outcome.READ if live_ok else SmsCreditReading.Outcome.FAILED
 
     (
@@ -354,24 +371,31 @@ def poll() -> bool:
         return live_ok and archive_healthy_when_skipped
 
     archive_ok = False
-    archive_outcome = SmsCreditReading.Outcome.FAILED
+    archive_outcome = SmsCreditReading.ArchiveOutcome.FAILED
     archive_synced_at = reading.archive_synced_at
     next_cursor_page: int | None = start_page if start_page >= 2 else None
     next_window_from: int | None = from_ts if start_page >= 2 else None
     next_window_to: int | None = to_ts if start_page >= 2 else None
     next_window_opened_at: datetime | None = window_opened_at if start_page >= 2 else None
     try:
-        archive_rows, archive_completed, next_page = _fetch_paginated_report(
+        archive_rows, archive_state, next_page = _fetch_paginated_report(
             f"/v1/send/archive?FromDate={from_ts}&ToDate={to_ts}",
             key,
             start_page=start_page,
             max_pages=MAX_ARCHIVE_PAGES,
+            max_total_pages=MAX_ARCHIVE_TOTAL_PAGES,
         )
         archive_saved_ok = _save_report_rows(archive_rows)
-        archive_ok = archive_completed and archive_saved_ok
+        archive_ok = archive_state == "complete" and archive_saved_ok
         if archive_ok:
-            archive_outcome = SmsCreditReading.Outcome.READ
+            archive_outcome = SmsCreditReading.ArchiveOutcome.READ
             archive_synced_at = timezone.now()
+            next_cursor_page = None
+            next_window_from = None
+            next_window_to = None
+            next_window_opened_at = None
+        elif archive_state == "partial" and archive_saved_ok:
+            archive_outcome = SmsCreditReading.ArchiveOutcome.PARTIAL
             next_cursor_page = None
             next_window_from = None
             next_window_to = None

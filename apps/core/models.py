@@ -172,13 +172,21 @@ class SmsCreditReading(models.Model):
         READ = "read"
         FAILED = "failed"
 
+    class ArchiveOutcome(models.TextChoices):
+        READ = "read"
+        PAUSED = "paused"
+        PARTIAL = "partial"
+        FAILED = "failed"
+
     started_at = models.DateTimeField(db_index=True)
     read_at = models.DateTimeField()
     credit = models.DecimalField(max_digits=12, decimal_places=2, null=True)
     outcome = models.CharField(max_length=6, choices=Outcome, default=Outcome.READ)
     live_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
     live_synced_at = models.DateTimeField(null=True)
-    archive_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
+    archive_outcome = models.CharField(
+        max_length=8, choices=ArchiveOutcome, blank=True, default=""
+    )
     archive_synced_at = models.DateTimeField(null=True)
     archive_attempted_at = models.DateTimeField(null=True)
     archive_next_page = models.PositiveSmallIntegerField(null=True)
