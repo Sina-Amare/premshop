@@ -184,6 +184,7 @@ class SmsCreditReading(models.Model):
     archive_next_page = models.PositiveSmallIntegerField(null=True)
     archive_window_from = models.BigIntegerField(null=True)
     archive_window_to = models.BigIntegerField(null=True)
+    archive_window_opened_at = models.DateTimeField(null=True)
 
     class Meta:
         indexes = [models.Index(fields=["-started_at", "-id"])]

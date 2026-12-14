@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException, HTTPSConnection
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import connection, transaction
@@ -28,6 +29,7 @@ ARCHIVE_SYNC_INTERVAL = timedelta(minutes=15)
 ARCHIVE_WINDOW = timedelta(days=30)
 ARCHIVE_CURSOR_MAX_AGE = timedelta(hours=24)
 ARCHIVE_CLAIM_LOCK_ID = 0x534D5341
+TEHRAN = ZoneInfo("Asia/Tehran")
 VALID_DELIVERY_STATES = frozenset(choice.value for choice in SmsAttempt.DeliveryState)
 MAX_CREDIT = Decimal("1000000000")
 MAX_COST = Decimal("999999.99")
@@ -212,13 +214,22 @@ def _save_report_rows(rows: list[dict[str, Any]]) -> bool:
         return False
 
 
+def _archive_window_bounds(now: datetime) -> tuple[int, int]:
+    """Return `(FromDate, ToDate)` covering 30 complete Tehran days before today."""
+    today = timezone.localtime(now, TEHRAN).date()
+    today_start = datetime.combine(today, time.min, TEHRAN)
+    window_start = datetime.combine(today - ARCHIVE_WINDOW, time.min, TEHRAN)
+    window_end = today_start - timedelta(seconds=1)
+    return int(window_start.timestamp()), int(window_end.timestamp())
+
+
 def _claim_poll_reading(
     *,
     started: datetime,
     credit: Decimal,
     live_outcome: str,
     live_ok: bool,
-) -> tuple[SmsCreditReading, bool, int, int, int, bool]:
+) -> tuple[SmsCreditReading, bool, int, int, datetime, int, bool]:
     """Persist the credit + live result and atomically claim the archive window before calling SMS.ir."""
     with transaction.atomic():
         if connection.vendor == "postgresql":
@@ -248,21 +259,26 @@ def _claim_poll_reading(
             last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
         )
 
-        from_ts = int((started - ARCHIVE_WINDOW).timestamp())
-        to_ts = int(started.timestamp())
+        from_ts, to_ts = _archive_window_bounds(started)
+        window_opened_at = started
         start_page = 1
         if should_sync_archive and latest_attempt is not None:
             resume_page = latest_attempt.archive_next_page
             resume_from = latest_attempt.archive_window_from
             resume_to = latest_attempt.archive_window_to
+            resume_opened_at = (
+                latest_attempt.archive_window_opened_at or latest_attempt.archive_attempted_at
+            )
             if (
                 resume_page is not None
                 and 2 <= resume_page <= MAX_ARCHIVE_TOTAL_PAGES
                 and resume_from is not None
                 and resume_to is not None
-                and 0 <= (started.timestamp() - resume_to) < ARCHIVE_CURSOR_MAX_AGE.total_seconds()
+                and resume_opened_at is not None
+                and timedelta(0) <= (started - resume_opened_at) < ARCHIVE_CURSOR_MAX_AGE
             ):
                 from_ts, to_ts, start_page = resume_from, resume_to, resume_page
+                window_opened_at = resume_opened_at
 
         reading = SmsCreditReading.objects.create(
             started_at=started,
@@ -277,6 +293,7 @@ def _claim_poll_reading(
             archive_next_page=start_page if should_sync_archive else None,
             archive_window_from=from_ts if should_sync_archive else None,
             archive_window_to=to_ts if should_sync_archive else None,
+            archive_window_opened_at=window_opened_at if should_sync_archive else None,
         )
         archive_healthy_when_skipped = (
             latest_attempt is not None
@@ -288,6 +305,7 @@ def _claim_poll_reading(
             should_sync_archive,
             from_ts,
             to_ts,
+            window_opened_at,
             start_page,
             archive_healthy_when_skipped,
         )
@@ -325,6 +343,7 @@ def poll() -> bool:
         should_sync_archive,
         from_ts,
         to_ts,
+        window_opened_at,
         start_page,
         archive_healthy_when_skipped,
     ) = _claim_poll_reading(
@@ -340,6 +359,7 @@ def poll() -> bool:
     next_cursor_page: int | None = start_page if start_page >= 2 else None
     next_window_from: int | None = from_ts if start_page >= 2 else None
     next_window_to: int | None = to_ts if start_page >= 2 else None
+    next_window_opened_at: datetime | None = window_opened_at if start_page >= 2 else None
     try:
         archive_rows, archive_completed, next_page = _fetch_paginated_report(
             f"/v1/send/archive?FromDate={from_ts}&ToDate={to_ts}",
@@ -355,16 +375,19 @@ def poll() -> bool:
             next_cursor_page = None
             next_window_from = None
             next_window_to = None
+            next_window_opened_at = None
         else:
             candidate = next_page if archive_saved_ok else start_page
             if candidate is not None and candidate >= 2:
                 next_cursor_page = candidate
                 next_window_from = from_ts
                 next_window_to = to_ts
+                next_window_opened_at = window_opened_at
             else:
                 next_cursor_page = None
                 next_window_from = None
                 next_window_to = None
+                next_window_opened_at = None
     finally:
         SmsCreditReading.objects.filter(pk=reading.pk).update(
             read_at=timezone.now(),
@@ -373,5 +396,6 @@ def poll() -> bool:
             archive_next_page=next_cursor_page,
             archive_window_from=next_window_from,
             archive_window_to=next_window_to,
+            archive_window_opened_at=next_window_opened_at,
         )
     return live_ok and archive_ok

@@ -463,3 +463,117 @@ def test_overlapping_polls_claim_archive_before_calling_provider(smsir):
     assert archive_calls == 1
     assert state["report_error"] == ""
     assert state["archive_synced_at"] is not None
+
+
+def test_archive_window_freezes_at_prior_tehran_day_and_survives_midnight_resume(smsir):
+    from datetime import time
+    from urllib.parse import parse_qs, urlsplit
+    from zoneinfo import ZoneInfo
+
+    tehran = ZoneInfo("Asia/Tehran")
+    pre_midnight = datetime(2026, 12, 14, 23, 55, tzinfo=tehran)
+    post_midnight = datetime(2026, 12, 15, 0, 11, tzinfo=tehran)
+    next_cycle = datetime(2026, 12, 15, 0, 27, tzinfo=tehran)
+    dec13_end = datetime(2026, 12, 13, 23, 59, 59, tzinfo=tehran)
+    dec14_end = datetime(2026, 12, 14, 23, 59, 59, tzinfo=tehran)
+
+    # 505 rows from Dec 13 plus 10 rows from Dec 14 that only enter archive after midnight.
+    dec13_rows = [
+        {
+            "messageId": 60_000 + i,
+            "mobile": 9123456789,
+            "sendDateTime": int((dec13_end - timedelta(seconds=i)).timestamp()),
+            "deliveryState": 1,
+            "cost": 1.0,
+        }
+        for i in range(505)
+    ]
+    dec14_rows = [
+        {
+            "messageId": 70_000 + i,
+            "mobile": 9123456789,
+            "sendDateTime": int((dec14_end - timedelta(minutes=i + 1)).timestamp()),
+            "deliveryState": 1,
+            "cost": 1.0,
+        }
+        for i in range(10)
+    ]
+    all_rows = sorted(dec14_rows + dec13_rows, key=lambda r: r["sendDateTime"], reverse=True)
+    current_clock = [pre_midnight]
+    seen_archive_queries: list[dict[str, list[str]]] = []
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        qs = parse_qs(urlsplit(path).query)
+        seen_archive_queries.append(qs)
+        from_ts = int(qs["FromDate"][0])
+        to_ts = int(qs["ToDate"][0])
+        page = int(qs["pageNumber"][0])
+        size = int(qs["pageSize"][0])
+        # Provider archive exposes only days strictly before the current Tehran day.
+        provider_cutoff = int(datetime.combine(current_clock[0].date(), time.min, tehran).timestamp())
+        eligible = [
+            row
+            for row in all_rows
+            if from_ts <= row["sendDateTime"] <= to_ts and row["sendDateTime"] < provider_cutoff
+        ]
+        start_idx = (page - 1) * size
+        return 200, {"status": 1, "data": eligible[start_idx : start_idx + size]}
+
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    # Run 1 before Tehran midnight reads pages 1..5 in the frozen prior-day window.
+    with travel(pre_midnight, tick=False):
+        assert sms_status.poll() is False
+    assert int(seen_archive_queries[0]["ToDate"][0]) == int(dec13_end.timestamp())
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [1, 2, 3, 4, 5]
+    assert SmsAttempt.objects.filter(message_id__gte=60_000, message_id__lt=70_000).count() == 500
+
+    # Run 2 at 00:11 Tehran (24h11m after dec13_end, only 16m after window open) resumes page 6
+    # without Dec 14 rows shifting the set, so all 505 Dec 13 rows are imported.
+    seen_archive_queries.clear()
+    current_clock[0] = post_midnight
+    with travel(post_midnight, tick=False):
+        assert sms_status.poll() is True
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [6]
+    assert int(seen_archive_queries[0]["ToDate"][0]) == int(dec13_end.timestamp())
+    assert SmsAttempt.objects.filter(message_id__gte=60_000, message_id__lt=70_000).count() == 505
+
+    # Next fresh archive cycle after completion opens the new prior-day window through Dec 14
+    # (515 eligible rows: 10 from Dec 14 + 505 from Dec 13, so page 1..5 imports Dec 14 and
+    # pauses at page 6, then the follow-up run completes).
+    seen_archive_queries.clear()
+    current_clock[0] = next_cycle
+    with travel(next_cycle, tick=False):
+        assert sms_status.poll() is False
+    assert int(seen_archive_queries[0]["ToDate"][0]) == int(dec14_end.timestamp())
+    assert SmsAttempt.objects.filter(message_id__gte=70_000).count() == 10
+
+    seen_archive_queries.clear()
+    after_next = next_cycle + timedelta(minutes=16)
+    current_clock[0] = after_next
+    with travel(after_next, tick=False):
+        assert sms_status.poll() is True
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [6]
+
+    # A cursor whose window was opened >= 24 hours ago expires and restarts at page 1.
+    stale_open = after_next + timedelta(minutes=16)
+    SmsCreditReading.objects.create(
+        started_at=stale_open,
+        read_at=stale_open,
+        credit=Decimal("385.00"),
+        outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=stale_open,
+        archive_outcome=SmsCreditReading.Outcome.FAILED,
+        archive_attempted_at=stale_open,
+        archive_next_page=6,
+        archive_window_from=int((dec13_end - timedelta(days=30)).timestamp()),
+        archive_window_to=int(dec13_end.timestamp()),
+        archive_window_opened_at=stale_open,
+    )
+    seen_archive_queries.clear()
+    after_24h = stale_open + timedelta(hours=24, minutes=1)
+    current_clock[0] = after_24h
+    with travel(after_24h, tick=False):
+        sms_status.poll()
+    assert [int(q["pageNumber"][0]) for q in seen_archive_queries] == [1, 2, 3, 4, 5]
