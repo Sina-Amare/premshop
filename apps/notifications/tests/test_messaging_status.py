@@ -492,3 +492,68 @@ def test_sms_section_separates_uncertain_labels_acceptance_window_and_report_err
     assert "پذیرفته‌شده در دوره" in body
     assert "نامشخص: ۱" in body
     assert "سقف دوره‌ی ۲۴ ساعته" in body
+
+
+def test_sms_readings_compute_each_reports_staleness_independently(client, settings):
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+
+    owner = User.objects.create_superuser("stale-owner@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+
+    with travel(NOW, tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW,
+            read_at=NOW,
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW,
+            archive_outcome=SmsCreditReading.Outcome.READ,
+            archive_synced_at=NOW,
+            archive_attempted_at=NOW,
+        )
+
+    # Worker stopped for 20 minutes: credit and live (>= 15m) are stale, archive (< 60m) is current.
+    with travel(NOW + timedelta(minutes=20), tick=False):
+        resp_20 = client.get(url)
+    r20 = {item["key"]: item for item in resp_20.context["sms_section"]["readings"]}
+    assert r20["credit"]["tone"] == "problem"
+    assert str(r20["credit"]["state"]) == "به‌روز نیست"
+    assert r20["live"]["tone"] == "attention"
+    assert str(r20["live"]["state"]) == "به‌روز نیست"
+    assert r20["archive"]["tone"] == "done"
+    assert str(r20["archive"]["state"]) == "به‌روز"
+
+    # Worker stopped for 80 minutes: credit, live, AND archive (>= 60m) are all stale.
+    with travel(NOW + timedelta(minutes=80), tick=False):
+        resp_80 = client.get(url)
+    r80 = {item["key"]: item for item in resp_80.context["sms_section"]["readings"]}
+    assert r80["credit"]["tone"] == "problem"
+    assert str(r80["credit"]["state"]) == "به‌روز نیست"
+    assert r80["live"]["tone"] == "attention"
+    assert str(r80["live"]["state"]) == "به‌روز نیست"
+    assert r80["archive"]["tone"] == "attention"
+    assert str(r80["archive"]["state"]) == "به‌روز نیست"
+
+    # Fresh credit + failed live report must NOT mask an 80-minute-old archive sync as current.
+    with travel(NOW + timedelta(minutes=80), tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(minutes=80),
+            read_at=NOW + timedelta(minutes=80),
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.FAILED,
+            live_synced_at=NOW,
+            archive_outcome="",
+            archive_synced_at=NOW,
+            archive_attempted_at=None,
+        )
+        resp_masked = client.get(url)
+    rm = {item["key"]: item for item in resp_masked.context["sms_section"]["readings"]}
+    assert rm["credit"]["tone"] == "done"
+    assert rm["live"]["tone"] == "problem"
+    assert rm["archive"]["tone"] == "attention"
+    assert str(rm["archive"]["state"]) == "به‌روز نیست"

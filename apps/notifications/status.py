@@ -142,7 +142,6 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     last_reading_at = quota.get("last_reading_at")
     waiting = pending_at is not None and (last_reading_at is None or last_reading_at < pending_at)
     provider_error = quota.get("provider_error", "")
-    report_error = quota.get("report_error", "")
 
     if waiting:
         credit_tone, credit_state = "progress", _("در انتظار به‌روزرسانی")
@@ -166,7 +165,7 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
             live_tone, live_state = "progress", _("در انتظار نخستین گزارش")
         else:
             live_tone, live_state = "attention", _("به‌روز نیست")
-    elif report_error == "stale":
+    elif quota.get("live_stale"):
         live_tone, live_state = "attention", _("به‌روز نیست")
     else:
         live_tone, live_state = "done", _("به‌روز")
@@ -185,8 +184,11 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
         else:
             archive_tone, archive_state = "problem", _("ناموفق")
     elif quota.get("archive_synced_at") is None:
-        archive_tone, archive_state = "progress", _("در انتظار نخستین گزارش")
-    elif report_error == "archive_stale":
+        if quota.get("provider_read_at") is None:
+            archive_tone, archive_state = "progress", _("در انتظار نخستین گزارش")
+        else:
+            archive_tone, archive_state = "attention", _("به‌روز نیست")
+    elif quota.get("archive_stale"):
         archive_tone, archive_state = "attention", _("به‌روز نیست")
     else:
         archive_tone, archive_state = "done", _("به‌روز")

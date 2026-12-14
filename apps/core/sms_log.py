@@ -151,8 +151,10 @@ def usage() -> dict[str, Any]:
     last_reading_at: datetime | None = None
     live_outcome = ""
     live_synced_at: datetime | None = None
+    live_stale = False
     archive_outcome = ""
     archive_synced_at: datetime | None = None
+    archive_stale = False
     archive_attempted_at: datetime | None = None
     archive_next_page: int | None = None
     archive_in_progress = False
@@ -239,16 +241,19 @@ def usage() -> dict[str, Any]:
         elif credit is not None and credit < LOW_CREDIT:
             low_credit = True
 
-        if not provider_error and successful:
+        live_stale = live_synced_at is None or (now - live_synced_at) >= PROVIDER_MAX_AGE
+        archive_stale = not archive_in_progress and (
+            archive_synced_at is None or (now - archive_synced_at) >= ARCHIVE_MAX_AGE
+        )
+
+        if successful and provider_error not in ("failed", "stale"):
             if live_outcome == SmsCreditReading.Outcome.FAILED:
                 report_error = "failed"
-            elif live_synced_at is None or now - live_synced_at >= PROVIDER_MAX_AGE:
+            elif live_stale:
                 report_error = "stale"
             elif archive_outcome == SmsCreditReading.Outcome.FAILED:
                 report_error = "archive_failed"
-            elif not archive_in_progress and (
-                archive_synced_at is None or now - archive_synced_at >= ARCHIVE_MAX_AGE
-            ):
+            elif archive_stale:
                 report_error = "archive_stale"
 
     warning = low_credit or daily_warning or bool(report_error)
@@ -262,8 +267,10 @@ def usage() -> dict[str, Any]:
         "last_reading_at": last_reading_at,
         "live_outcome": live_outcome,
         "live_synced_at": live_synced_at,
+        "live_stale": live_stale,
         "archive_outcome": archive_outcome,
         "archive_synced_at": archive_synced_at,
+        "archive_stale": archive_stale,
         "archive_attempted_at": archive_attempted_at,
         "archive_next_page": archive_next_page,
         "archive_in_progress": archive_in_progress,
