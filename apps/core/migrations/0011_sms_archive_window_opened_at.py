@@ -6,13 +6,13 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0010_sms_archive_cursor'),
+        ("core", "0010_sms_archive_cursor"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='smscreditreading',
-            name='archive_window_opened_at',
+            model_name="smscreditreading",
+            name="archive_window_opened_at",
             field=models.DateTimeField(null=True),
         ),
     ]

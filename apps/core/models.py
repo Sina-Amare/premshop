@@ -184,9 +184,7 @@ class SmsCreditReading(models.Model):
     outcome = models.CharField(max_length=6, choices=Outcome, default=Outcome.READ)
     live_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
     live_synced_at = models.DateTimeField(null=True)
-    archive_outcome = models.CharField(
-        max_length=8, choices=ArchiveOutcome, blank=True, default=""
-    )
+    archive_outcome = models.CharField(max_length=8, choices=ArchiveOutcome, blank=True, default="")
     archive_synced_at = models.DateTimeField(null=True)
     archive_attempted_at = models.DateTimeField(null=True)
     archive_next_page = models.PositiveSmallIntegerField(null=True)

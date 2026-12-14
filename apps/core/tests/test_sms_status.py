@@ -510,7 +510,9 @@ def test_archive_window_freezes_at_prior_tehran_day_and_survives_midnight_resume
         page = int(qs["pageNumber"][0])
         size = int(qs["pageSize"][0])
         # Provider archive exposes only days strictly before the current Tehran day.
-        provider_cutoff = int(datetime.combine(current_clock[0].date(), time.min, tehran).timestamp())
+        provider_cutoff = int(
+            datetime.combine(current_clock[0].date(), time.min, tehran).timestamp()
+        )
         eligible = [
             row
             for row in all_rows

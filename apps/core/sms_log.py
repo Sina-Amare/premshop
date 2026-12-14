@@ -149,8 +149,8 @@ def usage() -> dict[str, Any]:
         daily_used = max(0, daily_limit - daily_remaining)
         daily_exhausted = daily_remaining == 0
         daily_warning = not daily_exhausted and daily_used >= ratelimit.SMS_ALERT_AT
-    except Exception as error:  # noqa: BLE001 — keep stored DB readings visible on cache loss
-        logger.warning("SMS daily budget counter unavailable: %s", type(error).__name__)
+    except Exception as exc:  # noqa: BLE001 — keep stored DB readings visible on cache loss
+        logger.warning("SMS daily budget counter unavailable: %s", type(exc).__name__)
         daily_unavailable = True
     login_mode, delivery_mode = send_modes()
     enabled = provider_enabled()

@@ -6,13 +6,23 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0011_sms_archive_window_opened_at'),
+        ("core", "0011_sms_archive_window_opened_at"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='smscreditreading',
-            name='archive_outcome',
-            field=models.CharField(blank=True, choices=[('read', 'Read'), ('paused', 'Paused'), ('partial', 'Partial'), ('failed', 'Failed')], default='', max_length=8),
+            model_name="smscreditreading",
+            name="archive_outcome",
+            field=models.CharField(
+                blank=True,
+                choices=[
+                    ("read", "Read"),
+                    ("paused", "Paused"),
+                    ("partial", "Partial"),
+                    ("failed", "Failed"),
+                ],
+                default="",
+                max_length=8,
+            ),
         ),
     ]

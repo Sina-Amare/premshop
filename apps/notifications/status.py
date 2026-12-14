@@ -137,9 +137,7 @@ def _email_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     if not quota.get("provider_enabled"):
         return []
     latest = (
-        MailCycleReading.objects.order_by("-started_at", "-id")
-        .values("id", "started_at")
-        .first()
+        MailCycleReading.objects.order_by("-started_at", "-id").values("id", "started_at").first()
     )
     waiting = _is_waiting(
         _pending_request("email"),
@@ -439,7 +437,9 @@ def refresh_providers(user: User) -> dict[str, list[str]]:
                 {"at": requested_at.isoformat(), "after_id": after_id},
                 timeout=REFRESH_PENDING_TTL,
             )
-        except Exception as error:  # noqa: BLE001 — task is already queued even if marker write fails
+        except (
+            Exception
+        ) as error:  # noqa: BLE001 — task is already queued even if marker write fails
             logger.warning(
                 "Refresh pending marker write failed for %s: %s", name, type(error).__name__
             )

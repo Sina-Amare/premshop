@@ -694,9 +694,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_older_in_flight_poll_finishing_after_click_does_not_clear_waiting_state(
-    client, settings
-):
+def test_older_in_flight_poll_finishing_after_click_does_not_clear_waiting_state(client, settings):
     from huey.contrib.djhuey import HUEY
 
     settings.SMTP2GO_API_KEY = "test-smtp-key"  # noqa: S105
