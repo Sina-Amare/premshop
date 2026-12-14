@@ -813,3 +813,88 @@ def test_migration_0013_reverse_normalizes_partial_and_paused_before_narrowing()
         SmsCreditReading.objects.order_by("started_at").values_list("archive_outcome", flat=True)
     )
     assert outcomes == ["read", "failed", "failed", "failed", ""]
+
+
+def test_legacy_0010_cursor_without_window_opened_at_restarts_from_page_1_with_complete_day_bounds(
+    smsir,
+):
+    from datetime import time
+    from urllib.parse import parse_qs, urlsplit
+    from zoneinfo import ZoneInfo
+
+    tehran = ZoneInfo("Asia/Tehran")
+    pre_midnight = datetime(2026, 12, 14, 23, 55, tzinfo=tehran)
+    post_midnight = datetime(2026, 12, 15, 0, 11, tzinfo=tehran)
+    dec13_end = datetime(2026, 12, 13, 23, 59, 59, tzinfo=tehran)
+    dec14_end = datetime(2026, 12, 14, 23, 59, 59, tzinfo=tehran)
+
+    # Seed a legacy 0010 cursor: ToDate frozen at pre_midnight, archive_window_opened_at is NULL.
+    SmsCreditReading.objects.create(
+        started_at=pre_midnight,
+        read_at=pre_midnight,
+        credit=Decimal("385.00"),
+        outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=pre_midnight,
+        archive_outcome=SmsCreditReading.ArchiveOutcome.FAILED,
+        archive_attempted_at=pre_midnight,
+        archive_next_page=6,
+        archive_window_from=int((pre_midnight - timedelta(days=30)).timestamp()),
+        archive_window_to=int(pre_midnight.timestamp()),
+        archive_window_opened_at=None,
+    )
+
+    # 505 Dec 13 rows + 10 Dec 14 rows that became archive-eligible at midnight.
+    dec13_rows = [
+        {
+            "messageId": 61_000 + i,
+            "mobile": 9123456789,
+            "sendDateTime": int((dec13_end - timedelta(seconds=i)).timestamp()),
+            "deliveryState": 1,
+            "cost": 1.0,
+        }
+        for i in range(505)
+    ]
+    dec14_rows = [
+        {
+            "messageId": 62_000 + i,
+            "mobile": 9123456789,
+            "sendDateTime": int((dec14_end - timedelta(minutes=i + 1)).timestamp()),
+            "deliveryState": 1,
+            "cost": 1.0,
+        }
+        for i in range(10)
+    ]
+    all_rows = sorted(dec14_rows + dec13_rows, key=lambda r: r["sendDateTime"], reverse=True)
+    seen_queries: list[dict[str, list[str]]] = []
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        qs = parse_qs(urlsplit(path).query)
+        seen_queries.append(qs)
+        from_ts = int(qs["FromDate"][0])
+        to_ts = int(qs["ToDate"][0])
+        page = int(qs["pageNumber"][0])
+        size = int(qs["pageSize"][0])
+        cutoff = int(datetime.combine(post_midnight.date(), time.min, tehran).timestamp())
+        eligible = [
+            row
+            for row in all_rows
+            if from_ts <= row["sendDateTime"] <= to_ts and row["sendDateTime"] < cutoff
+        ]
+        start_idx = (page - 1) * size
+        return 200, {"status": 1, "data": eligible[start_idx : start_idx + size]}
+
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    # Upgraded worker ignores the legacy 0010 cursor and starts cleanly at page 1 through Dec 14.
+    with travel(post_midnight, tick=False):
+        assert sms_status.poll() is False
+    assert [int(q["pageNumber"][0]) for q in seen_queries] == [1, 2, 3, 4, 5]
+    assert int(seen_queries[0]["ToDate"][0]) == int(dec14_end.timestamp())
+
+    # Next batch completes page 6 with all 515 eligible rows imported (zero skipped).
+    seen_queries.clear()
+    with travel(post_midnight + timedelta(minutes=16), tick=False):
+        assert sms_status.poll() is True
+    assert [int(q["pageNumber"][0]) for q in seen_queries] == [6]
+    assert SmsAttempt.objects.filter(message_id__gte=61_000, message_id__lt=63_000).count() == 515

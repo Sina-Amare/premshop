@@ -283,9 +283,7 @@ def _claim_poll_reading(
             resume_page = latest_attempt.archive_next_page
             resume_from = latest_attempt.archive_window_from
             resume_to = latest_attempt.archive_window_to
-            resume_opened_at = (
-                latest_attempt.archive_window_opened_at or latest_attempt.archive_attempted_at
-            )
+            resume_opened_at = latest_attempt.archive_window_opened_at
             if (
                 resume_page is not None
                 and 2 <= resume_page <= MAX_ARCHIVE_TOTAL_PAGES + 1
