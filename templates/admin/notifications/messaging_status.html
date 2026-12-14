@@ -54,10 +54,10 @@
       <strong>{{ email_section.quota.daily|panel_digits }} {% translate "از" %} {{ email_section.quota.daily_limit|panel_digits }}</strong>
       <small class="status-kpi__sub">{% blocktranslate with rem=email_section.quota.daily_remaining|panel_digits %}باقی‌مانده: {{ rem }}{% endblocktranslate %}</small>
     </div>
-    <div data-tone="{% if email_section.quota.monthly_remaining == 0 %}problem{% elif email_section.quota.warning %}attention{% else %}closed{% endif %}">
+    <div data-tone="{% if email_section.shop_monthly_remaining == 0 %}problem{% elif email_section.quota.warning %}attention{% else %}closed{% endif %}">
       <span>{% if email_section.quota.monthly_start %}{% blocktranslate with start=email_section.quota.monthly_start|panel_date %}ماه جاری (از {{ start }}){% endblocktranslate %}{% else %}{% translate "ماه جاری (فروشگاه)" %}{% endif %}</span>
       <strong>{{ email_section.quota.monthly|panel_digits }} {% translate "از" %} {{ email_section.quota.monthly_limit|panel_digits }}</strong>
-      <small class="status-kpi__sub">{% blocktranslate with rem=email_section.quota.monthly_remaining|panel_digits %}باقی‌مانده: {{ rem }}{% endblocktranslate %}</small>
+      <small class="status-kpi__sub">{% blocktranslate with rem=email_section.shop_monthly_remaining|panel_digits %}باقی‌مانده: {{ rem }}{% endblocktranslate %}</small>
     </div>
     <div data-tone="{% if email_section.quota.provider_error or email_section.quota.provider_full %}problem{% elif email_section.quota.provider_enabled %}done{% else %}closed{% endif %}">
       <span>{% translate "سهمیه‌ی SMTP2GO" %}</span>
@@ -77,7 +77,7 @@
     <div data-tone="{% if email_section.period_counts.problem %}problem{% else %}done{% endif %}">
       <span>{% translate "تلاش‌های ایمیل در دوره" %}</span>
       <strong>{{ email_section.period_counts.accepted|panel_digits }} {% translate "پذیرفته‌شده" %}</strong>
-      <small class="status-kpi__sub">{% blocktranslate with total=email_section.period_counts.total|panel_digits failed=email_section.period_counts.rejected|panel_digits uncertain=email_section.period_counts.uncertain|panel_digits blocked=email_section.period_counts.blocked|panel_digits %}کل: {{ total }} · ناموفق: {{ failed }} · نامشخص: {{ uncertain }} · مسدود: {{ blocked }}{% endblocktranslate %}</small>
+      <small class="status-kpi__sub">{% blocktranslate with total=email_section.period_counts.total|panel_digits failed=email_section.period_counts.rejected|panel_digits uncertain=email_section.period_counts.uncertain|panel_digits blocked=email_section.period_counts.blocked|panel_digits %}کل: {{ total }}، ناموفق: {{ failed }}، نامشخص: {{ uncertain }}، مسدود: {{ blocked }}{% endblocktranslate %}</small>
     </div>
   </div>
   {% endif %}
@@ -152,12 +152,12 @@
     <div data-tone="done">
       <span>{% translate "ارسال‌شده در دوره" %}</span>
       <strong>{{ sms_section.period_counts.accepted|panel_digits }} {% translate "پیامک" %}</strong>
-      <small class="status-kpi__sub">{% blocktranslate with delivered=sms_section.period_counts.delivered|panel_digits transit=sms_section.period_counts.in_transit|panel_digits cost=sms_section.period_counts.cost_total|panel_decimal %}رسیده به گوشی: {{ delivered }} · در مسیر: {{ transit }} · هزینه: {{ cost }} اعتبار{% endblocktranslate %}</small>
+      <small class="status-kpi__sub">{% blocktranslate with delivered=sms_section.period_counts.delivered|panel_digits transit=sms_section.period_counts.in_transit|panel_digits cost=sms_section.period_counts.cost_total|panel_decimal %}رسیده به گوشی: {{ delivered }}، در مسیر: {{ transit }}، هزینه: {{ cost }} اعتبار{% endblocktranslate %}</small>
     </div>
     <div data-tone="{% if sms_section.period_counts.problem %}problem{% else %}done{% endif %}">
       <span>{% translate "ناموفق، لیست سیاه یا مسدود" %}</span>
       <strong>{{ sms_section.period_counts.problem|panel_digits }} {% translate "مورد" %}</strong>
-      <small class="status-kpi__sub">{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }} · لیست سیاه: {{ blacklisted }} · مسدود: {{ blocked }}{% endblocktranslate %}</small>
+      <small class="status-kpi__sub">{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }}، لیست سیاه: {{ blacklisted }}، مسدود: {{ blocked }}{% endblocktranslate %}</small>
     </div>
   </div>
   <p class="report-note">{% blocktranslate with login_mode=sms_section.login_mode_label delivery_mode=sms_section.delivery_mode_label %}روش ارسال فعال: کد ورود با {{ login_mode }} · کد تحویل با {{ delivery_mode }}.{% endblocktranslate %}</p>

@@ -3760,8 +3760,8 @@ msgid "رسیده به گوشی"
 msgstr "Delivered to handset"
 
 #, python-format
-msgid "رسیده به گوشی: %(delivered)s · در مسیر: %(transit)s · هزینه: %(cost)s اعتبار"
-msgstr "Delivered: %(delivered)s · In transit: %(transit)s · Cost: %(cost)s credit"
+msgid "رسیده به گوشی: %(delivered)s، در مسیر: %(transit)s، هزینه: %(cost)s اعتبار"
+msgstr "Delivered: %(delivered)s, In transit: %(transit)s, Cost: %(cost)s credit"
 
 msgid "روش ارسال"
 msgstr "Send mode"
@@ -3844,8 +3844,8 @@ msgid "مورد"
 msgstr "items"
 
 #, python-format
-msgid "ناموفق: %(failed)s · لیست سیاه: %(blacklisted)s · مسدود: %(blocked)s"
-msgstr "Failed: %(failed)s · Blacklisted: %(blacklisted)s · Blocked: %(blocked)s"
+msgid "ناموفق: %(failed)s، لیست سیاه: %(blacklisted)s، مسدود: %(blocked)s"
+msgstr "Failed: %(failed)s, Blacklisted: %(blacklisted)s, Blocked: %(blocked)s"
 
 msgid "ناموفق، لیست سیاه یا مسدود"
 msgstr "Failed, blacklisted, or blocked"
@@ -3919,8 +3919,8 @@ msgid "کد پاسخ SMS.ir"
 msgstr "SMS.ir status"
 
 #, python-format
-msgid "کل: %(total)s · ناموفق: %(failed)s · نامشخص: %(uncertain)s · مسدود: %(blocked)s"
-msgstr "Total: %(total)s · Failed: %(failed)s · Uncertain: %(uncertain)s · Blocked: %(blocked)s"
+msgid "کل: %(total)s، ناموفق: %(failed)s، نامشخص: %(uncertain)s، مسدود: %(blocked)s"
+msgstr "Total: %(total)s, Failed: %(failed)s, Uncertain: %(uncertain)s, Blocked: %(blocked)s"
 
 msgid "کلید سرویس تنظیم نشده است"
 msgstr "API key not configured"

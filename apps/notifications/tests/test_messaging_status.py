@@ -180,6 +180,7 @@ def test_messaging_status_reports_accurate_counts_remaining_and_periods(
         assert email_ctx["period_counts"]["accepted"] == 2
         assert email_ctx["period_counts"]["problem"] == 1
         assert email_ctx["provider_remaining"] == 992
+        assert email_ctx["shop_monthly_remaining"] == 1000 - email_ctx["quota"]["monthly"]
 
         assert sms_ctx["quota"]["credit"] == Decimal("385.00")
         assert sms_ctx["quota"]["daily_used"] == 1

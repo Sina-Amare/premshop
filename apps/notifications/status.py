@@ -117,12 +117,20 @@ def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         if isinstance(provider_used, int) and isinstance(provider_allowance, int)
         else None
     )
+    shop_monthly = quota.get("monthly")
+    monthly_limit = quota.get("monthly_limit")
+    shop_monthly_remaining = (
+        max(0, monthly_limit - shop_monthly)
+        if isinstance(shop_monthly, int) and isinstance(monthly_limit, int)
+        else None
+    )
     health_tone, health_label = _email_health(quota)
     return {
         "quota": quota,
         "health_tone": health_tone,
         "health_label": health_label,
         "provider_remaining": provider_remaining,
+        "shop_monthly_remaining": shop_monthly_remaining,
         "period_counts": counts,
         "recent": recent,
     }

@@ -357,7 +357,8 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 .status-section__meta{display:flex;flex-wrap:wrap;align-items:center;gap:14px;color:var(--panel-text);font-size:13px}
 .status-section__meta a{color:var(--panel-accent);text-decoration:underline}
 .status-kpis{margin-block:14px}
-.status-kpi__sub{color:var(--panel-text);font-size:12px;line-height:1.7}
+.status-kpis strong{margin-block-start:4px}
+.status-kpi__sub{margin-block-start:auto;color:var(--panel-text);font-size:12px;line-height:1.7}
 .status-subhead{margin-block:16px 8px;color:var(--panel-ink);font:600 14px/1.6 Estedad,Vazirmatn,sans-serif}
 .report-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:12px 24px;margin-block:16px}
 .report-facts dt{color:var(--panel-text);font-size:13px}
