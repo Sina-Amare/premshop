@@ -153,22 +153,29 @@ class NotificationAdmin(ModelAdmin):
             outcome = messaging_status.refresh_providers(user)
             if not outcome["eligible"]:
                 messages.info(request, _("سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."))
-            elif not outcome["succeeded"] and not outcome["failed"]:
+            elif not outcome["queued"] and not outcome["failed"]:
                 messages.info(
                     request,
-                    _("همین الان به‌روزرسانی انجام شده است. یک دقیقه دیگر دوباره امتحان کنید."),
+                    _(
+                        "همین الان درخواست به‌روزرسانی ثبت شده است. یک دقیقه دیگر دوباره امتحان کنید."
+                    ),
                 )
-            elif outcome["succeeded"] and not outcome["failed"]:
-                messages.success(request, _("وضعیت سرویس‌های ارسال به‌روزرسانی شد."))
-            elif outcome["succeeded"] and outcome["failed"]:
+            elif outcome["queued"] and not outcome["failed"]:
+                messages.info(
+                    request,
+                    _(
+                        "درخواست به‌روزرسانی در صف پس‌زمینه ثبت شد. چند ثانیه بعد صفحه را دوباره بارگذاری کنید."
+                    ),
+                )
+            elif outcome["queued"] and outcome["failed"]:
                 messages.warning(
                     request,
-                    _("فقط بخشی از سرویس‌های ارسال به‌روزرسانی شد. جزئیات را در هر بخش ببینید."),
+                    _("فقط بخشی از درخواست‌های به‌روزرسانی در صف ثبت شد. وضعیت هر بخش را ببینید."),
                 )
             else:
                 messages.error(
                     request,
-                    _("به‌روزرسانی سرویس‌های ارسال ناموفق بود. کمی بعد دوباره امتحان کنید."),
+                    _("ثبت درخواست به‌روزرسانی در صف ناموفق بود. کمی بعد دوباره امتحان کنید."),
                 )
             target = (
                 request.path

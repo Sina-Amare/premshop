@@ -12,6 +12,7 @@ from time_machine import travel
 
 from apps.accounts.models import User
 from apps.core import mail_cycle, ratelimit, sms_log, sms_status
+from apps.core import tasks as core_tasks
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.models import MailAttempt, MailCycleReading, SmsAttempt, SmsCreditReading
 from apps.notifications.models import Notification
@@ -209,63 +210,191 @@ def test_messaging_status_reports_accurate_counts_remaining_and_periods(
         assert client.get(url, {"period": "bogus"}).context["period"] == "30"
 
 
-def test_manual_refresh_polls_only_permitted_providers_and_enforces_cooldown(
+def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_states(
     client, settings, monkeypatch
 ):
+    from huey.contrib.djhuey import HUEY
+
     settings.SMTP2GO_API_KEY = "test-smtp-key"  # noqa: S105
     settings.SMS_BACKEND = "smsir"
     settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
     settings.SMS_IR_LINE_NUMBER = "500032685089846"
 
-    mail_calls: list[bool] = []
-    sms_calls: list[bool] = []
-    monkeypatch.setattr(mail_cycle, "poll", lambda: mail_calls.append(True) or True)
-    monkeypatch.setattr(sms_status, "poll", lambda: sms_calls.append(True) or True)
+    sync_calls: list[str] = []
+    monkeypatch.setattr(mail_cycle, "poll", lambda: sync_calls.append("email") or True)
+    monkeypatch.setattr(sms_status, "poll", lambda: sync_calls.append("sms") or True)
 
     url = reverse("admin:notifications_messaging_status")
 
-    # Notifications-only user has no upstream provider to poll and must not consume cooldowns.
+    # Notifications-only user has no upstream provider to refresh and consumes no cooldowns.
     staff_with(client, "09120000104", "view_notification")
     with travel(NOW, tick=False):
         notif_resp = client.post(url, follow=True)
         assert notif_resp.status_code == 200
-        assert mail_calls == [] and sms_calls == []
+        assert sync_calls == []
+        assert HUEY.pending() == []
 
-    # SMS-only user sees failure reported accurately when SMS poll returns False,
-    # and only consumes the SMS cooldown (not email's).
-    monkeypatch.setattr(sms_status, "poll", lambda: sms_calls.append(False) or False)
+    # SMS-only user queues only read_sms_status through Huey (never runs synchronously),
+    # shows waiting status on the redirected page, and consumes only SMS cooldown.
     staff_with(client, "09120000105", "view_smsattempt")
     with travel(NOW, tick=False):
-        failed_resp = client.post(url, {"period": "7"}, follow=True)
-        assert failed_resp.redirect_chain[-1][0] == f"{url}?period=7"
-        assert "به‌روزرسانی شد" not in failed_resp.content.decode()
-        assert "ناموفق بود" in failed_resp.content.decode()
-        assert sms_calls == [False]
+        sms_resp = client.post(url, {"period": "7"}, follow=True)
+        assert sms_resp.redirect_chain[-1][0] == f"{url}?period=7"
+        assert sync_calls == []
+        pending = HUEY.pending()
+        assert [task.name for task in pending] == ["read_sms_status"]
+        sms_body = sms_resp.content.decode()
+        assert "در صف پس‌زمینه ثبت شد" in sms_body
+        assert "در انتظار به‌روزرسانی" in sms_body
 
-        # Immediate second SMS refresh hits SMS cooldown.
+        # Immediate second SMS refresh hits SMS cooldown and does not enqueue another task.
         client.post(url, {"period": "7"})
-        assert sms_calls == [False]
+        assert len(HUEY.pending()) == 1
 
-    # Email-only user is NOT blocked by SMS's cooldown.
+    # Email-only user is NOT blocked by SMS's cooldown and queues read_mail_cycle.
     staff_with(client, "09120000106", "view_mailattempt")
     with travel(NOW, tick=False):
         email_resp = client.post(url, follow=True)
-        assert mail_calls == [True]
-        assert "به‌روزرسانی شد" in email_resp.content.decode()
+        assert sync_calls == []
+        assert [task.name for task in HUEY.pending()] == ["read_sms_status", "read_mail_cycle"]
+        assert "در انتظار به‌روزرسانی" in email_resp.content.decode()
 
-    # After cooldown, a failure in one provider does not skip the other, and partial
-    # success is reported as partial rather than full success.
+    # Clear queued tasks before testing partial enqueue failure isolation.
+    while HUEY.dequeue() is not None:
+        pass
+
+    # After cooldown, a broker enqueue error on one provider does not block the other
+    # and reports a partial warning rather than full success.
     owner = User.objects.create_superuser("refresh-owner@example.test", "owner-password")
     client.force_login(owner, backend=PASSWORD_BACKEND)
     monkeypatch.setattr(
-        mail_cycle, "poll", lambda: (_ for _ in ()).throw(RuntimeError("smtp db write error"))
+        core_tasks,
+        "read_mail_cycle",
+        lambda: (_ for _ in ()).throw(RuntimeError("broker down")),
     )
-    monkeypatch.setattr(sms_status, "poll", lambda: sms_calls.append(True) or True)
     with travel(NOW + timedelta(seconds=61), tick=False):
         partial = client.post(url, follow=True)
-        assert sms_calls == [False, True]
-        body = partial.content.decode()
-        assert "فقط بخشی از سرویس‌های ارسال به‌روزرسانی شد" in body
+        assert sync_calls == []
+        assert [task.name for task in HUEY.pending()] == ["read_sms_status"]
+        assert "فقط بخشی از درخواست‌های به‌روزرسانی در صف ثبت شد" in partial.content.decode()
+
+
+def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client, settings):
+    settings.SMTP2GO_API_KEY = "test-smtp-key"  # noqa: S105
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+
+    owner = User.objects.create_superuser("readings-owner@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+
+    # Low credit (49) + live succeeded + archive failed in cooldown:
+    # shows low-credit prompt independently AND shows archive as failed-waiting, not healthy.
+    with travel(NOW, tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW,
+            read_at=NOW,
+            credit=Decimal("49.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW,
+            archive_outcome=SmsCreditReading.Outcome.FAILED,
+            archive_attempted_at=NOW,
+        )
+        resp = client.get(url)
+    body = resp.content.decode()
+    readings = {item["key"]: item for item in resp.context["sms_section"]["readings"]}
+    assert readings["credit"]["tone"] == "done"
+    assert readings["live"]["tone"] == "done"
+    assert readings["archive"]["tone"] == "problem"
+    assert "ناموفق (در انتظار نوبت بعدی)" in body
+    assert "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." in body
+    assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." in body
+
+    # Archive stopped after 500 rows with page 6 pending resume: shows waiting-to-resume state.
+    with travel(NOW + timedelta(minutes=16), tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(minutes=16),
+            read_at=NOW + timedelta(minutes=16),
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(minutes=16),
+            archive_outcome=SmsCreditReading.Outcome.FAILED,
+            archive_attempted_at=NOW + timedelta(minutes=16),
+            archive_next_page=6,
+            archive_window_from=int((NOW - timedelta(days=30)).timestamp()),
+            archive_window_to=int(NOW.timestamp()),
+        )
+        resp2 = client.get(url)
+    readings2 = {item["key"]: item for item in resp2.context["sms_section"]["readings"]}
+    assert readings2["archive"]["tone"] == "attention"
+    assert "در انتظار ادامه‌ی صفحه‌ها" in resp2.content.decode()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_queued_refresh_resolves_after_huey_execution_without_hiding_failed_archive(
+    client, settings, monkeypatch
+):
+    from huey.contrib.djhuey import HUEY
+
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+
+    owner = User.objects.create_superuser("e2e-refresh@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+
+    # Archive failed at NOW and is inside its 15-minute retry cooldown.
+    with travel(NOW, tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW,
+            read_at=NOW,
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW,
+            archive_outcome=SmsCreditReading.Outcome.FAILED,
+            archive_attempted_at=NOW,
+        )
+
+    # Clicking Refresh at NOW+1m queues Huey; credit & live show waiting, archive stays failed-waiting.
+    with travel(NOW + timedelta(minutes=1), tick=False):
+        queued_resp = client.post(url, follow=True)
+        q_readings = {item["key"]: item for item in queued_resp.context["sms_section"]["readings"]}
+        assert q_readings["credit"]["tone"] == "progress"
+        assert q_readings["live"]["tone"] == "progress"
+        assert q_readings["archive"]["tone"] == "problem"
+
+    # Simulate Huey worker executing read_sms_status at NOW+1m2s (credit+live ok, archive skipped).
+    def run_poll() -> bool:
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(minutes=1, seconds=2),
+            read_at=NOW + timedelta(minutes=1, seconds=2),
+            credit=Decimal("384.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(minutes=1, seconds=2),
+            archive_outcome="",
+            archive_attempted_at=None,
+        )
+        return False
+
+    monkeypatch.setattr(sms_status, "poll", run_poll)
+    task = HUEY.dequeue()
+    assert task is not None and task.name == "read_sms_status"
+    HUEY.execute(task)
+
+    # After Huey finishes, credit & live are current while archive remains failed-in-cooldown.
+    with travel(NOW + timedelta(minutes=1, seconds=5), tick=False):
+        done_resp = client.get(url)
+    d_readings = {item["key"]: item for item in done_resp.context["sms_section"]["readings"]}
+    assert d_readings["credit"]["tone"] == "done"
+    assert d_readings["live"]["tone"] == "done"
+    assert d_readings["archive"]["tone"] == "problem"
+    assert "ناموفق (در انتظار نوبت بعدی)" in done_resp.content.decode()
 
 
 def test_today_counts_order_messages_queued_before_tehran_midnight_and_sent_after(

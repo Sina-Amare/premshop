@@ -358,6 +358,8 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 .status-section__title{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .status-section__meta{display:flex;flex-wrap:wrap;align-items:center;gap:14px;color:var(--panel-text);font-size:13px}
 .status-section__meta a{color:var(--panel-accent);text-decoration:underline}
+.status-readings{display:flex;flex-wrap:wrap;gap:8px 18px;margin-block:12px 4px;padding:0;list-style:none}
+.status-readings li{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--panel-text);font-size:13px}
 .status-kpis{margin-block:14px}
 .status-kpis strong{margin-block-start:4px}
 .status-kpi__sub{margin-block-start:auto;color:var(--panel-text);font-size:12px;line-height:1.7}

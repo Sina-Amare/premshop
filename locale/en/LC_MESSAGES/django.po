@@ -3974,3 +3974,48 @@ msgstr "SMS.ir delivery reports are stale."
 
 msgid "گزارش تحویل به‌روز نیست"
 msgstr "Delivery reports stale"
+
+msgid "همین الان درخواست به‌روزرسانی ثبت شده است. یک دقیقه دیگر دوباره امتحان کنید."
+msgstr "A refresh was just queued. Try again in a minute."
+
+msgid "درخواست به‌روزرسانی در صف پس‌زمینه ثبت شد. چند ثانیه بعد صفحه را دوباره بارگذاری کنید."
+msgstr "Refresh queued in the background. Reload the page in a few seconds."
+
+msgid "فقط بخشی از درخواست‌های به‌روزرسانی در صف ثبت شد. وضعیت هر بخش را ببینید."
+msgstr "Only part of the refresh requests could be queued. Check each section below."
+
+msgid "ثبت درخواست به‌روزرسانی در صف ناموفق بود. کمی بعد دوباره امتحان کنید."
+msgstr "Could not queue the messaging refresh. Try again shortly."
+
+msgid "سهمیه‌ی ماهانه‌ی SMTP2GO"
+msgstr "SMTP2GO monthly quota"
+
+msgid "در انتظار به‌روزرسانی"
+msgstr "Refresh waiting"
+
+msgid "به‌روز نیست"
+msgstr "Stale"
+
+msgid "به‌روز"
+msgstr "Current"
+
+msgid "در حال دریافت"
+msgstr "Syncing"
+
+msgid "در انتظار ادامه‌ی صفحه‌ها"
+msgstr "Waiting for remaining pages"
+
+msgid "ناموفق (در انتظار نوبت بعدی)"
+msgstr "Failed (waiting for next slot)"
+
+msgid "گزارش تحویل امروز"
+msgstr "Today's delivery report"
+
+msgid "آرشیو ۳۰ روزه"
+msgstr "30-day archive"
+
+msgid "وضعیت خواندن سرویس ایمیل"
+msgstr "Email provider readings"
+
+msgid "وضعیت خواندن سرویس پیامک"
+msgstr "SMS provider readings"

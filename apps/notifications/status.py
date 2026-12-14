@@ -15,8 +15,9 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.models import User
-from apps.core import mail_cycle, sms_log, sms_status
-from apps.core.models import MailAttempt, SmsAttempt
+from apps.core import sms_log
+from apps.core import tasks as core_tasks
+from apps.core.models import MailAttempt, MailCycleReading, SmsAttempt, SmsCreditReading
 from apps.notifications.models import Notification
 
 TEHRAN = ZoneInfo("Asia/Tehran")
@@ -29,6 +30,8 @@ DEFAULT_PERIOD = "30"
 RECENT_ROWS = 15
 REFRESH_COOLDOWN_SECONDS = 60
 REFRESH_CACHE_PREFIX = "messaging-status:refresh"
+REFRESH_PENDING_PREFIX = "messaging-status:refresh-pending"
+REFRESH_PENDING_TTL = 180
 logger = logging.getLogger(__name__)
 
 _MAIL_STATUS_TONES: dict[str, str] = {
@@ -94,6 +97,112 @@ def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
     return "done", _("عادی")
 
 
+def _pending_since(provider: str) -> datetime | None:
+    raw = cache.get(f"{REFRESH_PENDING_PREFIX}:{provider}")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def _email_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
+    if not quota.get("provider_enabled"):
+        return []
+    pending_at = _pending_since("email")
+    latest_read = (
+        MailCycleReading.objects.order_by("-started_at", "-id")
+        .values_list("read_at", flat=True)
+        .first()
+    )
+    waiting = pending_at is not None and (latest_read is None or latest_read < pending_at)
+    error = quota.get("provider_error", "")
+    if waiting:
+        tone, state = "progress", _("در انتظار به‌روزرسانی")
+    elif error == "failed":
+        tone, state = "problem", _("ناموفق")
+    elif error == "stale":
+        tone, state = "problem", _("به‌روز نیست")
+    elif error in ("gap", "cycle"):
+        tone, state = "problem", _("نیاز به رسیدگی")
+    elif quota.get("provider_read_at") is None:
+        tone, state = "progress", _("در انتظار نخستین گزارش")
+    else:
+        tone, state = "done", _("به‌روز")
+    return [
+        {"key": "smtp2go", "label": _("سهمیه‌ی ماهانه‌ی SMTP2GO"), "tone": tone, "state": state}
+    ]
+
+
+def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
+    if not quota.get("provider_enabled"):
+        return []
+    pending_at = _pending_since("sms")
+    last_reading_at = quota.get("last_reading_at")
+    waiting = pending_at is not None and (last_reading_at is None or last_reading_at < pending_at)
+    provider_error = quota.get("provider_error", "")
+    report_error = quota.get("report_error", "")
+
+    if waiting:
+        credit_tone, credit_state = "progress", _("در انتظار به‌روزرسانی")
+    elif provider_error == "failed":
+        credit_tone, credit_state = "problem", _("ناموفق")
+    elif provider_error == "stale":
+        credit_tone, credit_state = "problem", _("به‌روز نیست")
+    elif provider_error == "empty":
+        credit_tone, credit_state = "problem", _("اعتبار تمام شده")
+    elif quota.get("provider_read_at") is None:
+        credit_tone, credit_state = "progress", _("در انتظار نخستین گزارش")
+    else:
+        credit_tone, credit_state = "done", _("به‌روز")
+
+    if waiting:
+        live_tone, live_state = "progress", _("در انتظار به‌روزرسانی")
+    elif quota.get("live_outcome") == SmsCreditReading.Outcome.FAILED:
+        live_tone, live_state = "problem", _("ناموفق")
+    elif quota.get("live_synced_at") is None:
+        if quota.get("provider_read_at") is None:
+            live_tone, live_state = "progress", _("در انتظار نخستین گزارش")
+        else:
+            live_tone, live_state = "attention", _("به‌روز نیست")
+    elif report_error == "stale":
+        live_tone, live_state = "attention", _("به‌روز نیست")
+    else:
+        live_tone, live_state = "done", _("به‌روز")
+
+    archive_next_page = quota.get("archive_next_page")
+    archive_outcome = quota.get("archive_outcome", "")
+    if quota.get("archive_in_progress"):
+        archive_tone, archive_state = "progress", _("در حال دریافت")
+    elif waiting and not quota.get("archive_in_cooldown"):
+        archive_tone, archive_state = "progress", _("در انتظار به‌روزرسانی")
+    elif archive_next_page is not None and archive_next_page >= 2:
+        archive_tone, archive_state = "attention", _("در انتظار ادامه‌ی صفحه‌ها")
+    elif archive_outcome == SmsCreditReading.Outcome.FAILED:
+        if quota.get("archive_in_cooldown"):
+            archive_tone, archive_state = "problem", _("ناموفق (در انتظار نوبت بعدی)")
+        else:
+            archive_tone, archive_state = "problem", _("ناموفق")
+    elif quota.get("archive_synced_at") is None:
+        archive_tone, archive_state = "progress", _("در انتظار نخستین گزارش")
+    elif report_error == "archive_stale":
+        archive_tone, archive_state = "attention", _("به‌روز نیست")
+    else:
+        archive_tone, archive_state = "done", _("به‌روز")
+
+    return [
+        {"key": "credit", "label": _("اعتبار SMS.ir"), "tone": credit_tone, "state": credit_state},
+        {"key": "live", "label": _("گزارش تحویل امروز"), "tone": live_tone, "state": live_state},
+        {
+            "key": "archive",
+            "label": _("آرشیو ۳۰ روزه"),
+            "tone": archive_tone,
+            "state": archive_state,
+        },
+    ]
+
+
 def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
     counts = MailAttempt.objects.filter(created_at__gte=start).aggregate(
         total=Count("id"),
@@ -133,6 +242,7 @@ def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         "quota": quota,
         "health_tone": health_tone,
         "health_label": health_label,
+        "readings": _email_readings(quota),
         "provider_remaining": provider_remaining,
         "shop_monthly_remaining": shop_monthly_remaining,
         "period_counts": counts,
@@ -201,6 +311,7 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         "quota": quota,
         "health_tone": health_tone,
         "health_label": health_label,
+        "readings": _sms_readings(quota),
         "login_mode_label": mode_labels.get(quota.get("login_mode", ""), _("نامشخص")),
         "delivery_mode_label": mode_labels.get(quota.get("delivery_mode", ""), _("نامشخص")),
         "period_counts": counts,
@@ -247,30 +358,37 @@ def notifications_section(start: datetime) -> dict[str, Any]:
 
 
 def refresh_providers(user: User) -> dict[str, list[str]]:
-    """Poll permitted upstream providers independently with per-provider cooldowns."""
+    """Queue permitted upstream refreshes through Huey with independent per-provider cooldowns."""
     eligible: list[tuple[str, Any]] = []
     if user.has_perm("core.view_mailattempt") and settings.SMTP2GO_API_KEY:
-        eligible.append(("email", mail_cycle.poll))
+        eligible.append(("email", core_tasks.read_mail_cycle))
     if user.has_perm("core.view_smsattempt") and sms_log.provider_enabled():
-        eligible.append(("sms", sms_status.poll))
+        eligible.append(("sms", core_tasks.read_sms_status))
 
-    succeeded: list[str] = []
+    now = timezone.now()
+    queued: list[str] = []
     failed: list[str] = []
     throttled: list[str] = []
-    for name, runner in eligible:
-        if not cache.add(f"{REFRESH_CACHE_PREFIX}:{name}", 1, timeout=REFRESH_COOLDOWN_SECONDS):
+    for name, task in eligible:
+        cooldown_key = f"{REFRESH_CACHE_PREFIX}:{name}"
+        if not cache.add(cooldown_key, 1, timeout=REFRESH_COOLDOWN_SECONDS):
             throttled.append(name)
             continue
         try:
-            ok = bool(runner())
-        except Exception as error:  # noqa: BLE001 — isolate one provider's failure from the other
-            logger.warning("Manual refresh for %s failed: %s", name, type(error).__name__)
-            ok = False
-        (succeeded if ok else failed).append(name)
+            task()
+        except (
+            Exception
+        ) as error:  # noqa: BLE001 — isolate one provider's queue error from the other
+            cache.delete(cooldown_key)
+            logger.warning("Queueing manual refresh for %s failed: %s", name, type(error).__name__)
+            failed.append(name)
+            continue
+        cache.set(f"{REFRESH_PENDING_PREFIX}:{name}", now.isoformat(), timeout=REFRESH_PENDING_TTL)
+        queued.append(name)
 
     return {
         "eligible": [name for name, _ in eligible],
-        "succeeded": succeeded,
+        "queued": queued,
         "failed": failed,
         "throttled": throttled,
     }

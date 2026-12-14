@@ -48,6 +48,12 @@
     <p class="report-result" data-tone="attention">{% translate "باقی‌مانده‌ی سهمیه را برای ایمیل‌های امنیتی نگه داشته‌ایم. ایمیل‌های سفارش در صف می‌مانند تا سهمیه آزاد شود." %}</p>
     {% endif %}
 
+  {% if email_section.readings %}
+  <ul class="status-readings" aria-label="{% translate 'وضعیت خواندن سرویس ایمیل' %}">
+    {% for item in email_section.readings %}<li><span>{{ item.label }}:</span> <span class="panel-pill" data-tone="{{ item.tone }}">{{ item.state }}</span></li>{% endfor %}
+  </ul>
+  {% endif %}
+
   <div class="panel-stats report-money status-kpis">
     <div data-tone="{% if email_section.quota.daily_remaining == 0 %}problem{% elif email_section.quota.warning %}attention{% else %}closed{% endif %}">
       <span>{% translate "۲۴ ساعت گذشته (فروشگاه)" %}</span>
@@ -139,6 +145,12 @@
     {% elif sms_section.quota.report_error == "archive_stale" %}
     <p class="report-result" data-tone="attention">{% translate "آرشیو گزارش‌های SMS.ir به‌روز نیست." %}</p>
     {% endif %}
+
+  {% if sms_section.readings %}
+  <ul class="status-readings" aria-label="{% translate 'وضعیت خواندن سرویس پیامک' %}">
+    {% for item in sms_section.readings %}<li><span>{{ item.label }}:</span> <span class="panel-pill" data-tone="{{ item.tone }}">{{ item.state }}</span></li>{% endfor %}
+  </ul>
+  {% endif %}
 
   <div class="panel-stats report-money status-kpis">
     <div data-tone="{% if sms_section.quota.provider_error %}problem{% elif sms_section.quota.low_credit %}attention{% elif sms_section.quota.provider_enabled %}done{% else %}closed{% endif %}">
