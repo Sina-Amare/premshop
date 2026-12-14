@@ -13,8 +13,9 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.core.email_log import fingerprint
-from apps.core.formatting import panel_jalali, panel_moment, to_panel_digits
-from apps.core.models import MailAttempt
+from apps.core.formatting import panel_decimal, panel_jalali, panel_moment, to_panel_digits
+from apps.core.models import MailAttempt, SmsAttempt
+from apps.core.sms_log import normalize_mobile, phone_fingerprint
 
 
 def detail_fields(model: type[Model], labels: dict[str, Any]) -> tuple[Any, ...]:
@@ -115,6 +116,140 @@ class MailAttemptAdmin(ModelAdmin):
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[MailAttempt], search_term: str
     ) -> tuple[QuerySet[MailAttempt], bool]:
+        if search_term:
+            queryset = queryset.filter(recipient_hash=search_term)
+        return queryset, False
+
+
+@admin.register(SmsAttempt)
+class SmsAttemptAdmin(ModelAdmin):
+    list_display = (
+        "requested_at",
+        "status_pill",
+        "delivery_pill",
+        "kind",
+        "mode",
+        "cost_shown",
+        "http_shown",
+    )
+    list_filter = ("status", "delivery_state", "kind", "mode")
+    search_fields = ("recipient_hash",)
+    fields = readonly_fields = (
+        "id_shown",
+        "kind",
+        "mode",
+        "requested_at",
+        "completed_shown",
+        "status_pill",
+        "delivery_pill",
+        "delivery_at_shown",
+        "cost_shown",
+        "http_shown",
+        "provider_status_shown",
+        "message_id_shown",
+    )
+    change_list_template = "admin/core/smsattempt/change_list.html"
+    actions = None
+
+    @admin.display(description=_("شناسه"))
+    def id_shown(self, obj: SmsAttempt) -> str:
+        return to_panel_digits(obj.pk)
+
+    @admin.display(description=_("زمان ثبت نتیجه"))
+    def completed_shown(self, obj: SmsAttempt) -> str:
+        return panel_moment(obj.completed_at) if obj.completed_at else "—"
+
+    @admin.display(description=_("زمان تحویل"))
+    def delivery_at_shown(self, obj: SmsAttempt) -> str:
+        return panel_moment(obj.delivery_at) if obj.delivery_at else "—"
+
+    @admin.display(description=_("کد پاسخ SMS.ir"))
+    def provider_status_shown(self, obj: SmsAttempt) -> str:
+        return "—" if obj.provider_status is None else to_panel_digits(obj.provider_status)
+
+    @admin.display(description=_("شناسه‌ی پیامک"))
+    def message_id_shown(self, obj: SmsAttempt) -> str:
+        return "—" if obj.message_id is None else to_panel_digits(obj.message_id)
+
+    @admin.display(description=_("نتیجه"), ordering="status")
+    def status_pill(self, obj: SmsAttempt) -> str:
+        tones: dict[str, str] = {
+            SmsAttempt.Status.IN_FLIGHT: "progress",
+            SmsAttempt.Status.ACCEPTED: "done",
+            SmsAttempt.Status.REJECTED: "problem",
+            SmsAttempt.Status.UNCERTAIN: "problem",
+            SmsAttempt.Status.BLOCKED: "problem",
+        }
+        tone = tones.get(obj.status, "closed")
+        return format_html(
+            '<span class="panel-pill" data-tone="{}">{}</span>', tone, obj.get_status_display()
+        )
+
+    @admin.display(description=_("وضعیت تحویل"), ordering="delivery_state")
+    def delivery_pill(self, obj: SmsAttempt) -> str:
+        if obj.delivery_state is None:
+            return "—"
+        tones: dict[int, str] = {
+            SmsAttempt.DeliveryState.DELIVERED: "done",
+            SmsAttempt.DeliveryState.PROCESSING: "progress",
+            SmsAttempt.DeliveryState.REACHED_TELECOM: "progress",
+            SmsAttempt.DeliveryState.UNDELIVERED: "problem",
+            SmsAttempt.DeliveryState.NOT_REACHED_TELECOM: "problem",
+            SmsAttempt.DeliveryState.FAILED: "problem",
+            SmsAttempt.DeliveryState.BLACKLISTED: "attention",
+        }
+        tone = tones.get(obj.delivery_state, "closed")
+        return format_html(
+            '<span class="panel-pill" data-tone="{}">{}</span>',
+            tone,
+            obj.get_delivery_state_display(),
+        )
+
+    @admin.display(description=_("زمان درخواست"), ordering="created_at")
+    def requested_at(self, obj: SmsAttempt) -> str:
+        return format_html(
+            "{}<br><bdi>{}</bdi>",
+            panel_jalali(obj.created_at),
+            to_panel_digits(timezone.localtime(obj.created_at).strftime("%H:%M:%S")),
+        )
+
+    @admin.display(description=_("هزینه (اعتبار)"), ordering="cost")
+    def cost_shown(self, obj: SmsAttempt) -> str:
+        return panel_decimal(obj.cost)
+
+    @admin.display(description=_("کد پاسخ HTTP"), ordering="http_status")
+    def http_shown(self, obj: SmsAttempt) -> str:
+        return "—" if obj.http_status is None else to_panel_digits(obj.http_status)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: SmsAttempt | None = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: SmsAttempt | None = None) -> bool:
+        return False
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        if request.method == "POST" and "recipient" in request.POST:
+            if not self.has_view_permission(request):
+                raise PermissionDenied
+            raw = request.POST["recipient"].strip()
+            if not raw:
+                return HttpResponseRedirect(request.path)
+            if not normalize_mobile(raw):
+                messages.error(request, _("شماره‌ی موبایل را کامل وارد کنید."))
+                return HttpResponseRedirect(request.path)
+            return HttpResponseRedirect(
+                request.path + "?" + urlencode({"q": phone_fingerprint(raw)})
+            )
+        return super().changelist_view(request, extra_context)
+
+    def get_search_results(
+        self, request: HttpRequest, queryset: QuerySet[SmsAttempt], search_term: str
+    ) -> tuple[QuerySet[SmsAttempt], bool]:
         if search_term:
             queryset = queryset.filter(recipient_hash=search_term)
         return queryset, False

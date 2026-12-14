@@ -34,7 +34,7 @@ class PanelSite(UnfoldAdminSite):
     empty_value_display = "—"
 
     def each_context(self, request: HttpRequest) -> dict[str, Any]:
-        from apps.core import email_log
+        from apps.core import email_log, sms_log
 
         context = super().each_context(request)
         # The counts belong to the mail history, so they show to whoever may read it.
@@ -44,28 +44,38 @@ class PanelSite(UnfoldAdminSite):
                 context["mail_quota"] = totals
                 if totals.get("unavailable"):
                     totals["error"] = True
-                    return context
-                daily, monthly = totals["daily"], totals["monthly_brake"]
-                daily_limit, monthly_limit = email_log.DAILY_LIMIT, email_log.MONTHLY_LIMIT
-                exhausted = daily >= daily_limit or totals["monthly"] >= monthly_limit
-                provider_full = not exhausted and monthly >= monthly_limit
-                totals.update(
-                    daily_limit=daily_limit,
-                    monthly_limit=monthly_limit,
-                    daily_remaining=max(0, daily_limit - daily),
-                    monthly_remaining=max(0, monthly_limit - monthly),
-                    warning=daily >= daily_limit * 0.8 or monthly >= monthly_limit * 0.8,
-                    reserve=daily >= daily_limit - email_log.DAILY_RESERVE
-                    or monthly >= monthly_limit - email_log.MONTHLY_RESERVE,
-                    exhausted=exhausted,
-                    provider_full=provider_full,
-                    error=exhausted or provider_full or bool(totals.get("provider_error")),
-                    show_reading=totals.get("provider_enabled")
-                    and request.resolver_match is not None
-                    and request.resolver_match.url_name == "core_mailattempt_changelist",
-                )
+                else:
+                    daily, monthly = totals["daily"], totals["monthly_brake"]
+                    daily_limit, monthly_limit = email_log.DAILY_LIMIT, email_log.MONTHLY_LIMIT
+                    exhausted = daily >= daily_limit or totals["monthly"] >= monthly_limit
+                    provider_full = not exhausted and monthly >= monthly_limit
+                    totals.update(
+                        daily_limit=daily_limit,
+                        monthly_limit=monthly_limit,
+                        daily_remaining=max(0, daily_limit - daily),
+                        monthly_remaining=max(0, monthly_limit - monthly),
+                        warning=daily >= daily_limit * 0.8 or monthly >= monthly_limit * 0.8,
+                        reserve=daily >= daily_limit - email_log.DAILY_RESERVE
+                        or monthly >= monthly_limit - email_log.MONTHLY_RESERVE,
+                        exhausted=exhausted,
+                        provider_full=provider_full,
+                        error=exhausted or provider_full or bool(totals.get("provider_error")),
+                        show_reading=totals.get("provider_enabled")
+                        and request.resolver_match is not None
+                        and request.resolver_match.url_name == "core_mailattempt_changelist",
+                    )
             except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
                 context["mail_quota"] = {"error": True, "unavailable": True}
+        if request.user.is_staff and request.user.has_perm("core.view_smsattempt"):
+            try:
+                sms_state = sms_log.usage()
+                sms_state["show_reading"] = (
+                    request.resolver_match is not None
+                    and request.resolver_match.url_name == "core_smsattempt_changelist"
+                )
+                context["sms_quota"] = sms_state
+            except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
+                context["sms_quota"] = {"error": True, "unavailable": True}
         return context
 
     def has_permission(self, request: HttpRequest) -> bool:
