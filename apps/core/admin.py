@@ -1,4 +1,5 @@
 from collections.abc import Callable
+import re
 from typing import Any
 from urllib.parse import urlencode
 
@@ -16,6 +17,8 @@ from apps.core.email_log import fingerprint
 from apps.core.formatting import panel_decimal, panel_jalali, panel_moment, to_panel_digits
 from apps.core.models import MailAttempt, SmsAttempt
 from apps.core.sms_log import normalize_mobile, phone_fingerprint
+
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def detail_fields(model: type[Model], labels: dict[str, Any]) -> tuple[Any, ...]:
@@ -230,6 +233,12 @@ class SmsAttemptAdmin(ModelAdmin):
     def has_delete_permission(self, request: HttpRequest, obj: SmsAttempt | None = None) -> bool:
         return False
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[SmsAttempt]:
+        queryset = super().get_queryset(request)
+        if getattr(request, "_sms_invalid_search", False):
+            return queryset.none()
+        return queryset
+
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
@@ -245,6 +254,12 @@ class SmsAttemptAdmin(ModelAdmin):
             return HttpResponseRedirect(
                 request.path + "?" + urlencode({"q": phone_fingerprint(raw)})
             )
+        raw_q = request.GET.get("q")
+        if raw_q is not None and raw_q != "" and not _HEX64.fullmatch(raw_q):
+            cleaned = request.GET.copy()
+            cleaned.pop("q", None)
+            request.GET = cleaned
+            setattr(request, "_sms_invalid_search", True)
         return super().changelist_view(request, extra_context)
 
     def get_search_results(

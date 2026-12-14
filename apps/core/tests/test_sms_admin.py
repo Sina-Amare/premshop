@@ -49,7 +49,10 @@ def test_sms_admin_search_hashes_mobile_and_stays_read_only(client):
     found = client.get(response.url)
     assert found.status_code == 200
     assert found.context["cl"].result_count == 1
-    assert client.get(url, {"q": PHONE}).context["cl"].result_count == 0
+    raw_query = client.get(url, {"q": PHONE})
+    assert raw_query.status_code == 200
+    assert raw_query.context["cl"].result_count == 0
+    assert PHONE not in raw_query.content.decode()
 
     detail = client.get(reverse("admin:core_smsattempt_change", args=[row.pk]))
     assert detail.status_code == 200
