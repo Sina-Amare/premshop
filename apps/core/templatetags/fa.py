@@ -36,6 +36,11 @@ def panel_digits(value: object) -> str:
     return formatting.to_panel_digits(value)
 
 
+@register.filter(name="panel_decimal")
+def panel_decimal(value: Decimal | int | float | None) -> str:
+    return formatting.panel_decimal(value)
+
+
 @register.filter(name="panel_flash")
 def panel_flash(value: object) -> object:
     """A panel message written all in Persian, such as Django's count of a bulk delete,

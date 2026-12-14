@@ -87,6 +87,9 @@ def _sms_budget(phone: str, *, email: str) -> None:
     """Delivery codes spend the sign-in SMS's daily budgets: each one is paid for."""
     then = _instead(email)
     if not ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop"):
+        from apps.core import sms_log
+
+        sms_log.record_blocked(phone, kind="delivery_code")
         raise ValidationError(f"فعلاً نمی‌توانیم کد را پیامک کنیم. {then}")
     if not ratelimit.remaining(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone):
         daily = to_persian_digits(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY.times)

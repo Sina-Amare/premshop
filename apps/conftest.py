@@ -153,6 +153,7 @@ def sms_kept_in_memory(settings: Any) -> None:
     from apps.core import sms
 
     settings.SMS_BACKEND = "fake"
+    settings.SMS_IR_API_KEY = ""
     sms.outbox.clear()
 
 

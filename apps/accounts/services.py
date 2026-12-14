@@ -149,6 +149,9 @@ def _code_request_budget(request: HttpRequest, phone: str) -> None:
     """Check every budget before spending any; a longer refusal is named first."""
     ip = ratelimit.client_ip(request)
     if not ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop"):
+        from apps.core import sms_log
+
+        sms_log.record_blocked(phone, kind="login_code")
         raise CodeNotSent(_CODES_PAUSED)
     short = (
         (ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, phone, CODE_COOLDOWN),
