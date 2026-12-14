@@ -782,3 +782,34 @@ def test_archive_rate_limit_on_page_2_records_failed_while_retaining_cursor_dist
     assert paused.archive_next_page == 6
     assert paused_state["archive_outcome"] == SmsCreditReading.ArchiveOutcome.PAUSED
     assert paused_state["report_error"] != "archive_failed"
+
+
+def test_migration_0013_reverse_normalizes_partial_and_paused_before_narrowing():
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    mig = importlib.import_module("apps.core.migrations.0013_sms_archive_outcome_rollback")
+    for idx, outcome in enumerate(
+        [
+            SmsCreditReading.ArchiveOutcome.READ,
+            SmsCreditReading.ArchiveOutcome.PAUSED,
+            SmsCreditReading.ArchiveOutcome.PARTIAL,
+            SmsCreditReading.ArchiveOutcome.FAILED,
+            "",
+        ]
+    ):
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(seconds=idx),
+            read_at=NOW + timedelta(seconds=idx),
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            archive_outcome=outcome,
+        )
+
+    mig.normalize_archive_outcomes(django_apps, None)
+
+    outcomes = list(
+        SmsCreditReading.objects.order_by("started_at").values_list("archive_outcome", flat=True)
+    )
+    assert outcomes == ["read", "failed", "failed", "failed", ""]
