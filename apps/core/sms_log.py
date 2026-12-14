@@ -19,6 +19,7 @@ from apps.core.models import SmsAttempt, SmsCreditReading
 logger = logging.getLogger(__name__)
 LOW_CREDIT = Decimal("50")
 PROVIDER_MAX_AGE = timedelta(minutes=15)
+ARCHIVE_MAX_AGE = timedelta(hours=1)
 WRITE_STATEMENT_TIMEOUT_MS = 1500
 WRITE_LOCK_TIMEOUT_MS = 1000
 BLOCKED_LOG_PER_PHONE = ratelimit.Limit("sms:blocked-log:phone", times=1, seconds=5 * 60)
@@ -146,8 +147,10 @@ def usage() -> dict[str, Any]:
 
     credit: Decimal | None = None
     read_at: datetime | None = None
+    live_synced_at: datetime | None = None
     archive_synced_at: datetime | None = None
     provider_error = ""
+    report_error = ""
     low_credit = False
 
     if enabled:
@@ -159,12 +162,32 @@ def usage() -> dict[str, Any]:
         successful = (
             SmsCreditReading.objects.filter(outcome=SmsCreditReading.Outcome.READ)
             .order_by("-started_at", "-id")
-            .values("credit", "read_at", "archive_synced_at")
+            .values(
+                "credit",
+                "read_at",
+                "live_outcome",
+                "live_synced_at",
+                "archive_outcome",
+                "archive_synced_at",
+            )
+            .first()
+        )
+        last_archive_outcome = (
+            SmsCreditReading.objects.filter(
+                outcome=SmsCreditReading.Outcome.READ,
+                archive_outcome__in=[
+                    SmsCreditReading.Outcome.READ,
+                    SmsCreditReading.Outcome.FAILED,
+                ],
+            )
+            .order_by("-started_at", "-id")
+            .values_list("archive_outcome", flat=True)
             .first()
         )
         if successful:
             credit = successful["credit"]
             read_at = successful["read_at"]
+            live_synced_at = successful["live_synced_at"]
             archive_synced_at = successful["archive_synced_at"]
         if latest == SmsCreditReading.Outcome.FAILED:
             provider_error = "failed"
@@ -175,7 +198,17 @@ def usage() -> dict[str, Any]:
         elif credit is not None and credit < LOW_CREDIT:
             low_credit = True
 
-    warning = low_credit or daily_warning
+        if not provider_error and successful:
+            if successful["live_outcome"] == SmsCreditReading.Outcome.FAILED:
+                report_error = "failed"
+            elif live_synced_at is None or now - live_synced_at >= PROVIDER_MAX_AGE:
+                report_error = "stale"
+            elif last_archive_outcome == SmsCreditReading.Outcome.FAILED:
+                report_error = "archive_failed"
+            elif archive_synced_at is None or now - archive_synced_at >= ARCHIVE_MAX_AGE:
+                report_error = "archive_stale"
+
+    warning = low_credit or daily_warning or bool(report_error)
     error = daily_exhausted or bool(provider_error)
     return {
         "provider_enabled": enabled,
@@ -183,8 +216,10 @@ def usage() -> dict[str, Any]:
         "credit_low_threshold": LOW_CREDIT,
         "low_credit": low_credit,
         "provider_read_at": read_at,
+        "live_synced_at": live_synced_at,
         "archive_synced_at": archive_synced_at,
         "provider_error": provider_error,
+        "report_error": report_error,
         "daily_used": daily_used,
         "daily_limit": daily_limit,
         "daily_remaining": daily_remaining,

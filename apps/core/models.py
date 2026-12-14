@@ -176,7 +176,11 @@ class SmsCreditReading(models.Model):
     read_at = models.DateTimeField()
     credit = models.DecimalField(max_digits=12, decimal_places=2, null=True)
     outcome = models.CharField(max_length=6, choices=Outcome, default=Outcome.READ)
+    live_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
+    live_synced_at = models.DateTimeField(null=True)
+    archive_outcome = models.CharField(max_length=6, choices=Outcome, blank=True, default="")
     archive_synced_at = models.DateTimeField(null=True)
+    archive_attempted_at = models.DateTimeField(null=True)
 
     class Meta:
         indexes = [models.Index(fields=["-started_at", "-id"])]

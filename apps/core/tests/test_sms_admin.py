@@ -90,13 +90,18 @@ def test_sms_banner_respects_view_smsattempt_permission_and_tones(client, settin
         index_low = client.get(reverse("admin:index"))
         assert 'data-sms-quota data-panel-notice="warning"' in index_low.content.decode()
 
-    # Healthy credit (> 50): quiet on index, info card on SMS changelist.
+    # Healthy credit (> 50) with fresh reports: quiet on index, info card on SMS changelist.
     with travel(NOW + timedelta(minutes=1), tick=False):
         SmsCreditReading.objects.create(
             started_at=NOW + timedelta(minutes=1),
             read_at=NOW + timedelta(minutes=1),
             credit=Decimal("385.00"),
             outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(minutes=1),
+            archive_outcome=SmsCreditReading.Outcome.READ,
+            archive_synced_at=NOW + timedelta(minutes=1),
+            archive_attempted_at=NOW + timedelta(minutes=1),
         )
         index_ok = client.get(reverse("admin:index"))
         assert "data-sms-quota" not in index_ok.content.decode()

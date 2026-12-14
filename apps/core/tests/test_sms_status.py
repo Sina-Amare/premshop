@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from http.client import IncompleteRead
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from time_machine import travel
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.django_db
 
 
 class FakeConnection:
-    routes: dict[str, tuple[int, object]] = {}
+    routes: dict[str, Any] = {}
     calls: list[tuple[str, str, dict[str, str]]] = []
     error: Exception | None = None
 
@@ -36,7 +37,8 @@ class FakeConnection:
 
     def getresponse(self) -> SimpleNamespace:
         prefix = self._path.split("?", 1)[0]
-        status, body = FakeConnection.routes[prefix]
+        handler = FakeConnection.routes[prefix]
+        status, body = handler(self._path) if callable(handler) else handler
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
         return SimpleNamespace(status=status, read=lambda limit=None: raw[:limit] if limit else raw)
 
@@ -154,7 +156,7 @@ def test_archive_is_throttled_and_429_preserves_credit_and_last_sync(smsir):
     smsir.routes["/v1/credit"] = (200, {"status": 1, "data": 384})
     smsir.routes["/v1/send/archive"] = (429, {"status": 20, "message": "rate limit"})
     with travel(NOW + timedelta(minutes=16), tick=False):
-        assert sms_status.poll() is True
+        assert sms_status.poll() is False
     assert [path.split("?")[0] for _, path, _ in smsir.calls] == [
         "/v1/credit",
         "/v1/send/live",
@@ -165,6 +167,7 @@ def test_archive_is_throttled_and_429_preserves_credit_and_last_sync(smsir):
     assert latest.outcome == SmsCreditReading.Outcome.READ
     assert latest.credit == Decimal("384.00")
     assert latest.archive_synced_at == NOW
+    assert latest.archive_attempted_at == NOW + timedelta(minutes=16)
 
 
 @pytest.mark.parametrize("failure", ["invalid", "negative", "bool", "http500", "timeout", "cut"])
@@ -238,3 +241,124 @@ def test_read_sms_status_task_calls_poll(monkeypatch):
     monkeypatch.setattr(sms_status, "poll", lambda: seen.append(True))
     tasks.read_sms_status.call_local()
     assert seen == [True]
+
+
+def test_report_failures_and_storage_errors_preserve_credit_and_flag_report_unhealthy(
+    smsir, monkeypatch
+):
+    from django.db import DatabaseError
+
+    smsir.routes["/v1/send/live"] = (503, {"status": 0, "message": "unavailable"})
+    smsir.routes["/v1/send/archive"] = (503, {"status": 0, "message": "unavailable"})
+    with travel(NOW, tick=False):
+        result = sms_status.poll()
+        assert result is False
+        state = sms_log.usage()
+
+    reading = SmsCreditReading.objects.get()
+    assert reading.outcome == SmsCreditReading.Outcome.READ
+    assert reading.credit == Decimal("385.50")
+    assert reading.live_outcome == SmsCreditReading.Outcome.FAILED
+    assert reading.archive_outcome == SmsCreditReading.Outcome.FAILED
+    assert state["provider_error"] == ""
+    assert state["report_error"] == "failed"
+    assert state["warning"] is True
+
+    # Storage failure while saving report rows still persists the credit reading.
+    smsir.routes["/v1/send/live"] = (
+        200,
+        {
+            "status": 1,
+            "data": [
+                {
+                    "messageId": 9991,
+                    "mobile": 9123456789,
+                    "sendDateTime": int(NOW.timestamp()),
+                    "deliveryState": 1,
+                    "cost": 1.0,
+                }
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        sms_status,
+        "_upsert_provider_rows",
+        lambda rows: (_ for _ in ()).throw(DatabaseError("write failed")),
+    )
+    with travel(NOW + timedelta(minutes=5), tick=False):
+        assert sms_status.poll() is False
+        state2 = sms_log.usage()
+    assert SmsCreditReading.objects.count() == 2
+    assert state2["credit"] == Decimal("385.50")
+    assert state2["report_error"] == "failed"
+
+
+def test_report_pagination_imports_beyond_100_rows(smsir):
+    base_ts = int(NOW.timestamp())
+
+    def make_items(start: int, count: int) -> list[dict[str, object]]:
+        return [
+            {
+                "messageId": start + i,
+                "mobile": 9123456789,
+                "sendDateTime": base_ts - i,
+                "deliveryState": 1,
+                "cost": 1.0,
+            }
+            for i in range(count)
+        ]
+
+    def live_pages(path: str) -> tuple[int, dict[str, object]]:
+        if "pageNumber=1" in path:
+            return 200, {"status": 1, "data": make_items(1000, 100)}
+        return 200, {"status": 1, "data": make_items(1100, 1)}
+
+    def archive_pages(path: str) -> tuple[int, dict[str, object]]:
+        if "pageNumber=1" in path:
+            return 200, {"status": 1, "data": make_items(2000, 100)}
+        return 200, {"status": 1, "data": make_items(2100, 1)}
+
+    smsir.routes["/v1/send/live"] = live_pages
+    smsir.routes["/v1/send/archive"] = archive_pages
+
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is True
+
+    assert SmsAttempt.objects.filter(message_id__gte=1000, message_id__lt=2000).count() == 101
+    assert SmsAttempt.objects.filter(message_id__gte=2000).count() == 101
+
+
+def test_rate_limited_archive_respects_throttle_on_next_poll_and_manual_refresh(smsir):
+    with travel(NOW, tick=False):
+        assert sms_status.poll() is True
+
+    smsir.calls.clear()
+    smsir.routes["/v1/send/archive"] = (429, {"status": 20, "message": "rate limit"})
+    with travel(NOW + timedelta(minutes=16), tick=False):
+        sms_status.poll()
+    assert any(path.startswith("/v1/send/archive") for _, path, _ in smsir.calls)
+
+    # Five minutes later (and on a subsequent call): still throttled after 429 attempt.
+    smsir.calls.clear()
+    with travel(NOW + timedelta(minutes=21), tick=False):
+        sms_status.poll()
+    assert not any(path.startswith("/v1/send/archive") for _, path, _ in smsir.calls)
+
+    # After 15 minutes from the 429 attempt, archive retries and succeeds.
+    smsir.calls.clear()
+    smsir.routes["/v1/send/archive"] = (200, {"status": 1, "data": []})
+    with travel(NOW + timedelta(minutes=32), tick=False):
+        assert sms_status.poll() is True
+    assert any(path.startswith("/v1/send/archive") for _, path, _ in smsir.calls)
+
+
+def test_delivery_state_choices_match_official_sms_ir_rest_api_codes():
+    assert dict(SmsAttempt.DeliveryState.choices) == {
+        1: "رسیده به گوشی",
+        2: "نرسیده به گوشی",
+        3: "در صف مخابرات",
+        4: "نرسیده به مخابرات",
+        5: "رسیده به مخابرات",
+        6: "خطای ارسال",
+        7: "لیست سیاه مخابرات",
+    }

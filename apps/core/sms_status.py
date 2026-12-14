@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 HOST = "api.sms.ir"
 TIMEOUT = 10
 MAX_RESPONSE_BYTES = 524_288
+PAGE_SIZE = 100
+MAX_LIVE_PAGES = 10
+MAX_ARCHIVE_PAGES = 5
 ARCHIVE_SYNC_INTERVAL = timedelta(minutes=15)
 ARCHIVE_WINDOW = timedelta(days=30)
 VALID_DELIVERY_STATES = frozenset(choice.value for choice in SmsAttempt.DeliveryState)
@@ -97,26 +100,44 @@ def _extract_safe_row(item: Any) -> dict[str, Any] | None:
     }
 
 
-def _fetch_report(path: str, key: str) -> list[dict[str, Any]] | None:
+def _fetch_report_page(path: str, key: str) -> tuple[list[dict[str, Any]] | None, int]:
+    """Fetch one report page. Returns (parsed_rows, raw_count) or (None, 0) on error/429."""
     try:
         http_status, payload = _get_json(path, key)
     except OSError, HTTPException, ValueError, TypeError, KeyError, OverflowError:
         logger.warning("SMS.ir report read failed")
-        return None
+        return None, 0
     if http_status == 429:
-        return None
+        return None, 0
     if http_status != 200 or not isinstance(payload, dict) or payload.get("status") != 1:
         logger.warning("SMS.ir report returned HTTP %s", http_status)
-        return None
+        return None, 0
     items = payload.get("data")
     if not isinstance(items, list):
-        return None
+        return None, 0
     rows = []
     for item in items:
         parsed = _extract_safe_row(item)
         if parsed is not None:
             rows.append(parsed)
-    return rows
+    return rows, len(items)
+
+
+def _fetch_paginated_report(
+    base_path: str, key: str, *, max_pages: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read pages of 100 items until a short page arrives or the safety cap is reached."""
+    sep = "&" if "?" in base_path else "?"
+    collected: list[dict[str, Any]] = []
+    for page in range(1, max_pages + 1):
+        path = f"{base_path}{sep}pageSize={PAGE_SIZE}&pageNumber={page}"
+        rows, raw_count = _fetch_report_page(path, key)
+        if rows is None:
+            return collected, False
+        collected.extend(rows)
+        if raw_count < PAGE_SIZE:
+            return collected, True
+    return collected, False
 
 
 def _upsert_provider_rows(rows: list[dict[str, Any]]) -> None:
@@ -176,7 +197,24 @@ def _upsert_provider_rows(rows: list[dict[str, Any]]) -> None:
         SmsAttempt.objects.bulk_create(to_create, ignore_conflicts=True)
 
 
-def poll(*, force_archive: bool = False) -> bool:
+def _save_report_rows(rows: list[dict[str, Any]]) -> bool:
+    if not rows:
+        return True
+    try:
+        _upsert_provider_rows(rows)
+        return True
+    except Exception as error:  # noqa: BLE001 — preserve the credit reading even if upsert fails
+        logger.warning("SMS.ir report save failed: %s", type(error).__name__)
+        return False
+
+
+def poll() -> bool:
+    """Poll SMS.ir credit, today's live delivery report, and throttled 30-day archive.
+
+    Returns True only when credit and every attempted report succeeded; credit is
+    still stored whenever `/v1/credit` succeeds so credit visibility survives report
+    outages or HTTP 429 archive throttling.
+    """
     if not sms_log.provider_enabled():
         return False
     key = settings.SMS_IR_API_KEY
@@ -190,40 +228,69 @@ def poll(*, force_archive: bool = False) -> bool:
         )
         return False
 
-    synced_rows: list[dict[str, Any]] = []
-    live_rows = _fetch_report("/v1/send/live?pageSize=100&pageNumber=1", key)
-    if live_rows:
-        synced_rows.extend(live_rows)
-
-    last_archive = (
+    last_live = (
+        SmsCreditReading.objects.filter(live_synced_at__isnull=False)
+        .order_by("-started_at", "-id")
+        .values_list("live_synced_at", flat=True)
+        .first()
+    )
+    last_archive_synced = (
         SmsCreditReading.objects.filter(archive_synced_at__isnull=False)
         .order_by("-started_at", "-id")
         .values_list("archive_synced_at", flat=True)
         .first()
     )
-    archive_synced_at = last_archive
-    should_sync_archive = (
-        force_archive or last_archive is None or (started - last_archive) >= ARCHIVE_SYNC_INTERVAL
+    last_archive_attempted = (
+        SmsCreditReading.objects.filter(archive_attempted_at__isnull=False)
+        .order_by("-started_at", "-id")
+        .values_list("archive_attempted_at", flat=True)
+        .first()
     )
+
+    live_rows, live_fetched_ok = _fetch_paginated_report(
+        "/v1/send/live", key, max_pages=MAX_LIVE_PAGES
+    )
+    live_saved_ok = _save_report_rows(live_rows)
+    live_ok = live_fetched_ok and live_saved_ok
+    live_outcome = (
+        SmsCreditReading.Outcome.READ if live_ok else SmsCreditReading.Outcome.FAILED
+    )
+    live_synced_at = timezone.now() if live_ok else last_live
+
+    last_attempt = last_archive_attempted or last_archive_synced
+    should_sync_archive = (
+        last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
+    )
+    archive_synced_at = last_archive_synced
+    archive_attempted_at = last_archive_attempted
+    archive_outcome = ""
+    archive_ok = True
     if should_sync_archive:
+        archive_attempted_at = started
         from_ts = int((started - ARCHIVE_WINDOW).timestamp())
         to_ts = int(started.timestamp())
-        archive_rows = _fetch_report(
-            f"/v1/send/archive?FromDate={from_ts}&ToDate={to_ts}&pageSize=100&pageNumber=1",
+        archive_rows, archive_fetched_ok = _fetch_paginated_report(
+            f"/v1/send/archive?FromDate={from_ts}&ToDate={to_ts}",
             key,
+            max_pages=MAX_ARCHIVE_PAGES,
         )
-        if archive_rows is not None:
-            synced_rows.extend(archive_rows)
+        archive_saved_ok = _save_report_rows(archive_rows)
+        archive_ok = archive_fetched_ok and archive_saved_ok
+        if archive_ok:
+            archive_outcome = SmsCreditReading.Outcome.READ
             archive_synced_at = timezone.now()
-
-    if synced_rows:
-        _upsert_provider_rows(synced_rows)
+        else:
+            archive_outcome = SmsCreditReading.Outcome.FAILED
 
     SmsCreditReading.objects.create(
         started_at=started,
         read_at=timezone.now(),
         credit=credit,
         outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=live_outcome,
+        live_synced_at=live_synced_at,
+        archive_outcome=archive_outcome,
         archive_synced_at=archive_synced_at,
+        archive_attempted_at=archive_attempted_at,
     )
-    return True
+    return live_ok and archive_ok
