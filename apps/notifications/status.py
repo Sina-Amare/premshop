@@ -97,30 +97,55 @@ def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
     return "done", _("عادی")
 
 
-def _pending_since(provider: str) -> datetime | None:
+def _pending_request(provider: str) -> tuple[datetime, int] | None:
     try:
         raw = cache.get(f"{REFRESH_PENDING_PREFIX}:{provider}")
     except Exception as error:  # noqa: BLE001 — show stored readings when cache is unavailable
         logger.warning("Pending refresh lookup failed for %s: %s", provider, type(error).__name__)
         return None
-    if not isinstance(raw, str):
-        return None
-    try:
-        return datetime.fromisoformat(raw)
-    except ValueError:
-        return None
+    if isinstance(raw, dict):
+        raw_at = raw.get("at")
+        raw_after_id = raw.get("after_id", 0)
+        if not isinstance(raw_at, str) or not isinstance(raw_after_id, int):
+            return None
+        try:
+            return datetime.fromisoformat(raw_at), raw_after_id
+        except ValueError:
+            return None
+    if isinstance(raw, str):
+        try:
+            return datetime.fromisoformat(raw), 0
+        except ValueError:
+            return None
+    return None
+
+
+def _is_waiting(
+    pending: tuple[datetime, int] | None,
+    latest_started: datetime | None,
+    latest_id: int | None,
+) -> bool:
+    if pending is None:
+        return False
+    pending_at, after_id = pending
+    if latest_started is None or latest_started < pending_at:
+        return True
+    return latest_id is not None and latest_id <= after_id
 
 
 def _email_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     if not quota.get("provider_enabled"):
         return []
-    pending_at = _pending_since("email")
-    latest_read = (
+    latest = (
         MailCycleReading.objects.order_by("-started_at", "-id")
-        .values_list("read_at", flat=True)
+        .values("id", "started_at")
         .first()
     )
-    waiting = pending_at is not None and (latest_read is None or latest_read < pending_at)
+    waiting = _is_waiting(
+        _pending_request("email"),
+        latest["started_at"] if latest else None,
+        latest["id"] if latest else None,
+    )
     error = quota.get("provider_error", "")
     if waiting:
         tone, state = "progress", _("در انتظار به‌روزرسانی")
@@ -142,9 +167,11 @@ def _email_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
 def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     if not quota.get("provider_enabled"):
         return []
-    pending_at = _pending_since("sms")
-    last_reading_at = quota.get("last_reading_at")
-    waiting = pending_at is not None and (last_reading_at is None or last_reading_at < pending_at)
+    waiting = _is_waiting(
+        _pending_request("sms"),
+        quota.get("last_reading_started_at"),
+        quota.get("last_reading_id"),
+    )
     provider_error = quota.get("provider_error", "")
 
     if waiting:
@@ -366,17 +393,16 @@ def notifications_section(start: datetime) -> dict[str, Any]:
 
 def refresh_providers(user: User) -> dict[str, list[str]]:
     """Queue permitted upstream refreshes through Huey with independent per-provider cooldowns."""
-    eligible: list[tuple[str, Any]] = []
+    eligible: list[tuple[str, Any, Any]] = []
     if user.has_perm("core.view_mailattempt") and settings.SMTP2GO_API_KEY:
-        eligible.append(("email", core_tasks.read_mail_cycle))
+        eligible.append(("email", core_tasks.read_mail_cycle, MailCycleReading))
     if user.has_perm("core.view_smsattempt") and sms_log.provider_enabled():
-        eligible.append(("sms", core_tasks.read_sms_status))
+        eligible.append(("sms", core_tasks.read_sms_status, SmsCreditReading))
 
-    now = timezone.now()
     queued: list[str] = []
     failed: list[str] = []
     throttled: list[str] = []
-    for name, task in eligible:
+    for name, task, reading_model in eligible:
         cooldown_key = f"{REFRESH_CACHE_PREFIX}:{name}"
         try:
             acquired = cache.add(cooldown_key, 1, timeout=REFRESH_COOLDOWN_SECONDS)
@@ -387,6 +413,10 @@ def refresh_providers(user: User) -> dict[str, list[str]]:
         if not acquired:
             throttled.append(name)
             continue
+        requested_at = timezone.now()
+        after_id = int(
+            reading_model.objects.order_by("-id").values_list("id", flat=True).first() or 0
+        )
         try:
             task()
         except (
@@ -405,7 +435,9 @@ def refresh_providers(user: User) -> dict[str, list[str]]:
             continue
         try:
             cache.set(
-                f"{REFRESH_PENDING_PREFIX}:{name}", now.isoformat(), timeout=REFRESH_PENDING_TTL
+                f"{REFRESH_PENDING_PREFIX}:{name}",
+                {"at": requested_at.isoformat(), "after_id": after_id},
+                timeout=REFRESH_PENDING_TTL,
             )
         except Exception as error:  # noqa: BLE001 — task is already queued even if marker write fails
             logger.warning(
@@ -414,7 +446,7 @@ def refresh_providers(user: User) -> dict[str, list[str]]:
         queued.append(name)
 
     return {
-        "eligible": [name for name, _ in eligible],
+        "eligible": [name for name, _, _ in eligible],
         "queued": queued,
         "failed": failed,
         "throttled": throttled,

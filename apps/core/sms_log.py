@@ -157,6 +157,8 @@ def usage() -> dict[str, Any]:
 
     credit: Decimal | None = None
     read_at: datetime | None = None
+    last_reading_id: int | None = None
+    last_reading_started_at: datetime | None = None
     last_reading_at: datetime | None = None
     live_outcome = ""
     live_synced_at: datetime | None = None
@@ -175,7 +177,7 @@ def usage() -> dict[str, Any]:
     if enabled:
         latest = (
             SmsCreditReading.objects.order_by("-started_at", "-id")
-            .values("outcome", "read_at")
+            .values("id", "outcome", "started_at", "read_at")
             .first()
         )
         successful = (
@@ -216,6 +218,8 @@ def usage() -> dict[str, Any]:
             .first()
         )
         if latest:
+            last_reading_id = latest["id"]
+            last_reading_started_at = latest["started_at"]
             last_reading_at = latest["read_at"]
         if successful:
             credit = successful["credit"]
@@ -279,6 +283,8 @@ def usage() -> dict[str, Any]:
         "credit_low_threshold": LOW_CREDIT,
         "low_credit": low_credit,
         "provider_read_at": read_at,
+        "last_reading_id": last_reading_id,
+        "last_reading_started_at": last_reading_started_at,
         "last_reading_at": last_reading_at,
         "live_outcome": live_outcome,
         "live_synced_at": live_synced_at,

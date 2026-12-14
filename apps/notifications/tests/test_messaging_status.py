@@ -691,3 +691,103 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
     assert resp_set.status_code == 200
     assert enqueued == ["email", "sms"]
     assert "در صف پس‌زمینه ثبت شد" in resp_set.content.decode()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_older_in_flight_poll_finishing_after_click_does_not_clear_waiting_state(
+    client, settings
+):
+    from huey.contrib.djhuey import HUEY
+
+    settings.SMTP2GO_API_KEY = "test-smtp-key"  # noqa: S105
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-02"
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+
+    while HUEY.dequeue() is not None:
+        pass
+
+    owner = User.objects.create_superuser("race-owner@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+
+    # Click Refresh at NOW: both email and sms enter waiting state.
+    with travel(NOW, tick=False):
+        client.post(url)
+
+    # An already-running scheduled poll (started BEFORE the click at NOW-5s) finishes at NOW+3s.
+    with travel(NOW + timedelta(seconds=3), tick=False):
+        MailCycleReading.objects.create(
+            started_at=NOW - timedelta(seconds=5),
+            read_at=NOW + timedelta(seconds=3),
+            cycle_start=datetime(2026, 12, 2, tzinfo=UTC),
+            used=8,
+            allowance=1000,
+            local_used=8,
+            outcome=MailCycleReading.Outcome.READ,
+        )
+        SmsCreditReading.objects.create(
+            started_at=NOW - timedelta(seconds=5),
+            read_at=NOW + timedelta(seconds=3),
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(seconds=3),
+            archive_outcome=SmsCreditReading.ArchiveOutcome.READ,
+            archive_synced_at=NOW + timedelta(seconds=3),
+            archive_attempted_at=NOW - timedelta(seconds=5),
+        )
+        mid_resp = client.get(url)
+
+    assert mid_resp.context["email_section"]["readings"][0]["tone"] == "progress"
+    assert str(mid_resp.context["email_section"]["readings"][0]["state"]) == "در انتظار به‌روزرسانی"
+    mid_sms = {item["key"]: item for item in mid_resp.context["sms_section"]["readings"]}
+    assert mid_sms["credit"]["tone"] == "progress"
+    assert mid_sms["live"]["tone"] == "progress"
+
+    # Once a poll that started AT or AFTER the click finishes, waiting clears cleanly.
+    with travel(NOW + timedelta(seconds=6), tick=False):
+        MailCycleReading.objects.create(
+            started_at=NOW + timedelta(seconds=5),
+            read_at=NOW + timedelta(seconds=6),
+            cycle_start=datetime(2026, 12, 2, tzinfo=UTC),
+            used=9,
+            allowance=1000,
+            local_used=9,
+            outcome=MailCycleReading.Outcome.READ,
+        )
+        SmsCreditReading.objects.create(
+            started_at=NOW + timedelta(seconds=5),
+            read_at=NOW + timedelta(seconds=6),
+            credit=Decimal("384.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW + timedelta(seconds=6),
+            archive_outcome="",
+            archive_attempted_at=None,
+        )
+        done_resp = client.get(url)
+
+    assert done_resp.context["email_section"]["readings"][0]["tone"] == "done"
+    done_sms = {item["key"]: item for item in done_resp.context["sms_section"]["readings"]}
+    assert done_sms["credit"]["tone"] == "done"
+    assert done_sms["live"]["tone"] == "done"
+
+    # Clicking Refresh at the exact same timestamp as an existing reading still waits for a new row.
+    same_ts = NOW + timedelta(seconds=70)
+    with travel(same_ts, tick=False):
+        MailCycleReading.objects.create(
+            started_at=same_ts,
+            read_at=same_ts,
+            cycle_start=datetime(2026, 12, 2, tzinfo=UTC),
+            used=10,
+            allowance=1000,
+            local_used=10,
+            outcome=MailCycleReading.Outcome.READ,
+        )
+        same_resp = client.post(url, follow=True)
+    assert same_resp.context["email_section"]["readings"][0]["tone"] == "progress"
+
+    while HUEY.dequeue() is not None:
+        pass
