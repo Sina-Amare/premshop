@@ -335,6 +335,7 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 .report-note a,.report-table a{color:var(--panel-accent);text-decoration:underline}
 .report-result{margin-block:16px;padding:12px 16px;border:1px solid var(--panel-line);border-radius:8px;font-weight:600;line-height:1.9}
 .report-result[data-tone=problem]{border-color:var(--panel-problem-line);background:var(--panel-problem-bg);color:var(--panel-problem-text)}
+.report-result[data-tone=attention]{border-color:var(--panel-attention-line);background:var(--panel-attention-bg);color:var(--panel-attention-text)}
 .report-result[data-tone=done]{border-color:var(--panel-done-line);background:var(--panel-done-bg);color:var(--panel-done-text)}
 .report-periods{display:flex;flex-wrap:wrap;gap:6px}
 .report-periods a{display:inline-flex;align-items:center;min-block-size:40px;padding-inline:14px;border:1px solid var(--panel-line);border-radius:999px;color:var(--panel-text)}

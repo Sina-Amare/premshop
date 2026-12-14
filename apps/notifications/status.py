@@ -68,7 +68,7 @@ def _email_health(quota: dict[str, Any]) -> tuple[str, Any]:
     if quota.get("exhausted") or quota.get("provider_full"):
         return "problem", _("سهمیه پر است")
     if quota.get("provider_error"):
-        return "problem", _("نیاز به بررسی")
+        return "problem", _("نیاز به رسیدگی")
     if quota.get("reserve"):
         return "attention", _("فقط ایمیل‌های امنیتی")
     if quota.get("warning"):
@@ -84,7 +84,7 @@ def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
     if quota.get("provider_error") == "empty":
         return "problem", _("اعتبار تمام شده")
     if quota.get("provider_error"):
-        return "problem", _("نیاز به بررسی")
+        return "problem", _("نیاز به رسیدگی")
     if quota.get("report_error"):
         return "attention", _("گزارش تحویل به‌روز نیست")
     if quota.get("low_credit"):

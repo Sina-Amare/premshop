@@ -48,7 +48,11 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
         read_at=now,
         credit=Decimal("385.00"),
         outcome=SmsCreditReading.Outcome.READ,
+        live_outcome=SmsCreditReading.Outcome.READ,
+        live_synced_at=now,
+        archive_outcome=SmsCreditReading.Outcome.READ,
         archive_synced_at=now,
+        archive_attempted_at=now,
     )
     MailAttempt.objects.create(
         template="payment_confirmed",
@@ -81,6 +85,7 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
         text_body="t",
         html_body="h",
         status=Notification.Status.SENT,
+        sent_at=now - timedelta(minutes=5),
         created_at=now - timedelta(minutes=5),
     )
 
@@ -94,6 +99,7 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
         for section in ("email", "sms", "notifications"):
             expect(page.locator(f'[data-section="{section}"]')).to_be_visible()
         expect(page.locator('[data-section="sms"]')).to_contain_text("۳۸۵")
+        expect(page.locator('[data-section="sms"] .panel-pill').first).to_contain_text("عادی")
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         refresh_box = page.locator(".status-refresh-btn").bounding_box()
@@ -111,6 +117,179 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
         page.locator('.report-periods a[href="?period=today"]').click()
         expect(page).to_have_url(live_server.url + path + "?period=today")
         expect(page.locator('[data-section="sms"]')).to_be_visible()
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_messaging_status_empty_error_and_long_states_render_cleanly(
+    browser, live_server, settings, buyer, plan, width, tmp_path
+):
+    now = datetime.now(UTC)
+    operator = User.objects.create_superuser(f"status-states-{width}@example.test")
+    context = context_for(browser, live_server, operator, width)
+    page = context.new_page()
+    path = reverse("admin:notifications_messaging_status")
+
+    def capture(label: str) -> None:
+        page.emulate_media(color_scheme="light")
+        page.goto(live_server.url + path)
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.screenshot(path=str(tmp_path / f"{label}-light-{width}.png"), full_page=True)
+
+        page.emulate_media(color_scheme="dark")
+        page.reload()
+        expect(page.locator("html.dark")).to_have_count(1)
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.screenshot(path=str(tmp_path / f"{label}-dark-{width}.png"), full_page=True)
+
+    try:
+        # 1. Empty state: providers disabled, no attempts, no readings.
+        settings.SMTP2GO_API_KEY = ""
+        settings.SMS_BACKEND = "console"
+        settings.SMS_IR_API_KEY = ""
+        capture("empty")
+        expect(page.locator('[data-section="email"]')).to_contain_text(
+            "در این دوره ایمیلی ثبت نشده است."
+        )
+        expect(page.locator('[data-section="sms"]')).to_contain_text(
+            "در این دوره پیامکی ثبت نشده است."
+        )
+
+        # 2. Error / degraded state: failed SMTP2GO, failed SMS delivery report, low credit,
+        # rejected + uncertain + blocked + blacklisted rows.
+        settings.SMTP2GO_API_KEY = "browser-smtp-key"  # noqa: S105
+        settings.EMAIL_QUOTA_RESET_DATE = now.date().replace(day=1).isoformat()
+        settings.SMS_BACKEND = "smsir"
+        settings.SMS_IR_API_KEY = "browser-smsir-key"  # noqa: S105
+        settings.SMS_IR_LINE_NUMBER = "500032685089846"
+        MailCycleReading.objects.create(
+            started_at=now,
+            read_at=now,
+            outcome=MailCycleReading.Outcome.FAILED,
+        )
+        SmsCreditReading.objects.create(
+            started_at=now,
+            read_at=now,
+            credit=Decimal("38.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.FAILED,
+            live_synced_at=None,
+            archive_outcome=SmsCreditReading.Outcome.FAILED,
+            archive_attempted_at=now,
+        )
+        MailAttempt.objects.create(
+            template="delivery_code",
+            recipient_hash="e" * 64,
+            status=MailAttempt.Status.REJECTED,
+            smtp_code=550,
+            created_at=now - timedelta(minutes=3),
+        )
+        for idx, (status, dstate) in enumerate(
+            [
+                (SmsAttempt.Status.REJECTED, None),
+                (SmsAttempt.Status.UNCERTAIN, None),
+                (SmsAttempt.Status.BLOCKED, None),
+                (SmsAttempt.Status.ACCEPTED, SmsAttempt.DeliveryState.BLACKLISTED),
+            ],
+            start=1,
+        ):
+            SmsAttempt.objects.create(
+                kind=SmsAttempt.Kind.DELIVERY_CODE,
+                mode=SmsAttempt.Mode.VERIFY,
+                recipient_hash=sms_log.phone_fingerprint(PHONE),
+                status=status,
+                delivery_state=dstate,
+                message_id=60_000 + idx if status == SmsAttempt.Status.ACCEPTED else None,
+                cost=Decimal("1.50") if status == SmsAttempt.Status.ACCEPTED else None,
+                created_at=now - timedelta(minutes=idx),
+            )
+        order = make_order(buyer, plan, "QUEUED")
+        Notification.objects.create(
+            order=order,
+            dedupe_key=f"browser-err-{width}",
+            template_name=Notification.Template.PAYMENT,
+            channel=Notification.Channel.EMAIL,
+            recipient="buyer@example.test",
+            subject="s",
+            text_body="t",
+            html_body="h",
+            status=Notification.Status.FAILED,
+            last_attempt_at=now - timedelta(minutes=2),
+            created_at=now - timedelta(minutes=2),
+        )
+        capture("error")
+        expect(page.locator('[data-section="email"]')).to_contain_text(
+            "آخرین بار نتوانستیم شمارش SMTP2GO را بخوانیم."
+        )
+        expect(page.locator('[data-section="sms"]')).to_contain_text("گزارش تحویل به‌روز نیست")
+        expect(page.locator('[data-section="sms"]')).to_contain_text("نامشخص: ۱")
+
+        # 3. Long-content state: >15 rows in both tables, all delivery states, high counters.
+        MailCycleReading.objects.create(
+            started_at=now + timedelta(seconds=5),
+            read_at=now + timedelta(seconds=5),
+            cycle_start=now.replace(day=1, hour=0, minute=0, second=0, microsecond=0),
+            used=420,
+            allowance=1000,
+            local_used=420,
+            outcome=MailCycleReading.Outcome.READ,
+        )
+        SmsCreditReading.objects.create(
+            started_at=now + timedelta(seconds=5),
+            read_at=now + timedelta(seconds=5),
+            credit=Decimal("123456.75"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=now + timedelta(seconds=5),
+            archive_outcome=SmsCreditReading.Outcome.READ,
+            archive_synced_at=now + timedelta(seconds=5),
+            archive_attempted_at=now + timedelta(seconds=5),
+        )
+        templates = [
+            "payment_confirmed",
+            "delivery_completed",
+            "delivery_code",
+            "otp_code",
+            "input_requested",
+        ]
+        MailAttempt.objects.bulk_create(
+            [
+                MailAttempt(
+                    template=templates[i % len(templates)],
+                    recipient_hash=f"{i:064x}",
+                    status=MailAttempt.Status.ACCEPTED,
+                    smtp_code=250,
+                    created_at=now - timedelta(minutes=i + 1),
+                )
+                for i in range(18)
+            ]
+        )
+        all_states = list(SmsAttempt.DeliveryState.values)
+        SmsAttempt.objects.bulk_create(
+            [
+                SmsAttempt(
+                    kind=(
+                        SmsAttempt.Kind.LOGIN_CODE if i % 2 == 0 else SmsAttempt.Kind.DELIVERY_CODE
+                    ),
+                    mode=SmsAttempt.Mode.VERIFY if i % 3 == 0 else SmsAttempt.Mode.BULK,
+                    recipient_hash=f"{i:064x}",
+                    status=SmsAttempt.Status.ACCEPTED,
+                    delivery_state=all_states[i % len(all_states)],
+                    http_status=200,
+                    provider_status=1,
+                    message_id=70_000 + i,
+                    cost=Decimal("2.50"),
+                    created_at=now - timedelta(minutes=i + 1),
+                )
+                for i in range(18)
+            ]
+        )
+        capture("long")
+        expect(page.locator('[data-section="email"]')).to_contain_text("۱۵ مورد جدیدتر")
+        expect(page.locator('[data-section="sms"]')).to_contain_text("۱۵ مورد جدیدتر")
     finally:
         context.close()
 
