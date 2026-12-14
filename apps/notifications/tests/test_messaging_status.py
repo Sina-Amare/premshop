@@ -602,3 +602,92 @@ def test_sms_readings_compute_each_reports_staleness_independently(client, setti
     assert rm["live"]["tone"] == "problem"
     assert rm["archive"]["tone"] == "attention"
     assert str(rm["archive"]["state"]) == "به‌روز نیست"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
+    client, settings, monkeypatch
+):
+    from django.core.cache import cache
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    settings.SMTP2GO_API_KEY = "test-smtp-key"  # noqa: S105
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-02"
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+
+    owner = User.objects.create_superuser("redis-owner@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+
+    with travel(NOW, tick=False):
+        MailCycleReading.objects.create(
+            started_at=NOW,
+            read_at=NOW,
+            cycle_start=datetime(2026, 12, 2, tzinfo=UTC),
+            used=8,
+            allowance=1000,
+            local_used=8,
+            outcome=MailCycleReading.Outcome.READ,
+        )
+        SmsCreditReading.objects.create(
+            started_at=NOW,
+            read_at=NOW,
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW,
+            archive_outcome=SmsCreditReading.ArchiveOutcome.READ,
+            archive_synced_at=NOW,
+            archive_attempted_at=NOW,
+        )
+
+    def fail_redis(*args, **kwargs):
+        raise RedisConnectionError("redis down")
+
+    enqueued: list[str] = []
+    monkeypatch.setattr(core_tasks, "read_mail_cycle", lambda: enqueued.append("email"))
+    monkeypatch.setattr(core_tasks, "read_sms_status", lambda: enqueued.append("sms"))
+
+    # 1. Full Redis loss on GET: page returns 200 with stored SMTP2GO and SMS.ir readings.
+    with monkeypatch.context() as mp:
+        mp.setattr(cache, "get", fail_redis)
+        with travel(NOW, tick=False):
+            resp_get = client.get(url)
+    assert resp_get.status_code == 200
+    body_get = resp_get.content.decode()
+    assert resp_get.context["email_section"]["readings"][0]["tone"] == "done"
+    assert resp_get.context["sms_section"]["quota"]["credit"] == Decimal("385.00")
+    assert resp_get.context["sms_section"]["quota"]["daily_unavailable"] is True
+    assert resp_get.context["sms_section"]["readings"][0]["tone"] == "done"
+    assert "۳۸۵" in body_get
+
+    # 2. Redis loss on POST cooldown check: does NOT bypass cooldown or call tasks; clean error.
+    with monkeypatch.context() as mp:
+        mp.setattr(cache, "add", fail_redis)
+        mp.setattr(cache, "get", fail_redis)
+        with travel(NOW, tick=False):
+            resp_post = client.post(url, follow=True)
+    assert resp_post.status_code == 200
+    assert enqueued == []
+    assert "ثبت درخواست به‌روزرسانی در صف ناموفق بود" in resp_post.content.decode()
+
+    # 3. Enqueue fails AND cooldown cleanup cache.delete also fails: clean error, no 500/503.
+    with monkeypatch.context() as mp:
+        mp.setattr(core_tasks, "read_mail_cycle", fail_redis)
+        mp.setattr(core_tasks, "read_sms_status", fail_redis)
+        mp.setattr(cache, "delete", fail_redis)
+        with travel(NOW, tick=False):
+            resp_del = client.post(url, follow=True)
+    assert resp_del.status_code == 200
+    assert "ثبت درخواست به‌روزرسانی در صف ناموفق بود" in resp_del.content.decode()
+
+    # 4. Enqueue succeeds, then pending-marker cache.set fails: still reports queued cleanly.
+    with monkeypatch.context() as mp:
+        mp.setattr(cache, "set", fail_redis)
+        with travel(NOW + timedelta(seconds=61), tick=False):
+            resp_set = client.post(url, follow=True)
+    assert resp_set.status_code == 200
+    assert enqueued == ["email", "sms"]
+    assert "در صف پس‌زمینه ثبت شد" in resp_set.content.decode()

@@ -98,7 +98,11 @@ def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
 
 
 def _pending_since(provider: str) -> datetime | None:
-    raw = cache.get(f"{REFRESH_PENDING_PREFIX}:{provider}")
+    try:
+        raw = cache.get(f"{REFRESH_PENDING_PREFIX}:{provider}")
+    except Exception as error:  # noqa: BLE001 — show stored readings when cache is unavailable
+        logger.warning("Pending refresh lookup failed for %s: %s", provider, type(error).__name__)
+        return None
     if not isinstance(raw, str):
         return None
     try:
@@ -374,7 +378,13 @@ def refresh_providers(user: User) -> dict[str, list[str]]:
     throttled: list[str] = []
     for name, task in eligible:
         cooldown_key = f"{REFRESH_CACHE_PREFIX}:{name}"
-        if not cache.add(cooldown_key, 1, timeout=REFRESH_COOLDOWN_SECONDS):
+        try:
+            acquired = cache.add(cooldown_key, 1, timeout=REFRESH_COOLDOWN_SECONDS)
+        except Exception as error:  # noqa: BLE001 — never bypass cooldown on cache loss
+            logger.warning("Refresh cooldown check failed for %s: %s", name, type(error).__name__)
+            failed.append(name)
+            continue
+        if not acquired:
             throttled.append(name)
             continue
         try:
@@ -382,11 +392,25 @@ def refresh_providers(user: User) -> dict[str, list[str]]:
         except (
             Exception
         ) as error:  # noqa: BLE001 — isolate one provider's queue error from the other
-            cache.delete(cooldown_key)
+            try:
+                cache.delete(cooldown_key)
+            except Exception as del_error:  # noqa: BLE001
+                logger.warning(
+                    "Refresh cooldown cleanup failed for %s: %s",
+                    name,
+                    type(del_error).__name__,
+                )
             logger.warning("Queueing manual refresh for %s failed: %s", name, type(error).__name__)
             failed.append(name)
             continue
-        cache.set(f"{REFRESH_PENDING_PREFIX}:{name}", now.isoformat(), timeout=REFRESH_PENDING_TTL)
+        try:
+            cache.set(
+                f"{REFRESH_PENDING_PREFIX}:{name}", now.isoformat(), timeout=REFRESH_PENDING_TTL
+            )
+        except Exception as error:  # noqa: BLE001 — task is already queued even if marker write fails
+            logger.warning(
+                "Refresh pending marker write failed for %s: %s", name, type(error).__name__
+            )
         queued.append(name)
 
     return {

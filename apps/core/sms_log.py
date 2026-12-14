@@ -139,10 +139,19 @@ def record_blocked(mobile: str, *, kind: str) -> None:
 def usage() -> dict[str, Any]:
     now = timezone.now()
     daily_limit = ratelimit.SMS_DAILY_BUDGET.times
-    daily_remaining = ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop")
-    daily_used = max(0, daily_limit - daily_remaining)
-    daily_exhausted = daily_remaining == 0
-    daily_warning = not daily_exhausted and daily_used >= ratelimit.SMS_ALERT_AT
+    daily_unavailable = False
+    daily_remaining: int | None = None
+    daily_used: int | None = None
+    daily_exhausted = False
+    daily_warning = False
+    try:
+        daily_remaining = ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop")
+        daily_used = max(0, daily_limit - daily_remaining)
+        daily_exhausted = daily_remaining == 0
+        daily_warning = not daily_exhausted and daily_used >= ratelimit.SMS_ALERT_AT
+    except Exception as error:  # noqa: BLE001 — keep stored DB readings visible on cache loss
+        logger.warning("SMS daily budget counter unavailable: %s", type(error).__name__)
+        daily_unavailable = True
     login_mode, delivery_mode = send_modes()
     enabled = provider_enabled()
 
@@ -262,7 +271,7 @@ def usage() -> dict[str, Any]:
             elif archive_stale:
                 report_error = "archive_stale"
 
-    warning = low_credit or daily_warning or bool(report_error)
+    warning = low_credit or daily_warning or daily_unavailable or bool(report_error)
     error = daily_exhausted or bool(provider_error)
     return {
         "provider_enabled": enabled,
@@ -286,6 +295,7 @@ def usage() -> dict[str, Any]:
         "daily_used": daily_used,
         "daily_limit": daily_limit,
         "daily_remaining": daily_remaining,
+        "daily_unavailable": daily_unavailable,
         "daily_alert_at": ratelimit.SMS_ALERT_AT,
         "daily_warning": daily_warning,
         "daily_exhausted": daily_exhausted,

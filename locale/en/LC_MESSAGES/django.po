@@ -4025,3 +4025,9 @@ msgstr "Partial (over 5,000 SMS)"
 
 msgid "آرشیو ۳۰ روزه‌ی SMS.ir بیش از ۵۰۰۰ پیامک دارد و فقط ۵۰۰۰ مورد جدیدتر خوانده شد."
 msgstr "SMS.ir's 30-day archive has over 5,000 messages; only the latest 5,000 were synced."
+
+msgid "شمارش سقف ۲۴ ساعته‌ی پیامک فعلاً در دسترس نیست."
+msgstr "The 24-hour SMS cap counter is temporarily unavailable."
+
+msgid "شمارش دوره‌ی فعلی در دسترس نیست"
+msgstr "Current window count is unavailable"

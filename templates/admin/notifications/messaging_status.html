@@ -135,6 +135,8 @@
     {% endif %}
     {% if sms_section.quota.daily_warning %}
     <p class="report-result" data-tone="attention">{% translate "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است." %}</p>
+    {% elif sms_section.quota.daily_unavailable %}
+    <p class="report-result" data-tone="attention">{% translate "شمارش سقف ۲۴ ساعته‌ی پیامک فعلاً در دسترس نیست." %}</p>
     {% endif %}
     {% if sms_section.quota.report_error == "failed" %}
     <p class="report-result" data-tone="attention">{% translate "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم." %}</p>
@@ -170,10 +172,15 @@
         <small class="status-kpi__sub">{% translate "سرویس پیامک در حالت آزمایشی است" %}</small>
       {% endif %}
     </div>
-    <div data-tone="{% if sms_section.quota.daily_exhausted %}problem{% elif sms_section.quota.daily_warning %}attention{% else %}closed{% endif %}">
+    <div data-tone="{% if sms_section.quota.daily_exhausted %}problem{% elif sms_section.quota.daily_warning or sms_section.quota.daily_unavailable %}attention{% else %}closed{% endif %}">
       <span>{% translate "سقف دوره‌ی ۲۴ ساعته (فروشگاه)" %}</span>
+      {% if sms_section.quota.daily_unavailable %}
+      <strong>{% translate "در دسترس نیست" %}</strong>
+      <small class="status-kpi__sub">{% translate "شمارش دوره‌ی فعلی در دسترس نیست" %}</small>
+      {% else %}
       <strong>{{ sms_section.quota.daily_used|panel_digits }} {% translate "از" %} {{ sms_section.quota.daily_limit|panel_digits }}</strong>
       <small class="status-kpi__sub">{% blocktranslate with rem=sms_section.quota.daily_remaining|panel_digits %}باقی‌مانده در دوره‌ی فعلی: {{ rem }}{% endblocktranslate %}</small>
+      {% endif %}
     </div>
     <div data-tone="done">
       <span>{% translate "پذیرفته‌شده در دوره" %}</span>
