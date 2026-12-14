@@ -160,7 +160,7 @@
       <small class="status-kpi__sub">{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }}، لیست سیاه: {{ blacklisted }}، مسدود: {{ blocked }}{% endblocktranslate %}</small>
     </div>
   </div>
-  <p class="report-note">{% blocktranslate with login_mode=sms_section.login_mode_label delivery_mode=sms_section.delivery_mode_label %}روش ارسال فعال: کد ورود با {{ login_mode }} · کد تحویل با {{ delivery_mode }}.{% endblocktranslate %}</p>
+  <p class="report-note">{% blocktranslate with login_mode=sms_section.login_mode_label delivery_mode=sms_section.delivery_mode_label %}روش ارسال فعال: کد ورود با {{ login_mode }}، کد تحویل با {{ delivery_mode }}.{% endblocktranslate %}</p>
   {% endif %}
 
   <h3 class="status-subhead">{% translate "آخرین گزارش‌های پیامک" %}</h3>

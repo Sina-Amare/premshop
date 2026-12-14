@@ -3767,8 +3767,8 @@ msgid "روش ارسال"
 msgstr "Send mode"
 
 #, python-format
-msgid "روش ارسال فعال: کد ورود با %(login_mode)s · کد تحویل با %(delivery_mode)s."
-msgstr "Active send mode: login codes via %(login_mode)s · delivery codes via %(delivery_mode)s."
+msgid "روش ارسال فعال: کد ورود با %(login_mode)s، کد تحویل با %(delivery_mode)s."
+msgstr "Active send mode: login codes via %(login_mode)s, delivery codes via %(delivery_mode)s."
 
 msgid "سابقه‌ی ارسال پیامک"
 msgstr "SMS send attempt"

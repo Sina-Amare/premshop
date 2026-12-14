@@ -22,7 +22,6 @@
 </tbody>
 </table>
 {% endif %}
-{% if perms.core.view_mailattempt or perms.core.view_smsattempt or perms.notifications.view_notification %}{% if request.resolver_match.url_name != "notifications_messaging_status" %}<a class="text-primary-600 underline" href="{% url 'admin:notifications_messaging_status' %}">{% translate "وضعیت ارسال‌ها" %}</a>{% endif %}{% endif %}
-{% if perms.core.view_smsattempt and request.resolver_match.url_name != "core_smsattempt_changelist" %} · <a class="text-primary-600 underline" href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی ارسال پیامک‌ها" %}</a>{% endif %}
+<div class="mail-quota__links">{% if perms.core.view_mailattempt or perms.core.view_smsattempt or perms.notifications.view_notification %}{% if request.resolver_match.url_name != "notifications_messaging_status" %}<a class="text-primary-600 underline" href="{% url 'admin:notifications_messaging_status' %}">{% translate "وضعیت ارسال‌ها" %}</a>{% endif %}{% endif %}{% if perms.core.view_smsattempt and request.resolver_match.url_name != "core_smsattempt_changelist" %}<a class="text-primary-600 underline" href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی ارسال پیامک‌ها" %}</a>{% endif %}</div>
 </div>
 </section>

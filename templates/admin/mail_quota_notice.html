@@ -28,7 +28,6 @@
 <p class="mail-quota__when">{% blocktranslate with day=mail_quota.daily_reset|panel_date hour=mail_quota.daily_reset|time:"H:i"|panel_digits month=mail_quota.monthly_reset|panel_date %}سهمیه‌ی روزانه از {{ day }}، ساعت {{ hour }} آزاد می‌شود. سهمیه‌ی ماه بعد از {{ month }} شروع می‌شود.{% endblocktranslate %}</p>
 {% endif %}
 {% endif %}
-{% if perms.core.view_mailattempt or perms.core.view_smsattempt or perms.notifications.view_notification %}{% if request.resolver_match.url_name != "notifications_messaging_status" %}<a class="text-primary-600 underline" href="{% url 'admin:notifications_messaging_status' %}">{% translate "وضعیت ارسال‌ها" %}</a>{% endif %}{% endif %}
-{% if perms.core.view_mailattempt and request.resolver_match.url_name != "core_mailattempt_changelist" %} · <a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}
+<div class="mail-quota__links">{% if perms.core.view_mailattempt or perms.core.view_smsattempt or perms.notifications.view_notification %}{% if request.resolver_match.url_name != "notifications_messaging_status" %}<a class="text-primary-600 underline" href="{% url 'admin:notifications_messaging_status' %}">{% translate "وضعیت ارسال‌ها" %}</a>{% endif %}{% endif %}{% if perms.core.view_mailattempt and request.resolver_match.url_name != "core_mailattempt_changelist" %}<a class="text-primary-600 underline" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>{% endif %}</div>
 </div>
 </section>
