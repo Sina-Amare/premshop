@@ -1,0 +1,229 @@
+"""Unified panel status and reporting for email (SMTP2GO), SMS (SMS.ir), and order messages."""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
+from django.core.cache import cache
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+
+from apps.accounts.models import User
+from apps.core import mail_cycle, sms_log, sms_status
+from apps.core.models import MailAttempt, SmsAttempt
+from apps.notifications.models import Notification
+
+TEHRAN = ZoneInfo("Asia/Tehran")
+PERIODS: dict[str, tuple[Any, int]] = {
+    "today": (_("امروز"), 1),
+    "7": (_("۷ روز اخیر"), 7),
+    "30": (_("۳۰ روز اخیر"), 30),
+}
+DEFAULT_PERIOD = "30"
+RECENT_ROWS = 15
+REFRESH_COOLDOWN_SECONDS = 60
+REFRESH_CACHE_KEY = "messaging-status:refresh-cooldown"
+
+_MAIL_STATUS_TONES: dict[str, str] = {
+    MailAttempt.Status.IN_FLIGHT: "progress",
+    MailAttempt.Status.ACCEPTED: "done",
+    MailAttempt.Status.REJECTED: "problem",
+    MailAttempt.Status.UNCERTAIN: "problem",
+    MailAttempt.Status.BLOCKED: "problem",
+}
+_SMS_STATUS_TONES: dict[str, str] = {
+    SmsAttempt.Status.IN_FLIGHT: "progress",
+    SmsAttempt.Status.ACCEPTED: "done",
+    SmsAttempt.Status.REJECTED: "problem",
+    SmsAttempt.Status.UNCERTAIN: "problem",
+    SmsAttempt.Status.BLOCKED: "problem",
+}
+_DELIVERY_TONES: dict[int, str] = {
+    SmsAttempt.DeliveryState.DELIVERED: "done",
+    SmsAttempt.DeliveryState.PROCESSING: "progress",
+    SmsAttempt.DeliveryState.REACHED_TELECOM: "progress",
+    SmsAttempt.DeliveryState.UNDELIVERED: "problem",
+    SmsAttempt.DeliveryState.NOT_REACHED_TELECOM: "problem",
+    SmsAttempt.DeliveryState.FAILED: "problem",
+    SmsAttempt.DeliveryState.BLACKLISTED: "attention",
+}
+
+
+def period_start(key: str, now: datetime) -> datetime:
+    days = PERIODS[key][1]
+    today = datetime.combine(timezone.localtime(now, TEHRAN).date(), time.min, TEHRAN)
+    return today - timedelta(days=days - 1)
+
+
+def _email_health(quota: dict[str, Any]) -> tuple[str, Any]:
+    if quota.get("unavailable"):
+        return "problem", _("در دسترس نیست")
+    if quota.get("exhausted") or quota.get("provider_full"):
+        return "problem", _("سهمیه پر است")
+    if quota.get("provider_error"):
+        return "problem", _("نیاز به بررسی")
+    if quota.get("reserve"):
+        return "attention", _("فقط ایمیل‌های امنیتی")
+    if quota.get("warning"):
+        return "attention", _("نزدیک به سقف")
+    return "done", _("عادی")
+
+
+def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
+    if quota.get("unavailable"):
+        return "problem", _("در دسترس نیست")
+    if quota.get("daily_exhausted"):
+        return "problem", _("سقف روزانه پر است")
+    if quota.get("provider_error") == "empty":
+        return "problem", _("اعتبار تمام شده")
+    if quota.get("provider_error"):
+        return "problem", _("نیاز به بررسی")
+    if quota.get("low_credit"):
+        return "attention", _("اعتبار کم")
+    if quota.get("daily_warning"):
+        return "attention", _("مصرف روزانه بالا")
+    return "done", _("عادی")
+
+
+def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
+    counts = MailAttempt.objects.filter(created_at__gte=start).aggregate(
+        total=Count("id"),
+        accepted=Count("id", filter=Q(status=MailAttempt.Status.ACCEPTED)),
+        rejected=Count("id", filter=Q(status=MailAttempt.Status.REJECTED)),
+        uncertain=Count("id", filter=Q(status=MailAttempt.Status.UNCERTAIN)),
+        blocked=Count("id", filter=Q(status=MailAttempt.Status.BLOCKED)),
+    )
+    counts["problem"] = counts["rejected"] + counts["uncertain"] + counts["blocked"]
+    recent = [
+        {
+            "obj": row,
+            "tone": _MAIL_STATUS_TONES.get(row.status, "closed"),
+            "status_label": row.get_status_display(),
+            "template_label": row.get_template_display(),
+        }
+        for row in MailAttempt.objects.filter(created_at__gte=start).order_by("-created_at", "-pk")[
+            :RECENT_ROWS
+        ]
+    ]
+    provider_used = quota.get("provider_used")
+    provider_allowance = quota.get("provider_allowance")
+    provider_remaining = (
+        max(0, provider_allowance - provider_used)
+        if isinstance(provider_used, int) and isinstance(provider_allowance, int)
+        else None
+    )
+    health_tone, health_label = _email_health(quota)
+    return {
+        "quota": quota,
+        "health_tone": health_tone,
+        "health_label": health_label,
+        "provider_remaining": provider_remaining,
+        "period_counts": counts,
+        "recent": recent,
+    }
+
+
+def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
+    counts = SmsAttempt.objects.filter(created_at__gte=start).aggregate(
+        total=Count("id"),
+        accepted=Count("id", filter=Q(status=SmsAttempt.Status.ACCEPTED)),
+        rejected=Count("id", filter=Q(status=SmsAttempt.Status.REJECTED)),
+        uncertain=Count("id", filter=Q(status=SmsAttempt.Status.UNCERTAIN)),
+        blocked=Count("id", filter=Q(status=SmsAttempt.Status.BLOCKED)),
+        delivered=Count("id", filter=Q(delivery_state=SmsAttempt.DeliveryState.DELIVERED)),
+        in_transit=Count(
+            "id",
+            filter=Q(
+                delivery_state__in=[
+                    SmsAttempt.DeliveryState.PROCESSING,
+                    SmsAttempt.DeliveryState.REACHED_TELECOM,
+                ]
+            ),
+        ),
+        undelivered=Count(
+            "id",
+            filter=Q(
+                delivery_state__in=[
+                    SmsAttempt.DeliveryState.UNDELIVERED,
+                    SmsAttempt.DeliveryState.NOT_REACHED_TELECOM,
+                    SmsAttempt.DeliveryState.FAILED,
+                ]
+            ),
+        ),
+        blacklisted=Count("id", filter=Q(delivery_state=SmsAttempt.DeliveryState.BLACKLISTED)),
+        cost_total=Sum("cost"),
+    )
+    counts["cost_total"] = counts["cost_total"] or Decimal("0.00")
+    counts["failed_total"] = counts["rejected"] + counts["uncertain"] + counts["undelivered"]
+    counts["problem"] = counts["failed_total"] + counts["blacklisted"] + counts["blocked"]
+    recent = [
+        {
+            "obj": row,
+            "status_tone": _SMS_STATUS_TONES.get(row.status, "closed"),
+            "status_label": row.get_status_display(),
+            "delivery_tone": (
+                _DELIVERY_TONES.get(row.delivery_state, "closed")
+                if row.delivery_state is not None
+                else ""
+            ),
+            "delivery_label": (
+                row.get_delivery_state_display() if row.delivery_state is not None else ""
+            ),
+            "kind_label": row.get_kind_display(),
+            "mode_label": row.get_mode_display(),
+        }
+        for row in SmsAttempt.objects.filter(created_at__gte=start).order_by("-created_at", "-pk")[
+            :RECENT_ROWS
+        ]
+    ]
+    mode_labels = dict(SmsAttempt.Mode.choices)
+    health_tone, health_label = _sms_health(quota)
+    return {
+        "quota": quota,
+        "health_tone": health_tone,
+        "health_label": health_label,
+        "login_mode_label": mode_labels.get(quota.get("login_mode", ""), _("نامشخص")),
+        "delivery_mode_label": mode_labels.get(quota.get("delivery_mode", ""), _("نامشخص")),
+        "period_counts": counts,
+        "recent": recent,
+    }
+
+
+def notifications_section(start: datetime) -> dict[str, Any]:
+    counts = Notification.objects.filter(created_at__gte=start).aggregate(
+        total=Count("id"),
+        telegram_sent=Count(
+            "id",
+            filter=Q(channel=Notification.Channel.TELEGRAM, status=Notification.Status.SENT),
+        ),
+        email_sent=Count(
+            "id",
+            filter=Q(channel=Notification.Channel.EMAIL, status=Notification.Status.SENT),
+        ),
+        pending=Count(
+            "id",
+            filter=Q(status__in=[Notification.Status.PENDING, Notification.Status.HELD]),
+        ),
+        failed=Count("id", filter=Q(status=Notification.Status.FAILED)),
+        skipped=Count("id", filter=Q(status=Notification.Status.SKIPPED)),
+    )
+    return {"counts": counts}
+
+
+def refresh_providers(user: User) -> tuple[bool, list[str]]:
+    """Poll permitted upstream providers on demand, guarded by a short cooldown."""
+    if not cache.add(REFRESH_CACHE_KEY, 1, timeout=REFRESH_COOLDOWN_SECONDS):
+        return False, []
+    refreshed: list[str] = []
+    if user.has_perm("core.view_mailattempt") and settings.SMTP2GO_API_KEY:
+        mail_cycle.poll()
+        refreshed.append("email")
+    if user.has_perm("core.view_smsattempt") and sms_log.provider_enabled():
+        sms_status.poll(force_archive=True)
+        refreshed.append("sms")
+    return True, refreshed

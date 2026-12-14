@@ -363,3 +363,58 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
     many, res_many = queries_for(url)
     assert "ChatGPT Plus Plan 049" in res_many.content.decode()
     assert many == few
+
+
+def test_messaging_status_and_sms_history_queries_stay_steady_as_attempts_grow(
+    client, queries_for
+):
+    from django.utils import timezone
+
+    from apps.core.models import MailAttempt, SmsAttempt
+
+    owner = User.objects.create_superuser("msg-growth@example.test", phone="09120000882")
+    client.force_login(owner)
+    now = timezone.now()
+
+    def seed(start: int, count: int) -> None:
+        MailAttempt.objects.bulk_create(
+            [
+                MailAttempt(
+                    template="payment_confirmed",
+                    recipient_hash=f"{idx:064x}",
+                    status=MailAttempt.Status.ACCEPTED,
+                    smtp_code=250,
+                    created_at=now,
+                )
+                for idx in range(start, start + count)
+            ]
+        )
+        SmsAttempt.objects.bulk_create(
+            [
+                SmsAttempt(
+                    kind=SmsAttempt.Kind.LOGIN_CODE,
+                    mode=SmsAttempt.Mode.BULK,
+                    recipient_hash=f"{idx:064x}",
+                    status=SmsAttempt.Status.ACCEPTED,
+                    delivery_state=SmsAttempt.DeliveryState.DELIVERED,
+                    http_status=200,
+                    provider_status=1,
+                    message_id=90_000 + idx,
+                    cost=Decimal("1.00"),
+                    created_at=now,
+                )
+                for idx in range(start, start + count)
+            ]
+        )
+
+    seed(1, 3)
+    status_url = panel("notifications_messaging_status")
+    sms_url = panel("core_smsattempt_changelist")
+    few_status, _ = queries_for(status_url)
+    few_sms, _ = queries_for(sms_url)
+
+    seed(100, 25)
+    many_status, _ = queries_for(status_url)
+    many_sms, _ = queries_for(sms_url)
+    assert many_status == few_status
+    assert many_sms == few_sms

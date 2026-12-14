@@ -3661,3 +3661,272 @@ msgstr "28+ days (incl. conditional)"
 
 msgid "۸ تا ۲۷ روز"
 msgstr "8 to 27 days"
+
+#, python-format
+msgid "%(shown)s مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال ایمیل‌ها هستند."
+msgstr "Showing the %(shown)s most recent attempts; the rest are in Email send history."
+
+#, python-format
+msgid "%(shown)s مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال پیامک‌ها هستند."
+msgstr "Showing the %(shown)s most recent attempts; the rest are in SMS send history."
+
+msgid "آخرین بار نتوانستیم وضعیت SMS.ir را بخوانیم."
+msgstr "The last SMS.ir status check failed."
+
+#, python-format
+msgid "آخرین به‌روزرسانی: %(when)s"
+msgstr "Last updated: %(when)s"
+
+msgid "آخرین گزارش‌های ایمیل"
+msgstr "Recent email reports"
+
+msgid "آخرین گزارش‌های پیامک"
+msgstr "Recent SMS reports"
+
+msgid "ارسال پیامک"
+msgstr "SMS sending"
+
+msgid "ارسال‌شده با ایمیل"
+msgstr "Sent by email"
+
+msgid "ارسال‌شده در تلگرام"
+msgstr "Sent on Telegram"
+
+msgid "ارسال‌شده در دوره"
+msgstr "Sent in period"
+
+msgid "اعتبار SMS.ir"
+msgstr "SMS.ir credit"
+
+msgid "اعتبار SMS.ir تمام شده است. تا شارژ نشود، پیامکی فرستاده نمی‌شود."
+msgstr "SMS.ir credit is empty. No SMS will be sent until it is topped up."
+
+msgid "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید."
+msgstr "SMS.ir credit is running low. Top it up before it runs out."
+
+msgid "اعتبار باقی‌مانده‌ی SMS.ir"
+msgstr "Remaining SMS.ir credit"
+
+msgid "اعتبار تمام شده"
+msgstr "Out of credit"
+
+msgid "اعتبار کم"
+msgstr "Low credit"
+
+#, python-format
+msgid "باقی‌مانده: %(rem)s"
+msgstr "Remaining: %(rem)s"
+
+msgid "به‌روزرسانی اکنون"
+msgstr "Refresh now"
+
+msgid "تعداد پیامک‌های ۲۴ ساعت گذشته بالا رفته است."
+msgstr "SMS volume over the last 24 hours is high."
+
+msgid "تلاش‌های ایمیل در دوره"
+msgstr "Email attempts in period"
+
+msgid "جستجو با شماره‌ی کامل موبایل"
+msgstr "Search by full mobile number"
+
+msgid "خط اختصاصی"
+msgstr "Direct line"
+
+msgid "خطای ارسال"
+msgstr "Send error"
+
+msgid "در انتظار ارسال"
+msgstr "Pending delivery"
+
+msgid "در انتظار نخستین گزارش"
+msgstr "Waiting for first reading"
+
+msgid "در این دوره ایمیلی ثبت نشده است."
+msgstr "No emails recorded in this period."
+
+msgid "در این دوره پیامکی ثبت نشده است."
+msgstr "No SMS recorded in this period."
+
+msgid "در دسترس نیست"
+msgstr "Unavailable"
+
+msgid "در صف مخابرات"
+msgstr "Queued at carrier"
+
+msgid "رسیده به مخابرات"
+msgstr "Reached carrier"
+
+msgid "رسیده به گوشی"
+msgstr "Delivered to handset"
+
+#, python-format
+msgid "رسیده به گوشی: %(delivered)s · در مسیر: %(transit)s · هزینه: %(cost)s اعتبار"
+msgstr "Delivered: %(delivered)s · In transit: %(transit)s · Cost: %(cost)s credit"
+
+msgid "روش ارسال"
+msgstr "Send mode"
+
+#, python-format
+msgid "روش ارسال فعال: کد ورود با %(login_mode)s · کد تحویل با %(delivery_mode)s."
+msgstr "Active send mode: login codes via %(login_mode)s · delivery codes via %(delivery_mode)s."
+
+msgid "سابقه‌ی ارسال پیامک"
+msgstr "SMS send attempt"
+
+msgid "سابقه‌ی ارسال پیامک‌ها"
+msgstr "SMS send history"
+
+msgid "سابقه‌ی کامل ایمیل‌ها"
+msgstr "Full email history"
+
+msgid "سابقه‌ی کامل پیامک‌ها"
+msgstr "Full SMS history"
+
+msgid "سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."
+msgstr "No external messaging service is configured to refresh."
+
+msgid "سرویس پیامک در حالت آزمایشی است"
+msgstr "SMS backend is in test mode"
+
+msgid "سرویس پیامک پذیرفت"
+msgstr "Accepted by SMS provider"
+
+msgid "سقف روزانه پر است"
+msgstr "Daily limit reached"
+
+msgid "سقف روزانه پر بود"
+msgstr "Daily limit reached"
+
+msgid "سقف روزانه‌ی پیامک فروشگاه پر شده است. تا آزاد شدن آن پیامکی فرستاده نمی‌شود."
+msgstr "The shop's daily SMS limit is full. No SMS will be sent until it resets."
+
+msgid "سقف ۲۴ ساعته‌ی فروشگاه"
+msgstr "Shop 24-hour cap"
+
+msgid "سهمیه پر است"
+msgstr "Quota exhausted"
+
+msgid "سهمیه‌ی SMTP2GO"
+msgstr "SMTP2GO quota"
+
+msgid "شماره‌ی موبایل در این گزارش ذخیره نمی‌شود. «سرویس پیامک پذیرفت» یعنی پیامک به سرویس پیامک رسیده است، نه لزوماً به گوشی گیرنده."
+msgstr "Mobile numbers are not stored in this log. \"Accepted by SMS provider\" means the provider accepted the message, not necessarily handset delivery."
+
+msgid "شماره‌ی موبایل را کامل وارد کنید."
+msgstr "Enter the full mobile number."
+
+msgid "شناسه‌ی پیامک"
+msgstr "SMS ID"
+
+msgid "عادی"
+msgstr "Healthy"
+
+msgid "فقط ایمیل‌های امنیتی"
+msgstr "Security mail only"
+
+msgid "قالب خدماتی"
+msgstr "Service template"
+
+msgid "لیست سیاه مخابرات"
+msgstr "Carrier blacklist"
+
+#, python-format
+msgid "ماه جاری (از %(start)s)"
+msgstr "Current month (from %(start)s)"
+
+msgid "ماه جاری (فروشگاه)"
+msgstr "Current month (shop)"
+
+msgid "مصرف روزانه بالا"
+msgstr "High daily usage"
+
+msgid "مورد"
+msgstr "items"
+
+#, python-format
+msgid "ناموفق: %(failed)s · لیست سیاه: %(blacklisted)s · مسدود: %(blocked)s"
+msgstr "Failed: %(failed)s · Blacklisted: %(blacklisted)s · Blocked: %(blocked)s"
+
+msgid "ناموفق، لیست سیاه یا مسدود"
+msgstr "Failed, blacklisted, or blocked"
+
+msgid "نرسیده به مخابرات"
+msgstr "Did not reach carrier"
+
+msgid "نرسیده به گوشی"
+msgstr "Not delivered to handset"
+
+msgid "نزدیک به سقف"
+msgstr "Near limit"
+
+msgid "نوع پیامک"
+msgstr "SMS type"
+
+msgid "هزینه (اعتبار)"
+msgstr "Cost (credit)"
+
+#, python-format
+msgid "هشدار زیر %(limit)s پیامک"
+msgstr "Warning below %(limit)s SMS"
+
+msgid "همه‌ی پیام‌های سفارش"
+msgstr "All order messages"
+
+msgid "همین الان به‌روزرسانی انجام شده است. یک دقیقه دیگر دوباره امتحان کنید."
+msgstr "A refresh just ran. Try again in a minute."
+
+msgid "وضعیت SMS.ir به‌روز نیست."
+msgstr "SMS.ir status is stale."
+
+msgid "وضعیت ارسال پیامک در دسترس نیست. تنظیمات و اتصال پایگاه داده را ببینید."
+msgstr "SMS sending status is unavailable. Check settings and the database connection."
+
+msgid "وضعیت ارسال‌ها"
+msgstr "Messaging status"
+
+msgid "وضعیت ایمیل (SMTP2GO)"
+msgstr "Email status (SMTP2GO)"
+
+msgid "وضعیت تحویل"
+msgstr "Delivery status"
+
+#, python-format
+msgid "وضعیت زنده و گزارش ارسال ایمیل، پیامک و پیام‌های سفارش از %(day)s، هر بخش جداگانه."
+msgstr "Live status and delivery reports for email, SMS, and order messages from %(day)s, in separate sections."
+
+msgid "وضعیت سرویس‌های ارسال به‌روزرسانی شد."
+msgstr "Messaging provider status refreshed."
+
+msgid "وضعیت پیامک (SMS.ir)"
+msgstr "SMS status (SMS.ir)"
+
+msgid "وضعیت پیام‌های سفارش"
+msgstr "Order messages status"
+
+msgid "پذیرفته‌شده"
+msgstr "accepted"
+
+msgid "پیامک"
+msgstr "SMS"
+
+msgid "پیامک‌ها مثل همیشه فرستاده می‌شوند."
+msgstr "SMS messages are sending normally."
+
+msgid "کد پاسخ HTTP"
+msgstr "HTTP status"
+
+msgid "کد پاسخ SMS.ir"
+msgstr "SMS.ir status"
+
+#, python-format
+msgid "کل: %(total)s · ناموفق: %(failed)s · نامشخص: %(uncertain)s · مسدود: %(blocked)s"
+msgstr "Total: %(total)s · Failed: %(failed)s · Uncertain: %(uncertain)s · Blocked: %(blocked)s"
+
+msgid "کلید سرویس تنظیم نشده است"
+msgstr "API key not configured"
+
+msgid "گزارش سرویس پیامک"
+msgstr "Provider report"
+
+msgid "۲۴ ساعت گذشته (فروشگاه)"
+msgstr "Last 24 hours (shop)"

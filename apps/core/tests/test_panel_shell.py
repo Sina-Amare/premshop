@@ -49,6 +49,7 @@ def test_a_custom_page_ends_its_breadcrumbs_with_its_own_title(client, operator)
     for name, title in (
         ("admin:orders_order_holiday", "تعطیلی فروشگاه"),
         ("admin:orders_order_report", "گزارش سفارش‌ها"),
+        ("admin:notifications_messaging_status", "وضعیت ارسال‌ها"),
     ):
         crumbs = crumb.findall(client.get(reverse(name)).content.decode())
         assert crumbs[-1] == title and len(crumbs) >= 2, (name, crumbs)

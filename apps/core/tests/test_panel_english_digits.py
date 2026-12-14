@@ -20,7 +20,7 @@ from django.utils import timezone, translation
 
 from apps.catalog.models import Plan, SupplierSnapshot
 from apps.core import formatting
-from apps.core.models import MailAttempt
+from apps.core.models import MailAttempt, SmsAttempt
 from apps.orders import holiday
 from apps.orders.models import DiscountCode, Review
 from apps.orders.services import OrderLine
@@ -108,6 +108,17 @@ def shop(client, buyer, plan, operator) -> SimpleNamespace:
     MailAttempt.objects.create(
         template="sign_in_code", recipient_hash="0" * 64, status="accepted", smtp_code=250
     )
+    SmsAttempt.objects.create(
+        kind=SmsAttempt.Kind.LOGIN_CODE,
+        mode=SmsAttempt.Mode.BULK,
+        recipient_hash="1" * 64,
+        status=SmsAttempt.Status.ACCEPTED,
+        delivery_state=SmsAttempt.DeliveryState.DELIVERED,
+        http_status=200,
+        provider_status=1,
+        message_id=42001,
+        cost=1,
+    )
     make_order(buyer, plan, due_at=now - timedelta(hours=3))
     unpaid = make_order(buyer, plan, "PENDING_PAYMENT")
     put_on_sale()
@@ -192,6 +203,7 @@ def every_page(shop) -> list[tuple[str, dict[str, str]]]:
         (reverse("admin:index"), {}),
         (reverse("admin:catalog_product_supplier"), {}),
         (reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}), {}),
+        (reverse("admin:notifications_messaging_status"), {}),
     ] + order_pages(shop)
     for model in sorted(admin.site._registry, key=lambda m: m._meta.label):
         label = f"{model._meta.app_label}_{model._meta.model_name}"
@@ -226,6 +238,8 @@ def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
         reverse("admin:accounts_user_changelist"): {},
         reverse("admin:catalog_product_supplier"): {},
         reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}): {},
+        reverse("admin:notifications_messaging_status"): {},
+        reverse("admin:core_smsattempt_changelist"): {},
     }
     for url, query in pages.items():
         assert persian_digits_in(shown(client, url, "fa", **query)), url

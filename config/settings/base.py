@@ -612,6 +612,16 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm("catalog.view_banner"),
                     },
                     {
+                        "title": _("وضعیت ارسال‌ها"),
+                        "icon": "cell_tower",
+                        "link": reverse_lazy("admin:notifications_messaging_status"),
+                        "permission": lambda request: request.user.has_perm(
+                            "core.view_mailattempt"
+                        )
+                        or request.user.has_perm("core.view_smsattempt")
+                        or request.user.has_perm("notifications.view_notification"),
+                    },
+                    {
                         "title": _("سابقه‌ی ارسال ایمیل‌ها"),
                         "icon": "mail",
                         "link": reverse_lazy("admin:core_mailattempt_changelist"),
@@ -620,9 +630,23 @@ UNFOLD = {
                         ),
                     },
                     {
+                        "title": _("سابقه‌ی ارسال پیامک‌ها"),
+                        "icon": "sms",
+                        "link": reverse_lazy("admin:core_smsattempt_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "core.view_smsattempt"
+                        ),
+                    },
+                    {
                         "title": _("پیام‌های سفارش"),
                         "icon": "mark_email_read",
                         "link": reverse_lazy("admin:notifications_notification_changelist"),
+                        "active": lambda request: request.path.startswith(
+                            str(reverse_lazy("admin:notifications_notification_changelist"))
+                        )
+                        and not request.path.startswith(
+                            str(reverse_lazy("admin:notifications_messaging_status"))
+                        ),
                         "permission": lambda request: request.user.has_perm(
                             "notifications.view_notification"
                         ),
