@@ -6,28 +6,38 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0008_sms_status'),
+        ("core", "0008_sms_status"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='smscreditreading',
-            name='archive_attempted_at',
+            model_name="smscreditreading",
+            name="archive_attempted_at",
             field=models.DateTimeField(null=True),
         ),
         migrations.AddField(
-            model_name='smscreditreading',
-            name='archive_outcome',
-            field=models.CharField(blank=True, choices=[('read', 'Read'), ('failed', 'Failed')], default='', max_length=6),
+            model_name="smscreditreading",
+            name="archive_outcome",
+            field=models.CharField(
+                blank=True,
+                choices=[("read", "Read"), ("failed", "Failed")],
+                default="",
+                max_length=6,
+            ),
         ),
         migrations.AddField(
-            model_name='smscreditreading',
-            name='live_outcome',
-            field=models.CharField(blank=True, choices=[('read', 'Read'), ('failed', 'Failed')], default='', max_length=6),
+            model_name="smscreditreading",
+            name="live_outcome",
+            field=models.CharField(
+                blank=True,
+                choices=[("read", "Read"), ("failed", "Failed")],
+                default="",
+                max_length=6,
+            ),
         ),
         migrations.AddField(
-            model_name='smscreditreading',
-            name='live_synced_at',
+            model_name="smscreditreading",
+            name="live_synced_at",
             field=models.DateTimeField(null=True),
         ),
     ]

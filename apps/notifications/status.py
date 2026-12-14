@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -27,7 +28,8 @@ PERIODS: dict[str, tuple[Any, int]] = {
 DEFAULT_PERIOD = "30"
 RECENT_ROWS = 15
 REFRESH_COOLDOWN_SECONDS = 60
-REFRESH_CACHE_KEY = "messaging-status:refresh-cooldown"
+REFRESH_CACHE_PREFIX = "messaging-status:refresh"
+logger = logging.getLogger(__name__)
 
 _MAIL_STATUS_TONES: dict[str, str] = {
     MailAttempt.Status.IN_FLIGHT: "progress",
@@ -83,6 +85,8 @@ def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
         return "problem", _("اعتبار تمام شده")
     if quota.get("provider_error"):
         return "problem", _("نیاز به بررسی")
+    if quota.get("report_error"):
+        return "attention", _("گزارش تحویل به‌روز نیست")
     if quota.get("low_credit"):
         return "attention", _("اعتبار کم")
     if quota.get("daily_warning"):
@@ -167,8 +171,10 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         cost_total=Sum("cost"),
     )
     counts["cost_total"] = counts["cost_total"] or Decimal("0.00")
-    counts["failed_total"] = counts["rejected"] + counts["uncertain"] + counts["undelivered"]
-    counts["problem"] = counts["failed_total"] + counts["blacklisted"] + counts["blocked"]
+    counts["failed_total"] = counts["rejected"] + counts["undelivered"]
+    counts["problem"] = (
+        counts["failed_total"] + counts["uncertain"] + counts["blacklisted"] + counts["blocked"]
+    )
     recent = [
         {
             "obj": row,
@@ -203,35 +209,68 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
 
 
 def notifications_section(start: datetime) -> dict[str, Any]:
-    counts = Notification.objects.filter(created_at__gte=start).aggregate(
-        total=Count("id"),
+    counts = Notification.objects.aggregate(
         telegram_sent=Count(
             "id",
-            filter=Q(channel=Notification.Channel.TELEGRAM, status=Notification.Status.SENT),
+            filter=Q(
+                channel=Notification.Channel.TELEGRAM,
+                status=Notification.Status.SENT,
+                sent_at__gte=start,
+            ),
         ),
         email_sent=Count(
             "id",
-            filter=Q(channel=Notification.Channel.EMAIL, status=Notification.Status.SENT),
+            filter=Q(
+                channel=Notification.Channel.EMAIL,
+                status=Notification.Status.SENT,
+                sent_at__gte=start,
+            ),
         ),
         pending=Count(
             "id",
             filter=Q(status__in=[Notification.Status.PENDING, Notification.Status.HELD]),
         ),
-        failed=Count("id", filter=Q(status=Notification.Status.FAILED)),
-        skipped=Count("id", filter=Q(status=Notification.Status.SKIPPED)),
+        failed=Count(
+            "id",
+            filter=Q(status=Notification.Status.FAILED)
+            & (
+                Q(last_attempt_at__gte=start)
+                | Q(last_attempt_at__isnull=True, created_at__gte=start)
+            ),
+        ),
+        skipped=Count(
+            "id",
+            filter=Q(status=Notification.Status.SKIPPED, created_at__gte=start),
+        ),
     )
     return {"counts": counts}
 
 
-def refresh_providers(user: User) -> tuple[bool, list[str]]:
-    """Poll permitted upstream providers on demand, guarded by a short cooldown."""
-    if not cache.add(REFRESH_CACHE_KEY, 1, timeout=REFRESH_COOLDOWN_SECONDS):
-        return False, []
-    refreshed: list[str] = []
+def refresh_providers(user: User) -> dict[str, list[str]]:
+    """Poll permitted upstream providers independently with per-provider cooldowns."""
+    eligible: list[tuple[str, Any]] = []
     if user.has_perm("core.view_mailattempt") and settings.SMTP2GO_API_KEY:
-        mail_cycle.poll()
-        refreshed.append("email")
+        eligible.append(("email", mail_cycle.poll))
     if user.has_perm("core.view_smsattempt") and sms_log.provider_enabled():
-        sms_status.poll(force_archive=True)
-        refreshed.append("sms")
-    return True, refreshed
+        eligible.append(("sms", sms_status.poll))
+
+    succeeded: list[str] = []
+    failed: list[str] = []
+    throttled: list[str] = []
+    for name, runner in eligible:
+        if not cache.add(f"{REFRESH_CACHE_PREFIX}:{name}", 1, timeout=REFRESH_COOLDOWN_SECONDS):
+            throttled.append(name)
+            continue
+        try:
+            ok = bool(runner())
+        except Exception as error:  # noqa: BLE001 — isolate one provider's failure from the other
+            logger.warning("Manual refresh for %s failed: %s", name, type(error).__name__)
+            ok = False
+        (succeeded if ok else failed).append(name)
+
+    return {
+        "eligible": [name for name, _ in eligible],
+        "succeeded": succeeded,
+        "failed": failed,
+        "throttled": throttled,
+    }

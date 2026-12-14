@@ -150,16 +150,26 @@ class NotificationAdmin(ModelAdmin):
             else messaging_status.DEFAULT_PERIOD
         )
         if request.method == "POST":
-            ran, refreshed = messaging_status.refresh_providers(user)
-            if not ran:
+            outcome = messaging_status.refresh_providers(user)
+            if not outcome["eligible"]:
+                messages.info(request, _("سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."))
+            elif not outcome["succeeded"] and not outcome["failed"]:
                 messages.info(
                     request,
                     _("همین الان به‌روزرسانی انجام شده است. یک دقیقه دیگر دوباره امتحان کنید."),
                 )
-            elif refreshed:
+            elif outcome["succeeded"] and not outcome["failed"]:
                 messages.success(request, _("وضعیت سرویس‌های ارسال به‌روزرسانی شد."))
+            elif outcome["succeeded"] and outcome["failed"]:
+                messages.warning(
+                    request,
+                    _("فقط بخشی از سرویس‌های ارسال به‌روزرسانی شد. جزئیات را در هر بخش ببینید."),
+                )
             else:
-                messages.info(request, _("سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."))
+                messages.error(
+                    request,
+                    _("به‌روزرسانی سرویس‌های ارسال ناموفق بود. کمی بعد دوباره امتحان کنید."),
+                )
             target = (
                 request.path
                 if not raw_period or raw_period not in messaging_status.PERIODS

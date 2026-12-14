@@ -9,13 +9,17 @@
 {% elif sms_quota.provider_error == "empty" %}<p class="mail-quota__state">{% translate "اعتبار SMS.ir تمام شده است. تا شارژ نشود، پیامکی فرستاده نمی‌شود." %}</p>
 {% elif sms_quota.provider_error == "failed" %}<p class="mail-quota__state">{% translate "آخرین بار نتوانستیم وضعیت SMS.ir را بخوانیم." %}</p>
 {% elif sms_quota.provider_error == "stale" %}<p class="mail-quota__state">{% translate "وضعیت SMS.ir به‌روز نیست." %}</p>
+{% elif sms_quota.report_error == "failed" %}<p class="mail-quota__state">{% translate "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم." %}</p>
+{% elif sms_quota.report_error == "stale" %}<p class="mail-quota__state">{% translate "گزارش تحویل SMS.ir به‌روز نیست." %}</p>
+{% elif sms_quota.report_error == "archive_failed" %}<p class="mail-quota__state">{% translate "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." %}</p>
+{% elif sms_quota.report_error == "archive_stale" %}<p class="mail-quota__state">{% translate "آرشیو گزارش‌های SMS.ir به‌روز نیست." %}</p>
 {% elif sms_quota.low_credit %}<p class="mail-quota__state">{% translate "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." %}</p>
-{% elif sms_quota.daily_warning %}<p class="mail-quota__state">{% translate "تعداد پیامک‌های ۲۴ ساعت گذشته بالا رفته است." %}</p>
+{% elif sms_quota.daily_warning %}<p class="mail-quota__state">{% translate "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است." %}</p>
 {% else %}<p class="mail-quota__state">{% translate "پیامک‌ها مثل همیشه فرستاده می‌شوند." %}</p>
 {% endif %}
 <table class="mail-quota__table">
 <tbody>
-<tr><th scope="row">{% translate "۲۴ ساعت گذشته" %}</th><td>{{ sms_quota.daily_used|panel_digits }} {% translate "از" %} {{ sms_quota.daily_limit|panel_digits }}</td></tr>
+<tr><th scope="row">{% translate "سهمیه‌ی دوره‌ی ۲۴ ساعته" %}</th><td>{{ sms_quota.daily_used|panel_digits }} {% translate "از" %} {{ sms_quota.daily_limit|panel_digits }}</td></tr>
 {% if sms_quota.provider_enabled %}
 <tr><th scope="row">{% translate "اعتبار SMS.ir" %}</th><td>{% if sms_quota.provider_read_at %}<bdi>{{ sms_quota.credit|panel_decimal }}</bdi> {% translate "پیامک" %}{% else %}{% translate "خوانده نشده" %}{% endif %}</td></tr>
 {% endif %}

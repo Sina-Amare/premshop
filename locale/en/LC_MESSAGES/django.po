@@ -3930,3 +3930,47 @@ msgstr "Provider report"
 
 msgid "۲۴ ساعت گذشته (فروشگاه)"
 msgstr "Last 24 hours (shop)"
+
+msgid "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم."
+msgstr "The last SMS.ir archive report fetch failed."
+
+msgid "آرشیو گزارش‌های SMS.ir به‌روز نیست."
+msgstr "SMS.ir archive reports are stale."
+
+msgid "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم."
+msgstr "Credit was read, but the last SMS.ir delivery report check failed."
+
+#, python-format
+msgid "باقی‌مانده در دوره‌ی فعلی: %(rem)s"
+msgstr "Remaining in active window: %(rem)s"
+
+msgid "به‌روزرسانی سرویس‌های ارسال ناموفق بود. کمی بعد دوباره امتحان کنید."
+msgstr "Refreshing messaging providers failed. Try again shortly."
+
+msgid "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است."
+msgstr "SMS volume in the active 24-hour cap window is high."
+
+msgid "سقف دوره‌ی ۲۴ ساعته (فروشگاه)"
+msgstr "Shop 24-hour cap window"
+
+msgid "سهمیه‌ی دوره‌ی ۲۴ ساعته"
+msgstr "Active 24-hour cap window"
+
+msgid "فقط بخشی از سرویس‌های ارسال به‌روزرسانی شد. جزئیات را در هر بخش ببینید."
+msgstr "Only part of the messaging status refreshed. Check each section for details."
+
+#, python-format
+msgid "ناموفق: %(failed)s، نامشخص: %(uncertain)s، لیست سیاه: %(blacklisted)s، مسدود: %(blocked)s"
+msgstr "Failed: %(failed)s, Uncertain: %(uncertain)s, Blacklisted: %(blacklisted)s, Blocked: %(blocked)s"
+
+msgid "ناموفق، نامشخص، لیست سیاه یا مسدود"
+msgstr "Failed, uncertain, blacklisted, or blocked"
+
+msgid "پذیرفته‌شده در دوره"
+msgstr "Accepted in period"
+
+msgid "گزارش تحویل SMS.ir به‌روز نیست."
+msgstr "SMS.ir delivery reports are stale."
+
+msgid "گزارش تحویل به‌روز نیست"
+msgstr "Delivery reports stale"

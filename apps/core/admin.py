@@ -1,5 +1,5 @@
-from collections.abc import Callable
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlencode
 
@@ -258,8 +258,10 @@ class SmsAttemptAdmin(ModelAdmin):
         if raw_q is not None and raw_q != "" and not _HEX64.fullmatch(raw_q):
             cleaned = request.GET.copy()
             cleaned.pop("q", None)
-            request.GET = cleaned
-            setattr(request, "_sms_invalid_search", True)
+            cleaned._mutable = False
+            cast_req: Any = request
+            cast_req.GET = cleaned
+            cast_req._sms_invalid_search = True
         return super().changelist_view(request, extra_context)
 
     def get_search_results(

@@ -31,10 +31,10 @@ def _fetch(key: str) -> tuple[datetime, int, int]:
     return start.astimezone(UTC), used, allowance
 
 
-def poll() -> None:
+def poll() -> bool:
     key = settings.SMTP2GO_API_KEY
     if not key:
-        return
+        return False
     started = timezone.now()
     try:
         start, used, allowance = _fetch(key)
@@ -43,7 +43,7 @@ def poll() -> None:
         MailCycleReading.objects.create(
             started_at=started, read_at=timezone.now(), outcome=MailCycleReading.Outcome.FAILED
         )
-        return
+        return False
     read_at = timezone.now()
     local_used = None
     try:
@@ -58,3 +58,4 @@ def poll() -> None:
         allowance=allowance,
         local_used=local_used,
     )
+    return True

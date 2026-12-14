@@ -122,10 +122,18 @@
     <p class="report-result" data-tone="problem">{% translate "آخرین بار نتوانستیم وضعیت SMS.ir را بخوانیم." %}</p>
     {% elif sms_section.quota.provider_error == "stale" %}
     <p class="report-result" data-tone="problem">{% translate "وضعیت SMS.ir به‌روز نیست." %}</p>
+    {% elif sms_section.quota.report_error == "failed" %}
+    <p class="report-result" data-tone="attention">{% translate "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم." %}</p>
+    {% elif sms_section.quota.report_error == "stale" %}
+    <p class="report-result" data-tone="attention">{% translate "گزارش تحویل SMS.ir به‌روز نیست." %}</p>
+    {% elif sms_section.quota.report_error == "archive_failed" %}
+    <p class="report-result" data-tone="attention">{% translate "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." %}</p>
+    {% elif sms_section.quota.report_error == "archive_stale" %}
+    <p class="report-result" data-tone="attention">{% translate "آرشیو گزارش‌های SMS.ir به‌روز نیست." %}</p>
     {% elif sms_section.quota.low_credit %}
     <p class="report-result" data-tone="attention">{% translate "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." %}</p>
     {% elif sms_section.quota.daily_warning %}
-    <p class="report-result" data-tone="attention">{% translate "تعداد پیامک‌های ۲۴ ساعت گذشته بالا رفته است." %}</p>
+    <p class="report-result" data-tone="attention">{% translate "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است." %}</p>
     {% endif %}
 
   <div class="panel-stats report-money status-kpis">
@@ -145,19 +153,19 @@
       {% endif %}
     </div>
     <div data-tone="{% if sms_section.quota.daily_exhausted %}problem{% elif sms_section.quota.daily_warning %}attention{% else %}closed{% endif %}">
-      <span>{% translate "سقف ۲۴ ساعته‌ی فروشگاه" %}</span>
+      <span>{% translate "سقف دوره‌ی ۲۴ ساعته (فروشگاه)" %}</span>
       <strong>{{ sms_section.quota.daily_used|panel_digits }} {% translate "از" %} {{ sms_section.quota.daily_limit|panel_digits }}</strong>
-      <small class="status-kpi__sub">{% blocktranslate with rem=sms_section.quota.daily_remaining|panel_digits %}باقی‌مانده: {{ rem }}{% endblocktranslate %}</small>
+      <small class="status-kpi__sub">{% blocktranslate with rem=sms_section.quota.daily_remaining|panel_digits %}باقی‌مانده در دوره‌ی فعلی: {{ rem }}{% endblocktranslate %}</small>
     </div>
     <div data-tone="done">
-      <span>{% translate "ارسال‌شده در دوره" %}</span>
+      <span>{% translate "پذیرفته‌شده در دوره" %}</span>
       <strong>{{ sms_section.period_counts.accepted|panel_digits }} {% translate "پیامک" %}</strong>
       <small class="status-kpi__sub">{% blocktranslate with delivered=sms_section.period_counts.delivered|panel_digits transit=sms_section.period_counts.in_transit|panel_digits cost=sms_section.period_counts.cost_total|panel_decimal %}رسیده به گوشی: {{ delivered }}، در مسیر: {{ transit }}، هزینه: {{ cost }} اعتبار{% endblocktranslate %}</small>
     </div>
     <div data-tone="{% if sms_section.period_counts.problem %}problem{% else %}done{% endif %}">
-      <span>{% translate "ناموفق، لیست سیاه یا مسدود" %}</span>
+      <span>{% translate "ناموفق، نامشخص، لیست سیاه یا مسدود" %}</span>
       <strong>{{ sms_section.period_counts.problem|panel_digits }} {% translate "مورد" %}</strong>
-      <small class="status-kpi__sub">{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }}، لیست سیاه: {{ blacklisted }}، مسدود: {{ blocked }}{% endblocktranslate %}</small>
+      <small class="status-kpi__sub">{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits uncertain=sms_section.period_counts.uncertain|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }}، نامشخص: {{ uncertain }}، لیست سیاه: {{ blacklisted }}، مسدود: {{ blocked }}{% endblocktranslate %}</small>
     </div>
   </div>
   <p class="report-note">{% blocktranslate with login_mode=sms_section.login_mode_label delivery_mode=sms_section.delivery_mode_label %}روش ارسال فعال: کد ورود با {{ login_mode }}، کد تحویل با {{ delivery_mode }}.{% endblocktranslate %}</p>

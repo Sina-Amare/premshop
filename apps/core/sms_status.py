@@ -252,15 +252,11 @@ def poll() -> bool:
     )
     live_saved_ok = _save_report_rows(live_rows)
     live_ok = live_fetched_ok and live_saved_ok
-    live_outcome = (
-        SmsCreditReading.Outcome.READ if live_ok else SmsCreditReading.Outcome.FAILED
-    )
+    live_outcome = SmsCreditReading.Outcome.READ if live_ok else SmsCreditReading.Outcome.FAILED
     live_synced_at = timezone.now() if live_ok else last_live
 
     last_attempt = last_archive_attempted or last_archive_synced
-    should_sync_archive = (
-        last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
-    )
+    should_sync_archive = last_attempt is None or (started - last_attempt) >= ARCHIVE_SYNC_INTERVAL
     archive_synced_at = last_archive_synced
     archive_attempted_at = last_archive_attempted
     archive_outcome = ""

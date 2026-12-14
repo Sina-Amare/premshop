@@ -90,7 +90,11 @@ def test_messaging_status_reports_accurate_counts_remaining_and_periods(
             read_at=NOW,
             credit=Decimal("385.00"),
             outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.READ,
+            live_synced_at=NOW,
+            archive_outcome=SmsCreditReading.Outcome.READ,
             archive_synced_at=NOW,
+            archive_attempted_at=NOW,
         )
         # 2 recent emails (today) + 1 older email (10 days ago)
         MailAttempt.objects.create(
@@ -154,6 +158,7 @@ def test_messaging_status_reports_accurate_counts_remaining_and_periods(
             text_body="t",
             html_body="h",
             status=Notification.Status.SENT,
+            sent_at=NOW - timedelta(hours=1),
             created_at=NOW - timedelta(hours=1),
         )
         Notification.objects.create(
@@ -182,6 +187,7 @@ def test_messaging_status_reports_accurate_counts_remaining_and_periods(
         assert email_ctx["provider_remaining"] == 992
         assert email_ctx["shop_monthly_remaining"] == 1000 - email_ctx["quota"]["monthly"]
 
+        assert sms_ctx["health_tone"] == "done"
         assert sms_ctx["quota"]["credit"] == Decimal("385.00")
         assert sms_ctx["quota"]["daily_used"] == 1
         assert sms_ctx["quota"]["daily_remaining"] == 299
@@ -213,31 +219,147 @@ def test_manual_refresh_polls_only_permitted_providers_and_enforces_cooldown(
 
     mail_calls: list[bool] = []
     sms_calls: list[bool] = []
-    monkeypatch.setattr(mail_cycle, "poll", lambda: mail_calls.append(True))
-    monkeypatch.setattr(
-        sms_status, "poll", lambda *, force_archive=False: sms_calls.append(force_archive) or True
-    )
+    monkeypatch.setattr(mail_cycle, "poll", lambda: mail_calls.append(True) or True)
+    monkeypatch.setattr(sms_status, "poll", lambda: sms_calls.append(True) or True)
 
     url = reverse("admin:notifications_messaging_status")
-    staff_with(client, "09120000105", "view_smsattempt")
 
+    # Notifications-only user has no upstream provider to poll and must not consume cooldowns.
+    staff_with(client, "09120000104", "view_notification")
     with travel(NOW, tick=False):
-        first = client.post(url, {"period": "7"})
-        assert first.status_code == 302
-        assert first["Location"] == f"{url}?period=7"
-        assert mail_calls == []
-        assert sms_calls == [True]
+        notif_resp = client.post(url, follow=True)
+        assert notif_resp.status_code == 200
+        assert mail_calls == [] and sms_calls == []
 
-        # Immediate second refresh hits cooldown and skips upstream API calls.
-        second = client.post(url, {"period": "7"})
-        assert second.status_code == 302
-        assert sms_calls == [True]
+    # SMS-only user sees failure reported accurately when SMS poll returns False,
+    # and only consumes the SMS cooldown (not email's).
+    monkeypatch.setattr(sms_status, "poll", lambda: sms_calls.append(False) or False)
+    staff_with(client, "09120000105", "view_smsattempt")
+    with travel(NOW, tick=False):
+        failed_resp = client.post(url, {"period": "7"}, follow=True)
+        assert failed_resp.redirect_chain[-1][0] == f"{url}?period=7"
+        assert "به‌روزرسانی شد" not in failed_resp.content.decode()
+        assert "ناموفق بود" in failed_resp.content.decode()
+        assert sms_calls == [False]
 
-    # After 60 seconds, a superuser refreshes both providers.
+        # Immediate second SMS refresh hits SMS cooldown.
+        client.post(url, {"period": "7"})
+        assert sms_calls == [False]
+
+    # Email-only user is NOT blocked by SMS's cooldown.
+    staff_with(client, "09120000106", "view_mailattempt")
+    with travel(NOW, tick=False):
+        email_resp = client.post(url, follow=True)
+        assert mail_calls == [True]
+        assert "به‌روزرسانی شد" in email_resp.content.decode()
+
+    # After cooldown, a failure in one provider does not skip the other, and partial
+    # success is reported as partial rather than full success.
     owner = User.objects.create_superuser("refresh-owner@example.test", "owner-password")
     client.force_login(owner, backend=PASSWORD_BACKEND)
+    monkeypatch.setattr(
+        mail_cycle, "poll", lambda: (_ for _ in ()).throw(RuntimeError("smtp db write error"))
+    )
+    monkeypatch.setattr(sms_status, "poll", lambda: sms_calls.append(True) or True)
     with travel(NOW + timedelta(seconds=61), tick=False):
-        third = client.post(url)
-        assert third.status_code == 302
-        assert mail_calls == [True]
-        assert sms_calls == [True, True]
+        partial = client.post(url, follow=True)
+        assert sms_calls == [False, True]
+        body = partial.content.decode()
+        assert "فقط بخشی از سرویس‌های ارسال به‌روزرسانی شد" in body
+
+
+def test_today_counts_order_messages_queued_before_tehran_midnight_and_sent_after(
+    client, buyer, plan
+):
+    from zoneinfo import ZoneInfo
+
+    tehran = ZoneInfo("Asia/Tehran")
+    after_midnight = datetime(2026, 12, 14, 0, 5, tzinfo=tehran)
+    before_midnight = datetime(2026, 12, 13, 23, 58, tzinfo=tehran)
+    sent_after = datetime(2026, 12, 14, 0, 2, tzinfo=tehran)
+
+    owner = User.objects.create_superuser("midnight-owner@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    order = make_order(buyer, plan, "QUEUED")
+    Notification.objects.create(
+        order=order,
+        dedupe_key="ms-midnight-tg",
+        template_name=Notification.Template.PAYMENT,
+        channel=Notification.Channel.TELEGRAM,
+        recipient="buyer@example.test",
+        chat_id=98765,
+        subject="s",
+        text_body="t",
+        html_body="h",
+        status=Notification.Status.SENT,
+        created_at=before_midnight,
+        sent_at=sent_after,
+    )
+
+    Notification.objects.create(
+        order=order,
+        dedupe_key="ms-midnight-em",
+        template_name=Notification.Template.PAYMENT,
+        channel=Notification.Channel.EMAIL,
+        recipient="buyer@example.test",
+        subject="s",
+        text_body="t",
+        html_body="h",
+        status=Notification.Status.SENT,
+        created_at=before_midnight,
+        sent_at=sent_after,
+    )
+
+    with travel(after_midnight, tick=False):
+        resp = client.get(reverse("admin:notifications_messaging_status"), {"period": "today"})
+    assert resp.status_code == 200
+    assert resp.context["notifications_section"]["counts"]["telegram_sent"] == 1
+    assert resp.context["notifications_section"]["counts"]["email_sent"] == 1
+
+
+def test_sms_section_separates_uncertain_labels_acceptance_window_and_report_error(
+    client, settings
+):
+    settings.SMS_BACKEND = "smsir"
+    settings.SMS_IR_API_KEY = "test-smsir-key"  # noqa: S105
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+
+    owner = User.objects.create_superuser("honest-owner@example.test", "owner-password")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    with travel(NOW, tick=False):
+        SmsCreditReading.objects.create(
+            started_at=NOW,
+            read_at=NOW,
+            credit=Decimal("385.00"),
+            outcome=SmsCreditReading.Outcome.READ,
+            live_outcome=SmsCreditReading.Outcome.FAILED,
+            live_synced_at=None,
+        )
+        SmsAttempt.objects.create(
+            kind=SmsAttempt.Kind.LOGIN_CODE,
+            mode=SmsAttempt.Mode.BULK,
+            status=SmsAttempt.Status.ACCEPTED,
+            created_at=NOW,
+        )
+        SmsAttempt.objects.create(
+            kind=SmsAttempt.Kind.LOGIN_CODE,
+            mode=SmsAttempt.Mode.BULK,
+            status=SmsAttempt.Status.REJECTED,
+            created_at=NOW,
+        )
+        SmsAttempt.objects.create(
+            kind=SmsAttempt.Kind.LOGIN_CODE,
+            mode=SmsAttempt.Mode.BULK,
+            status=SmsAttempt.Status.UNCERTAIN,
+            created_at=NOW,
+        )
+        resp = client.get(reverse("admin:notifications_messaging_status"))
+
+    sms_ctx = resp.context["sms_section"]
+    body = resp.content.decode()
+    assert sms_ctx["health_tone"] == "attention"
+    assert sms_ctx["period_counts"]["failed_total"] == 1
+    assert sms_ctx["period_counts"]["uncertain"] == 1
+    assert "پذیرفته‌شده در دوره" in body
+    assert "نامشخص: ۱" in body
+    assert "سقف دوره‌ی ۲۴ ساعته" in body
