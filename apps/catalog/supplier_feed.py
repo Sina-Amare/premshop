@@ -2698,7 +2698,7 @@ def reconcile_stalled_jobs() -> int:
     # Also clear any orphaned expired claims left on snapshots without an active job.
     orphan_ids = list(
         SupplierSnapshot.objects.filter(refresh_expires_at__lte=timezone.now())
-        .exclude(refresh_token="")
+        .exclude(refresh_token="")  # nosec B106
         .order_by("id")
         .values_list("pk", flat=True)
     )
