@@ -2294,7 +2294,8 @@ def test_migration_0055_propagates_storage_errors_and_leaves_migration_unrecorde
         assert ("catalog", "0055_retire_legacy_supplier_avatars") in applied
     finally:
         monkeypatch.setattr(mig55, "default_storage", empty_fs)
-        MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
 
 @pytest.mark.django_db
