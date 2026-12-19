@@ -1819,11 +1819,61 @@ class ProductQuestion(PageRow):
         return self.question
 
 
+class SupplierSettings(models.Model):
+    """Singleton shared operator settings for supplier cost estimation (pk=1)."""
+
+    MAX_USDT_RATE_TOMAN = 100_000_000
+
+    usdt_rate_toman = MoneyField(
+        verbose_name=_("نرخ مشترک تتر (تومان)"),
+        null=True,
+        blank=True,
+        help_text=_("نرخ مشترک هر دلار به تومان برای تخمین هزینه‌ی همه‌ی تأمین‌کننده‌ها"),
+    )
+    mirrored_usdt_rate_toman = MoneyField(
+        verbose_name=_("آخرین نرخ همگام‌سازی‌شده"),
+        null=True,
+        blank=True,
+    )
+    mirrored_rate_synced = models.BooleanField(default=False, db_default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("تنظیمات تأمین‌کننده‌ها")
+        verbose_name_plural = _("تنظیمات تأمین‌کننده‌ها")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(id=1),
+                name="supplier_settings_singleton",
+            ),
+            models.CheckConstraint(
+                condition=Q(usdt_rate_toman__isnull=True)
+                | (
+                    Q(usdt_rate_toman__gte=Decimal("1"))
+                    & Q(usdt_rate_toman__lte=Decimal("100000000"))
+                ),
+                name="supplier_settings_usdt_rate_bounds",
+                violation_error_message=_("نرخ تتر باید عددی مثبت و معتبر به تومان باشد."),
+            ),
+            models.CheckConstraint(
+                condition=Q(mirrored_usdt_rate_toman__isnull=True)
+                | (
+                    Q(mirrored_usdt_rate_toman__gte=Decimal("1"))
+                    & Q(mirrored_usdt_rate_toman__lte=Decimal("100000000"))
+                ),
+                name="supplier_settings_mirrored_rate_bounds",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(_("تنظیمات تأمین‌کننده‌ها"))
+
+
 class SupplierSnapshot(models.Model):
     """Owner-managed supplier profile and last-known-good catalog snapshot.
 
-    Holds one supplier's profile metadata, whitelisted JSON-safe items, refresh
-    claim metadata, and optional operator-entered USDT rate in toman. Never
+    Holds one supplier's profile metadata, refresh claim metadata, optional
+    read-only wallet balance, and legacy dual-written USD snapshot fields. Never
     exposed on the storefront; API endpoints and keys remain strictly in `.env`.
     """
 
@@ -1831,6 +1881,11 @@ class SupplierSnapshot(models.Model):
         TELEGRAM_BOT = "telegram_bot", _("ربات تلگرام")
         WEBSITE = "website", _("وب‌سایت")
         MANUAL = "manual", _("دستی / سایر")
+
+    class CatalogMode(models.TextChoices):
+        FULL = "full", _("فهرست کامل")
+        IN_STOCK_ONLY = "in_stock_only", _("فقط موجودی فعلی")
+        MANUAL = "manual", _("ثبت دستی")
 
     MAX_USDT_RATE_TOMAN = 100_000_000
 
@@ -1850,13 +1905,40 @@ class SupplierSnapshot(models.Model):
     avatar_mime = models.CharField(_("نوع تصویر"), max_length=32, blank=True, default="")
     avatar_sha256 = models.CharField(_("اثر انگشت تصویر"), max_length=64, blank=True, default="")
     sort_order = models.PositiveSmallIntegerField(_("ترتیب نمایش"), default=10)
+    catalog_mode = models.CharField(
+        _("حالت فهرست"),
+        max_length=20,
+        choices=CatalogMode.choices,
+        default=CatalogMode.FULL,
+        db_default="full",
+    )
     usdt_rate_toman = MoneyField(
         verbose_name=_("نرخ تتر (تومان)"),
         null=True,
         blank=True,
         help_text=_("نرخ هر دلار به تومان برای تخمین هزینه‌ی تأمین‌کننده"),
     )
+    wallet_balance_amount = models.DecimalField(
+        _("موجودی کیف پول"), max_digits=18, decimal_places=6, null=True, blank=True
+    )
+    wallet_balance_currency = models.CharField(
+        _("واحد کیف پول"), max_length=12, blank=True, default="", db_default=""
+    )
+    wallet_secondary_amount = models.DecimalField(
+        _("موجودی کیف پول دوم"), max_digits=18, decimal_places=6, null=True, blank=True
+    )
+    wallet_secondary_currency = models.CharField(
+        _("واحد کیف پول دوم"), max_length=12, blank=True, default="", db_default=""
+    )
+    wallet_checked_at = models.DateTimeField(_("زمان آخرین بررسی کیف پول"), null=True, blank=True)
+    wallet_error_code = models.CharField(
+        _("کد خطای کیف پول"), max_length=32, blank=True, default="", db_default=""
+    )
     items = models.JSONField(_("محصول‌های فهرست"), default=list, blank=True)
+    items_synced_at = models.DateTimeField(_("زمان همگام‌سازی ردیف‌ها"), null=True, blank=True)
+    last_diff_summary = models.JSONField(
+        _("خلاصه‌ی آخرین تغییرات"), default=dict, db_default={}, blank=True
+    )
     item_count = models.PositiveIntegerField(_("تعداد محصول"), default=0)
     currency = models.CharField(_("واحد پول تأمین‌کننده"), max_length=8, blank=True)
     source_lang = models.CharField(_("زبان فهرست"), max_length=16, blank=True)
@@ -1887,6 +1969,21 @@ class SupplierSnapshot(models.Model):
                 name="supplier_snapshot_kind_valid",
                 violation_error_message=_("نوع تأمین‌کننده معتبر نیست."),
             ),
+            models.CheckConstraint(
+                condition=Q(catalog_mode__in=["full", "in_stock_only", "manual"]),
+                name="supplier_snapshot_catalog_mode_valid",
+                violation_error_message=_("حالت فهرست تأمین‌کننده معتبر نیست."),
+            ),
+            models.CheckConstraint(
+                condition=Q(wallet_balance_amount__isnull=True)
+                | Q(wallet_balance_amount__gte=Decimal("0")),
+                name="supplier_snapshot_wallet_nonneg",
+            ),
+            models.CheckConstraint(
+                condition=Q(wallet_secondary_amount__isnull=True)
+                | Q(wallet_secondary_amount__gte=Decimal("0")),
+                name="supplier_snapshot_wallet_secondary_nonneg",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -1901,3 +1998,296 @@ class SupplierSnapshot(models.Model):
         source = self.display_name or self.handle or self.key
         letters = "".join(ch for ch in source if ch.isascii() and ch.isalnum())[:2].upper()
         return letters or "SP"
+
+
+class SupplierItem(models.Model):
+    """Normalized, indexed supplier offer row powering single and cross-supplier views."""
+
+    supplier = models.ForeignKey(
+        SupplierSnapshot,
+        on_delete=models.CASCADE,
+        related_name="catalog_items",
+        verbose_name=_("تأمین‌کننده"),
+    )
+    product_id = models.CharField(_("شناسه‌ی محصول"), max_length=128)
+    source_index = models.PositiveIntegerField(_("ترتیب در فهرست تأمین‌کننده"), default=0)
+    is_active = models.BooleanField(_("فعال در فهرست"), default=True, db_index=True)
+    removed_at = models.DateTimeField(_("زمان حذف از فهرست"), null=True, blank=True)
+    name = models.CharField(_("نام محصول"), max_length=500)
+    description = models.TextField(_("توضیحات"), blank=True, default="")
+    search_text = models.TextField(_("متن جستجو"), blank=True, default="")
+    price_amount = models.DecimalField(_("قیمت"), max_digits=16, decimal_places=4)
+    price_currency = models.CharField(_("واحد پول"), max_length=12, default="USD")
+    usd_equivalent_price = models.DecimalField(
+        _("قیمت دلاری"), max_digits=16, decimal_places=4, null=True, blank=True
+    )
+    secondary_price_amount = models.DecimalField(
+        _("قیمت دوم"), max_digits=16, decimal_places=4, null=True, blank=True
+    )
+    secondary_price_currency = models.CharField(
+        _("واحد پول دوم"), max_length=12, blank=True, default=""
+    )
+    stock_status = models.CharField(_("وضعیت موجودی"), max_length=16, default="unknown")
+    available = models.PositiveIntegerField(_("تعداد موجود"), null=True, blank=True)
+    sold = models.PositiveIntegerField(_("تعداد فروش"), default=0)
+    stock_inferred_oos = models.BooleanField(_("ناموجودی استنباط‌شده"), default=False)
+    section_key = models.CharField(_("بخش"), max_length=32, default="other", db_index=True)
+    product_type = models.CharField(_("نوع تحویل"), max_length=64, blank=True, default="")
+    access_type = models.CharField(_("نوع دسترسی"), max_length=64, blank=True, default="")
+    duration_days = models.PositiveIntegerField(_("مدت (روز)"), null=True, blank=True)
+    duration_label = models.CharField(_("برچسب مدت"), max_length=64, blank=True, default="")
+    min_quantity = models.PositiveIntegerField(_("حداقل تعداد"), default=1)
+    max_quantity = models.PositiveIntegerField(_("حداکثر تعداد"), null=True, blank=True)
+    region = models.CharField(_("منطقه"), max_length=64, blank=True, default="")
+    upstream_category = models.CharField(
+        _("دسته‌ی تأمین‌کننده"), max_length=120, blank=True, default=""
+    )
+    warranty_bucket = models.CharField(
+        _("دسته‌ی گارانتی"), max_length=24, default="unknown", db_index=True
+    )
+    warranty_min_days = models.PositiveIntegerField(
+        _("حداقل روز گارانتی"), null=True, blank=True
+    )
+    warranty_summary = models.CharField(
+        _("خلاصه‌ی گارانتی"), max_length=300, blank=True, default=""
+    )
+    structured_warranty_days = models.PositiveIntegerField(
+        _("روز گارانتی ساختاریافته"), null=True, blank=True
+    )
+    promotions = models.JSONField(_("شرایط عمده"), default=list, blank=True)
+    purchase_requirements = models.JSONField(_("اطلاعات سفارش"), default=dict, blank=True)
+    previous_price_amount = models.DecimalField(
+        _("قیمت قبلی"), max_digits=16, decimal_places=4, null=True, blank=True
+    )
+    previous_price_currency = models.CharField(
+        _("واحد پول قبلی"), max_length=12, blank=True, default=""
+    )
+    price_changed_at = models.DateTimeField(_("زمان آخرین تغییر قیمت"), null=True, blank=True)
+    restocked_at = models.DateTimeField(_("زمان آخرین بازگشت به موجودی"), null=True, blank=True)
+    first_seen_at = models.DateTimeField(_("اولین مشاهده"), default=timezone.now)
+    last_seen_at = models.DateTimeField(_("آخرین مشاهده"), default=timezone.now)
+
+    class Meta:
+        verbose_name = _("پیشنهاد تأمین‌کننده")
+        verbose_name_plural = _("پیشنهادهای تأمین‌کننده‌ها")
+        ordering = ["source_index", "product_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["supplier", "product_id"],
+                name="supplier_item_unique_per_supplier",
+            ),
+            models.CheckConstraint(
+                condition=Q(price_amount__gte=Decimal("0")),
+                name="supplier_item_price_nonneg",
+            ),
+            models.CheckConstraint(
+                condition=Q(usd_equivalent_price__isnull=True)
+                | Q(usd_equivalent_price__gte=Decimal("0")),
+                name="supplier_item_usd_price_nonneg",
+            ),
+            models.CheckConstraint(
+                condition=Q(secondary_price_amount__isnull=True)
+                | Q(secondary_price_amount__gte=Decimal("0")),
+                name="supplier_item_secondary_price_nonneg",
+            ),
+            models.CheckConstraint(
+                condition=Q(min_quantity__gte=1),
+                name="supplier_item_min_qty_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(stock_status__in=["in_stock", "manual", "out_of_stock", "unknown"]),
+                name="supplier_item_stock_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    warranty_bucket__in=[
+                        "days_28_plus",
+                        "full_term",
+                        "days_8_27",
+                        "short",
+                        "conditional",
+                        "none",
+                        "unknown",
+                    ]
+                ),
+                name="supplier_item_warranty_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["is_active", "section_key", "stock_status", "usd_equivalent_price"],
+                name="sup_item_offer_filter_idx",
+            ),
+            models.Index(
+                fields=["supplier", "is_active", "source_index"],
+                name="sup_item_supplier_order_idx",
+            ),
+            GinIndex(
+                fields=["search_text"],
+                opclasses=["gin_trgm_ops"],
+                name="supplier_item_search_trgm",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.supplier.key}:{self.product_id}"
+
+
+class SupplierRefreshJob(models.Model):
+    """Recoverable background refresh job bound to one supplier claim and drop token."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", _("در صف")
+        RUNNING = "running", _("در حال دریافت")
+        SUCCEEDED = "succeeded", _("انجام شد")
+        FAILED = "failed", _("ناموفق")
+
+    supplier = models.ForeignKey(
+        SupplierSnapshot,
+        on_delete=models.CASCADE,
+        related_name="refresh_jobs",
+        verbose_name=_("تأمین‌کننده"),
+    )
+    token = models.CharField(_("نشانه‌ی اجرا"), max_length=36, unique=True)
+    batch_id = models.CharField(_("شناسه‌ی دسته"), max_length=36, blank=True, default="", db_index=True)
+    status = models.CharField(
+        _("وضعیت"),
+        max_length=16,
+        choices=Status.choices,
+        default=Status.QUEUED,
+        db_index=True,
+    )
+    confirm_drop_token = models.CharField(
+        _("نشانه‌ی تأیید کاهش زیاد"), max_length=128, blank=True, default=""
+    )
+    queued_at = models.DateTimeField(_("زمان ثبت در صف"), default=timezone.now)
+    enqueued_at = models.DateTimeField(_("زمان تحویل به صف"), null=True, blank=True)
+    started_at = models.DateTimeField(_("زمان شروع"), null=True, blank=True)
+    finished_at = models.DateTimeField(_("زمان پایان"), null=True, blank=True)
+    error_code = models.CharField(_("کد خطا"), max_length=32, blank=True, default="")
+    item_count = models.PositiveIntegerField(_("تعداد محصول"), null=True, blank=True)
+    diff_summary = models.JSONField(_("خلاصه‌ی تغییرات"), default=dict, blank=True)
+
+    class Meta:
+        verbose_name = _("درخواست بروزرسانی تأمین‌کننده")
+        verbose_name_plural = _("درخواست‌های بروزرسانی تأمین‌کننده")
+        ordering = ["-queued_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=["queued", "running", "succeeded", "failed"]),
+                name="supplier_refresh_job_status_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["supplier", "-queued_at", "-id"],
+                name="sup_job_supplier_recent_idx",
+            ),
+            models.Index(
+                fields=["status", "queued_at"],
+                name="sup_job_status_queued_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.supplier.key}:{self.status}:{self.pk}"
+
+
+class SupplierItemChange(models.Model):
+    """Per-item price, currency, stock, addition, and full-catalog removal history."""
+
+    class Kind(models.TextChoices):
+        PRICE_DROP = "price_drop", _("کاهش قیمت")
+        PRICE_HIKE = "price_hike", _("افزایش قیمت")
+        CURRENCY_CHANGED = "currency_changed", _("تغییر واحد پول")
+        RESTOCKED = "restocked", _("بازگشت به موجودی")
+        OUT_OF_STOCK = "out_of_stock", _("ناموجود شد")
+        ADDED = "added", _("محصول جدید")
+        REMOVED = "removed", _("حذف‌شده از فهرست")
+
+    supplier = models.ForeignKey(
+        SupplierSnapshot,
+        on_delete=models.CASCADE,
+        related_name="item_changes",
+        verbose_name=_("تأمین‌کننده"),
+    )
+    refresh_job = models.ForeignKey(
+        SupplierRefreshJob,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="changes",
+        verbose_name=_("بروزرسانی"),
+    )
+    item = models.ForeignKey(
+        SupplierItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="changes",
+        verbose_name=_("پیشنهاد"),
+    )
+    product_id = models.CharField(_("شناسه‌ی محصول"), max_length=128)
+    item_name = models.CharField(_("نام محصول"), max_length=500)
+    section_key = models.CharField(_("بخش"), max_length=32, default="other", db_index=True)
+    kind = models.CharField(_("نوع تغییر"), max_length=24, choices=Kind.choices, db_index=True)
+    old_price_amount = models.DecimalField(
+        _("قیمت قبلی"), max_digits=16, decimal_places=4, null=True, blank=True
+    )
+    new_price_amount = models.DecimalField(
+        _("قیمت جدید"), max_digits=16, decimal_places=4, null=True, blank=True
+    )
+    old_currency = models.CharField(_("واحد پول قبلی"), max_length=12, blank=True, default="")
+    new_currency = models.CharField(_("واحد پول جدید"), max_length=12, blank=True, default="")
+    old_stock_status = models.CharField(
+        _("موجودی قبلی"), max_length=16, blank=True, default=""
+    )
+    new_stock_status = models.CharField(
+        _("موجودی جدید"), max_length=16, blank=True, default=""
+    )
+    inferred = models.BooleanField(_("استنباط‌شده"), default=False)
+    detected_at = models.DateTimeField(_("زمان تغییر"), default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = _("تغییر پیشنهاد تأمین‌کننده")
+        verbose_name_plural = _("تغییرات پیشنهادهای تأمین‌کننده‌ها")
+        ordering = ["-detected_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    kind__in=[
+                        "price_drop",
+                        "price_hike",
+                        "currency_changed",
+                        "restocked",
+                        "out_of_stock",
+                        "added",
+                        "removed",
+                    ]
+                ),
+                name="supplier_item_change_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(old_price_amount__isnull=True)
+                | Q(old_price_amount__gte=Decimal("0")),
+                name="supplier_item_change_old_price_nonneg",
+            ),
+            models.CheckConstraint(
+                condition=Q(new_price_amount__isnull=True)
+                | Q(new_price_amount__gte=Decimal("0")),
+                name="supplier_item_change_new_price_nonneg",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["-detected_at", "-id"], name="sup_chg_recent_idx"),
+            models.Index(
+                fields=["supplier", "-detected_at", "-id"], name="sup_chg_supplier_recent_idx"
+            ),
+            models.Index(fields=["kind", "-detected_at", "-id"], name="sup_chg_kind_recent_idx"),
+            models.Index(
+                fields=["supplier", "product_id", "-detected_at"], name="sup_chg_item_recent_idx"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.supplier.key}:{self.product_id}:{self.kind}"
