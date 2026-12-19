@@ -39,6 +39,17 @@ class Migration(migrations.Migration):
                     models.DateTimeField(blank=True, null=True, verbose_name="زمان حذف از فهرست"),
                 ),
                 ("name", models.CharField(max_length=500, verbose_name="نام محصول")),
+                (
+                    "name_sort_key",
+                    models.CharField(
+                        blank=True,
+                        db_collation="C",
+                        db_default="",
+                        default="",
+                        max_length=1000,
+                        verbose_name="کلید مرتب\u200cسازی نام",
+                    ),
+                ),
                 ("description", models.TextField(blank=True, default="", verbose_name="توضیحات")),
                 ("search_text", models.TextField(blank=True, default="", verbose_name="متن جستجو")),
                 (
@@ -658,6 +669,20 @@ class Migration(migrations.Migration):
             model_name="supplieritem",
             index=models.Index(
                 fields=["supplier", "is_active", "source_index"], name="sup_item_supplier_order_idx"
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="supplieritem",
+            index=models.Index(
+                fields=["supplier", "is_active", "name_sort_key"],
+                name="sup_item_sup_act_name_idx",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="supplieritem",
+            index=models.Index(
+                fields=["is_active", "name_sort_key"],
+                name="sup_item_act_name_idx",
             ),
         ),
         migrations.AddIndex(

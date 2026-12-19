@@ -4496,3 +4496,6 @@ msgstr "Last successful wallet balance time"
 
 msgid "موجودی کیف پول در دسترس نیست"
 msgstr "Wallet balance unavailable"
+
+msgid "کلید مرتب‌سازی نام"
+msgstr "Name sort key"

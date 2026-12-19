@@ -129,6 +129,7 @@ def _backfill_forward(apps: Any, schema_editor: Any) -> None:
                     "is_active": True,
                     "removed_at": None,
                     "name": name,
+                    "name_sort_key": supplier_feed.fold_for_match(name)[:1000],
                     "description": description,
                     "search_text": search_text,
                     "price_amount": price_val,

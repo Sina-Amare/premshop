@@ -20,6 +20,7 @@ from apps.catalog.supplier_adapters import (
     UpstreamResponse,
     get_adapter,
     parse_buyer_envelope_balance,
+    parse_buyer_envelope_products,
     parse_dual_currency_products,
     parse_dual_currency_wallet,
 )
@@ -565,30 +566,209 @@ class TestPaginatedCatalogV1CompletionAndModes:
             )
         assert exc.value.code == "empty_feed"
 
-    def test_cross_slot_secret_in_pagination_cursor_stops_before_next_request(self) -> None:
-        calls = 0
-
-        def fake_fetch(**_kwargs: Any) -> UpstreamResponse:
-            nonlocal calls
-            calls += 1
-            body = json.dumps(
+    def test_single_shot_adapters_reject_untyped_or_contradictory_pagination_metadata(self) -> None:
+        base_buyer: dict[str, Any] = {
+            "success": True,
+            "lang": "en",
+            "walletCurrency": "USD",
+            "products": [
                 {
-                    "items": [self._page_item(1)],
-                    "has_more": True,
-                    "next_cursor": "cur-with-other-shop-secret-99",
+                    "productId": "p1",
+                    "name": "One",
+                    "description": "d",
+                    "productType": "account",
+                    "price": {"amount": "5", "currency": "USD"},
+                    "availability": {"available": 1, "sold": 0},
+                    "promotions": [],
+                    "purchaseRequirements": {},
                 }
-            ).encode()
-            return UpstreamResponse(status=200, body=body)
+            ],
+        }
+        base_dual: dict[str, Any] = {
+            "shop": "s",
+            "agent": False,
+            "products": [
+                {
+                    "id": "p1",
+                    "categoryId": None,
+                    "categoryName": "",
+                    "name": "One",
+                    "kind": "account",
+                    "priceBotVnd": "100000",
+                    "priceCtvVnd": "0",
+                    "priceUsdtCents": "500",
+                    "quantityPrices": [],
+                    "stock": 1,
+                    "sold": 0,
+                    "warrantyDays": 0,
+                    "visible": True,
+                    "description": "",
+                }
+            ],
+        }
+        bad_cases: list[tuple[dict[str, Any], str]] = [
+            ({"total": "20"}, "invalid_payload"),
+            ({"total": 0}, "incomplete_feed"),
+            ({"total": 2}, "incomplete_feed"),
+            ({"hasMore": "true"}, "invalid_payload"),
+            ({"has_more": "false"}, "invalid_payload"),
+            ({"hasMore": True}, "incomplete_feed"),
+            ({"totalPages": 0}, "incomplete_feed"),
+            ({"totalPages": 2}, "incomplete_feed"),
+            ({"totalPages": "1"}, "invalid_payload"),
+            ({"page": 2}, "incomplete_feed"),
+            ({"nextCursor": 123}, "invalid_payload"),
+            ({"nextCursor": "c2"}, "incomplete_feed"),
+            ({"next_page": "2"}, "invalid_payload"),
+            ({"pagination": {"total": 20}}, "incomplete_feed"),
+            ({"meta": {"hasMore": "true"}}, "invalid_payload"),
+        ]
+        for parser, template in (
+            (parse_buyer_envelope_products, base_buyer),
+            (parse_dual_currency_products, base_dual),
+        ):
+            for extra, expected_code in bad_cases:
+                payload = {**template, **extra}
+                with pytest.raises(SupplierAdapterError) as exc:
+                    parser(json.dumps(payload).encode())
+                assert exc.value.code == expected_code, (extra, exc.value.code)
+            consistent = {
+                **template,
+                "total": 1,
+                "totalPages": 1,
+                "page": 1,
+                "hasMore": False,
+                "nextCursor": None,
+            }
+            res = parser(json.dumps(consistent).encode())
+            assert res.is_complete is True
+            assert len(res.items) == 1
 
-        with pytest.raises(SupplierAdapterError) as exc:
+    def test_cross_slot_secret_in_pagination_cursor_stops_before_next_request(self) -> None:
+        other_secret = "Shop-Beta/Secret 99"  # noqa: S105
+        encoded_cursors = [
+            f"cur-{other_secret}",
+            "cur-Shop-Beta%2fSecret%2099",  # lowercase hex
+            "".join(f"%{ord(ch):02x}" for ch in other_secret),  # fully percent-encoded lowercase
+            "%2553%2568%256f%2570-Beta%252fSecret+99",  # nested mixed-case + plus space
+            "Shop-Beta%252fSecret%252b99",  # nested encoded '+'
+        ]
+        for cursor_val in encoded_cursors:
+            calls = 0
+
+            def fake_fetch(_c: str = cursor_val, **_kwargs: Any) -> UpstreamResponse:
+                nonlocal calls
+                calls += 1
+                body = json.dumps(
+                    {
+                        "items": [self._page_item(1)],
+                        "has_more": True,
+                        "next_cursor": _c,
+                    }
+                ).encode()
+                return UpstreamResponse(status=200, body=body)
+
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("paginated_catalog_v1").fetch_catalog(
+                    _conn(api_key="shop-a-key"),
+                    fetcher=fake_fetch,
+                    deadline=time.monotonic() + 30.0,
+                    all_secrets=(other_secret,),
+                )
+            assert exc.value.code == "secret_echoed", cursor_val
+            assert calls == 1
+
+        # An ordinary percent-encoded cursor containing no configured secret succeeds normally.
+        ordinary_pages = [
+            {"items": [self._page_item(1)], "next_cursor": "page%3D2%26offset%3D50"},
+            {"items": [self._page_item(2)], "next_cursor": None},
+        ]
+        seen_q: list[Any] = []
+
+        def ok_fetch(**kwargs: Any) -> UpstreamResponse:
+            seen_q.append(kwargs.get("query_params"))
+            idx = 0 if kwargs.get("query_params") is None else 1
+            return UpstreamResponse(status=200, body=json.dumps(ordinary_pages[idx]).encode())
+
+        ok_res = get_adapter("paginated_catalog_v1").fetch_catalog(
+            _conn(api_key="shop-a-key"),
+            fetcher=ok_fetch,
+            deadline=time.monotonic() + 30.0,
+            all_secrets=(other_secret,),
+        )
+        assert ok_res.is_complete is True
+        assert ok_res.pages_fetched == 2
+        assert seen_q == [None, {"cursor": "page%3D2%26offset%3D50"}]
+
+    def test_cursor_only_terminal_null_succeeds_while_omitted_or_conflicting_cursor_fails(
+        self,
+    ) -> None:
+        # 1. Positive cursor-only protocol: next_cursor on page 1, explicit null on page 2.
+        valid_pages = [
+            {"items": [self._page_item(1)], "next_cursor": "cur-page-2"},
+            {"items": [self._page_item(2)], "next_cursor": None},
+        ]
+
+        def fetch_valid(**kwargs: Any) -> UpstreamResponse:
+            idx = 0 if kwargs.get("query_params") is None else 1
+            return UpstreamResponse(status=200, body=json.dumps(valid_pages[idx]).encode())
+
+        res = get_adapter("paginated_catalog_v1").fetch_catalog(
+            _conn(), fetcher=fetch_valid, deadline=time.monotonic() + 30.0
+        )
+        assert res.is_complete is True
+        assert [it.product_id for it in res.items] == ["prod-1", "prod-2"]
+
+        # 2. Omitting next_cursor on page 2 (absent key, not explicit null) must fail closed.
+        missing_key_pages = [
+            {"items": [self._page_item(1)], "next_cursor": "cur-page-2"},
+            {"items": [self._page_item(2)]},
+        ]
+
+        def fetch_missing(**kwargs: Any) -> UpstreamResponse:
+            idx = 0 if kwargs.get("query_params") is None else 1
+            return UpstreamResponse(status=200, body=json.dumps(missing_key_pages[idx]).encode())
+
+        with pytest.raises(SupplierAdapterError) as exc_missing:
             get_adapter("paginated_catalog_v1").fetch_catalog(
-                _conn(api_key="shop-a-key"),
-                fetcher=fake_fetch,
-                deadline=time.monotonic() + 30.0,
-                all_secrets=("other-shop-secret-99",),
+                _conn(), fetcher=fetch_missing, deadline=time.monotonic() + 30.0
             )
-        assert exc.value.code == "secret_echoed"
-        assert calls == 1
+        assert exc_missing.value.code == "incomplete_feed"
+
+        # 3. Single page with only next_cursor=None (no prior cursor continuation or other proof) fails.
+        with pytest.raises(SupplierAdapterError) as exc_single:
+            get_adapter("paginated_catalog_v1").fetch_catalog(
+                _conn(),
+                fetcher=lambda **kw: UpstreamResponse(
+                    status=200,
+                    body=json.dumps({"items": [self._page_item(1)], "next_cursor": None}).encode(),
+                ),
+                deadline=time.monotonic() + 30.0,
+            )
+        assert exc_single.value.code == "incomplete_feed"
+
+        # 4. Explicit null conflicting with total or total_pages fails closed.
+        for bad_page2 in (
+            {"items": [self._page_item(2)], "next_cursor": None, "total": 5},
+            {"items": [self._page_item(2)], "next_cursor": None, "total_pages": 3},
+            {"items": [self._page_item(2)], "next_cursor": None, "nextCursor": "c3"},
+        ):
+            conflict_pages = [
+                {"items": [self._page_item(1)], "next_cursor": "cur-page-2"},
+                bad_page2,
+            ]
+
+            def fetch_conflict(
+                _pages: list[dict[str, Any]] = conflict_pages, **kwargs: Any
+            ) -> UpstreamResponse:
+                idx = 0 if kwargs.get("query_params") is None else 1
+                return UpstreamResponse(status=200, body=json.dumps(_pages[idx]).encode())
+
+            with pytest.raises(SupplierAdapterError) as exc_conflict:
+                get_adapter("paginated_catalog_v1").fetch_catalog(
+                    _conn(), fetcher=fetch_conflict, deadline=time.monotonic() + 30.0
+                )
+            assert exc_conflict.value.code == "incomplete_feed"
 
 
 def test_public_adapter_names_and_example_env_stay_strictly_generic() -> None:

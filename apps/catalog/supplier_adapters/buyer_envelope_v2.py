@@ -51,12 +51,11 @@ def parse_buyer_envelope_products(
     if not isinstance(products, list):
         raise SupplierAdapterError("invalid_payload")
 
+    assert_no_secret_echo(envelope, secrets)
     reject_unexpected_pagination(envelope, len(products))
 
     if len(products) == 0:
         raise SupplierAdapterError("empty_feed")
-
-    assert_no_secret_echo(envelope, secrets)
 
     seen_ids: set[str] = set()
     cleaned_items: list[NormalizedSupplierItem] = []

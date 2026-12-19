@@ -83,8 +83,8 @@ def parse_dual_currency_products(
     if not isinstance(products, list):
         raise SupplierAdapterError("invalid_payload")
 
-    reject_unexpected_pagination(envelope, len(products))
     assert_no_secret_echo(envelope, secrets)
+    reject_unexpected_pagination(envelope, len(products))
 
     seen_ids: set[str] = set()
     cleaned_items: list[NormalizedSupplierItem] = []

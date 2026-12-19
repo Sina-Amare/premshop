@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_FEED_BYTES = 20 * 1024 * 1024
@@ -26,10 +26,14 @@ MAX_PRICE_AMOUNT = Decimal("10000000000")
 MAX_SOLD_OR_STOCK = 100_000_000
 
 _CURRENCY_RE = re.compile(r"^[A-Z0-9]{2,12}$")
-_PAGINATION_KEYS = ("nextCursor", "next_cursor", "nextPage", "next_page")
+_CURSOR_KEYS = ("nextCursor", "next_cursor", "nextUrl", "next_url", "nextPageUrl", "next_page_url")
+_NEXT_PAGE_KEYS = ("nextPage", "next_page")
+_CURRENT_PAGE_KEYS = ("page", "currentPage", "current_page")
 _HAS_MORE_KEYS = ("hasMore", "has_more")
 _TOTAL_PAGES_KEYS = ("totalPages", "total_pages")
 _TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count")
+MAX_SECRET_DECODE_PASSES = 5
+MAX_SECRET_DECODE_VARIANTS = 24
 USD_EQUIVALENT_CURRENCIES = frozenset({"USD", "USDT"})
 
 
@@ -61,14 +65,19 @@ class SupplierConnection:
 def effective_secrets(
     conn: SupplierConnection, extra_secrets: tuple[str, ...] = ()
 ) -> tuple[str, ...]:
-    """Combine current connection secrets with all configured supplier secrets and URL encodings."""
+    """Combine current connection secrets with all configured supplier secrets."""
     seen: dict[str, None] = {}
     for raw in (*conn.secret_tokens, *extra_secrets):
         token = str(raw or "").strip()
         if not token:
             continue
         seen[token] = None
-        seen[f"Bearer {token}"] = None
+        if token.lower().startswith("bearer "):
+            bare = token[7:].strip()
+            if bare:
+                seen[bare] = None
+        else:
+            seen[f"Bearer {token}"] = None
         encoded = quote(token, safe="")
         if encoded and encoded != token:
             seen[encoded] = None
@@ -221,8 +230,37 @@ def decode_json_strict(raw_body: bytes) -> Any:
         raise SupplierAdapterError("invalid_payload") from None
 
 
+def string_contains_secret(text: str, secrets: tuple[str, ...]) -> bool:
+    """Return True if `text` contains any secret raw or after bounded percent-decoding."""
+    live = tuple(s for s in secrets if s)
+    if not live or not text:
+        return False
+    if any(secret in text for secret in live):
+        return True
+    if "%" not in text and "+" not in text:
+        return False
+    seen: set[str] = {text}
+    frontier: list[str] = [text]
+    for _ in range(MAX_SECRET_DECODE_PASSES):
+        next_frontier: list[str] = []
+        for candidate in frontier:
+            for decoded in (unquote(candidate), unquote_plus(candidate)):
+                if decoded in seen:
+                    continue
+                if any(secret in decoded for secret in live):
+                    return True
+                seen.add(decoded)
+                next_frontier.append(decoded)
+                if len(seen) >= MAX_SECRET_DECODE_VARIANTS:
+                    return False
+        if not next_frontier:
+            break
+        frontier = next_frontier
+    return False
+
+
 def contains_secret(node: Any, secrets: tuple[str, ...]) -> bool:
-    """Iteratively inspect decoded JSON values and keys before persistence."""
+    """Iteratively inspect decoded JSON values and keys before persistence or requests."""
     live = tuple(s for s in secrets if s)
     if not live:
         return False
@@ -234,11 +272,11 @@ def contains_secret(node: Any, secrets: tuple[str, ...]) -> bool:
         if depth > 64 or visited > 250_000:
             raise SupplierAdapterError("invalid_payload")
         if isinstance(current, str):
-            if any(secret in current for secret in live):
+            if string_contains_secret(current, live):
                 return True
         elif isinstance(current, dict):
             for key, val in current.items():
-                if isinstance(key, str) and any(secret in key for secret in live):
+                if isinstance(key, str) and string_contains_secret(key, live):
                     return True
                 stack.append((val, depth + 1))
         elif isinstance(current, list):
@@ -309,21 +347,74 @@ def clean_currency(raw: Any) -> str:
     return code
 
 
-def reject_unexpected_pagination(envelope: dict[str, Any], item_count: int) -> None:
-    for key in _PAGINATION_KEYS:
-        if envelope.get(key):
+def _validate_single_shot_pagination_mapping(mapping: dict[str, Any], item_count: int) -> None:
+    """Require any pagination metadata present on a single-shot feed to be typed and consistent."""
+    for key in _CURSOR_KEYS:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if not isinstance(val, str):
+            raise SupplierAdapterError("invalid_payload")
+        if val.strip():
             raise SupplierAdapterError("incomplete_feed")
+
+    for key in _NEXT_PAGE_KEYS:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise SupplierAdapterError("invalid_payload")
+        raise SupplierAdapterError("incomplete_feed")
+
     for key in _HAS_MORE_KEYS:
-        if envelope.get(key) is True:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if not isinstance(val, bool):
+            raise SupplierAdapterError("invalid_payload")
+        if val is True:
             raise SupplierAdapterError("incomplete_feed")
+
+    for key in _CURRENT_PAGE_KEYS:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise SupplierAdapterError("invalid_payload")
+        if item_count > 0 and val != 1:
+            raise SupplierAdapterError("incomplete_feed")
+        if item_count == 0 and val not in (0, 1):
+            raise SupplierAdapterError("incomplete_feed")
+
     for key in _TOTAL_PAGES_KEYS:
-        val = envelope.get(key)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 1:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise SupplierAdapterError("invalid_payload")
+        if item_count > 0 and val != 1:
             raise SupplierAdapterError("incomplete_feed")
+        if item_count == 0 and val not in (0, 1):
+            raise SupplierAdapterError("incomplete_feed")
+
     for key in _TOTAL_COUNT_KEYS:
-        val = envelope.get(key)
-        if isinstance(val, int) and not isinstance(val, bool) and val > item_count:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise SupplierAdapterError("invalid_payload")
+        if val != item_count:
             raise SupplierAdapterError("incomplete_feed")
+
+
+def reject_unexpected_pagination(envelope: dict[str, Any], item_count: int) -> None:
+    _validate_single_shot_pagination_mapping(envelope, item_count)
+    if "pagination" in envelope and envelope["pagination"] is not None:
+        if not isinstance(envelope["pagination"], dict):
+            raise SupplierAdapterError("invalid_payload")
+        _validate_single_shot_pagination_mapping(envelope["pagination"], item_count)
+    if isinstance(envelope.get("meta"), dict):
+        _validate_single_shot_pagination_mapping(envelope["meta"], item_count)
 
 
 def remaining_timeout(deadline: float, *, cap: float) -> float:
@@ -462,5 +553,5 @@ def verify_items_json_safe(items: list[NormalizedSupplierItem], secrets: tuple[s
     except TypeError, ValueError:
         raise SupplierAdapterError("invalid_payload") from None
     live = tuple(s for s in secrets if s)
-    if any(secret in serialized for secret in live):
+    if string_contains_secret(serialized, live):
         raise SupplierAdapterError("secret_echoed")

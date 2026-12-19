@@ -762,7 +762,7 @@ def supplier_catalog_view(
                 else None
             )
             try:
-                supplier_feed.enqueue_supplier_refresh(
+                job = supplier_feed.enqueue_supplier_refresh(
                     key=supplier_key, confirm_drop_token=confirm_drop_token
                 )
             except supplier_feed.SupplierFeedError as exc:
@@ -771,10 +771,22 @@ def supplier_catalog_view(
                     supplier_feed.error_message(exc.code, wait_seconds=exc.wait_seconds),
                 )
             else:
-                messages.success(
-                    request,
-                    _("درخواست بروزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."),
-                )
+                if job.status == SupplierRefreshJob.Status.SUCCEEDED:
+                    messages.success(
+                        request,
+                        gettext("فهرست تأمین‌کننده با %(count)s محصول بروزرسانی شد.")
+                        % {"count": job.item_count},
+                    )
+                elif job.status == SupplierRefreshJob.Status.FAILED:
+                    messages.error(
+                        request,
+                        supplier_feed.error_message(job.error_code or "upstream_error"),
+                    )
+                else:
+                    messages.success(
+                        request,
+                        _("درخواست بروزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."),
+                    )
             return _redirect_with_filters(request, supplier_key=supplier_key)
         if action == "save_rate":
             if "usdt_rate" not in request.POST:

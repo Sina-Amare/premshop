@@ -64,23 +64,24 @@ def _extract_opt_bool(envelope: dict[str, Any], *keys: str) -> bool | None:
     return found[0]
 
 
-def _extract_opt_cursor(envelope: dict[str, Any]) -> str:
-    """Inspect every present cursor alias key and fail closed on any disagreement."""
-    present: list[str] = []
+def _extract_opt_cursor(envelope: dict[str, Any]) -> tuple[bool, bool, str]:
+    """Inspect every cursor alias key, distinguishing absent, explicit null, and non-empty."""
+    present: list[tuple[bool, str]] = []
     for key in ("next_cursor", "nextCursor"):
         if key in envelope:
             val = envelope[key]
             if val is None:
-                present.append("")
+                present.append((True, ""))
                 continue
             if not isinstance(val, str) or len(val) > 256:
                 raise SupplierAdapterError("invalid_payload")
-            present.append(validate_safe_text(val.strip()))
+            present.append((False, validate_safe_text(val.strip())))
     if not present:
-        return ""
+        return False, False, ""
     if len(set(present)) > 1:
         raise SupplierAdapterError("incomplete_feed")
-    return present[0]
+    is_null, cursor = present[0]
+    return True, is_null, cursor
 
 
 def _extract_opt_int(envelope: dict[str, Any], *keys: str) -> int | None:
@@ -315,6 +316,7 @@ class PaginatedCatalogV1Adapter:
         expected_total: int | None = None
         expected_total_pages: int | None = None
         pages_fetched = 0
+        used_cursor_pagination = False
         next_query: dict[str, str | int] | None = None
 
         while True:
@@ -344,7 +346,7 @@ class PaginatedCatalogV1Adapter:
                 default_currency = clean_currency(envelope["currency"])
 
             has_more = _extract_opt_bool(envelope, "has_more", "hasMore")
-            next_cursor = _extract_opt_cursor(envelope)
+            _cursor_present, cursor_explicit_null, next_cursor = _extract_opt_cursor(envelope)
             page_num = _extract_opt_int(envelope, "page", "current_page", "currentPage")
             next_page = _extract_opt_int(envelope, "next_page", "nextPage")
             total_pages = _extract_opt_int(envelope, "total_pages", "totalPages")
@@ -415,8 +417,14 @@ class PaginatedCatalogV1Adapter:
             if next_cursor:
                 if not page_items or at_last_page or at_expected_total:
                     raise SupplierAdapterError("incomplete_feed")
-                if any(secret in next_cursor for secret in secrets):
-                    raise SupplierAdapterError("secret_echoed")
+                assert_no_secret_echo(next_cursor, secrets)
+            if cursor_explicit_null:
+                if next_page is not None:
+                    raise SupplierAdapterError("incomplete_feed")
+                if expected_total_pages is not None and pages_fetched < expected_total_pages:
+                    raise SupplierAdapterError("incomplete_feed")
+                if expected_total is not None and len(collected) < expected_total:
+                    raise SupplierAdapterError("incomplete_feed")
             if next_page is not None and (not page_items or at_last_page or at_expected_total):
                 raise SupplierAdapterError("incomplete_feed")
             if (
@@ -431,6 +439,7 @@ class PaginatedCatalogV1Adapter:
                 if next_cursor in seen_cursors:
                     raise SupplierAdapterError("incomplete_feed")
                 seen_cursors.add(next_cursor)
+                used_cursor_pagination = True
                 next_query = {"cursor": next_cursor}
                 continue
             if next_page is not None or (
@@ -444,6 +453,7 @@ class PaginatedCatalogV1Adapter:
             # Terminal page reached: require affirmative completion proof and exact consistency.
             has_terminal_proof = (
                 has_more is False
+                or (used_cursor_pagination and cursor_explicit_null)
                 or (
                     expected_total_pages is not None
                     and (

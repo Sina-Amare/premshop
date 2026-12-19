@@ -29,8 +29,8 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, F, Func, IntegerField, Q, Value, When
-from django.db.models.functions import Collate, Lower, Replace
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.db.models.functions import Collate
 from django.utils import timezone
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -335,8 +335,11 @@ _WHOLE_OFFER_DENIAL_RE = re.compile(
     r"(?=\s*(?:$|[.,;!?)]|\b(?:at\s+all|whatsoever|period|even)\b)))",
     re.I,
 )
-_CONCESSIVE_SPLIT_RE = re.compile(
-    r"\b(?:even\s+if|even\s+when|even\s+without|regardless\s+of|despite|although|due\s+to)\b",
+_TARGET_QUALIFIER_SPLIT_RE = re.compile(
+    r"\s*(?:[:(]|\s+[–—-]\s+)"
+    r"|\b(?:even\s+if|even\s+when|even\s+without|regardless\s+of|despite|although"
+    r"|due\s+to|because\s+of|caused\s+by|including|incl\.?|such\s+as|especially"
+    r"|in\s+particular|for\s+example|for\s+instance|e\.g\.?|i\.e\.?|notably|whether)\b",
     re.I,
 )
 _MISUSE_ACTION_RE = re.compile(
@@ -1133,7 +1136,12 @@ def all_configured_secret_tokens() -> tuple[str, ...]:
         if not token:
             return
         seen[token] = None
-        seen[f"Bearer {token}"] = None
+        if token.lower().startswith("bearer "):
+            bare = token[7:].strip()
+            if bare:
+                seen[bare] = None
+        else:
+            seen[f"Bearer {token}"] = None
         enc = quote(token, safe="")
         if enc and enc != token:
             seen[enc] = None
@@ -1762,6 +1770,7 @@ def _sync_normalized_items_under_lock(
         "is_active",
         "removed_at",
         "name",
+        "name_sort_key",
         "description",
         "search_text",
         "price_amount",
@@ -1810,6 +1819,7 @@ def _sync_normalized_items_under_lock(
             structured_type=item.structured_warranty_type,
             structured_text=item.structured_warranty_text,
         )
+        name_sort_key = fold_for_match(item.name)[:1000]
         search_text = fold_for_match(f"{item.name} {item.product_id} {item.description}")
         price_dec = Decimal(item.price_amount).quantize(Decimal("0.0001"))
         usd_dec = (
@@ -1832,6 +1842,7 @@ def _sync_normalized_items_under_lock(
                 is_active=True,
                 removed_at=None,
                 name=item.name,
+                name_sort_key=name_sort_key,
                 description=item.description,
                 search_text=search_text,
                 price_amount=price_dec,
@@ -2035,6 +2046,7 @@ def _sync_normalized_items_under_lock(
         existing.is_active = True
         existing.removed_at = None
         existing.name = item.name
+        existing.name_sort_key = name_sort_key
         existing.description = item.description
         existing.search_text = search_text
         existing.price_amount = price_dec
@@ -2476,35 +2488,49 @@ def enqueue_supplier_refresh(
 
     try:
         supplier_queue.execute_supplier_refresh_job(job.pk)
-    except Exception:  # noqa: BLE001 — Redis outage or serialization error must release claim
+    except Exception:  # noqa: BLE001 — Redis outage or lost ack; verify DB job state under locks
         logger.exception("Failed to enqueue supplier refresh job=%s key=%s", job.pk, key)
         failed_at = timezone.now()
+        observed_job: SupplierRefreshJob | None = None
         with transaction.atomic():
             locked_row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
-            if locked_row is not None and locked_row.refresh_token == token:
-                _clear_claim(locked_row)
-                locked_row.last_attempted_at = prev_attempted_at
-                locked_row.last_error_code = "queue_unavailable"
-                locked_row.last_error_at = failed_at
-                locked_row.save(
-                    update_fields=[
-                        "refresh_token",
-                        "refresh_expires_at",
-                        "last_attempted_at",
-                        "last_error_code",
-                        "last_error_at",
-                    ]
-                )
-            SupplierRefreshJob.objects.filter(pk=job.pk).update(
-                status=SupplierRefreshJob.Status.FAILED,
-                error_code="queue_unavailable",
-                finished_at=failed_at,
-            )
+            locked_job = SupplierRefreshJob.objects.select_for_update().filter(pk=job.pk).first()
+            if locked_job is not None and locked_job.status != SupplierRefreshJob.Status.QUEUED:
+                # Worker already started or finished this job despite the enqueue exception:
+                # preserve its live claim and actual outcome.
+                if locked_job.enqueued_at is None:
+                    locked_job.enqueued_at = locked_job.started_at or locked_job.queued_at
+                    locked_job.save(update_fields=["enqueued_at"])
+                observed_job = locked_job
+            else:
+                if locked_row is not None and locked_row.refresh_token == token:
+                    _clear_claim(locked_row)
+                    locked_row.last_attempted_at = prev_attempted_at
+                    locked_row.last_error_code = "queue_unavailable"
+                    locked_row.last_error_at = failed_at
+                    locked_row.save(
+                        update_fields=[
+                            "refresh_token",
+                            "refresh_expires_at",
+                            "last_attempted_at",
+                            "last_error_code",
+                            "last_error_at",
+                        ]
+                    )
+                if locked_job is not None:
+                    locked_job.status = SupplierRefreshJob.Status.FAILED
+                    locked_job.error_code = "queue_unavailable"
+                    locked_job.finished_at = failed_at
+                    locked_job.save(update_fields=["status", "error_code", "finished_at"])
+        if observed_job is not None:
+            return observed_job
         raise SupplierFeedError("queue_unavailable") from None
 
     enqueued_at = timezone.now()
-    SupplierRefreshJob.objects.filter(pk=job.pk).update(enqueued_at=enqueued_at)
-    job.enqueued_at = enqueued_at
+    SupplierRefreshJob.objects.filter(pk=job.pk, enqueued_at__isnull=True).update(
+        enqueued_at=enqueued_at
+    )
+    job.refresh_from_db()
     return job
 
 
@@ -2905,6 +2931,10 @@ def _is_scoped_target(target_phrase: str, product_tokens: set[str]) -> bool:
     """Return True only when a denial targets a concrete add-on distinct from the offered product."""
     if _WHOLE_OFFER_DENIAL_RE.search(f"no warranty for {target_phrase}"):
         return False
+    for part in re.split(r"\s+(?:and|or|&)\s+|/", target_phrase, flags=re.I):
+        piece = part.strip()
+        if piece and _WHOLE_OFFER_DENIAL_RE.search(f"no warranty for {piece}"):
+            return False
     target_tokens = _subject_tokens(target_phrase)
     if not target_tokens:
         return False
@@ -2943,7 +2973,7 @@ def _is_misuse_target(target_phrase: str, product_tokens: set[str]) -> bool:
     if not _MISUSE_ACTION_RE.search(target_phrase):
         return False
     parts = [
-        p.strip() for p in re.split(r"\s+(?:and|or|&)\s+", target_phrase, flags=re.I) if p.strip()
+        p.strip() for p in re.split(r"\s+(?:and|or|&)\s+|/", target_phrase, flags=re.I) if p.strip()
     ]
     for part in parts:
         if _MISUSE_ACTION_RE.search(part):
@@ -2973,14 +3003,18 @@ def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
         for_match = _DENIAL_FOR_TARGET_RE.search(clause)
         if for_match:
             target = for_match.group(1)
-            direct_target = _CONCESSIVE_SPLIT_RE.split(target, maxsplit=1)[0].strip()
+            direct_target = _TARGET_QUALIFIER_SPLIT_RE.split(target, maxsplit=1)[0].strip(" ,;:-()")
+            if not direct_target or _WHOLE_OFFER_DENIAL_RE.search(
+                f"no warranty for {direct_target}"
+            ):
+                if not outright:
+                    outright = clause[:90]
+                continue
             if _is_misuse_target(direct_target, product_tokens):
                 if not scoped:
                     scoped = for_match.group(0).strip()[:90]
                 continue
-            if _WHOLE_OFFER_DENIAL_RE.search(
-                f"no warranty for {direct_target}"
-            ) or not _is_scoped_target(direct_target, product_tokens):
+            if not _is_scoped_target(direct_target, product_tokens):
                 if not outright:
                     outright = clause[:90]
                 continue
@@ -2990,14 +3024,18 @@ def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
         subj_match = _SUBJECT_NOT_COVERED_RE.search(clause)
         if subj_match:
             target = subj_match.group(1)
-            direct_target = _CONCESSIVE_SPLIT_RE.split(target, maxsplit=1)[0].strip()
+            direct_target = _TARGET_QUALIFIER_SPLIT_RE.split(target, maxsplit=1)[0].strip(" ,;:-()")
+            if not direct_target or _WHOLE_OFFER_DENIAL_RE.search(
+                f"no warranty for {direct_target}"
+            ):
+                if not outright:
+                    outright = clause[:90]
+                continue
             if _is_misuse_target(direct_target, product_tokens):
                 if not scoped:
                     scoped = clause[:90]
                 continue
-            if _WHOLE_OFFER_DENIAL_RE.search(
-                f"no warranty for {direct_target}"
-            ) or not _is_scoped_target(direct_target, product_tokens):
+            if not _is_scoped_target(direct_target, product_tokens):
                 if not outright:
                     outright = clause[:90]
                 continue
@@ -3384,6 +3422,7 @@ def serialize_supplier_item(
         "product_id": obj.product_id,
         "source_index": obj.source_index,
         "name": obj.name,
+        "name_sort_key": obj.name_sort_key or fold_for_match(obj.name),
         "description": obj.description,
         "product_type": obj.product_type,
         "product_type_label": str(PRODUCT_TYPE_LABELS.get(obj.product_type, obj.product_type)),
@@ -3641,22 +3680,7 @@ def query_supplier_items(
             ),
         ).order_by(*section_prefix, "_stock_rank", "-_avail_sort", *tie)
     elif sort == "name":
-        qs = qs.annotate(
-            _name_fold=Collate(
-                Lower(
-                    Replace(
-                        Replace(
-                            Func(F("name"), template="NORMALIZE(%(expressions)s, NFC)"),
-                            Value("\u00df"),
-                            Value("ss"),
-                        ),
-                        Value("\u1e9e"),
-                        Value("ss"),
-                    )
-                ),
-                "C",
-            )
-        ).order_by(*section_prefix, "_name_fold", *tie)
+        qs = qs.order_by(*section_prefix, "name_sort_key", *tie)
     else:
         qs = qs.order_by(*section_prefix, *tie)
 
@@ -3712,6 +3736,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
     product_type = str(item.get("product_type", ""))
     return {
         **item,
+        "name_sort_key": fold_for_match(name),
         "section_key": section_key,
         "section_label": str(SECTION_LABELS.get(section_key, SECTION_LABELS["other"])),
         "warranty_bucket": warranty.bucket,
@@ -3733,7 +3758,11 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
 def fold_for_match(text: str) -> str:
     """Shared Unicode normalization and folding matched verbatim by supplier-catalog.js."""
     return (
-        unicodedata.normalize("NFC", text).lower().replace("\u00df", "ss").replace("\u1e9e", "ss")
+        unicodedata.normalize("NFC", text)
+        .lower()
+        .replace("\u00df", "ss")
+        .replace("\u1e9e", "ss")
+        .replace("\u03c2", "\u03c3")
     )
 
 

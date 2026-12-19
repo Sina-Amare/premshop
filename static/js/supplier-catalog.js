@@ -200,7 +200,8 @@ document.addEventListener('DOMContentLoaded', () => {
       String(value || '')
         .normalize('NFC')
         .toLowerCase()
-        .replace(/[\u00df\u1e9e]/g, 'ss');
+        .replace(/[\u00df\u1e9e]/g, 'ss')
+        .replace(/\u03c2/g, '\u03c3');
 
     const compareCodePoints = (a, b) => {
       const iterA = a[Symbol.iterator]();
@@ -271,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sold: Number.parseInt(el.dataset.sold || '0', 10) || 0,
         sourceIndex: Number.parseInt(el.dataset.sourceIndex || '0', 10) || 0,
         id: el.dataset.id || '',
-        nameKey: foldForMatch(el.dataset.name || ''),
+        nameKey: el.dataset.nameSortKey || foldForMatch(el.dataset.name || ''),
         haystack: foldForMatch(`${el.dataset.name || ''} ${el.dataset.id || ''} ${descText}`),
       };
     });

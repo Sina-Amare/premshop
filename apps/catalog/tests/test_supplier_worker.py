@@ -366,6 +366,55 @@ class TestWarrantyDenialAndStructuredParity:
             ),
             (
                 "ChatGPT Plus",
+                "No warranty for this product including unused credits",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus",
+                "No warranty for this product, including unused credits",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus - No warranty for this product including unused credits",
+                "",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus",
+                "No warranty for ChatGPT Plus including password changes",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus",
+                "No warranty for ChatGPT Plus, including password changes",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus - No warranty for ChatGPT Plus including password changes",
+                "",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus",
+                "No warranty for password changes and this product",
+                28,
+                "conditional",
+                None,
+            ),
+            (
+                "ChatGPT Plus",
                 "Full plan details.",
                 28,
                 "days_28_plus",
@@ -383,6 +432,28 @@ class TestWarrantyDenialAndStructuredParity:
     ) -> None:
         info = supplier_feed.resolve_warranty(name, desc, structured_days=structured_days)
         assert info.bucket == expected_bucket
+        assert info.min_days == expected_min
+
+    @pytest.mark.parametrize(
+        ("structured_text", "expected_min"),
+        [
+            ("No warranty for this product including unused credits", None),
+            ("No warranty for this product, including unused credits", None),
+            ("No warranty for ChatGPT Plus including password changes", None),
+            ("No warranty for ChatGPT Plus, including password changes", None),
+            ("No warranty for this account deletion", 28),
+            ("No warranty for ChatGPT Plus password changes", 28),
+        ],
+    )
+    def test_structured_warranty_text_respects_whole_offer_denial_precedence(
+        self, structured_text: str, expected_min: int | None
+    ) -> None:
+        info = supplier_feed.resolve_warranty(
+            "ChatGPT Plus",
+            "Standard plan.",
+            structured_days=28,
+            structured_text=structured_text,
+        )
         assert info.min_days == expected_min
 
 
@@ -1459,3 +1530,153 @@ class TestAuditRegressionsBatchD:
             "nfc-second",
             "nfd-first",
         ]
+
+    def test_persisted_name_sort_key_matches_python_fold_on_turkish_and_greek_unicode(
+        self,
+    ) -> None:
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="unicode-shop",
+            display_name="Unicode Shop",
+            currency="USD",
+            item_count=6,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        raw_rows = [
+            ("e-accent", 0, "\u00c9clair Plan"),
+            ("turkish-cap-i", 1, "\u0130stanbul Plan"),
+            ("plain-i", 2, "ibis Plan"),
+            ("plain-j", 3, "jupiter Plan"),
+            ("greek-upper", 4, "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3 Plan"),
+            ("greek-final", 5, "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c2 Plan"),
+        ]
+        for pid, idx, name in raw_rows:
+            SupplierItem.objects.create(
+                supplier=snap,
+                product_id=pid,
+                source_index=idx,
+                name=name,
+                price_amount=Decimal("5.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("5.00"),
+                stock_status="in_stock",
+                available=2,
+                section_key="other",
+            )
+        qs, _ = supplier_feed.query_supplier_items(
+            supplier_keys=["unicode-shop"], sort="name", group_by_section=False, now=now
+        )
+        sql_order = list(qs.values_list("product_id", flat=True))
+        py_order = [
+            pid
+            for pid, _idx, _name in sorted(
+                raw_rows, key=lambda r: (supplier_feed.fold_for_match(r[2]), r[1], r[0])
+            )
+        ]
+        assert sql_order == py_order
+        # Turkish dotted capital I ('i\u0307') must sit right after plain 'i', before 'j' and 'é'.
+        assert sql_order.index("plain-i") < sql_order.index("turkish-cap-i")
+        assert sql_order.index("turkish-cap-i") < sql_order.index("plain-j")
+        assert sql_order.index("plain-j") < sql_order.index("e-accent")
+        # Greek uppercase final sigma and lowercase final sigma fold identically -> tie by source_index.
+        assert sql_order.index("greek-upper") < sql_order.index("greek-final")
+
+    def test_encoded_cross_slot_secrets_never_persist_on_normal_refresh(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        secret_b = "Beta/Key 222"  # noqa: S105
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-a": {
+                "profile_key": "shop-a",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://a.example/v1/products",
+                "balance_url": "",
+                "api_key": "Alpha-Key-111",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-b": {
+                "profile_key": "shop-b",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://b.example/v1/products",
+                "balance_url": "",
+                "api_key": secret_b,
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+        variants = [
+            "Beta%2fKey%20222",  # lowercase hex
+            "".join(f"%{ord(ch):02x}" for ch in secret_b),  # fully percent-encoded ASCII
+            "%2542%2565%2574%2561%252fKey+222",  # nested mixed-case + plus space
+        ]
+        for variant in variants:
+            SupplierSnapshot.objects.filter(key="shop-a").update(last_attempted_at=None)
+            body = _envelope([_prod(1, description=f"leak {variant}")])
+            monkeypatch.setattr(
+                "apps.catalog.supplier_feed.fetch_upstream_products",
+                lambda _b=body, **kw: UpstreamResponse(status=200, body=_b),
+            )
+            with pytest.raises(supplier_feed.SupplierFeedError) as exc:
+                supplier_feed.refresh_snapshot(key="shop-a")
+            assert exc.value.code == "secret_echoed", variant
+            snap = SupplierSnapshot.objects.get(key="shop-a")
+            assert snap.items == []
+            assert not SupplierItem.objects.filter(supplier=snap).exists()
+
+    def test_lost_broker_ack_preserves_completed_and_running_jobs_and_claims(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _configure_primary(settings)
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: (
+                UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {"success": True, "lang": "en", "currency": "USD", "balance": 10}
+                    ).encode(),
+                )
+                if "balance" in kw["url"]
+                else UpstreamResponse(status=200, body=_envelope([_prod(1)]))
+            ),
+        )
+
+        # 1. Delivered and completed before broker acknowledgement raises -> preserve SUCCEEDED.
+        def deliver_and_drop_ack(job_pk: int) -> None:
+            supplier_feed.run_supplier_refresh_job(job_pk)
+            raise TimeoutError("lost redis ack after delivery")
+
+        monkeypatch.setattr(
+            "apps.catalog.supplier_queue.execute_supplier_refresh_job", deliver_and_drop_ack
+        )
+        job_done = supplier_feed.enqueue_supplier_refresh("primary")
+        assert job_done.status == SupplierRefreshJob.Status.SUCCEEDED
+        assert job_done.error_code == ""
+        assert job_done.enqueued_at is not None
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.last_error_code == ""
+        assert snap.item_count == 1
+        assert SupplierItem.objects.filter(supplier=snap, is_active=True).count() == 1
+
+        # 2. Delivered and currently RUNNING when broker raises -> preserve RUNNING + live claim.
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(last_attempted_at=None)
+
+        def start_and_drop_ack(job_pk: int) -> None:
+            SupplierRefreshJob.objects.filter(pk=job_pk).update(
+                status=SupplierRefreshJob.Status.RUNNING, started_at=timezone.now()
+            )
+            raise ConnectionResetError("redis socket closed after pop")
+
+        monkeypatch.setattr(
+            "apps.catalog.supplier_queue.execute_supplier_refresh_job", start_and_drop_ack
+        )
+        job_running = supplier_feed.enqueue_supplier_refresh("primary")
+        assert job_running.status == SupplierRefreshJob.Status.RUNNING
+        assert job_running.error_code == ""
+        snap.refresh_from_db()
+        assert snap.refresh_token == job_running.token
+        assert snap.last_error_code == ""

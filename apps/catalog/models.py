@@ -2018,6 +2018,14 @@ class SupplierItem(models.Model):
     is_active = models.BooleanField(_("فعال در فهرست"), default=True, db_index=True)
     removed_at = models.DateTimeField(_("زمان حذف از فهرست"), null=True, blank=True)
     name = models.CharField(_("نام محصول"), max_length=500)
+    name_sort_key = models.CharField(
+        _("کلید مرتب‌سازی نام"),
+        max_length=1000,
+        blank=True,
+        default="",
+        db_default="",
+        db_collation="C",
+    )
     description = models.TextField(_("توضیحات"), blank=True, default="")
     search_text = models.TextField(_("متن جستجو"), blank=True, default="")
     price_amount = models.DecimalField(_("قیمت"), max_digits=16, decimal_places=4)
@@ -2124,6 +2132,14 @@ class SupplierItem(models.Model):
                 fields=["supplier", "is_active", "source_index"],
                 name="sup_item_supplier_order_idx",
             ),
+            models.Index(
+                fields=["supplier", "is_active", "name_sort_key"],
+                name="sup_item_sup_act_name_idx",
+            ),
+            models.Index(
+                fields=["is_active", "name_sort_key"],
+                name="sup_item_act_name_idx",
+            ),
             GinIndex(
                 fields=["search_text"],
                 opclasses=["gin_trgm_ops"],
@@ -2133,6 +2149,19 @@ class SupplierItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.supplier.key}:{self.product_id}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        from apps.catalog.supplier_feed import fold_for_match
+
+        self.name_sort_key = fold_for_match(self.name)[:1000]
+        update_fields = kwargs.get("update_fields")
+        if (
+            update_fields is not None
+            and "name" in update_fields
+            and "name_sort_key" not in update_fields
+        ):
+            kwargs["update_fields"] = [*update_fields, "name_sort_key"]
+        super().save(*args, **kwargs)
 
 
 class SupplierRefreshJob(models.Model):

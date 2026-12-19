@@ -678,15 +678,29 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
         key="primary",
         display_name="Parity Shop",
         currency="USD",
-        item_count=4,
+        item_count=6,
         fetched_at=now,
         items_synced_at=now,
     )
     rows = [
         ("nfd-first", 0, "ChatGPT Cafe\u0301", "9.00", "chatgpt"),
         ("nfc-second", 1, "ChatGPT Caf\u00e9", "2.00", "chatgpt"),
-        ("claude-mid", 2, "Claude Pro", "5.00", "claude"),
-        ("other-cheap", 3, "Zeta Tool", "1.00", "other"),
+        ("turkish-dot-i", 2, "\u0130stanbul Claude", "5.00", "claude"),
+        ("accent-e", 3, "\u00c9clair Claude", "4.00", "claude"),
+        (
+            "greek-upper",
+            4,
+            "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3 Tool",
+            "1.00",
+            "other",
+        ),
+        (
+            "greek-final",
+            5,
+            "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c2 Tool",
+            "3.00",
+            "other",
+        ),
     ]
     for pid, idx, name, price, sec in rows:
         SupplierItem.objects.create(
@@ -704,19 +718,33 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
             section_key=sec,
         )
 
-    # 1. Instant mode: check NFC name sort and multi-section price_asc order.
+    # 1. Instant mode: check NFC, Turkish dotted I, Greek final sigma, and section price_asc order.
     page = open_panel(_detail_url())
     page.locator("#supplier-sort").select_option("name")
     instant_name = page.locator("article.supplier-item:visible").evaluate_all(
         "(els) => els.map((e) => e.dataset.id)"
     )
-    assert instant_name == ["nfd-first", "nfc-second", "claude-mid", "other-cheap"]
+    assert instant_name == [
+        "nfd-first",
+        "nfc-second",
+        "turkish-dot-i",
+        "accent-e",
+        "greek-upper",
+        "greek-final",
+    ]
 
     page.locator("#supplier-sort").select_option("price_asc")
     instant_price = page.locator("article.supplier-item:visible").evaluate_all(
         "(els) => els.map((e) => e.dataset.id)"
     )
-    assert instant_price == ["nfc-second", "nfd-first", "claude-mid", "other-cheap"]
+    assert instant_price == [
+        "nfc-second",
+        "nfd-first",
+        "accent-e",
+        "turkish-dot-i",
+        "greek-upper",
+        "greek-final",
+    ]
 
     # 2. Force server-paginated mode (PAGE_SIZE=2, INSTANT_FILTER_LIMIT=1) and verify exact
     #    same cross-page sequence for both `name` and `price_asc`.
@@ -725,7 +753,7 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
 
     for sort_key, expected in (("name", instant_name), ("price_asc", instant_price)):
         collected: list[str] = []
-        for page_num in (1, 2):
+        for page_num in (1, 2, 3):
             p = open_panel(f"{_detail_url()}?sort={sort_key}&page={page_num}")
             collected.extend(
                 p.locator("article.supplier-item:visible").evaluate_all(
