@@ -42,6 +42,7 @@ SENSITIVE_KEY_PARTS: tuple[str, ...] = (
     "api_key",
     "apikey",
     "buyer_key",
+    "reseller_key",
     "supplier_api_key",
     "credential",
     "customer_input",
@@ -89,6 +90,10 @@ def _key_words(key: str) -> set[str]:
     return {word for word in _WORD_SPLIT_RE.split(spaced.lower()) if word}
 
 
+_SLOT_API_KEY_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_API_KEY$")
+_SLOT_AUTH_HEADER_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_AUTH_HEADER$")
+
+
 def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
     """Return configured supplier header names (lowercased) and live secret values."""
     headers: set[str] = set()
@@ -99,6 +104,15 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
     env_key = os.environ.get("SUPPLIER_API_KEY", "").strip()
     if env_key:
         values.add(env_key)
+    for name, raw_val in os.environ.items():
+        if _SLOT_API_KEY_RE.fullmatch(name):
+            cleaned = raw_val.strip()
+            if cleaned:
+                values.add(cleaned)
+        elif _SLOT_AUTH_HEADER_RE.fullmatch(name):
+            cleaned = raw_val.strip().lower()
+            if cleaned:
+                headers.add(cleaned)
     # Read Django settings only if already configured, preserving zero top-level Django imports.
     django_conf = sys.modules.get("django.conf")
     if django_conf is not None:
@@ -110,6 +124,17 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
             key = str(getattr(settings_obj, "SUPPLIER_API_KEY", "") or "").strip()
             if key:
                 values.add(key)
+            connections = getattr(settings_obj, "SUPPLIER_CONNECTIONS", None)
+            if isinstance(connections, dict):
+                for entry in connections.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    slot_hdr = str(entry.get("auth_header", "") or "").strip().lower()
+                    if slot_hdr:
+                        headers.add(slot_hdr)
+                    slot_key = str(entry.get("api_key", "") or "").strip()
+                    if slot_key:
+                        values.add(slot_key)
     return headers, values
 
 
@@ -117,7 +142,8 @@ def _is_sensitive_key(key: str) -> bool:
     lowered = key.lower()
     if lowered in SENSITIVE_KEY_EXACT:
         return True
-    if any(part in lowered for part in SENSITIVE_KEY_PARTS):
+    normalized = lowered.replace("-", "_")
+    if any(part in normalized for part in SENSITIVE_KEY_PARTS):
         return True
     headers, _ = _configured_supplier_secrets()
     if lowered in headers:

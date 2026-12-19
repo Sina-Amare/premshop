@@ -47,7 +47,7 @@ def test_redis_needs_its_password():
     stack = services()
     assert "--requirepass" in " ".join(stack["redis"]["command"])
     assert "$REDIS_PASSWORD" in " ".join(stack["redis"]["command"])
-    for name in ("web", "worker"):
+    for name in ("web", "worker", "supplier-worker"):
         url = urlsplit(stack[name]["environment"]["REDIS_URL"])
         assert url.password == "${REDIS_PASSWORD}"  # noqa: S105 — a Compose reference, not a value
 

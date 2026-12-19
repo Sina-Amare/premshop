@@ -66,6 +66,44 @@ class TestScrubKeys:
         assert "z9" not in repr(scrubbed_settings)
         assert REDACTED in scrubbed_settings["message"]
 
+    def test_multi_supplier_slot_keys_and_custom_headers_are_redacted(
+        self, settings: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        secret_a = "slot-alpha-secret-42"
+        secret_b = "slot-beta-secret-99"
+        monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_API_KEY", secret_a)
+        monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_AUTH_HEADER", "X-Custom-Feed-A")
+        settings.SUPPLIER_CONNECTIONS = {  # type: ignore[attr-defined]
+            "shop-b": {
+                "profile_key": "shop-b",
+                "adapter": "dual_currency_v1",
+                "products_url": "https://vendor-b.example/v1/products",
+                "balance_url": "",
+                "api_key": secret_b,
+                "auth_header": "X-Feed-Badge",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+        }
+        event = {
+            "message": f"failed calling with {secret_a} and {secret_b}",
+            "extra": {
+                "X-Custom-Feed-A": secret_a,
+                "X-Feed-Badge": secret_b,
+                "X-Reseller-Key": "reseller-secret-1",
+                "safe": "kept",
+            },
+        }
+        scrubbed = scrub_event(event)
+        rendered = repr(scrubbed)
+        assert secret_a not in rendered
+        assert secret_b not in rendered
+        assert "reseller-secret-1" not in rendered
+        assert scrubbed["extra"]["X-Custom-Feed-A"] == REDACTED
+        assert scrubbed["extra"]["X-Feed-Badge"] == REDACTED
+        assert scrubbed["extra"]["X-Reseller-Key"] == REDACTED
+        assert scrubbed["extra"]["safe"] == "kept"
+
     def test_ordinary_keys_survive(self) -> None:
         event = {"order_number": 1041, "product": "Claude Pro", "amount": 1_200_000}
         assert scrub(event) == event

@@ -140,6 +140,97 @@ class TestSupplierSettings:
 
         assert supplier_header_name("X-Api-Key") == "X-Api-Key"
 
+    def test_supplier_slots_keep_hyphen_and_underscore_profile_keys_distinct(self) -> None:
+        from config.settings.base import parse_supplier_connections
+
+        environ = {
+            "SUPPLIER_SLOTS": "SLOT_HYPHEN,SLOT_UNDER",
+            "SUPPLIER_SLOT_SLOT_HYPHEN_KEY": "shop-a",
+            "SUPPLIER_SLOT_SLOT_HYPHEN_ADAPTER": "buyer_envelope_v2",
+            "SUPPLIER_SLOT_SLOT_HYPHEN_PRODUCTS_URL": "https://a.example/v2/products",
+            "SUPPLIER_SLOT_SLOT_HYPHEN_BALANCE_URL": "https://a.example/v2/balance",
+            "SUPPLIER_SLOT_SLOT_HYPHEN_API_KEY": "key-hyphen",
+            "SUPPLIER_SLOT_SLOT_HYPHEN_AUTH_HEADER": "X-Buyer-Key",
+            "SUPPLIER_SLOT_SLOT_UNDER_KEY": "shop_a",
+            "SUPPLIER_SLOT_SLOT_UNDER_ADAPTER": "dual_currency_v1",
+            "SUPPLIER_SLOT_SLOT_UNDER_PRODUCTS_URL": "https://b.example/v1/products",
+            "SUPPLIER_SLOT_SLOT_UNDER_API_KEY": "key-under",
+            "SUPPLIER_SLOT_SLOT_UNDER_AUTH_SCHEME": "bearer",
+        }
+        connections = parse_supplier_connections(environ)
+        assert set(connections.keys()) == {"shop-a", "shop_a"}
+        assert connections["shop-a"]["api_key"] == "key-hyphen"
+        assert connections["shop-a"]["auth_header"] == "X-Buyer-Key"
+        assert connections["shop-a"]["auth_scheme"] == "header"
+        assert connections["shop-a"]["balance_url"] == "https://a.example/v2/balance"
+        assert connections["shop_a"]["api_key"] == "key-under"
+        assert connections["shop_a"]["auth_header"] == "Authorization"
+        assert connections["shop_a"]["auth_scheme"] == "bearer"
+
+    @pytest.mark.parametrize(
+        "extra_env",
+        [
+            {
+                "SUPPLIER_SLOTS": "ONE,TWO",
+                "SUPPLIER_SLOT_ONE_KEY": "dup-shop",
+                "SUPPLIER_SLOT_ONE_ADAPTER": "buyer_envelope_v2",
+                "SUPPLIER_SLOT_ONE_PRODUCTS_URL": "https://a.example/v2/products",
+                "SUPPLIER_SLOT_ONE_API_KEY": "k1",
+                "SUPPLIER_SLOT_TWO_KEY": "dup-shop",
+                "SUPPLIER_SLOT_TWO_ADAPTER": "buyer_envelope_v2",
+                "SUPPLIER_SLOT_TWO_PRODUCTS_URL": "https://b.example/v2/products",
+                "SUPPLIER_SLOT_TWO_API_KEY": "k2",
+            },
+            {
+                "SUPPLIER_PRODUCTS_URL": "https://legacy.example/v2/products",
+                "SUPPLIER_API_KEY": "k-legacy",
+                "SUPPLIER_SLOTS": "ONE",
+                "SUPPLIER_SLOT_ONE_KEY": "primary",
+                "SUPPLIER_SLOT_ONE_ADAPTER": "buyer_envelope_v2",
+                "SUPPLIER_SLOT_ONE_PRODUCTS_URL": "https://a.example/v2/products",
+                "SUPPLIER_SLOT_ONE_API_KEY": "k1",
+            },
+            {
+                "SUPPLIER_SLOTS": "ONE",
+                "SUPPLIER_SLOT_ONE_KEY": "shop-x",
+                "SUPPLIER_SLOT_ONE_ADAPTER": "buyer_envelope_v2",
+                "SUPPLIER_SLOT_ONE_PRODUCTS_URL": "https://a.example/v2/products",
+                "SUPPLIER_SLOT_ONE_API_KEY": "k1",
+                "SUPPLIER_SLOT_ONE_AUTH_SCHEME": "query",
+            },
+            {
+                "SUPPLIER_SLOTS": "ONE",
+                "SUPPLIER_SLOT_ONE_KEY": "shop-x",
+                "SUPPLIER_SLOT_ONE_ADAPTER": "unknown_adapter",
+                "SUPPLIER_SLOT_ONE_PRODUCTS_URL": "https://a.example/v2/products",
+                "SUPPLIER_SLOT_ONE_API_KEY": "k1",
+            },
+            {
+                "SUPPLIER_SLOTS": "ONE",
+                "SUPPLIER_SLOT_ONE_KEY": "shop-x",
+                "SUPPLIER_SLOT_ONE_ADAPTER": "buyer_envelope_v2",
+                "SUPPLIER_SLOT_ONE_PRODUCTS_URL": "http://insecure.example/v2/products",
+                "SUPPLIER_SLOT_ONE_API_KEY": "k1",
+            },
+            {
+                "SUPPLIER_SLOTS": "ONE",
+                "SUPPLIER_SLOT_ONE_KEY": "shop-x",
+                "SUPPLIER_SLOT_ONE_ADAPTER": "buyer_envelope_v2",
+                "SUPPLIER_SLOT_ONE_PRODUCTS_URL": "https://a.example/v2/products",
+                "SUPPLIER_SLOT_ONE_API_KEY": "k1",
+                "SUPPLIER_SLOT_ONE_AUTH_SCHEME": "bearer",
+                "SUPPLIER_SLOT_ONE_AUTH_HEADER": "X-Wrong",
+            },
+        ],
+    )
+    def test_invalid_supplier_slot_configurations_fail_closed(
+        self, extra_env: dict[str, str]
+    ) -> None:
+        from config.settings.base import parse_supplier_connections
+
+        with pytest.raises(ImproperlyConfigured):
+            parse_supplier_connections(extra_env)
+
 
 @pytest.mark.django_db
 class TestSupplierSnapshotModel:
