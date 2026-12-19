@@ -114,9 +114,7 @@ class Command(BaseCommand):
                 raise CommandError(" ".join(exc.messages)) from None
 
         if target == "all":
-            effective_rate = (
-                rate_override if use_override else supplier_feed.get_shared_usdt_rate()
-            )
+            effective_rate = rate_override if use_override else supplier_feed.get_shared_usdt_rate()
             qs, _ = supplier_feed.query_supplier_items(
                 supplier_keys=None,
                 section=options["section"],
@@ -195,11 +193,7 @@ class Command(BaseCommand):
             return
 
         snapshot = supplier_feed.get_snapshot(key=target)
-        effective_rate = (
-            rate_override
-            if use_override
-            else supplier_feed.get_shared_usdt_rate()
-        )
+        effective_rate = rate_override if use_override else supplier_feed.get_shared_usdt_rate()
         has_normalized = (
             snapshot is not None
             and SupplierItem.objects.filter(supplier=snapshot, is_active=True).exists()
@@ -335,9 +329,7 @@ class Command(BaseCommand):
                         f"Refreshed {entry['supplier']}: {entry['item_count']} items ({entry['currency']})."
                     )
                 else:
-                    self.stdout.write(
-                        f"Failed {entry['supplier']}: [{entry['error_code']}]"
-                    )
+                    self.stdout.write(f"Failed {entry['supplier']}: [{entry['error_code']}]")
             return
 
         try:

@@ -69,8 +69,8 @@ class TestScrubKeys:
     def test_multi_supplier_slot_keys_and_custom_headers_are_redacted(
         self, settings: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        secret_a = "slot-alpha-secret-42"
-        secret_b = "slot-beta-secret-99"
+        secret_a = "slot-alpha-secret-42"  # noqa: S105
+        secret_b = "slot-beta-secret-99"  # noqa: S105
         monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_API_KEY", secret_a)
         monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_AUTH_HEADER", "X-Custom-Feed-A")
         settings.SUPPLIER_CONNECTIONS = {  # type: ignore[attr-defined]

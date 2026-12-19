@@ -184,7 +184,9 @@ class Stack:
         output: dict[str, Any] = {"capture_output": True, "text": True}
         services = ("worker", "supplier-worker") if self.has_supplier_worker(image) else ("worker",)
         for service in services:
-            container = self.compose(image, "ps", "--all", "--quiet", service, **output).stdout.split()
+            container = self.compose(
+                image, "ps", "--all", "--quiet", service, **output
+            ).stdout.split()
             inspect = ["docker", "inspect", "--format", "{{.State.Status}} {{.RestartCount}}"]
             state = self.run([*inspect, *container], check=False, **output).stdout.split()
             # Compose writes a container's stderr, where the app logs, to its own stderr.

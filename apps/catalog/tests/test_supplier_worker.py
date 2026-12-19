@@ -96,7 +96,9 @@ class TestSupplierWorkerIsolationAndSafety:
         assert snap.refresh_token == ""
         assert snap.refresh_expires_at is None
         assert snap.last_attempted_at is None
-        assert SupplierRefreshJob.objects.filter(status="failed", error_code="queue_unavailable").exists()
+        assert SupplierRefreshJob.objects.filter(
+            status="failed", error_code="queue_unavailable"
+        ).exists()
 
     def test_duplicate_queue_delivery_triggers_only_one_upstream_fetch(
         self, settings: Any, monkeypatch: pytest.MonkeyPatch
@@ -398,8 +400,20 @@ class TestReconciliationDiffHistoryAndLegacySafety:
                 body=json.dumps(
                     {
                         "items": [
-                            {"id": "s-1", "name": "Item 1", "price": "5", "currency": "USD", "available": 2},
-                            {"id": "s-2", "name": "Item 2", "price": "7", "currency": "USD", "available": 1},
+                            {
+                                "id": "s-1",
+                                "name": "Item 1",
+                                "price": "5",
+                                "currency": "USD",
+                                "available": 2,
+                            },
+                            {
+                                "id": "s-2",
+                                "name": "Item 2",
+                                "price": "7",
+                                "currency": "USD",
+                                "available": 1,
+                            },
                         ],
                         "has_more": False,
                         "total": 2,

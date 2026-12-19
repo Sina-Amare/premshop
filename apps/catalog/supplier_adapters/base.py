@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
@@ -401,9 +400,7 @@ def whitelist_requirements(raw: Any) -> dict[str, Any]:
     return out
 
 
-def duration_label_from_fields(
-    duration_days: int | None, requirements: dict[str, Any]
-) -> str:
+def duration_label_from_fields(duration_days: int | None, requirements: dict[str, Any]) -> str:
     if duration_days is not None and duration_days > 0:
         if duration_days >= 365 and duration_days % 365 == 0:
             return f"{duration_days // 365}y"
@@ -420,9 +417,7 @@ def duration_label_from_fields(
     return ""
 
 
-def verify_items_json_safe(
-    items: list[NormalizedSupplierItem], secrets: tuple[str, ...]
-) -> None:
+def verify_items_json_safe(items: list[NormalizedSupplierItem], secrets: tuple[str, ...]) -> None:
     if len(items) > MAX_ITEMS_PER_SUPPLIER:
         raise SupplierAdapterError("invalid_payload")
     payload = [

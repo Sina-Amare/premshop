@@ -187,9 +187,7 @@ def _parse_structured_item(
         raw_avail = (
             raw["available"]
             if "available" in raw
-            else raw["available_quantity"]
-            if "available_quantity" in raw
-            else raw["stock"]
+            else raw["available_quantity"] if "available_quantity" in raw else raw["stock"]
         )
         if raw_avail is None:
             stock_status = "manual"
@@ -280,7 +278,9 @@ class PaginatedCatalogV1Adapter:
         fetcher: FetchCallable,
         deadline: float,
     ) -> AdapterCatalogResult:
-        catalog_mode = conn.catalog_mode if conn.catalog_mode in {"full", "in_stock_only"} else "full"
+        catalog_mode = (
+            conn.catalog_mode if conn.catalog_mode in {"full", "in_stock_only"} else "full"
+        )
         collected: list[NormalizedSupplierItem] = []
         seen_ids: set[str] = set()
         seen_cursors: set[str] = set()
@@ -362,7 +362,11 @@ class PaginatedCatalogV1Adapter:
                     raise SupplierAdapterError("incomplete_feed")
             if has_more is False and next_cursor:
                 raise SupplierAdapterError("incomplete_feed")
-            if has_more is False and expected_total_pages is not None and pages_fetched < expected_total_pages:
+            if (
+                has_more is False
+                and expected_total_pages is not None
+                and pages_fetched < expected_total_pages
+            ):
                 raise SupplierAdapterError("incomplete_feed")
             if next_cursor and not page_items:
                 raise SupplierAdapterError("incomplete_feed")

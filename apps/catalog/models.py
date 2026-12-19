@@ -2045,9 +2045,7 @@ class SupplierItem(models.Model):
     warranty_bucket = models.CharField(
         _("دسته‌ی گارانتی"), max_length=24, default="unknown", db_index=True
     )
-    warranty_min_days = models.PositiveIntegerField(
-        _("حداقل روز گارانتی"), null=True, blank=True
-    )
+    warranty_min_days = models.PositiveIntegerField(_("حداقل روز گارانتی"), null=True, blank=True)
     warranty_summary = models.CharField(
         _("خلاصه‌ی گارانتی"), max_length=300, blank=True, default=""
     )
@@ -2149,7 +2147,9 @@ class SupplierRefreshJob(models.Model):
         verbose_name=_("تأمین‌کننده"),
     )
     token = models.CharField(_("نشانه‌ی اجرا"), max_length=36, unique=True)
-    batch_id = models.CharField(_("شناسه‌ی دسته"), max_length=36, blank=True, default="", db_index=True)
+    batch_id = models.CharField(
+        _("شناسه‌ی دسته"), max_length=36, blank=True, default="", db_index=True
+    )
     status = models.CharField(
         _("وضعیت"),
         max_length=16,
@@ -2239,12 +2239,8 @@ class SupplierItemChange(models.Model):
     )
     old_currency = models.CharField(_("واحد پول قبلی"), max_length=12, blank=True, default="")
     new_currency = models.CharField(_("واحد پول جدید"), max_length=12, blank=True, default="")
-    old_stock_status = models.CharField(
-        _("موجودی قبلی"), max_length=16, blank=True, default=""
-    )
-    new_stock_status = models.CharField(
-        _("موجودی جدید"), max_length=16, blank=True, default=""
-    )
+    old_stock_status = models.CharField(_("موجودی قبلی"), max_length=16, blank=True, default="")
+    new_stock_status = models.CharField(_("موجودی جدید"), max_length=16, blank=True, default="")
     inferred = models.BooleanField(_("استنباط‌شده"), default=False)
     detected_at = models.DateTimeField(_("زمان تغییر"), default=timezone.now, db_index=True)
 
@@ -2268,13 +2264,11 @@ class SupplierItemChange(models.Model):
                 name="supplier_item_change_kind_valid",
             ),
             models.CheckConstraint(
-                condition=Q(old_price_amount__isnull=True)
-                | Q(old_price_amount__gte=Decimal("0")),
+                condition=Q(old_price_amount__isnull=True) | Q(old_price_amount__gte=Decimal("0")),
                 name="supplier_item_change_old_price_nonneg",
             ),
             models.CheckConstraint(
-                condition=Q(new_price_amount__isnull=True)
-                | Q(new_price_amount__gte=Decimal("0")),
+                condition=Q(new_price_amount__isnull=True) | Q(new_price_amount__gte=Decimal("0")),
                 name="supplier_item_change_new_price_nonneg",
             ),
         ]

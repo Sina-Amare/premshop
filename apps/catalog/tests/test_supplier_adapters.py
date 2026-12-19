@@ -20,7 +20,6 @@ from apps.catalog.supplier_adapters import (
     UpstreamResponse,
     get_adapter,
     parse_buyer_envelope_balance,
-    parse_buyer_envelope_products,
     parse_dual_currency_products,
     parse_dual_currency_wallet,
 )
@@ -180,7 +179,9 @@ class TestDualCurrencyV1Adapter:
         assert vnd_only.structured_warranty_days is None
 
         wallet = parse_dual_currency_wallet(
-            json.dumps({"shop": "sample-shop", "vndMinor": "150000", "usdtMicro": "12500000"}).encode(),
+            json.dumps(
+                {"shop": "sample-shop", "vndMinor": "150000", "usdtMicro": "12500000"}
+            ).encode(),
             secrets=("s-key",),
         )
         assert wallet.amount == Decimal("12.500000")
@@ -268,29 +269,78 @@ class TestPaginatedCatalogV1CompletionAndModes:
         "pages",
         [
             # has_more=False while total > collected
-            [{"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}], "has_more": False, "total": 5}],
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": False,
+                    "total": 5,
+                }
+            ],
             # has_more=True with empty items
             [{"items": [], "has_more": True, "next_cursor": "c2"}],
             # has_more=True with missing cursor and no total_pages
-            [{"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}], "has_more": True}],
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": True,
+                }
+            ],
             # has_more=False with non-empty next_cursor
-            [{"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}], "has_more": False, "next_cursor": "c2"}],
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": False,
+                    "next_cursor": "c2",
+                }
+            ],
             # has_more=False while page < total_pages
-            [{"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}], "page": 1, "total_pages": 3, "has_more": False}],
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "page": 1,
+                    "total_pages": 3,
+                    "has_more": False,
+                }
+            ],
             # total changes incompatibly between page 1 and page 2
             [
-                {"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}], "page": 1, "total_pages": 2, "total": 2},
-                {"items": [{"id": "b", "name": "B", "price": "2", "currency": "USD"}], "page": 2, "total_pages": 2, "total": 5},
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "page": 1,
+                    "total_pages": 2,
+                    "total": 2,
+                },
+                {
+                    "items": [{"id": "b", "name": "B", "price": "2", "currency": "USD"}],
+                    "page": 2,
+                    "total_pages": 2,
+                    "total": 5,
+                },
             ],
             # Repeating cursor cycle
             [
-                {"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}], "has_more": True, "next_cursor": "loop"},
-                {"items": [{"id": "b", "name": "B", "price": "2", "currency": "USD"}], "has_more": True, "next_cursor": "loop"},
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": True,
+                    "next_cursor": "loop",
+                },
+                {
+                    "items": [{"id": "b", "name": "B", "price": "2", "currency": "USD"}],
+                    "has_more": True,
+                    "next_cursor": "loop",
+                },
             ],
             # Cross-page duplicate product_id
             [
-                {"items": [{"id": "dup", "name": "A", "price": "1", "currency": "USD"}], "has_more": True, "next_cursor": "c2"},
-                {"items": [{"id": "dup", "name": "A", "price": "1", "currency": "USD"}], "has_more": False},
+                {
+                    "items": [{"id": "dup", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": True,
+                    "next_cursor": "c2",
+                },
+                {
+                    "items": [{"id": "dup", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": False,
+                },
             ],
             # In-stock-only empty items with contradictory total > 0
             [{"items": [], "has_more": False, "total": 4}],
@@ -322,7 +372,9 @@ class TestPaginatedCatalogV1CompletionAndModes:
             nonlocal counter
             counter += 1
             payload = {
-                "items": [{"id": f"p-{counter}", "name": f"P {counter}", "price": "1", "currency": "USD"}],
+                "items": [
+                    {"id": f"p-{counter}", "name": f"P {counter}", "price": "1", "currency": "USD"}
+                ],
                 "has_more": True,
                 "next_cursor": f"c-{counter + 1}",
             }
@@ -346,7 +398,9 @@ class TestPaginatedCatalogV1CompletionAndModes:
         assert exc.value.code == "timeout"
 
     def test_legitimately_empty_in_stock_only_catalog_succeeds_while_full_fails_empty(self) -> None:
-        empty_body = json.dumps({"items": [], "has_more": False, "total": 0, "currency": "USD"}).encode()
+        empty_body = json.dumps(
+            {"items": [], "has_more": False, "total": 0, "currency": "USD"}
+        ).encode()
 
         def fake_fetch(**_kwargs: Any) -> UpstreamResponse:
             return UpstreamResponse(status=200, body=empty_body)

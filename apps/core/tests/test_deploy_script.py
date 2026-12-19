@@ -95,7 +95,9 @@ class Docker:
             output = "worker-1\n"
         elif args[:2] == ["docker", "inspect"]:
             if "supplier-worker-1" in args:
-                output = "running 2\n" if self.running in self.supplier_restarting else "running 0\n"
+                output = (
+                    "running 2\n" if self.running in self.supplier_restarting else "running 0\n"
+                )
             else:
                 output = "running 3\n" if self.running in self.restarting else "running 0\n"
         elif "logs" in args:

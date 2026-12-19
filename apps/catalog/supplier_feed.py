@@ -1177,9 +1177,11 @@ def create_supplier(
         avatar_mime=avatar_mime,
         avatar_sha256=avatar_sha256,
         usdt_rate_toman=Decimal(shared_rate) if shared_rate is not None else None,
-        catalog_mode=SupplierSnapshot.CatalogMode.MANUAL
-        if not is_api_configured_for(cleaned_key)
-        else SupplierSnapshot.CatalogMode.FULL,
+        catalog_mode=(
+            SupplierSnapshot.CatalogMode.MANUAL
+            if not is_api_configured_for(cleaned_key)
+            else SupplierSnapshot.CatalogMode.FULL
+        ),
         sort_order=(existing_count + 1) * 10,
     )
     row.full_clean()
@@ -1312,7 +1314,11 @@ def reconcile_legacy_rate_if_needed() -> SupplierSettings:
             locked.mirrored_usdt_rate_toman = diverged
             locked.mirrored_rate_synced = True
             locked.save(
-                update_fields=["usdt_rate_toman", "mirrored_usdt_rate_toman", "mirrored_rate_synced"]
+                update_fields=[
+                    "usdt_rate_toman",
+                    "mirrored_usdt_rate_toman",
+                    "mirrored_rate_synced",
+                ]
             )
             SupplierSnapshot.objects.update(usdt_rate_toman=diverged)
             return locked
@@ -2027,9 +2033,7 @@ def _trim_decimal_str(value: Decimal) -> str:
     return text or "0"
 
 
-def _fetch_catalog_and_balance(
-    conn: SupplierConnection, *, claim_expires_at: datetime
-) -> tuple[
+def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: datetime) -> tuple[
     AdapterCatalogResult | None,
     WalletBalanceResult | None,
     str,
@@ -2154,9 +2158,7 @@ def _publish_refresh_result_under_lock(
                     supplier=row, is_active=True, stock_status="in_stock"
                 ).count()
             else:
-                active_db_count = SupplierItem.objects.filter(
-                    supplier=row, is_active=True
-                ).count()
+                active_db_count = SupplierItem.objects.filter(supplier=row, is_active=True).count()
                 baseline_count = max(row.item_count, active_db_count)
 
             drop_authorized = allow_drop or (
@@ -3058,7 +3060,9 @@ def serialize_supplier_item(
     """Convert a `SupplierItem` (with `select_related('supplier')`) into display dict."""
     sup = obj.supplier
     price_str = _trim_decimal_str(obj.price_amount)
-    usd_str = _trim_decimal_str(obj.usd_equivalent_price) if obj.usd_equivalent_price is not None else ""
+    usd_str = (
+        _trim_decimal_str(obj.usd_equivalent_price) if obj.usd_equivalent_price is not None else ""
+    )
     sec_str = (
         _trim_decimal_str(obj.secondary_price_amount)
         if obj.secondary_price_amount is not None
@@ -3159,8 +3163,10 @@ def query_supplier_items(
     """Build a deterministically ordered `SupplierItem` queryset and section counts."""
     ref_now = now or timezone.now()
     stale_cutoff = ref_now - STALE_AFTER
-    base_qs = SupplierItem.objects.filter(is_active=True).select_related("supplier").defer(
-        "supplier__avatar_data"
+    base_qs = (
+        SupplierItem.objects.filter(is_active=True)
+        .select_related("supplier")
+        .defer("supplier__avatar_data")
     )
     if supplier_keys is not None:
         base_qs = base_qs.filter(supplier__key__in=supplier_keys)
@@ -3287,7 +3293,13 @@ def query_supplier_items(
     elif sort == "name":
         qs = qs.annotate(
             _name_fold=Collate(
-                Lower(Replace(Replace(F("name"), Value("\u00df"), Value("ss")), Value("\u1e9e"), Value("ss"))),
+                Lower(
+                    Replace(
+                        Replace(F("name"), Value("\u00df"), Value("ss")),
+                        Value("\u1e9e"),
+                        Value("ss"),
+                    )
+                ),
                 "C",
             )
         ).order_by("_name_fold", *tie)

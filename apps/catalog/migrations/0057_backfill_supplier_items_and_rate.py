@@ -87,9 +87,9 @@ def _backfill_forward(apps: Any, schema_editor: Any) -> None:
             price_val = _parse_decimal(raw.get("price_amount", "0"))
             if price_val is None:
                 continue
-            currency = str(raw.get("price_currency") or snapshot.currency or "USD").strip().upper()[
-                :12
-            ]
+            currency = (
+                str(raw.get("price_currency") or snapshot.currency or "USD").strip().upper()[:12]
+            )
             usd_equiv = price_val if currency in {"USD", "USDT"} else None
             stock_status = str(raw.get("stock_status", "unknown")).strip()
             if stock_status not in valid_stock:
