@@ -151,9 +151,22 @@ def _is_sensitive_key(key: str) -> bool:
     return bool(_key_words(key) & SENSITIVE_KEY_WORDS)
 
 
+def _secret_encoded_pattern(secret: str) -> re.Pattern[str]:
+    """Match a configured secret verbatim or with single/double URL percent-encoding."""
+    parts: list[str] = []
+    for ch in secret:
+        raw_bytes = ch.encode("utf-8")
+        encoded = "".join(f"%(?:25)?{b:02x}" for b in raw_bytes)
+        if ch == " ":
+            parts.append(rf"(?: |\+|(?i:{encoded}))")
+        else:
+            parts.append(rf"(?:{re.escape(ch)}|(?i:{encoded}))")
+    return re.compile("".join(parts))
+
+
 def redact_url(text: str) -> str:
     """Remove delivery and tracking tokens, including encoded return links, bot tokens,
-    and any live configured supplier key."""
+    and any live configured supplier key (raw or URL-percent-encoded)."""
 
     def unescape(match: re.Match[str]) -> str:
         character = chr(int(match[1], 16))
@@ -172,6 +185,8 @@ def redact_url(text: str) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         if secret in redacted:
             redacted = redacted.replace(secret, REDACTED)
+        if "%" in redacted or "+" in redacted:
+            redacted = _secret_encoded_pattern(secret).sub(REDACTED, redacted)
     return redacted
 
 
@@ -194,10 +209,15 @@ def scrub(data: Any, *, _depth: int = 0) -> Any:
     if _depth > _MAX_DEPTH:
         return REDACTED
     if isinstance(data, dict):
-        return {
-            key: REDACTED if _is_sensitive_key(str(key)) else scrub(value, _depth=_depth + 1)
-            for key, value in data.items()
-        }
+        scrubbed_dict: dict[Any, Any] = {}
+        for key, value in data.items():
+            key_str = str(key)
+            clean_key: Any = redact_url(key) if isinstance(key, str) else key
+            if _is_sensitive_key(key_str):
+                scrubbed_dict[clean_key] = REDACTED
+            else:
+                scrubbed_dict[clean_key] = scrub(value, _depth=_depth + 1)
+        return scrubbed_dict
     if isinstance(data, (list, tuple)):
         scrubbed = [scrub(item, _depth=_depth + 1) for item in data]
         return tuple(scrubbed) if isinstance(data, tuple) else scrubbed

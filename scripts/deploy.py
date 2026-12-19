@@ -144,14 +144,38 @@ class Stack:
             raise Failed("nginx refuses the files in deploy/nginx/; nothing was changed")
 
     def has_supplier_worker(self, image: str) -> bool:
-        """True when the image ships the isolated supplier queue consumer."""
+        """True when the image ships the isolated supplier queue consumer.
+
+        Only an explicit Django `Unknown command: 'run_supplier_huey'` exit 1 marks a
+        pre-feature image; any Docker or runtime failure raises so deployment never
+        silently reports healthy without the supplier worker.
+        """
         cached = self._supplier_worker_support.get(image)
         if cached is not None:
             return cached
-        probe = self.manage(image, "help", "run_supplier_huey", check=False, capture_output=True)
-        supported = probe.returncode == 0
-        self._supplier_worker_support[image] = supported
-        return supported
+        probe = self.manage(
+            image, "help", "run_supplier_huey", check=False, capture_output=True, text=True
+        )
+        if probe.returncode == 0:
+            self._supplier_worker_support[image] = True
+            return True
+        stdout_text = (
+            probe.stdout.decode("utf-8", "replace")
+            if isinstance(probe.stdout, bytes)
+            else (probe.stdout or "")
+        )
+        stderr_text = (
+            probe.stderr.decode("utf-8", "replace")
+            if isinstance(probe.stderr, bytes)
+            else (probe.stderr or "")
+        )
+        combined = f"{stdout_text}\n{stderr_text}"
+        if probe.returncode == 1 and "Unknown command: 'run_supplier_huey'" in combined:
+            self._supplier_worker_support[image] = False
+            return False
+        raise subprocess.CalledProcessError(
+            probe.returncode, probe.args, output=stdout_text, stderr=stderr_text
+        )
 
     def switch(self, image: str) -> None:
         # Static files are copied beside the ones already there, so a page loaded

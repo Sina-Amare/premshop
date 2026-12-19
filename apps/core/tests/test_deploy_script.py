@@ -58,6 +58,7 @@ class Docker:
         self.unstartable: set[str] = set()
         self.failing: set[str] = set()
         self.legacy_images: set[str] = set()
+        self.probe_failures: dict[str, tuple[int, str]] = {}
         self.supplier_restarting: set[str] = set()
         self.supplier_tracing: set[str] = set()
         self.supplier_worker_running: bool = False
@@ -86,7 +87,14 @@ class Docker:
         elif "ps" in args and "db" in args:
             output = self.stores
         elif args[-2:] == ["help", "run_supplier_huey"]:
-            returncode = 1 if env["PREMSHOP_IMAGE"] in self.legacy_images else 0
+            image_name = env["PREMSHOP_IMAGE"]
+            if image_name in self.probe_failures:
+                returncode, errors = self.probe_failures[image_name]
+            elif image_name in self.legacy_images:
+                returncode = 1
+                errors = "Unknown command: 'run_supplier_huey'\nType 'manage.py help' for usage.\n"
+            else:
+                returncode = 0
         elif "ps" in args and "supplier-worker" in args:
             output = "supplier-worker-1\n" if self.supplier_worker_running else ""
         elif "rm" in args and "supplier-worker" in args:
@@ -275,6 +283,26 @@ def test_a_deploy_starts_the_supplier_worker_and_restore_does_too(paths):
     restore_docker = Docker()
     assert main(restore_docker, paths, "restore", str(paths["dump"]), NEW) == 0
     assert restore_docker.supplier_worker_running is True
+
+
+@pytest.mark.parametrize(
+    "exit_code,stderr_msg",
+    [
+        (125, "docker: Error response from daemon: container failed\n"),
+        (1, "Traceback (most recent call last): ImportError\n"),
+    ],
+)
+def test_a_failed_supplier_worker_probe_fails_deploy_and_returns_to_previous(
+    paths, exit_code, stderr_msg
+):
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    docker.supplier_worker_running = True
+    docker.probe_failures = {NEW: (exit_code, stderr_msg)}
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert docker.running == OLD
+    assert docker.supplier_worker_running is True
+    assert recorded(paths) == {"current": OLD, "previous": None}
 
 
 def test_a_failed_migration_stops_the_deploy_before_the_switch(paths):
