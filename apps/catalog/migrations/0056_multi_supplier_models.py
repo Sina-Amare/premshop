@@ -464,6 +464,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="suppliersnapshot",
+            name="rate_mirrored",
+            field=models.BooleanField(db_default=False, default=False),
+        ),
+        migrations.AddField(
+            model_name="suppliersnapshot",
             name="wallet_balance_amount",
             field=models.DecimalField(
                 blank=True,
@@ -478,6 +483,13 @@ class Migration(migrations.Migration):
             name="wallet_balance_currency",
             field=models.CharField(
                 blank=True, db_default="", default="", max_length=12, verbose_name="واحد کیف پول"
+            ),
+        ),
+        migrations.AddField(
+            model_name="suppliersnapshot",
+            name="wallet_balance_updated_at",
+            field=models.DateTimeField(
+                blank=True, null=True, verbose_name="زمان آخرین موجودی موفق کیف پول"
             ),
         ),
         migrations.AddField(

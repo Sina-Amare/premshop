@@ -1918,6 +1918,7 @@ class SupplierSnapshot(models.Model):
         blank=True,
         help_text=_("نرخ هر دلار به تومان برای تخمین هزینه‌ی تأمین‌کننده"),
     )
+    rate_mirrored = models.BooleanField(default=False, db_default=False)
     wallet_balance_amount = models.DecimalField(
         _("موجودی کیف پول"), max_digits=18, decimal_places=6, null=True, blank=True
     )
@@ -1929,6 +1930,9 @@ class SupplierSnapshot(models.Model):
     )
     wallet_secondary_currency = models.CharField(
         _("واحد کیف پول دوم"), max_length=12, blank=True, default="", db_default=""
+    )
+    wallet_balance_updated_at = models.DateTimeField(
+        _("زمان آخرین موجودی موفق کیف پول"), null=True, blank=True
     )
     wallet_checked_at = models.DateTimeField(_("زمان آخرین بررسی کیف پول"), null=True, blank=True)
     wallet_error_code = models.CharField(

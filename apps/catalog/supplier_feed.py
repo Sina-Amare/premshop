@@ -67,6 +67,7 @@ SNAPSHOT_KEY = "primary"
 COOLDOWN_SECONDS = 20
 CLAIM_TTL_SECONDS = 120
 STALE_AFTER = timedelta(hours=6)
+CHANGE_HINT_TTL = timedelta(days=7)
 HISTORY_RETENTION_DAYS = 90
 MAX_QUERY_CODEPOINTS = 120
 FALLBACK_RETRY_AFTER_SECONDS = 60
@@ -122,6 +123,7 @@ ERROR_MESSAGES: dict[str, Any] = {
     "cooldown": _("به‌تازگی درخواست بروزرسانی فرستاده شده است. چند ثانیه صبر کنید."),
     "queue_unavailable": _("صف بروزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."),
     "worker_interrupted": _("پردازشگر بروزرسانی ناتمام متوقف شد. دوباره امتحان کنید."),
+    "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
 }
 
 # Approximate topic sections derived from product names (in display order).
@@ -1000,13 +1002,27 @@ def _clear_claim(row: SupplierSnapshot) -> None:
 
 
 def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
-    """Lock the named supplier snapshot row inside an active atomic block."""
+    """Lock the named supplier snapshot row inside an active atomic block.
+
+    When creating a brand-new row, acquires `SupplierSettings` first (matching the
+    global `SupplierSettings -> SupplierSnapshot -> SupplierRefreshJob` lock order)
+    and initializes `usdt_rate_toman` + `rate_mirrored` from the live shared rate so
+    an implicit first fetch never looks like an old-image rate clear.
+    """
+    row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
+    if row is not None:
+        return row
+    settings_row = _get_or_create_locked_settings()
     row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
     if row is not None:
         return row
     try:
         with transaction.atomic():
-            SupplierSnapshot.objects.create(key=key)
+            SupplierSnapshot.objects.create(
+                key=key,
+                usdt_rate_toman=settings_row.usdt_rate_toman,
+                rate_mirrored=settings_row.mirrored_rate_synced,
+            )
     except IntegrityError:
         pass
     return SupplierSnapshot.objects.select_for_update().get(key=key)
@@ -1139,24 +1155,30 @@ def _clean_profile_text(raw: str, *, max_len: int, field_label: Any, required: b
     return text
 
 
+def _reserved_supplier_keys() -> set[str]:
+    """Keys owned by `.env` API slots (plus `primary`) that manual creation may never claim."""
+    return {SNAPSHOT_KEY, *configured_connections().keys()}
+
+
 def _next_supplier_key(preferred_name: str) -> str:
-    """Generate a unique safe ASCII slug key without ever claiming the reserved primary slot."""
+    """Generate a unique safe ASCII slug key without claiming primary or any configured API slot."""
+    reserved = _reserved_supplier_keys()
     raw_slug = re.sub(r"[^a-z0-9]+", "-", preferred_name.lower()).strip("-")[:24]
     base = (
         raw_slug
-        if raw_slug and raw_slug != SNAPSHOT_KEY and _SUPPLIER_KEY_RE.fullmatch(raw_slug)
+        if raw_slug and raw_slug not in reserved and _SUPPLIER_KEY_RE.fullmatch(raw_slug)
         else "supplier"
     )
-    if base != SNAPSHOT_KEY and not SupplierSnapshot.objects.filter(key=base).exists():
+    if base not in reserved and not SupplierSnapshot.objects.filter(key=base).exists():
         return base
     for idx in range(2, 1000):
         candidate = f"{base[:26]}-{idx}"
-        if (
-            candidate != SNAPSHOT_KEY
-            and not SupplierSnapshot.objects.filter(key=candidate).exists()
-        ):
+        if candidate not in reserved and not SupplierSnapshot.objects.filter(key=candidate).exists():
             return candidate
-    return f"s-{uuid.uuid4().hex[:12]}"
+    while True:
+        candidate = f"s-{uuid.uuid4().hex[:12]}"
+        if candidate not in reserved and not SupplierSnapshot.objects.filter(key=candidate).exists():
+            return candidate
 
 
 def create_supplier(
@@ -1170,7 +1192,7 @@ def create_supplier(
     avatar: Any = None,
     key: str = "",
 ) -> SupplierSnapshot:
-    """Create a validated supplier profile row without touching `.env` credentials."""
+    """Create a validated manual supplier profile row without claiming any `.env` slot."""
     clean_name = _clean_profile_text(
         display_name, max_len=120, field_label=_("نام تأمین‌کننده"), required=True
     )
@@ -1182,9 +1204,10 @@ def create_supplier(
     clean_lang = _clean_profile_text(language, max_len=24, field_label=_("زبان"))
     clean_notes = _clean_profile_text(notes, max_len=2000, field_label=_("توضیحات"))
 
+    reserved = _reserved_supplier_keys()
     cleaned_key = key.strip().lower()
     if cleaned_key:
-        if cleaned_key == SNAPSHOT_KEY or not _SUPPLIER_KEY_RE.fullmatch(cleaned_key):
+        if cleaned_key in reserved or not _SUPPLIER_KEY_RE.fullmatch(cleaned_key):
             raise ValidationError(_("کلید تأمین‌کننده باید فقط شامل حروف انگلیسی و عدد باشد."))
     else:
         cleaned_key = _next_supplier_key(clean_name or clean_handle)
@@ -1195,30 +1218,29 @@ def create_supplier(
     if avatar:
         avatar_data, avatar_mime, avatar_sha256 = encode_private_avatar(avatar)
 
-    existing_count = SupplierSnapshot.objects.count()
-    shared_rate = get_shared_usdt_rate()
-    row = SupplierSnapshot(
-        key=cleaned_key,
-        display_name=clean_name,
-        kind=clean_kind,
-        handle=clean_handle,
-        external_id=clean_ext,
-        language=clean_lang,
-        notes=clean_notes,
-        avatar_data=avatar_data,
-        avatar_mime=avatar_mime,
-        avatar_sha256=avatar_sha256,
-        usdt_rate_toman=Decimal(shared_rate) if shared_rate is not None else None,
-        catalog_mode=(
-            SupplierSnapshot.CatalogMode.MANUAL
-            if not is_api_configured_for(cleaned_key)
-            else SupplierSnapshot.CatalogMode.FULL
-        ),
-        sort_order=(existing_count + 1) * 10,
-    )
-    row.full_clean()
-    row.save()
-    return row
+    reconcile_legacy_rate_if_needed()
+    with transaction.atomic():
+        settings_row = _get_or_create_locked_settings()
+        existing_count = SupplierSnapshot.objects.count()
+        row = SupplierSnapshot(
+            key=cleaned_key,
+            display_name=clean_name,
+            kind=clean_kind,
+            handle=clean_handle,
+            external_id=clean_ext,
+            language=clean_lang,
+            notes=clean_notes,
+            avatar_data=avatar_data,
+            avatar_mime=avatar_mime,
+            avatar_sha256=avatar_sha256,
+            usdt_rate_toman=settings_row.usdt_rate_toman,
+            rate_mirrored=settings_row.mirrored_rate_synced,
+            catalog_mode=SupplierSnapshot.CatalogMode.MANUAL,
+            sort_order=(existing_count + 1) * 10,
+        )
+        row.full_clean()
+        row.save()
+        return row
 
 
 def update_supplier_profile(
@@ -1271,10 +1293,12 @@ def update_supplier_profile(
                 "avatar_data",
                 "catalog_mode",
                 "usdt_rate_toman",
+                "rate_mirrored",
                 "wallet_balance_amount",
                 "wallet_balance_currency",
                 "wallet_secondary_amount",
                 "wallet_secondary_currency",
+                "wallet_balance_updated_at",
                 "wallet_checked_at",
                 "wallet_error_code",
                 "items",
@@ -1308,78 +1332,104 @@ def _get_or_create_locked_settings() -> SupplierSettings:
     return SupplierSettings.objects.select_for_update().get(id=1)
 
 
+def _diverged_legacy_rate_qs(mirrored: Decimal | None) -> Any:
+    """Return snapshots whose legacy `usdt_rate_toman` genuinely diverged from `mirrored`.
+
+    Brand-new rows inserted by an older release start with `rate_mirrored=False` and
+    `usdt_rate_toman=None` so they never wipe out an active shared rate. Any row that was
+    previously mirrored (`rate_mirrored=True`) and later cleared to `None` (primary or
+    non-primary, fetched or unfetched) IS detected as a deliberate rollback-era clear.
+    """
+    if mirrored is None:
+        return SupplierSnapshot.objects.filter(usdt_rate_toman__isnull=False)
+    return SupplierSnapshot.objects.filter(
+        (Q(usdt_rate_toman__isnull=False) & ~Q(usdt_rate_toman=mirrored))
+        | (Q(usdt_rate_toman__isnull=True) & Q(rate_mirrored=True))
+    )
+
+
 def reconcile_legacy_rate_if_needed() -> SupplierSettings:
-    """Preserve rate edits written to `SupplierSnapshot.usdt_rate_toman` by an older release."""
+    """Preserve rate edits/clears written to `SupplierSnapshot.usdt_rate_toman` under rollback."""
     settings_row = SupplierSettings.objects.filter(id=1).first()
     if settings_row is not None and settings_row.mirrored_rate_synced:
-        mirrored = settings_row.mirrored_usdt_rate_toman
-        if mirrored is None:
-            diverged_qs = SupplierSnapshot.objects.filter(usdt_rate_toman__isnull=False)
-        else:
-            # Ignore brand-new unfetched manual rows created with NULL rate so they
-            # never wipe out the shop's shared rate; still detect a cleared fetched row.
-            diverged_qs = SupplierSnapshot.objects.filter(
-                (Q(usdt_rate_toman__isnull=False) & ~Q(usdt_rate_toman=mirrored))
-                | (
-                    Q(usdt_rate_toman__isnull=True)
-                    & Q(key=SNAPSHOT_KEY)
-                    & Q(fetched_at__isnull=False)
-                )
-            )
-        diverged = (
-            diverged_qs.annotate(
-                _primary_rank=Case(
-                    When(key=SNAPSHOT_KEY, then=Value(0)),
-                    default=Value(1),
-                    output_field=IntegerField(),
-                )
-            )
-            .order_by("_primary_rank", F("fetched_at").desc(nulls_last=True), "sort_order", "id")
-            .values_list("usdt_rate_toman", flat=True)
-            .first()
-        )
-        if not diverged_qs.exists():
+        has_diverged = _diverged_legacy_rate_qs(settings_row.mirrored_usdt_rate_toman).exists()
+        has_unmirrored = SupplierSnapshot.objects.filter(rate_mirrored=False).exists()
+        if not has_diverged and not has_unmirrored:
             return settings_row
-        with transaction.atomic():
-            locked = _get_or_create_locked_settings()
-            locked.usdt_rate_toman = diverged
-            locked.mirrored_usdt_rate_toman = diverged
-            locked.mirrored_rate_synced = True
-            locked.save(
-                update_fields=[
-                    "usdt_rate_toman",
-                    "mirrored_usdt_rate_toman",
-                    "mirrored_rate_synced",
-                ]
-            )
-            SupplierSnapshot.objects.update(usdt_rate_toman=diverged)
-            return locked
 
-    # First-time initialization (or fresh test DB without 0057 row yet): pick primary first.
-    primary_rate = (
-        SupplierSnapshot.objects.filter(key=SNAPSHOT_KEY, usdt_rate_toman__isnull=False)
-        .values_list("usdt_rate_toman", flat=True)
-        .first()
-    )
-    if primary_rate is not None:
-        chosen = primary_rate
-    else:
-        chosen = (
-            SupplierSnapshot.objects.filter(usdt_rate_toman__isnull=False)
-            .order_by(F("fetched_at").desc(nulls_last=True), "sort_order", "id")
-            .values_list("usdt_rate_toman", flat=True)
-            .first()
-        )
+    # Re-evaluate strictly under `SupplierSettings -> SupplierSnapshot(id)` locks so a
+    # concurrent `save_shared_usdt_rate` can never be overwritten by a stale pre-lock read.
     with transaction.atomic():
         locked = _get_or_create_locked_settings()
+        list(SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True))
+        if locked.mirrored_rate_synced:
+            mirrored = locked.mirrored_usdt_rate_toman
+            diverged_qs = _diverged_legacy_rate_qs(mirrored)
+            if diverged_qs.exists():
+                diverged = (
+                    diverged_qs.annotate(
+                        _primary_rank=Case(
+                            When(key=SNAPSHOT_KEY, then=Value(0)),
+                            default=Value(1),
+                            output_field=IntegerField(),
+                        )
+                    )
+                    .order_by(
+                        "_primary_rank",
+                        F("fetched_at").desc(nulls_last=True),
+                        "sort_order",
+                        "id",
+                    )
+                    .values_list("usdt_rate_toman", flat=True)
+                    .first()
+                )
+                locked.usdt_rate_toman = diverged
+                locked.mirrored_usdt_rate_toman = diverged
+                locked.mirrored_rate_synced = True
+                locked.save(
+                    update_fields=[
+                        "usdt_rate_toman",
+                        "mirrored_usdt_rate_toman",
+                        "mirrored_rate_synced",
+                        "updated_at",
+                    ]
+                )
+                SupplierSnapshot.objects.update(usdt_rate_toman=diverged, rate_mirrored=True)
+            else:
+                # Stamp unmirrored NULL rows (e.g. created under rollback) without altering rate.
+                SupplierSnapshot.objects.filter(rate_mirrored=False).update(
+                    usdt_rate_toman=mirrored, rate_mirrored=True
+                )
+            return locked
+
+        # First-time initialization (or fresh test DB without 0057 row yet): pick primary first.
+        primary_rate = (
+            SupplierSnapshot.objects.filter(key=SNAPSHOT_KEY, usdt_rate_toman__isnull=False)
+            .values_list("usdt_rate_toman", flat=True)
+            .first()
+        )
+        if primary_rate is not None:
+            chosen = primary_rate
+        else:
+            chosen = (
+                SupplierSnapshot.objects.filter(usdt_rate_toman__isnull=False)
+                .order_by(F("fetched_at").desc(nulls_last=True), "sort_order", "id")
+                .values_list("usdt_rate_toman", flat=True)
+                .first()
+            )
         locked.usdt_rate_toman = chosen
         locked.mirrored_usdt_rate_toman = chosen
         locked.mirrored_rate_synced = True
         locked.save(
-            update_fields=["usdt_rate_toman", "mirrored_usdt_rate_toman", "mirrored_rate_synced"]
+            update_fields=[
+                "usdt_rate_toman",
+                "mirrored_usdt_rate_toman",
+                "mirrored_rate_synced",
+                "updated_at",
+            ]
         )
         if SupplierSnapshot.objects.exists():
-            SupplierSnapshot.objects.update(usdt_rate_toman=chosen)
+            SupplierSnapshot.objects.update(usdt_rate_toman=chosen, rate_mirrored=True)
         return locked
 
 
@@ -1394,6 +1444,7 @@ def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
     value = Decimal(rate_toman) if rate_toman is not None else None
     with transaction.atomic():
         row = _get_or_create_locked_settings()
+        list(SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True))
         row.usdt_rate_toman = value
         row.mirrored_usdt_rate_toman = value
         row.mirrored_rate_synced = True
@@ -1405,16 +1456,24 @@ def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
                 "updated_at",
             ]
         )
-        SupplierSnapshot.objects.update(usdt_rate_toman=value)
+        SupplierSnapshot.objects.update(usdt_rate_toman=value, rate_mirrored=True)
         return row
 
 
 def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     """Compatibility wrapper updating the shared rate and ensuring `key` exists."""
+    value = Decimal(rate_toman) if rate_toman is not None else None
     with transaction.atomic():
-        snap = _get_or_create_locked_snapshot(key)
-        value = Decimal(rate_toman) if rate_toman is not None else None
         settings_row = _get_or_create_locked_settings()
+        if not SupplierSnapshot.objects.filter(key=key).exists():
+            try:
+                with transaction.atomic():
+                    SupplierSnapshot.objects.create(
+                        key=key, usdt_rate_toman=value, rate_mirrored=True
+                    )
+            except IntegrityError:
+                pass
+        list(SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True))
         settings_row.usdt_rate_toman = value
         settings_row.mirrored_usdt_rate_toman = value
         settings_row.mirrored_rate_synced = True
@@ -1426,9 +1485,8 @@ def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> Suppli
                 "updated_at",
             ]
         )
-        SupplierSnapshot.objects.update(usdt_rate_toman=value)
-        snap.usdt_rate_toman = value
-        return snap
+        SupplierSnapshot.objects.update(usdt_rate_toman=value, rate_mirrored=True)
+        return SupplierSnapshot.objects.get(key=key)
 
 
 def _duration_label_from_requirements(reqs: dict[str, Any]) -> str:
@@ -1627,7 +1685,9 @@ def _sync_normalized_items_under_lock(
     existing_map: dict[str, SupplierItem] = {
         obj.product_id: obj for obj in SupplierItem.objects.filter(supplier=row)
     }
-    is_baseline = len(existing_map) == 0
+    # Track baseline by whether the supplier has completed any prior successful fetch,
+    # so an empty successful `in_stock_only` first fetch establishes the baseline.
+    is_baseline = row.fetched_at is None
     log_diffs = record_changes and not is_baseline
 
     incoming_ids: set[str] = set()
@@ -1918,7 +1978,8 @@ def _sync_normalized_items_under_lock(
                     new_price=item.price_amount,
                     currency=item.price_currency,
                 )
-            elif old_stock in ("in_stock", "manual") and item.stock_status == "out_of_stock":
+            elif old_stock != "out_of_stock" and item.stock_status == "out_of_stock":
+                existing.restocked_at = None
                 counts["out_of_stock"] += 1
                 changes_to_create.append(
                     SupplierItemChange(
@@ -1983,8 +2044,9 @@ def _sync_normalized_items_under_lock(
                 existing.stock_status = "out_of_stock"
                 existing.available = 0
                 existing.stock_inferred_oos = True
+                existing.restocked_at = None
                 to_update.append(existing)
-                if log_diffs and old_stock in ("in_stock", "manual"):
+                if log_diffs and old_stock != "out_of_stock":
                     counts["out_of_stock"] += 1
                     changes_to_create.append(
                         SupplierItemChange(
@@ -2165,6 +2227,19 @@ def _publish_refresh_result_under_lock(
             or row.refresh_expires_at is None
             or row.refresh_expires_at <= finished
         ):
+            if row.refresh_token == claim_token:
+                # Clear the still-matching expired claim and mark latest refresh unverified.
+                _clear_claim(row)
+                row.last_error_code = "claim_expired"
+                row.last_error_at = finished
+                row.save(
+                    update_fields=[
+                        "refresh_token",
+                        "refresh_expires_at",
+                        "last_error_code",
+                        "last_error_at",
+                    ]
+                )
             _fail_job("claim_expired")
             pending_error = SupplierFeedError("claim_expired")
         elif err_code:
@@ -2217,25 +2292,24 @@ def _publish_refresh_result_under_lock(
                 active_db_count = SupplierItem.objects.filter(supplier=row, is_active=True).count()
                 baseline_count = max(row.item_count, active_db_count)
 
-            drop_authorized = allow_drop or (
-                confirm_drop_token is not None
-                and _tokens_match(drop_warning_token(row), confirm_drop_token)
+            drop_token_supplied = confirm_drop_token is not None
+            drop_token_valid = drop_token_supplied and _tokens_match(
+                drop_warning_token(row), confirm_drop_token or ""
             )
-            if (
-                not drop_authorized
+            if drop_token_supplied and not drop_token_valid:
+                # Reject a supplied stale drop confirmation on every publish attempt,
+                # even when the new feed is smaller than the >50% large-drop threshold.
+                _clear_claim(row)
+                row.save(update_fields=["refresh_token", "refresh_expires_at"])
+                _fail_job("stale_drop_confirmation")
+                pending_error = SupplierFeedError("stale_drop_confirmation")
+            elif (
+                not (allow_drop or drop_token_valid)
                 and baseline_count >= MAX_ITEM_COUNT_DROP_FLOOR
                 and 2 * len(incoming) < baseline_count
             ):
-                fail_code = (
-                    "stale_drop_confirmation"
-                    if confirm_drop_token is not None
-                    else "suspicious_drop"
-                )
-                row.last_error_code = (
-                    "suspicious_drop" if confirm_drop_token is None else row.last_error_code
-                )
-                if confirm_drop_token is None:
-                    row.last_error_at = finished
+                row.last_error_code = "suspicious_drop"
+                row.last_error_at = finished
                 _clear_claim(row)
                 row.save(
                     update_fields=[
@@ -2245,8 +2319,8 @@ def _publish_refresh_result_under_lock(
                         "refresh_expires_at",
                     ]
                 )
-                _fail_job(fail_code)
-                pending_error = SupplierFeedError(fail_code)
+                _fail_job("suspicious_drop")
+                pending_error = SupplierFeedError("suspicious_drop")
             else:
                 active_count, diff_summary = _sync_normalized_items_under_lock(
                     row,
@@ -2274,6 +2348,7 @@ def _publish_refresh_result_under_lock(
                     row.wallet_balance_currency = balance_result.currency
                     row.wallet_secondary_amount = balance_result.secondary_amount
                     row.wallet_secondary_currency = balance_result.secondary_currency
+                    row.wallet_balance_updated_at = finished
                     row.wallet_checked_at = finished
                     row.wallet_error_code = ""
                 elif wallet_error_code:
@@ -2297,6 +2372,7 @@ def _publish_refresh_result_under_lock(
                         "wallet_balance_currency",
                         "wallet_secondary_amount",
                         "wallet_secondary_currency",
+                        "wallet_balance_updated_at",
                         "wallet_checked_at",
                         "wallet_error_code",
                         "refresh_token",
@@ -2436,25 +2512,39 @@ def enqueue_all_configured_refreshes() -> (
 def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
     """Atomically claim `queued -> running` and execute one supplier refresh job.
 
-    Duplicate broker deliveries see `status != QUEUED` under row lock and exit
-    without triggering a second upstream HTTP fetch.
+    Locks `SupplierSnapshot` first and `SupplierRefreshJob` second (no joined lock)
+    so concurrent publication and recovery can never deadlock. Duplicate broker
+    deliveries see `status != QUEUED` under lock and exit without fetching twice.
     """
+    supplier_id = (
+        SupplierRefreshJob.objects.filter(pk=job_id).values_list("supplier_id", flat=True).first()
+    )
+    if supplier_id is None:
+        return None
+
     with transaction.atomic():
-        job = (
-            SupplierRefreshJob.objects.select_for_update()
-            .select_related("supplier")
-            .filter(pk=job_id)
-            .first()
-        )
-        if job is None or job.status != SupplierRefreshJob.Status.QUEUED:
+        row = SupplierSnapshot.objects.select_for_update().filter(pk=supplier_id).first()
+        job = SupplierRefreshJob.objects.select_for_update().filter(pk=job_id).first()
+        if row is None or job is None or job.status != SupplierRefreshJob.Status.QUEUED:
             return None
         now = timezone.now()
-        row = SupplierSnapshot.objects.select_for_update().get(pk=job.supplier_id)
         if (
             row.refresh_token != job.token
             or row.refresh_expires_at is None
             or row.refresh_expires_at <= now
         ):
+            if row.refresh_token == job.token:
+                _clear_claim(row)
+                row.last_error_code = "claim_expired"
+                row.last_error_at = now
+                row.save(
+                    update_fields=[
+                        "refresh_token",
+                        "refresh_expires_at",
+                        "last_error_code",
+                        "last_error_at",
+                    ]
+                )
             job.status = SupplierRefreshJob.Status.FAILED
             job.error_code = "claim_expired"
             job.finished_at = now
@@ -2503,31 +2593,37 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
 
 
 def reconcile_stalled_jobs() -> int:
-    """Recover dead-worker claims and re-enqueue un-pushed queued jobs within TTL."""
+    """Recover dead-worker claims and re-enqueue un-pushed queued jobs within TTL.
+
+    Always acquires `SupplierSnapshot` before `SupplierRefreshJob` (no joined lock)
+    to match `_publish_refresh_result_under_lock` and eliminate AB-BA deadlocks.
+    """
     from apps.catalog import supplier_queue
 
-    now = timezone.now()
     recovered = 0
-    active_ids = list(
+    active_pairs = list(
         SupplierRefreshJob.objects.filter(
             status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
-        ).values_list("pk", flat=True)
+        )
+        .order_by("supplier_id", "id")
+        .values_list("pk", "supplier_id")
     )
-    for job_id in active_ids:
+    for job_id, supplier_id in active_pairs:
         reenqueue_id: int | None = None
         with transaction.atomic():
-            job = (
-                SupplierRefreshJob.objects.select_for_update()
-                .select_related("supplier")
-                .filter(pk=job_id)
-                .first()
-            )
-            if job is None or job.status not in (
-                SupplierRefreshJob.Status.QUEUED,
-                SupplierRefreshJob.Status.RUNNING,
+            row = SupplierSnapshot.objects.select_for_update().filter(pk=supplier_id).first()
+            job = SupplierRefreshJob.objects.select_for_update().filter(pk=job_id).first()
+            if (
+                row is None
+                or job is None
+                or job.status
+                not in (
+                    SupplierRefreshJob.Status.QUEUED,
+                    SupplierRefreshJob.Status.RUNNING,
+                )
             ):
                 continue
-            row = SupplierSnapshot.objects.select_for_update().get(pk=job.supplier_id)
+            now = timezone.now()
             claim_live = (
                 row.refresh_token == job.token
                 and row.refresh_expires_at is not None
@@ -2567,6 +2663,45 @@ def reconcile_stalled_jobs() -> int:
                     enqueued_at=timezone.now()
                 )
                 recovered += 1
+
+    # Also clear any orphaned expired claims left on snapshots without an active job.
+    orphan_ids = list(
+        SupplierSnapshot.objects.filter(refresh_expires_at__lte=timezone.now())
+        .exclude(refresh_token="")
+        .order_by("id")
+        .values_list("pk", flat=True)
+    )
+    for snap_id in orphan_ids:
+        with transaction.atomic():
+            row = SupplierSnapshot.objects.select_for_update().filter(pk=snap_id).first()
+            now = timezone.now()
+            if (
+                row is None
+                or not row.refresh_token
+                or row.refresh_expires_at is None
+                or row.refresh_expires_at > now
+            ):
+                continue
+            still_tracked = SupplierRefreshJob.objects.filter(
+                supplier_id=row.pk,
+                token=row.refresh_token,
+                status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING],
+            ).exists()
+            if still_tracked:
+                continue
+            _clear_claim(row)
+            row.last_error_code = row.last_error_code or "worker_interrupted"
+            row.last_error_at = row.last_error_at or now
+            row.save(
+                update_fields=[
+                    "refresh_token",
+                    "refresh_expires_at",
+                    "last_error_code",
+                    "last_error_at",
+                ]
+            )
+            recovered += 1
+
     return recovered
 
 
@@ -3126,15 +3261,39 @@ def serialize_supplier_item(
     )
     est = estimate_toman(usd_str, rate_toman) if usd_str else None
     brand_key, brand_mono, brand_tone = resolve_brand(obj.name, obj.section_key)
-    freshness = supplier_freshness_state(sup, now=now)
-    change_hint = ""
-    if obj.previous_price_amount is not None and obj.price_changed_at is not None:
+    ref_now = now or timezone.now()
+    freshness = supplier_freshness_state(sup, now=ref_now)
+    hint_cutoff = ref_now - CHANGE_HINT_TTL
+    price_recent = (
+        obj.previous_price_amount is not None
+        and obj.price_changed_at is not None
+        and obj.price_changed_at >= hint_cutoff
+    )
+    restock_recent = (
+        obj.restocked_at is not None
+        and obj.restocked_at >= hint_cutoff
+        and obj.stock_status in ("in_stock", "manual")
+    )
+    price_hint = ""
+    if price_recent and obj.previous_price_amount is not None:
         if obj.previous_price_currency and obj.previous_price_currency != obj.price_currency:
-            change_hint = "currency_changed"
+            price_hint = "currency_changed"
         elif obj.price_amount < obj.previous_price_amount:
-            change_hint = "price_drop"
+            price_hint = "price_drop"
         elif obj.price_amount > obj.previous_price_amount:
-            change_hint = "price_hike"
+            price_hint = "price_hike"
+
+    if restock_recent and (
+        not price_hint
+        or (
+            obj.restocked_at is not None
+            and obj.price_changed_at is not None
+            and obj.restocked_at >= obj.price_changed_at
+        )
+    ):
+        change_hint = "restocked"
+    else:
+        change_hint = price_hint
     return {
         "id": obj.pk,
         "supplier_key": sup.key,
@@ -3192,12 +3351,13 @@ def serialize_supplier_item(
         "estimated_toman": est,
         "estimated_toman_display": format_estimate_toman(est),
         "change_hint": change_hint,
+        "restocked_recently": restock_recent,
         "previous_price_display": (
             format_currency_amount(
                 _trim_decimal_str(obj.previous_price_amount),
                 obj.previous_price_currency or obj.price_currency,
             )
-            if obj.previous_price_amount is not None and change_hint
+            if price_recent and obj.previous_price_amount is not None and price_hint
             else ""
         ),
         "price_changed_at": obj.price_changed_at,

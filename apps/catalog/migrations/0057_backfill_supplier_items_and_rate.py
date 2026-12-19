@@ -69,7 +69,7 @@ def _backfill_forward(apps: Any, schema_editor: Any) -> None:
         },
     )
     if SupplierSnapshot.objects.exists():
-        SupplierSnapshot.objects.update(usdt_rate_toman=chosen_rate)
+        SupplierSnapshot.objects.update(usdt_rate_toman=chosen_rate, rate_mirrored=True)
 
     now = timezone.now()
     valid_stock = {"in_stock", "manual", "out_of_stock", "unknown"}

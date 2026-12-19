@@ -634,3 +634,475 @@ class TestOfferRankingAndLegacyReconciliation:
         assert len(data_vnd["items"]) == 1
         assert data_vnd["items"][0]["price_currency"] == "VND"
         assert data_vnd["items"][0]["estimated_toman"] is None
+
+
+@pytest.mark.django_db
+class TestAuditRegressionsBatchC:
+    def test_cross_slot_secret_in_shop_a_response_never_persists(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        secret_a = "key-shop-alpha-111"  # noqa: S105
+        secret_b = "key-shop-beta-222"  # noqa: S105
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-a": {
+                "profile_key": "shop-a",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://a.example/v1/products",
+                "balance_url": "",
+                "api_key": secret_a,
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-b": {
+                "profile_key": "shop-b",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://b.example/v1/products",
+                "balance_url": "",
+                "api_key": secret_b,
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+        leaked_body = _envelope([_prod(1, description=f"oops {secret_b} leaked")])
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=leaked_body),
+        )
+        job = supplier_feed.enqueue_supplier_refresh("shop-a")
+        result = supplier_feed.run_supplier_refresh_job(job.pk)
+        assert result is None
+        job.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "secret_echoed"
+        snap = SupplierSnapshot.objects.get(key="shop-a")
+        assert snap.items == []
+        assert not SupplierItem.objects.filter(supplier=snap).exists()
+
+    def test_shared_rate_survives_first_fetch_and_honors_old_image_clears(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _configure_primary(settings)
+        # 1. Save rate BEFORE first implicit primary creation/fetch -> rate must stay 100,000.
+        supplier_feed.save_shared_usdt_rate(100_000)
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=_envelope([_prod(1)])),
+        )
+        job = supplier_feed.enqueue_supplier_refresh("primary")
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is not None
+        assert supplier_feed.get_shared_usdt_rate() == 100_000
+
+        # 2. Old-image clear on a non-primary mirrored profile clears the shared rate.
+        second = supplier_feed.create_supplier(
+            display_name="Second Shop", kind=SupplierSnapshot.Kind.TELEGRAM_BOT
+        )
+        assert second.rate_mirrored is True
+        assert second.usdt_rate_toman == Decimal("100000")
+        SupplierSnapshot.objects.filter(pk=second.pk).update(usdt_rate_toman=None)
+        assert supplier_feed.get_shared_usdt_rate() is None
+        assert SupplierSettings.objects.get(id=1).usdt_rate_toman is None
+
+        # 3. Old-image clear on an unfetched mirrored primary profile also clears shared rate.
+        SupplierSnapshot.objects.all().delete()
+        SupplierSettings.objects.all().delete()
+        supplier_feed.save_shared_usdt_rate(105_000)
+        SupplierSnapshot.objects.create(
+            key="primary",
+            fetched_at=None,
+            usdt_rate_toman=Decimal("105000"),
+            rate_mirrored=True,
+        )
+        SupplierSnapshot.objects.filter(key="primary").update(usdt_rate_toman=None)
+        assert supplier_feed.get_shared_usdt_rate() is None
+
+    @pytest.mark.django_db(transaction=True)
+    def test_concurrent_rate_reconciliation_never_overwrites_newer_save(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.db import connections
+
+        SupplierSnapshot.objects.create(
+            key="primary", usdt_rate_toman=Decimal("100000"), rate_mirrored=True
+        )
+        supplier_feed.save_shared_usdt_rate(100_000)
+        # Simulate rollback edit to 108,000 before reconciliation starts.
+        SupplierSnapshot.objects.filter(key="primary").update(usdt_rate_toman=Decimal("108000"))
+
+        entered_reconcile = threading.Event()
+        allow_reconcile_lock = threading.Event()
+        orig_lock = supplier_feed._get_or_create_locked_settings
+
+        def gated_lock() -> SupplierSettings:
+            if threading.current_thread().name == "reconciler":
+                entered_reconcile.set()
+                allow_reconcile_lock.wait(timeout=5.0)
+            return orig_lock()
+
+        monkeypatch.setattr(supplier_feed, "_get_or_create_locked_settings", gated_lock)
+
+        errors: list[BaseException] = []
+
+        def run_reconcile() -> None:
+            close_old_connections()
+            try:
+                supplier_feed.reconcile_legacy_rate_if_needed()
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                connections.close_all()
+
+        t = threading.Thread(target=run_reconcile, name="reconciler")
+        t.start()
+        assert entered_reconcile.wait(timeout=5.0)
+        # Meanwhile owner commits 120,000 cleanly.
+        supplier_feed.save_shared_usdt_rate(120_000)
+        allow_reconcile_lock.set()
+        t.join(timeout=5.0)
+        assert not errors
+        assert supplier_feed.get_shared_usdt_rate() == 120_000
+
+    @pytest.mark.django_db(transaction=True)
+    def test_overlapping_publication_and_recovery_never_deadlock(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.db import connections
+
+        _configure_primary(settings)
+        snap = SupplierSnapshot.objects.create(key="primary", fetched_at=timezone.now())
+        job = supplier_feed.enqueue_supplier_refresh("primary")
+        # Transition to RUNNING and expire claim so recovery and publication contend on both rows.
+        SupplierRefreshJob.objects.filter(pk=job.pk).update(
+            status=SupplierRefreshJob.Status.RUNNING, started_at=timezone.now()
+        )
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(
+            refresh_expires_at=timezone.now() - datetime.timedelta(seconds=5)
+        )
+
+        barrier = threading.Barrier(3)
+        errors: list[BaseException] = []
+
+        def run_pub() -> None:
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5.0)
+                supplier_feed._publish_refresh_result_under_lock(
+                    key="primary",
+                    claim_token=job.token,
+                    catalog_result=None,
+                    balance_result=None,
+                    err_code="",
+                    retry_wait=None,
+                    wallet_error_code="",
+                    allow_drop=False,
+                    confirm_drop_token=None,
+                    job_id=job.pk,
+                )
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                connections.close_all()
+
+        def run_rec() -> None:
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5.0)
+                supplier_feed.reconcile_stalled_jobs()
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                connections.close_all()
+
+        def run_dup() -> None:
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5.0)
+                supplier_feed.run_supplier_refresh_job(job.pk)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                connections.close_all()
+
+        threads = [
+            threading.Thread(target=run_pub),
+            threading.Thread(target=run_rec),
+            threading.Thread(target=run_dup),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10.0)
+        assert not errors
+        snap.refresh_from_db()
+        assert snap.refresh_token == ""
+        assert snap.last_error_code in ("claim_expired", "worker_interrupted")
+        assert supplier_feed.supplier_freshness_state(snap) == "unverified"
+
+    def test_claim_expiration_marks_offers_unverified_and_preserves_replacement_claim(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _configure_primary(settings)
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="primary",
+            fetched_at=now - datetime.timedelta(minutes=5),
+            items_synced_at=now - datetime.timedelta(minutes=5),
+            last_error_code="",
+        )
+        assert supplier_feed.supplier_freshness_state(snap, now=now) == "fresh"
+
+        # Case 1: Claim expires BEFORE worker starts -> claim cleared + offers become unverified.
+        job1 = supplier_feed.enqueue_supplier_refresh("primary")
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(
+            refresh_expires_at=now - datetime.timedelta(seconds=5)
+        )
+        assert supplier_feed.run_supplier_refresh_job(job1.pk) is None
+        snap.refresh_from_db()
+        job1.refresh_from_db()
+        assert job1.status == SupplierRefreshJob.Status.FAILED
+        assert job1.error_code == "claim_expired"
+        assert snap.refresh_token == ""
+        assert snap.last_error_code == "claim_expired"
+        assert supplier_feed.supplier_freshness_state(snap, now=now) == "unverified"
+
+        # Case 2: Claim expires BETWEEN fetch and publish -> claim cleared + unverified.
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(
+            last_error_code="", last_attempted_at=None
+        )
+        job2 = supplier_feed.enqueue_supplier_refresh("primary")
+
+        def expire_during_fetch(**kw: Any) -> UpstreamResponse:
+            SupplierSnapshot.objects.filter(pk=snap.pk).update(
+                refresh_expires_at=timezone.now() - datetime.timedelta(seconds=2)
+            )
+            return UpstreamResponse(status=200, body=_envelope([_prod(1)]))
+
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products", expire_during_fetch
+        )
+        assert supplier_feed.run_supplier_refresh_job(job2.pk) is None
+        snap.refresh_from_db()
+        assert snap.refresh_token == ""
+        assert snap.last_error_code == "claim_expired"
+        assert supplier_feed.supplier_freshness_state(snap) == "unverified"
+
+        # Case 3: Another newer job owns a live replacement claim -> old expired job preserves it.
+        live_replacement_token = "replacement-claim-xyz"  # noqa: S105
+        future_exp = timezone.now() + datetime.timedelta(seconds=90)
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(
+            refresh_token=live_replacement_token,
+            refresh_expires_at=future_exp,
+            last_error_code="",
+        )
+        stale_job = SupplierRefreshJob.objects.create(
+            supplier=snap,
+            token="old-superseded-claim",  # noqa: S106
+            status=SupplierRefreshJob.Status.QUEUED,
+        )
+        assert supplier_feed.run_supplier_refresh_job(stale_job.pk) is None
+        snap.refresh_from_db()
+        assert snap.refresh_token == live_replacement_token
+        assert snap.last_error_code == ""
+
+    def test_manual_profile_creation_reserves_all_configured_api_slots(
+        self, settings: Any
+    ) -> None:
+        from django.core.exceptions import ValidationError
+
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-c": {
+                "profile_key": "shop-c",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://c.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-c",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-c-2": {
+                "profile_key": "shop-c-2",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://c2.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-c2",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "supplier": {
+                "profile_key": "supplier",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://s.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-s",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+        created_c = supplier_feed.create_supplier(
+            display_name="Shop C", kind=SupplierSnapshot.Kind.TELEGRAM_BOT
+        )
+        assert created_c.key not in {"shop-c", "shop-c-2", "supplier"}
+        assert created_c.catalog_mode == SupplierSnapshot.CatalogMode.MANUAL
+        assert supplier_feed.is_api_configured_for(created_c.key) is False
+
+        created_fa = supplier_feed.create_supplier(
+            display_name="تأمین‌کننده فارسی", kind=SupplierSnapshot.Kind.MANUAL
+        )
+        assert created_fa.key not in {"shop-c", "shop-c-2", "supplier"}
+        assert created_fa.catalog_mode == SupplierSnapshot.CatalogMode.MANUAL
+
+        with pytest.raises(ValidationError):
+            supplier_feed.create_supplier(
+                display_name="Explicit", kind=SupplierSnapshot.Kind.MANUAL, key="shop-c"
+            )
+
+    def test_stale_drop_confirmation_rejected_even_on_small_drop(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _configure_primary(settings)
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=_envelope([_prod(i) for i in range(1, 26)])),
+        )
+        supplier_feed.refresh_snapshot(key="primary")
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        # Trigger drop warning to mint a confirmation token.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=_envelope([_prod(1)])),
+        )
+        with pytest.raises(supplier_feed.SupplierFeedError):
+            supplier_feed.refresh_snapshot(key="primary")
+        snap = SupplierSnapshot.objects.get(key="primary")
+        token = supplier_feed.drop_warning_token(snap)
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+
+        job = supplier_feed.enqueue_supplier_refresh("primary", confirm_drop_token=token)
+        # Mutate warning revision AFTER enqueue, then return 20 items (only a 20% drop!).
+        SupplierSnapshot.objects.filter(key="primary").update(
+            last_error_at=timezone.now() + datetime.timedelta(seconds=10)
+        )
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=_envelope([_prod(i) for i in range(1, 21)])),
+        )
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+        job.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "stale_drop_confirmation"
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 25
+
+        # Ordinary unconfirmed refresh with 25 -> 20 still succeeds.
+        SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+        job_ok = supplier_feed.enqueue_supplier_refresh("primary")
+        assert supplier_feed.run_supplier_refresh_job(job_ok.pk) is not None
+        assert SupplierSnapshot.objects.get(key="primary").item_count == 20
+
+    def test_empty_stock_only_baseline_inferred_oos_from_unknown_and_restock_badge_expiry(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            "stock-shop": {
+                "profile_key": "stock-shop",
+                "adapter": "paginated_catalog_v1",
+                "products_url": "https://stock.example/v1/items",
+                "balance_url": "",
+                "api_key": "key-stock",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "in_stock_only",
+            }
+        }
+        # Refresh 1: empty valid in_stock_only baseline.
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(
+                status=200,
+                body=json.dumps({"items": [], "has_more": False, "total": 0}).encode(),
+            ),
+        )
+        snap = supplier_feed.refresh_snapshot(key="stock-shop")
+        assert snap.last_diff_summary["baseline"] is True
+        assert not SupplierItemChange.objects.filter(supplier=snap).exists()
+
+        # Refresh 2: an offer arrives (stock unknown) -> NOT baseline, logs ADDED!
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(last_attempted_at=None)
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(
+                status=200,
+                body=json.dumps(
+                    {
+                        "items": [{"id": "s-1", "name": "ChatGPT Offer", "price": "4", "currency": "USD"}],
+                        "has_more": False,
+                        "total": 1,
+                    }
+                ).encode(),
+            ),
+        )
+        snap = supplier_feed.refresh_snapshot(key="stock-shop")
+        assert snap.last_diff_summary["baseline"] is False
+        assert SupplierItemChange.objects.filter(
+            supplier=snap, product_id="s-1", kind=SupplierItemChange.Kind.ADDED
+        ).exists()
+
+        # Refresh 3: item disappears -> inferred OOS from unknown IS logged!
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(last_attempted_at=None)
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(
+                status=200,
+                body=json.dumps({"items": [], "has_more": False, "total": 0}).encode(),
+            ),
+        )
+        supplier_feed.refresh_snapshot(key="stock-shop")
+        assert SupplierItemChange.objects.filter(
+            supplier=snap,
+            product_id="s-1",
+            kind=SupplierItemChange.Kind.OUT_OF_STOCK,
+            inferred=True,
+            old_stock_status="unknown",
+        ).exists()
+
+        # Refresh 4: item comes back in stock -> RESTOCKED logged + offer serializer surfaces cue!
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(last_attempted_at=None)
+        monkeypatch.setattr(
+            "apps.catalog.supplier_feed.fetch_upstream_products",
+            lambda **kw: UpstreamResponse(
+                status=200,
+                body=json.dumps(
+                    {
+                        "items": [
+                            {
+                                "id": "s-1",
+                                "name": "ChatGPT Offer",
+                                "price": "4",
+                                "currency": "USD",
+                                "available": 5,
+                            }
+                        ],
+                        "has_more": False,
+                        "total": 1,
+                    }
+                ).encode(),
+            ),
+        )
+        supplier_feed.refresh_snapshot(key="stock-shop")
+        item = SupplierItem.objects.select_related("supplier").get(supplier=snap, product_id="s-1")
+        ser_now = supplier_feed.serialize_supplier_item(item, rate_toman=95_000, now=timezone.now())
+        assert ser_now["change_hint"] == "restocked"
+        assert ser_now["restocked_recently"] is True
+
+        # After CHANGE_HINT_TTL (8 days later), offer badge expires while 90d history stays!
+        future = timezone.now() + datetime.timedelta(days=8)
+        ser_old = supplier_feed.serialize_supplier_item(item, rate_toman=95_000, now=future)
+        assert ser_old["change_hint"] == ""
+        assert ser_old["restocked_recently"] is False
+        assert SupplierItemChange.objects.filter(
+            supplier=snap, product_id="s-1", kind=SupplierItemChange.Kind.RESTOCKED
+        ).exists()
