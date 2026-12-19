@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.catalog import supplier_feed
+from apps.catalog.models import SupplierItem
 
 
 def _escape_terminal_text(value: Any) -> str:
@@ -68,7 +69,15 @@ class Command(BaseCommand):
         read_parser.add_argument(
             "--sort",
             default="supplier",
-            choices=["supplier", "sold", "price_asc", "price_desc", "stock", "name"],
+            choices=[
+                "supplier",
+                "cheapest_available",
+                "sold",
+                "price_asc",
+                "price_desc",
+                "stock",
+                "name",
+            ],
         )
         read_parser.add_argument("--rate", default=None)
         read_parser.add_argument("--limit", type=int, default=0)
@@ -78,6 +87,7 @@ class Command(BaseCommand):
             "refresh",
             help="Fetch a fresh snapshot from the configured supplier endpoint.",
         )
+        refresh_parser.add_argument("--supplier", default=supplier_feed.SNAPSHOT_KEY)
         refresh_parser.add_argument(
             "--allow-drop",
             action="store_true",
@@ -92,7 +102,9 @@ class Command(BaseCommand):
             self._handle_refresh(options)
 
     def _handle_read(self, options: dict[str, Any]) -> None:
-        snapshot = supplier_feed.get_snapshot(key=options["supplier"])
+        target = str(options["supplier"])
+        supplier_feed.reconcile_legacy_rate_if_needed()
+        supplier_feed.reconcile_legacy_snapshots_if_needed()
         use_override = options["rate"] is not None
         rate_override: int | None = None
         if use_override:
@@ -101,30 +113,128 @@ class Command(BaseCommand):
             except ValidationError as exc:
                 raise CommandError(" ".join(exc.messages)) from None
 
-        items, _ = supplier_feed.query_snapshot_items(
-            snapshot,
-            section=options["section"],
-            q=options["search"],
-            stock=options["stock"],
-            warranty=options["warranty"],
-            product_type=options["product_type"],
-            sort=options["sort"],
-            rate_override=rate_override,
-            use_rate_override=use_override,
-        )
-        limit = int(options["limit"] or 0)
-        if limit > 0:
-            items = items[:limit]
+        if target == "all":
+            effective_rate = (
+                rate_override if use_override else supplier_feed.get_shared_usdt_rate()
+            )
+            qs, _ = supplier_feed.query_supplier_items(
+                supplier_keys=None,
+                section=options["section"],
+                q=options["search"],
+                stock=options["stock"],
+                warranty=options["warranty"],
+                product_type=options["product_type"],
+                sort=options["sort"],
+            )
+            limit = int(options["limit"] or 0)
+            if limit > 0:
+                qs = qs[:limit]
+            items = [
+                supplier_feed.serialize_supplier_item(row, rate_toman=effective_rate) for row in qs
+            ]
+            if options["as_json"]:
+                payload = {
+                    "supplier": "all",
+                    "matched_count": len(items),
+                    "usdt_rate_toman": effective_rate,
+                    "items": [
+                        {
+                            "supplier_key": it["supplier_key"],
+                            "product_id": it["product_id"],
+                            "source_index": it["source_index"],
+                            "name": it["name"],
+                            "description": it["description"],
+                            "product_type": it["product_type"],
+                            "price_amount": it["price_amount"],
+                            "price_currency": it["price_currency"],
+                            "usd_equivalent_price": it["usd_equivalent_price"],
+                            "estimated_toman": it["estimated_toman"],
+                            "stock_status": it["stock_status"],
+                            "stock_inferred_oos": it["stock_inferred_oos"],
+                            "available": it["available"],
+                            "sold": it["sold"],
+                            "section_key": it["section_key"],
+                            "warranty_bucket": it["warranty_bucket"],
+                            "warranty_min_days": it["warranty_min_days"],
+                            "warranty_summary": it["warranty_summary"],
+                            "freshness": it["supplier_freshness"],
+                            "promotions": it["promotions"],
+                            "purchase_requirements": it["purchase_requirements"],
+                        }
+                        for it in items
+                    ],
+                }
+                self.stdout.write(json.dumps(payload, ensure_ascii=True))
+                return
+            if not items:
+                self.stdout.write("No cached supplier items.")
+                return
+            _write_human_line(
+                self.stdout,
+                f"Offers: matched {len(items)}, rate={effective_rate or 'unset'}",
+            )
+            for it in items:
+                est = (
+                    f" (~{it['estimated_toman']:,} toman)"
+                    if it["estimated_toman"] is not None
+                    else ""
+                )
+                stock = (
+                    str(it["available"])
+                    if it["stock_status"] == "in_stock" and it["available"] is not None
+                    else _escape_terminal_text(it["stock_status"])
+                )
+                _write_human_line(
+                    self.stdout,
+                    f"{_escape_terminal_text(it['supplier_key'])} | "
+                    f"{_escape_terminal_text(it['product_id'])} | {it['section_key']} | "
+                    f"{_escape_terminal_text(it['price_display'])}{est} | stock={stock} | "
+                    f"freshness={it['supplier_freshness']} | warranty={it['warranty_bucket']} | "
+                    f"{_escape_terminal_text(it['name'])}",
+                )
+            return
 
+        snapshot = supplier_feed.get_snapshot(key=target)
         effective_rate = (
             rate_override
             if use_override
-            else (
-                int(snapshot.usdt_rate_toman)
-                if snapshot is not None and snapshot.usdt_rate_toman is not None
-                else None
-            )
+            else supplier_feed.get_shared_usdt_rate()
         )
+        has_normalized = (
+            snapshot is not None
+            and SupplierItem.objects.filter(supplier=snapshot, is_active=True).exists()
+        )
+        if has_normalized:
+            qs, _ = supplier_feed.query_supplier_items(
+                supplier_keys=[target],
+                section=options["section"],
+                q=options["search"],
+                stock=options["stock"],
+                warranty=options["warranty"],
+                product_type=options["product_type"],
+                sort=options["sort"],
+            )
+            limit = int(options["limit"] or 0)
+            if limit > 0:
+                qs = qs[:limit]
+            items = [
+                supplier_feed.serialize_supplier_item(row, rate_toman=effective_rate) for row in qs
+            ]
+        else:
+            items, _ = supplier_feed.query_snapshot_items(
+                snapshot,
+                section=options["section"],
+                q=options["search"],
+                stock=options["stock"],
+                warranty=options["warranty"],
+                product_type=options["product_type"],
+                sort=options["sort"],
+                rate_override=rate_override,
+                use_rate_override=use_override,
+            )
+            limit = int(options["limit"] or 0)
+            if limit > 0:
+                items = items[:limit]
 
         if options["as_json"]:
             payload = {
@@ -164,7 +274,7 @@ class Command(BaseCommand):
             self.stdout.write(json.dumps(payload, ensure_ascii=True))
             return
 
-        if snapshot is None or not snapshot.items:
+        if snapshot is None or (not snapshot.items and not has_normalized):
             self.stdout.write("No cached supplier snapshot.")
             return
         _write_human_line(
@@ -186,13 +296,54 @@ class Command(BaseCommand):
             _write_human_line(
                 self.stdout,
                 f"{_escape_terminal_text(item['product_id'])} | {item['section_key']} | "
-                f"${item['price_amount']}{est} | stock={stock} | "
+                f"{_escape_terminal_text(item.get('price_display') or ('$' + item['price_amount']))}{est} | stock={stock} | "
                 f"warranty={item['warranty_bucket']} | {_escape_terminal_text(item['name'])}",
             )
 
     def _handle_refresh(self, options: dict[str, Any]) -> None:
+        target = str(options["supplier"])
+        if target == "all":
+            results: list[dict[str, Any]] = []
+            for key in supplier_feed.list_configured_keys():
+                try:
+                    snap = supplier_feed.refresh_snapshot(
+                        key=key, allow_drop=bool(options["allow_drop"])
+                    )
+                    results.append(
+                        {
+                            "supplier": key,
+                            "ok": True,
+                            "item_count": snap.item_count,
+                            "currency": snap.currency,
+                        }
+                    )
+                except supplier_feed.SupplierFeedError as exc:
+                    results.append(
+                        {
+                            "supplier": key,
+                            "ok": False,
+                            "error_code": exc.code,
+                            "wait_seconds": exc.wait_seconds,
+                        }
+                    )
+            if options["as_json"]:
+                self.stdout.write(json.dumps({"results": results}, ensure_ascii=True))
+                return
+            for entry in results:
+                if entry["ok"]:
+                    self.stdout.write(
+                        f"Refreshed {entry['supplier']}: {entry['item_count']} items ({entry['currency']})."
+                    )
+                else:
+                    self.stdout.write(
+                        f"Failed {entry['supplier']}: [{entry['error_code']}]"
+                    )
+            return
+
         try:
-            snapshot = supplier_feed.refresh_snapshot(allow_drop=bool(options["allow_drop"]))
+            snapshot = supplier_feed.refresh_snapshot(
+                key=target, allow_drop=bool(options["allow_drop"])
+            )
         except supplier_feed.SupplierFeedError as exc:
             wait = f" (wait {exc.wait_seconds}s)" if exc.wait_seconds else ""
             raise CommandError(f"Supplier refresh failed [{exc.code}]{wait}") from None
@@ -200,6 +351,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 json.dumps(
                     {
+                        "supplier": target,
                         "fetched_at": (
                             snapshot.fetched_at.isoformat() if snapshot.fetched_at else None
                         ),

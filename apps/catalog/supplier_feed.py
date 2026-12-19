@@ -1,8 +1,9 @@
-"""Read-only supplier catalog snapshot service, validation, and derivation.
+"""Read-only multi-supplier catalog service, validation, diff history, and query layer.
 
-Keeps one last-known-good `SupplierSnapshot` row in PostgreSQL. Network calls
-run inside a short-lived stdlib subprocess (`_supplier_fetch.py`) with zero
-database access and a hard wall-clock deadline below the web worker's timeout.
+Keeps normalized `SupplierItem` rows, per-item `SupplierItemChange` history,
+shared `SupplierSettings`, and dual-written USD-only `SupplierSnapshot` fields in
+PostgreSQL. Network calls run inside a short-lived stdlib subprocess
+(`_supplier_fetch.py`) with zero database access and bounded wall-clock deadlines.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import re
 import secrets
 import subprocess  # nosec B404
 import sys
+import time
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -27,24 +29,49 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.db.models.functions import Collate, Lower, Replace
 from django.utils import timezone
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog.models import SupplierSnapshot, encode_private_avatar
+from apps.catalog.models import (
+    SupplierItem,
+    SupplierItemChange,
+    SupplierRefreshJob,
+    SupplierSettings,
+    SupplierSnapshot,
+    encode_private_avatar,
+)
+from apps.catalog.supplier_adapters import (
+    BALANCE_FETCH_TIMEOUT_SECONDS,
+    MAX_PRICE_USD,
+    MAX_RESPONSE_BYTES,
+    MAX_SOLD_OR_STOCK,
+    TOTAL_FETCH_DEADLINE_SECONDS,
+    USD_EQUIVALENT_CURRENCIES,
+    AdapterCatalogResult,
+    NormalizedSupplierItem,
+    SupplierAdapterError,
+    SupplierConnection,
+    UpstreamResponse,
+    WalletBalanceResult,
+    get_adapter,
+)
 from apps.core import formatting
 
 logger = logging.getLogger(__name__)
 
 SNAPSHOT_KEY = "primary"
 COOLDOWN_SECONDS = 20
-CLAIM_TTL_SECONDS = 60
-MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+CLAIM_TTL_SECONDS = 120
+STALE_AFTER = timedelta(hours=6)
+HISTORY_RETENTION_DAYS = 90
+MAX_QUERY_CODEPOINTS = 120
 FALLBACK_RETRY_AFTER_SECONDS = 60
 MAX_RETRY_AFTER_SECONDS = 30 * 86_400
-MAX_PRICE_USD = Decimal("1000000")
 MAX_ITEM_COUNT_DROP_FLOOR = 20
-MAX_SOLD_OR_STOCK = 100_000_000
+DIFF_HIGHLIGHT_LIMIT = 10
 
 _EMPTY_CLAIM = ""
 _FETCH_SCRIPT = Path(__file__).with_name("_supplier_fetch.py")
@@ -92,6 +119,8 @@ ERROR_MESSAGES: dict[str, Any] = {
     "claim_expired": _("زمان بروزرسانی تمام شد و نتیجه ذخیره نشد. دوباره امتحان کنید."),
     "refresh_in_progress": _("بروزرسانی دیگری در حال اجرا است. چند ثانیه دیگر صفحه را ببینید."),
     "cooldown": _("به‌تازگی درخواست بروزرسانی فرستاده شده است. چند ثانیه صبر کنید."),
+    "queue_unavailable": _("صف بروزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."),
+    "worker_interrupted": _("پردازشگر بروزرسانی ناتمام متوقف شد. دوباره امتحان کنید."),
 }
 
 # Approximate topic sections derived from product names (in display order).
@@ -212,7 +241,18 @@ PRODUCT_TYPE_LABELS: dict[str, Any] = {
     "account": _("اکانت آماده"),
     "slot": _("اسلات / دعوت به تیم"),
     "upgrade_account": _("ارتقای اکانت"),
+    "manual": _("سفارش دستی / تحویل با اطلاعات"),
+    "code": _("کد / لایسنس"),
 }
+
+ACCESS_TYPE_LABELS: dict[str, Any] = {
+    "private": _("اختصاصی"),
+    "shared": _("اشتراکی"),
+    "family_invite": _("دعوت خانواده"),
+    "upgrade": _("ارتقا روی اکانت مشتری"),
+}
+
+CHANGE_KIND_LABELS: dict[str, Any] = dict(SupplierItemChange.Kind.choices)
 
 STOCK_LABELS: dict[str, Any] = {
     "in_stock": _("موجود"),
@@ -277,11 +317,16 @@ _EXCLUSION_RE = re.compile(
     r"|loss\s+of\s+benefits\s+and\s+no\s+warranty)\b",
     re.I,
 )
+_MISUSE_NOUN_FOLLOW = (
+    r"(?!\s+(?:violat\w*|abuse\w*|misuse\w*|delet\w*|shar\w*|chang\w*"
+    r"|login|access|info\w*|detail\w*|breach\w*|tamper\w*))"
+)
 _WHOLE_OFFER_DENIAL_RE = re.compile(
     r"\b(?:no\s+warranty|without\s+warranty|not\s+warrant(?:ied|ed)|not\s+covered)\s+"
     r"(?:for|on|of)\s+(?:(?:this|the|these|all|any|purchased|entire|whole)\s+)*"
     r"(?:products?|items?|plans?|packages?|orders?|purchases?|subscriptions?|"
-    r"services?|accounts?|slots?|offers?|all|any|everything|anything|it|this|that)\b",
+    r"services?|accounts?|slots?|offers?|all|any|everything|anything|it|this|that)\b"
+    + _MISUSE_NOUN_FOLLOW,
     re.I,
 )
 _MISUSE_CAVEAT_RE = re.compile(
@@ -289,6 +334,8 @@ _MISUSE_CAVEAT_RE = re.compile(
     r"|prohibit\w*|forbidden|forgot\w*|forget\w*|voluntar\w*"
     r"|frequent\s+(?:access|login)|multiple\s+devices?|too\s+many\s+devices?"
     r"|changing\s+(?:the\s+)?(?:password|email|2fa|region)|changes\s+account\s+information"
+    r"|change[sd]?\s+(?:the\s+)?(?:password|email|2fa|region|account\s+information)"
+    r"|(?:password|email|2fa|region)\s+(?:is\s+|was\s+|got\s+)?changed"
     r"|leaving\s+(?:the\s+)?(?:family|group)|leave\s+(?:the\s+)?(?:family|group)"
     r"|unused\s+(?:videos?|balance|credits?)|region\s+errors?|eligibilit\w*"
     r"|customer\s+cards?|payment\s+methods?|third[- ]party|wrong\s+pass"
@@ -469,14 +516,6 @@ _DURATION_WARRANTY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bbh\s*(\d+)\s*([hdmy])\b", re.I), "unit"),
 )
 _WARRANTY_LINE_RE = re.compile(r"warranty|bảo\s*hành|\bbh\b", re.I)
-
-
-@dataclass(frozen=True)
-class UpstreamResponse:
-    status: int = 0
-    body: bytes = b""
-    retry_after: str = ""
-    error_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -995,14 +1034,60 @@ def get_supplier_avatar(key: str) -> tuple[bytes, str] | None:
     return bytes(raw_data), str(mime)
 
 
+def configured_connections() -> dict[str, SupplierConnection]:
+    """Return all configured read-only supplier connections keyed by exact `SupplierSnapshot.key`."""
+    raw_map = getattr(settings, "SUPPLIER_CONNECTIONS", None)
+    connections: dict[str, SupplierConnection] = {}
+    if isinstance(raw_map, dict):
+        for profile_key, entry in raw_map.items():
+            if not isinstance(entry, dict):
+                continue
+            url = str(entry.get("products_url", "") or "").strip()
+            api_key = str(entry.get("api_key", "") or "").strip()
+            adapter = str(entry.get("adapter", "") or "").strip()
+            if not (profile_key and url and api_key and adapter):
+                continue
+            connections[str(profile_key)] = SupplierConnection(
+                profile_key=str(profile_key),
+                adapter=adapter,
+                products_url=url,
+                balance_url=str(entry.get("balance_url", "") or "").strip(),
+                api_key=api_key,
+                auth_header=str(entry.get("auth_header", "") or "X-Api-Key").strip(),
+                auth_scheme=str(entry.get("auth_scheme", "") or "header").strip().lower(),
+                catalog_mode=str(entry.get("catalog_mode", "") or "full").strip().lower(),
+            )
+
+    if SNAPSHOT_KEY not in connections:
+        legacy_url = str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
+        legacy_key = str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
+        if legacy_url and legacy_key:
+            connections[SNAPSHOT_KEY] = SupplierConnection(
+                profile_key=SNAPSHOT_KEY,
+                adapter="buyer_envelope_v2",
+                products_url=legacy_url,
+                balance_url=str(getattr(settings, "SUPPLIER_BALANCE_URL", "") or "").strip(),
+                api_key=legacy_key,
+                auth_header=str(
+                    getattr(settings, "SUPPLIER_API_KEY_HEADER", "X-Api-Key") or "X-Api-Key"
+                ).strip(),
+                auth_scheme="header",
+                catalog_mode="full",
+            )
+    return connections
+
+
+def get_connection_for(key: str) -> SupplierConnection | None:
+    return configured_connections().get(key)
+
+
+def list_configured_keys() -> list[str]:
+    return list(configured_connections().keys())
+
+
 def is_api_configured_for(key: str) -> bool:
-    """Only the primary `.env`-bound supplier slot may execute live HTTP fetches."""
-    if key != SNAPSHOT_KEY:
-        return False
-    return bool(
-        str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
-        and str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
-    )
+    """True when the exact profile key is bound to a configured `.env` supplier slot."""
+    return get_connection_for(key) is not None
 
 
 def _clean_profile_text(raw: str, *, max_len: int, field_label: Any, required: bool = False) -> str:
@@ -1079,6 +1164,7 @@ def create_supplier(
         avatar_data, avatar_mime, avatar_sha256 = encode_private_avatar(avatar)
 
     existing_count = SupplierSnapshot.objects.count()
+    shared_rate = get_shared_usdt_rate()
     row = SupplierSnapshot(
         key=cleaned_key,
         display_name=clean_name,
@@ -1090,6 +1176,10 @@ def create_supplier(
         avatar_data=avatar_data,
         avatar_mime=avatar_mime,
         avatar_sha256=avatar_sha256,
+        usdt_rate_toman=Decimal(shared_rate) if shared_rate is not None else None,
+        catalog_mode=SupplierSnapshot.CatalogMode.MANUAL
+        if not is_api_configured_for(cleaned_key)
+        else SupplierSnapshot.CatalogMode.FULL,
         sort_order=(existing_count + 1) * 10,
     )
     row.full_clean()
@@ -1145,8 +1235,17 @@ def update_supplier_profile(
         row.full_clean(
             exclude=[
                 "avatar_data",
+                "catalog_mode",
                 "usdt_rate_toman",
+                "wallet_balance_amount",
+                "wallet_balance_currency",
+                "wallet_secondary_amount",
+                "wallet_secondary_currency",
+                "wallet_checked_at",
+                "wallet_error_code",
                 "items",
+                "items_synced_at",
+                "last_diff_summary",
                 "item_count",
                 "currency",
                 "source_lang",
@@ -1163,13 +1262,264 @@ def update_supplier_profile(
         return row
 
 
-def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
-    """Persist only `usdt_rate_toman` under row lock so concurrent refreshes stay intact."""
-    with transaction.atomic():
-        row = _get_or_create_locked_snapshot(key)
-        row.usdt_rate_toman = Decimal(rate_toman) if rate_toman is not None else None
-        row.save(update_fields=["usdt_rate_toman"])
+def _get_or_create_locked_settings() -> SupplierSettings:
+    row = SupplierSettings.objects.select_for_update().filter(id=1).first()
+    if row is not None:
         return row
+    try:
+        with transaction.atomic():
+            SupplierSettings.objects.create(id=1)
+    except IntegrityError:
+        pass
+    return SupplierSettings.objects.select_for_update().get(id=1)
+
+
+def reconcile_legacy_rate_if_needed() -> SupplierSettings:
+    """Preserve rate edits written to `SupplierSnapshot.usdt_rate_toman` by an older release."""
+    settings_row = SupplierSettings.objects.filter(id=1).first()
+    if settings_row is not None and settings_row.mirrored_rate_synced:
+        mirrored = settings_row.mirrored_usdt_rate_toman
+        if mirrored is None:
+            diverged_qs = SupplierSnapshot.objects.filter(usdt_rate_toman__isnull=False)
+        else:
+            # Ignore brand-new unfetched manual rows created with NULL rate so they
+            # never wipe out the shop's shared rate; still detect a cleared fetched row.
+            diverged_qs = SupplierSnapshot.objects.filter(
+                (Q(usdt_rate_toman__isnull=False) & ~Q(usdt_rate_toman=mirrored))
+                | (
+                    Q(usdt_rate_toman__isnull=True)
+                    & Q(key=SNAPSHOT_KEY)
+                    & Q(fetched_at__isnull=False)
+                )
+            )
+        diverged = (
+            diverged_qs.annotate(
+                _primary_rank=Case(
+                    When(key=SNAPSHOT_KEY, then=Value(0)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("_primary_rank", F("fetched_at").desc(nulls_last=True), "sort_order", "id")
+            .values_list("usdt_rate_toman", flat=True)
+            .first()
+        )
+        if not diverged_qs.exists():
+            return settings_row
+        with transaction.atomic():
+            locked = _get_or_create_locked_settings()
+            locked.usdt_rate_toman = diverged
+            locked.mirrored_usdt_rate_toman = diverged
+            locked.mirrored_rate_synced = True
+            locked.save(
+                update_fields=["usdt_rate_toman", "mirrored_usdt_rate_toman", "mirrored_rate_synced"]
+            )
+            SupplierSnapshot.objects.update(usdt_rate_toman=diverged)
+            return locked
+
+    # First-time initialization (or fresh test DB without 0057 row yet): pick primary first.
+    primary_rate = (
+        SupplierSnapshot.objects.filter(key=SNAPSHOT_KEY, usdt_rate_toman__isnull=False)
+        .values_list("usdt_rate_toman", flat=True)
+        .first()
+    )
+    if primary_rate is not None:
+        chosen = primary_rate
+    else:
+        chosen = (
+            SupplierSnapshot.objects.filter(usdt_rate_toman__isnull=False)
+            .order_by(F("fetched_at").desc(nulls_last=True), "sort_order", "id")
+            .values_list("usdt_rate_toman", flat=True)
+            .first()
+        )
+    with transaction.atomic():
+        locked = _get_or_create_locked_settings()
+        locked.usdt_rate_toman = chosen
+        locked.mirrored_usdt_rate_toman = chosen
+        locked.mirrored_rate_synced = True
+        locked.save(
+            update_fields=["usdt_rate_toman", "mirrored_usdt_rate_toman", "mirrored_rate_synced"]
+        )
+        if SupplierSnapshot.objects.exists():
+            SupplierSnapshot.objects.update(usdt_rate_toman=chosen)
+        return locked
+
+
+def get_shared_usdt_rate() -> int | None:
+    """Return the shared shop USDT-to-toman reference rate, reconciling rollback edits if any."""
+    row = reconcile_legacy_rate_if_needed()
+    return int(row.usdt_rate_toman) if row.usdt_rate_toman is not None else None
+
+
+def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
+    """Persist the shared USDT rate and mirror it to `SupplierSnapshot` for rollback safety."""
+    value = Decimal(rate_toman) if rate_toman is not None else None
+    with transaction.atomic():
+        row = _get_or_create_locked_settings()
+        row.usdt_rate_toman = value
+        row.mirrored_usdt_rate_toman = value
+        row.mirrored_rate_synced = True
+        row.save(
+            update_fields=[
+                "usdt_rate_toman",
+                "mirrored_usdt_rate_toman",
+                "mirrored_rate_synced",
+                "updated_at",
+            ]
+        )
+        SupplierSnapshot.objects.update(usdt_rate_toman=value)
+        return row
+
+
+def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
+    """Compatibility wrapper updating the shared rate and ensuring `key` exists."""
+    with transaction.atomic():
+        snap = _get_or_create_locked_snapshot(key)
+        value = Decimal(rate_toman) if rate_toman is not None else None
+        settings_row = _get_or_create_locked_settings()
+        settings_row.usdt_rate_toman = value
+        settings_row.mirrored_usdt_rate_toman = value
+        settings_row.mirrored_rate_synced = True
+        settings_row.save(
+            update_fields=[
+                "usdt_rate_toman",
+                "mirrored_usdt_rate_toman",
+                "mirrored_rate_synced",
+                "updated_at",
+            ]
+        )
+        SupplierSnapshot.objects.update(usdt_rate_toman=value)
+        snap.usdt_rate_toman = value
+        return snap
+
+
+def _duration_label_from_requirements(reqs: dict[str, Any]) -> str:
+    allowed = reqs.get("allowed_months")
+    if isinstance(allowed, list) and allowed:
+        valid = [m for m in allowed if isinstance(m, int) and not isinstance(m, bool) and m > 0]
+        if valid:
+            if len(valid) == 1:
+                return f"{valid[0]}m"
+            return f"{min(valid)}-{max(valid)}m"
+    return ""
+
+
+def _legacy_snapshot_to_normalized(snapshot: SupplierSnapshot) -> list[NormalizedSupplierItem]:
+    raw_items = snapshot.items if isinstance(snapshot.items, list) else []
+    valid_stock = {"in_stock", "manual", "out_of_stock", "unknown"}
+    out: list[NormalizedSupplierItem] = []
+    seen: set[str] = set()
+    for idx, raw in enumerate(raw_items):
+        if not isinstance(raw, dict):
+            continue
+        product_id = str(raw.get("product_id", "")).strip()[:128]
+        name = str(raw.get("name", "")).strip()[:500]
+        if not product_id or not name or product_id in seen:
+            continue
+        seen.add(product_id)
+        try:
+            price_dec = Decimal(str(raw.get("price_amount", "0")).strip())
+        except InvalidOperation:
+            continue
+        if not price_dec.is_finite() or price_dec < 0:
+            continue
+        price_str = format(price_dec.normalize(), "f")
+        if "." in price_str:
+            price_str = price_str.rstrip("0").rstrip(".") or "0"
+        currency = str(raw.get("price_currency") or snapshot.currency or "USD").strip().upper()[:12]
+        stock_status = str(raw.get("stock_status", "unknown")).strip()
+        if stock_status not in valid_stock:
+            stock_status = "unknown"
+        raw_avail = raw.get("available")
+        available = (
+            raw_avail
+            if isinstance(raw_avail, int) and not isinstance(raw_avail, bool) and raw_avail >= 0
+            else None
+        )
+        raw_sold = raw.get("sold", 0)
+        sold = (
+            raw_sold
+            if isinstance(raw_sold, int) and not isinstance(raw_sold, bool) and raw_sold >= 0
+            else 0
+        )
+        raw_index = raw.get("source_index", idx)
+        source_index = (
+            raw_index
+            if isinstance(raw_index, int) and not isinstance(raw_index, bool) and raw_index >= 0
+            else idx
+        )
+        raw_reqs = raw.get("purchase_requirements")
+        reqs: dict[str, Any] = raw_reqs if isinstance(raw_reqs, dict) else {}
+        raw_promos = raw.get("promotions")
+        promos: list[dict[str, Any]] = raw_promos if isinstance(raw_promos, list) else []
+        fixed_qty = reqs.get("quantity_fixed")
+        min_qty = (
+            fixed_qty
+            if isinstance(fixed_qty, int) and not isinstance(fixed_qty, bool) and fixed_qty >= 1
+            else 1
+        )
+        out.append(
+            NormalizedSupplierItem(
+                product_id=product_id,
+                source_index=source_index,
+                name=name,
+                description=str(raw.get("description", "") or ""),
+                product_type=str(raw.get("product_type", "") or "").strip()[:64],
+                price_amount=price_str,
+                price_currency=currency,
+                usd_equivalent_price=price_str if currency in USD_EQUIVALENT_CURRENCIES else None,
+                stock_status=stock_status,
+                available=available,
+                sold=sold,
+                duration_label=_duration_label_from_requirements(reqs),
+                min_quantity=min_qty,
+                promotions=promos,
+                purchase_requirements=reqs,
+            )
+        )
+    return out
+
+
+def reconcile_legacy_snapshots_if_needed() -> int:
+    """Import any `SupplierSnapshot.items` refreshed by an older release during a rollback."""
+    stale_ids = list(
+        SupplierSnapshot.objects.filter(fetched_at__isnull=False)
+        .filter(Q(items_synced_at__isnull=True) | Q(fetched_at__gt=F("items_synced_at")))
+        .values_list("pk", flat=True)
+    )
+    if not stale_ids:
+        return 0
+    synced = 0
+    for snap_id in stale_ids:
+        with transaction.atomic():
+            row = SupplierSnapshot.objects.select_for_update().filter(pk=snap_id).first()
+            if (
+                row is None
+                or row.fetched_at is None
+                or (row.items_synced_at is not None and row.fetched_at <= row.items_synced_at)
+            ):
+                continue
+            normalized = _legacy_snapshot_to_normalized(row)
+            if (
+                not normalized
+                and row.item_count > 0
+                and SupplierItem.objects.filter(supplier=row, is_active=True).exists()
+            ):
+                row.items_synced_at = row.fetched_at
+                row.save(update_fields=["items_synced_at"])
+                continue
+            _sync_normalized_items_under_lock(
+                row,
+                normalized,
+                catalog_mode="full",
+                finished=row.fetched_at,
+                refresh_job=None,
+                record_changes=False,
+            )
+            row.items_synced_at = row.fetched_at
+            row.save(update_fields=["items_synced_at"])
+            synced += 1
+    return synced
 
 
 def drop_warning_token(snapshot: SupplierSnapshot | None) -> str:
@@ -1196,19 +1546,736 @@ def _tokens_match(expected: str, submitted: str) -> bool:
     return secrets.compare_digest(expected.encode("ascii"), submitted.encode("ascii"))
 
 
-def refresh_snapshot(
+def _legacy_usd_items(items: list[NormalizedSupplierItem]) -> list[dict[str, Any]]:
+    """Build USD-only legacy `SupplierSnapshot.items` payload for rollback compatibility.
+
+    Non-USD-only items (`usd_equivalent_price is None`) are intentionally omitted so
+    a rolled-back release that treats every legacy item as USD can never render a
+    VND/RUB/EUR price as dollars or multiply it by the USDT-to-toman rate.
+    """
+    out: list[dict[str, Any]] = []
+    for item in items:
+        if item.usd_equivalent_price is None:
+            continue
+        out.append(
+            {
+                "product_id": item.product_id,
+                "source_index": item.source_index,
+                "name": item.name,
+                "description": item.description,
+                "product_type": item.product_type,
+                "price_amount": item.usd_equivalent_price,
+                "price_currency": "USD",
+                "stock_status": item.stock_status,
+                "available": item.available,
+                "sold": item.sold,
+                "promotions": item.promotions,
+                "purchase_requirements": item.purchase_requirements,
+            }
+        )
+    return out
+
+
+def _sync_normalized_items_under_lock(
+    row: SupplierSnapshot,
+    items: list[NormalizedSupplierItem],
     *,
-    allow_drop: bool = False,
-    confirm_drop_token: str | None = None,
+    catalog_mode: str,
+    finished: datetime,
+    refresh_job: SupplierRefreshJob | None,
+    record_changes: bool = True,
+) -> tuple[int, dict[str, Any]]:
+    """Upsert `SupplierItem` rows, reconcile absent offers, and log per-item changes."""
+    existing_map: dict[str, SupplierItem] = {
+        obj.product_id: obj for obj in SupplierItem.objects.filter(supplier=row)
+    }
+    is_baseline = len(existing_map) == 0
+    log_diffs = record_changes and not is_baseline
+
+    incoming_ids: set[str] = set()
+    to_create: list[SupplierItem] = []
+    to_update: list[SupplierItem] = []
+    changes_to_create: list[SupplierItemChange] = []
+    counts = {
+        "price_drops": 0,
+        "price_hikes": 0,
+        "currency_changed": 0,
+        "restocked": 0,
+        "out_of_stock": 0,
+        "added": 0,
+        "removed": 0,
+    }
+    highlights: list[dict[str, Any]] = []
+
+    def _add_highlight(
+        *,
+        kind: str,
+        product_id: str,
+        name: str,
+        old_price: str = "",
+        new_price: str = "",
+        currency: str = "",
+    ) -> None:
+        if len(highlights) < DIFF_HIGHLIGHT_LIMIT:
+            highlights.append(
+                {
+                    "kind": kind,
+                    "product_id": product_id,
+                    "name": name[:120],
+                    "old_price": old_price,
+                    "new_price": new_price,
+                    "currency": currency,
+                }
+            )
+
+    update_fields = [
+        "source_index",
+        "is_active",
+        "removed_at",
+        "name",
+        "description",
+        "search_text",
+        "price_amount",
+        "price_currency",
+        "usd_equivalent_price",
+        "secondary_price_amount",
+        "secondary_price_currency",
+        "stock_status",
+        "available",
+        "sold",
+        "stock_inferred_oos",
+        "section_key",
+        "product_type",
+        "access_type",
+        "duration_days",
+        "duration_label",
+        "min_quantity",
+        "max_quantity",
+        "region",
+        "upstream_category",
+        "warranty_bucket",
+        "warranty_min_days",
+        "warranty_summary",
+        "structured_warranty_days",
+        "promotions",
+        "purchase_requirements",
+        "previous_price_amount",
+        "previous_price_currency",
+        "price_changed_at",
+        "restocked_at",
+        "last_seen_at",
+    ]
+
+    pending_new_changes: list[tuple[str, SupplierItemChange]] = []
+
+    for item in items:
+        incoming_ids.add(item.product_id)
+        sec_key = classify_section(item.name)
+        if sec_key == "other" and item.upstream_category:
+            sec_key = classify_section(item.upstream_category)
+        warranty = resolve_warranty(
+            item.name,
+            item.description,
+            structured_days=item.structured_warranty_days,
+            structured_minutes=item.structured_warranty_minutes,
+            structured_type=item.structured_warranty_type,
+            structured_text=item.structured_warranty_text,
+        )
+        search_text = fold_for_match(f"{item.name} {item.product_id} {item.description}")
+        price_dec = Decimal(item.price_amount).quantize(Decimal("0.0001"))
+        usd_dec = (
+            Decimal(item.usd_equivalent_price).quantize(Decimal("0.0001"))
+            if item.usd_equivalent_price is not None
+            else None
+        )
+        sec_dec = (
+            Decimal(item.secondary_price_amount).quantize(Decimal("0.0001"))
+            if item.secondary_price_amount is not None
+            else None
+        )
+
+        existing = existing_map.get(item.product_id)
+        if existing is None:
+            new_obj = SupplierItem(
+                supplier=row,
+                product_id=item.product_id,
+                source_index=item.source_index,
+                is_active=True,
+                removed_at=None,
+                name=item.name,
+                description=item.description,
+                search_text=search_text,
+                price_amount=price_dec,
+                price_currency=item.price_currency,
+                usd_equivalent_price=usd_dec,
+                secondary_price_amount=sec_dec,
+                secondary_price_currency=item.secondary_price_currency,
+                stock_status=item.stock_status,
+                available=item.available,
+                sold=item.sold,
+                stock_inferred_oos=False,
+                section_key=sec_key,
+                product_type=item.product_type,
+                access_type=item.access_type,
+                duration_days=item.duration_days,
+                duration_label=item.duration_label,
+                min_quantity=item.min_quantity,
+                max_quantity=item.max_quantity,
+                region=item.region,
+                upstream_category=item.upstream_category,
+                warranty_bucket=warranty.bucket,
+                warranty_min_days=warranty.min_days,
+                warranty_summary=warranty.summary[:300],
+                structured_warranty_days=item.structured_warranty_days,
+                promotions=item.promotions,
+                purchase_requirements=item.purchase_requirements,
+                first_seen_at=finished,
+                last_seen_at=finished,
+            )
+            to_create.append(new_obj)
+            if log_diffs:
+                counts["added"] += 1
+                pending_new_changes.append(
+                    (
+                        item.product_id,
+                        SupplierItemChange(
+                            supplier=row,
+                            refresh_job=refresh_job,
+                            product_id=item.product_id,
+                            item_name=item.name,
+                            section_key=sec_key,
+                            kind=SupplierItemChange.Kind.ADDED,
+                            new_price_amount=price_dec,
+                            new_currency=item.price_currency,
+                            new_stock_status=item.stock_status,
+                            detected_at=finished,
+                        ),
+                    )
+                )
+                _add_highlight(
+                    kind="added",
+                    product_id=item.product_id,
+                    name=item.name,
+                    new_price=item.price_amount,
+                    currency=item.price_currency,
+                )
+            continue
+
+        was_active = existing.is_active
+        old_price = existing.price_amount
+        old_cur = existing.price_currency
+        old_stock = existing.stock_status
+
+        if log_diffs and not was_active:
+            counts["added"] += 1
+            changes_to_create.append(
+                SupplierItemChange(
+                    supplier=row,
+                    refresh_job=refresh_job,
+                    item=existing,
+                    product_id=item.product_id,
+                    item_name=item.name,
+                    section_key=sec_key,
+                    kind=SupplierItemChange.Kind.ADDED,
+                    new_price_amount=price_dec,
+                    new_currency=item.price_currency,
+                    old_stock_status=old_stock,
+                    new_stock_status=item.stock_status,
+                    detected_at=finished,
+                )
+            )
+            _add_highlight(
+                kind="added",
+                product_id=item.product_id,
+                name=item.name,
+                new_price=item.price_amount,
+                currency=item.price_currency,
+            )
+        elif log_diffs and was_active:
+            if old_cur != item.price_currency:
+                existing.previous_price_amount = old_price
+                existing.previous_price_currency = old_cur
+                existing.price_changed_at = finished
+                counts["currency_changed"] += 1
+                changes_to_create.append(
+                    SupplierItemChange(
+                        supplier=row,
+                        refresh_job=refresh_job,
+                        item=existing,
+                        product_id=item.product_id,
+                        item_name=item.name,
+                        section_key=sec_key,
+                        kind=SupplierItemChange.Kind.CURRENCY_CHANGED,
+                        old_price_amount=old_price,
+                        new_price_amount=price_dec,
+                        old_currency=old_cur,
+                        new_currency=item.price_currency,
+                        old_stock_status=old_stock,
+                        new_stock_status=item.stock_status,
+                        detected_at=finished,
+                    )
+                )
+            elif price_dec != old_price:
+                existing.previous_price_amount = old_price
+                existing.previous_price_currency = old_cur
+                existing.price_changed_at = finished
+                if price_dec < old_price:
+                    kind = SupplierItemChange.Kind.PRICE_DROP
+                    counts["price_drops"] += 1
+                else:
+                    kind = SupplierItemChange.Kind.PRICE_HIKE
+                    counts["price_hikes"] += 1
+                changes_to_create.append(
+                    SupplierItemChange(
+                        supplier=row,
+                        refresh_job=refresh_job,
+                        item=existing,
+                        product_id=item.product_id,
+                        item_name=item.name,
+                        section_key=sec_key,
+                        kind=kind,
+                        old_price_amount=old_price,
+                        new_price_amount=price_dec,
+                        old_currency=old_cur,
+                        new_currency=item.price_currency,
+                        old_stock_status=old_stock,
+                        new_stock_status=item.stock_status,
+                        detected_at=finished,
+                    )
+                )
+                _add_highlight(
+                    kind=str(kind),
+                    product_id=item.product_id,
+                    name=item.name,
+                    old_price=_trim_decimal_str(old_price),
+                    new_price=item.price_amount,
+                    currency=item.price_currency,
+                )
+
+            if old_stock == "out_of_stock" and item.stock_status in ("in_stock", "manual"):
+                existing.restocked_at = finished
+                counts["restocked"] += 1
+                changes_to_create.append(
+                    SupplierItemChange(
+                        supplier=row,
+                        refresh_job=refresh_job,
+                        item=existing,
+                        product_id=item.product_id,
+                        item_name=item.name,
+                        section_key=sec_key,
+                        kind=SupplierItemChange.Kind.RESTOCKED,
+                        old_price_amount=old_price,
+                        new_price_amount=price_dec,
+                        old_currency=old_cur,
+                        new_currency=item.price_currency,
+                        old_stock_status=old_stock,
+                        new_stock_status=item.stock_status,
+                        detected_at=finished,
+                    )
+                )
+                _add_highlight(
+                    kind="restocked",
+                    product_id=item.product_id,
+                    name=item.name,
+                    new_price=item.price_amount,
+                    currency=item.price_currency,
+                )
+            elif old_stock in ("in_stock", "manual") and item.stock_status == "out_of_stock":
+                counts["out_of_stock"] += 1
+                changes_to_create.append(
+                    SupplierItemChange(
+                        supplier=row,
+                        refresh_job=refresh_job,
+                        item=existing,
+                        product_id=item.product_id,
+                        item_name=item.name,
+                        section_key=sec_key,
+                        kind=SupplierItemChange.Kind.OUT_OF_STOCK,
+                        old_price_amount=old_price,
+                        new_price_amount=price_dec,
+                        old_currency=old_cur,
+                        new_currency=item.price_currency,
+                        old_stock_status=old_stock,
+                        new_stock_status=item.stock_status,
+                        detected_at=finished,
+                    )
+                )
+
+        existing.source_index = item.source_index
+        existing.is_active = True
+        existing.removed_at = None
+        existing.name = item.name
+        existing.description = item.description
+        existing.search_text = search_text
+        existing.price_amount = price_dec
+        existing.price_currency = item.price_currency
+        existing.usd_equivalent_price = usd_dec
+        existing.secondary_price_amount = sec_dec
+        existing.secondary_price_currency = item.secondary_price_currency
+        existing.stock_status = item.stock_status
+        existing.available = item.available
+        existing.sold = item.sold
+        existing.stock_inferred_oos = False
+        existing.section_key = sec_key
+        existing.product_type = item.product_type
+        existing.access_type = item.access_type
+        existing.duration_days = item.duration_days
+        existing.duration_label = item.duration_label
+        existing.min_quantity = item.min_quantity
+        existing.max_quantity = item.max_quantity
+        existing.region = item.region
+        existing.upstream_category = item.upstream_category
+        existing.warranty_bucket = warranty.bucket
+        existing.warranty_min_days = warranty.min_days
+        existing.warranty_summary = warranty.summary[:300]
+        existing.structured_warranty_days = item.structured_warranty_days
+        existing.promotions = item.promotions
+        existing.purchase_requirements = item.purchase_requirements
+        existing.last_seen_at = finished
+        to_update.append(existing)
+
+    # Reconcile previously active items absent from this completed fetch.
+    for product_id, existing in existing_map.items():
+        if not existing.is_active or product_id in incoming_ids:
+            continue
+        old_stock = existing.stock_status
+        if catalog_mode == "in_stock_only":
+            # Missing from an in-stock-only feed never proves removal: keep item active as inferred OOS.
+            if existing.stock_status != "out_of_stock" or not existing.stock_inferred_oos:
+                existing.stock_status = "out_of_stock"
+                existing.available = 0
+                existing.stock_inferred_oos = True
+                to_update.append(existing)
+                if log_diffs and old_stock in ("in_stock", "manual"):
+                    counts["out_of_stock"] += 1
+                    changes_to_create.append(
+                        SupplierItemChange(
+                            supplier=row,
+                            refresh_job=refresh_job,
+                            item=existing,
+                            product_id=existing.product_id,
+                            item_name=existing.name,
+                            section_key=existing.section_key,
+                            kind=SupplierItemChange.Kind.OUT_OF_STOCK,
+                            old_price_amount=existing.price_amount,
+                            new_price_amount=existing.price_amount,
+                            old_currency=existing.price_currency,
+                            new_currency=existing.price_currency,
+                            old_stock_status=old_stock,
+                            new_stock_status="out_of_stock",
+                            inferred=True,
+                            detected_at=finished,
+                        )
+                    )
+        else:
+            existing.is_active = False
+            existing.removed_at = finished
+            to_update.append(existing)
+            if log_diffs:
+                counts["removed"] += 1
+                changes_to_create.append(
+                    SupplierItemChange(
+                        supplier=row,
+                        refresh_job=refresh_job,
+                        item=existing,
+                        product_id=existing.product_id,
+                        item_name=existing.name,
+                        section_key=existing.section_key,
+                        kind=SupplierItemChange.Kind.REMOVED,
+                        old_price_amount=existing.price_amount,
+                        old_currency=existing.price_currency,
+                        old_stock_status=old_stock,
+                        detected_at=finished,
+                    )
+                )
+                _add_highlight(
+                    kind="removed",
+                    product_id=existing.product_id,
+                    name=existing.name,
+                    old_price=_trim_decimal_str(existing.price_amount),
+                    currency=existing.price_currency,
+                )
+
+    created_objs: list[SupplierItem] = []
+    if to_create:
+        created_objs = SupplierItem.objects.bulk_create(to_create, batch_size=500)
+    if to_update:
+        SupplierItem.objects.bulk_update(to_update, update_fields, batch_size=500)
+
+    if pending_new_changes:
+        created_by_pid = {obj.product_id: obj for obj in created_objs}
+        for pid, change in pending_new_changes:
+            change.item = created_by_pid.get(pid)
+            changes_to_create.append(change)
+
+    if changes_to_create:
+        SupplierItemChange.objects.bulk_create(changes_to_create, batch_size=500)
+
+    active_count = SupplierItem.objects.filter(supplier=row, is_active=True).count()
+    diff_summary: dict[str, Any] = {
+        "baseline": is_baseline,
+        **counts,
+        "highlights": highlights,
+    }
+    return active_count, diff_summary
+
+
+def _trim_decimal_str(value: Decimal) -> str:
+    text = format(value.normalize(), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _fetch_catalog_and_balance(
+    conn: SupplierConnection, *, claim_expires_at: datetime
+) -> tuple[
+    AdapterCatalogResult | None,
+    WalletBalanceResult | None,
+    str,
+    int | None,
+    str,
+]:
+    """Execute Phase 2 network fetch and adapter validation outside any DB lock."""
+    adapter = get_adapter(conn.adapter)
+    remaining_claim = max(0.2, (claim_expires_at - timezone.now()).total_seconds())
+    catalog_budget = min(TOTAL_FETCH_DEADLINE_SECONDS, remaining_claim)
+    catalog_deadline = time.monotonic() + catalog_budget
+
+    catalog_result: AdapterCatalogResult | None = None
+    balance_result: WalletBalanceResult | None = None
+    err_code = ""
+    retry_wait: int | None = None
+    wallet_error_code = ""
+
+    try:
+        catalog_result = adapter.fetch_catalog(
+            conn, fetcher=fetch_upstream_products, deadline=catalog_deadline
+        )
+        if not catalog_result.is_complete:
+            err_code = "incomplete_feed"
+            catalog_result = None
+    except SupplierAdapterError as exc:
+        err_code = exc.code
+        if err_code == "rate_limited":
+            retry_wait = parse_retry_after(exc.retry_after)
+        logger.warning(
+            "Supplier refresh failed key=%s code=%s status=%s",
+            conn.profile_key,
+            err_code,
+            exc.status,
+        )
+
+    if not err_code and catalog_result is not None and conn.balance_url:
+        rem_after = max(0.2, (claim_expires_at - timezone.now()).total_seconds())
+        balance_deadline = time.monotonic() + min(BALANCE_FETCH_TIMEOUT_SECONDS, rem_after)
+        try:
+            balance_result = adapter.fetch_balance(
+                conn, fetcher=fetch_upstream_products, deadline=balance_deadline
+            )
+        except SupplierAdapterError as exc:
+            wallet_error_code = exc.code
+            logger.warning(
+                "Supplier balance read failed key=%s code=%s",
+                conn.profile_key,
+                wallet_error_code,
+            )
+
+    return catalog_result, balance_result, err_code, retry_wait, wallet_error_code
+
+
+def _publish_refresh_result_under_lock(
+    *,
+    key: str,
+    claim_token: str,
+    catalog_result: AdapterCatalogResult | None,
+    balance_result: WalletBalanceResult | None,
+    err_code: str,
+    retry_wait: int | None,
+    wallet_error_code: str,
+    allow_drop: bool,
+    confirm_drop_token: str | None,
+    job_id: int | None = None,
+) -> tuple[SupplierSnapshot | None, SupplierFeedError | None]:
+    """Phase 3: verify claim ownership & expiry, check drop guard, publish atomically."""
+    pending_error: SupplierFeedError | None = None
+    published: SupplierSnapshot | None = None
+
+    with transaction.atomic():
+        row = _get_or_create_locked_snapshot(key)
+        job = (
+            SupplierRefreshJob.objects.select_for_update().filter(pk=job_id).first()
+            if job_id is not None
+            else None
+        )
+        finished = timezone.now()
+
+        def _fail_job(code: str) -> None:
+            if job is not None:
+                job.status = SupplierRefreshJob.Status.FAILED
+                job.error_code = code
+                job.finished_at = finished
+                job.save(update_fields=["status", "error_code", "finished_at"])
+
+        if (
+            row.refresh_token != claim_token
+            or row.refresh_expires_at is None
+            or row.refresh_expires_at <= finished
+        ):
+            _fail_job("claim_expired")
+            pending_error = SupplierFeedError("claim_expired")
+        elif err_code:
+            row.last_error_code = err_code
+            row.last_error_at = finished
+            if retry_wait is not None:
+                row.retry_after_until = finished + timedelta(seconds=retry_wait)
+            _clear_claim(row)
+            row.save(
+                update_fields=[
+                    "last_error_code",
+                    "last_error_at",
+                    "retry_after_until",
+                    "refresh_token",
+                    "refresh_expires_at",
+                ]
+            )
+            _fail_job(err_code)
+            if err_code == "rate_limited" and retry_wait is not None:
+                pending_error = SupplierRateLimitError(retry_wait)
+            else:
+                pending_error = SupplierFeedError(err_code)
+        elif catalog_result is None or not catalog_result.is_complete:
+            _fail_job("incomplete_feed")
+            pending_error = SupplierFeedError("incomplete_feed")
+        else:
+            incoming = catalog_result.items
+            if catalog_result.catalog_mode == "in_stock_only":
+                baseline_count = SupplierItem.objects.filter(
+                    supplier=row, is_active=True, stock_status="in_stock"
+                ).count()
+            else:
+                active_db_count = SupplierItem.objects.filter(
+                    supplier=row, is_active=True
+                ).count()
+                baseline_count = max(row.item_count, active_db_count)
+
+            drop_authorized = allow_drop or (
+                confirm_drop_token is not None
+                and _tokens_match(drop_warning_token(row), confirm_drop_token)
+            )
+            if (
+                not drop_authorized
+                and baseline_count >= MAX_ITEM_COUNT_DROP_FLOOR
+                and 2 * len(incoming) < baseline_count
+            ):
+                fail_code = (
+                    "stale_drop_confirmation"
+                    if confirm_drop_token is not None
+                    else "suspicious_drop"
+                )
+                row.last_error_code = (
+                    "suspicious_drop" if confirm_drop_token is None else row.last_error_code
+                )
+                if confirm_drop_token is None:
+                    row.last_error_at = finished
+                _clear_claim(row)
+                row.save(
+                    update_fields=[
+                        "last_error_code",
+                        "last_error_at",
+                        "refresh_token",
+                        "refresh_expires_at",
+                    ]
+                )
+                _fail_job(fail_code)
+                pending_error = SupplierFeedError(fail_code)
+            else:
+                active_count, diff_summary = _sync_normalized_items_under_lock(
+                    row,
+                    incoming,
+                    catalog_mode=catalog_result.catalog_mode,
+                    finished=finished,
+                    refresh_job=job,
+                    record_changes=True,
+                )
+                # Dual-write strictly USD/USDT items to legacy `SupplierSnapshot.items`.
+                legacy_items = _legacy_usd_items(incoming)
+                row.items = legacy_items
+                row.item_count = active_count
+                row.currency = catalog_result.currency[:8]
+                row.source_lang = catalog_result.source_lang[:16]
+                row.catalog_mode = catalog_result.catalog_mode
+                row.fetched_at = finished
+                row.items_synced_at = finished
+                row.last_diff_summary = diff_summary
+                row.last_error_code = ""
+                row.last_error_at = None
+                row.retry_after_until = None
+                if balance_result is not None:
+                    row.wallet_balance_amount = balance_result.amount
+                    row.wallet_balance_currency = balance_result.currency
+                    row.wallet_secondary_amount = balance_result.secondary_amount
+                    row.wallet_secondary_currency = balance_result.secondary_currency
+                    row.wallet_checked_at = finished
+                    row.wallet_error_code = ""
+                elif wallet_error_code:
+                    row.wallet_error_code = wallet_error_code
+                    row.wallet_checked_at = finished
+                _clear_claim(row)
+                row.save(
+                    update_fields=[
+                        "items",
+                        "item_count",
+                        "currency",
+                        "source_lang",
+                        "catalog_mode",
+                        "fetched_at",
+                        "items_synced_at",
+                        "last_diff_summary",
+                        "last_error_code",
+                        "last_error_at",
+                        "retry_after_until",
+                        "wallet_balance_amount",
+                        "wallet_balance_currency",
+                        "wallet_secondary_amount",
+                        "wallet_secondary_currency",
+                        "wallet_checked_at",
+                        "wallet_error_code",
+                        "refresh_token",
+                        "refresh_expires_at",
+                    ]
+                )
+                if job is not None:
+                    job.status = SupplierRefreshJob.Status.SUCCEEDED
+                    job.error_code = ""
+                    job.item_count = active_count
+                    job.diff_summary = diff_summary
+                    job.finished_at = finished
+                    job.save(
+                        update_fields=[
+                            "status",
+                            "error_code",
+                            "item_count",
+                            "diff_summary",
+                            "finished_at",
+                        ]
+                    )
+                published = row
+
+    return published, pending_error
+
+
+def enqueue_supplier_refresh(
     key: str = SNAPSHOT_KEY,
-) -> SupplierSnapshot:
-    """Claim one refresh, fetch and validate outside the DB lock, then publish safely."""
-    if key != SNAPSHOT_KEY:
-        raise SupplierNotConfiguredError()
-    url = str(getattr(settings, "SUPPLIER_PRODUCTS_URL", "") or "").strip()
-    api_key = str(getattr(settings, "SUPPLIER_API_KEY", "") or "").strip()
-    header_name = str(getattr(settings, "SUPPLIER_API_KEY_HEADER", "X-Api-Key") or "").strip()
-    if not url or not api_key:
+    *,
+    confirm_drop_token: str | None = None,
+    batch_id: str = "",
+) -> SupplierRefreshJob:
+    """Create a recoverable refresh job under row lock and enqueue it on `SUPPLIER_HUEY`."""
+    from apps.catalog import supplier_queue
+
+    conn = get_connection_for(key)
+    if conn is None:
         raise SupplierNotConfiguredError()
 
     token = uuid.uuid4().hex
@@ -1228,112 +2295,283 @@ def refresh_snapshot(
             elapsed = (now - row.last_attempted_at).total_seconds()
             if elapsed < COOLDOWN_SECONDS:
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
+        prev_attempted_at = row.last_attempted_at
         row.refresh_token = token
         row.refresh_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
         row.last_attempted_at = now
         row.save(update_fields=["refresh_token", "refresh_expires_at", "last_attempted_at"])
+        job = SupplierRefreshJob.objects.create(
+            supplier=row,
+            token=token,
+            batch_id=batch_id[:36],
+            status=SupplierRefreshJob.Status.QUEUED,
+            confirm_drop_token=confirm_drop_token or "",
+            queued_at=now,
+        )
 
-    # Phase 2: perform HTTP and validation with no DB lock held.
-    response = fetch_upstream_products(url=url, header_name=header_name, api_key=api_key)
-    err_code = response.error_code
-    retry_wait: int | None = None
-    validated: tuple[list[dict[str, Any]], str, str] | None = None
+    try:
+        supplier_queue.execute_supplier_refresh_job(job.pk)
+    except Exception:  # noqa: BLE001 — Redis outage or serialization error must release claim
+        logger.exception("Failed to enqueue supplier refresh job=%s key=%s", job.pk, key)
+        failed_at = timezone.now()
+        with transaction.atomic():
+            locked_row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
+            if locked_row is not None and locked_row.refresh_token == token:
+                _clear_claim(locked_row)
+                locked_row.last_attempted_at = prev_attempted_at
+                locked_row.last_error_code = "queue_unavailable"
+                locked_row.last_error_at = failed_at
+                locked_row.save(
+                    update_fields=[
+                        "refresh_token",
+                        "refresh_expires_at",
+                        "last_attempted_at",
+                        "last_error_code",
+                        "last_error_at",
+                    ]
+                )
+            SupplierRefreshJob.objects.filter(pk=job.pk).update(
+                status=SupplierRefreshJob.Status.FAILED,
+                error_code="queue_unavailable",
+                finished_at=failed_at,
+            )
+        raise SupplierFeedError("queue_unavailable") from None
 
-    if err_code:
-        if err_code == "rate_limited":
-            retry_wait = parse_retry_after(response.retry_after)
-        logger.warning("Supplier refresh failed with code=%s status=%s", err_code, response.status)
-    else:
+    enqueued_at = timezone.now()
+    SupplierRefreshJob.objects.filter(pk=job.pk).update(enqueued_at=enqueued_at)
+    job.enqueued_at = enqueued_at
+    return job
+
+
+def enqueue_all_configured_refreshes() -> (
+    tuple[str, list[SupplierRefreshJob], list[tuple[str, str]]]
+):
+    """Queue refreshes for every configured `.env` supplier; return (batch_id, queued, skipped)."""
+    connections = configured_connections()
+    if not connections:
+        return "", [], []
+
+    existing_order = {
+        key: (sort_order, pk)
+        for key, sort_order, pk in SupplierSnapshot.objects.filter(
+            key__in=connections.keys()
+        ).values_list("key", "sort_order", "id")
+    }
+    ordered_keys = sorted(
+        connections.keys(),
+        key=lambda k: (existing_order.get(k, (9999, 999999)), k),
+    )
+
+    batch_id = uuid.uuid4().hex
+    queued: list[SupplierRefreshJob] = []
+    skipped: list[tuple[str, str]] = []
+    for key in ordered_keys:
         try:
-            validated = validate_products_payload(response.body, api_key=api_key)
+            job = enqueue_supplier_refresh(key, batch_id=batch_id)
         except SupplierFeedError as exc:
-            err_code = exc.code
-            logger.warning("Supplier payload rejected with code=%s", err_code)
+            skipped.append((key, exc.code))
+        else:
+            queued.append(job)
+    return batch_id, queued, skipped
 
-    # Phase 3: verify ownership AND unexpired claim before writing.
-    # Raise outside transaction.atomic() so recorded error codes, retry_after_until,
-    # and cleared refresh tokens actually commit rather than rolling back.
-    pending_error: SupplierFeedError | None = None
-    published: SupplierSnapshot | None = None
+
+def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
+    """Atomically claim `queued -> running` and execute one supplier refresh job.
+
+    Duplicate broker deliveries see `status != QUEUED` under row lock and exit
+    without triggering a second upstream HTTP fetch.
+    """
+    with transaction.atomic():
+        job = (
+            SupplierRefreshJob.objects.select_for_update()
+            .select_related("supplier")
+            .filter(pk=job_id)
+            .first()
+        )
+        if job is None or job.status != SupplierRefreshJob.Status.QUEUED:
+            return None
+        now = timezone.now()
+        row = SupplierSnapshot.objects.select_for_update().get(pk=job.supplier_id)
+        if (
+            row.refresh_token != job.token
+            or row.refresh_expires_at is None
+            or row.refresh_expires_at <= now
+        ):
+            job.status = SupplierRefreshJob.Status.FAILED
+            job.error_code = "claim_expired"
+            job.finished_at = now
+            job.save(update_fields=["status", "error_code", "finished_at"])
+            return None
+        job.status = SupplierRefreshJob.Status.RUNNING
+        job.started_at = now
+        job.save(update_fields=["status", "started_at"])
+        supplier_key = row.key
+        claim_token = job.token
+        claim_expires_at = row.refresh_expires_at
+        confirm_drop_token = job.confirm_drop_token or None
+
+    conn = get_connection_for(supplier_key)
+    if conn is None:
+        _publish_refresh_result_under_lock(
+            key=supplier_key,
+            claim_token=claim_token,
+            catalog_result=None,
+            balance_result=None,
+            err_code="not_configured",
+            retry_wait=None,
+            wallet_error_code="",
+            allow_drop=False,
+            confirm_drop_token=confirm_drop_token,
+            job_id=job_id,
+        )
+        return None
+
+    catalog_result, balance_result, err_code, retry_wait, wallet_err = _fetch_catalog_and_balance(
+        conn, claim_expires_at=claim_expires_at
+    )
+    published, _ = _publish_refresh_result_under_lock(
+        key=supplier_key,
+        claim_token=claim_token,
+        catalog_result=catalog_result,
+        balance_result=balance_result,
+        err_code=err_code,
+        retry_wait=retry_wait,
+        wallet_error_code=wallet_err,
+        allow_drop=False,
+        confirm_drop_token=confirm_drop_token,
+        job_id=job_id,
+    )
+    return published
+
+
+def reconcile_stalled_jobs() -> int:
+    """Recover dead-worker claims and re-enqueue un-pushed queued jobs within TTL."""
+    from apps.catalog import supplier_queue
+
+    now = timezone.now()
+    recovered = 0
+    active_ids = list(
+        SupplierRefreshJob.objects.filter(
+            status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
+        ).values_list("pk", flat=True)
+    )
+    for job_id in active_ids:
+        reenqueue_id: int | None = None
+        with transaction.atomic():
+            job = (
+                SupplierRefreshJob.objects.select_for_update()
+                .select_related("supplier")
+                .filter(pk=job_id)
+                .first()
+            )
+            if job is None or job.status not in (
+                SupplierRefreshJob.Status.QUEUED,
+                SupplierRefreshJob.Status.RUNNING,
+            ):
+                continue
+            row = SupplierSnapshot.objects.select_for_update().get(pk=job.supplier_id)
+            claim_live = (
+                row.refresh_token == job.token
+                and row.refresh_expires_at is not None
+                and row.refresh_expires_at > now
+            )
+            if not claim_live:
+                job.status = SupplierRefreshJob.Status.FAILED
+                job.error_code = "worker_interrupted"
+                job.finished_at = now
+                job.save(update_fields=["status", "error_code", "finished_at"])
+                if row.refresh_token == job.token:
+                    _clear_claim(row)
+                    row.last_error_code = "worker_interrupted"
+                    row.last_error_at = now
+                    row.save(
+                        update_fields=[
+                            "refresh_token",
+                            "refresh_expires_at",
+                            "last_error_code",
+                            "last_error_at",
+                        ]
+                    )
+                recovered += 1
+            elif (
+                job.status == SupplierRefreshJob.Status.QUEUED
+                and job.enqueued_at is None
+                and (now - job.queued_at).total_seconds() >= 5
+            ):
+                reenqueue_id = job.pk
+        if reenqueue_id is not None:
+            try:
+                supplier_queue.execute_supplier_refresh_job(reenqueue_id)
+            except Exception:  # noqa: BLE001
+                logger.warning("Re-enqueue failed for supplier job=%s", reenqueue_id)
+            else:
+                SupplierRefreshJob.objects.filter(pk=reenqueue_id).update(
+                    enqueued_at=timezone.now()
+                )
+                recovered += 1
+    return recovered
+
+
+def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
+    """Prune per-item change history and finished refresh jobs older than `days`."""
+    cutoff = timezone.now() - timedelta(days=days)
+    changes_deleted, _ = SupplierItemChange.objects.filter(detected_at__lt=cutoff).delete()
+    jobs_deleted, _ = SupplierRefreshJob.objects.filter(
+        status__in=[SupplierRefreshJob.Status.SUCCEEDED, SupplierRefreshJob.Status.FAILED],
+        queued_at__lt=cutoff,
+    ).delete()
+    return changes_deleted + jobs_deleted
+
+
+def refresh_snapshot(
+    *,
+    allow_drop: bool = False,
+    confirm_drop_token: str | None = None,
+    key: str = SNAPSHOT_KEY,
+) -> SupplierSnapshot:
+    """Synchronously claim, fetch, validate, and publish one supplier (CLI & tests)."""
+    conn = get_connection_for(key)
+    if conn is None:
+        raise SupplierNotConfiguredError()
+
+    token = uuid.uuid4().hex
     with transaction.atomic():
         row = _get_or_create_locked_snapshot(key)
-        finished = timezone.now()
-        if (
-            row.refresh_token != token
-            or row.refresh_expires_at is None
-            or row.refresh_expires_at <= finished
-        ):
-            pending_error = SupplierFeedError("claim_expired")
-        elif err_code:
-            row.last_error_code = err_code
-            row.last_error_at = finished
-            if retry_wait is not None:
-                row.retry_after_until = finished + timedelta(seconds=retry_wait)
-            _clear_claim(row)
-            row.save(
-                update_fields=[
-                    "last_error_code",
-                    "last_error_at",
-                    "retry_after_until",
-                    "refresh_token",
-                    "refresh_expires_at",
-                ]
-            )
-            if err_code == "rate_limited" and retry_wait is not None:
-                pending_error = SupplierRateLimitError(retry_wait)
-            else:
-                pending_error = SupplierFeedError(err_code)
-        elif validated is None:
-            pending_error = SupplierFeedError("invalid_payload")
-        else:
-            items, currency, source_lang = validated
-            drop_authorized = allow_drop or (
-                confirm_drop_token is not None
-                and _tokens_match(drop_warning_token(row), confirm_drop_token)
-            )
-            if (
-                not drop_authorized
-                and row.item_count >= MAX_ITEM_COUNT_DROP_FLOOR
-                and 2 * len(items) < row.item_count
-            ):
-                row.last_error_code = "suspicious_drop"
-                row.last_error_at = finished
-                _clear_claim(row)
-                row.save(
-                    update_fields=[
-                        "last_error_code",
-                        "last_error_at",
-                        "refresh_token",
-                        "refresh_expires_at",
-                    ]
-                )
-                pending_error = SupplierFeedError("suspicious_drop")
-            else:
-                row.items = items
-                row.item_count = len(items)
-                row.currency = currency
-                row.source_lang = source_lang
-                row.fetched_at = finished
-                row.last_error_code = ""
-                row.last_error_at = None
-                row.retry_after_until = None
-                _clear_claim(row)
-                row.save(
-                    update_fields=[
-                        "items",
-                        "item_count",
-                        "currency",
-                        "source_lang",
-                        "fetched_at",
-                        "last_error_code",
-                        "last_error_at",
-                        "retry_after_until",
-                        "refresh_token",
-                        "refresh_expires_at",
-                    ]
-                )
-                published = row
+        now = timezone.now()
+        if confirm_drop_token is not None:
+            active_drop_token = drop_warning_token(row)
+            if not _tokens_match(active_drop_token, confirm_drop_token):
+                raise SupplierFeedError("stale_drop_confirmation")
+        if row.retry_after_until and row.retry_after_until > now:
+            wait = max(1, int((row.retry_after_until - now).total_seconds()))
+            raise SupplierRateLimitError(wait)
+        if row.refresh_token and row.refresh_expires_at and row.refresh_expires_at > now:
+            raise SupplierRefreshInProgressError()
+        if row.last_attempted_at is not None:
+            elapsed = (now - row.last_attempted_at).total_seconds()
+            if elapsed < COOLDOWN_SECONDS:
+                raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
+        claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
+        row.refresh_token = token
+        row.refresh_expires_at = claim_expires_at
+        row.last_attempted_at = now
+        row.save(update_fields=["refresh_token", "refresh_expires_at", "last_attempted_at"])
 
+    catalog_result, balance_result, err_code, retry_wait, wallet_err = _fetch_catalog_and_balance(
+        conn, claim_expires_at=claim_expires_at
+    )
+    published, pending_error = _publish_refresh_result_under_lock(
+        key=key,
+        claim_token=token,
+        catalog_result=catalog_result,
+        balance_result=balance_result,
+        err_code=err_code,
+        retry_wait=retry_wait,
+        wallet_error_code=wallet_err,
+        allow_drop=allow_drop,
+        confirm_drop_token=confirm_drop_token,
+        job_id=None,
+    )
     if pending_error is not None:
         raise pending_error
     if published is None:
@@ -1472,7 +2710,11 @@ def _iter_warranty_clauses(text: str) -> list[str]:
 
 
 def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
-    """Classify denial clauses symmetrically into (outright_or_ambiguous, scoped_caveat)."""
+    """Classify denial clauses symmetrically into (outright_or_ambiguous, scoped_caveat).
+
+    Whole-offer and self-referential denials take precedence over misuse keywords
+    in the same clause so an outright denial never preserves a qualifying duration.
+    """
     outright = ""
     scoped = ""
     for clause in _iter_warranty_clauses(text):
@@ -1480,61 +2722,108 @@ def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
         has_excl = bool(_EXCLUSION_RE.search(clause))
         if not has_no and not has_excl:
             continue
-        if _MISUSE_CAVEAT_RE.search(clause):
-            if not scoped:
-                scoped = clause[:90]
-            continue
         if _WHOLE_OFFER_DENIAL_RE.search(clause):
             if not outright:
                 outright = clause[:90]
             continue
         for_match = _DENIAL_FOR_TARGET_RE.search(clause)
         if for_match:
-            if _is_scoped_target(for_match.group(1), product_tokens):
-                if not scoped:
-                    scoped = for_match.group(0).strip()[:90]
+            target = for_match.group(1)
+            if not _is_scoped_target(target, product_tokens):
+                if not outright:
+                    outright = clause[:90]
                 continue
-            if not outright:
-                outright = clause[:90]
+            if not scoped:
+                scoped = for_match.group(0).strip()[:90]
             continue
         subj_match = _SUBJECT_NOT_COVERED_RE.search(clause)
         if subj_match:
-            if _is_scoped_target(subj_match.group(1), product_tokens):
-                if not scoped:
-                    scoped = clause[:90]
+            target = subj_match.group(1)
+            if not _is_scoped_target(target, product_tokens):
+                if not outright:
+                    outright = clause[:90]
                 continue
-            if not outright:
-                outright = clause[:90]
+            if not scoped:
+                scoped = clause[:90]
+            continue
+        if _MISUSE_CAVEAT_RE.search(clause):
+            if not scoped:
+                scoped = clause[:90]
             continue
         if not outright:
             outright = clause[:90]
     return outright, scoped
 
 
-def extract_warranty(name: str, description: str) -> WarrantyInfo:
-    """Inspect both name and description symmetrically and surface supplier wording honestly."""
+def resolve_warranty(
+    name: str,
+    description: str,
+    *,
+    structured_days: int | None = None,
+    structured_minutes: int | None = None,
+    structured_type: str = "",
+    structured_text: str = "",
+) -> WarrantyInfo:
+    """Resolve warranty from both text and structured API fields under one denial rule.
+
+    An outright whole-offer or self-referential denial in name, description, or
+    structured warranty text always clears `min_days`, even when structured days
+    are provided. Genuine misuse caveats retain `min_days`.
+    """
     product_tokens = _offered_product_tokens(name)
     name_outright, name_scoped = _inspect_denials(name, product_tokens)
     desc_outright, desc_scoped = _inspect_denials(description, product_tokens)
-    outright_excerpt = name_outright or desc_outright
-    scoped_excerpt = name_scoped or desc_scoped
+    struct_outright, struct_scoped = (
+        _inspect_denials(structured_text, product_tokens) if structured_text else ("", "")
+    )
+    norm_type = structured_type.strip().lower()
+    if norm_type in {"none", "no_warranty", "no"} and not struct_outright:
+        struct_outright = structured_text.strip()[:90] or "No warranty"
+    elif (
+        structured_minutes is not None
+        and structured_minutes == 0
+        and not structured_days
+        and norm_type not in {"full", "full_term"}
+        and not struct_outright
+    ):
+        struct_outright = structured_text.strip()[:90] or "No warranty"
+
+    outright_excerpt = name_outright or desc_outright or struct_outright
+    scoped_excerpt = name_scoped or desc_scoped or struct_scoped
 
     name_full = _FULL_WARRANTY_RE.search(name)
     desc_full = _FULL_WARRANTY_RE.search(description)
+    struct_full = norm_type in {"full", "full_term"} or bool(
+        structured_text and _FULL_WARRANTY_RE.search(structured_text)
+    )
     name_durs = _extract_duration_days(name)
     desc_durs = _extract_duration_days(description)
-    all_durs = [*name_durs, *desc_durs]
+    struct_durs: list[tuple[int, int, str]] = []
+    if structured_days is not None and structured_days > 0:
+        struct_durs.append((structured_days * 24, structured_days, f"{structured_days}D warranty"))
+    elif structured_minutes is not None and structured_minutes > 0:
+        hours = max(1, structured_minutes // 60)
+        days = structured_minutes // 1440
+        label = (
+            f"{days}D warranty"
+            if structured_minutes % 1440 == 0 and days > 0
+            else f"{hours}H warranty"
+        )
+        struct_durs.append((hours, days, label))
+    if structured_text:
+        struct_durs.extend(_extract_duration_days(structured_text))
+
+    all_durs = [*struct_durs, *name_durs, *desc_durs]
 
     distinct_hours = {hours for hours, _days, _label in all_durs}
     duration_conflict = len(distinct_hours) > 1
-    has_positive_claim = bool(all_durs or name_full or desc_full)
+    has_positive_claim = bool(all_durs or name_full or desc_full or struct_full)
     min_days = (
         min(days for _hours, days, _label in all_durs)
         if (all_durs and not outright_excerpt)
         else None
     )
 
-    # Build concise verbatim snippets covering stated durations, conflicts, and caveats.
     snippets: list[str] = []
 
     def _add_snippet(text: str) -> None:
@@ -1542,7 +2831,14 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
         if cleaned and cleaned.lower() not in {s.lower() for s in snippets}:
             snippets.append(cleaned)
 
-    if name_durs:
+    if struct_durs:
+        _add_snippet(struct_durs[0][2])
+        primary_hours = struct_durs[0][0]
+        for hours, _days, label in all_durs[1:]:
+            if hours != primary_hours:
+                _add_snippet(label)
+                break
+    elif name_durs:
         _add_snippet(name_durs[0][2])
         primary_hours = name_durs[0][0]
         for hours, _days, label in all_durs[1:]:
@@ -1564,6 +2860,8 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     else:
         if name_full:
             _add_snippet(name_full.group(0))
+        elif struct_full:
+            _add_snippet(structured_text.strip()[:90] or "Full warranty")
         if name_outright:
             no_match = _NO_WARRANTY_RE.search(name_outright)
             _add_snippet(no_match.group(0) if no_match else name_outright)
@@ -1573,6 +2871,8 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     if scoped_excerpt and (has_positive_claim or not outright_excerpt):
         _add_snippet(scoped_excerpt)
 
+    if not snippets and structured_text.strip():
+        _add_snippet(structured_text.strip()[:90])
     if not snippets:
         for line in description.splitlines():
             cleaned = _clean_excerpt_line(line)
@@ -1594,9 +2894,76 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
             summary=summary,
             min_days=min_days,
         )
-    if name_full or desc_full:
+    if name_full or desc_full or struct_full:
         return WarrantyInfo(bucket="full_term", summary=summary, min_days=None)
     return WarrantyInfo(bucket="unknown", summary=summary, min_days=None)
+
+
+def extract_warranty(name: str, description: str) -> WarrantyInfo:
+    """Inspect both name and description symmetrically and surface supplier wording honestly."""
+    return resolve_warranty(name, description)
+
+
+def clamp_search_query(raw: str) -> str:
+    """Trim, clamp to MAX_QUERY_CODEPOINTS, then trim again so browser and server match."""
+    return (raw or "").strip()[:MAX_QUERY_CODEPOINTS].strip()
+
+
+def supplier_freshness_state(
+    snapshot: SupplierSnapshot | None, *, now: datetime | None = None
+) -> str:
+    """Classify a supplier's catalog freshness: never, unverified, stale, or fresh.
+
+    Offers from a supplier whose latest refresh failed are treated as unverified
+    even when the last successful fetch occurred inside the six-hour window.
+    """
+    if snapshot is None or snapshot.fetched_at is None:
+        return "never"
+    if snapshot.last_error_code:
+        return "unverified"
+    ref = now or timezone.now()
+    if (ref - snapshot.fetched_at) > STALE_AFTER:
+        return "stale"
+    return "fresh"
+
+
+def format_currency_amount(price_str: str, currency: str) -> str:
+    """Format native prices without ever disguising non-USD currencies as dollars."""
+    code = (currency or "USD").strip().upper()
+    val = Decimal(str(price_str))
+    text = format(val, "f")
+    if code in USD_EQUIVALENT_CURRENCIES:
+        if "." not in text:
+            formatted = f"{text}.00"
+        else:
+            whole, frac = text.split(".", 1)
+            formatted = f"{whole}.{frac.ljust(2, '0')}"
+        return f"${formatted}" if code == "USD" else f"{formatted} USDT"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".") or "0"
+    if "." not in text:
+        text = f"{int(text):,}"
+    return f"{text} {code}"
+
+
+def format_wallet_balance(snapshot: SupplierSnapshot | None) -> str:
+    """Render read-only supplier wallet balances cleanly without floats."""
+    if snapshot is None or snapshot.wallet_balance_amount is None:
+        return ""
+    parts = [
+        format_currency_amount(
+            _trim_decimal_str(snapshot.wallet_balance_amount),
+            snapshot.wallet_balance_currency or "USD",
+        )
+    ]
+    if snapshot.wallet_secondary_amount is not None and snapshot.wallet_secondary_currency:
+        parts.append(
+            format_currency_amount(
+                _trim_decimal_str(snapshot.wallet_secondary_amount),
+                snapshot.wallet_secondary_currency,
+            )
+        )
+    return " · ".join(parts)
 
 
 def parse_toman_rate(raw: str) -> int | None:
@@ -1645,14 +3012,332 @@ def format_estimate_toman(amount: int | None) -> str:
     return f"{number} {gettext('تومان')}"
 
 
+def _warranty_filter_q(warranty: str) -> Q:
+    if warranty in {"days_28_plus", "days_8_27", "short"}:
+        if warranty == "days_28_plus":
+            return Q(warranty_bucket="days_28_plus") | (
+                Q(warranty_bucket="conditional") & Q(warranty_min_days__gte=28)
+            )
+        if warranty == "days_8_27":
+            return Q(warranty_bucket="days_8_27") | (
+                Q(warranty_bucket="conditional")
+                & Q(warranty_min_days__gte=8, warranty_min_days__lte=27)
+            )
+        return Q(warranty_bucket="short") | (
+            Q(warranty_bucket="conditional") & Q(warranty_min_days__lt=8)
+        )
+    return Q(warranty_bucket=warranty)
+
+
+def _format_duration_human(duration_days: int | None, duration_label: str) -> str:
+    if duration_days is not None and duration_days > 0:
+        if duration_days >= 365 and duration_days % 365 == 0:
+            years = formatting.to_panel_digits(duration_days // 365)
+            return f"{years} {gettext('سال')}"
+        if duration_days >= 30 and duration_days % 30 == 0:
+            months = formatting.to_panel_digits(duration_days // 30)
+            return f"{months} {gettext('ماه')}"
+        return f"{formatting.to_panel_digits(duration_days)} {gettext('روز')}"
+    if duration_label:
+        if duration_label.endswith("m"):
+            raw = duration_label[:-1]
+            return f"{raw} {gettext('ماه')}"
+        if duration_label.endswith("d"):
+            raw = duration_label[:-1]
+            return f"{raw} {gettext('روز')}"
+        if duration_label.endswith("y"):
+            raw = duration_label[:-1]
+            return f"{raw} {gettext('سال')}"
+        return duration_label
+    return ""
+
+
+def serialize_supplier_item(
+    obj: SupplierItem, *, rate_toman: int | None, now: datetime | None = None
+) -> dict[str, Any]:
+    """Convert a `SupplierItem` (with `select_related('supplier')`) into display dict."""
+    sup = obj.supplier
+    price_str = _trim_decimal_str(obj.price_amount)
+    usd_str = _trim_decimal_str(obj.usd_equivalent_price) if obj.usd_equivalent_price is not None else ""
+    sec_str = (
+        _trim_decimal_str(obj.secondary_price_amount)
+        if obj.secondary_price_amount is not None
+        else ""
+    )
+    est = estimate_toman(usd_str, rate_toman) if usd_str else None
+    brand_key, brand_mono, brand_tone = resolve_brand(obj.name, obj.section_key)
+    freshness = supplier_freshness_state(sup, now=now)
+    change_hint = ""
+    if obj.previous_price_amount is not None and obj.price_changed_at is not None:
+        if obj.previous_price_currency and obj.previous_price_currency != obj.price_currency:
+            change_hint = "currency_changed"
+        elif obj.price_amount < obj.previous_price_amount:
+            change_hint = "price_drop"
+        elif obj.price_amount > obj.previous_price_amount:
+            change_hint = "price_hike"
+    return {
+        "id": obj.pk,
+        "supplier_key": sup.key,
+        "supplier_label": sup.label,
+        "supplier_monogram": sup.monogram,
+        "supplier_has_avatar": bool(sup.avatar_sha256),
+        "supplier_avatar_sha256": sup.avatar_sha256,
+        "supplier_fetched_at": sup.fetched_at,
+        "supplier_freshness": freshness,
+        "supplier_last_error_code": sup.last_error_code,
+        "product_id": obj.product_id,
+        "source_index": obj.source_index,
+        "name": obj.name,
+        "description": obj.description,
+        "product_type": obj.product_type,
+        "product_type_label": str(PRODUCT_TYPE_LABELS.get(obj.product_type, obj.product_type)),
+        "access_type": obj.access_type,
+        "access_type_label": str(ACCESS_TYPE_LABELS.get(obj.access_type, obj.access_type)),
+        "duration_days": obj.duration_days,
+        "duration_label": _format_duration_human(obj.duration_days, obj.duration_label),
+        "min_quantity": obj.min_quantity,
+        "max_quantity": obj.max_quantity,
+        "region": obj.region,
+        "upstream_category": obj.upstream_category,
+        "price_amount": price_str,
+        "price_currency": obj.price_currency,
+        "price_display": format_currency_amount(price_str, obj.price_currency),
+        "price_usd_display": format_usd_display(usd_str) if usd_str else "",
+        "usd_equivalent_price": usd_str,
+        "secondary_price_amount": sec_str,
+        "secondary_price_currency": obj.secondary_price_currency,
+        "secondary_price_display": (
+            format_currency_amount(sec_str, obj.secondary_price_currency)
+            if sec_str and obj.secondary_price_currency
+            else ""
+        ),
+        "stock_status": obj.stock_status,
+        "stock_inferred_oos": obj.stock_inferred_oos,
+        "available": obj.available,
+        "sold": obj.sold,
+        "stock_label": str(STOCK_LABELS.get(obj.stock_status, STOCK_LABELS["unknown"])),
+        "section_key": obj.section_key,
+        "section_label": str(SECTION_LABELS.get(obj.section_key, SECTION_LABELS["other"])),
+        "warranty_bucket": obj.warranty_bucket,
+        "warranty_label": str(WARRANTY_LABELS.get(obj.warranty_bucket, WARRANTY_LABELS["unknown"])),
+        "warranty_summary": obj.warranty_summary,
+        "warranty_min_days": obj.warranty_min_days,
+        "brand_key": brand_key,
+        "brand_mono": brand_mono,
+        "brand_tone": brand_tone,
+        "promotions": obj.promotions if isinstance(obj.promotions, list) else [],
+        "purchase_requirements": (
+            obj.purchase_requirements if isinstance(obj.purchase_requirements, dict) else {}
+        ),
+        "estimated_toman": est,
+        "estimated_toman_display": format_estimate_toman(est),
+        "change_hint": change_hint,
+        "previous_price_display": (
+            format_currency_amount(
+                _trim_decimal_str(obj.previous_price_amount),
+                obj.previous_price_currency or obj.price_currency,
+            )
+            if obj.previous_price_amount is not None and change_hint
+            else ""
+        ),
+        "price_changed_at": obj.price_changed_at,
+        "restocked_at": obj.restocked_at,
+    }
+
+
+def query_supplier_items(
+    *,
+    supplier_keys: list[str] | None = None,
+    section: str = "all",
+    q: str = "",
+    stock: str = "all",
+    warranty: str = "all",
+    product_type: str = "all",
+    sort: str = "cheapest_available",
+    now: datetime | None = None,
+) -> tuple[Any, dict[str, int]]:
+    """Build a deterministically ordered `SupplierItem` queryset and section counts."""
+    ref_now = now or timezone.now()
+    stale_cutoff = ref_now - STALE_AFTER
+    base_qs = SupplierItem.objects.filter(is_active=True).select_related("supplier").defer(
+        "supplier__avatar_data"
+    )
+    if supplier_keys is not None:
+        base_qs = base_qs.filter(supplier__key__in=supplier_keys)
+
+    if stock == "available":
+        base_qs = base_qs.filter(stock_status__in=["in_stock", "manual"])
+    elif stock in ("in_stock", "manual", "out_of_stock", "unknown"):
+        base_qs = base_qs.filter(stock_status=stock)
+
+    if warranty != "all" and warranty in WARRANTY_LABELS:
+        base_qs = base_qs.filter(_warranty_filter_q(warranty))
+
+    if product_type != "all" and product_type:
+        base_qs = base_qs.filter(product_type=product_type)
+
+    needle = fold_for_match(clamp_search_query(q))
+    if needle:
+        base_qs = base_qs.filter(search_text__contains=needle)
+
+    section_counts = {
+        row["section_key"]: int(row["total"])
+        for row in base_qs.values("section_key").annotate(total=Count("id"))
+    }
+
+    qs = base_qs
+    if section and section != "all" and section in SECTION_LABELS:
+        qs = qs.filter(section_key=section)
+
+    tie = ("supplier__sort_order", "supplier_id", "source_index", "product_id", "id")
+
+    if sort == "cheapest_available":
+        is_verified_fresh = (
+            Q(supplier__fetched_at__isnull=False)
+            & Q(supplier__fetched_at__gt=stale_cutoff)
+            & Q(supplier__last_error_code="")
+            & Q(stock_inferred_oos=False)
+        )
+        qs = qs.annotate(
+            _offer_tier=Case(
+                When(
+                    is_verified_fresh
+                    & Q(stock_status="in_stock")
+                    & Q(usd_equivalent_price__isnull=False),
+                    then=Value(0),
+                ),
+                When(
+                    is_verified_fresh
+                    & Q(stock_status="manual")
+                    & Q(usd_equivalent_price__isnull=False),
+                    then=Value(1),
+                ),
+                When(
+                    ~is_verified_fresh
+                    & Q(stock_status__in=["in_stock", "manual"])
+                    & Q(usd_equivalent_price__isnull=False),
+                    then=Value(2),
+                ),
+                When(
+                    Q(stock_status="unknown") & Q(usd_equivalent_price__isnull=False),
+                    then=Value(3),
+                ),
+                When(
+                    Q(stock_status__in=["in_stock", "manual", "unknown"])
+                    & Q(usd_equivalent_price__isnull=True),
+                    then=Value(4),
+                ),
+                default=Value(5),
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "_offer_tier",
+            F("usd_equivalent_price").asc(nulls_last=True),
+            F("supplier__fetched_at").desc(nulls_last=True),
+            "price_currency",
+            "price_amount",
+            *tie,
+        )
+    elif sort == "price_asc":
+        qs = qs.annotate(
+            _usd_missing=Case(
+                When(usd_equivalent_price__isnull=True, then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "_usd_missing",
+            F("usd_equivalent_price").asc(nulls_last=True),
+            "price_currency",
+            "price_amount",
+            *tie,
+        )
+    elif sort == "price_desc":
+        qs = qs.annotate(
+            _usd_missing=Case(
+                When(usd_equivalent_price__isnull=True, then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "_usd_missing",
+            F("usd_equivalent_price").desc(nulls_last=True),
+            "price_currency",
+            "-price_amount",
+            *tie,
+        )
+    elif sort == "sold":
+        qs = qs.order_by("-sold", *tie)
+    elif sort == "stock":
+        qs = qs.annotate(
+            _stock_rank=Case(
+                When(stock_status="in_stock", then=Value(0)),
+                When(stock_status="manual", then=Value(1)),
+                When(stock_status="unknown", then=Value(2)),
+                When(stock_status="out_of_stock", then=Value(3)),
+                default=Value(4),
+                output_field=IntegerField(),
+            ),
+            _avail_sort=Case(
+                When(available__isnull=True, then=Value(-1)),
+                default=F("available"),
+                output_field=IntegerField(),
+            ),
+        ).order_by("_stock_rank", "-_avail_sort", *tie)
+    elif sort == "name":
+        qs = qs.annotate(
+            _name_fold=Collate(
+                Lower(Replace(Replace(F("name"), Value("\u00df"), Value("ss")), Value("\u1e9e"), Value("ss"))),
+                "C",
+            )
+        ).order_by("_name_fold", *tie)
+    else:
+        qs = qs.order_by(*tie)
+
+    return qs, section_counts
+
+
+def query_supplier_changes(
+    *,
+    supplier_keys: list[str] | None = None,
+    kind: str = "all",
+    section: str = "all",
+    days: int | None = None,
+    q: str = "",
+    product_id: str = "",
+) -> Any:
+    """Build a filtered `SupplierItemChange` queryset ordered newest first."""
+    qs = SupplierItemChange.objects.select_related("supplier").defer("supplier__avatar_data")
+    if supplier_keys is not None:
+        qs = qs.filter(supplier__key__in=supplier_keys)
+    if kind != "all" and kind in SupplierItemChange.Kind.values:
+        qs = qs.filter(kind=kind)
+    if section != "all" and section in SECTION_LABELS:
+        qs = qs.filter(section_key=section)
+    if days is not None and days > 0:
+        qs = qs.filter(detected_at__gte=timezone.now() - timedelta(days=days))
+    if product_id.strip():
+        qs = qs.filter(product_id=product_id.strip()[:128])
+    needle = clamp_search_query(q)
+    if needle:
+        qs = qs.filter(Q(item_name__icontains=needle) | Q(product_id__icontains=needle))
+    return qs.order_by("-detected_at", "-id")
+
+
 def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, Any]:
     name = str(item.get("name", ""))
     description = str(item.get("description", ""))
     section_key = classify_section(name)
-    warranty = extract_warranty(name, description)
+    warranty = resolve_warranty(
+        name,
+        description,
+        structured_days=item.get("structured_warranty_days"),
+    )
     brand_key, brand_mono, brand_tone = resolve_brand(name, section_key)
     price_amount = str(item.get("price_amount", "0"))
-    est = estimate_toman(price_amount, rate_toman)
+    currency = str(item.get("price_currency", "USD")).upper()
+    usd_equiv = price_amount if currency in USD_EQUIVALENT_CURRENCIES else None
+    est = estimate_toman(usd_equiv, rate_toman) if usd_equiv is not None else None
     stock_status = str(item.get("stock_status", "unknown"))
     product_type = str(item.get("product_type", ""))
     return {
@@ -1670,7 +3355,8 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         "stock_label": str(STOCK_LABELS.get(stock_status, STOCK_LABELS["unknown"])),
         "estimated_toman": est,
         "estimated_toman_display": format_estimate_toman(est),
-        "price_usd_display": format_usd_display(price_amount),
+        "price_usd_display": format_usd_display(usd_equiv) if usd_equiv is not None else "",
+        "price_display": format_currency_amount(price_amount, currency),
     }
 
 
@@ -1729,7 +3415,7 @@ def query_snapshot_items(
         else (int(snapshot.usdt_rate_toman) if snapshot.usdt_rate_toman is not None else None)
     )
     enriched = [enrich_item(raw, rate_toman=rate) for raw in snapshot.items]
-    needle = fold_for_match(q.strip())
+    needle = fold_for_match(clamp_search_query(q))
 
     pre_section: list[dict[str, Any]] = []
     for item in enriched:
