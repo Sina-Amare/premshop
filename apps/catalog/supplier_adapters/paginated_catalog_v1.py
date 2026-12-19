@@ -30,6 +30,7 @@ from apps.catalog.supplier_adapters.base import (
     clean_currency,
     decode_json_strict,
     duration_label_from_fields,
+    effective_secrets,
     fetch_checked,
     opt_nonneg_int,
     validate_safe_text,
@@ -48,30 +49,53 @@ def _extract_list(envelope: dict[str, Any]) -> list[Any]:
 
 
 def _extract_opt_bool(envelope: dict[str, Any], *keys: str) -> bool | None:
+    """Inspect every present boolean alias key and fail closed on any disagreement."""
+    found: list[bool] = []
     for key in keys:
         if key in envelope and envelope[key] is not None:
             val = envelope[key]
             if not isinstance(val, bool):
                 raise SupplierAdapterError("invalid_payload")
-            return val
-    return None
+            found.append(val)
+    if not found:
+        return None
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("incomplete_feed")
+    return found[0]
 
 
 def _extract_opt_cursor(envelope: dict[str, Any]) -> str:
+    """Inspect every present cursor alias key and fail closed on any disagreement."""
+    present: list[str] = []
     for key in ("next_cursor", "nextCursor"):
-        if key in envelope and envelope[key] is not None:
+        if key in envelope:
             val = envelope[key]
+            if val is None:
+                present.append("")
+                continue
             if not isinstance(val, str) or len(val) > 256:
                 raise SupplierAdapterError("invalid_payload")
-            return validate_safe_text(val.strip())
-    return ""
+            present.append(validate_safe_text(val.strip()))
+    if not present:
+        return ""
+    if len(set(present)) > 1:
+        raise SupplierAdapterError("incomplete_feed")
+    return present[0]
 
 
 def _extract_opt_int(envelope: dict[str, Any], *keys: str) -> int | None:
+    """Inspect every present integer alias key and fail closed on any disagreement."""
+    found: list[int] = []
     for key in keys:
         if key in envelope and envelope[key] is not None:
-            return opt_nonneg_int(envelope[key])
-    return None
+            parsed = opt_nonneg_int(envelope[key])
+            if parsed is not None:
+                found.append(parsed)
+    if not found:
+        return None
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("incomplete_feed")
+    return found[0]
 
 
 def _parse_structured_item(
@@ -277,10 +301,12 @@ class PaginatedCatalogV1Adapter:
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> AdapterCatalogResult:
-        catalog_mode = (
-            conn.catalog_mode if conn.catalog_mode in {"full", "in_stock_only"} else "full"
-        )
+        if conn.catalog_mode not in {"full", "in_stock_only"}:
+            raise SupplierAdapterError("invalid_config")
+        catalog_mode = conn.catalog_mode
+        secrets = effective_secrets(conn, all_secrets)
         collected: list[NormalizedSupplierItem] = []
         seen_ids: set[str] = set()
         seen_cursors: set[str] = set()
@@ -310,7 +336,7 @@ class PaginatedCatalogV1Adapter:
             envelope = decode_json_strict(body)
             if not isinstance(envelope, dict):
                 raise SupplierAdapterError("invalid_payload")
-            assert_no_secret_echo(envelope, conn.secret_tokens)
+            assert_no_secret_echo(envelope, secrets)
 
             page_items = _extract_list(envelope)
             default_currency = ""
@@ -320,6 +346,7 @@ class PaginatedCatalogV1Adapter:
             has_more = _extract_opt_bool(envelope, "has_more", "hasMore")
             next_cursor = _extract_opt_cursor(envelope)
             page_num = _extract_opt_int(envelope, "page", "current_page", "currentPage")
+            next_page = _extract_opt_int(envelope, "next_page", "nextPage")
             total_pages = _extract_opt_int(envelope, "total_pages", "totalPages")
             total_count = _extract_opt_int(envelope, "total", "total_count", "totalCount")
 
@@ -334,8 +361,22 @@ class PaginatedCatalogV1Adapter:
                 elif total_pages != expected_total_pages:
                     raise SupplierAdapterError("incomplete_feed")
 
-            if page_num is not None and page_num != pages_fetched:
-                raise SupplierAdapterError("incomplete_feed")
+            if expected_total_pages == 0:
+                if (
+                    pages_fetched != 1
+                    or page_items
+                    or next_cursor
+                    or next_page is not None
+                    or has_more is True
+                    or (expected_total is not None and expected_total != 0)
+                    or (page_num is not None and page_num not in (0, 1))
+                ):
+                    raise SupplierAdapterError("incomplete_feed")
+            else:
+                if page_num is not None and page_num != pages_fetched:
+                    raise SupplierAdapterError("incomplete_feed")
+                if expected_total_pages is not None and pages_fetched > expected_total_pages:
+                    raise SupplierAdapterError("incomplete_feed")
 
             for raw_item in page_items:
                 item = _parse_structured_item(
@@ -352,23 +393,37 @@ class PaginatedCatalogV1Adapter:
             if expected_total is not None and len(collected) > expected_total:
                 raise SupplierAdapterError("incomplete_feed")
 
-            # Contradictory continuation checks.
+            # Contradictory continuation checks across all pagination signals.
+            at_last_page = (
+                expected_total_pages is not None and pages_fetched >= expected_total_pages
+            )
+            at_expected_total = expected_total is not None and len(collected) == expected_total
+            if next_page is not None and next_page != pages_fetched + 1:
+                raise SupplierAdapterError("incomplete_feed")
             if has_more is True:
                 if not page_items:
                     raise SupplierAdapterError("incomplete_feed")
-                if not next_cursor and expected_total_pages is None:
+                if not next_cursor and next_page is None and expected_total_pages is None:
                     raise SupplierAdapterError("incomplete_feed")
-                if expected_total_pages is not None and pages_fetched >= expected_total_pages:
+                if at_last_page or at_expected_total:
                     raise SupplierAdapterError("incomplete_feed")
-            if has_more is False and next_cursor:
+            if has_more is False:
+                if next_cursor or next_page is not None:
+                    raise SupplierAdapterError("incomplete_feed")
+                if expected_total_pages is not None and pages_fetched < expected_total_pages:
+                    raise SupplierAdapterError("incomplete_feed")
+            if next_cursor:
+                if not page_items or at_last_page or at_expected_total:
+                    raise SupplierAdapterError("incomplete_feed")
+                if any(secret in next_cursor for secret in secrets):
+                    raise SupplierAdapterError("secret_echoed")
+            if next_page is not None and (not page_items or at_last_page or at_expected_total):
                 raise SupplierAdapterError("incomplete_feed")
             if (
-                has_more is False
-                and expected_total_pages is not None
+                expected_total_pages is not None
                 and pages_fetched < expected_total_pages
+                and at_expected_total
             ):
-                raise SupplierAdapterError("incomplete_feed")
-            if next_cursor and not page_items:
                 raise SupplierAdapterError("incomplete_feed")
 
             # Determine whether another page is required.
@@ -378,16 +433,35 @@ class PaginatedCatalogV1Adapter:
                 seen_cursors.add(next_cursor)
                 next_query = {"cursor": next_cursor}
                 continue
-            if expected_total_pages is not None and pages_fetched < expected_total_pages:
-                if has_more is False:
-                    raise SupplierAdapterError("incomplete_feed")
+            if next_page is not None or (
+                expected_total_pages is not None and pages_fetched < expected_total_pages
+            ):
                 if not page_items:
                     raise SupplierAdapterError("incomplete_feed")
                 next_query = {"page": pages_fetched + 1}
                 continue
 
-            # Terminal page reached: prove completeness against total count.
+            # Terminal page reached: require affirmative completion proof and exact consistency.
+            has_terminal_proof = (
+                has_more is False
+                or (
+                    expected_total_pages is not None
+                    and (
+                        pages_fetched == expected_total_pages
+                        or (expected_total_pages == 0 and not collected)
+                    )
+                )
+                or (expected_total is not None and len(collected) == expected_total)
+            )
+            if not has_terminal_proof:
+                raise SupplierAdapterError("incomplete_feed")
             if expected_total is not None and len(collected) != expected_total:
+                raise SupplierAdapterError("incomplete_feed")
+            if (
+                expected_total_pages is not None
+                and expected_total_pages > 0
+                and pages_fetched != expected_total_pages
+            ):
                 raise SupplierAdapterError("incomplete_feed")
             break
 
@@ -403,7 +477,7 @@ class PaginatedCatalogV1Adapter:
                 )
             raise SupplierAdapterError("empty_feed")
 
-        verify_items_json_safe(collected, conn.secret_tokens)
+        verify_items_json_safe(collected, secrets)
         summary_currency = next(iter(currencies)) if len(currencies) == 1 else "MIXED"
         return AdapterCatalogResult(
             items=collected,
@@ -420,9 +494,11 @@ class PaginatedCatalogV1Adapter:
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> WalletBalanceResult | None:
         if not conn.balance_url:
             return None
+        secrets = effective_secrets(conn, all_secrets)
         body = fetch_checked(
             conn,
             fetcher=fetcher,
@@ -433,7 +509,7 @@ class PaginatedCatalogV1Adapter:
         envelope = decode_json_strict(body)
         if not isinstance(envelope, dict):
             raise SupplierAdapterError("invalid_payload")
-        assert_no_secret_echo(envelope, conn.secret_tokens)
+        assert_no_secret_echo(envelope, secrets)
         raw_amount = envelope.get("balance") if "balance" in envelope else envelope.get("amount")
         amount_str = canonical_decimal_str(raw_amount, max_value=MAX_PRICE_AMOUNT, max_places=6)
         currency = clean_currency(envelope.get("currency") or "USD")

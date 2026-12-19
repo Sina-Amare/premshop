@@ -20,6 +20,7 @@ from apps.catalog.supplier_adapters.base import (
     clean_currency,
     decode_json_strict,
     duration_label_from_fields,
+    effective_secrets,
     fetch_checked,
     opt_nonneg_int,
     reject_unexpected_pagination,
@@ -179,9 +180,12 @@ class BuyerEnvelopeV2Adapter:
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> AdapterCatalogResult:
+        if conn.catalog_mode != "full":
+            raise SupplierAdapterError("invalid_config")
         body = fetch_checked(conn, fetcher=fetcher, url=conn.products_url, deadline=deadline)
-        return parse_buyer_envelope_products(body, secrets=conn.secret_tokens)
+        return parse_buyer_envelope_products(body, secrets=effective_secrets(conn, all_secrets))
 
     def fetch_balance(
         self,
@@ -189,6 +193,7 @@ class BuyerEnvelopeV2Adapter:
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> WalletBalanceResult | None:
         if not conn.balance_url:
             return None
@@ -199,4 +204,4 @@ class BuyerEnvelopeV2Adapter:
             deadline=deadline,
             timeout_cap=BALANCE_FETCH_TIMEOUT_SECONDS,
         )
-        return parse_buyer_envelope_balance(body, secrets=conn.secret_tokens)
+        return parse_buyer_envelope_balance(body, secrets=effective_secrets(conn, all_secrets))

@@ -19,6 +19,7 @@ from apps.catalog.supplier_adapters.base import (
     assert_no_secret_echo,
     canonical_decimal_str,
     decode_json_strict,
+    effective_secrets,
     fetch_checked,
     opt_nonneg_int,
     reject_unexpected_pagination,
@@ -69,16 +70,21 @@ def parse_dual_currency_products(
     if not isinstance(envelope, dict):
         raise SupplierAdapterError("invalid_payload")
 
+    raw_shop = envelope.get("shop")
+    if not isinstance(raw_shop, str) or not raw_shop.strip() or len(raw_shop.strip()) > 128:
+        raise SupplierAdapterError("invalid_payload")
+    validate_safe_text(raw_shop.strip())
+
+    if "agent" not in envelope or not isinstance(envelope["agent"], bool):
+        raise SupplierAdapterError("invalid_payload")
+    raw_agent = envelope["agent"]
+
     products = envelope.get("products")
     if not isinstance(products, list):
         raise SupplierAdapterError("invalid_payload")
 
     reject_unexpected_pagination(envelope, len(products))
     assert_no_secret_echo(envelope, secrets)
-
-    raw_agent = envelope.get("agent", False)
-    if not isinstance(raw_agent, bool):
-        raise SupplierAdapterError("invalid_payload")
 
     seen_ids: set[str] = set()
     cleaned_items: list[NormalizedSupplierItem] = []
@@ -87,9 +93,9 @@ def parse_dual_currency_products(
     for source_index, raw_item in enumerate(products):
         if not isinstance(raw_item, dict):
             raise SupplierAdapterError("invalid_payload")
-        visible = raw_item.get("visible", True)
-        if not isinstance(visible, bool):
+        if "visible" not in raw_item or not isinstance(raw_item["visible"], bool):
             raise SupplierAdapterError("invalid_payload")
+        visible = raw_item["visible"]
         if not visible:
             continue
 
@@ -127,10 +133,13 @@ def parse_dual_currency_products(
             raise SupplierAdapterError("invalid_payload")
         product_type = validate_safe_text(raw_kind.strip())
 
-        bot_vnd = _parse_minor_units(raw_item.get("priceBotVnd", "0"))
-        ctv_vnd = _parse_minor_units(raw_item.get("priceCtvVnd", "0"))
+        for required_price_key in ("priceBotVnd", "priceCtvVnd", "priceUsdtCents"):
+            if required_price_key not in raw_item or raw_item[required_price_key] is None:
+                raise SupplierAdapterError("invalid_payload")
+        bot_vnd = _parse_minor_units(raw_item["priceBotVnd"])
+        ctv_vnd = _parse_minor_units(raw_item["priceCtvVnd"])
         usdt_cents = _parse_minor_units(
-            raw_item.get("priceUsdtCents", "0"), max_value=MAX_PRICE_USD * Decimal("100")
+            raw_item["priceUsdtCents"], max_value=MAX_PRICE_USD * Decimal("100")
         )
         effective_vnd = ctv_vnd if (raw_agent and ctv_vnd > 0) else bot_vnd
 
@@ -143,36 +152,39 @@ def parse_dual_currency_products(
             usd_equivalent_price: str | None = usdt_str
             secondary_amount = str(int(effective_vnd)) if effective_vnd > 0 else None
             secondary_currency = "VND" if effective_vnd > 0 else ""
-        else:
+        elif effective_vnd > 0:
             price_amount = str(int(effective_vnd))
             price_currency = "VND"
             usd_equivalent_price = None
             secondary_amount = None
             secondary_currency = ""
+        else:
+            # Zero is documented only as an unset tier/USDT marker, never as a free product price.
+            raise SupplierAdapterError("invalid_payload")
 
         currencies.add(price_currency)
 
-        raw_stock = raw_item.get("stock")
-        if raw_stock is None:
-            stock_status = "unknown"
-            available: int | None = None
+        if "stock" not in raw_item or raw_item["stock"] is None:
+            raise SupplierAdapterError("invalid_payload")
+        stock_int = opt_nonneg_int(raw_item["stock"], max_value=MAX_SOLD_OR_STOCK)
+        if stock_int is None:
+            raise SupplierAdapterError("invalid_payload")
+        if stock_int == 0:
+            stock_status = "out_of_stock"
+            available: int | None = 0
         else:
-            stock_int = opt_nonneg_int(raw_stock, max_value=MAX_SOLD_OR_STOCK)
-            if stock_int is None:
-                stock_status = "unknown"
-                available = None
-            elif stock_int == 0:
-                stock_status = "out_of_stock"
-                available = 0
-            else:
-                stock_status = "in_stock"
-                available = stock_int
+            stock_status = "in_stock"
+            available = stock_int
 
-        sold = opt_nonneg_int(raw_item.get("sold", 0))
+        if "sold" not in raw_item or raw_item["sold"] is None:
+            raise SupplierAdapterError("invalid_payload")
+        sold = opt_nonneg_int(raw_item["sold"])
         if sold is None:
-            sold = 0
+            raise SupplierAdapterError("invalid_payload")
 
-        raw_warranty = opt_nonneg_int(raw_item.get("warrantyDays", 0), max_value=3650)
+        if "warrantyDays" not in raw_item or raw_item["warrantyDays"] is None:
+            raise SupplierAdapterError("invalid_payload")
+        raw_warranty = opt_nonneg_int(raw_item["warrantyDays"], max_value=3650)
         # On this wire format `0` is the unset default (items still carry warranty wording
         # in name/description), so only positive integers carry structured warranty days.
         structured_warranty_days = raw_warranty if (raw_warranty and raw_warranty > 0) else None
@@ -222,6 +234,10 @@ def parse_dual_currency_wallet(
     if not isinstance(envelope, dict):
         raise SupplierAdapterError("invalid_payload")
     assert_no_secret_echo(envelope, secrets)
+    raw_shop = envelope.get("shop")
+    if not isinstance(raw_shop, str) or not raw_shop.strip() or len(raw_shop.strip()) > 128:
+        raise SupplierAdapterError("invalid_payload")
+    validate_safe_text(raw_shop.strip())
     if "vndMinor" not in envelope or "usdtMicro" not in envelope:
         raise SupplierAdapterError("invalid_payload")
     vnd_minor = _parse_minor_units(envelope["vndMinor"])
@@ -254,9 +270,12 @@ class DualCurrencyV1Adapter:
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> AdapterCatalogResult:
+        if conn.catalog_mode != "full":
+            raise SupplierAdapterError("invalid_config")
         body = fetch_checked(conn, fetcher=fetcher, url=conn.products_url, deadline=deadline)
-        return parse_dual_currency_products(body, secrets=conn.secret_tokens)
+        return parse_dual_currency_products(body, secrets=effective_secrets(conn, all_secrets))
 
     def fetch_balance(
         self,
@@ -264,6 +283,7 @@ class DualCurrencyV1Adapter:
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> WalletBalanceResult | None:
         if not conn.balance_url:
             return None
@@ -274,4 +294,4 @@ class DualCurrencyV1Adapter:
             deadline=deadline,
             timeout_cap=BALANCE_FETCH_TIMEOUT_SECONDS,
         )
-        return parse_dual_currency_wallet(body, secrets=conn.secret_tokens)
+        return parse_dual_currency_wallet(body, secrets=effective_secrets(conn, all_secrets))

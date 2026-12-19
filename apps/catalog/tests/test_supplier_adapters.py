@@ -215,6 +215,88 @@ class TestDualCurrencyV1Adapter:
         assert bal.amount == Decimal("18.259259")
         assert bal.currency == "USD"
 
+    @pytest.mark.parametrize(
+        "mutator",
+        [
+            lambda p: p.pop("shop"),
+            lambda p: p.pop("agent"),
+            lambda p: p["products"][0].pop("visible"),
+            lambda p: p["products"][0].pop("priceBotVnd"),
+            lambda p: p["products"][0].pop("priceCtvVnd"),
+            lambda p: p["products"][0].pop("priceUsdtCents"),
+            lambda p: p["products"][0].pop("stock"),
+            lambda p: p["products"][0].pop("sold"),
+            lambda p: p["products"][0].pop("warrantyDays"),
+            lambda p: p["products"][0].update(
+                {"priceBotVnd": "0", "priceCtvVnd": "0", "priceUsdtCents": "0"}
+            ),
+        ],
+    )
+    def test_dual_currency_rejects_missing_required_fields_or_fabricated_zero_price(
+        self, mutator: Any
+    ) -> None:
+        payload = {
+            "shop": "sample-shop",
+            "agent": False,
+            "products": [
+                {
+                    "id": "p-1",
+                    "categoryId": None,
+                    "categoryName": "",
+                    "name": "Plan One",
+                    "kind": "account",
+                    "priceBotVnd": "79000",
+                    "priceCtvVnd": "0",
+                    "priceUsdtCents": "0",
+                    "quantityPrices": [],
+                    "stock": 5,
+                    "sold": 1,
+                    "warrantyDays": 0,
+                    "visible": True,
+                    "description": "Valid item",
+                }
+            ],
+        }
+        mutator(payload)
+        with pytest.raises(SupplierAdapterError) as exc:
+            parse_dual_currency_products(json.dumps(payload).encode())
+        assert exc.value.code == "invalid_payload"
+
+    def test_dual_currency_wallet_requires_shop(self) -> None:
+        with pytest.raises(SupplierAdapterError) as exc:
+            parse_dual_currency_wallet(
+                json.dumps({"vndMinor": "1000", "usdtMicro": "1000000"}).encode()
+            )
+        assert exc.value.code == "invalid_payload"
+
+    @pytest.mark.parametrize("adapter_name", ["buyer_envelope_v2", "dual_currency_v1"])
+    def test_single_shot_adapters_reject_in_stock_only_mode_in_settings_and_adapter(
+        self, adapter_name: str
+    ) -> None:
+        from django.core.exceptions import ImproperlyConfigured
+
+        from config.settings.base import parse_supplier_connections
+
+        with pytest.raises(ImproperlyConfigured):
+            parse_supplier_connections(
+                {
+                    "SUPPLIER_SLOTS": "SHOPB",
+                    "SUPPLIER_SLOT_SHOPB_KEY": "shop-b",
+                    "SUPPLIER_SLOT_SHOPB_ADAPTER": adapter_name,
+                    "SUPPLIER_SLOT_SHOPB_PRODUCTS_URL": "https://vendor.example/v1/products",
+                    "SUPPLIER_SLOT_SHOPB_API_KEY": "key-b",
+                    "SUPPLIER_SLOT_SHOPB_CATALOG_MODE": "in_stock_only",
+                }
+            )
+
+        with pytest.raises(SupplierAdapterError) as exc:
+            get_adapter(adapter_name).fetch_catalog(
+                _conn(adapter=adapter_name, catalog_mode="in_stock_only"),
+                fetcher=lambda **kw: UpstreamResponse(status=200, body=b"{}"),
+                deadline=time.monotonic() + 10.0,
+            )
+        assert exc.value.code == "invalid_config"
+
 
 class TestPaginatedCatalogV1CompletionAndModes:
     def _page_item(self, idx: int, *, currency: str = "USD", price: str = "5.00") -> dict[str, Any]:
@@ -344,6 +426,67 @@ class TestPaginatedCatalogV1CompletionAndModes:
             ],
             # In-stock-only empty items with contradictory total > 0
             [{"items": [], "has_more": False, "total": 4}],
+            # Page 1 of 1 with a next_cursor (cursor past last page)
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "page": 1,
+                    "total_pages": 1,
+                    "next_cursor": "c2",
+                },
+                {
+                    "items": [{"id": "b", "name": "B", "price": "2", "currency": "USD"}],
+                    "page": 2,
+                    "total_pages": 1,
+                    "has_more": False,
+                },
+            ],
+            # Missing all required completion metadata
+            [{"items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}]}],
+            # Conflicting boolean alias keys
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": False,
+                    "hasMore": True,
+                }
+            ],
+            # Conflicting cursor alias keys
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "has_more": True,
+                    "next_cursor": "c1",
+                    "nextCursor": "c2",
+                }
+            ],
+            # Conflicting total_pages alias keys
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "page": 1,
+                    "total_pages": 1,
+                    "totalPages": 2,
+                }
+            ],
+            # Continuation cursor when total already reached
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "total": 1,
+                    "has_more": True,
+                    "next_cursor": "c2",
+                }
+            ],
+            # Out-of-range page number
+            [
+                {
+                    "items": [{"id": "a", "name": "A", "price": "1", "currency": "USD"}],
+                    "page": 2,
+                    "total_pages": 1,
+                    "has_more": False,
+                }
+            ],
         ],
     )
     def test_contradictory_completion_signals_fail_closed(
@@ -421,6 +564,31 @@ class TestPaginatedCatalogV1CompletionAndModes:
                 deadline=time.monotonic() + 30.0,
             )
         assert exc.value.code == "empty_feed"
+
+    def test_cross_slot_secret_in_pagination_cursor_stops_before_next_request(self) -> None:
+        calls = 0
+
+        def fake_fetch(**_kwargs: Any) -> UpstreamResponse:
+            nonlocal calls
+            calls += 1
+            body = json.dumps(
+                {
+                    "items": [self._page_item(1)],
+                    "has_more": True,
+                    "next_cursor": "cur-with-other-shop-secret-99",
+                }
+            ).encode()
+            return UpstreamResponse(status=200, body=body)
+
+        with pytest.raises(SupplierAdapterError) as exc:
+            get_adapter("paginated_catalog_v1").fetch_catalog(
+                _conn(api_key="shop-a-key"),
+                fetcher=fake_fetch,
+                deadline=time.monotonic() + 30.0,
+                all_secrets=("other-shop-secret-99",),
+            )
+        assert exc.value.code == "secret_echoed"
+        assert calls == 1
 
 
 def test_public_adapter_names_and_example_env_stay_strictly_generic() -> None:

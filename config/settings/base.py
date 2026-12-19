@@ -63,9 +63,12 @@ def env_list(key: str, default: str = "") -> list[str]:
 _HEADER_TOKEN = re.compile(r"^[A-Za-z0-9-]+$")
 _SUPPLIER_SLOT_ID = re.compile(r"^[A-Z0-9][A-Z0-9_]{0,31}$")
 _SUPPLIER_PROFILE_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
-SUPPLIER_ADAPTER_NAMES = frozenset(
-    {"buyer_envelope_v2", "dual_currency_v1", "paginated_catalog_v1"}
-)
+SUPPLIER_ADAPTER_SUPPORTED_MODES: dict[str, frozenset[str]] = {
+    "buyer_envelope_v2": frozenset({"full"}),
+    "dual_currency_v1": frozenset({"full"}),
+    "paginated_catalog_v1": frozenset({"full", "in_stock_only"}),
+}
+SUPPLIER_ADAPTER_NAMES = frozenset(SUPPLIER_ADAPTER_SUPPORTED_MODES.keys())
 SUPPLIER_CATALOG_MODES = frozenset({"full", "in_stock_only"})
 
 
@@ -203,6 +206,11 @@ def parse_supplier_connections(
         if catalog_mode not in SUPPLIER_CATALOG_MODES:
             raise ImproperlyConfigured(
                 f"{prefix}CATALOG_MODE must be one of {sorted(SUPPLIER_CATALOG_MODES)}."
+            )
+        if catalog_mode not in SUPPLIER_ADAPTER_SUPPORTED_MODES[adapter]:
+            raise ImproperlyConfigured(
+                f"{prefix}CATALOG_MODE={catalog_mode!r} is not supported by adapter {adapter!r}; "
+                f"supported modes: {sorted(SUPPLIER_ADAPTER_SUPPORTED_MODES[adapter])}."
             )
 
         connections[profile_key] = {

@@ -22,6 +22,8 @@ from apps.catalog.supplier_adapters.base import (
     SupplierConnection,
     UpstreamResponse,
     WalletBalanceResult,
+    effective_secrets,
+    verify_items_json_safe,
 )
 from apps.catalog.supplier_adapters.buyer_envelope_v2 import (
     BuyerEnvelopeV2Adapter,
@@ -73,9 +75,11 @@ __all__ = [
     "SupplierConnection",
     "UpstreamResponse",
     "WalletBalanceResult",
+    "effective_secrets",
     "get_adapter",
     "parse_buyer_envelope_balance",
     "parse_buyer_envelope_products",
     "parse_dual_currency_products",
     "parse_dual_currency_wallet",
+    "verify_items_json_safe",
 ]

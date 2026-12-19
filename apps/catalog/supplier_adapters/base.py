@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
+from urllib.parse import quote, quote_plus
 
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_FEED_BYTES = 20 * 1024 * 1024
@@ -55,6 +56,26 @@ class SupplierConnection:
             if self.auth_prefix:
                 tokens.append(f"{self.auth_prefix}{self.api_key}")
         return tuple(tokens)
+
+
+def effective_secrets(
+    conn: SupplierConnection, extra_secrets: tuple[str, ...] = ()
+) -> tuple[str, ...]:
+    """Combine current connection secrets with all configured supplier secrets and URL encodings."""
+    seen: dict[str, None] = {}
+    for raw in (*conn.secret_tokens, *extra_secrets):
+        token = str(raw or "").strip()
+        if not token:
+            continue
+        seen[token] = None
+        seen[f"Bearer {token}"] = None
+        encoded = quote(token, safe="")
+        if encoded and encoded != token:
+            seen[encoded] = None
+        encoded_plus = quote_plus(token)
+        if encoded_plus and encoded_plus != token:
+            seen[encoded_plus] = None
+    return tuple(seen.keys())
 
 
 @dataclass(frozen=True)
@@ -148,6 +169,7 @@ class SupplierAdapter(Protocol):
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> AdapterCatalogResult: ...
 
     def fetch_balance(
@@ -156,6 +178,7 @@ class SupplierAdapter(Protocol):
         *,
         fetcher: FetchCallable,
         deadline: float,
+        all_secrets: tuple[str, ...] = (),
     ) -> WalletBalanceResult | None: ...
 
 

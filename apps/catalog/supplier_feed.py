@@ -57,6 +57,7 @@ from apps.catalog.supplier_adapters import (
     UpstreamResponse,
     WalletBalanceResult,
     get_adapter,
+    verify_items_json_safe,
 )
 from apps.core import formatting
 
@@ -1085,6 +1086,37 @@ def list_configured_keys() -> list[str]:
     return list(configured_connections().keys())
 
 
+def all_configured_secret_tokens() -> tuple[str, ...]:
+    """Return every configured supplier secret across all slots for cross-slot echo defense."""
+    import os
+    from urllib.parse import quote, quote_plus
+
+    seen: dict[str, None] = {}
+
+    def _add(raw: Any) -> None:
+        token = str(raw or "").strip()
+        if not token:
+            return
+        seen[token] = None
+        seen[f"Bearer {token}"] = None
+        enc = quote(token, safe="")
+        if enc and enc != token:
+            seen[enc] = None
+        enc_plus = quote_plus(token)
+        if enc_plus and enc_plus != token:
+            seen[enc_plus] = None
+
+    for conn in configured_connections().values():
+        for tok in conn.secret_tokens:
+            _add(tok)
+    _add(getattr(settings, "SUPPLIER_API_KEY", ""))
+    _add(os.environ.get("SUPPLIER_API_KEY", ""))
+    for env_key, env_val in os.environ.items():
+        if env_key.startswith("SUPPLIER_SLOT_") and env_key.endswith("_API_KEY"):
+            _add(env_val)
+    return tuple(seen.keys())
+
+
 def is_api_configured_for(key: str) -> bool:
     """True when the exact profile key is bound to a configured `.env` supplier slot."""
     return get_connection_for(key) is not None
@@ -2052,9 +2084,13 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
     retry_wait: int | None = None
     wallet_error_code = ""
 
+    all_secrets = all_configured_secret_tokens()
     try:
         catalog_result = adapter.fetch_catalog(
-            conn, fetcher=fetch_upstream_products, deadline=catalog_deadline
+            conn,
+            fetcher=fetch_upstream_products,
+            deadline=catalog_deadline,
+            all_secrets=all_secrets,
         )
         if not catalog_result.is_complete:
             err_code = "incomplete_feed"
@@ -2075,7 +2111,10 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
         balance_deadline = time.monotonic() + min(BALANCE_FETCH_TIMEOUT_SECONDS, rem_after)
         try:
             balance_result = adapter.fetch_balance(
-                conn, fetcher=fetch_upstream_products, deadline=balance_deadline
+                conn,
+                fetcher=fetch_upstream_products,
+                deadline=balance_deadline,
+                all_secrets=all_secrets,
             )
         except SupplierAdapterError as exc:
             wallet_error_code = exc.code
@@ -2153,6 +2192,23 @@ def _publish_refresh_result_under_lock(
             pending_error = SupplierFeedError("incomplete_feed")
         else:
             incoming = catalog_result.items
+            try:
+                verify_items_json_safe(incoming, all_configured_secret_tokens())
+            except SupplierAdapterError as exc:
+                row.last_error_code = exc.code
+                row.last_error_at = finished
+                _clear_claim(row)
+                row.save(
+                    update_fields=[
+                        "last_error_code",
+                        "last_error_at",
+                        "refresh_token",
+                        "refresh_expires_at",
+                    ]
+                )
+                _fail_job(exc.code)
+                pending_error = SupplierFeedError(exc.code)
+                return published, pending_error
             if catalog_result.catalog_mode == "in_stock_only":
                 baseline_count = SupplierItem.objects.filter(
                     supplier=row, is_active=True, stock_status="in_stock"
