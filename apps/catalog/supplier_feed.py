@@ -543,10 +543,12 @@ def fetch_upstream_products(
     url: str,
     header_name: str,
     api_key: str,
+    auth_prefix: str = "",
+    query_params: dict[str, str | int] | None = None,
     timeout: float | None = None,
     max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> UpstreamResponse:
-    """Fetch the supplier product list via a short-lived stdlib subprocess.
+    """Fetch a supplier endpoint via a short-lived stdlib subprocess.
 
     Enforces an authoritative wall-clock deadline across DNS, TLS, slow headers,
     and slow body reads, and passes credentials strictly over stdin.
@@ -554,15 +556,17 @@ def fetch_upstream_products(
     effective_timeout = float(
         timeout if timeout is not None else getattr(settings, "SUPPLIER_API_TIMEOUT", 12.0)
     )
-    stdin_payload = json.dumps(
-        {
-            "url": url,
-            "header_name": header_name,
-            "api_key": api_key,
-            "max_bytes": max_bytes,
-            "timeout": effective_timeout,
-        }
-    ).encode("utf-8")
+    payload_dict: dict[str, Any] = {
+        "url": url,
+        "header_name": header_name,
+        "api_key": api_key,
+        "auth_prefix": auth_prefix,
+        "max_bytes": max_bytes,
+        "timeout": effective_timeout,
+    }
+    if query_params is not None:
+        payload_dict["query_params"] = query_params
+    stdin_payload = json.dumps(payload_dict).encode("utf-8")
 
     # Fixed interpreter and internal fetch script, no shell, credentials on stdin only.
     proc = subprocess.Popen(  # noqa: S603  # nosec B603

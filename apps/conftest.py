@@ -129,7 +129,10 @@ def memory_tasks(monkeypatch: Any) -> None:
     from huey.contrib.djhuey import HUEY
     from huey.storage import MemoryStorage
 
+    from apps.catalog.supplier_queue import SUPPLIER_HUEY
+
     monkeypatch.setattr(HUEY, "storage", MemoryStorage(HUEY.name))
+    monkeypatch.setattr(SUPPLIER_HUEY, "storage", MemoryStorage(SUPPLIER_HUEY.name))
 
 
 @pytest.fixture(autouse=True)
