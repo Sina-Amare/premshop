@@ -55,8 +55,8 @@ serving() {
 }
 on() {
     [ "$(serving)" = "${1#premshop:}" ] || fail "/healthz does not report ${1#premshop:} $2"
-    [ "$(stack ps --format '{{.Image}}' web worker | sort -u)" = "$1" ] \
-        || fail "web and worker are not both on $1 $2"
+    [ "$(stack ps --format '{{.Image}}' web worker supplier-worker | sort -u)" = "$1" ] \
+        || fail "web, worker, and supplier-worker are not all on $1 $2"
     grep -q "\"current\": \"$1\"" "$PREMSHOP_STATE_FILE" || fail "the state file does not record $1 $2"
 }
 

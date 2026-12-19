@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from django.contrib.auth.models import AnonymousUser
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, HttpResponseServerError
 from django.shortcuts import render
 from django.template.loader import render_to_string
@@ -38,6 +39,8 @@ def _panel_error(request: HttpRequest, kind: str, status: int) -> HttpResponse:
     is for staff. Signed out (a login form whose token went stale), the page has
     only the login layout, since the sidebar would list nothing."""
     title, text = PANEL_ERRORS[kind]
+    if not hasattr(request, "user"):
+        request.user = AnonymousUser()
     user = request.user
     staff = user.is_active and user.is_staff
     context = {

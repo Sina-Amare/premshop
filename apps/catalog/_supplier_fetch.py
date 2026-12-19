@@ -12,10 +12,15 @@ import http.client
 import json
 import ssl
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 CHUNK_SIZE = 16_384
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+ALLOWED_AUTH_PREFIXES = frozenset({"", "Bearer "})
+ALLOWED_QUERY_PARAMS = frozenset(
+    {"page", "limit", "offset", "cursor", "lang", "currency", "in_stock", "purchasable"}
+)
+_FORBIDDEN_PARAM_SUBSTRINGS = ("key", "token", "secret", "auth", "pass")
 
 
 def _emit(payload: dict[str, object]) -> None:
@@ -30,11 +35,46 @@ def main() -> int:
         url = str(params["url"])
         header_name = str(params["header_name"])
         api_key = str(params["api_key"])
+        auth_prefix = str(params.get("auth_prefix", ""))
+        raw_query_params = params.get("query_params")
         max_bytes = int(params["max_bytes"])
         timeout = float(params["timeout"])
     except ValueError, KeyError, TypeError:
         _emit({"status": 0, "error_code": "invalid_config"})
         return 0
+
+    if auth_prefix not in ALLOWED_AUTH_PREFIXES or not api_key or not header_name:
+        _emit({"status": 0, "error_code": "invalid_config"})
+        return 0
+    if any(ch in header_name for ch in "\r\n: ") or any(ch in api_key for ch in "\r\n"):
+        _emit({"status": 0, "error_code": "invalid_config"})
+        return 0
+
+    clean_query: list[tuple[str, str]] = []
+    if raw_query_params is not None:
+        if not isinstance(raw_query_params, dict) or len(raw_query_params) > 16:
+            _emit({"status": 0, "error_code": "invalid_config"})
+            return 0
+        for qk, qv in sorted(raw_query_params.items()):
+            if not isinstance(qk, str) or qk not in ALLOWED_QUERY_PARAMS:
+                _emit({"status": 0, "error_code": "invalid_config"})
+                return 0
+            if any(bad in qk.lower() for bad in _FORBIDDEN_PARAM_SUBSTRINGS):
+                _emit({"status": 0, "error_code": "invalid_config"})
+                return 0
+            if isinstance(qv, bool) or not isinstance(qv, (str, int)):
+                _emit({"status": 0, "error_code": "invalid_config"})
+                return 0
+            qval = str(qv)
+            if (
+                not qval
+                or len(qval) > 256
+                or any(ch in qval for ch in "\x00\r\n")
+                or (api_key and api_key in qval)
+            ):
+                _emit({"status": 0, "error_code": "invalid_config"})
+                return 0
+            clean_query.append((qk, qval))
 
     parsed = urlsplit(url)
     if (
@@ -60,11 +100,12 @@ def main() -> int:
             timeout=timeout,
             context=context,
         )
+        target = f"{parsed.path}?{urlencode(clean_query)}" if clean_query else parsed.path
         conn.request(
             "GET",
-            parsed.path,
+            target,
             headers={
-                header_name: api_key,
+                header_name: f"{auth_prefix}{api_key}",
                 "Accept": "application/json",
                 "User-Agent": "PremShop/1.0",
                 "Connection": "close",

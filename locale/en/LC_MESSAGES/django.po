@@ -4031,3 +4031,471 @@ msgstr "The 24-hour SMS cap counter is temporarily unavailable."
 
 msgid "شمارش دوره‌ی فعلی در دسترس نیست"
 msgstr "Current window count is unavailable"
+
+msgid "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+msgstr "%(count)s suppliers could not be queued right now (already running or cooling down)."
+
+msgid "آخرین مشاهده"
+msgstr "Last seen"
+
+msgid "آخرین نرخ همگام‌سازی‌شده"
+msgstr "Last mirrored rate"
+
+msgid "اتصال‌های آماده‌ی دریافت اولیه"
+msgstr "Connections ready for initial sync"
+
+msgid "اختصاصی"
+msgstr "Private"
+
+msgid "ارتقا روی اکانت مشتری"
+msgstr "Upgrade on customer account"
+
+msgid "ارزان‌ترین موجود به‌روز"
+msgstr "Cheapest available & fresh"
+
+msgid "استنباط‌شده"
+msgstr "Inferred"
+
+msgid "اشتراکی"
+msgstr "Shared"
+
+msgid "اطلاعات سفارش"
+msgstr "Order requirements"
+
+msgid "افزایش قیمت"
+msgstr "Price hike"
+
+msgid "انتخاب تأمین‌کننده‌ها"
+msgstr "Select suppliers"
+
+msgid "انجام شد"
+msgstr "Succeeded"
+
+msgid "اولین مشاهده"
+msgstr "First seen"
+
+msgid "این اتصال‌ها در تنظیمات سرور ثبت شده‌اند و هنوز فهرست اولیه‌شان دریافت نشده است:"
+msgstr "These connections are configured on the server and have not fetched their initial catalog yet:"
+
+msgid "این فهرست همه‌ی پیشنهادهای تأمین‌کننده‌ها را بر اساس قیمت مرتب می‌کند (محصول‌های مشابه بین فروشگاه‌ها ادغام نشده‌اند). موجودی تأییدشده‌ی به‌روز (کمتر از ۶ ساعت و بدون خطای بروزرسانی) در بالاترین رده قرار می‌گیرد."
+msgstr "This list sorts all supplier offers by price (similar products across shops are not merged). Fresh verified stock (under 6 hours old with no refresh error) ranks first."
+
+msgid "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود و با تایپ عدد تخمین دلاری/تتری در لحظه به‌روز می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
+msgstr "This shared rate applies to every supplier and updates USD/USDT estimates live as you type. Saving an empty field clears the rate."
+
+msgid "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
+msgstr "This shared rate applies to every supplier. Saving an empty field clears the rate."
+
+msgid "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود. قیمت‌های غیر دلاری با نرخ تتر ضرب نمی‌شوند."
+msgstr "This shared rate applies to every supplier. Non-USD prices are not multiplied by the USDT rate."
+
+msgid "با این فیلترها پیشنهادی پیدا نکردیم."
+msgstr "No offers matched these filters."
+
+msgid "بازه‌ی زمانی"
+msgstr "Time range"
+
+msgid "بازگشت به موجودی"
+msgstr "Back in stock"
+
+msgid "بخش"
+msgstr "Section"
+
+msgid "بخش‌های تأمین‌کننده‌ها"
+msgstr "Supplier sections"
+
+msgid "برای دریافت خودکار، تنظیمات تأمین‌کننده‌ها را در فایل محیطی سرور ثبت کنید."
+msgstr "Configure supplier credentials in the server environment file to enable refreshes."
+
+msgid "بروزرسانی"
+msgstr "Refresh"
+
+msgid "بروزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgstr "Queued background refresh for %(count)s suppliers."
+
+msgid "بروزرسانی انجام شد"
+msgstr "Refresh completed"
+
+msgid "بروزرسانی در حال اجرا"
+msgstr "Refresh in progress"
+
+msgid "بروزرسانی ناموفق"
+msgstr "Refresh failed"
+
+msgid "بروزرسانی همه‌ی متصل‌ها"
+msgstr "Refresh all connected"
+
+msgid "برچسب مدت"
+msgstr "Duration label"
+
+msgid "تأییدنشده (خطای آخرین بروزرسانی)"
+msgstr "Unverified (last refresh failed)"
+
+msgid "ترتیب تأمین‌کننده"
+msgstr "Supplier order"
+
+msgid "ترتیب در فهرست تأمین‌کننده"
+msgstr "Source index"
+
+msgid "تعداد موجود"
+msgstr "Available count"
+
+msgid "تغییر قیمت، تغییر واحد پول، بازگشت به موجودی، ناموجودی، محصول‌های جدید و حذف‌شده‌ی فهرست‌های کامل تا ۹۰ روز نگه‌داری می‌شوند. اولین دریافت هر تأمین‌کننده به‌عنوان مبنا ثبت می‌شود."
+msgstr "Price changes, currency changes, restocks, out-of-stock events, additions, and removals from full catalogs are kept for 90 days. Each supplier's first sync is recorded as its baseline."
+
+msgid "تغییر واحد پول"
+msgstr "Currency changed"
+
+msgid "تغییر پیشنهاد تأمین‌کننده"
+msgstr "Supplier offer change"
+
+msgid "تغییرات آخرین بروزرسانی"
+msgstr "Changes from last refresh"
+
+msgid "تغییرات اخیر"
+msgstr "Recent changes"
+
+msgid "تغییرات اخیر تأمین‌کننده‌ها"
+msgstr "Recent supplier changes"
+
+msgid "تغییرات پیشنهادهای تأمین‌کننده‌ها"
+msgstr "Supplier offer changes"
+
+msgid "تنظیمات تأمین‌کننده‌ها"
+msgstr "Supplier settings"
+
+msgid "جدید"
+msgstr "Added"
+
+msgid "حالت فهرست"
+msgstr "Catalog mode"
+
+msgid "حالت فهرست تأمین‌کننده معتبر نیست."
+msgstr "Supplier catalog mode is invalid."
+
+msgid "حداقل روز گارانتی"
+msgstr "Minimum warranty days"
+
+msgid "حداکثر تعداد"
+msgstr "Maximum quantity"
+
+msgid "حذف‌شده"
+msgstr "Removed"
+
+msgid "حذف‌شده از فهرست"
+msgstr "Removed from catalog"
+
+msgid "خلاصه‌ی آخرین تغییرات"
+msgstr "Last diff summary"
+
+msgid "خلاصه‌ی تغییرات"
+msgstr "Diff summary"
+
+msgid "خلاصه‌ی گارانتی"
+msgstr "Warranty summary"
+
+msgid "در حال دریافت فهرست"
+msgstr "Fetching catalog"
+
+msgid "در صف"
+msgstr "Queued"
+
+msgid "در صف بروزرسانی"
+msgstr "Queued for refresh"
+
+msgid "درخواست بروزرسانی تأمین‌کننده"
+msgstr "Supplier refresh job"
+
+msgid "درخواست بروزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."
+msgstr "Refresh request queued in the background and will apply shortly."
+
+msgid "درخواست‌های بروزرسانی تأمین‌کننده"
+msgstr "Supplier refresh jobs"
+
+msgid "دریافت‌نشده"
+msgstr "Never fetched"
+
+msgid "دسته‌ی تأمین‌کننده"
+msgstr "Supplier category"
+
+msgid "دسته‌ی گارانتی"
+msgstr "Warranty bucket"
+
+msgid "دعوت خانواده"
+msgstr "Family invite"
+
+msgid "دیدن تغییرات این محصول"
+msgstr "View this item's changes"
+
+msgid "ذخیره‌ی نرخ مشترک"
+msgstr "Save shared rate"
+
+msgid "روز"
+msgstr "days"
+
+msgid "روز گارانتی ساختاریافته"
+msgstr "Structured warranty days"
+
+msgid "رویداد"
+msgstr "events"
+
+msgid "زمان آخرین بازگشت به موجودی"
+msgstr "Last restocked at"
+
+msgid "زمان آخرین بررسی کیف پول"
+msgstr "Wallet last checked at"
+
+msgid "زمان آخرین تغییر قیمت"
+msgstr "Last price change at"
+
+msgid "زمان تحویل به صف"
+msgstr "Enqueued at"
+
+msgid "زمان تغییر"
+msgstr "Detected at"
+
+msgid "زمان ثبت در صف"
+msgstr "Queued at"
+
+msgid "زمان حذف از فهرست"
+msgstr "Removed at"
+
+msgid "زمان شروع"
+msgstr "Started at"
+
+msgid "زمان همگام‌سازی ردیف‌ها"
+msgstr "Items synced at"
+
+msgid "زمان پایان"
+msgstr "Finished at"
+
+msgid "سال"
+msgstr "year"
+
+msgid "سفارش دستی / تحویل با اطلاعات"
+msgstr "Manual order / info delivery"
+
+msgid "شرایط عمده"
+msgstr "Bulk promotions"
+
+msgid "شناسه‌ی دسته"
+msgstr "Category ID"
+
+msgid "شناسه‌ی محصول"
+msgstr "Product ID"
+
+msgid "صف بروزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."
+msgstr "The refresh queue is unavailable. Try again in a moment."
+
+msgid "صفحه‌بندی نتایج"
+msgstr "Results pagination"
+
+msgid "صفحه‌ی %(cur)s از %(total)s"
+msgstr "Page %(cur)s of %(total)s"
+
+msgid "صفحه‌ی بعدی"
+msgstr "Next page"
+
+msgid "صفحه‌ی قبلی"
+msgstr "Previous page"
+
+msgid "غایب در فهرست موجودی فعلی"
+msgstr "Absent from current in-stock feed"
+
+msgid "فعال در فهرست"
+msgstr "Active in catalog"
+
+msgid "فقط موجودی فعلی"
+msgstr "In-stock only"
+
+msgid "فهرست کامل"
+msgstr "Full catalog"
+
+msgid "فیلترهای تاریخچه"
+msgstr "History filters"
+
+msgid "قبلی"
+msgstr "Previous"
+
+msgid "قدیمی (بیش از ۶ ساعت)"
+msgstr "Stale (over 6 hours)"
+
+msgid "قیمت جدید"
+msgstr "New price"
+
+msgid "قیمت دلاری"
+msgstr "USD price"
+
+msgid "قیمت دوم"
+msgstr "Secondary price"
+
+msgid "قیمت غیر دلاری"
+msgstr "Non-USD price"
+
+msgid "قیمت قبلی"
+msgstr "Previous price"
+
+msgid "ماه"
+msgstr "month"
+
+msgid "متن جستجو"
+msgstr "Search text"
+
+msgid "محصول جدید"
+msgstr "New product"
+
+msgid "مشاهده در پیشنهادها"
+msgstr "View in offers"
+
+msgid "مشاهده‌ی تاریخچه‌ی کامل تغییرات"
+msgstr "View full change history"
+
+msgid "منطقه"
+msgstr "Region"
+
+msgid "موجودی جدید"
+msgstr "New stock status"
+
+msgid "موجودی قبلی"
+msgstr "Previous stock status"
+
+msgid "موجودی کیف پول"
+msgstr "Wallet balance"
+
+msgid "موجودی کیف پول دوم"
+msgstr "Secondary wallet balance"
+
+msgid "نام محصول یا شناسه"
+msgstr "Product name or ID"
+
+msgid "ناموجود شد"
+msgstr "Went out of stock"
+
+msgid "ناموجودی استنباط‌شده"
+msgstr "Inferred out of stock"
+
+msgid "نرخ مشترک تتر (تومان)"
+msgstr "Shared USDT rate (toman)"
+
+msgid "نرخ مشترک تتر روی %(rate)s ذخیره شد."
+msgstr "Shared USDT rate saved at %(rate)s."
+
+msgid "نرخ مشترک تتر پاک شد."
+msgstr "Shared USDT rate cleared."
+
+msgid "نرخ مشترک هر دلار به تومان برای تخمین هزینه‌ی همه‌ی تأمین‌کننده‌ها"
+msgstr "Shared toman-per-USD rate for cost estimates across all suppliers"
+
+msgid "نشانه‌ی اجرا"
+msgstr "Claim token"
+
+msgid "نشانه‌ی تأیید کاهش زیاد"
+msgstr "Drop confirmation token"
+
+msgid "نمایش %(shown)s از %(total)s پیشنهاد"
+msgstr "Showing %(shown)s of %(total)s offers"
+
+msgid "نوع تغییر"
+msgstr "Change type"
+
+msgid "نوع دسترسی"
+msgstr "Access type"
+
+msgid "هر تأمین‌کننده را باز کنید تا فهرست محصول‌هایش را ببینید، یا از بخش همه‌ی پیشنهادها همه را کنار هم بررسی کنید. بروزرسانی‌ها در صف جداگانه‌ی پس‌زمینه اجرا می‌شوند."
+msgstr "Open any supplier to browse its catalog, or switch to All Offers to compare items side by side. Refreshes run on an isolated background queue."
+
+msgid "همه‌ی تغییرات"
+msgstr "All changes"
+
+msgid "همه‌ی زمان‌ها"
+msgstr "All time"
+
+msgid "همه‌ی پیشنهادها"
+msgstr "All offers"
+
+msgid "همه‌ی پیشنهادهای تأمین‌کننده‌ها"
+msgstr "All supplier offers"
+
+msgid "هنوز تغییری با این فیلترها ثبت نشده است."
+msgstr "No changes matched these filters yet."
+
+msgid "واحد پول"
+msgstr "Currency"
+
+msgid "واحد پول جدید"
+msgstr "New currency"
+
+msgid "واحد پول دوم"
+msgstr "Secondary currency"
+
+msgid "واحد پول قبلی"
+msgstr "Previous currency"
+
+msgid "واحد کیف پول"
+msgstr "Wallet currency"
+
+msgid "واحد کیف پول دوم"
+msgstr "Secondary wallet currency"
+
+msgid "پردازشگر بروزرسانی ناتمام متوقف شد. دوباره امتحان کنید."
+msgstr "The refresh worker stopped before finishing. Try again."
+
+msgid "پیشنهاد"
+msgstr "Offer"
+
+msgid "پیشنهاد تأمین‌کننده"
+msgstr "Supplier offer"
+
+msgid "پیشنهاد فعال"
+msgstr "active offers"
+
+msgid "پیشنهادهای تأمین‌کننده‌ها"
+msgstr "Supplier offers"
+
+msgid "کاهش قیمت"
+msgstr "Price drop"
+
+msgid "کد / لایسنس"
+msgstr "Code / license"
+
+msgid "کد خطا"
+msgstr "Error code"
+
+msgid "کد خطای کیف پول"
+msgstr "Wallet error code"
+
+msgid "کیف پول"
+msgstr "Wallet"
+
+msgid "۳۰ روز گذشته"
+msgstr "Last 30 days"
+
+msgid "۷ روز گذشته"
+msgstr "Last 7 days"
+
+msgid "۹۰ روز گذشته"
+msgstr "Last 90 days"
+
+msgid "آخرین بررسی ناموفق (موجودی قبلی)"
+msgstr "Last check failed (cached balance)"
+
+msgid "آخرین بررسی کیف پول ناموفق"
+msgstr "Last wallet check failed"
+
+msgid "بروزرسانی کیف پول"
+msgstr "Wallet updated"
+
+msgid "تنظیمات اتصال این تأمین‌کننده معتبر نیست."
+msgstr "This supplier connection configuration is invalid."
+
+msgid "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ مرتب‌سازی در این صفحه داخل هر بخش اعمال می‌شود (برای مرتب‌سازی یکپارچه در همه‌ی بخش‌ها از همه‌ی پیشنهادها استفاده کنید)."
+msgstr "Sections are approximate and inferred from product names; sorting on this page applies within each section (use All Offers for one global price sort across all sections)."
+
+msgid "زمان آخرین موجودی موفق کیف پول"
+msgstr "Last successful wallet balance time"
+
+msgid "موجودی کیف پول در دسترس نیست"
+msgstr "Wallet balance unavailable"
+
+msgid "کلید مرتب‌سازی نام"
+msgstr "Name sort key"

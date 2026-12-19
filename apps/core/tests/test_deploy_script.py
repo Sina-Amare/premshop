@@ -57,6 +57,11 @@ class Docker:
         self.tracing: set[str] = set()
         self.unstartable: set[str] = set()
         self.failing: set[str] = set()
+        self.legacy_images: set[str] = set()
+        self.probe_failures: dict[str, tuple[int, str]] = {}
+        self.supplier_restarting: set[str] = set()
+        self.supplier_tracing: set[str] = set()
+        self.supplier_worker_running: bool = False
 
     def run(self, args, *, check=False, env=None, stdin=None, stdout=None, **kwargs):
         args = list(args)
@@ -81,20 +86,42 @@ class Docker:
             output = self.defined
         elif "ps" in args and "db" in args:
             output = self.stores
+        elif args[-2:] == ["help", "run_supplier_huey"]:
+            image_name = env["PREMSHOP_IMAGE"]
+            if image_name in self.probe_failures:
+                returncode, errors = self.probe_failures[image_name]
+            elif image_name in self.legacy_images:
+                returncode = 1
+                errors = "Unknown command: 'run_supplier_huey'\nType 'manage.py help' for usage.\n"
+            else:
+                returncode = 0
+        elif "ps" in args and "supplier-worker" in args:
+            output = "supplier-worker-1\n" if self.supplier_worker_running else ""
+        elif "rm" in args and "supplier-worker" in args:
+            self.supplier_worker_running = False
         elif "ps" in args and "worker" in args:
             output = "worker-1\n"
         elif args[:2] == ["docker", "inspect"]:
-            output = "running 3\n" if self.running in self.restarting else "running 0\n"
+            if "supplier-worker-1" in args:
+                output = (
+                    "running 2\n" if self.running in self.supplier_restarting else "running 0\n"
+                )
+            else:
+                output = "running 3\n" if self.running in self.restarting else "running 0\n"
         elif "logs" in args:
             # Compose writes a container's stderr, where the app logs, to its own stderr.
             output = "consumer started\n"
-            if self.running in self.tracing:
+            if "supplier-worker" in args and self.running in self.supplier_tracing:
+                errors = "Traceback (most recent call last):\n"
+            elif "worker" in args and self.running in self.tracing:
                 errors = "Traceback (most recent call last):\n"
         elif "up" in args and "web" in args:
             if env["PREMSHOP_IMAGE"] in self.unstartable:
                 returncode = 1
             else:
                 self.running = env["PREMSHOP_IMAGE"]
+                if "supplier-worker" in args:
+                    self.supplier_worker_running = True
         if check and returncode:
             raise subprocess.CalledProcessError(returncode, args)
         return subprocess.CompletedProcess(args, returncode, stdout=output, stderr=errors)
@@ -215,6 +242,66 @@ def test_a_worker_that_stays_up_but_logs_a_traceback_fails_the_deploy(paths):
     docker.tracing = {NEW}
     assert main(docker, paths, "deploy", NEW) != 0
     assert docker.running == OLD
+    assert recorded(paths) == {"current": OLD, "previous": None}
+
+
+def test_a_supplier_worker_that_restarts_or_traces_fails_the_deploy(paths):
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    docker.supplier_restarting = {NEW}
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert docker.running == OLD
+
+    docker2 = Docker(running=OLD)
+    docker2.supplier_tracing = {NEW}
+    assert main(docker2, paths, "deploy", NEW) != 0
+    assert docker2.running == OLD
+
+
+def test_rollback_to_a_legacy_image_stops_the_supplier_worker(paths):
+    record(paths, NEW, OLD)
+    docker = Docker(running=NEW)
+    docker.supplier_worker_running = True
+    docker.legacy_images = {OLD}
+    assert main(docker, paths, "rollback") == 0
+    assert docker.running == OLD
+    assert docker.supplier_worker_running is False
+    assert any("rm" in args and "supplier-worker" in args for args in docker.calls)
+    [up_call] = [args for args in docker.calls if "up" in args and "web" in args]
+    assert "supplier-worker" not in up_call
+
+
+def test_a_deploy_starts_the_supplier_worker_and_restore_does_too(paths):
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    assert main(docker, paths, "deploy", NEW) == 0
+    assert docker.supplier_worker_running is True
+    [up_call] = [args for args in docker.calls if "up" in args and "web" in args]
+    assert "supplier-worker" in up_call
+
+    paths["dump"].write_bytes(DUMP)
+    restore_docker = Docker()
+    assert main(restore_docker, paths, "restore", str(paths["dump"]), NEW) == 0
+    assert restore_docker.supplier_worker_running is True
+
+
+@pytest.mark.parametrize(
+    "exit_code,stderr_msg",
+    [
+        (125, "docker: Error response from daemon: container failed\n"),
+        (1, "Traceback (most recent call last): ImportError\n"),
+    ],
+)
+def test_a_failed_supplier_worker_probe_fails_deploy_and_returns_to_previous(
+    paths, exit_code, stderr_msg
+):
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    docker.supplier_worker_running = True
+    docker.probe_failures = {NEW: (exit_code, stderr_msg)}
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert docker.running == OLD
+    assert docker.supplier_worker_running is True
     assert recorded(paths) == {"current": OLD, "previous": None}
 
 

@@ -48,6 +48,11 @@ services:
     # SIGINT lets the consumer finish the task in hand; SIGTERM stops it mid-task.
     stop_signal: SIGINT
 
+  supplier-worker:
+    <<: *application
+    command: ["python", "manage.py", "run_supplier_huey"]
+    stop_signal: SIGINT
+
   db:
     image: postgres:15
     environment:
