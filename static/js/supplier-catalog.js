@@ -136,6 +136,42 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Gentle polling only while a background refresh job is active on this page.
+  const pollingRoot = document.querySelector('[data-supplier-active-jobs="true"][data-status-url]');
+  if (pollingRoot) {
+    const statusUrl = pollingRoot.dataset.statusUrl;
+    let polls = 0;
+    let errors = 0;
+    const maxPolls = 72; // ~180s at 2.5s interval
+    const pollTimer = window.setInterval(async () => {
+      polls += 1;
+      if (polls > maxPolls) {
+        window.clearInterval(pollTimer);
+        return;
+      }
+      try {
+        const resp = await fetch(statusUrl, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        if (!resp.ok) {
+          errors += 1;
+          if (errors >= 3) window.clearInterval(pollTimer);
+          return;
+        }
+        errors = 0;
+        const data = await resp.json();
+        if (data && data.active_count === 0) {
+          window.clearInterval(pollTimer);
+          window.location.reload();
+        }
+      } catch {
+        errors += 1;
+        if (errors >= 3) window.clearInterval(pollTimer);
+      }
+    }, 2500);
+  }
+
   // Instant client-side filtering, section switching, and sorting when the full snapshot is loaded.
   const pageRoot = document.querySelector('[data-supplier-page]');
   const filterForm = document.querySelector('[data-supplier-filter-form]');
@@ -157,7 +193,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const clampQuery = (value) =>
       Array.from(String(value || '').trim())
         .slice(0, MAX_QUERY_CODEPOINTS)
-        .join('');
+        .join('')
+        .trim();
 
     const foldForMatch = (value) =>
       String(value || '')
@@ -182,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     filterForm.dataset.instantActive = 'true';
     const baseUrl = pageRoot.dataset.baseUrl || window.location.pathname;
+    const pageFreshness = pageRoot.dataset.supplierFreshness || 'never';
     const totalItems = Number.parseInt(pageRoot.dataset.totalItems || '0', 10) || 0;
     const resultsCountNode = document.querySelector('[data-supplier-results-count]');
     const emptyFilterNode = document.querySelector('[data-supplier-empty-filter]');
@@ -225,6 +263,9 @@ document.addEventListener('DOMContentLoaded', () => {
         warrantyMinDays:
           minDaysRaw !== undefined && minDaysRaw !== '' ? Number.parseInt(minDaysRaw, 10) : null,
         type: el.dataset.type || '',
+        hasUsd: el.dataset.hasUsd !== 'false',
+        currency: el.dataset.currency || 'USD',
+        inferredOos: el.dataset.inferredOos === 'true',
         priceStr: el.dataset.price || '0',
         priceMicros: priceToMicros(el.dataset.price || '0'),
         sold: Number.parseInt(el.dataset.sold || '0', 10) || 0,
@@ -267,13 +308,48 @@ document.addEventListener('DOMContentLoaded', () => {
       return compareCodePoints(a.id, b.id);
     };
 
-    const compareRecords = (a, b, sortKey) => {
-      if (sortKey === 'sold' && a.sold !== b.sold) return b.sold - a.sold;
-      if (sortKey === 'price_asc' && a.priceMicros !== b.priceMicros) {
-        return a.priceMicros < b.priceMicros ? -1 : 1;
+    const offerTier = (rec) => {
+      const isVerifiedFresh = pageFreshness === 'fresh' && !rec.inferredOos;
+      if (isVerifiedFresh && rec.stock === 'in_stock' && rec.hasUsd) return 0;
+      if (isVerifiedFresh && rec.stock === 'manual' && rec.hasUsd) return 1;
+      if (!isVerifiedFresh && (rec.stock === 'in_stock' || rec.stock === 'manual') && rec.hasUsd) {
+        return 2;
       }
-      if (sortKey === 'price_desc' && a.priceMicros !== b.priceMicros) {
-        return a.priceMicros > b.priceMicros ? -1 : 1;
+      if (rec.stock === 'unknown' && rec.hasUsd) return 3;
+      if ((rec.stock === 'in_stock' || rec.stock === 'manual' || rec.stock === 'unknown') && !rec.hasUsd) {
+        return 4;
+      }
+      return 5;
+    };
+
+    const compareRecords = (a, b, sortKey) => {
+      if (sortKey === 'cheapest_available') {
+        const ta = offerTier(a);
+        const tb = offerTier(b);
+        if (ta !== tb) return ta - tb;
+        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
+          return a.priceMicros < b.priceMicros ? -1 : 1;
+        }
+        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
+        if (a.priceMicros !== b.priceMicros) return a.priceMicros < b.priceMicros ? -1 : 1;
+        return compareTie(a, b);
+      }
+      if (sortKey === 'sold' && a.sold !== b.sold) return b.sold - a.sold;
+      if (sortKey === 'price_asc') {
+        if (a.hasUsd !== b.hasUsd) return a.hasUsd ? -1 : 1;
+        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
+          return a.priceMicros < b.priceMicros ? -1 : 1;
+        }
+        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
+        if (a.priceMicros !== b.priceMicros) return a.priceMicros < b.priceMicros ? -1 : 1;
+      }
+      if (sortKey === 'price_desc') {
+        if (a.hasUsd !== b.hasUsd) return a.hasUsd ? -1 : 1;
+        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
+          return a.priceMicros > b.priceMicros ? -1 : 1;
+        }
+        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
+        if (a.priceMicros !== b.priceMicros) return a.priceMicros > b.priceMicros ? -1 : 1;
       }
       if (sortKey === 'stock') {
         const ra = stockRank[a.stock] ?? 4;
@@ -353,16 +429,22 @@ document.addEventListener('DOMContentLoaded', () => {
           group.availEl.textContent = `${formatPanelNumber(BigInt(availCount))} ${i18n.availUnit || ''}`.trim();
         }
         if (group.rangeEl) {
-          let minRec = visibleRecs[0];
-          let maxRec = visibleRecs[0];
-          for (const rec of visibleRecs) {
-            if (rec.priceMicros < minRec.priceMicros) minRec = rec;
-            if (rec.priceMicros > maxRec.priceMicros) maxRec = rec;
+          const usdRecs = visibleRecs.filter((r) => r.hasUsd);
+          if (usdRecs.length === 0) {
+            group.rangeEl.hidden = true;
+          } else {
+            group.rangeEl.hidden = false;
+            let minRec = usdRecs[0];
+            let maxRec = usdRecs[0];
+            for (const rec of usdRecs) {
+              if (rec.priceMicros < minRec.priceMicros) minRec = rec;
+              if (rec.priceMicros > maxRec.priceMicros) maxRec = rec;
+            }
+            group.rangeEl.textContent =
+              minRec.priceMicros === maxRec.priceMicros
+                ? formatUsd(minRec.priceStr)
+                : `${formatUsd(minRec.priceStr)} – ${formatUsd(maxRec.priceStr)}`;
           }
-          group.rangeEl.textContent =
-            minRec.priceMicros === maxRec.priceMicros
-              ? formatUsd(minRec.priceStr)
-              : `${formatUsd(minRec.priceStr)} – ${formatUsd(maxRec.priceStr)}`;
         }
       }
 

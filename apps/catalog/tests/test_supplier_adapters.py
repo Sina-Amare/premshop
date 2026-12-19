@@ -394,6 +394,13 @@ def test_public_code_contains_no_private_vendor_identifiers() -> None:
         root / "apps" / "catalog" / "supplier_queue.py",
         root / "apps" / "catalog" / "supplier_feed.py",
         root / "apps" / "catalog" / "supplier_admin.py",
+        root / "static" / "js" / "supplier-catalog.js",
+        root / "static" / "css" / "admin-experience.css",
+        root / "docs" / "decisions" / "0014-deliberate-simplifications.md",
+        root / "docs" / "runbooks" / "deploy.md",
+        root / "docs" / "runbooks" / "rollback.md",
+        root / "docs" / "runbooks" / "restore.md",
+        *(root / "templates" / "admin" / "catalog").glob("*supplier*.html"),
         *(root / "apps" / "catalog" / "supplier_adapters").glob("*.py"),
     ]
     for path in targets:

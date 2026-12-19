@@ -27,6 +27,19 @@ from django.db import IntegrityError, close_old_connections, transaction
 from django.utils import timezone
 
 
+def _drain_supplier_jobs() -> int:
+    from apps.catalog import supplier_feed
+    from apps.catalog.models import SupplierRefreshJob
+
+    ran = 0
+    for job in SupplierRefreshJob.objects.filter(status=SupplierRefreshJob.Status.QUEUED).order_by(
+        "id"
+    ):
+        supplier_feed.run_supplier_refresh_job(job.pk)
+        ran += 1
+    return ran
+
+
 def _synthetic_item(
     idx: int = 1,
     *,
@@ -1098,6 +1111,7 @@ class TestFeedValidationAndPersistence:
             {"action": "refresh"},
         )
         assert resp.status_code == 302
+        assert _drain_supplier_jobs() == 1
 
         snap = SupplierSnapshot.objects.get(key="primary")
         assert snap.items == [{"product_id": "keep-1", "name": "Keep"}]
@@ -1662,6 +1676,7 @@ class TestSupplierPanelView:
         assert res.status_code == 302
         assert "section=chatgpt" in res["Location"]
         assert "sort=price_asc" in res["Location"]
+        assert _drain_supplier_jobs() == 1
         assert SupplierSnapshot.objects.get(key="primary").item_count == 24
 
         # Subsequent drop triggers confirmation banner without losing existing 24 items.
@@ -1671,7 +1686,10 @@ class TestSupplierPanelView:
             "apps.catalog.supplier_feed.fetch_upstream_products",
             lambda **kw: UpstreamResponse(status=200, body=shrunk),
         )
-        res_drop = client.post(url, {"action": "refresh"}, follow=True)
+        res_queued = client.post(url, {"action": "refresh"})
+        assert res_queued.status_code == 302
+        assert _drain_supplier_jobs() == 1
+        res_drop = client.get(url)
         assert SupplierSnapshot.objects.get(key="primary").item_count == 24
         drop_html = res_drop.content.decode()
         assert 'name="confirm_drop_token"' in drop_html
@@ -1704,6 +1722,7 @@ class TestSupplierPanelView:
             lambda **kw: UpstreamResponse(status=200, body=seed_24),
         )
         client.post(url, {"action": "refresh"})
+        assert _drain_supplier_jobs() == 1
         assert SupplierSnapshot.objects.get(key="primary").item_count == 24
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
 
@@ -1712,7 +1731,9 @@ class TestSupplierPanelView:
             "apps.catalog.supplier_feed.fetch_upstream_products",
             lambda **kw: UpstreamResponse(status=200, body=shrunk),
         )
-        res_warn = client.post(url, {"action": "refresh"}, follow=True)
+        client.post(url, {"action": "refresh"})
+        assert _drain_supplier_jobs() == 1
+        res_warn = client.get(url)
         match = re.search(r'name="confirm_drop_token"\s+value="([^"]+)"', res_warn.content.decode())
         assert match is not None
         stale_token = match.group(1)
@@ -1727,6 +1748,7 @@ class TestSupplierPanelView:
             lambda **kw: UpstreamResponse(status=200, body=fresh_30),
         )
         client.post(url, {"action": "refresh"})
+        assert _drain_supplier_jobs() == 1
         assert SupplierSnapshot.objects.get(key="primary").item_count == 30
 
         # Submitting Tab A's stale confirmation must be refused without calling upstream.
@@ -1745,6 +1767,7 @@ class TestSupplierPanelView:
             follow=True,
         )
         assert res_stale.status_code == 200
+        assert _drain_supplier_jobs() == 0
         assert not upstream_called
         assert SupplierSnapshot.objects.get(key="primary").item_count == 30
 
@@ -1753,7 +1776,9 @@ class TestSupplierPanelView:
             "apps.catalog.supplier_feed.fetch_upstream_products",
             lambda **kw: UpstreamResponse(status=200, body=shrunk),
         )
-        res_warn_2 = client.post(url, {"action": "refresh"}, follow=True)
+        client.post(url, {"action": "refresh"})
+        assert _drain_supplier_jobs() == 1
+        res_warn_2 = client.get(url)
         match_2 = re.search(
             r'name="confirm_drop_token"\s+value="([^"]+)"', res_warn_2.content.decode()
         )
@@ -1763,6 +1788,7 @@ class TestSupplierPanelView:
 
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
         client.post(url, {"action": "refresh", "confirm_drop_token": current_token})
+        assert _drain_supplier_jobs() == 1
         assert SupplierSnapshot.objects.get(key="primary").item_count == 1
 
     def test_non_ascii_drop_confirmation_token_is_rejected_without_500_or_fetch(
@@ -1789,6 +1815,7 @@ class TestSupplierPanelView:
             lambda **kw: UpstreamResponse(status=200, body=seed_24),
         )
         client.post(url, {"action": "refresh"})
+        assert _drain_supplier_jobs() == 1
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
 
         shrunk = json.dumps(_synthetic_payload([_synthetic_item(1)])).encode()
@@ -1797,6 +1824,7 @@ class TestSupplierPanelView:
             lambda **kw: UpstreamResponse(status=200, body=shrunk),
         )
         client.post(url, {"action": "refresh"})
+        assert _drain_supplier_jobs() == 1
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
 
         fetched = False
@@ -1813,6 +1841,7 @@ class TestSupplierPanelView:
             follow=True,
         )
         assert resp.status_code == 200
+        assert _drain_supplier_jobs() == 0
         assert not fetched
         snap = SupplierSnapshot.objects.get(key="primary")
         assert snap.item_count == 24
@@ -2266,3 +2295,166 @@ def test_migration_0055_propagates_storage_errors_and_leaves_migration_unrecorde
     finally:
         monkeypatch.setattr(mig55, "default_storage", empty_fs)
         MigrationExecutor(connection).migrate([("catalog", "0055_retire_legacy_supplier_avatars")])
+
+
+@pytest.mark.django_db
+class TestMultiSupplierPanelViews:
+    def test_permissions_csrf_and_private_cache_headers(self, client: Any) -> None:
+        from django.test import Client
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        get_urls = [
+            reverse("admin:catalog_product_supplier_offers"),
+            reverse("admin:catalog_product_supplier_changes"),
+            reverse("admin:catalog_product_supplier_status"),
+        ]
+        post_urls = [
+            (reverse("admin:catalog_product_supplier_rate"), {"usdt_rate": "95000"}),
+            (reverse("admin:catalog_product_supplier_refresh_all"), {}),
+        ]
+
+        # Anonymous redirects to panel login.
+        for url in get_urls:
+            assert client.get(url).status_code == 302
+        for url, payload in post_urls:
+            assert client.post(url, payload).status_code == 302
+
+        # Storefront-authenticated superuser without panel password backend redirects to panel login.
+        owner = User.objects.create_superuser("multi-owner@example.test", phone="09120000301")
+        client.force_login(owner, backend="apps.accounts.backends.CodeSignInBackend")
+        for url in get_urls:
+            assert client.get(url).status_code == 302
+        for url, payload in post_urls:
+            assert client.post(url, payload).status_code == 302
+
+        # Ordinary staff receives 403 on every multi-supplier view and action.
+        staff = User.objects.create_user(
+            "multi-staff@example.test", phone="09120000302", is_staff=True
+        )
+        client.force_login(staff, backend=PASSWORD_BACKEND)
+        for url in get_urls:
+            assert client.get(url).status_code == 403
+        for url, payload in post_urls:
+            assert client.post(url, payload).status_code == 403
+
+        # CSRF check blocks forged owner POSTs.
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(owner, backend=PASSWORD_BACKEND)
+        for url, payload in post_urls:
+            assert csrf_client.post(url, payload).status_code == 403
+
+        # Owner gets private/no-store responses.
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        for url in get_urls:
+            resp = client.get(url)
+            assert resp.status_code == 200
+            cc = resp["Cache-Control"]
+            assert "private" in cc and "no-store" in cc
+
+    def test_reserved_route_words_never_shadow_supplier_slugs(self, client: Any) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierSnapshot
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("slug-owner@example.test", phone="09120000303")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        for slug in ("offers", "changes", "status", "rate", "refresh-all"):
+            SupplierSnapshot.objects.create(key=slug, display_name=f"Vendor {slug}")
+            resp = client.get(
+                reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": slug})
+            )
+            assert resp.status_code == 200
+            assert f"Vendor {slug}" in resp.content.decode()
+
+    def test_shared_rate_refresh_all_pagination_and_unverified_badge(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.urls import reverse
+        from huey.contrib.djhuey import HUEY
+
+        from apps.accounts.models import User
+        from apps.catalog import supplier_feed
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+        from apps.catalog.supplier_queue import SUPPLIER_HUEY
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        now = timezone.now()
+        sup_a = SupplierSnapshot.objects.create(
+            key="primary",
+            display_name="Shop A",
+            currency="USD",
+            item_count=35,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        sup_b = SupplierSnapshot.objects.create(
+            key="second",
+            display_name="Shop B",
+            currency="USD",
+            item_count=30,
+            fetched_at=now - datetime.timedelta(minutes=10),
+            items_synced_at=now - datetime.timedelta(minutes=10),
+            last_error_code="upstream_error",
+            last_error_at=now - datetime.timedelta(minutes=1),
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=sup_a if idx < 35 else sup_b,
+                    product_id=f"item-{idx:03d}",
+                    source_index=idx,
+                    name=f"ChatGPT Plan {idx:03d}",
+                    search_text=f"chatgpt plan {idx:03d} item-{idx:03d}",
+                    product_type="account",
+                    price_amount=Decimal(f"{idx + 1}.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal(f"{idx + 1}.00"),
+                    stock_status="in_stock",
+                    available=3,
+                    section_key="chatgpt",
+                )
+                for idx in range(65)
+            ]
+        )
+
+        owner = User.objects.create_superuser("panel-multi@example.test", phone="09120000304")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        # Shared rate updates global setting cleanly.
+        rate_resp = client.post(
+            reverse("admin:catalog_product_supplier_rate"),
+            {"usdt_rate": "98000", "next": reverse("admin:catalog_product_supplier_offers")},
+        )
+        assert rate_resp.status_code == 302
+        assert supplier_feed.get_shared_usdt_rate() == 98_000
+
+        # Refresh All queues strictly on SUPPLIER_HUEY and leaves main HUEY untouched.
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier-a.example/api/products"
+        settings.SUPPLIER_API_KEY = "slot-a-secret"
+        main_before = HUEY.storage.queue_size()
+        sup_before = SUPPLIER_HUEY.storage.queue_size()
+        ra_resp = client.post(reverse("admin:catalog_product_supplier_refresh_all"))
+        assert ra_resp.status_code == 302
+        assert HUEY.storage.queue_size() == main_before
+        assert SUPPLIER_HUEY.storage.queue_size() == sup_before + 1
+
+        # Status JSON reports active job count cleanly.
+        status_data = client.get(reverse("admin:catalog_product_supplier_status")).json()
+        assert status_data["active_count"] == 1
+
+        # Offers page 1 shows 60 items (verified sup_a first), page 2 shows remaining 5 from sup_b.
+        p1 = client.get(reverse("admin:catalog_product_supplier_offers"))
+        p2 = client.get(reverse("admin:catalog_product_supplier_offers"), {"page": 2})
+        assert p1.status_code == 200 and p2.status_code == 200
+        assert p1.context["page_obj"].object_list.__len__() == 60
+        assert p2.context["page_obj"].object_list.__len__() == 5
+        ids_p1 = {it["product_id"] for it in p1.context["offers"]}
+        ids_p2 = {it["product_id"] for it in p2.context["offers"]}
+        assert ids_p1.isdisjoint(ids_p2)
+        assert len(ids_p1 | ids_p2) == 65
+        assert "تأییدنشده (خطای آخرین بروزرسانی)" in p1.content.decode()

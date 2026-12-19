@@ -1,0 +1,151 @@
+{% extends "admin/base_site.html" %}
+{% load i18n fa static %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
+{% block content %}
+{{ supplier_i18n|json_script:"supplier-i18n" }}
+<div class="supplier-page">
+  {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
+
+  <section class="supplier-head-card" aria-labelledby="supplier-changes-title">
+    <div class="supplier-head-top">
+      <div class="supplier-head-meta">
+        <div class="supplier-title-row">
+          <h2 id="supplier-changes-title">{% translate "تغییرات اخیر تأمین‌کننده‌ها" %}</h2>
+          <span class="supplier-chip">{{ matched_count|panel_digits }} {% translate "رویداد" %}</span>
+        </div>
+        <p class="supplier-disclosure">
+          {% translate "تغییر قیمت، تغییر واحد پول، بازگشت به موجودی، ناموجودی، محصول‌های جدید و حذف‌شده‌ی فهرست‌های کامل تا ۹۰ روز نگه‌داری می‌شوند. اولین دریافت هر تأمین‌کننده به‌عنوان مبنا ثبت می‌شود." %}
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="supplier-controls" aria-label='{% translate "فیلترهای تاریخچه" %}'>
+    <form method="get" class="supplier-filters">
+      {% if filters.product_id %}
+        <input type="hidden" name="product_id" value="{{ filters.product_id }}">
+      {% endif %}
+
+      {% if supplier_choices %}
+        <fieldset class="supplier-multi-fieldset">
+          <legend class="supplier-meta-label">{% translate "انتخاب تأمین‌کننده‌ها" %}</legend>
+          <div class="supplier-multi-checks">
+            {% for sup in supplier_choices %}
+              <label class="supplier-check-pill">
+                <input type="checkbox" name="supplier" value="{{ sup.key }}"{% if sup.selected %} checked{% endif %}>
+                <span dir="auto">{{ sup.label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+      {% endif %}
+
+      <div class="supplier-filters__top">
+        <div class="supplier-filter-field supplier-filter-field--search">
+          <label for="changes-q">{% translate "جستجو" %}</label>
+          <input
+            id="changes-q"
+            type="search"
+            name="q"
+            value="{{ filters.q }}"
+            placeholder='{% translate "نام محصول یا شناسه" %}'
+          >
+        </div>
+        <div class="supplier-filter-actions">
+          <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "اعمال فیلتر" %}</button>
+          {% if has_active_filters %}
+            <a class="supplier-reset-link" href="{{ base_url }}">{% translate "پاک کردن فیلترها" %}</a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="supplier-filters__selects supplier-filters__selects--three">
+        <div class="supplier-filter-field">
+          <label for="changes-kind">{% translate "نوع تغییر" %}</label>
+          <select id="changes-kind" name="kind">
+            {% for val, label in kind_options %}
+              <option value="{{ val }}"{% if filters.kind == val %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="supplier-filter-field">
+          <label for="changes-section">{% translate "بخش" %}</label>
+          <select id="changes-section" name="section">
+            {% for val, label in section_options %}
+              <option value="{{ val }}"{% if filters.section == val %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="supplier-filter-field">
+          <label for="changes-days">{% translate "بازه‌ی زمانی" %}</label>
+          <select id="changes-days" name="days">
+            {% for val, label in days_options %}
+              <option value="{{ val }}"{% if filters.days == val %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  {% if changes %}
+    <section class="supplier-group">
+      <div class="supplier-list">
+        {% for chg in changes %}
+          <article class="supplier-change-row">
+            <div class="supplier-change-row__head">
+              <span class="panel-pill" data-tone="{{ chg.kind_tone }}">{{ chg.kind_label }}</span>
+              {% if chg.inferred %}
+                <span class="supplier-chip">{% translate "استنباط‌شده" %}</span>
+              {% endif %}
+              <a href="{{ chg.supplier_detail_url }}" class="supplier-source-badge" dir="auto">{{ chg.supplier_label }}</a>
+              <span class="supplier-chip">{{ chg.section_label }}</span>
+              <span class="supplier-sold">{{ chg.detected_at|panel_when }}</span>
+            </div>
+            <div class="supplier-change-row__body">
+              <div class="supplier-change-row__title">
+                <h3 class="supplier-item__name" dir="ltr">{{ chg.item_name }}</h3>
+                <code class="supplier-id" dir="ltr">{{ chg.product_id }}</code>
+              </div>
+              <div class="supplier-change-row__delta">
+                {% if chg.old_price_display and chg.new_price_display and chg.old_price_display != chg.new_price_display %}
+                  <span class="supplier-fact-chip" dir="ltr">{{ chg.old_price_display }} → {{ chg.new_price_display }}</span>
+                {% elif chg.new_price_display %}
+                  <span class="supplier-fact-chip" dir="ltr">{{ chg.new_price_display }}</span>
+                {% elif chg.old_price_display %}
+                  <span class="supplier-fact-chip" dir="ltr">{{ chg.old_price_display }}</span>
+                {% endif %}
+                {% if chg.old_stock_label and chg.new_stock_label and chg.old_stock_label != chg.new_stock_label %}
+                  <span class="supplier-chip">{{ chg.old_stock_label }} ← {{ chg.new_stock_label }}</span>
+                {% endif %}
+                <a href="{{ chg.item_offer_url }}" class="supplier-link-btn">{% translate "مشاهده در پیشنهادها" %}</a>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% if page_obj.has_other_pages %}
+      <nav class="supplier-pagination" aria-label='{% translate "صفحه‌بندی نتایج" %}'>
+        {% if page_obj.has_previous %}
+          <a class="supplier-link-btn" href="?{% if pagination_base %}{{ pagination_base }}&{% endif %}page={{ page_obj.previous_page_number }}">{% translate "صفحه‌ی قبلی" %}</a>
+        {% endif %}
+        <span class="supplier-page-indicator">
+          {% blocktranslate with cur=page_obj.number|panel_digits total=page_obj.paginator.num_pages|panel_digits %}صفحه‌ی {{ cur }} از {{ total }}{% endblocktranslate %}
+        </span>
+        {% if page_obj.has_next %}
+          <a class="supplier-link-btn" href="?{% if pagination_base %}{{ pagination_base }}&{% endif %}page={{ page_obj.next_page_number }}">{% translate "صفحه‌ی بعدی" %}</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <section class="supplier-empty">
+      <p>{% translate "هنوز تغییری با این فیلترها ثبت نشده است." %}</p>
+      {% if has_active_filters %}
+        <a class="supplier-reset-link" href="{{ base_url }}">{% translate "پاک کردن فیلترها" %}</a>
+      {% endif %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}
