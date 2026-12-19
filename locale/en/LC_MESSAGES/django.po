@@ -4050,7 +4050,7 @@ msgstr "Private"
 msgid "ارتقا روی اکانت مشتری"
 msgstr "Upgrade on customer account"
 
-msgid "ارزان‌ترین موجود و تازه"
+msgid "ارزان‌ترین موجود به‌روز"
 msgstr "Cheapest available & fresh"
 
 msgid "استنباط‌شده"
@@ -4077,7 +4077,7 @@ msgstr "First seen"
 msgid "این اتصال‌ها در تنظیمات سرور ثبت شده‌اند و هنوز فهرست اولیه‌شان دریافت نشده است:"
 msgstr "These connections are configured on the server and have not fetched their initial catalog yet:"
 
-msgid "این فهرست همه‌ی پیشنهادهای تأمین‌کننده‌ها را بر اساس قیمت مرتب می‌کند (محصول‌های مشابه بین فروشگاه‌ها ادغام نشده‌اند). موجودی تأییدشده‌ی تازه (کمتر از ۶ ساعت و بدون خطای بروزرسانی) در بالاترین رده قرار می‌گیرد."
+msgid "این فهرست همه‌ی پیشنهادهای تأمین‌کننده‌ها را بر اساس قیمت مرتب می‌کند (محصول‌های مشابه بین فروشگاه‌ها ادغام نشده‌اند). موجودی تأییدشده‌ی به‌روز (کمتر از ۶ ساعت و بدون خطای بروزرسانی) در بالاترین رده قرار می‌گیرد."
 msgstr "This list sorts all supplier offers by price (similar products across shops are not merged). Fresh verified stock (under 6 hours old with no refresh error) ranks first."
 
 msgid "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود و با تایپ عدد تخمین دلاری/تتری در لحظه به‌روز می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
@@ -4130,9 +4130,6 @@ msgstr "Duration label"
 
 msgid "تأییدنشده (خطای آخرین بروزرسانی)"
 msgstr "Unverified (last refresh failed)"
-
-msgid "تازه"
-msgstr "Fresh"
 
 msgid "ترتیب تأمین‌کننده"
 msgstr "Supplier order"

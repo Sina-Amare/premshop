@@ -38,7 +38,7 @@ INSTANT_FILTER_LIMIT = 1_000
 
 SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("supplier", _("ترتیب تأمین‌کننده در هر بخش")),
-    ("cheapest_available", _("ارزان‌ترین موجود و تازه")),
+    ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
     ("sold", _("بیشترین فروش")),
     ("price_asc", _("ارزان‌ترین")),
     ("price_desc", _("گران‌ترین")),
@@ -46,7 +46,7 @@ SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("name", _("نام محصول")),
 )
 OFFER_SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
-    ("cheapest_available", _("ارزان‌ترین موجود و تازه")),
+    ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
     ("price_asc", _("ارزان‌ترین")),
     ("price_desc", _("گران‌ترین")),
     ("sold", _("بیشترین فروش")),
@@ -115,7 +115,7 @@ STOCK_TONES: dict[str, str] = {
 }
 
 FRESHNESS_LABELS: dict[str, Any] = {
-    "fresh": _("تازه"),
+    "fresh": _("به‌روز"),
     "stale": _("قدیمی (بیش از ۶ ساعت)"),
     "unverified": _("تأییدنشده (خطای آخرین بروزرسانی)"),
     "never": _("دریافت‌نشده"),
