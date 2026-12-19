@@ -231,6 +231,9 @@ class TestDualCurrencyV1Adapter:
             lambda p: p["products"][0].update(
                 {"priceBotVnd": "0", "priceCtvVnd": "0", "priceUsdtCents": "0"}
             ),
+            lambda p: p["products"][0].update(
+                {"priceBotVnd": "", "priceCtvVnd": "", "priceUsdtCents": ""}
+            ),
         ],
     )
     def test_dual_currency_rejects_missing_required_fields_or_fabricated_zero_price(
@@ -262,6 +265,56 @@ class TestDualCurrencyV1Adapter:
         with pytest.raises(SupplierAdapterError) as exc:
             parse_dual_currency_products(json.dumps(payload).encode())
         assert exc.value.code == "invalid_payload"
+
+    def test_dual_currency_accepts_empty_string_unset_optional_price_tiers(self) -> None:
+        payload = {
+            "shop": "sample-shop",
+            "agent": False,
+            "products": [
+                {
+                    "id": "p-usdt",
+                    "categoryId": "c1",
+                    "categoryName": "AI",
+                    "name": "Dual Empty CTV",
+                    "kind": "account",
+                    "priceBotVnd": "1100000",
+                    "priceCtvVnd": "",
+                    "priceUsdtCents": "4300",
+                    "quantityPrices": [],
+                    "stock": 2,
+                    "sold": 5,
+                    "warrantyDays": 90,
+                    "visible": True,
+                    "description": "Unset CTV tier as empty string",
+                },
+                {
+                    "id": "p-vnd",
+                    "categoryId": "c1",
+                    "categoryName": "AI",
+                    "name": "VND Empty USDT",
+                    "kind": "account",
+                    "priceBotVnd": "85000",
+                    "priceCtvVnd": "",
+                    "priceUsdtCents": "",
+                    "quantityPrices": [],
+                    "stock": 1,
+                    "sold": 0,
+                    "warrantyDays": 0,
+                    "visible": True,
+                    "description": "Unset USDT and CTV as empty strings",
+                },
+            ],
+        }
+        res = parse_dual_currency_products(json.dumps(payload).encode())
+        assert res.is_complete is True
+        assert res.currency == "MIXED"
+        assert res.items[0].price_amount == "43"
+        assert res.items[0].price_currency == "USDT"
+        assert res.items[0].secondary_price_amount == "1100000"
+        assert res.items[0].secondary_price_currency == "VND"
+        assert res.items[1].price_amount == "85000"
+        assert res.items[1].price_currency == "VND"
+        assert res.items[1].usd_equivalent_price is None
 
     def test_dual_currency_wallet_requires_shop(self) -> None:
         with pytest.raises(SupplierAdapterError) as exc:

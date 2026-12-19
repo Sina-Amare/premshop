@@ -33,6 +33,13 @@ def _parse_minor_units(raw: Any, *, max_value: Decimal = MAX_PRICE_AMOUNT) -> De
     return Decimal(rendered)
 
 
+def _parse_optional_minor_units(raw: Any, *, max_value: Decimal = MAX_PRICE_AMOUNT) -> Decimal:
+    """Parse a required string/int minor-unit tier field where empty string means unset (`0`)."""
+    if isinstance(raw, str) and raw.strip() == "":
+        return Decimal("0")
+    return _parse_minor_units(raw, max_value=max_value)
+
+
 def _parse_quantity_prices(raw: Any) -> list[dict[str, Any]]:
     if raw is None:
         return []
@@ -136,9 +143,9 @@ def parse_dual_currency_products(
         for required_price_key in ("priceBotVnd", "priceCtvVnd", "priceUsdtCents"):
             if required_price_key not in raw_item or raw_item[required_price_key] is None:
                 raise SupplierAdapterError("invalid_payload")
-        bot_vnd = _parse_minor_units(raw_item["priceBotVnd"])
-        ctv_vnd = _parse_minor_units(raw_item["priceCtvVnd"])
-        usdt_cents = _parse_minor_units(
+        bot_vnd = _parse_optional_minor_units(raw_item["priceBotVnd"])
+        ctv_vnd = _parse_optional_minor_units(raw_item["priceCtvVnd"])
+        usdt_cents = _parse_optional_minor_units(
             raw_item["priceUsdtCents"], max_value=MAX_PRICE_USD * Decimal("100")
         )
         effective_vnd = ctv_vnd if (raw_agent and ctv_vnd > 0) else bot_vnd
