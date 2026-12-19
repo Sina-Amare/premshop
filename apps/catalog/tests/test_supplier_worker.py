@@ -309,6 +309,62 @@ class TestWarrantyDenialAndStructuredParity:
                 28,
             ),
             (
+                "ChatGPT Plus (28D warranty)",
+                "No warranty for this account deletion.",
+                None,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus (28D warranty, no warranty for this account deletion)",
+                "",
+                None,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus",
+                "No warranty for this account deletion.",
+                28,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus - No warranty for this account deletion",
+                "",
+                28,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus (28D warranty)",
+                "No warranty for ChatGPT Plus password changes.",
+                None,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus (28D warranty, no warranty for ChatGPT Plus password changes)",
+                "",
+                None,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus",
+                "No warranty for ChatGPT Plus password changes.",
+                28,
+                "conditional",
+                28,
+            ),
+            (
+                "ChatGPT Plus - No warranty for ChatGPT Plus password changes",
+                "",
+                28,
+                "conditional",
+                28,
+            ),
+            (
                 "ChatGPT Plus",
                 "Full plan details.",
                 28,
@@ -905,9 +961,7 @@ class TestAuditRegressionsBatchC:
         assert snap.refresh_token == live_replacement_token
         assert snap.last_error_code == ""
 
-    def test_manual_profile_creation_reserves_all_configured_api_slots(
-        self, settings: Any
-    ) -> None:
+    def test_manual_profile_creation_reserves_all_configured_api_slots(self, settings: Any) -> None:
         from django.core.exceptions import ValidationError
 
         settings.SUPPLIER_CONNECTIONS = {
@@ -966,7 +1020,9 @@ class TestAuditRegressionsBatchC:
         _configure_primary(settings)
         monkeypatch.setattr(
             "apps.catalog.supplier_feed.fetch_upstream_products",
-            lambda **kw: UpstreamResponse(status=200, body=_envelope([_prod(i) for i in range(1, 26)])),
+            lambda **kw: UpstreamResponse(
+                status=200, body=_envelope([_prod(i) for i in range(1, 26)])
+            ),
         )
         supplier_feed.refresh_snapshot(key="primary")
         SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
@@ -989,7 +1045,9 @@ class TestAuditRegressionsBatchC:
         )
         monkeypatch.setattr(
             "apps.catalog.supplier_feed.fetch_upstream_products",
-            lambda **kw: UpstreamResponse(status=200, body=_envelope([_prod(i) for i in range(1, 21)])),
+            lambda **kw: UpstreamResponse(
+                status=200, body=_envelope([_prod(i) for i in range(1, 21)])
+            ),
         )
         assert supplier_feed.run_supplier_refresh_job(job.pk) is None
         job.refresh_from_db()
@@ -1038,7 +1096,9 @@ class TestAuditRegressionsBatchC:
                 status=200,
                 body=json.dumps(
                     {
-                        "items": [{"id": "s-1", "name": "ChatGPT Offer", "price": "4", "currency": "USD"}],
+                        "items": [
+                            {"id": "s-1", "name": "ChatGPT Offer", "price": "4", "currency": "USD"}
+                        ],
                         "has_more": False,
                         "total": 1,
                     }
@@ -1106,3 +1166,296 @@ class TestAuditRegressionsBatchC:
         assert SupplierItemChange.objects.filter(
             supplier=snap, product_id="s-1", kind=SupplierItemChange.Kind.RESTOCKED
         ).exists()
+
+
+@pytest.mark.django_db
+class TestAuditRegressionsBatchD:
+    def test_normalized_queries_and_panel_views_never_select_legacy_items_json(
+        self, client: Any
+    ) -> None:
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="primary",
+            display_name="Primary Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=now,
+            items_synced_at=now,
+            items=[{"product_id": "p1", "name": "Legacy Blob"}],
+        )
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id="p1",
+            name="ChatGPT Plus",
+            search_text="chatgpt plus p1",
+            price_amount=Decimal("5.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("5.00"),
+            stock_status="in_stock",
+            available=3,
+            section_key="chatgpt",
+        )
+        SupplierItemChange.objects.create(
+            supplier=snap,
+            product_id="p1",
+            item_name="ChatGPT Plus",
+            section_key="chatgpt",
+            kind=SupplierItemChange.Kind.PRICE_DROP,
+            old_price_amount=Decimal("6.00"),
+            new_price_amount=Decimal("5.00"),
+            old_currency="USD",
+            new_currency="USD",
+            detected_at=now,
+        )
+
+        with CaptureQueriesContext(connection) as ctx_items:
+            qs, _ = supplier_feed.query_supplier_items()
+            for obj in qs:
+                supplier_feed.serialize_supplier_item(obj, rate_toman=95_000, now=now)
+        assert not any('"catalog_suppliersnapshot"."items"' in q["sql"] for q in ctx_items)
+
+        with CaptureQueriesContext(connection) as ctx_changes:
+            for ch in supplier_feed.query_supplier_changes():
+                _ = ch.supplier.label
+        assert not any('"catalog_suppliersnapshot"."items"' in q["sql"] for q in ctx_changes)
+
+        owner = User.objects.create_superuser("owner-sql-items@example.test", phone="09120000401")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        for url in (
+            reverse("admin:catalog_product_supplier"),
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+            reverse("admin:catalog_product_supplier_offers"),
+            reverse("admin:catalog_product_supplier_changes"),
+            reverse("admin:catalog_product_supplier_status"),
+        ):
+            with CaptureQueriesContext(connection) as ctx_view:
+                resp = client.get(url)
+            assert resp.status_code == 200
+            assert not any(
+                '"catalog_suppliersnapshot"."items"' in q["sql"] for q in ctx_view
+            ), f"legacy items blob selected on {url}"
+
+    def test_nul_bytes_in_search_and_filter_params_never_500(self, client: Any) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="primary",
+            display_name="Primary Shop",
+            currency="USD",
+            item_count=1,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id="p-clean",
+            name="ChatGPT Plus",
+            search_text="chatgpt plus p-clean",
+            product_type="account",
+            price_amount=Decimal("5.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("5.00"),
+            stock_status="in_stock",
+            available=2,
+            section_key="chatgpt",
+        )
+        owner = User.objects.create_superuser("owner-nul@example.test", phone="09120000402")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+
+        # Through middleware, %00 in URL query returns a clean 404 (never 500).
+        for url in (
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+            + "?q=chatgpt%00plus&type=acc%00ount",
+            reverse("admin:catalog_product_supplier_offers") + "?q=chatgpt%00&type=acc%00",
+            reverse("admin:catalog_product_supplier_changes")
+            + "?q=chatgpt%00&product_id=p-clean%00",
+        ):
+            resp = client.get(url)
+            assert resp.status_code == 404
+
+        # Direct query & view-layer calls with raw NUL/surrogate text sanitize cleanly (200).
+        qs_items, _ = supplier_feed.query_supplier_items(
+            q="chatgpt\x00plus", product_type="acc\x00ount", supplier_keys=["pri\x00mary"]
+        )
+        assert list(qs_items) == []
+        qs_chg = supplier_feed.query_supplier_changes(
+            q="chatgpt\x00", product_id="p-clean\x00", supplier_keys=["pri\x00mary"]
+        )
+        assert list(qs_chg) == []
+
+        from django.contrib import admin
+        from django.contrib.auth import BACKEND_SESSION_KEY
+        from django.test import RequestFactory
+
+        from apps.catalog import supplier_admin
+        from apps.catalog.models import Product
+
+        rf = RequestFactory()
+        prod_admin = admin.site._registry[Product]
+        for view_fn, path_url, extra_kw in (
+            (
+                supplier_admin.supplier_catalog_view,
+                "/admin/catalog/product/supplier/primary/",
+                {"supplier_key": "primary"},
+            ),
+            (supplier_admin.supplier_offers_view, "/admin/catalog/product/suppliers/offers/", {}),
+            (
+                supplier_admin.supplier_changes_view,
+                "/admin/catalog/product/suppliers/changes/",
+                {},
+            ),
+        ):
+            req = rf.get(
+                path_url, {"q": "chatgpt\x00", "type": "account\x00", "product_id": "p-clean\x00"}
+            )
+            req.user = owner
+            req.session = {BACKEND_SESSION_KEY: PASSWORD_BACKEND}  # type: ignore[assignment]
+            res = view_fn(prod_admin, req, **extra_kw)
+            assert res.status_code == 200
+
+    def test_failed_wallet_refresh_preserves_last_success_time_and_renders_stale_cue(
+        self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/api/products"
+        settings.SUPPLIER_BALANCE_URL = "https://supplier.example/api/balance"
+        settings.SUPPLIER_API_KEY = "valid-secret"
+
+        # Refresh 1: catalog + wallet both succeed.
+        def fetch_both_ok(**kw: Any) -> UpstreamResponse:
+            if "balance" in kw["url"]:
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {"success": True, "lang": "en", "currency": "USD", "balance": 42.5}
+                    ).encode(),
+                )
+            return UpstreamResponse(status=200, body=_envelope([_prod(1)]))
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fetch_both_ok)
+        snap = supplier_feed.refresh_snapshot(key="primary")
+        first_balance_time = snap.wallet_balance_updated_at
+        assert first_balance_time is not None
+        assert snap.wallet_balance_amount == Decimal("42.5")
+        assert snap.wallet_error_code == ""
+
+        # Refresh 2: catalog succeeds, wallet FAILS -> cached amount + updated_at preserved,
+        # checked_at advances, wallet_error_code recorded, and both pages show stale/failed cue.
+        SupplierSnapshot.objects.filter(pk=snap.pk).update(
+            last_attempted_at=None,
+            wallet_balance_updated_at=first_balance_time - datetime.timedelta(hours=2),
+        )
+        expected_old_updated_at = SupplierSnapshot.objects.get(pk=snap.pk).wallet_balance_updated_at
+
+        def fetch_wallet_fail(**kw: Any) -> UpstreamResponse:
+            if "balance" in kw["url"]:
+                return UpstreamResponse(status=502, error_code="upstream_error")
+            return UpstreamResponse(status=200, body=_envelope([_prod(1)]))
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fetch_wallet_fail)
+        snap2 = supplier_feed.refresh_snapshot(key="primary")
+        assert snap2.wallet_balance_amount == Decimal("42.5")
+        assert snap2.wallet_balance_updated_at == expected_old_updated_at
+        assert snap2.wallet_checked_at is not None
+        assert snap2.wallet_checked_at > expected_old_updated_at
+        assert snap2.wallet_error_code == "upstream_error"
+
+        owner = User.objects.create_superuser("owner-wallet-cue@example.test", phone="09120000403")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        dir_html = client.get(reverse("admin:catalog_product_supplier")).content.decode()
+        detail_html = client.get(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+        ).content.decode()
+        assert "$42.50" in dir_html
+        assert "آخرین بررسی ناموفق (موجودی قبلی)" in dir_html
+        assert "$42.50" in detail_html
+        assert "آخرین بررسی کیف پول ناموفق" in detail_html
+
+    def test_sql_nfc_name_sort_and_section_grouped_pagination_match_canonical_order(self) -> None:
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="sort-shop",
+            display_name="Sort Shop",
+            currency="USD",
+            item_count=4,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        # Canonically equivalent NFC vs NFD names must tie on name and fall through to source_index.
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id="nfd-first",
+            source_index=0,
+            name="ChatGPT Cafe\u0301",
+            price_amount=Decimal("9.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("9.00"),
+            stock_status="in_stock",
+            available=2,
+            section_key="chatgpt",
+        )
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id="nfc-second",
+            source_index=1,
+            name="ChatGPT Caf\u00e9",
+            price_amount=Decimal("2.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("2.00"),
+            stock_status="in_stock",
+            available=2,
+            section_key="chatgpt",
+        )
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id="other-cheap",
+            source_index=2,
+            name="Zeta Cheap",
+            price_amount=Decimal("1.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("1.00"),
+            stock_status="in_stock",
+            available=2,
+            section_key="other",
+        )
+        qs_name, _ = supplier_feed.query_supplier_items(
+            supplier_keys=["sort-shop"], sort="name", group_by_section=True, now=now
+        )
+        assert list(qs_name.values_list("product_id", flat=True)) == [
+            "nfd-first",
+            "nfc-second",
+            "other-cheap",
+        ]
+
+        # Section-grouped price_asc keeps ChatGPT before Other; flat global puts $1 Other first.
+        qs_grouped, _ = supplier_feed.query_supplier_items(
+            supplier_keys=["sort-shop"], sort="price_asc", group_by_section=True, now=now
+        )
+        assert list(qs_grouped.values_list("product_id", flat=True)) == [
+            "nfc-second",
+            "nfd-first",
+            "other-cheap",
+        ]
+        qs_global, _ = supplier_feed.query_supplier_items(
+            supplier_keys=["sort-shop"], sort="price_asc", group_by_section=False, now=now
+        )
+        assert list(qs_global.values_list("product_id", flat=True)) == [
+            "other-cheap",
+            "nfc-second",
+            "nfd-first",
+        ]

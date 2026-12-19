@@ -4475,3 +4475,24 @@ msgstr "Last 7 days"
 
 msgid "۹۰ روز گذشته"
 msgstr "Last 90 days"
+
+msgid "آخرین بررسی ناموفق (موجودی قبلی)"
+msgstr "Last check failed (cached balance)"
+
+msgid "آخرین بررسی کیف پول ناموفق"
+msgstr "Last wallet check failed"
+
+msgid "بروزرسانی کیف پول"
+msgstr "Wallet updated"
+
+msgid "تنظیمات اتصال این تأمین‌کننده معتبر نیست."
+msgstr "This supplier connection configuration is invalid."
+
+msgid "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ مرتب‌سازی در این صفحه داخل هر بخش اعمال می‌شود (برای مرتب‌سازی یکپارچه در همه‌ی بخش‌ها از همه‌ی پیشنهادها استفاده کنید)."
+msgstr "Sections are approximate and inferred from product names; sorting on this page applies within each section (use All Offers for one global price sort across all sections)."
+
+msgid "زمان آخرین موجودی موفق کیف پول"
+msgstr "Last successful wallet balance time"
+
+msgid "موجودی کیف پول در دسترس نیست"
+msgstr "Wallet balance unavailable"

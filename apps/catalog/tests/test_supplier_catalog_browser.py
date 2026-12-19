@@ -667,3 +667,69 @@ def test_multi_supplier_offers_and_changes_responsive(
             assert box is not None and box["height"] >= 44
     finally:
         context.close()
+
+
+def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_panel, monkeypatch):
+    from apps.catalog import supplier_admin
+    from apps.catalog.models import SupplierItem
+
+    now = timezone.now()
+    snap = SupplierSnapshot.objects.create(
+        key="primary",
+        display_name="Parity Shop",
+        currency="USD",
+        item_count=4,
+        fetched_at=now,
+        items_synced_at=now,
+    )
+    rows = [
+        ("nfd-first", 0, "ChatGPT Cafe\u0301", "9.00", "chatgpt"),
+        ("nfc-second", 1, "ChatGPT Caf\u00e9", "2.00", "chatgpt"),
+        ("claude-mid", 2, "Claude Pro", "5.00", "claude"),
+        ("other-cheap", 3, "Zeta Tool", "1.00", "other"),
+    ]
+    for pid, idx, name, price, sec in rows:
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id=pid,
+            source_index=idx,
+            name=name,
+            search_text=f"{name.lower()} {pid}",
+            product_type="account",
+            price_amount=Decimal(price),
+            price_currency="USD",
+            usd_equivalent_price=Decimal(price),
+            stock_status="in_stock",
+            available=3,
+            section_key=sec,
+        )
+
+    # 1. Instant mode: check NFC name sort and multi-section price_asc order.
+    page = open_panel(_detail_url())
+    page.locator("#supplier-sort").select_option("name")
+    instant_name = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert instant_name == ["nfd-first", "nfc-second", "claude-mid", "other-cheap"]
+
+    page.locator("#supplier-sort").select_option("price_asc")
+    instant_price = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert instant_price == ["nfc-second", "nfd-first", "claude-mid", "other-cheap"]
+
+    # 2. Force server-paginated mode (PAGE_SIZE=2, INSTANT_FILTER_LIMIT=1) and verify exact
+    #    same cross-page sequence for both `name` and `price_asc`.
+    monkeypatch.setattr(supplier_admin, "INSTANT_FILTER_LIMIT", 1)
+    monkeypatch.setattr(supplier_admin, "PAGE_SIZE", 2)
+
+    for sort_key, expected in (("name", instant_name), ("price_asc", instant_price)):
+        collected: list[str] = []
+        for page_num in (1, 2):
+            p = open_panel(f"{_detail_url()}?sort={sort_key}&page={page_num}")
+            collected.extend(
+                p.locator("article.supplier-item:visible").evaluate_all(
+                    "(els) => els.map((e) => e.dataset.id)"
+                )
+            )
+        assert collected == expected

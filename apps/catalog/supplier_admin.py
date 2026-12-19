@@ -188,8 +188,8 @@ def _read_filters(request: HttpRequest, *, default_sort: str = "supplier") -> di
     warranty = request.GET.get("warranty", "all").strip()
     if warranty != "all" and warranty not in supplier_feed.WARRANTY_LABELS:
         warranty = "all"
-    product_type = request.GET.get("type", "all").strip()
-    if len(product_type) > 64:
+    product_type = supplier_feed.sanitize_query_text(request.GET.get("type", "all"), max_len=64)
+    if not product_type:
         product_type = "all"
     sort = request.GET.get("sort", default_sort).strip()
     if sort not in SORT_KEYS:
@@ -208,9 +208,14 @@ def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpRe
     base = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key})
     params: dict[str, str] = {}
     for key in FILTER_QUERY_KEYS:
-        raw = request.GET.get(key, "").strip()
-        if raw:
-            params[key] = supplier_feed.clamp_search_query(raw) if key == "q" else raw
+        raw = request.GET.get(key, "")
+        cleaned = (
+            supplier_feed.clamp_search_query(raw)
+            if key == "q"
+            else supplier_feed.sanitize_query_text(raw, max_len=64)
+        )
+        if cleaned:
+            params[key] = cleaned
     if params:
         return redirect(f"{base}?{urlencode(params)}")
     return redirect(base)
@@ -467,8 +472,14 @@ def _supplier_card_data(
         "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
         "freshness_tone": FRESHNESS_TONES.get(freshness, "neutral"),
         "wallet_balance_display": supplier_feed.format_wallet_balance(snapshot),
+        "wallet_balance_updated_at": snapshot.wallet_balance_updated_at,
         "wallet_checked_at": snapshot.wallet_checked_at,
         "wallet_error_code": snapshot.wallet_error_code,
+        "wallet_error_message": (
+            supplier_feed.error_message(snapshot.wallet_error_code)
+            if snapshot.wallet_error_code
+            else ""
+        ),
         "last_error_code": snapshot.last_error_code,
         "last_error_message": (
             supplier_feed.error_message(snapshot.last_error_code)
@@ -537,7 +548,7 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
 
     now = timezone.now()
     suppliers = list(
-        SupplierSnapshot.objects.defer("avatar_data")
+        SupplierSnapshot.objects.defer("avatar_data", "items")
         .annotate(
             _active_count=Count("catalog_items", filter=Q(catalog_items__is_active=True)),
             _avail_count=Count(
@@ -660,7 +671,11 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
     now = timezone.now()
-    snapshots = list(SupplierSnapshot.objects.defer("avatar_data").order_by("sort_order", "id"))
+    snapshots = list(
+        SupplierSnapshot.objects.defer(
+            "avatar_data", "items", "notes", "last_diff_summary"
+        ).order_by("sort_order", "id")
+    )
     latest_jobs: dict[int, SupplierRefreshJob] = {}
     for row in SupplierRefreshJob.objects.order_by("-queued_at", "-id")[:100]:
         latest_jobs.setdefault(row.supplier_id, row)
@@ -689,6 +704,15 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
                     else ""
                 ),
                 "wallet_balance_display": supplier_feed.format_wallet_balance(snap),
+                "wallet_balance_updated_at": (
+                    snap.wallet_balance_updated_at.isoformat()
+                    if snap.wallet_balance_updated_at
+                    else None
+                ),
+                "wallet_checked_at": (
+                    snap.wallet_checked_at.isoformat() if snap.wallet_checked_at else None
+                ),
+                "wallet_error_code": snap.wallet_error_code,
                 "job": (
                     {
                         "id": job.pk,
@@ -838,6 +862,7 @@ def supplier_catalog_view(
         warranty=filters["warranty"],
         product_type=filters["type"],
         sort=filters["sort"],
+        group_by_section=True,
         now=now,
     )
 
@@ -976,6 +1001,16 @@ def supplier_catalog_view(
         "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
         "freshness_tone": FRESHNESS_TONES.get(freshness, "neutral"),
         "wallet_balance_display": supplier_feed.format_wallet_balance(snapshot),
+        "wallet_balance_updated_at": (
+            snapshot.wallet_balance_updated_at if snapshot is not None else None
+        ),
+        "wallet_checked_at": snapshot.wallet_checked_at if snapshot is not None else None,
+        "wallet_error_code": snapshot.wallet_error_code if snapshot is not None else "",
+        "wallet_error_message": (
+            supplier_feed.error_message(snapshot.wallet_error_code)
+            if snapshot is not None and snapshot.wallet_error_code
+            else ""
+        ),
         "diff_chips": _diff_chips(snapshot.last_diff_summary if snapshot is not None else None),
         "diff_highlights": [
             {
@@ -1046,7 +1081,11 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     now = timezone.now()
-    all_suppliers = list(SupplierSnapshot.objects.defer("avatar_data").order_by("sort_order", "id"))
+    all_suppliers = list(
+        SupplierSnapshot.objects.only(
+            "id", "key", "display_name", "handle", "fetched_at", "last_error_code", "sort_order"
+        ).order_by("sort_order", "id")
+    )
     valid_keys = {sup.key for sup in all_suppliers}
     selected_suppliers = [key for key in request.GET.getlist("supplier") if key in valid_keys]
     filters = _read_filters(request, default_sort="cheapest_available")
@@ -1194,7 +1233,11 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
 
-    all_suppliers = list(SupplierSnapshot.objects.defer("avatar_data").order_by("sort_order", "id"))
+    all_suppliers = list(
+        SupplierSnapshot.objects.only("id", "key", "display_name", "handle", "sort_order").order_by(
+            "sort_order", "id"
+        )
+    )
     valid_keys = {sup.key for sup in all_suppliers}
     selected_suppliers = [key for key in request.GET.getlist("supplier") if key in valid_keys]
     kind = request.GET.get("kind", "all").strip()
@@ -1208,7 +1251,7 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         days_raw = "all"
     days_int = int(days_raw) if days_raw != "all" else None
     q = supplier_feed.clamp_search_query(request.GET.get("q", ""))
-    product_id = request.GET.get("product_id", "").strip()[:128]
+    product_id = supplier_feed.sanitize_query_text(request.GET.get("product_id", ""), max_len=128)
 
     qs = supplier_feed.query_supplier_changes(
         supplier_keys=selected_suppliers if selected_suppliers else None,

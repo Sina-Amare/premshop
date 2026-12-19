@@ -152,15 +152,22 @@
                 {% endif %}
               </dd>
             </div>
-            {% if sup.wallet_balance_display %}
+            {% if sup.wallet_balance_display or sup.wallet_error_code %}
               <div>
                 <dt>{% translate "موجودی کیف پول" %}</dt>
-                <dd dir="ltr">{{ sup.wallet_balance_display }}</dd>
-              </div>
-            {% elif sup.wallet_error_code %}
-              <div>
-                <dt>{% translate "موجودی کیف پول" %}</dt>
-                <dd>{% translate "در دسترس نیست" %}</dd>
+                <dd>
+                  {% if sup.wallet_balance_display %}
+                    <span dir="ltr">{{ sup.wallet_balance_display }}</span>
+                    {% if sup.wallet_error_code %}
+                      <span class="panel-pill" data-tone="attention">{% translate "آخرین بررسی ناموفق (موجودی قبلی)" %}</span>
+                    {% endif %}
+                    {% if sup.wallet_balance_updated_at %}
+                      <span class="supplier-sold">{{ sup.wallet_balance_updated_at|panel_when }}</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="panel-pill" data-tone="attention">{% translate "در دسترس نیست" %}</span>
+                  {% endif %}
+                </dd>
               </div>
             {% endif %}
           </dl>

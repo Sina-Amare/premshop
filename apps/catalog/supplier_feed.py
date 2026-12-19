@@ -29,7 +29,7 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.db.models import Case, Count, F, Func, IntegerField, Q, Value, When
 from django.db.models.functions import Collate, Lower, Replace
 from django.utils import timezone
 from django.utils.translation import gettext
@@ -322,14 +322,33 @@ _EXCLUSION_RE = re.compile(
 )
 _MISUSE_NOUN_FOLLOW = (
     r"(?!\s+(?:violat\w*|abuse\w*|misuse\w*|delet\w*|shar\w*|chang\w*"
-    r"|login|access|info\w*|detail\w*|breach\w*|tamper\w*))"
+    r"|login|access|info\w*|detail\w*|breach\w*|tamper\w*|password|email|2fa|region|ban\w*|leak\w*))"
 )
 _WHOLE_OFFER_DENIAL_RE = re.compile(
     r"\b(?:no\s+warranty|without\s+warranty|not\s+warrant(?:ied|ed)|not\s+covered)\s+"
-    r"(?:for|on|of)\s+(?:(?:this|the|these|all|any|purchased|entire|whole)\s+)*"
+    r"(?:for|on|of)\s+(?:"
+    r"(?:(?:this|the|these|all|any|purchased|entire|whole)\s+)*"
     r"(?:products?|items?|plans?|packages?|orders?|purchases?|subscriptions?|"
-    r"services?|accounts?|slots?|offers?|all|any|everything|anything|it|this|that)\b"
-    + _MISUSE_NOUN_FOLLOW,
+    r"services?|accounts?|slots?|offers?)\b"
+    + _MISUSE_NOUN_FOLLOW
+    + r"|(?:all|any|everything|anything|it|this|that)\b"
+    r"(?=\s*(?:$|[.,;!?)]|\b(?:at\s+all|whatsoever|period|even)\b)))",
+    re.I,
+)
+_CONCESSIVE_SPLIT_RE = re.compile(
+    r"\b(?:even\s+if|even\s+when|even\s+without|regardless\s+of|despite|although|due\s+to)\b",
+    re.I,
+)
+_MISUSE_ACTION_RE = re.compile(
+    r"\b(?:violat\w*|abuse\w*|misuse\w*|delet\w*|tamper\w*|breach\w*"
+    r"|shar(?:e|ed|ing)\b|prohibit\w*|forbidden|forgot\w*|forget\w*|voluntar\w*"
+    r"|(?:password|email|2fa|region|info(?:rmation)?|detail|login)\s+chang\w*"
+    r"|chang\w*\s+(?:the\s+)?(?:password|email|2fa|region|account\s+info\w*|login|details?)"
+    r"|account\s+(?:delet\w*|shar\w*|chang\w*|violat\w*|abuse\w*|misuse\w*|tamper\w*|breach\w*)"
+    r"|leav\w*\s+(?:the\s+)?(?:family|group)"
+    r"|multiple\s+devices?|too\s+many\s+devices?|frequent\s+(?:access|login)"
+    r"|wrong\s+pass\w*|third[- ]party|customer\s+cards?|payment\s+methods?"
+    r"|region\s+errors?|unused\s+(?:videos?|balance|credits?)|eligibilit\w*)\b",
     re.I,
 )
 _MISUSE_CAVEAT_RE = re.compile(
@@ -1030,11 +1049,11 @@ def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
 
 def list_suppliers() -> list[SupplierSnapshot]:
     """Return all configured supplier profiles in operator display order."""
-    return list(SupplierSnapshot.objects.defer("avatar_data").order_by("sort_order", "id"))
+    return list(SupplierSnapshot.objects.defer("avatar_data", "items").order_by("sort_order", "id"))
 
 
 def get_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot | None:
-    return SupplierSnapshot.objects.defer("avatar_data").filter(key=key).first()
+    return SupplierSnapshot.objects.defer("avatar_data", "items").filter(key=key).first()
 
 
 _ALLOWED_AVATAR_MIMES = frozenset({"image/png", "image/jpeg", "image/webp"})
@@ -1173,11 +1192,17 @@ def _next_supplier_key(preferred_name: str) -> str:
         return base
     for idx in range(2, 1000):
         candidate = f"{base[:26]}-{idx}"
-        if candidate not in reserved and not SupplierSnapshot.objects.filter(key=candidate).exists():
+        if (
+            candidate not in reserved
+            and not SupplierSnapshot.objects.filter(key=candidate).exists()
+        ):
             return candidate
     while True:
         candidate = f"s-{uuid.uuid4().hex[:12]}"
-        if candidate not in reserved and not SupplierSnapshot.objects.filter(key=candidate).exists():
+        if (
+            candidate not in reserved
+            and not SupplierSnapshot.objects.filter(key=candidate).exists()
+        ):
             return candidate
 
 
@@ -1361,7 +1386,9 @@ def reconcile_legacy_rate_if_needed() -> SupplierSettings:
     # concurrent `save_shared_usdt_rate` can never be overwritten by a stale pre-lock read.
     with transaction.atomic():
         locked = _get_or_create_locked_settings()
-        list(SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True))
+        list(
+            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+        )
         if locked.mirrored_rate_synced:
             mirrored = locked.mirrored_usdt_rate_toman
             diverged_qs = _diverged_legacy_rate_qs(mirrored)
@@ -1444,7 +1471,9 @@ def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
     value = Decimal(rate_toman) if rate_toman is not None else None
     with transaction.atomic():
         row = _get_or_create_locked_settings()
-        list(SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True))
+        list(
+            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+        )
         row.usdt_rate_toman = value
         row.mirrored_usdt_rate_toman = value
         row.mirrored_rate_synced = True
@@ -1473,7 +1502,9 @@ def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> Suppli
                     )
             except IntegrityError:
                 pass
-        list(SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True))
+        list(
+            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+        )
         settings_row.usdt_rate_toman = value
         settings_row.mirrored_usdt_rate_toman = value
         settings_row.mirrored_rate_synced = True
@@ -2902,11 +2933,35 @@ def _iter_warranty_clauses(text: str) -> list[str]:
     return clauses
 
 
+def _is_misuse_target(target_phrase: str, product_tokens: set[str]) -> bool:
+    """True when a denial target names a concrete misuse action rather than the whole product.
+
+    Examples: "this account deletion" or "ChatGPT Plus password changes" are misuse
+    conditions (retaining qualifying warranty duration), while "this product and
+    password changes" still contains a standalone whole-offer denial and returns False.
+    """
+    if not _MISUSE_ACTION_RE.search(target_phrase):
+        return False
+    parts = [
+        p.strip() for p in re.split(r"\s+(?:and|or|&)\s+", target_phrase, flags=re.I) if p.strip()
+    ]
+    for part in parts:
+        if _MISUSE_ACTION_RE.search(part):
+            continue
+        if _WHOLE_OFFER_DENIAL_RE.search(f"no warranty for {part}"):
+            return False
+        part_tokens = _subject_tokens(part)
+        if part_tokens and (part_tokens & product_tokens):
+            return False
+    return True
+
+
 def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
     """Classify denial clauses symmetrically into (outright_or_ambiguous, scoped_caveat).
 
-    Whole-offer and self-referential denials take precedence over misuse keywords
-    in the same clause so an outright denial never preserves a qualifying duration.
+    Whole-offer and self-referential denials take precedence over misuse keywords in the
+    same clause so an outright denial never preserves a qualifying duration, while a
+    clause whose direct target is a named misuse action retains its duration.
     """
     outright = ""
     scoped = ""
@@ -2915,14 +2970,17 @@ def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
         has_excl = bool(_EXCLUSION_RE.search(clause))
         if not has_no and not has_excl:
             continue
-        if _WHOLE_OFFER_DENIAL_RE.search(clause):
-            if not outright:
-                outright = clause[:90]
-            continue
         for_match = _DENIAL_FOR_TARGET_RE.search(clause)
         if for_match:
             target = for_match.group(1)
-            if not _is_scoped_target(target, product_tokens):
+            direct_target = _CONCESSIVE_SPLIT_RE.split(target, maxsplit=1)[0].strip()
+            if _is_misuse_target(direct_target, product_tokens):
+                if not scoped:
+                    scoped = for_match.group(0).strip()[:90]
+                continue
+            if _WHOLE_OFFER_DENIAL_RE.search(
+                f"no warranty for {direct_target}"
+            ) or not _is_scoped_target(direct_target, product_tokens):
                 if not outright:
                     outright = clause[:90]
                 continue
@@ -2932,12 +2990,23 @@ def _inspect_denials(text: str, product_tokens: set[str]) -> tuple[str, str]:
         subj_match = _SUBJECT_NOT_COVERED_RE.search(clause)
         if subj_match:
             target = subj_match.group(1)
-            if not _is_scoped_target(target, product_tokens):
+            direct_target = _CONCESSIVE_SPLIT_RE.split(target, maxsplit=1)[0].strip()
+            if _is_misuse_target(direct_target, product_tokens):
+                if not scoped:
+                    scoped = clause[:90]
+                continue
+            if _WHOLE_OFFER_DENIAL_RE.search(
+                f"no warranty for {direct_target}"
+            ) or not _is_scoped_target(direct_target, product_tokens):
                 if not outright:
                     outright = clause[:90]
                 continue
             if not scoped:
                 scoped = clause[:90]
+            continue
+        if _WHOLE_OFFER_DENIAL_RE.search(clause):
+            if not outright:
+                outright = clause[:90]
             continue
         if _MISUSE_CAVEAT_RE.search(clause):
             if not scoped:
@@ -3097,9 +3166,17 @@ def extract_warranty(name: str, description: str) -> WarrantyInfo:
     return resolve_warranty(name, description)
 
 
+def sanitize_query_text(raw: str, *, max_len: int = MAX_QUERY_CODEPOINTS) -> str:
+    """Strip NUL bytes and lone surrogates, then trim before and after codepoint clamping."""
+    cleaned = "".join(
+        ch for ch in str(raw or "") if ch != "\x00" and not (0xD800 <= ord(ch) <= 0xDFFF)
+    )
+    return cleaned.strip()[:max_len].strip()
+
+
 def clamp_search_query(raw: str) -> str:
-    """Trim, clamp to MAX_QUERY_CODEPOINTS, then trim again so browser and server match."""
-    return (raw or "").strip()[:MAX_QUERY_CODEPOINTS].strip()
+    """Sanitize, trim, clamp to MAX_QUERY_CODEPOINTS, then trim again so browser and server match."""
+    return sanitize_query_text(raw, max_len=MAX_QUERY_CODEPOINTS)
 
 
 def supplier_freshness_state(
@@ -3365,6 +3442,37 @@ def serialize_supplier_item(
     }
 
 
+_DEFERRED_SUPPLIER_COLS_FOR_ITEMS = (
+    "supplier__avatar_data",
+    "supplier__avatar_mime",
+    "supplier__items",
+    "supplier__notes",
+    "supplier__last_diff_summary",
+    "supplier__external_id",
+    "supplier__language",
+    "supplier__kind",
+    "supplier__catalog_mode",
+    "supplier__usdt_rate_toman",
+    "supplier__rate_mirrored",
+    "supplier__wallet_balance_amount",
+    "supplier__wallet_balance_currency",
+    "supplier__wallet_secondary_amount",
+    "supplier__wallet_secondary_currency",
+    "supplier__wallet_balance_updated_at",
+    "supplier__wallet_checked_at",
+    "supplier__wallet_error_code",
+    "supplier__currency",
+    "supplier__source_lang",
+    "supplier__item_count",
+    "supplier__items_synced_at",
+    "supplier__last_attempted_at",
+    "supplier__last_error_at",
+    "supplier__retry_after_until",
+    "supplier__refresh_token",
+    "supplier__refresh_expires_at",
+)
+
+
 def query_supplier_items(
     *,
     supplier_keys: list[str] | None = None,
@@ -3374,6 +3482,7 @@ def query_supplier_items(
     warranty: str = "all",
     product_type: str = "all",
     sort: str = "cheapest_available",
+    group_by_section: bool = False,
     now: datetime | None = None,
 ) -> tuple[Any, dict[str, int]]:
     """Build a deterministically ordered `SupplierItem` queryset and section counts."""
@@ -3382,10 +3491,11 @@ def query_supplier_items(
     base_qs = (
         SupplierItem.objects.filter(is_active=True)
         .select_related("supplier")
-        .defer("supplier__avatar_data")
+        .defer(*_DEFERRED_SUPPLIER_COLS_FOR_ITEMS)
     )
     if supplier_keys is not None:
-        base_qs = base_qs.filter(supplier__key__in=supplier_keys)
+        clean_keys = [sanitize_query_text(k, max_len=32) for k in supplier_keys]
+        base_qs = base_qs.filter(supplier__key__in=[k for k in clean_keys if k])
 
     if stock == "available":
         base_qs = base_qs.filter(stock_status__in=["in_stock", "manual"])
@@ -3395,8 +3505,9 @@ def query_supplier_items(
     if warranty != "all" and warranty in WARRANTY_LABELS:
         base_qs = base_qs.filter(_warranty_filter_q(warranty))
 
-    if product_type != "all" and product_type:
-        base_qs = base_qs.filter(product_type=product_type)
+    clean_type = sanitize_query_text(product_type, max_len=64) if product_type != "all" else "all"
+    if clean_type != "all" and clean_type:
+        base_qs = base_qs.filter(product_type=clean_type)
 
     needle = fold_for_match(clamp_search_query(q))
     if needle:
@@ -3411,7 +3522,27 @@ def query_supplier_items(
     if section and section != "all" and section in SECTION_LABELS:
         qs = qs.filter(section_key=section)
 
-    tie = ("supplier__sort_order", "supplier_id", "source_index", "product_id", "id")
+    section_prefix: tuple[str, ...] = ()
+    if group_by_section:
+        qs = qs.annotate(
+            _section_rank=Case(
+                *[
+                    When(section_key=sec_key, then=Value(idx))
+                    for sec_key, idx in SECTION_ORDER.items()
+                ],
+                default=Value(999),
+                output_field=IntegerField(),
+            )
+        )
+        section_prefix = ("_section_rank",)
+
+    tie: tuple[Any, ...] = (
+        "supplier__sort_order",
+        "supplier_id",
+        "source_index",
+        Collate("product_id", "C"),
+        "id",
+    )
 
     if sort == "cheapest_available":
         is_verified_fresh = (
@@ -3453,10 +3584,11 @@ def query_supplier_items(
                 output_field=IntegerField(),
             )
         ).order_by(
+            *section_prefix,
             "_offer_tier",
             F("usd_equivalent_price").asc(nulls_last=True),
             F("supplier__fetched_at").desc(nulls_last=True),
-            "price_currency",
+            Collate("price_currency", "C"),
             "price_amount",
             *tie,
         )
@@ -3468,9 +3600,10 @@ def query_supplier_items(
                 output_field=IntegerField(),
             )
         ).order_by(
+            *section_prefix,
             "_usd_missing",
             F("usd_equivalent_price").asc(nulls_last=True),
-            "price_currency",
+            Collate("price_currency", "C"),
             "price_amount",
             *tie,
         )
@@ -3482,14 +3615,15 @@ def query_supplier_items(
                 output_field=IntegerField(),
             )
         ).order_by(
+            *section_prefix,
             "_usd_missing",
             F("usd_equivalent_price").desc(nulls_last=True),
-            "price_currency",
+            Collate("price_currency", "C"),
             "-price_amount",
             *tie,
         )
     elif sort == "sold":
-        qs = qs.order_by("-sold", *tie)
+        qs = qs.order_by(*section_prefix, "-sold", *tie)
     elif sort == "stock":
         qs = qs.annotate(
             _stock_rank=Case(
@@ -3505,22 +3639,26 @@ def query_supplier_items(
                 default=F("available"),
                 output_field=IntegerField(),
             ),
-        ).order_by("_stock_rank", "-_avail_sort", *tie)
+        ).order_by(*section_prefix, "_stock_rank", "-_avail_sort", *tie)
     elif sort == "name":
         qs = qs.annotate(
             _name_fold=Collate(
                 Lower(
                     Replace(
-                        Replace(F("name"), Value("\u00df"), Value("ss")),
+                        Replace(
+                            Func(F("name"), template="NORMALIZE(%(expressions)s, NFC)"),
+                            Value("\u00df"),
+                            Value("ss"),
+                        ),
                         Value("\u1e9e"),
                         Value("ss"),
                     )
                 ),
                 "C",
             )
-        ).order_by("_name_fold", *tie)
+        ).order_by(*section_prefix, "_name_fold", *tie)
     else:
-        qs = qs.order_by(*tie)
+        qs = qs.order_by(*section_prefix, *tie)
 
     return qs, section_counts
 
@@ -3535,17 +3673,21 @@ def query_supplier_changes(
     product_id: str = "",
 ) -> Any:
     """Build a filtered `SupplierItemChange` queryset ordered newest first."""
-    qs = SupplierItemChange.objects.select_related("supplier").defer("supplier__avatar_data")
+    qs = SupplierItemChange.objects.select_related("supplier").defer(
+        *_DEFERRED_SUPPLIER_COLS_FOR_ITEMS
+    )
     if supplier_keys is not None:
-        qs = qs.filter(supplier__key__in=supplier_keys)
+        clean_keys = [sanitize_query_text(k, max_len=32) for k in supplier_keys]
+        qs = qs.filter(supplier__key__in=[k for k in clean_keys if k])
     if kind != "all" and kind in SupplierItemChange.Kind.values:
         qs = qs.filter(kind=kind)
     if section != "all" and section in SECTION_LABELS:
         qs = qs.filter(section_key=section)
     if days is not None and days > 0:
         qs = qs.filter(detected_at__gte=timezone.now() - timedelta(days=days))
-    if product_id.strip():
-        qs = qs.filter(product_id=product_id.strip()[:128])
+    clean_pid = sanitize_query_text(product_id, max_len=128)
+    if clean_pid:
+        qs = qs.filter(product_id=clean_pid)
     needle = clamp_search_query(q)
     if needle:
         qs = qs.filter(Q(item_name__icontains=needle) | Q(product_id__icontains=needle))

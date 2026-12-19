@@ -191,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const MAX_QUERY_CODEPOINTS = 120;
 
     const clampQuery = (value) =>
-      Array.from(String(value || '').trim())
+      Array.from(String(value || '').replace(/\u0000/g, '').trim())
         .slice(0, MAX_QUERY_CODEPOINTS)
         .join('')
         .trim();

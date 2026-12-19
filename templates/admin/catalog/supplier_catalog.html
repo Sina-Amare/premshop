@@ -50,6 +50,15 @@
               {% if snapshot and snapshot.language %}<span class="supplier-fact-chip" dir="ltr">{{ snapshot.language }}</span>{% endif %}
               {% if wallet_balance_display %}
                 <span class="supplier-fact-chip" dir="ltr">{% translate "کیف پول" %}: {{ wallet_balance_display }}</span>
+                {% if wallet_error_code %}
+                  <span class="panel-pill" data-tone="attention">
+                    {% translate "آخرین بررسی کیف پول ناموفق" %}{% if wallet_balance_updated_at %} ({{ wallet_balance_updated_at|panel_when }}){% endif %}
+                  </span>
+                {% elif wallet_balance_updated_at %}
+                  <span class="supplier-fact-chip">{% translate "بروزرسانی کیف پول" %}: {{ wallet_balance_updated_at|panel_when }}</span>
+                {% endif %}
+              {% elif wallet_error_code %}
+                <span class="panel-pill" data-tone="attention">{% translate "موجودی کیف پول در دسترس نیست" %}</span>
               {% endif %}
             </div>
             {% if snapshot and snapshot.notes %}
@@ -252,7 +261,7 @@
           </a>
         {% endfor %}
       </nav>
-      <p class="supplier-disclosure">{% translate "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ ترتیب پیش‌فرض هر بخش همان ترتیب تأمین‌کننده است." %}</p>
+      <p class="supplier-disclosure">{% translate "دسته‌بندی‌ها تقریبی و بر اساس نام محصول هستند؛ مرتب‌سازی در این صفحه داخل هر بخش اعمال می‌شود (برای مرتب‌سازی یکپارچه در همه‌ی بخش‌ها از همه‌ی پیشنهادها استفاده کنید)." %}</p>
 
       <form method="get" class="supplier-filters" data-supplier-filter-form>
         {% if filters.section != "all" %}
