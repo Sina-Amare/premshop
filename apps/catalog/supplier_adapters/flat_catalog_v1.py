@@ -8,6 +8,7 @@ count mismatch appears. Supports both `full` and `in_stock_only` catalog modes.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from apps.catalog.supplier_adapters.base import (
     MAX_ITEMS_PER_SUPPLIER,
@@ -51,6 +52,35 @@ def _extract_flat_list(payload: Any) -> tuple[list[Any], dict[str, Any] | None]:
     raise SupplierAdapterError("invalid_payload")
 
 
+def _reject_noninitial_static_pagination(conn: SupplierConnection) -> None:
+    """Fail closed if a single-shot flat feed is configured with a non-initial page/offset/cursor."""
+    params = [
+        *parse_qsl(urlsplit(conn.products_url).query, keep_blank_values=True),
+        *conn.static_query,
+    ]
+    for raw_key, raw_val in params:
+        key = raw_key.strip().lower()
+        val = str(raw_val).strip()
+        if key in {"offset", "skip"}:
+            if val != "0":
+                raise SupplierAdapterError("invalid_config")
+        elif key in {"page", "current_page", "currentpage"}:
+            if val != "1":
+                raise SupplierAdapterError("invalid_config")
+        elif key in {
+            "cursor",
+            "next_cursor",
+            "nextcursor",
+            "after",
+            "page_token",
+            "pagetoken",
+            "next_page",
+            "nextpage",
+        }:
+            if val:
+                raise SupplierAdapterError("invalid_config")
+
+
 class FlatCatalogV1Adapter:
     name = "flat_catalog_v1"
     default_catalog_mode = "full"
@@ -65,6 +95,7 @@ class FlatCatalogV1Adapter:
     ) -> AdapterCatalogResult:
         if conn.catalog_mode not in {"full", "in_stock_only"}:
             raise SupplierAdapterError("invalid_config")
+        _reject_noninitial_static_pagination(conn)
         catalog_mode = conn.catalog_mode
         secrets = effective_secrets(conn, all_secrets)
 

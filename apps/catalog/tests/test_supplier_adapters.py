@@ -1633,6 +1633,164 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
             assert [it.product_id for it in res.items] == ["sku-bare"]
             assert res.items[0].price_amount == "7.5"
 
+    def test_single_shot_lists_reject_positive_offset_and_noninitial_static_pagination(
+        self,
+    ) -> None:
+        item = {"id": "p2", "name": "Second Item", "price": "5.00", "currency": "USD", "stock": 3}
+
+        # 1. Flat catalog rejects positive offset / skip in outer or nested pagination metadata.
+        flat_conn = _conn(adapter="flat_catalog_v1")
+        for bad_flat in (
+            {"products": [item], "pagination": {"offset": 1, "has_more": False}},
+            {"products": [item], "offset": 1, "has_more": False},
+            {"products": [item], "meta": {"skip": 2, "has_more": False}},
+            {"products": [item], "pagination": {"offset": 0}, "meta": {"offset": 1}},
+        ):
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("flat_catalog_v1").fetch_catalog(
+                    flat_conn,
+                    fetcher=lambda _p=bad_flat, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_p).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc.value.code == "incomplete_feed"
+
+        # 2. Paginated feed rejects positive offset on a nested variant/plan list.
+        pag_conn = _conn(adapter="paginated_catalog_v1")
+        for bad_nested in (
+            {
+                "items": [
+                    {
+                        "id": "parent-1",
+                        "title": "Group A",
+                        "variants": [item],
+                        "pagination": {"offset": 1, "has_more": False},
+                    }
+                ],
+                "has_more": False,
+                "total": 1,
+            },
+            {
+                "items": [
+                    {
+                        "id": "parent-1",
+                        "title": "Group A",
+                        "plans": [item],
+                        "meta": {"skip": 1},
+                    }
+                ],
+                "has_more": False,
+                "total": 1,
+            },
+        ):
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("paginated_catalog_v1").fetch_catalog(
+                    pag_conn,
+                    fetcher=lambda _p=bad_nested, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_p).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc.value.code == "incomplete_feed"
+
+        # 3. Valid zero-offset responses succeed on both flat and paginated nested lists.
+        valid_flat = {"products": [item], "pagination": {"offset": 0, "has_more": False}}
+        res_flat = get_adapter("flat_catalog_v1").fetch_catalog(
+            SupplierConnection(
+                profile_key="flat-zero",
+                adapter="flat_catalog_v1",
+                products_url="https://supplier.example/v1/products",
+                balance_url="",
+                api_key="flat-secret",
+                auth_header="X-API-Key",
+                static_query=(("offset", "0"), ("page", "1")),
+            ),
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200, body=json.dumps(valid_flat).encode()
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert res_flat.is_complete is True
+        assert [it.product_id for it in res_flat.items] == ["p2"]
+
+        valid_nested = {
+            "items": [
+                {
+                    "id": "parent-1",
+                    "title": "Group A",
+                    "variants": [item],
+                    "pagination": {"offset": 0, "has_more": False},
+                }
+            ],
+            "has_more": False,
+            "total": 1,
+        }
+        res_pag = get_adapter("paginated_catalog_v1").fetch_catalog(
+            pag_conn,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200, body=json.dumps(valid_nested).encode()
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert res_pag.is_complete is True
+        assert [it.product_id for it in res_pag.items] == ["p2"]
+
+        # 4. Flat adapter rejects noninitial static pagination config before fetching.
+        bad_flat_conns = [
+            SupplierConnection(
+                profile_key="flat-bad-offset",
+                adapter="flat_catalog_v1",
+                products_url="https://supplier.example/v1/products",
+                balance_url="",
+                api_key="flat-secret",
+                auth_header="X-API-Key",
+                static_query=(("offset", "1"),),
+            ),
+            SupplierConnection(
+                profile_key="flat-bad-page",
+                adapter="flat_catalog_v1",
+                products_url="https://supplier.example/v1/products",
+                balance_url="",
+                api_key="flat-secret",
+                auth_header="X-API-Key",
+                static_query=(("page", "2"),),
+            ),
+            SupplierConnection(
+                profile_key="flat-bad-cursor",
+                adapter="flat_catalog_v1",
+                products_url="https://supplier.example/v1/products",
+                balance_url="",
+                api_key="flat-secret",
+                auth_header="X-API-Key",
+                static_query=(("cursor", "tok-2"),),
+            ),
+            SupplierConnection(
+                profile_key="flat-bad-url-offset",
+                adapter="flat_catalog_v1",
+                products_url="https://supplier.example/v1/products?offset=2",
+                balance_url="",
+                api_key="flat-secret",
+                auth_header="X-API-Key",
+            ),
+        ]
+        for bad_conn in bad_flat_conns:
+            called = False
+
+            def _should_not_fetch(**_kw: Any) -> UpstreamResponse:
+                nonlocal called
+                called = True
+                return UpstreamResponse(status=200, body=b"[]")
+
+            with pytest.raises(SupplierAdapterError) as exc_cfg:
+                get_adapter("flat_catalog_v1").fetch_catalog(
+                    bad_conn,
+                    fetcher=_should_not_fetch,
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc_cfg.value.code == "invalid_config"
+            assert called is False
+
     def test_parent_detail_rejects_contradictory_list_and_detail_pagination_signals(
         self,
     ) -> None:

@@ -30,6 +30,7 @@ _CURSOR_KEYS = ("nextCursor", "next_cursor", "nextUrl", "next_url", "nextPageUrl
 _URL_CONTINUATION_KEYS = ("nextUrl", "next_url", "nextPageUrl", "next_page_url")
 _NEXT_PAGE_KEYS = ("nextPage", "next_page")
 _CURRENT_PAGE_KEYS = ("page", "currentPage", "current_page")
+_OFFSET_KEYS = ("offset", "skip")
 _HAS_MORE_KEYS = ("hasMore", "has_more", "hasNext", "has_next")
 _TOTAL_PAGES_KEYS = ("totalPages", "total_pages", "last_page", "lastPage", "pages")
 _TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count", "total_products", "count")
@@ -406,6 +407,15 @@ def _validate_single_shot_pagination_mapping(mapping: dict[str, Any], item_count
         if item_count == 0 and val not in (0, 1):
             raise SupplierAdapterError("incomplete_feed")
 
+    for key in _OFFSET_KEYS:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise SupplierAdapterError("invalid_payload")
+        if val != 0:
+            raise SupplierAdapterError("incomplete_feed")
+
     for key in _TOTAL_PAGES_KEYS:
         if key not in mapping or mapping[key] is None:
             continue
@@ -538,6 +548,9 @@ def reject_incomplete_child_list(container: dict[str, Any], child_count: int) ->
             raise SupplierAdapterError("incomplete_feed")
         if child_count == 0 and current_page not in (0, 1):
             raise SupplierAdapterError("incomplete_feed")
+    offset_val = extract_opt_int(nodes, *_OFFSET_KEYS)
+    if offset_val is not None and offset_val != 0:
+        raise SupplierAdapterError("incomplete_feed")
     total_pages = extract_opt_int(nodes, *_TOTAL_PAGES_KEYS)
     if total_pages is not None:
         if child_count > 0 and total_pages != 1:

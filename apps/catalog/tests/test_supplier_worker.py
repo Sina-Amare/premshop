@@ -2181,6 +2181,98 @@ class TestLargeBatchQueueAndStatusTracking:
             )
         ) == ["prior-1", "prior-2"]
 
+    def test_positive_offset_on_single_shot_feed_preserves_prior_snapshot(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-flat-offset": {
+                "profile_key": "shop-flat-offset",
+                "adapter": "flat_catalog_v1",
+                "products_url": "https://flat-offset.example/v1/products",
+                "balance_url": "",
+                "api_key": "flat-offset-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+        }
+        prev_fetched = timezone.now() - datetime.timedelta(hours=1)
+        snap = SupplierSnapshot.objects.create(
+            key="shop-flat-offset",
+            display_name="Flat Offset Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="keep-1",
+                    source_index=0,
+                    name="Keep Plan 1",
+                    search_text="keep plan 1 keep-1",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    available=4,
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="keep-2",
+                    source_index=1,
+                    name="Keep Plan 2",
+                    search_text="keep plan 2 keep-2",
+                    product_type="account",
+                    price_amount=Decimal("9.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("9.00"),
+                    stock_status="in_stock",
+                    available=3,
+                    section_key="other",
+                ),
+            ]
+        )
+
+        partial_offset_body = json.dumps(
+            {
+                "products": [
+                    {
+                        "id": "keep-2",
+                        "name": "Keep Plan 2",
+                        "price": "9.00",
+                        "currency": "USD",
+                        "stock": 3,
+                    }
+                ],
+                "pagination": {"offset": 1, "has_more": False},
+            }
+        ).encode()
+        monkeypatch.setattr(
+            supplier_feed,
+            "fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=partial_offset_body),
+        )
+
+        job = supplier_feed.enqueue_supplier_refresh("shop-flat-offset")
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+        job.refresh_from_db()
+        snap.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "incomplete_feed"
+        assert snap.last_error_code == "incomplete_feed"
+        assert snap.fetched_at == prev_fetched
+        assert snap.item_count == 2
+        assert sorted(
+            SupplierItem.objects.filter(supplier=snap, is_active=True).values_list(
+                "product_id", flat=True
+            )
+        ) == ["keep-1", "keep-2"]
+
     def test_cli_refresh_respects_queued_claim_and_recovers_expired_running_lease(
         self, settings: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
