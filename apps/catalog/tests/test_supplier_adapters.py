@@ -1684,3 +1684,118 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                 deadline=time.monotonic() + 30.0,
             )
         assert exc_bad_var.value.code == "invalid_payload"
+
+    def test_parent_detail_enforces_byte_budget_as_responses_arrive_with_bounded_concurrency(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from apps.catalog.supplier_adapters import parent_detail_v1
+
+        monkeypatch.setattr(parent_detail_v1, "MAX_TOTAL_FEED_BYTES", 12_000)
+        monkeypatch.setattr(parent_detail_v1, "DETAIL_FETCH_CONCURRENCY", 2)
+
+        conn = SupplierConnection(
+            profile_key="detail-budget",
+            adapter="parent_detail_v1",
+            products_url="https://detail.example/api/v2/products",
+            balance_url="",
+            api_key="detail-secret",
+            auth_header="x-api-key",
+            auth_scheme="header",
+            catalog_mode="full",
+            static_query=(("limit", "100"),),
+        )
+        parent_rows = [{"id": f"prod_{i}", "title": f"Group {i}"} for i in range(10)]
+        list_body = json.dumps(
+            {"data": parent_rows, "meta": {"count": 10, "limit": 100, "offset": 0}}
+        ).encode()
+
+        lock = threading.Lock()
+        detail_calls = 0
+        in_flight = 0
+        max_in_flight = 0
+        seen_max_bytes: list[int] = []
+
+        def fetch_large(**kw: Any) -> UpstreamResponse:
+            nonlocal detail_calls, in_flight, max_in_flight
+            url = kw["url"]
+            if url == conn.products_url:
+                return UpstreamResponse(status=200, body=list_body)
+            with lock:
+                detail_calls += 1
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+                seen_max_bytes.append(int(kw.get("max_bytes") or 0))
+            try:
+                time.sleep(0.02)
+                pid = url.rsplit("/", 1)[-1]
+                body = json.dumps(
+                    {
+                        "data": {
+                            "id": pid,
+                            "title": pid,
+                            "variants": [
+                                {
+                                    "id": f"var_{pid}",
+                                    "title": f"Plan {pid}",
+                                    "description": "x" * 4200,
+                                    "prices": {"usd": 2.0},
+                                    "in_stock": True,
+                                    "available_quantity": 3,
+                                }
+                            ],
+                        }
+                    }
+                ).encode()
+                return UpstreamResponse(status=200, body=body)
+            finally:
+                with lock:
+                    in_flight -= 1
+
+        with pytest.raises(SupplierAdapterError) as exc:
+            get_adapter("parent_detail_v1").fetch_catalog(
+                conn, fetcher=fetch_large, deadline=time.monotonic() + 30.0
+            )
+        assert exc.value.code == "invalid_payload"
+        assert max_in_flight <= 2
+        assert detail_calls < 10
+        assert all(0 < mb <= 12_000 for mb in seen_max_bytes)
+
+        # Within-budget batch preserves deterministic parent ordering even with out-of-order returns.
+        small_rows = [{"id": f"prod_{i}", "title": f"Group {i}"} for i in range(3)]
+        small_list = json.dumps(
+            {"data": small_rows, "meta": {"count": 3, "limit": 100, "offset": 0}}
+        ).encode()
+
+        def fetch_out_of_order(**kw: Any) -> UpstreamResponse:
+            url = kw["url"]
+            if url == conn.products_url:
+                return UpstreamResponse(status=200, body=small_list)
+            pid = url.rsplit("/", 1)[-1]
+            if pid == "prod_0":
+                time.sleep(0.04)
+            body = json.dumps(
+                {
+                    "data": {
+                        "id": pid,
+                        "title": pid,
+                        "variants": [
+                            {
+                                "id": f"var_{pid}",
+                                "title": f"Plan {pid}",
+                                "prices": {"usd": 2.0},
+                                "in_stock": True,
+                                "available_quantity": 2,
+                            }
+                        ],
+                    }
+                }
+            ).encode()
+            return UpstreamResponse(status=200, body=body)
+
+        res = get_adapter("parent_detail_v1").fetch_catalog(
+            conn, fetcher=fetch_out_of_order, deadline=time.monotonic() + 30.0
+        )
+        assert [it.product_id for it in res.items] == ["var_prod_0", "var_prod_1", "var_prod_2"]
+        assert [it.source_index for it in res.items] == [0, 1, 2]

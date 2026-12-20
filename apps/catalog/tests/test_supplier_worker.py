@@ -2068,3 +2068,115 @@ class TestLargeBatchQueueAndStatusTracking:
                 "keep-1": (True, "in_stock", False),
                 "keep-2": (True, "in_stock", False),
             }
+
+    def test_parent_detail_byte_budget_overflow_preserves_prior_snapshot(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_adapters import parent_detail_v1
+
+        monkeypatch.setattr(parent_detail_v1, "MAX_TOTAL_FEED_BYTES", 8_000)
+        monkeypatch.setattr(parent_detail_v1, "DETAIL_FETCH_CONCURRENCY", 2)
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-det-budget": {
+                "profile_key": "shop-det-budget",
+                "adapter": "parent_detail_v1",
+                "products_url": "https://det-budget.example/v2/products",
+                "balance_url": "",
+                "api_key": "det-budget-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+        }
+        prev_fetched = timezone.now() - datetime.timedelta(hours=1)
+        snap = SupplierSnapshot.objects.create(
+            key="shop-det-budget",
+            display_name="Detail Budget Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="prior-1",
+                    source_index=0,
+                    name="Prior Plan 1",
+                    search_text="prior plan 1 prior-1",
+                    product_type="account",
+                    price_amount=Decimal("4.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("4.00"),
+                    stock_status="in_stock",
+                    available=5,
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="prior-2",
+                    source_index=1,
+                    name="Prior Plan 2",
+                    search_text="prior plan 2 prior-2",
+                    product_type="account",
+                    price_amount=Decimal("8.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("8.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="other",
+                ),
+            ]
+        )
+
+        detail_calls = 0
+        call_lock = threading.Lock()
+        parents = [{"id": f"grp_{i}", "title": f"Group {i}"} for i in range(6)]
+        list_body = json.dumps(
+            {"data": parents, "meta": {"count": 6, "limit": 100, "offset": 0}}
+        ).encode()
+
+        def overflow_fetch(**kw: Any) -> UpstreamResponse:
+            nonlocal detail_calls
+            if kw["url"] == "https://det-budget.example/v2/products":
+                return UpstreamResponse(status=200, body=list_body)
+            with call_lock:
+                detail_calls += 1
+            pid = kw["url"].rsplit("/", 1)[-1]
+            body = json.dumps(
+                {
+                    "data": {
+                        "id": pid,
+                        "title": pid,
+                        "variants": [
+                            {
+                                "id": f"v_{pid}",
+                                "title": f"Offer {pid}",
+                                "description": "d" * 3500,
+                                "prices": {"usd": 3.0},
+                                "in_stock": True,
+                                "available_quantity": 2,
+                            }
+                        ],
+                    }
+                }
+            ).encode()
+            return UpstreamResponse(status=200, body=body)
+
+        monkeypatch.setattr(supplier_feed, "fetch_upstream_products", overflow_fetch)
+        job = supplier_feed.enqueue_supplier_refresh("shop-det-budget")
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+        job.refresh_from_db()
+        snap.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "invalid_payload"
+        assert snap.last_error_code == "invalid_payload"
+        assert snap.fetched_at == prev_fetched
+        assert snap.item_count == 2
+        assert detail_calls < 6
+        assert sorted(
+            SupplierItem.objects.filter(supplier=snap, is_active=True).values_list(
+                "product_id", flat=True
+            )
+        ) == ["prior-1", "prior-2"]

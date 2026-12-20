@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import concurrent.futures
 import re
+from dataclasses import replace
 from typing import Any
 
 from apps.catalog.supplier_adapters.base import (
     MAX_ITEMS_PER_SUPPLIER,
     MAX_PAGES,
+    MAX_RESPONSE_BYTES,
     MAX_TOTAL_FEED_BYTES,
     AdapterCatalogResult,
     FetchCallable,
@@ -292,35 +294,22 @@ class ParentDetailV1Adapter:
             raise SupplierAdapterError("empty_feed")
 
         base_url = conn.products_url.rstrip("/")
+        default_currency = conn.default_currency or "USD"
 
-        def _fetch_one_detail(parent_entry: tuple[str, str]) -> tuple[str, str, bytes]:
-            pid, ptitle = parent_entry
+        def _fetch_one_detail(
+            parent_index: int, pid: str, ptitle: str, req_max_bytes: int
+        ) -> tuple[int, str, str, bytes]:
             detail_url = f"{base_url}/{pid}"
             detail_body = fetch_checked(
                 conn,
                 fetcher=fetcher,
                 url=detail_url,
                 deadline=deadline,
+                max_bytes=req_max_bytes,
             )
-            return pid, ptitle, detail_body
+            return parent_index, pid, ptitle, detail_body
 
-        detail_results: list[tuple[str, str, bytes]] = []
-        with concurrent.futures.ThreadPoolExecutor(
-            max_workers=min(DETAIL_FETCH_CONCURRENCY, len(parents))
-        ) as executor:
-            futures = [executor.submit(_fetch_one_detail, entry) for entry in parents]
-            for fut in futures:
-                detail_results.append(fut.result())
-
-        collected: list[NormalizedSupplierItem] = []
-        seen_ids: set[str] = set()
-        currencies: set[str] = set()
-        default_currency = conn.default_currency or "USD"
-
-        for _pid, ptitle, detail_body in detail_results:
-            total_bytes += len(detail_body)
-            if total_bytes > MAX_TOTAL_FEED_BYTES:
-                raise SupplierAdapterError("invalid_payload")
+        def _parse_detail_body(ptitle: str, detail_body: bytes) -> list[NormalizedSupplierItem]:
             detail_env = decode_json_strict(detail_body)
             assert_no_secret_echo(detail_env, secrets)
             if not isinstance(detail_env, dict):
@@ -342,20 +331,64 @@ class ParentDetailV1Adapter:
             if node is not detail_env:
                 reject_unexpected_pagination(node, expected_children)
                 reject_incomplete_child_list(node, expected_children)
-            expanded = expand_raw_entry(
+            return expand_raw_entry(
                 node,
-                start_index=len(collected),
+                start_index=0,
                 default_currency=default_currency,
                 parent_category=ptitle,
             )
-            for item in expanded:
+
+        max_workers = max(1, min(DETAIL_FETCH_CONCURRENCY, len(parents)))
+        per_parent_items: list[list[NormalizedSupplierItem]] = [[] for _ in parents]
+        running_item_count = 0
+        parent_iter = iter(enumerate(parents))
+        in_flight: set[concurrent.futures.Future[tuple[int, str, str, bytes]]] = set()
+
+        def _schedule_up_to_cap(executor: concurrent.futures.ThreadPoolExecutor) -> None:
+            while len(in_flight) < max_workers:
+                try:
+                    p_idx, (pid, ptitle) = next(parent_iter)
+                except StopIteration:
+                    return
+                remaining_bytes = MAX_TOTAL_FEED_BYTES - total_bytes
+                if remaining_bytes <= 0:
+                    raise SupplierAdapterError("invalid_payload")
+                req_max_bytes = min(MAX_RESPONSE_BYTES, remaining_bytes)
+                in_flight.add(executor.submit(_fetch_one_detail, p_idx, pid, ptitle, req_max_bytes))
+
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+        try:
+            _schedule_up_to_cap(executor)
+            while in_flight:
+                done, _ = concurrent.futures.wait(
+                    in_flight, return_when=concurrent.futures.FIRST_COMPLETED
+                )
+                for fut in done:
+                    in_flight.remove(fut)
+                    p_idx, _pid, ptitle, detail_body = fut.result()
+                    total_bytes += len(detail_body)
+                    if total_bytes > MAX_TOTAL_FEED_BYTES:
+                        raise SupplierAdapterError("invalid_payload")
+                    expanded = _parse_detail_body(ptitle, detail_body)
+                    del detail_body
+                    running_item_count += len(expanded)
+                    if running_item_count > MAX_ITEMS_PER_SUPPLIER:
+                        raise SupplierAdapterError("invalid_payload")
+                    per_parent_items[p_idx] = expanded
+                _schedule_up_to_cap(executor)
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
+
+        collected: list[NormalizedSupplierItem] = []
+        seen_ids: set[str] = set()
+        currencies: set[str] = set()
+        for group_items in per_parent_items:
+            for item in group_items:
                 if item.product_id in seen_ids:
                     raise SupplierAdapterError("incomplete_feed")
                 seen_ids.add(item.product_id)
                 currencies.add(item.price_currency)
-                collected.append(item)
-                if len(collected) > MAX_ITEMS_PER_SUPPLIER:
-                    raise SupplierAdapterError("invalid_payload")
+                collected.append(replace(item, source_index=len(collected)))
 
         if not collected:
             if catalog_mode == "in_stock_only":
