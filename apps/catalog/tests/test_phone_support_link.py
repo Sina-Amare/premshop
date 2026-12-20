@@ -218,12 +218,19 @@ def test_a_wide_screen_keeps_the_header_it_had(browser, live_server, shop, width
         # What this step added is out of the picture at this width: without it, the same pixels.
         # Both shots wait for the web font and hold animations, or a late font tells them apart.
         page.evaluate("document.fonts.ready")
+        page.evaluate(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
         before = header.screenshot(animations="disabled")
         page.evaluate(
             "document.querySelectorAll('.v-navline .v-support, .v-mobile-cats__faq')"
             ".forEach(added => added.remove())"
         )
         assert page.locator(".v-mobile-cats__faq").count() == 0
+        page.evaluate("document.fonts.ready")
+        page.evaluate(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
         assert header.screenshot(animations="disabled") == before
     finally:
         page.close()

@@ -4,6 +4,8 @@ no Tab ever lands on, so each of these was a mouse-only control."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from django.conf import settings
 from django.contrib.admin.models import CHANGE, LogEntry
@@ -38,12 +40,16 @@ def test_the_user_menu_opens_by_keyboard_and_its_theme_switch_works(open_panel):
 
     page.keyboard.press("Enter")
     expect(page.locator(USER_MENU)).to_have_attribute("aria-expanded", "true")
+    menu = page.locator("#user-links")
+    expect(menu).to_be_visible()
+    theme_buttons = menu.locator("[role='group'] button")
     page.keyboard.press("Tab")
-    assert page.evaluate("document.activeElement.closest('nav') !== null")
+    expect(theme_buttons.nth(0)).to_be_focused()
 
     page.keyboard.press("Tab")
+    expect(theme_buttons.nth(1)).to_be_focused()
     page.keyboard.press("Enter")
-    assert page.evaluate("document.documentElement.classList.contains('dark')")
+    expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
 
     page.keyboard.press("Escape")
     expect(page.locator(USER_MENU)).to_have_attribute("aria-expanded", "false")

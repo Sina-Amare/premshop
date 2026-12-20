@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 import pytest
+import time_machine
 from django.core import mail
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -46,6 +47,7 @@ def test_a_staff_account_cannot_sign_in_on_the_shop_by_code(client):
 
 
 @pytest.mark.parametrize("answer", ["page", "json"])
+@time_machine.travel("2026-12-09 12:00:00", tick=False)
 def test_a_staff_accounts_right_code_is_answered_as_a_wrong_one(client, answer):
     """The same status and words as a wrong code, on the page and on checkout's
     script path, so probing with codes cannot list the staff addresses."""

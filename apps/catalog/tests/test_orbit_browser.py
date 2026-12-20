@@ -129,19 +129,41 @@ def test_the_orbit_is_laid_out_before_unrelated_cart_code_finishes(browser, live
 
 
 def test_late_fonts_do_not_move_the_home_hero(browser, live_server, catalog):
-    """In the wider fallback face the hero's two facts wrapped onto two lines,
-    so the copy grew a line and shifted when the web fonts arrived."""
+    """The wider fallback face wrapped a department chip to the next row,
+    so it jumped back when the web fonts arrived."""
     page = browser.new_page(viewport={"width": 1440, "height": 900})
+    held = []
+    release_fonts = False
+
+    def hold_font(route):
+        if release_fonts:
+            route.continue_()
+        else:
+            held.append(route)
+
     try:
         page.add_init_script(
             "window.homeShift=0;new PerformanceObserver(xs=>xs.getEntries().forEach(x=>{if(!x.hadRecentInput)window.homeShift+=x.value})).observe({type:'layout-shift',buffered:true});"
         )
-        page.route("**/*.woff2", lambda route: (page.wait_for_timeout(1000), route.continue_()))
-        page.goto(live_server.url + "/")
+        page.route("**/*.woff2", hold_font)
+        page.goto(live_server.url + "/", wait_until="commit")
+        page.wait_for_function(STYLED)
+        page.wait_for_function(
+            "() => performance.getEntriesByType('paint').some(x=>x.name==='first-contentful-paint')"
+        )
+        assert held
+        release_fonts = True
+        while held:
+            held.pop().continue_()
+        page.wait_for_load_state()
         page.evaluate("() => document.fonts.ready")
-        page.wait_for_timeout(300)
+        page.evaluate(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
         assert page.evaluate("window.homeShift") < 0.01
     finally:
+        for route in held:
+            route.continue_()
         page.close()
 
 
