@@ -50,7 +50,9 @@ def partitions(items: list[pytest.Item]) -> dict[str, list[pytest.Item]]:
 
 def add_options(parser: pytest.Parser) -> None:
     group = parser.getgroup("ci-shards")
-    group.addoption("--ci-plan", type=Path, help="Write the full collection's CI matrix to JSON")
+    group.addoption(
+        "--ci-plan", type=Path, help="Write the full collection's CI shard plan to JSON"
+    )
     group.addoption("--ci-shard", choices=SHARDS, help="Run only the named CI shard")
     group.addoption("--ci-digest", help="Expected digest of the planned shard's test IDs")
 
@@ -71,17 +73,14 @@ def apply(config: pytest.Config, items: list[pytest.Item]) -> None:
     if plan is not None:
         if any(not selected for selected in assigned.values()):
             raise pytest.UsageError("the full collection must populate every CI shard")
-        matrix = {
-            "include": [
-                {
-                    "shard": name,
-                    "digest": collection_digest(item.nodeid for item in selected),
-                    "tests": len(selected),
-                }
-                for name, selected in assigned.items()
-            ]
+        shard_plan = {
+            name: {
+                "digest": collection_digest(item.nodeid for item in selected),
+                "tests": len(selected),
+            }
+            for name, selected in assigned.items()
         }
-        plan.write_text(json.dumps(matrix, separators=(",", ":")), encoding="utf-8")
+        plan.write_text(json.dumps(shard_plan, separators=(",", ":")), encoding="utf-8")
         return
 
     if shard is None or expected is None:

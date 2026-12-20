@@ -33,23 +33,23 @@ def test_plan_and_each_worker_cover_the_same_collection_once(tmp_path):
 
     original = [item(f"tests/test_backend.py::test_case[{n}]") for n in range(100)]
     original += [item(f"tests/test_browser.py::test_case[{n}]", browser=True) for n in range(100)]
-    plan = tmp_path / "matrix.json"
+    plan = tmp_path / "shard-plan.json"
     ci_shards.apply(config(plan=plan, collectonly=True), original)
-    shards = json.loads(plan.read_text(encoding="utf-8"))["include"]
-    assert {entry["shard"] for entry in shards} == set(ci_shards.SHARDS)
-    assert sum(entry["tests"] for entry in shards) == len(original)
+    shards = json.loads(plan.read_text(encoding="utf-8"))
+    assert set(shards) == set(ci_shards.SHARDS)
+    assert sum(entry["tests"] for entry in shards.values()) == len(original)
 
     covered = set()
-    for entry in shards:
+    for name, entry in shards.items():
         selected = original.copy()
-        worker = config(shard=entry["shard"], digest=entry["digest"])
+        worker = config(shard=name, digest=entry["digest"])
         ci_shards.apply(worker, selected)
         ids = {test.nodeid for test in selected}
         assert len(ids) == entry["tests"]
         assert not ids & covered
         assert len(worker.omitted) + len(selected) == len(original)
         assert all(
-            bool(test.get_closest_marker("browser")) == entry["shard"].startswith("browser-")
+            bool(test.get_closest_marker("browser")) == name.startswith("browser-")
             for test in selected
         )
         covered.update(ids)
@@ -95,14 +95,25 @@ def test_workflow_requires_all_test_shards_and_runs_once_for_a_pull_request():
     jobs = workflow["jobs"]
     gate = jobs["test"]
     assert gate["name"] == "Tests (real PostgreSQL, real Chromium)"
-    assert set(gate["needs"]) == {"changes", "test_shards"}
+    shard_jobs = {name.replace("-", "_"): name for name in ci_shards.SHARDS}
+    assert set(gate["needs"]) == {"changes", *shard_jobs}
     assert "always()" in gate["if"]
-    assert jobs["test_shards"]["strategy"]["fail-fast"] is False
-    assert "needs.changes.outputs.matrix" in jobs["test_shards"]["strategy"]["matrix"]
+    for job, name in shard_jobs.items():
+        assert jobs[job]["uses"] == "./.github/workflows/test-shard.yml"
+        assert jobs[job]["needs"] == "changes"
+        assert jobs[job]["with"] == {
+            "shard": name,
+            "plan": "${{ needs.changes.outputs.plan }}",
+        }
+        assert gate["steps"][0]["env"][job.upper()] == f"${{{{ needs.{job}.result }}}}"
+        assert f'"${job.upper()}"' in gate["steps"][0]["run"]
     assert any("--ci-plan" in step.get("run", "") for step in jobs["changes"]["steps"])
+    shard_workflow = yaml.safe_load(
+        (root / ".github/workflows/test-shard.yml").read_text(encoding="utf-8")
+    )
     assert any(
         "--ci-shard" in step.get("run", "")
         and "--ci-digest" in step.get("run", "")
         and step["env"]["REQUIRE_BROWSER"] == "1"
-        for step in jobs["test_shards"]["steps"]
+        for step in shard_workflow["jobs"]["test"]["steps"]
     )

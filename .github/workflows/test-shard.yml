@@ -1,0 +1,74 @@
+name: Test shard
+
+on:
+  workflow_call:
+    inputs:
+      shard:
+        required: true
+        type: string
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Isolated test values for the same environment as CI's collection job.
+env:
+  SECRET_KEY: ci-only-not-a-real-secret
+  DEBUG: "false"
+  ALLOWED_HOSTS: localhost,127.0.0.1
+  DATABASE_URL: postgres://premshop:premshop@localhost:5432/premshop_test
+  DJANGO_SETTINGS_MODULE: config.settings.dev
+
+jobs:
+  test:
+    name: ${{ inputs.shard }}
+    runs-on: ubuntu-latest
+    services:
+      # PostgreSQL exercises row locks, sequences and the production constraints.
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: premshop
+          POSTGRES_PASSWORD: premshop
+          POSTGRES_DB: premshop_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # app.css is not in git. Without this build the browser tests would read
+      # unstyled pages, and contrast and layout would be checked against nothing.
+      - name: CSS from source
+        run: npm run css
+      # The runner image already has Chrome's system libraries. --with-deps added
+      # CJK and Thai fonts no page uses, and a slow mirror made that ten minutes.
+      - name: Chromium for Playwright
+        if: startsWith(inputs.shard, 'browser-')
+        run: uv run playwright install chromium
+      - name: No model change without its migration
+        if: inputs.shard == 'backend-1'
+        run: uv run python manage.py makemigrations --check --dry-run
+      # Each runner checks its exact test IDs against the plan, then uses a worker per core.
+      - name: pytest
+        run: |
+          echo "Planned tests: $SHARD_TESTS"
+          uv run pytest -q -n auto --durations=20 --ci-shard="$SHARD" --ci-digest="$SHARD_DIGEST"
+        env:
+          REQUIRE_BROWSER: "1"
+          SHARD: ${{ inputs.shard }}
+          SHARD_DIGEST: ${{ fromJSON(inputs.plan)[inputs.shard].digest }}
+          SHARD_TESTS: ${{ fromJSON(inputs.plan)[inputs.shard].tests }}

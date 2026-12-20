@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
-      matrix: ${{ steps.plan.outputs.matrix }}
+      plan: ${{ steps.plan.outputs.plan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -86,93 +86,91 @@ jobs:
         name: Collect the full test suite and plan its shards
         if: steps.filter.outputs.code == 'true'
         run: |
-          plan="$RUNNER_TEMP/test-matrix.json"
+          plan="$RUNNER_TEMP/test-plan.json"
           log="$RUNNER_TEMP/test-collection.log"
           uv run pytest --collect-only -q --ci-plan="$plan" > "$log" || { cat "$log"; exit 1; }
           cat "$plan"
-          printf 'matrix=%s\n' "$(cat "$plan")" >> "$GITHUB_OUTPUT"
+          printf 'plan=%s\n' "$(cat "$plan")" >> "$GITHUB_OUTPUT"
 
-  test_shards:
-    name: Tests (${{ matrix.shard }})
-    runs-on: ubuntu-latest
+  backend_1:
+    name: Tests (backend-1)
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.changes.outputs.matrix || '{"include":[{"shard":"unused","digest":"","tests":0}]}') }}
-    services:
-      # PostgreSQL exercises row locks, sequences and the production constraints.
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: premshop
-          POSTGRES_PASSWORD: premshop
-          POSTGRES_DB: premshop_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          enable-cache: true
-      - run: uv sync --frozen
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      # app.css is not in git. Without this build the browser tests would read
-      # unstyled pages, and contrast and layout would be checked against nothing.
-      - name: CSS from source
-        run: npm run css
-      # The runner image already has Chrome's system libraries. --with-deps added
-      # CJK and Thai fonts no page uses, and a slow mirror made that ten minutes.
-      - name: Chromium for Playwright
-        if: startsWith(matrix.shard, 'browser-')
-        run: uv run playwright install chromium
-      - name: No model change without its migration
-        if: matrix.shard == 'backend-1'
-        run: uv run python manage.py makemigrations --check --dry-run
-      # Each runner checks its exact test IDs against the plan, then uses a worker per core.
-      - name: pytest
-        run: |
-          echo "Planned tests: $SHARD_TESTS"
-          uv run pytest -q -n auto --durations=20 --ci-shard="$SHARD" --ci-digest="$SHARD_DIGEST"
-        env:
-          REQUIRE_BROWSER: "1"
-          SHARD: ${{ matrix.shard }}
-          SHARD_DIGEST: ${{ matrix.digest }}
-          SHARD_TESTS: ${{ matrix.tests }}
+    uses: ./.github/workflows/test-shard.yml
+    with:
+      shard: backend-1
+      plan: ${{ needs.changes.outputs.plan }}
+
+  backend_2:
+    name: Tests (backend-2)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/test-shard.yml
+    with:
+      shard: backend-2
+      plan: ${{ needs.changes.outputs.plan }}
+
+  browser_1:
+    name: Tests (browser-1)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/test-shard.yml
+    with:
+      shard: browser-1
+      plan: ${{ needs.changes.outputs.plan }}
+
+  browser_2:
+    name: Tests (browser-2)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/test-shard.yml
+    with:
+      shard: browser-2
+      plan: ${{ needs.changes.outputs.plan }}
+
+  browser_3:
+    name: Tests (browser-3)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/test-shard.yml
+    with:
+      shard: browser-3
+      plan: ${{ needs.changes.outputs.plan }}
 
   test:
-    # This name is the existing required branch-protection check. A missing, failed,
-    # or cancelled shard must fail the gate for a code change; docs-only changes skip tests.
+    # This is the existing required branch-protection check. Inspect each job directly
+    # because a cancelled matrix leg can leave its aggregate result as success.
     name: Tests (real PostgreSQL, real Chromium)
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [changes, test_shards]
+    needs: [changes, backend_1, backend_2, browser_1, browser_2, browser_3]
     steps:
       - name: Require the complete test gate
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
-          SHARDS_RESULT: ${{ needs.test_shards.result }}
+          BACKEND_1: ${{ needs.backend_1.result }}
+          BACKEND_2: ${{ needs.backend_2.result }}
+          BROWSER_1: ${{ needs.browser_1.result }}
+          BROWSER_2: ${{ needs.browser_2.result }}
+          BROWSER_3: ${{ needs.browser_3.result }}
         run: |
           if [[ "$CHANGES_RESULT" != success ]]; then
             echo "Test collection planning failed: $CHANGES_RESULT" >&2
             exit 1
           fi
-          if [[ "$CODE_CHANGED" == true && "$SHARDS_RESULT" == success ]] ||
-             [[ "$CODE_CHANGED" == false && "$SHARDS_RESULT" == skipped ]]; then
-            echo "Required test gate passed"
-          else
-            echo "Test gate failed (code=$CODE_CHANGED, shards=$SHARDS_RESULT)" >&2
-            exit 1
-          fi
+          case "$CODE_CHANGED" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) echo "Missing code-change verdict" >&2; exit 1 ;;
+          esac
+          for result in "$BACKEND_1" "$BACKEND_2" "$BROWSER_1" "$BROWSER_2" "$BROWSER_3"; do
+            if [[ "$result" != "$expected" ]]; then
+              echo "Required test shard reported '$result'; expected '$expected'" >&2
+              exit 1
+            fi
+          done
+          echo "Required test gate passed"
 
   image:
     name: Production image (built, run behind nginx)
