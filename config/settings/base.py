@@ -12,7 +12,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlparse, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from django.core.mail.utils import DNS_NAME
@@ -63,10 +63,27 @@ def env_list(key: str, default: str = "") -> list[str]:
 _HEADER_TOKEN = re.compile(r"^[A-Za-z0-9-]+$")
 _SUPPLIER_SLOT_ID = re.compile(r"^[A-Z0-9][A-Z0-9_]{0,31}$")
 _SUPPLIER_PROFILE_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+_SUPPLIER_CURRENCY = re.compile(r"^[A-Z0-9]{2,12}$")
+_SUPPLIER_ALLOWED_QUERY_KEYS = frozenset(
+    {
+        "page",
+        "limit",
+        "offset",
+        "cursor",
+        "lang",
+        "currency",
+        "in_stock",
+        "purchasable",
+        "include_note",
+    }
+)
+_SUPPLIER_FORBIDDEN_QUERY_SUBSTRINGS = ("key", "token", "secret", "auth", "pass")
 SUPPLIER_ADAPTER_SUPPORTED_MODES: dict[str, frozenset[str]] = {
     "buyer_envelope_v2": frozenset({"full"}),
     "dual_currency_v1": frozenset({"full"}),
+    "flat_catalog_v1": frozenset({"full", "in_stock_only"}),
     "paginated_catalog_v1": frozenset({"full", "in_stock_only"}),
+    "parent_detail_v1": frozenset({"full", "in_stock_only"}),
 }
 SUPPLIER_ADAPTER_NAMES = frozenset(SUPPLIER_ADAPTER_SUPPORTED_MODES.keys())
 SUPPLIER_CATALOG_MODES = frozenset({"full", "in_stock_only"})
@@ -203,9 +220,20 @@ def parse_supplier_connections(
             raise ImproperlyConfigured(f"{prefix}API_KEY is required for slot {slot_id}.")
 
         auth_scheme = str(source.get(f"{prefix}AUTH_SCHEME", "") or "header").strip().lower()
-        if auth_scheme not in {"header", "bearer"}:
+        if auth_scheme not in {"header", "bearer", "hmac_sha256"}:
             raise ImproperlyConfigured(
-                f"{prefix}AUTH_SCHEME must be 'header' or 'bearer'; query auth is refused."
+                f"{prefix}AUTH_SCHEME must be 'header', 'bearer', or 'hmac_sha256'; "
+                "query auth is refused."
+            )
+        api_secret = str(source.get(f"{prefix}API_SECRET", "")).strip()
+        if auth_scheme == "hmac_sha256":
+            if not api_secret:
+                raise ImproperlyConfigured(
+                    f"{prefix}API_SECRET is required when AUTH_SCHEME is 'hmac_sha256'."
+                )
+        elif api_secret:
+            raise ImproperlyConfigured(
+                f"{prefix}API_SECRET may only be set when AUTH_SCHEME is 'hmac_sha256'."
             )
         raw_header = str(source.get(f"{prefix}AUTH_HEADER", "")).strip()
         if auth_scheme == "bearer":
@@ -218,6 +246,46 @@ def parse_supplier_connections(
             auth_header = supplier_header_name(
                 raw_header or "X-Api-Key", var_name=f"{prefix}AUTH_HEADER"
             )
+
+        raw_currency = str(source.get(f"{prefix}DEFAULT_CURRENCY", "")).strip().upper()
+        if raw_currency and not _SUPPLIER_CURRENCY.fullmatch(raw_currency):
+            raise ImproperlyConfigured(
+                f"{prefix}DEFAULT_CURRENCY must be an uppercase currency ticker (e.g. USD, VND)."
+            )
+
+        raw_query = str(source.get(f"{prefix}QUERY", "")).strip()
+        normalized_query = ""
+        if raw_query:
+            try:
+                pairs = parse_qsl(raw_query, keep_blank_values=True, strict_parsing=True)
+            except ValueError as exc:
+                raise ImproperlyConfigured(
+                    f"{prefix}QUERY must be a valid key=value query string."
+                ) from exc
+            seen_qkeys: set[str] = set()
+            clean_pairs: list[tuple[str, str]] = []
+            for qk, qv in pairs:
+                if (
+                    qk not in _SUPPLIER_ALLOWED_QUERY_KEYS
+                    or qk in seen_qkeys
+                    or any(bad in qk.lower() for bad in _SUPPLIER_FORBIDDEN_QUERY_SUBSTRINGS)
+                ):
+                    raise ImproperlyConfigured(
+                        f"{prefix}QUERY contains disallowed or duplicate parameter {qk!r}."
+                    )
+                if (
+                    not qv
+                    or len(qv) > 128
+                    or any(ch in qv for ch in "\x00\r\n")
+                    or api_key in qv
+                    or (api_secret and api_secret in qv)
+                ):
+                    raise ImproperlyConfigured(
+                        f"{prefix}QUERY contains an invalid or secret-bearing value for {qk!r}."
+                    )
+                seen_qkeys.add(qk)
+                clean_pairs.append((qk, qv))
+            normalized_query = urlencode(clean_pairs)
 
         catalog_mode = str(source.get(f"{prefix}CATALOG_MODE", "") or "full").strip().lower()
         if catalog_mode not in SUPPLIER_CATALOG_MODES:
@@ -236,9 +304,12 @@ def parse_supplier_connections(
             "products_url": products_url,
             "balance_url": balance_url,
             "api_key": api_key,
+            "api_secret": api_secret,
             "auth_header": auth_header,
             "auth_scheme": auth_scheme,
             "catalog_mode": catalog_mode,
+            "default_currency": raw_currency,
+            "static_query": normalized_query,
         }
 
     return connections

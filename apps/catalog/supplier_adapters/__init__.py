@@ -35,12 +35,16 @@ from apps.catalog.supplier_adapters.dual_currency_v1 import (
     parse_dual_currency_products,
     parse_dual_currency_wallet,
 )
+from apps.catalog.supplier_adapters.flat_catalog_v1 import FlatCatalogV1Adapter
 from apps.catalog.supplier_adapters.paginated_catalog_v1 import PaginatedCatalogV1Adapter
+from apps.catalog.supplier_adapters.parent_detail_v1 import ParentDetailV1Adapter
 
 ADAPTER_REGISTRY: dict[str, SupplierAdapter] = {
     "buyer_envelope_v2": BuyerEnvelopeV2Adapter(),
     "dual_currency_v1": DualCurrencyV1Adapter(),
+    "flat_catalog_v1": FlatCatalogV1Adapter(),
     "paginated_catalog_v1": PaginatedCatalogV1Adapter(),
+    "parent_detail_v1": ParentDetailV1Adapter(),
 }
 
 
@@ -68,8 +72,10 @@ __all__ = [
     "BuyerEnvelopeV2Adapter",
     "DualCurrencyV1Adapter",
     "FetchCallable",
+    "FlatCatalogV1Adapter",
     "NormalizedSupplierItem",
     "PaginatedCatalogV1Adapter",
+    "ParentDetailV1Adapter",
     "SupplierAdapter",
     "SupplierAdapterError",
     "SupplierConnection",

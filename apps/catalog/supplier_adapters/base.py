@@ -19,7 +19,7 @@ MAX_TOTAL_FEED_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 25
 MAX_ITEMS_PER_SUPPLIER = 10_000
 TOTAL_FETCH_DEADLINE_SECONDS = 45.0
-PER_REQUEST_TIMEOUT_SECONDS = 12.0
+PER_REQUEST_TIMEOUT_SECONDS = 25.0
 BALANCE_FETCH_TIMEOUT_SECONDS = 8.0
 MAX_PRICE_USD = Decimal("1000000")
 MAX_PRICE_AMOUNT = Decimal("10000000000")
@@ -30,8 +30,8 @@ _CURSOR_KEYS = ("nextCursor", "next_cursor", "nextUrl", "next_url", "nextPageUrl
 _NEXT_PAGE_KEYS = ("nextPage", "next_page")
 _CURRENT_PAGE_KEYS = ("page", "currentPage", "current_page")
 _HAS_MORE_KEYS = ("hasMore", "has_more")
-_TOTAL_PAGES_KEYS = ("totalPages", "total_pages")
-_TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count")
+_TOTAL_PAGES_KEYS = ("totalPages", "total_pages", "last_page", "lastPage", "pages")
+_TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count", "count")
 MAX_SECRET_DECODE_PASSES = 5
 MAX_SECRET_DECODE_VARIANTS = 24
 USD_EQUIVALENT_CURRENCIES = frozenset({"USD", "USDT"})
@@ -47,10 +47,17 @@ class SupplierConnection:
     auth_header: str
     auth_scheme: str = "header"
     catalog_mode: str = "full"
+    api_secret: str = ""
+    default_currency: str = ""
+    static_query: tuple[tuple[str, str], ...] = ()
 
     @property
     def auth_prefix(self) -> str:
         return "Bearer " if self.auth_scheme == "bearer" else ""
+
+    @property
+    def static_query_dict(self) -> dict[str, str | int]:
+        return dict(self.static_query)
 
     @property
     def secret_tokens(self) -> tuple[str, ...]:
@@ -59,6 +66,8 @@ class SupplierConnection:
             tokens.append(self.api_key)
             if self.auth_prefix:
                 tokens.append(f"{self.auth_prefix}{self.api_key}")
+        if self.api_secret:
+            tokens.append(self.api_secret)
         return tuple(tokens)
 
 
@@ -162,6 +171,8 @@ class FetchCallable(Protocol):
         header_name: str,
         api_key: str,
         auth_prefix: str = "",
+        auth_scheme: str = "",
+        api_secret: str = "",
         query_params: dict[str, str | int] | None = None,
         timeout: float | None = None,
         max_bytes: int = MAX_RESPONSE_BYTES,
@@ -435,6 +446,10 @@ def fetch_checked(
     max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> bytes:
     timeout = remaining_timeout(deadline, cap=timeout_cap)
+    extra_kwargs: dict[str, Any] = {}
+    if conn.auth_scheme == "hmac_sha256":
+        extra_kwargs["auth_scheme"] = conn.auth_scheme
+        extra_kwargs["api_secret"] = conn.api_secret
     response = fetcher(
         url=url,
         header_name=conn.auth_header,
@@ -443,6 +458,7 @@ def fetch_checked(
         query_params=query_params,
         timeout=timeout,
         max_bytes=max_bytes,
+        **extra_kwargs,
     )
     if response.error_code:
         raise SupplierAdapterError(

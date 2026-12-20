@@ -609,6 +609,8 @@ def fetch_upstream_products(
     header_name: str,
     api_key: str,
     auth_prefix: str = "",
+    auth_scheme: str = "",
+    api_secret: str = "",
     query_params: dict[str, str | int] | None = None,
     timeout: float | None = None,
     max_bytes: int = MAX_RESPONSE_BYTES,
@@ -626,6 +628,8 @@ def fetch_upstream_products(
         "header_name": header_name,
         "api_key": api_key,
         "auth_prefix": auth_prefix,
+        "auth_scheme": auth_scheme,
+        "api_secret": api_secret,
         "max_bytes": max_bytes,
         "timeout": effective_timeout,
     }
@@ -1076,6 +1080,8 @@ def get_supplier_avatar(key: str) -> tuple[bytes, str] | None:
 
 def configured_connections() -> dict[str, SupplierConnection]:
     """Return all configured read-only supplier connections keyed by exact `SupplierSnapshot.key`."""
+    from urllib.parse import parse_qsl
+
     raw_map = getattr(settings, "SUPPLIER_CONNECTIONS", None)
     connections: dict[str, SupplierConnection] = {}
     if isinstance(raw_map, dict):
@@ -1087,15 +1093,24 @@ def configured_connections() -> dict[str, SupplierConnection]:
             adapter = str(entry.get("adapter", "") or "").strip()
             if not (profile_key and url and api_key and adapter):
                 continue
+            raw_sq = entry.get("static_query", "")
+            static_query: tuple[tuple[str, str], ...] = ()
+            if isinstance(raw_sq, str) and raw_sq.strip():
+                static_query = tuple(parse_qsl(raw_sq.strip(), keep_blank_values=False))
+            elif isinstance(raw_sq, (list, tuple)):
+                static_query = tuple((str(k), str(v)) for k, v in raw_sq)
             connections[str(profile_key)] = SupplierConnection(
                 profile_key=str(profile_key),
                 adapter=adapter,
                 products_url=url,
                 balance_url=str(entry.get("balance_url", "") or "").strip(),
                 api_key=api_key,
+                api_secret=str(entry.get("api_secret", "") or "").strip(),
                 auth_header=str(entry.get("auth_header", "") or "X-Api-Key").strip(),
                 auth_scheme=str(entry.get("auth_scheme", "") or "header").strip().lower(),
                 catalog_mode=str(entry.get("catalog_mode", "") or "full").strip().lower(),
+                default_currency=str(entry.get("default_currency", "") or "").strip().upper(),
+                static_query=static_query,
             )
 
     if SNAPSHOT_KEY not in connections:
@@ -1156,7 +1171,7 @@ def all_configured_secret_tokens() -> tuple[str, ...]:
     _add(getattr(settings, "SUPPLIER_API_KEY", ""))
     _add(os.environ.get("SUPPLIER_API_KEY", ""))
     for env_key, env_val in os.environ.items():
-        if env_key.startswith("SUPPLIER_SLOT_") and env_key.endswith("_API_KEY"):
+        if env_key.startswith("SUPPLIER_SLOT_") and env_key.endswith(("_API_KEY", "_API_SECRET")):
             _add(env_val)
     return tuple(seen.keys())
 

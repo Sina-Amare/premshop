@@ -831,7 +831,9 @@ def test_public_adapter_names_and_example_env_stay_strictly_generic() -> None:
     assert set(ADAPTER_REGISTRY.keys()) == {
         "buyer_envelope_v2",
         "dual_currency_v1",
+        "flat_catalog_v1",
         "paginated_catalog_v1",
+        "parent_detail_v1",
     }
     generic_re = re.compile(r"^[a-z0-9_]+_v[0-9]+$")
     for name in ADAPTER_REGISTRY:
@@ -848,3 +850,582 @@ def test_public_adapter_names_and_example_env_stay_strictly_generic() -> None:
             # Every example supplier URL must use a reserved RFC 2606 `.example` domain.
             if key.endswith("_URL"):
                 assert ".example/" in val, f"non-example URL in .env.example: {key}"
+
+
+class TestHmacSigningAndExtendedSlotConfig:
+    def test_hmac_sha256_canonical_signature_matches_exact_test_vectors(self) -> None:
+        from apps.catalog._supplier_fetch import sign_hmac_sha256_request
+
+        secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"  # noqa: S105
+        get_sig = sign_hmac_sha256_request(
+            method="GET",
+            request_target="/api/v1/products?limit=50&offset=0",
+            timestamp="1793030000",
+            nonce="a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            body=b"",
+            api_secret=secret,
+        )
+        assert get_sig == "6a72bf3324636024348aac5a95f8851fd010496bd94ef019649751865e298917"
+
+        post_body = (
+            b'{"product_id":12,"quantity":2,"request_id":"3f6c1a2e-9b7d-4c1e-8f2a-5d4b3c2a1e0f"}'
+        )
+        post_sig = sign_hmac_sha256_request(
+            method="POST",
+            request_target="/api/v1/orders",
+            timestamp="1793030000",
+            nonce="7c1f0e9a2b3d4c5e6f708192a3b4c5d6",
+            body=post_body,
+            api_secret=secret,
+        )
+        assert post_sig == "f462f5d8159de37f118aef880df1fff175222c8e2d123ed01a22f4dc1908606a"
+
+    def test_slot_parser_validates_hmac_default_currency_and_static_query(self) -> None:
+        from django.core.exceptions import ImproperlyConfigured
+
+        from config.settings.base import parse_supplier_connections
+
+        base_env = {
+            "SUPPLIER_SLOTS": "SIGNED,FLAT",
+            "SUPPLIER_SLOT_SIGNED_KEY": "signed-shop",
+            "SUPPLIER_SLOT_SIGNED_ADAPTER": "paginated_catalog_v1",
+            "SUPPLIER_SLOT_SIGNED_PRODUCTS_URL": "https://signed.example/api/v1/products",
+            "SUPPLIER_SLOT_SIGNED_BALANCE_URL": "https://signed.example/api/v1/wallet/balance",
+            "SUPPLIER_SLOT_SIGNED_API_KEY": "rsk_example_key",
+            "SUPPLIER_SLOT_SIGNED_API_SECRET": "a" * 64,
+            "SUPPLIER_SLOT_SIGNED_AUTH_SCHEME": "hmac_sha256",
+            "SUPPLIER_SLOT_SIGNED_AUTH_HEADER": "X-Api-Key",
+            "SUPPLIER_SLOT_SIGNED_QUERY": "limit=100&include_note=true",
+            "SUPPLIER_SLOT_FLAT_KEY": "flat-shop",
+            "SUPPLIER_SLOT_FLAT_ADAPTER": "flat_catalog_v1",
+            "SUPPLIER_SLOT_FLAT_PRODUCTS_URL": "https://flat.example/v1/products",
+            "SUPPLIER_SLOT_FLAT_API_KEY": "flat-key",
+            "SUPPLIER_SLOT_FLAT_DEFAULT_CURRENCY": "vnd",
+            "SUPPLIER_SLOT_FLAT_CATALOG_MODE": "in_stock_only",
+        }
+        parsed = parse_supplier_connections(base_env)
+        assert parsed["signed-shop"]["auth_scheme"] == "hmac_sha256"
+        assert parsed["signed-shop"]["api_secret"] == "a" * 64
+        assert parsed["signed-shop"]["static_query"] == "limit=100&include_note=true"
+        assert parsed["flat-shop"]["default_currency"] == "VND"
+        assert parsed["flat-shop"]["catalog_mode"] == "in_stock_only"
+
+        # HMAC without API_SECRET must fail.
+        missing_secret = dict(base_env)
+        del missing_secret["SUPPLIER_SLOT_SIGNED_API_SECRET"]
+        with pytest.raises(ImproperlyConfigured):
+            parse_supplier_connections(missing_secret)
+
+        # Stray API_SECRET on non-HMAC scheme must fail.
+        stray_secret = {**base_env, "SUPPLIER_SLOT_FLAT_API_SECRET": "unused-value"}
+        with pytest.raises(ImproperlyConfigured):
+            parse_supplier_connections(stray_secret)
+
+        # Disallowed or secret-bearing QUERY param must fail.
+        for bad_q in ("api_key=leak", "evil=1", "lang=en&lang=ru", "lang=rsk_example_key"):
+            bad_env = dict(base_env, SUPPLIER_SLOT_SIGNED_QUERY=bad_q)
+            with pytest.raises(ImproperlyConfigured):
+                parse_supplier_connections(bad_env)
+
+    def test_hmac_api_secret_is_scrubbed_from_upstream_responses(self) -> None:
+        conn = SupplierConnection(
+            profile_key="signed-shop",
+            adapter="flat_catalog_v1",
+            products_url="https://signed.example/v1/products",
+            balance_url="",
+            api_key="rsk_key_value",
+            api_secret="super_secret_hmac_signing_key_64",  # noqa: S106
+            auth_header="X-Api-Key",
+            auth_scheme="hmac_sha256",
+            catalog_mode="full",
+        )
+        body = json.dumps(
+            {
+                "products": [
+                    {
+                        "id": 1,
+                        "name": "Plan A",
+                        "description": "Echoed super_secret_hmac_signing_key_64",
+                        "price": "5.00",
+                        "currency": "USD",
+                        "stock": 4,
+                    }
+                ]
+            }
+        ).encode()
+        with pytest.raises(SupplierAdapterError) as exc:
+            get_adapter("flat_catalog_v1").fetch_catalog(
+                conn,
+                fetcher=lambda **kw: UpstreamResponse(status=200, body=body),
+                deadline=time.monotonic() + 30.0,
+            )
+        assert exc.value.code == "secret_echoed"
+
+
+class TestFlatCatalogV1Adapter:
+    def test_normalizes_envelopes_bare_lists_markup_dual_currency_and_skips_api_test(self) -> None:
+        payload = {
+            "count": 3,
+            "products": [
+                {
+                    "id": 10,
+                    "name": "<b>Pro Plan</b> 1M",
+                    "description": "<blockquote><tg-emoji emoji-id='1'>✅</tg-emoji> Fast</blockquote>",
+                    "your_price_usdt": 8.36,
+                    "your_price": 209000,
+                    "currency": {"usdt": "USDT", "vnd": "VND"},
+                    "stock": 15,
+                    "warranty": {"mode": "duration", "value": 1, "unit": "year", "label": "1 year"},
+                },
+                {
+                    "id": 11,
+                    "name_en": "Credit Pack $100",
+                    "description_en": "Instant delivery",
+                    "category": {"id": 2, "name_en": "AI Credits"},
+                    "price_usd": 1.5,
+                    "stock": 0,
+                    "unlimited": True,
+                    "warranty_days": 30,
+                },
+                {
+                    "id": 999,
+                    "name": "Synthetic Test",
+                    "price_usd": 0.01,
+                    "stock": 1,
+                    "api_test": True,
+                },
+            ],
+        }
+        conn = _conn(adapter="flat_catalog_v1")
+        res = get_adapter("flat_catalog_v1").fetch_catalog(
+            conn,
+            fetcher=lambda **kw: UpstreamResponse(status=200, body=json.dumps(payload).encode()),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert res.is_complete is True
+        assert [it.product_id for it in res.items] == ["10", "11"]
+        first, second = res.items
+        assert first.name == "Pro Plan 1M"
+        assert "tg-emoji" not in first.description
+        assert first.price_amount == "8.36"
+        assert first.price_currency == "USDT"
+        assert first.secondary_price_amount == "209000"
+        assert first.secondary_price_currency == "VND"
+        assert first.structured_warranty_days == 365
+        assert second.name == "Credit Pack $100"
+        assert second.upstream_category == "AI Credits"
+        assert second.stock_status == "manual"
+        assert second.structured_warranty_days == 30
+
+    def test_handles_product_slug_id_is_unlimited_negative_stock_and_lifetime_duration(
+        self,
+    ) -> None:
+        payload = {
+            "data": [
+                {
+                    "id": 41,
+                    "productSlug": "slug-local-41",
+                    "name": "Local Offer",
+                    "price": 2.0,
+                    "currency": "USD",
+                    "stock": -1,
+                    "is_unlimited": True,
+                    "terms": {"duration_days": 9125},
+                },
+                {
+                    "id": 41,
+                    "productSlug": "slug-remote-41",
+                    "name": "Remote Offer",
+                    "price": 3.0,
+                    "currency": "USD",
+                    "stock": 5,
+                },
+            ]
+        }
+        res = get_adapter("flat_catalog_v1").fetch_catalog(
+            _conn(adapter="flat_catalog_v1"),
+            fetcher=lambda **kw: UpstreamResponse(status=200, body=json.dumps(payload).encode()),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert [it.product_id for it in res.items] == ["slug-local-41", "slug-remote-41"]
+        assert res.items[0].stock_status == "manual"
+        assert res.items[0].duration_days == 9125
+
+    def test_flat_catalog_rejects_count_mismatch_and_pagination_signals(self) -> None:
+        conn = _conn(adapter="flat_catalog_v1")
+        item = {"id": "p1", "name": "Plan", "price": "5.00", "currency": "USD", "stock": 1}
+        for bad_payload in (
+            {"products": [item], "count": 2},
+            {"products": [item], "has_more": True},
+            {"products": [item], "next_cursor": "c2"},
+            {"products": [item], "last_page": 3},
+            {"products": [item], "meta": {"total": 5}},
+        ):
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("flat_catalog_v1").fetch_catalog(
+                    conn,
+                    fetcher=lambda _p=bad_payload, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_p).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc.value.code == "incomplete_feed"
+
+    def test_flat_catalog_supports_in_stock_only_empty_and_rich_balance_shapes(self) -> None:
+        conn = _conn(
+            adapter="flat_catalog_v1",
+            catalog_mode="in_stock_only",
+            balance_url="https://supplier.example/v1/wallet",
+        )
+        res = get_adapter("flat_catalog_v1").fetch_catalog(
+            conn,
+            fetcher=lambda **kw: UpstreamResponse(status=200, body=b'{"data":[]}'),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert res.items == []
+        assert res.catalog_mode == "in_stock_only"
+
+        for bal_payload, exp_amt, exp_cur, exp_sec in (
+            ({"balance_minor": 12550, "currency": "RUB"}, Decimal("125.5"), "RUB", None),
+            (
+                {"balance_usdt": 12.5, "balance_vnd": 300000},
+                Decimal("12.5"),
+                "USDT",
+                Decimal("300000"),
+            ),
+            (
+                {"data": {"currency": "USD", "available_balance": "4.25"}},
+                Decimal("4.25"),
+                "USD",
+                None,
+            ),
+            ({"data": {"vnd": 50000, "usd": 2.5}}, Decimal("2.5"), "USD", Decimal("50000")),
+            ({"wallet_balance": 7.5}, Decimal("7.5"), "USD", None),
+        ):
+            bal = get_adapter("flat_catalog_v1").fetch_balance(
+                conn,
+                fetcher=lambda _b=bal_payload, **kw: UpstreamResponse(
+                    status=200, body=json.dumps(_b).encode()
+                ),
+                deadline=time.monotonic() + 30.0,
+            )
+            assert bal is not None
+            assert bal.amount == exp_amt
+            assert bal.currency == exp_cur
+            assert bal.secondary_amount == exp_sec
+
+
+class TestEnhancedPaginatedAndParentDetailAdapters:
+    def test_paginated_offset_with_total_variant_id_and_nested_terms(self) -> None:
+        pages = {
+            0: {
+                "ok": True,
+                "total": 3,
+                "limit": 2,
+                "offset": 0,
+                "items": [
+                    {
+                        "variant_id": 101,
+                        "product_id": 10,
+                        "title": "Plan A",
+                        "category_title": "ChatGPT",
+                        "price": 31500,
+                        "price_rub": 315.0,
+                        "price_usdt": 3.78,
+                        "in_stock": 0,
+                        "available": False,
+                        "terms": {
+                            "duration_days": 30,
+                            "access_type": "account",
+                            "warranty": {"type": "full", "minutes": 43200, "text": "30 days"},
+                        },
+                    },
+                    {
+                        "variant_id": 102,
+                        "product_id": 10,
+                        "title": "Plan B",
+                        "category_title": "ChatGPT",
+                        "price": 60000,
+                        "price_rub": 600.0,
+                        "price_usdt": 7.2,
+                        "in_stock": 9,
+                        "available": True,
+                    },
+                ],
+            },
+            2: {
+                "ok": True,
+                "total": 3,
+                "limit": 2,
+                "offset": 2,
+                "items": [
+                    {
+                        "variant_id": 103,
+                        "product_id": 11,
+                        "title": "Plan C",
+                        "price_usdt": 2.0,
+                        "in_stock": 4,
+                        "available": True,
+                    }
+                ],
+            },
+        }
+        seen_q: list[dict[str, str | int] | None] = []
+        conn = SupplierConnection(
+            profile_key="offset-shop",
+            adapter="paginated_catalog_v1",
+            products_url="https://offset.example/api/v1/products",
+            balance_url="",
+            api_key="offset-secret",
+            auth_header="Authorization",
+            auth_scheme="bearer",
+            catalog_mode="full",
+            static_query=(("lang", "en"), ("limit", "2")),
+        )
+
+        def fetch(**kw: Any) -> UpstreamResponse:
+            qp = kw.get("query_params")
+            seen_q.append(qp)
+            off = int((qp or {}).get("offset", 0))
+            return UpstreamResponse(status=200, body=json.dumps(pages[off]).encode())
+
+        res = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn, fetcher=fetch, deadline=time.monotonic() + 30.0
+        )
+        assert res.is_complete is True
+        assert res.pages_fetched == 2
+        assert [it.product_id for it in res.items] == ["101", "102", "103"]
+        assert res.items[0].stock_status == "out_of_stock"
+        assert res.items[0].structured_warranty_minutes == 43200
+        assert res.items[1].stock_status == "in_stock"
+        assert res.items[1].available == 9
+        assert seen_q[0] == {"lang": "en", "limit": "2"}
+        assert seen_q[1] == {"lang": "en", "limit": 2, "offset": 2}
+
+    def test_paginated_short_page_bare_list_and_nested_data_items_with_test_skip(self) -> None:
+        # 1. Bare list with explicit static limit=2 terminates when page 2 returns < 2 items.
+        bare_pages = {
+            0: [
+                {
+                    "variant_id": "v1",
+                    "name": "Item 1",
+                    "price": 2.0,
+                    "stock_count": 5,
+                    "note": "N1",
+                },
+                {
+                    "variant_id": "v2",
+                    "name": "Item 2",
+                    "price": 3.0,
+                    "stock_count": 0,
+                    "warranty_hours": 48,
+                },
+            ],
+            2: [
+                {
+                    "variant_id": "v3",
+                    "name": "Item 3",
+                    "price": 4.0,
+                    "stock_count": 1,
+                    "infinite_stock": True,
+                },
+            ],
+        }
+        conn_bare = SupplierConnection(
+            profile_key="bare-shop",
+            adapter="paginated_catalog_v1",
+            products_url="https://bare.example/v1/products",
+            balance_url="",
+            api_key="bare-key",
+            auth_header="X-API-Key",
+            auth_scheme="header",
+            catalog_mode="full",
+            default_currency="USDT",
+            static_query=(("limit", "2"), ("include_note", "true")),
+        )
+        res_bare = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn_bare,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200,
+                body=json.dumps(
+                    bare_pages[int((kw.get("query_params") or {}).get("offset", 0))]
+                ).encode(),
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert [it.product_id for it in res_bare.items] == ["v1", "v2", "v3"]
+        assert res_bare.items[0].description == "N1"
+        assert res_bare.items[1].structured_warranty_days == 2
+        assert res_bare.items[2].stock_status == "manual"
+
+        # 2. Nested data.items with page/pages/total + is_test skip keeps total accounting accurate.
+        nested_pages = {
+            1: {
+                "ok": True,
+                "data": {
+                    "currency": "USD",
+                    "page": 1,
+                    "pages": 2,
+                    "total": 3,
+                    "has_more": True,
+                    "items": [
+                        {
+                            "id": 1,
+                            "name": "Real 1",
+                            "price": "5.00",
+                            "price_kopeks": 41700,
+                            "currency": "USD",
+                            "stock": 3,
+                        },
+                        {
+                            "id": 99,
+                            "name": "API Test",
+                            "price": "0.01",
+                            "currency": "USD",
+                            "stock": None,
+                            "is_test": True,
+                        },
+                    ],
+                },
+            },
+            2: {
+                "ok": True,
+                "data": {
+                    "currency": "USD",
+                    "page": 2,
+                    "pages": 2,
+                    "total": 3,
+                    "has_more": False,
+                    "items": [
+                        {"id": 2, "name": "Real 2", "price": "7.50", "currency": "USD", "stock": 0},
+                    ],
+                },
+            },
+        }
+        conn_nested = SupplierConnection(
+            profile_key="nested-shop",
+            adapter="paginated_catalog_v1",
+            products_url="https://nested.example/api/v1/products",
+            balance_url="",
+            api_key="nested-key",
+            auth_header="Authorization",
+            auth_scheme="bearer",
+            catalog_mode="full",
+            static_query=(("currency", "USD"), ("limit", "2")),
+        )
+        res_nested = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn_nested,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200,
+                body=json.dumps(
+                    nested_pages[int((kw.get("query_params") or {}).get("page", 1))]
+                ).encode(),
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert [it.product_id for it in res_nested.items] == ["1", "2"]
+        assert res_nested.items[0].secondary_price_amount == "417"
+        assert res_nested.items[0].secondary_price_currency == "RUB"
+
+    def test_parent_detail_v1_expands_variants_and_fails_closed_on_traversal_or_partial_error(
+        self,
+    ) -> None:
+        conn = SupplierConnection(
+            profile_key="detail-shop",
+            adapter="parent_detail_v1",
+            products_url="https://detail.example/api/v2/products",
+            balance_url="https://detail.example/api/v2/wallet/balance",
+            api_key="detail-secret",
+            auth_header="x-api-key",
+            auth_scheme="header",
+            catalog_mode="full",
+            static_query=(("limit", "100"),),
+        )
+        list_body = json.dumps(
+            {
+                "data": [
+                    {"id": "prod_1", "title": "Gemini"},
+                    {"id": "prod_2", "title": "ChatGPT"},
+                ],
+                "meta": {"count": 2, "limit": 100, "offset": 0},
+            }
+        ).encode()
+        details = {
+            "https://detail.example/api/v2/products/prod_1": {
+                "data": {
+                    "id": "prod_1",
+                    "title": "Gemini",
+                    "variants": [
+                        {
+                            "id": "var_1a",
+                            "title": "Gemini Plus 12M",
+                            "prices": {"usd": 0.84, "vnd": 21800},
+                            "in_stock": True,
+                            "available_quantity": 12,
+                            "description": "Official invite",
+                        }
+                    ],
+                }
+            },
+            "https://detail.example/api/v2/products/prod_2": {
+                "data": {
+                    "id": "prod_2",
+                    "title": "ChatGPT",
+                    "variants": [
+                        {
+                            "id": "var_2a",
+                            "title": "ChatGPT Plus 1M",
+                            "prices": {"usd": 1.74, "vnd": 45000},
+                            "in_stock": False,
+                            "available_quantity": 0,
+                            "description": "Account",
+                        }
+                    ],
+                }
+            },
+        }
+
+        def fetch_ok(**kw: Any) -> UpstreamResponse:
+            url = kw["url"]
+            if url == conn.products_url:
+                return UpstreamResponse(status=200, body=list_body)
+            return UpstreamResponse(status=200, body=json.dumps(details[url]).encode())
+
+        res = get_adapter("parent_detail_v1").fetch_catalog(
+            conn, fetcher=fetch_ok, deadline=time.monotonic() + 30.0
+        )
+        assert [it.product_id for it in res.items] == ["var_1a", "var_2a"]
+        assert res.items[0].upstream_category == "Gemini"
+        assert res.items[0].price_amount == "0.84"
+        assert res.items[0].secondary_price_amount == "21800"
+        assert res.items[1].stock_status == "out_of_stock"
+
+        # Path traversal parent ID must fail closed immediately without fetching it.
+        bad_list = json.dumps(
+            {
+                "data": [{"id": "../admin", "title": "Bad"}],
+                "meta": {"count": 1, "limit": 100, "offset": 0},
+            }
+        ).encode()
+        with pytest.raises(SupplierAdapterError) as exc_trav:
+            get_adapter("parent_detail_v1").fetch_catalog(
+                conn,
+                fetcher=lambda **kw: UpstreamResponse(status=200, body=bad_list),
+                deadline=time.monotonic() + 30.0,
+            )
+        assert exc_trav.value.code == "invalid_payload"
+
+        # One failing detail call fails the whole refresh so partial data never overwrites good rows.
+        def fetch_partial(**kw: Any) -> UpstreamResponse:
+            url = kw["url"]
+            if url == conn.products_url:
+                return UpstreamResponse(status=200, body=list_body)
+            if url.endswith("/prod_2"):
+                return UpstreamResponse(status=500, error_code="upstream_error")
+            return UpstreamResponse(status=200, body=json.dumps(details[url]).encode())
+
+        with pytest.raises(SupplierAdapterError) as exc_part:
+            get_adapter("parent_detail_v1").fetch_catalog(
+                conn, fetcher=fetch_partial, deadline=time.monotonic() + 30.0
+            )
+        assert exc_part.value.code == "upstream_error"
