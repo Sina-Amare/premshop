@@ -26,10 +26,11 @@ DEPARTMENTS = {
 TURN = """() => {
     const core = document.querySelector('.po-core').getBoundingClientRect();
     const hero = document.querySelector('.v-hero').getBoundingClientRect();
+    const chips = [...document.querySelectorAll('.v-hero__chip')].map(e => e.getBoundingClientRect());
     const cx = core.left + core.width / 2, cy = core.top + core.height / 2, r = core.width / 2;
     const apart = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
     const fromCore = b => Math.hypot(Math.max(b.left - cx, 0, cx - b.right), Math.max(b.top - cy, 0, cy - b.bottom)) - r;
-    let closest = Infinity, outside = -Infinity, time = 1000;
+    let closest = Infinity, outside = -Infinity, chipClosest = Infinity, time = 1000;
     window.orbitFrame(time);
     for (let step = 0; step < 360; step++) {
         window.orbitFrame(time += 150000 / 360);
@@ -38,10 +39,11 @@ TURN = """() => {
         nodes.forEach((boxes, i) => boxes.forEach(a => {
             closest = Math.min(closest, fromCore(a));
             outside = Math.max(outside, hero.top - a.top, a.bottom - hero.bottom);
+            chips.forEach(chip => { chipClosest = Math.min(chipClosest, apart(a, chip)); });
             nodes.slice(i + 1).forEach(other => other.forEach(b => { closest = Math.min(closest, apart(a, b)); }));
         }));
     }
-    return [closest, outside];
+    return [closest, outside, chipClosest];
 }"""
 # How many lines the longest outer name takes.
 NAME_LINES = """() => Math.max(...[...document.querySelectorAll('.po-node:not(.po-node--inner) .po-label')]
@@ -129,19 +131,47 @@ def test_the_orbit_is_laid_out_before_unrelated_cart_code_finishes(browser, live
 
 
 def test_late_fonts_do_not_move_the_home_hero(browser, live_server, catalog):
-    """In the wider fallback face the hero's two facts wrapped onto two lines,
-    so the copy grew a line and shifted when the web fonts arrived."""
+    """The wider fallback face wrapped a department chip to the next row,
+    so it jumped back when the web fonts arrived."""
     page = browser.new_page(viewport={"width": 1440, "height": 900})
+    held = []
+    release_fonts = False
+
+    def hold_font(route):
+        if release_fonts:
+            route.continue_()
+        else:
+            held.append(route)
+
     try:
-        page.add_init_script(
-            "window.homeShift=0;new PerformanceObserver(xs=>xs.getEntries().forEach(x=>{if(!x.hadRecentInput)window.homeShift+=x.value})).observe({type:'layout-shift',buffered:true});"
+        page.add_init_script("""window.homeShift=0;window.homeShiftSources=[];
+            new PerformanceObserver(xs=>xs.getEntries().forEach(x=>{
+                if(x.hadRecentInput)return;
+                window.homeShift+=x.value;
+                window.homeShiftSources.push({value:x.value,sources:x.sources.map(s=>({
+                    node:s.node?.className?.toString(),before:s.previousRect.toJSON(),after:s.currentRect.toJSON()
+                }))});
+            })).observe({type:'layout-shift',buffered:true});""")
+        page.route("**/*.woff2", hold_font)
+        page.goto(live_server.url + "/", wait_until="commit")
+        page.wait_for_load_state("domcontentloaded")
+        page.wait_for_function(STYLED)
+        page.wait_for_function(
+            "() => performance.getEntriesByType('paint').some(x=>x.name==='first-contentful-paint')"
         )
-        page.route("**/*.woff2", lambda route: (page.wait_for_timeout(1000), route.continue_()))
-        page.goto(live_server.url + "/")
+        assert held
+        release_fonts = True
+        while held:
+            held.pop().continue_()
+        page.wait_for_load_state()
         page.evaluate("() => document.fonts.ready")
-        page.wait_for_timeout(300)
-        assert page.evaluate("window.homeShift") < 0.01
+        page.evaluate(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
+        assert page.evaluate("window.homeShift") < 0.01, page.evaluate("window.homeShiftSources")
     finally:
+        for route in held:
+            route.continue_()
         page.close()
 
 
@@ -166,9 +196,10 @@ def test_a_whole_turn_keeps_logos_names_and_the_centre_apart(
         # Each inner logo sits in a gap between two outer ones, never in line with one.
         assert page.evaluate(IN_THE_GAPS) >= 15
         assert page.evaluate(NAME_LINES) <= 2
-        closest, outside = page.evaluate(TURN)
+        closest, outside, chip_closest = page.evaluate(TURN)
         assert closest >= 8, closest
         assert outside <= 0, outside
+        assert chip_closest >= 0, chip_closest
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     finally:
         page.close()

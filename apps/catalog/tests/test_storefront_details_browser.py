@@ -198,12 +198,28 @@ def test_the_toast_keeps_below_the_header_when_the_header_slides_back(browser, l
         header = page.locator(".v-header")
         page.mouse.wheel(0, 500)
         expect(header).to_have_class(re.compile("v-header--away"))
+        page.wait_for_function(
+            "() => document.querySelector('.v-header').getBoundingClientRect().bottom <= 0"
+        )
+        expect(header).to_have_class(re.compile("v-header--compact"))
+        page.wait_for_function("() => document.querySelector('.v-header').style.visibility === ''")
         # The header is out of sight, so the toast first sits at the top of the screen.
         page.evaluate("document.querySelector('.buybox__cta').click()")
         expect(page.locator("#cart-toast")).to_be_visible()
         page.mouse.wheel(0, -60)
         expect(header).not_to_have_class(re.compile("v-header--away"))
-        page.wait_for_timeout(600)
+        page.wait_for_function(
+            "() => Math.abs(document.querySelector('.v-header').getBoundingClientRect().top) < 0.5"
+        )
+        page.wait_for_function(
+            "() => !document.querySelector('.v-header').getAnimations().some(a => a.playState === 'running')"
+        )
+        page.wait_for_function(
+            "() => !document.querySelector('#cart-toast').getAnimations().some(a => a.playState === 'running')"
+        )
+        page.evaluate(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
         bar, toast = header.bounding_box(), page.locator("#cart-toast").bounding_box()
         assert toast["y"] >= bar["y"] + bar["height"] + 8, (toast, bar)
     finally:

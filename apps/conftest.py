@@ -15,6 +15,8 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import translation
 from playwright.sync_api import Browser, Error, sync_playwright
 
+from scripts import ci_shards
+
 REPOSITORY = Path(__file__).resolve().parent.parent
 # A test's output belongs in tmp_path; these are where it used to land in the working tree.
 OUTPUT_FOLDERS = ("screenshots", ".playwright-mcp")
@@ -282,13 +284,18 @@ def queries_for(client: Any) -> Callable[..., tuple[int, Any]]:
     return count
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    ci_shards.add_options(parser)
+
+
 @pytest.hookimpl(tryfirst=True)
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     # A test that takes the Chromium fixture is a browser test whether or not its file says
     # so, and the quick check's -m "not browser" must leave it out. Runs before -m selects.
     for item in items:
         if "browser" in getattr(item, "fixturenames", ()):
             item.add_marker(pytest.mark.browser)
+    ci_shards.apply(config, items)
 
 
 @pytest.fixture

@@ -1388,10 +1388,12 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 
 /* Hero: the range as department stickers, and the promise with its payoff on a tilted sticker. */
 .v-hero__eyebrow{display:flex;flex-wrap:wrap;align-items:center;gap:9px 7px;max-width:36rem;margin-bottom:20px}
-.v-hero__chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--dept);color:#fff;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap;box-shadow:0 8px 16px -10px var(--dept);rotate:-2deg}
+.v-hero__chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--dept);color:#fff;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap;box-shadow:0 8px 16px -10px var(--dept);rotate:-2deg}
 .v-hero__chip:nth-of-type(even){rotate:2deg}
 .v-hero__chip .v-icon{width:15px;height:15px}
 .v-hero__chip--more{border:1.5px dashed #a9b3c1;background:#fff;color:var(--v-ink);font-weight:600;box-shadow:none;rotate:-1deg}
+/* Leave room for the wider fallback labels within the gap beside the orbit. */
+@media(min-width:1200px){.v-hero__eyebrow{width:calc(100% + 28px)}}
 .v-hero h1{margin:0 0 20px;font-size:clamp(40px,4.3vw,62px);font-weight:800;line-height:1.35;text-wrap:initial}
 .v-hero__line{display:block}
 .v-hero__line--pay{position:relative;overflow:hidden;width:fit-content;margin:.14em .45em 0 0;padding:0 .3em .06em;border-radius:.18em;background:var(--v-accent);color:#fff;rotate:-2deg;box-shadow:0 .3em .6em -.3em rgb(36 89 211/.75)}
