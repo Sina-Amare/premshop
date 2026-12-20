@@ -3191,11 +3191,21 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         assert supplier_feed.resolve_brand_logo("YTB Premium 12M") == (
             "img/supplier-brands/youtube.svg"
         )
+        assert supplier_feed.resolve_brand_logo("Google One 12M") == (
+            "img/supplier-brands/google-one.svg"
+        )
+        assert supplier_feed.resolve_brand_logo("GOOLGE ULLTRA 20X") == (
+            "img/supplier-brands/google-one.svg"
+        )
         assert supplier_feed.resolve_brand_logo("Unrecognized Service XYZ") == ""
 
     @pytest.mark.parametrize(
         ("title", "upstream_cat", "expected"),
         [
+            ("Google One 12M", "", "google_ai"),
+            ("Google AI Pro 1 Year", "", "google_ai"),
+            ("Google Workspace Business 1M", "", "google_ai"),
+            ("Google Flow Ultra 45K", "", "google_ai"),
             ("6k credit 3 Months", "GOOLGE ULLTRA 20X", "google_ai"),
             ("Veo4 Ultra 25k Credit 1M", "", "google_ai"),
             ("Admin MS365 12M", "", "social_messaging"),

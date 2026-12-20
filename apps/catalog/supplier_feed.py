@@ -150,7 +150,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         "google_ai",
         _("Google AI، Gemini و Veo"),
         re.compile(
-            r"\b(gemini|gool?ge\s*(?:ai|one|ul+tra|workspace|flow)|antigravity|veo\s*[234]?"
+            r"\b(gemini|(?:google|goolge)\s*(?:ai|one|ul+tra|workspace|flow)|antigravity|veo\s*[234]?"
             r"|ul+tra\s*(?:random|slot|family|\d+x)|flow\s*veo|notebooklm|google\s*drive)\b",
             re.I,
         ),
@@ -3092,7 +3092,10 @@ _BRAND_LOGOS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"\b(gemini|veo\s*[234]?|antigravity|google\s*ai|google\s*flow)\b", re.I),
         "gemini",
     ),
-    (re.compile(r"\b(google\s*(?:one|drive|workspace)|gool?ge\s*ul+tra)\b", re.I), "google-one"),
+    (
+        re.compile(r"\b(google\s*(?:one|drive|workspace)|(?:google|goolge)\s*ul+tra)\b", re.I),
+        "google-one",
+    ),
     (re.compile(r"\b(grok|supergrok|xai)\b", re.I), "grok"),
     (re.compile(r"\bperplexity\b", re.I), "perplexity"),
     (re.compile(r"\bpoe\b", re.I), "poe"),
