@@ -2514,3 +2514,33 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                     deadline=time.monotonic() + 30.0,
                 )
             assert exc_ov.value.code == "invalid_payload"
+
+    def test_flat_catalog_parses_currency_code_to_symbol_map(self) -> None:
+        conn = _conn(adapter="flat_catalog_v1")
+        payload = {
+            "success": True,
+            "count": 1,
+            "products": [
+                {
+                    "id": "dual-sym-1",
+                    "name": "Example Pro 1 Year",
+                    "currency": {"usdt": "$", "vnd": "₫"},
+                    "your_price_usdt": 8.36,
+                    "your_price": 209000,
+                    "stock": 4,
+                    "warranty": {"label": "No warranty", "mode": "none"},
+                }
+            ],
+        }
+        result = get_adapter("flat_catalog_v1").fetch_catalog(
+            conn,
+            fetcher=lambda **kw: UpstreamResponse(status=200, body=json.dumps(payload).encode()),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert result.is_complete is True
+        assert len(result.items) == 1
+        item = result.items[0]
+        assert item.price_currency == "USDT"
+        assert item.price_amount == "8.36"
+        assert item.secondary_price_currency == "VND"
+        assert item.secondary_price_amount == "209000"

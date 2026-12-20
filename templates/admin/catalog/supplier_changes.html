@@ -86,13 +86,27 @@
               {% if chg.inferred %}
                 <span class="supplier-chip">{% translate "استنباط‌شده" %}</span>
               {% endif %}
-              <a href="{{ chg.supplier_detail_url }}" class="supplier-source-badge" dir="auto">{{ chg.supplier_label }}</a>
+              <a href="{{ chg.supplier_detail_url }}" class="supplier-source-badge">
+                {% if chg.supplier_avatar_url %}
+                  <img src="{{ chg.supplier_avatar_url }}" alt="" class="supplier-mini-avatar" width="22" height="22" loading="lazy" decoding="async">
+                {% else %}
+                  <span class="supplier-mini-avatar supplier-mini-avatar--mono" aria-hidden="true">{{ chg.supplier_monogram }}</span>
+                {% endif %}
+                <span dir="auto">{{ chg.supplier_label }}</span>
+              </a>
               <span class="supplier-chip">{{ chg.section_label }}</span>
               <span class="supplier-sold">{{ chg.detected_at|panel_when }}</span>
             </div>
             <div class="supplier-change-row__body">
               <div class="supplier-change-row__title">
-                <h3 class="supplier-item__name" dir="ltr">{{ chg.item_name }}</h3>
+                <div class="supplier-change-row__name-wrap">
+                  {% if chg.brand_logo %}
+                    <span class="supplier-badge supplier-badge--logo supplier-badge--sm" aria-hidden="true">
+                      <img src="{% static chg.brand_logo %}" alt="" width="18" height="18" loading="lazy" decoding="async">
+                    </span>
+                  {% endif %}
+                  <h3 class="supplier-item__name" dir="ltr">{{ chg.item_name }}</h3>
+                </div>
                 <code class="supplier-id" dir="ltr">{{ chg.product_id }}</code>
               </div>
               <div class="supplier-change-row__delta">

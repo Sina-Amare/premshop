@@ -210,7 +210,13 @@
           <article class="supplier-item">
             <div class="supplier-item__main">
               <div class="supplier-item__identity">
-                <span class="supplier-badge supplier-badge--{{ item.brand_tone }}" aria-hidden="true">{{ item.brand_mono }}</span>
+                {% if item.brand_logo %}
+                  <span class="supplier-badge supplier-badge--logo" aria-hidden="true">
+                    <img src="{% static item.brand_logo %}" alt="" width="24" height="24" loading="lazy" decoding="async">
+                  </span>
+                {% else %}
+                  <span class="supplier-badge supplier-badge--{{ item.brand_tone }}" aria-hidden="true">{{ item.brand_mono }}</span>
+                {% endif %}
                 <div class="supplier-item__titles">
                   <div class="supplier-offer-source">
                     <a href="{{ item.supplier_detail_url }}" class="supplier-source-badge">
