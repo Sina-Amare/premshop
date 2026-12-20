@@ -164,6 +164,7 @@
             autocomplete="off"
             value="{{ filters.min_usd }}"
             placeholder="0"
+            {% if min_usd_invalid %}aria-invalid="true" aria-describedby="supplier-price-error"{% endif %}
           >
         </div>
         <div class="supplier-filter-field">
@@ -177,6 +178,7 @@
             autocomplete="off"
             value="{{ filters.max_usd }}"
             placeholder="50"
+            {% if max_usd_invalid %}aria-invalid="true" aria-describedby="supplier-price-error"{% endif %}
           >
         </div>
         <div class="supplier-filter-field supplier-filter-field--toggle">
@@ -186,6 +188,12 @@
           </label>
         </div>
       </div>
+      {% if price_filter_error %}
+        <div id="supplier-price-error" role="alert" class="supplier-notice" data-panel-notice="error" data-price-filter-error>
+          {% include "admin/notice_cue.html" with tone="error" only %}
+          <p class="panel-notice__body">{{ price_filter_error }}</p>
+        </div>
+      {% endif %}
     </form>
   </section>
 
@@ -360,7 +368,9 @@
     {% endif %}
   {% else %}
     <section class="supplier-empty">
-      <p>{% translate "با این فیلترها پیشنهادی پیدا نکردیم." %}</p>
+      {% if not price_filter_error %}
+        <p>{% translate "با این فیلترها پیشنهادی پیدا نکردیم." %}</p>
+      {% endif %}
       <a class="supplier-reset-link" href="{{ base_url }}">{% translate "پاک کردن فیلترها" %}</a>
     </section>
   {% endif %}

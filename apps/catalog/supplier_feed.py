@@ -96,6 +96,9 @@ _SAFE_SUBPROCESS_ENV_KEYS = (
 _ALL_DIGITS_TO_LATIN = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _PLAIN_RATE_RE = re.compile(r"^[0-9]+$")
 _GROUPED_RATE_RE = re.compile(r"^[0-9]{1,3}(?:[,٬][0-9]{3})+$")
+_USD_BOUND_RE = re.compile(
+    r"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?:٬[0-9]{3})+)(?:[.٫][0-9]{1,4})?$"
+)
 _SUPPLIER_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 _PAGINATION_KEYS = ("nextCursor", "next_cursor", "nextPage", "next_page")
@@ -3532,17 +3535,23 @@ def aggregate_wallet_balances(snapshots: Iterable[SupplierSnapshot]) -> str:
 
 
 def parse_usd_bound(raw: str) -> Decimal | None:
-    """Parse an optional non-negative USD filter bound; returns None on empty or invalid input."""
-    cleaned = str(raw or "").strip().translate(_ALL_DIGITS_TO_LATIN).lstrip("$").strip()
-    if not cleaned or len(cleaned) > 24:
+    """Parse an optional non-negative USD filter bound; raise ValidationError on invalid input."""
+    cleaned = str(raw or "").strip().translate(_ALL_DIGITS_TO_LATIN)
+    if cleaned.startswith("$"):
+        cleaned = cleaned[1:].strip()
+    if not cleaned:
         return None
-    cleaned = cleaned.replace(",", "").replace("٬", "")
+    if len(cleaned) > 24 or not _USD_BOUND_RE.fullmatch(cleaned):
+        raise ValidationError(_("مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵."))
+    normalized = cleaned.replace(",", "").replace("٬", "").replace("٫", ".")
     try:
-        val = Decimal(cleaned)
+        val = Decimal(normalized)
     except InvalidOperation:
-        return None
+        raise ValidationError(
+            _("مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵.")
+        ) from None
     if not val.is_finite() or val < 0 or val > MAX_PRICE_USD:
-        return None
+        raise ValidationError(_("مبلغ دلاری باید بین ۰ تا ۱,۰۰۰,۰۰۰ دلار باشد."))
     return val.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 

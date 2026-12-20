@@ -2931,12 +2931,70 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         assert [o["product_id"] for o in resp.context["offers"]] == ["usd-5"]
         assert "AI Tools" in resp.content.decode()
 
-        bad_resp = client.get(
+        # Persian decimal separator (۱۲٫۵) and valid grouping filter accurately.
+        fa_resp = client.get(
             reverse("admin:catalog_product_supplier_offers"),
-            {"min_usd": "not-a-number", "max_usd": "-5"},
+            {"min_usd": "۷٫۵", "max_usd": "۱۲٫۵"},
         )
-        assert bad_resp.status_code == 200
-        assert bad_resp.context["matched_count"] == 5
+        assert fa_resp.status_code == 200
+        assert not fa_resp.context["price_filter_error"]
+        assert {o["product_id"] for o in fa_resp.context["offers"]} == {
+            "usdt-8-stale",
+            "usdt-12-oos",
+        }
+
+        # Invalid grouping (1,5) or malformed bounds must show validation error and NEVER widen.
+        for bad_params, bad_field, echoed in (
+            ({"max_usd": "1,5"}, "max_usd_invalid", "1,5"),
+            ({"min_usd": "not-a-number", "max_usd": "-5"}, "min_usd_invalid", "not-a-number"),
+        ):
+            bad_resp = client.get(
+                reverse("admin:catalog_product_supplier_offers"),
+                bad_params,
+            )
+            assert bad_resp.status_code == 200
+            assert bad_resp.context["matched_count"] == 0
+            assert bad_resp.context["offers"] == []
+            assert bad_resp.context["price_filter_error"]
+            assert bad_resp.context[bad_field] is True
+            body = bad_resp.content.decode()
+            assert "data-price-filter-error" in body
+            assert 'aria-invalid="true"' in body
+            assert echoed in body
+
+    def test_parse_usd_bound_accepts_persian_decimals_and_rejects_bad_grouping(self) -> None:
+        from django.core.exceptions import ValidationError
+
+        from apps.catalog import supplier_feed
+
+        assert supplier_feed.parse_usd_bound("") is None
+        assert supplier_feed.parse_usd_bound("   ") is None
+        assert supplier_feed.parse_usd_bound("0") == Decimal("0.0000")
+        assert supplier_feed.parse_usd_bound("۱۲٫۵") == Decimal("12.5000")
+        assert supplier_feed.parse_usd_bound("۱۲.۵") == Decimal("12.5000")
+        assert supplier_feed.parse_usd_bound("$12.50") == Decimal("12.5000")
+        assert supplier_feed.parse_usd_bound("1,250.75") == Decimal("1250.7500")
+        assert supplier_feed.parse_usd_bound("۱٬۲۵۰٫۷۵") == Decimal("1250.7500")
+        assert supplier_feed.parse_usd_bound("0.0005") == Decimal("0.0005")
+
+        for bad in (
+            "1,5",
+            "۱٬۵",
+            "1,23",
+            "1,2345",
+            "1,234٬567",
+            ",500",
+            "-5",
+            "12.",
+            "۱۲٫",
+            ".5",
+            "12.12345",
+            "$$5",
+            "abc",
+            "1000001",
+        ):
+            with pytest.raises(ValidationError):
+                supplier_feed.parse_usd_bound(bad)
 
     @pytest.mark.django_db
     def test_directory_overview_aggregates_kpis_and_wallet_balances_per_currency(

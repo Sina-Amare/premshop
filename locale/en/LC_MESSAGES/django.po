@@ -4590,6 +4590,12 @@ msgstr "Live status updates paused."
 msgid "بررسی دوباره"
 msgstr "Check again"
 
+msgid "مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵."
+msgstr "Enter a valid USD amount, such as 12.5."
+
+msgid "مبلغ دلاری باید بین ۰ تا ۱,۰۰۰,۰۰۰ دلار باشد."
+msgstr "USD amount must be between 0 and 1,000,000."
+
 msgid "دلار و تتر (USD / USDT)"
 msgstr "USD and USDT"
 

@@ -1328,15 +1328,37 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         if raw_currency in valid_currency_keys
         else (raw_currency.upper() if raw_currency.upper() in valid_currency_keys else "all")
     )
-    min_usd_dec = supplier_feed.parse_usd_bound(request.GET.get("min_usd", ""))
-    max_usd_dec = supplier_feed.parse_usd_bound(request.GET.get("max_usd", ""))
+    raw_min_usd = supplier_feed.sanitize_query_text(request.GET.get("min_usd", ""), max_len=32)
+    raw_max_usd = supplier_feed.sanitize_query_text(request.GET.get("max_usd", ""), max_len=32)
+    min_usd_dec: Decimal | None = None
+    max_usd_dec: Decimal | None = None
+    min_usd_invalid = False
+    max_usd_invalid = False
+    price_errors: list[str] = []
+    try:
+        min_usd_dec = supplier_feed.parse_usd_bound(raw_min_usd)
+    except ValidationError as exc:
+        min_usd_invalid = True
+        price_errors.extend(exc.messages)
+    try:
+        max_usd_dec = supplier_feed.parse_usd_bound(raw_max_usd)
+    except ValidationError as exc:
+        max_usd_invalid = True
+        for msg in exc.messages:
+            if msg not in price_errors:
+                price_errors.append(msg)
+    price_filter_error = " ".join(price_errors)
     fresh_only = request.GET.get("fresh", "").strip() == "1"
     filters["currency"] = currency_filter
     filters["min_usd"] = (
-        supplier_feed._trim_decimal_str(min_usd_dec) if min_usd_dec is not None else ""
+        raw_min_usd
+        if min_usd_invalid
+        else (supplier_feed._trim_decimal_str(min_usd_dec) if min_usd_dec is not None else "")
     )
     filters["max_usd"] = (
-        supplier_feed._trim_decimal_str(max_usd_dec) if max_usd_dec is not None else ""
+        raw_max_usd
+        if max_usd_invalid
+        else (supplier_feed._trim_decimal_str(max_usd_dec) if max_usd_dec is not None else "")
     )
     filters["fresh"] = "1" if fresh_only else ""
 
@@ -1355,20 +1377,24 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         *[(pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt))) for pt in product_types],
     ]
 
-    qs, section_counts = supplier_feed.query_supplier_items(
-        supplier_keys=selected_suppliers if selected_suppliers else None,
-        section=filters["section"],
-        q=filters["q"],
-        stock=filters["stock"],
-        warranty=filters["warranty"],
-        product_type=filters["type"],
-        currency=currency_filter,
-        min_usd=min_usd_dec,
-        max_usd=max_usd_dec,
-        fresh_only=fresh_only,
-        sort=filters["sort"],
-        now=now,
-    )
+    if price_filter_error:
+        qs = SupplierItem.objects.none()
+        section_counts: dict[str, int] = {}
+    else:
+        qs, section_counts = supplier_feed.query_supplier_items(
+            supplier_keys=selected_suppliers if selected_suppliers else None,
+            section=filters["section"],
+            q=filters["q"],
+            stock=filters["stock"],
+            warranty=filters["warranty"],
+            product_type=filters["type"],
+            currency=currency_filter,
+            min_usd=min_usd_dec,
+            max_usd=max_usd_dec,
+            fresh_only=fresh_only,
+            sort=filters["sort"],
+            now=now,
+        )
     paginator = Paginator(qs, PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
     saved_rate = supplier_feed.get_shared_usdt_rate()
@@ -1485,6 +1511,9 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         "selected_supplier_chips": selected_supplier_chips,
         "section_pills": section_pills,
         "filters": filters,
+        "price_filter_error": price_filter_error,
+        "min_usd_invalid": min_usd_invalid,
+        "max_usd_invalid": max_usd_invalid,
         "has_active_filters": has_active_filters,
         "sort_options": OFFER_SORT_OPTIONS,
         "stock_options": STOCK_FILTER_OPTIONS,
