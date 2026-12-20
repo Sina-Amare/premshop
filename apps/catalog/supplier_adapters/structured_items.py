@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import re
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from apps.catalog.supplier_adapters.base import (
@@ -206,13 +206,19 @@ def _convert_usd_via_exchange_rate(
     if exchange_rate is None or currency in USD_EQUIVALENT_CURRENCIES:
         return None
     base, quote, rate = exchange_rate
-    if base in USD_EQUIVALENT_CURRENCIES and quote == currency:
-        converted = (amount / rate).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-        return _quantize_4(converted, max_value=MAX_PRICE_USD)
-    if quote in USD_EQUIVALENT_CURRENCIES and base == currency:
-        converted = (amount * rate).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-        return _quantize_4(converted, max_value=MAX_PRICE_USD)
-    return None
+    try:
+        if base in USD_EQUIVALENT_CURRENCIES and quote == currency:
+            raw_converted = amount / rate
+        elif quote in USD_EQUIVALENT_CURRENCIES and base == currency:
+            raw_converted = amount * rate
+        else:
+            return None
+        if not raw_converted.is_finite() or raw_converted < 0 or raw_converted > MAX_PRICE_USD:
+            raise SupplierAdapterError("invalid_payload")
+        converted = raw_converted.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    except (ArithmeticError, InvalidOperation):
+        raise SupplierAdapterError("invalid_payload") from None
+    return _quantize_4(converted, max_value=MAX_PRICE_USD)
 
 
 def _non_usd_currency_from_map(raw_currency: Any) -> str:

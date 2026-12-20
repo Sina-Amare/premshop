@@ -2242,3 +2242,107 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                     deadline=time.monotonic() + 30.0,
                 )
             assert exc_fx.value.code == "invalid_payload"
+
+    def test_conflicting_currency_defaults_and_fx_overflow_fail_closed(self) -> None:
+        item = {"id": "p1", "name": "Local Offer", "price": "120000", "stock": 4}
+        for adapter_name in ("paginated_catalog_v1", "flat_catalog_v1"):
+            conn = _conn(adapter=adapter_name)
+            conflicting = (
+                {"currency": "VND", "meta": {"currency": "USD"}, "items": [item], "has_more": False, "total": 1}
+                if adapter_name == "paginated_catalog_v1"
+                else {"currency": "VND", "meta": {"currency": "USD"}, "products": [item]}
+            )
+            with pytest.raises(SupplierAdapterError) as exc_cur:
+                get_adapter(adapter_name).fetch_catalog(
+                    conn,
+                    fetcher=lambda _p=conflicting, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_p).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc_cur.value.code == "invalid_payload"
+
+            agreeing = (
+                {"currency": "VND", "meta": {"currency": "VND"}, "items": [item], "has_more": False, "total": 1}
+                if adapter_name == "paginated_catalog_v1"
+                else {"currency": "VND", "meta": {"currency": "VND"}, "products": [item]}
+            )
+            res = get_adapter(adapter_name).fetch_catalog(
+                conn,
+                fetcher=lambda _p=agreeing, **kw: UpstreamResponse(
+                    status=200, body=json.dumps(_p).encode()
+                ),
+                deadline=time.monotonic() + 30.0,
+            )
+            assert res.items[0].price_currency == "VND"
+            assert res.items[0].price_amount == "120000"
+            assert res.items[0].usd_equivalent_price is None
+
+        # Out-of-range FX conversion must raise SupplierAdapterError, never InvalidOperation.
+        conn_pag = _conn(adapter="paginated_catalog_v1")
+        overflow_payloads = [
+            {
+                "has_more": False,
+                "total": 1,
+                "exchange_rate": {
+                    "base": "USD",
+                    "quote": "RUB",
+                    "rate": "0.000000000000000001",
+                },
+                "items": [
+                    {
+                        "id": "fx-div-overflow",
+                        "name": "Huge RUB Price",
+                        "price": "10000000000",
+                        "currency": "RUB",
+                        "stock": 1,
+                    }
+                ],
+            },
+            {
+                "has_more": False,
+                "total": 1,
+                "exchange_rate": {
+                    "base": "RUB",
+                    "quote": "USD",
+                    "rate": "10000000000",
+                },
+                "items": [
+                    {
+                        "id": "fx-mul-overflow",
+                        "name": "Huge RUB Mul",
+                        "price": "10000000000",
+                        "currency": "RUB",
+                        "stock": 1,
+                    }
+                ],
+            },
+            {
+                "has_more": False,
+                "total": 1,
+                "exchange_rate": {
+                    "base": "USD",
+                    "quote": "RUB",
+                    "rate": "0.000000000000000001",
+                },
+                "items": [
+                    {
+                        "id": "fx-kopeks-overflow",
+                        "name": "Huge Kopeks",
+                        "price_kopeks": 10**12,
+                        "settlement_currency": "RUB",
+                        "stock": 1,
+                    }
+                ],
+            },
+        ]
+        for payload in overflow_payloads:
+            with pytest.raises(SupplierAdapterError) as exc_ov:
+                get_adapter("paginated_catalog_v1").fetch_catalog(
+                    conn_pag,
+                    fetcher=lambda _p=payload, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_p).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc_ov.value.code == "invalid_payload"

@@ -502,6 +502,20 @@ def extract_opt_int(
     return found[0]
 
 
+def extract_opt_currency(nodes: tuple[dict[str, Any], ...]) -> str:
+    """Inspect string currency defaults across metadata nodes; fail closed on conflict."""
+    found: list[str] = []
+    for node in nodes:
+        raw = node.get("currency")
+        if isinstance(raw, str) and raw.strip():
+            found.append(clean_currency(raw))
+    if not found:
+        return ""
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("invalid_payload")
+    return found[0]
+
+
 def reject_unexpected_pagination(envelope: dict[str, Any], item_count: int) -> None:
     for node in collect_metadata_nodes(envelope):
         _validate_single_shot_pagination_mapping(node, item_count)

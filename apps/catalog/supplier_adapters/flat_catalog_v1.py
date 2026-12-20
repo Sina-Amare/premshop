@@ -18,10 +18,10 @@ from apps.catalog.supplier_adapters.base import (
     SupplierConnection,
     WalletBalanceResult,
     assert_no_secret_echo,
-    clean_currency,
     collect_metadata_nodes,
     decode_json_strict,
     effective_secrets,
+    extract_opt_currency,
     fetch_checked,
     reject_unexpected_pagination,
     verify_items_json_safe,
@@ -33,30 +33,21 @@ from apps.catalog.supplier_adapters.structured_items import (
 )
 
 
-def _extract_flat_list(payload: Any) -> tuple[list[Any], dict[str, Any] | None, str]:
+def _extract_flat_list(payload: Any) -> tuple[list[Any], dict[str, Any] | None]:
     if isinstance(payload, list):
-        return payload, None, ""
+        return payload, None
     if not isinstance(payload, dict):
         raise SupplierAdapterError("invalid_payload")
-    default_currency = ""
-    if isinstance(payload.get("currency"), str) and payload["currency"].strip():
-        default_currency = clean_currency(payload["currency"])
     # Prefer flat offer lists (`services`) over grouped lists when both appear.
     for key in ("services", "products", "items", "data"):
         if key in payload:
             raw = payload[key]
             if isinstance(raw, list):
-                return raw, payload, default_currency
+                return raw, payload
             if key == "data" and isinstance(raw, dict):
-                if (
-                    not default_currency
-                    and isinstance(raw.get("currency"), str)
-                    and raw["currency"].strip()
-                ):
-                    default_currency = clean_currency(raw["currency"])
                 for inner_key in ("services", "products", "items", "data"):
                     if inner_key in raw and isinstance(raw[inner_key], list):
-                        return raw[inner_key], raw, default_currency
+                        return raw[inner_key], raw
     raise SupplierAdapterError("invalid_payload")
 
 
@@ -88,7 +79,7 @@ class FlatCatalogV1Adapter:
         payload = decode_json_strict(body)
         assert_no_secret_echo(payload, secrets)
 
-        raw_items, envelope, env_currency = _extract_flat_list(payload)
+        raw_items, envelope = _extract_flat_list(payload)
         meta_nodes: list[dict[str, Any]] = []
         if isinstance(payload, dict):
             reject_unexpected_pagination(payload, len(raw_items))
@@ -96,7 +87,9 @@ class FlatCatalogV1Adapter:
         if envelope is not None and envelope is not payload:
             reject_unexpected_pagination(envelope, len(raw_items))
             meta_nodes.extend(collect_metadata_nodes(envelope))
-        exchange_rate = extract_exchange_rate(tuple(meta_nodes))
+        meta_tuple = tuple(meta_nodes)
+        exchange_rate = extract_exchange_rate(meta_tuple)
+        env_currency = extract_opt_currency(meta_tuple)
 
         default_currency = env_currency or conn.default_currency or "USD"
         collected: list[NormalizedSupplierItem] = []

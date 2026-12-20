@@ -21,11 +21,11 @@ from apps.catalog.supplier_adapters.base import (
     SupplierConnection,
     WalletBalanceResult,
     assert_no_secret_echo,
-    clean_currency,
     collect_metadata_nodes,
     decode_json_strict,
     effective_secrets,
     extract_opt_bool,
+    extract_opt_currency,
     extract_opt_cursor,
     extract_opt_int,
     fetch_checked,
@@ -139,11 +139,7 @@ class PaginatedCatalogV1Adapter:
             page_items, meta_nodes, is_bare_list = _extract_page_container(payload)
             exchange_rate = extract_exchange_rate(meta_nodes)
 
-            default_currency = conn.default_currency or ""
-            for cur_src in reversed(meta_nodes):
-                if isinstance(cur_src.get("currency"), str) and cur_src["currency"].strip():
-                    default_currency = clean_currency(cur_src["currency"])
-                    break
+            default_currency = extract_opt_currency(meta_nodes) or conn.default_currency or ""
 
             has_more = extract_opt_bool(meta_nodes, "has_more", "hasMore", "has_next", "hasNext")
             _cursor_present, cursor_explicit_null, next_cursor = extract_opt_cursor(meta_nodes)
