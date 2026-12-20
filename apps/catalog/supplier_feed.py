@@ -150,8 +150,8 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         "google_ai",
         _("Google AI، Gemini و Veo"),
         re.compile(
-            r"\b(gemini|google\s*(?:ai|one|ultra|workspace|flow)|antigravity|veo\s*3?"
-            r"|ultra\s*(?:random|slot|family)|flow\s*veo|notebooklm|google\s*drive)\b",
+            r"\b(gemini|(?:google|goolge)\s*(?:ai|one|ul+tra|workspace|flow)|antigravity|veo\s*[234]?"
+            r"|ul+tra\s*(?:random|slot|family|\d+x)|flow\s*veo|notebooklm|google\s*drive)\b",
             re.I,
         ),
     ),
@@ -177,9 +177,9 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         _("هوش مصنوعی ویدیو، تصویر و صدا"),
         re.compile(
             r"\b(kling(?:ai)?|pixverse|runway|heygen|suno|midjourney|eleven\s*labs?"
-            r"|elevanlabs|elevenslabs|hailuo|minimax|higgsfield|luma|pika|udio|ideogram"
-            r"|leonardo|magnific|muse|morphic|tryclico|pollo|vidu|seaart|krea"
-            r"|recraft|flux|hedra|d-id|invideo|vidiq|opus\s*clip|descript|synthesia"
+            r"|elevanlabs|elevenslabs|hailuo|minimax|higg?s?(?:field|flied)|higgs\s*(?:starter|pro|max|plus|ultimate)"
+            r"|luma|pika|udio|ideogram|leonardo|magnific|muse|morphic|tryclico|pollo|vidu|seaart|krea"
+            r"|recraft|flux|hedra|d-id|invideo|vidiq|opus\s*clip|descript|synthesia|meshy|supercut"
             r"|lovart|open\s*art|dreamina|jimeng|seedance|akool|viggle|topaz|gamma"
             r"|napkin|lartai|elser|domo|flora\.ai|pippit|drama\s*plus|kling\s*ai)\b",
             re.I,
@@ -194,6 +194,8 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
             r"|chatpdf|notion|linear|raycast|miro|beautiful\.?ai|tome|zapier|v0\.?dev"
             r"|n8n|replit|bolt|lovable|vercel|manus|genspark|kimi|deepseek|qwen|abacus"
             r"|monica|sider|merlin|harpa|blackbox|tabnine|jetbrain(?:s)?|kiro|wispr|ilovepdf"
+            r"|railway|sentry|supabase|netlify|digitalocean|cloudflare|postman|obsidian|todoist"
+            r"|airtable|asana|clickup|slack|granola|wordwall|textexpander|devin|warp\s*(?:pro|team|build|turbo)"
             r"|kahoot|quizlet|brainfm|duolingo|elsa|cambly|busuu|babbel|coursera|udemy"
             r"|datacamp|codecademy|skillshare|masterclass|scribd|everand|blinkist|headway"
             r"|coding|developer|programming|education|productivity)\b",
@@ -206,7 +208,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(capcut|adobe|photoshop|premiere|after\s*effects|illustrator|creative\s*cloud"
             r"|canva|figma|meitu|xingtu|wink|lightroom|picsart|remini|photoroom|remove\.?bg"
-            r"|alight\s*motion|locket|filmora|davinci|coreldraw|sketch|framer|spline"
+            r"|alight\s*motion|locket|fil\s*mora|davinci|coreldraw|sketch|framer|spline|mobbin"
             r"|envato|freepik|shutterstock|vecteezy|artlist|motion\s*array|epidemic\s*sound"
             r"|procreate|affinity|clip\s*studio|autodesk|autocad|3ds\s*max|cinema\s*4d"
             r"|solidworks|sketchup|design|video\s*edit(?:ing|or)?|photo\s*edit(?:ing|or)?)\b",
@@ -217,7 +219,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         "streaming_media",
         _("استریم، موسیقی و سرگرمی"),
         re.compile(
-            r"\b(youtube|netflix|spotify|apple\s*(?:music|tv|one|arcade)|tidal|qobuz|disney"
+            r"\b(youtube|ytb|netflix|spotify|apple\s*(?:music|tv|one|arcade)|tidal|qobuz|disney"
             r"|crunchyroll|hbo|prime\s*video|amazon\s*prime|paramount|hulu|peacock|espn"
             r"|dazn|iqiyi|wetv|youku|bilibili|viki|viu|kocowa|hotstar|sonyliv|zee5"
             r"|fpt\s*play|vieon|galaxy\s*play|twitch|soundcloud|deezer|plex|audible"
@@ -256,7 +258,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         _("تلگرام، شبکه‌های اجتماعی و اداری"),
         re.compile(
             r"\b(telegram|tiktok|linkedin|x\s*premium|account\s*x\b|twitter|instagram"
-            r"|facebook|discord|nitro|whatsapp|zoom|google\s*meet|microsoft|office|365"
+            r"|facebook|discord|nitro|whatsapp|zoom|google\s*meet|microsoft|ms\s*365|office|365"
             r"|windows|onedrive|icloud|dropbox|mega\.nz|terabox|pcloud|tradingview|investing"
             r"|bloomberg|wsj|economist|nytimes|medium|substack|similarweb|semrush|ahrefs"
             r"|helium\s*10|shopify|social\s*media)\b",
@@ -3075,6 +3077,102 @@ def section_label_for(section_key: str) -> str:
     return str(SECTION_LABELS["other"])
 
 
+_BRAND_LOGOS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bopenrouter\b", re.I), "openrouter"),
+    (re.compile(r"\bdeepseek\b", re.I), "deepseek"),
+    (re.compile(r"\bmistral\b", re.I), "mistral"),
+    (
+        re.compile(
+            r"\b(chatgpt|openai|sora|codex|gpt\s*(?:plus|pro|team|go|business|4o?|5))\b", re.I
+        ),
+        "openai",
+    ),
+    (re.compile(r"\b(claude|anthropic)\b", re.I), "claude"),
+    (
+        re.compile(r"\b(gemini|veo\s*[234]?|antigravity|google\s*ai|google\s*flow)\b", re.I),
+        "gemini",
+    ),
+    (
+        re.compile(r"\b(google\s*(?:one|drive|workspace)|(?:google|goolge)\s*ul+tra)\b", re.I),
+        "google-one",
+    ),
+    (re.compile(r"\b(grok|supergrok|xai)\b", re.I), "grok"),
+    (re.compile(r"\bperplexity\b", re.I), "perplexity"),
+    (re.compile(r"\bpoe\b", re.I), "poe"),
+    (re.compile(r"\bcursor\b", re.I), "cursor"),
+    (re.compile(r"\b(github|copilot)\b", re.I), "github"),
+    (re.compile(r"\bjetbrain(?:s)?\b", re.I), "jetbrains"),
+    (re.compile(r"\bwindsurf\b", re.I), "windsurf"),
+    (re.compile(r"\breplit\b", re.I), "replit"),
+    (re.compile(r"\bvercel\b", re.I), "vercel"),
+    (re.compile(r"\bsupabase\b", re.I), "supabase"),
+    (re.compile(r"\brailway\b", re.I), "railway"),
+    (re.compile(r"\bsentry\b", re.I), "sentry"),
+    (re.compile(r"\bwarp\b", re.I), "warp"),
+    (re.compile(r"\bmidjourney\b", re.I), "midjourney"),
+    (re.compile(r"\b(eleven\s*labs?|elevanlabs|elevenslabs)\b", re.I), "elevenlabs"),
+    (re.compile(r"\brunway\b", re.I), "runway"),
+    (re.compile(r"\bkrea\b", re.I), "krea"),
+    (re.compile(r"\bpika\b", re.I), "pika"),
+    (re.compile(r"\bideogram\b", re.I), "ideogram"),
+    (re.compile(r"\bcapcut\b", re.I), "capcut"),
+    (re.compile(r"\bphotoshop\b", re.I), "photoshop"),
+    (re.compile(r"\bpremiere\b", re.I), "premiere"),
+    (re.compile(r"\bafter\s*effects\b", re.I), "after-effects"),
+    (re.compile(r"\billustrator\b", re.I), "illustrator"),
+    (re.compile(r"\blightroom\b", re.I), "lightroom"),
+    (re.compile(r"\b(adobe|creative\s*cloud)\b", re.I), "adobe"),
+    (re.compile(r"\bfigma\b", re.I), "figma"),
+    (re.compile(r"\bframer\b", re.I), "framer"),
+    (re.compile(r"\benvato\b", re.I), "envato"),
+    (re.compile(r"\bfreepik\b", re.I), "freepik"),
+    (re.compile(r"\bpicsart\b", re.I), "picsart"),
+    (re.compile(r"\bdavinci\b", re.I), "davinci"),
+    (re.compile(r"\b(youtube|ytb)\b", re.I), "youtube"),
+    (re.compile(r"\bnetflix\b", re.I), "netflix"),
+    (re.compile(r"\bspotify\b", re.I), "spotify"),
+    (re.compile(r"\bdisney\b", re.I), "disney"),
+    (re.compile(r"\bcrunchyroll\b", re.I), "crunchyroll"),
+    (re.compile(r"\btidal\b", re.I), "tidal"),
+    (re.compile(r"\bhbo\b", re.I), "hbo"),
+    (re.compile(r"\bparamount\b", re.I), "paramount"),
+    (re.compile(r"\btwitch\b", re.I), "twitch"),
+    (re.compile(r"\bsoundcloud\b", re.I), "soundcloud"),
+    (re.compile(r"\bsteam\b", re.I), "steam"),
+    (re.compile(r"\b(playstation|psn|ps\s*plus)\b", re.I), "playstation"),
+    (re.compile(r"\b(xbox|game\s*pass)\b", re.I), "xbox"),
+    (re.compile(r"\b(roblox|robux)\b", re.I), "roblox"),
+    (re.compile(r"\btelegram\b", re.I), "telegram"),
+    (re.compile(r"\b(discord|nitro)\b", re.I), "discord"),
+    (re.compile(r"\bzoom\b", re.I), "zoom"),
+    (re.compile(r"\b(microsoft|ms\s*365|office\s*365|365)\b", re.I), "microsoft-365"),
+    (re.compile(r"\blinkedin\b", re.I), "linkedin"),
+    (re.compile(r"\b(x\s*premium|account\s*x\b|twitter)\b", re.I), "x"),
+    (re.compile(r"\bnotion\b", re.I), "notion"),
+    (re.compile(r"\bduolingo\b", re.I), "duolingo"),
+    (re.compile(r"\bgrammarly\b", re.I), "grammarly"),
+    (re.compile(r"\bcoursera\b", re.I), "coursera"),
+    (re.compile(r"\budemy\b", re.I), "udemy"),
+    (re.compile(r"\bquizlet\b", re.I), "quizlet"),
+    (re.compile(r"\bscribd\b", re.I), "scribd"),
+    (re.compile(r"\bmiro\b", re.I), "miro"),
+    (re.compile(r"\braycast\b", re.I), "raycast"),
+    (re.compile(r"\bproton\b", re.I), "proton"),
+    (re.compile(r"\b1password\b", re.I), "1password"),
+    (re.compile(r"\bbitwarden\b", re.I), "bitwarden"),
+    (re.compile(r"\bdropbox\b", re.I), "dropbox"),
+    (re.compile(r"\bslack\b", re.I), "slack"),
+)
+
+
+def resolve_brand_logo(name: str) -> str:
+    """Return a self-hosted static SVG path for recognized services, or empty string."""
+    for pattern, slug in _BRAND_LOGOS:
+        if pattern.search(name):
+            return f"img/supplier-brands/{slug}.svg"
+    return ""
+
+
 def resolve_brand(name: str, section_key: str) -> tuple[str, str, str]:
     for pattern, key, mono, tone in _BRAND_BADGES:
         if pattern.search(name):
@@ -3741,6 +3839,7 @@ def serialize_supplier_item(
         "brand_key": brand_key,
         "brand_mono": brand_mono,
         "brand_tone": brand_tone,
+        "brand_logo": resolve_brand_logo(obj.name),
         "promotions": obj.promotions if isinstance(obj.promotions, list) else [],
         "purchase_requirements": (
             obj.purchase_requirements if isinstance(obj.purchase_requirements, dict) else {}
@@ -4053,6 +4152,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         "brand_key": brand_key,
         "brand_mono": brand_mono,
         "brand_tone": brand_tone,
+        "brand_logo": resolve_brand_logo(name),
         "product_type_label": str(PRODUCT_TYPE_LABELS.get(product_type, product_type)),
         "stock_label": str(STOCK_LABELS.get(stock_status, STOCK_LABELS["unknown"])),
         "estimated_toman": est,

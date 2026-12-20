@@ -3166,3 +3166,58 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
             "usd_group",
             "USD",
         ]
+
+    def test_brand_logo_resolver_maps_to_existing_static_svgs(self) -> None:
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from apps.catalog import supplier_feed
+
+        static_root = Path(settings.BASE_DIR) / "static"
+        for _, slug in supplier_feed._BRAND_LOGOS:
+            svg_path = static_root / "img" / "supplier-brands" / f"{slug}.svg"
+            assert svg_path.is_file(), f"Missing brand SVG: {svg_path}"
+            body = svg_path.read_text(encoding="utf-8")
+            assert "<script" not in body.lower()
+            assert "style=" not in body.lower()
+
+        assert supplier_feed.resolve_brand_logo("ChatGPT Plus 1M") == (
+            "img/supplier-brands/openai.svg"
+        )
+        assert supplier_feed.resolve_brand_logo("Claude Pro Team") == (
+            "img/supplier-brands/claude.svg"
+        )
+        assert supplier_feed.resolve_brand_logo("YTB Premium 12M") == (
+            "img/supplier-brands/youtube.svg"
+        )
+        assert supplier_feed.resolve_brand_logo("Google One 12M") == (
+            "img/supplier-brands/google-one.svg"
+        )
+        assert supplier_feed.resolve_brand_logo("GOOLGE ULLTRA 20X") == (
+            "img/supplier-brands/google-one.svg"
+        )
+        assert supplier_feed.resolve_brand_logo("Unrecognized Service XYZ") == ""
+
+    @pytest.mark.parametrize(
+        ("title", "upstream_cat", "expected"),
+        [
+            ("Google One 12M", "", "google_ai"),
+            ("Google AI Pro 1 Year", "", "google_ai"),
+            ("Google Workspace Business 1M", "", "google_ai"),
+            ("Google Flow Ultra 45K", "", "google_ai"),
+            ("6k credit 3 Months", "GOOLGE ULLTRA 20X", "google_ai"),
+            ("Veo4 Ultra 25k Credit 1M", "", "google_ai"),
+            ("Admin MS365 12M", "", "social_messaging"),
+            ("HiggField Starter 1M", "", "ai_video_image"),
+            ("Fil Mora creative assets 3m", "", "design_editing"),
+            ("YTB Premium Admin 1M", "", "streaming_media"),
+            ("Railway Pro 12M", "", "ai_coding_writing"),
+        ],
+    )
+    def test_refined_section_classifier_catches_common_variants(
+        self, title: str, upstream_cat: str, expected: str
+    ) -> None:
+        from apps.catalog import supplier_feed
+
+        assert supplier_feed.classify_item_section(title, upstream_cat) == expected

@@ -225,10 +225,25 @@ def _non_usd_currency_from_map(raw_currency: Any) -> str:
     if not isinstance(raw_currency, dict):
         return ""
     for key, val in raw_currency.items():
-        candidate = val if isinstance(val, str) and val.strip() else str(key)
-        cur = clean_currency(candidate)
-        if cur not in USD_EQUIVALENT_CURRENCIES:
-            return cur
+        # Prefer explicit currency codes in values (e.g. {"local": "VND"}); fall back
+        # to the key only when the value is a symbol or non-code (e.g. {"vnd": "₫"}).
+        val_cur = ""
+        if isinstance(val, str) and val.strip():
+            try:
+                val_cur = clean_currency(val.strip())
+            except SupplierAdapterError:
+                val_cur = ""
+        if val_cur:
+            if val_cur not in USD_EQUIVALENT_CURRENCIES:
+                return val_cur
+            continue
+        if isinstance(key, str) and key.strip():
+            try:
+                key_cur = clean_currency(key.strip())
+            except SupplierAdapterError:
+                continue
+            if key_cur not in USD_EQUIVALENT_CURRENCIES:
+                return key_cur
     return ""
 
 

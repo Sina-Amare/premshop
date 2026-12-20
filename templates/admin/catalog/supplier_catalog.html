@@ -381,7 +381,13 @@
               >
                 <div class="supplier-item__main">
                   <div class="supplier-item__identity">
-                    <span class="supplier-badge supplier-badge--{{ item.brand_tone }}" aria-hidden="true">{{ item.brand_mono }}</span>
+                    {% if item.brand_logo %}
+                      <span class="supplier-badge supplier-badge--logo" aria-hidden="true">
+                        <img src="{% static item.brand_logo %}" alt="" width="24" height="24" loading="lazy" decoding="async">
+                      </span>
+                    {% else %}
+                      <span class="supplier-badge supplier-badge--{{ item.brand_tone }}" aria-hidden="true">{{ item.brand_mono }}</span>
+                    {% endif %}
                     <div class="supplier-item__titles">
                       <h4 class="supplier-item__name" dir="ltr">{{ item.name }}</h4>
                       <div class="supplier-item__tags">

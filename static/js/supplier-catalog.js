@@ -490,26 +490,32 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
+    let lastAppliedDirSort = 'default';
+
     const applyDirFilters = () => {
       const needle = foldForMatch(dirState.q.trim());
+      const sortChanged = dirState.sort !== lastAppliedDirSort;
       const filterAndOrder = (entries, parent) => {
         const visible = [];
         for (const entry of entries) {
           const okStatus = dirState.status === 'all' || entry.status === dirState.status;
           const okSearch = !needle || entry.blob.includes(needle);
-          const show = okStatus && okSearch;
-          entry.el.hidden = !show;
-          if (show) visible.push(entry);
+          const nextHidden = !(okStatus && okSearch);
+          if (entry.el.hidden !== nextHidden) entry.el.hidden = nextHidden;
+          if (!nextHidden) visible.push(entry);
         }
-        visible.sort((a, b) => compareDirEntries(a, b, dirState.sort));
-        if (parent) {
-          for (const entry of visible) parent.appendChild(entry.el);
+        if (sortChanged && parent) {
+          const ordered = [...entries].sort((a, b) => compareDirEntries(a, b, dirState.sort));
+          const frag = document.createDocumentFragment();
+          for (const entry of ordered) frag.appendChild(entry.el);
+          parent.appendChild(frag);
         }
         return visible.length;
       };
 
       const shown = filterAndOrder(cardEntries, cardsWrap);
       filterAndOrder(rowEntries, tbody);
+      lastAppliedDirSort = dirState.sort;
 
       for (const btn of statusBtns) {
         if (btn.dataset.dirStatus === dirState.status) {
@@ -754,8 +760,20 @@ document.addEventListener('DOMContentLoaded', () => {
       window.history.replaceState(null, '', target);
     };
 
+    let lastAppliedSort = state.sort;
+    const recordsByGroup = new Map();
+    for (const rec of records) {
+      let bucket = recordsByGroup.get(rec.section);
+      if (!bucket) {
+        bucket = [];
+        recordsByGroup.set(rec.section, bucket);
+      }
+      bucket.push(rec);
+    }
+
     const applyFilters = () => {
       const needle = foldForMatch(state.q);
+      const sortChanged = state.sort !== lastAppliedSort;
       const sectionCounts = Object.create(null);
       let preSectionTotal = 0;
       const bySection = new Map();
@@ -772,7 +790,8 @@ document.addEventListener('DOMContentLoaded', () => {
           sectionCounts[rec.section] = (sectionCounts[rec.section] || 0) + 1;
         }
         const visible = passes && (state.section === 'all' || rec.section === state.section);
-        rec.el.hidden = !visible;
+        const nextHidden = !visible;
+        if (rec.el.hidden !== nextHidden) rec.el.hidden = nextHidden;
         if (visible) {
           let bucket = bySection.get(rec.section);
           if (!bucket) {
@@ -785,17 +804,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let matchedCount = 0;
       for (const group of groups) {
-        const visibleRecs = bySection.get(group.key) || [];
-        group.el.hidden = visibleRecs.length === 0;
-        if (visibleRecs.length === 0) continue;
-        matchedCount += visibleRecs.length;
-
-        visibleRecs.sort((a, b) => compareRecords(a, b, state.sort));
-        if (group.listEl) {
-          for (const rec of visibleRecs) {
-            group.listEl.appendChild(rec.el);
+        if (sortChanged && group.listEl) {
+          const groupRecs = recordsByGroup.get(group.key);
+          if (groupRecs && groupRecs.length > 1) {
+            groupRecs.sort((a, b) => compareRecords(a, b, state.sort));
+            const frag = document.createDocumentFragment();
+            for (const rec of groupRecs) frag.appendChild(rec.el);
+            group.listEl.appendChild(frag);
           }
         }
+        const visibleRecs = bySection.get(group.key) || [];
+        const groupHidden = visibleRecs.length === 0;
+        if (group.el.hidden !== groupHidden) group.el.hidden = groupHidden;
+        if (groupHidden) continue;
+        matchedCount += visibleRecs.length;
+
         if (group.countEl) {
           group.countEl.textContent = `${formatPanelNumber(BigInt(visibleRecs.length))} ${i18n.itemUnit || ''}`.trim();
         }
@@ -824,6 +847,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       }
+      lastAppliedSort = state.sort;
 
       for (const pill of sectionPills) {
         const key = pill.dataset.sectionPill || 'all';
