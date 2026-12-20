@@ -2046,7 +2046,9 @@ class SupplierItem(models.Model):
     section_key = models.CharField(_("بخش"), max_length=32, default="other", db_index=True)
     # Preserves a row's prior section across section-reclassification migrations so rollback
     # restores only rows rewritten forward and leaves already-matching rows untouched.
-    previous_section_key = models.CharField(_("بخش قبلی"), max_length=32, blank=True, default="")
+    previous_section_key = models.CharField(
+        _("بخش قبلی"), max_length=32, blank=True, default="", db_default=""
+    )
     product_type = models.CharField(_("نوع تحویل"), max_length=64, blank=True, default="")
     access_type = models.CharField(_("نوع دسترسی"), max_length=64, blank=True, default="")
     duration_days = models.PositiveIntegerField(_("مدت (روز)"), null=True, blank=True)
@@ -2266,7 +2268,9 @@ class SupplierItemChange(models.Model):
     product_id = models.CharField(_("شناسه‌ی محصول"), max_length=128)
     item_name = models.CharField(_("نام محصول"), max_length=500)
     section_key = models.CharField(_("بخش"), max_length=32, default="other", db_index=True)
-    previous_section_key = models.CharField(_("بخش قبلی"), max_length=32, blank=True, default="")
+    previous_section_key = models.CharField(
+        _("بخش قبلی"), max_length=32, blank=True, default="", db_default=""
+    )
     kind = models.CharField(_("نوع تغییر"), max_length=24, choices=Kind.choices, db_index=True)
     old_price_amount = models.DecimalField(
         _("قیمت قبلی"), max_digits=16, decimal_places=4, null=True, blank=True
