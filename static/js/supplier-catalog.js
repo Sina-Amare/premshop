@@ -196,9 +196,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const retryBtn = document.querySelector('[data-supplier-poll-retry]');
     const BASE_INTERVAL_MS = 2500;
     const MAX_INTERVAL_MS = 5000;
+    const REQUEST_TIMEOUT_MS = 10000;
     const ERROR_BACKOFF_MS = [5000, 10000];
 
     let pollTimer = null;
+    let activeController = null;
     let stopped = false;
     let inFlight = false;
     let errors = 0;
@@ -215,6 +217,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const finishTracking = () => {
       stopped = true;
       if (pollTimer !== null) window.clearTimeout(pollTimer);
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+      }
       const url = new URL(window.location.href);
       if (url.searchParams.has('batch')) {
         url.searchParams.delete('batch');
@@ -240,32 +246,62 @@ document.addEventListener('DOMContentLoaded', () => {
       scheduleNext(backoff);
     };
 
+    const fetchStatusWithTimeout = () => {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      activeController = controller;
+      const opts = {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      };
+      if (controller) opts.signal = controller.signal;
+      return new Promise((resolve, reject) => {
+        const timerId = window.setTimeout(() => {
+          if (controller) controller.abort();
+          reject(new Error('poll_timeout'));
+        }, REQUEST_TIMEOUT_MS);
+        fetch(statusUrl, opts)
+          .then((resp) => {
+            if (!resp.ok) {
+              throw new Error('poll_http_error');
+            }
+            return resp.json();
+          })
+          .then((data) => {
+            window.clearTimeout(timerId);
+            resolve(data);
+          })
+          .catch((err) => {
+            window.clearTimeout(timerId);
+            reject(err);
+          });
+      }).finally(() => {
+        if (activeController === controller) activeController = null;
+      });
+    };
+
+    const updateBatchBanner = (batch) => {
+      if (jobBanner && batch && i18n.batchProgressPattern) {
+        const doneNum = formatPanelNumber(BigInt(batch.done || 0));
+        const totalNum = formatPanelNumber(BigInt(batch.total || 0));
+        lastBannerText = i18n.batchProgressPattern
+          .replace('%(done)s', doneNum)
+          .replace('%(total)s', totalNum);
+        jobBanner.textContent = lastBannerText;
+      }
+    };
+
     const pollOnce = async () => {
       if (stopped || inFlight) return;
       inFlight = true;
       try {
-        const resp = await fetch(statusUrl, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        });
-        if (!resp.ok) {
+        const data = await fetchStatusWithTimeout();
+        if (stopped) {
           inFlight = false;
-          handlePollError();
           return;
         }
-        const data = await resp.json();
         errors = 0;
         if (retryBtn) retryBtn.hidden = true;
         if (jobBanner) jobBanner.dataset.tone = 'progress';
-
-        if (jobBanner && data && data.batch && i18n.batchProgressPattern) {
-          const doneNum = formatPanelNumber(BigInt(data.batch.done || 0));
-          const totalNum = formatPanelNumber(BigInt(data.batch.total || 0));
-          lastBannerText = i18n.batchProgressPattern
-            .replace('%(done)s', doneNum)
-            .replace('%(total)s', totalNum);
-          jobBanner.textContent = lastBannerText;
-        }
 
         let isTerminal = false;
         let progressKey = '';
@@ -274,6 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!batch) {
             isTerminal = true;
           } else {
+            updateBatchBanner(batch);
             const remaining = Number(batch.queued || 0) + Number(batch.running || 0);
             progressKey = `${batch.done || 0}/${batch.total || 0}/${batch.running || 0}`;
             isTerminal = remaining === 0;
@@ -282,9 +319,16 @@ document.addEventListener('DOMContentLoaded', () => {
           const list = data && Array.isArray(data.suppliers) ? data.suppliers : [];
           const sup = list.find((entry) => entry && entry.key === trackedSupplier);
           const status = sup && sup.job ? sup.job.status : '';
-          progressKey = status;
+          const jobLabel =
+            sup && sup.job && typeof sup.job.label === 'string' ? sup.job.label.trim() : '';
+          if (jobBanner && jobLabel && (status === 'queued' || status === 'running')) {
+            lastBannerText = jobLabel;
+            jobBanner.textContent = lastBannerText;
+          }
+          progressKey = `${status}:${jobLabel}`;
           isTerminal = status !== 'queued' && status !== 'running';
         } else {
+          if (data && data.batch) updateBatchBanner(data.batch);
           const activeCount = data ? Number(data.active_count || 0) : 0;
           progressKey = `${activeCount}/${data && data.batch ? data.batch.done : ''}`;
           isTerminal = activeCount === 0;
@@ -305,7 +349,7 @@ document.addEventListener('DOMContentLoaded', () => {
         scheduleNext(nextDelay);
       } catch {
         inFlight = false;
-        handlePollError();
+        if (!stopped) handlePollError();
       }
     };
 

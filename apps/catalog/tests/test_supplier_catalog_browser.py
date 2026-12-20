@@ -1166,6 +1166,161 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
         context.close()
 
 
+def test_stalled_status_poll_times_out_to_retry_and_detail_banner_tracks_own_supplier(
+    browser, live_server
+):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    operator = User.objects.create_superuser("stall-op@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    batch_id = "c" * 32
+    sup = SupplierSnapshot.objects.create(key="stall_shop", display_name="Stall Shop")
+    job = SupplierRefreshJob.objects.create(
+        supplier=sup,
+        token="tok-stall-1",  # noqa: S106
+        batch_id=batch_id,
+        status=SupplierRefreshJob.Status.QUEUED,
+    )
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(5_000)
+        page.clock.install()
+
+        # 1. Stalled fetch and stalled resp.json() must time out into the retry UI.
+        page.add_init_script(f"""
+            window.__pollMode = 'stall_fetch';
+            window.__pollAttempts = 0;
+            const origFetch = window.fetch.bind(window);
+            window.fetch = (url, opts) => {{
+                if (String(url).includes('/suppliers/status/')) {{
+                    window.__pollAttempts += 1;
+                    if (window.__pollMode === 'stall_fetch') {{
+                        if (window.__pollAttempts >= 2) {{
+                            return Promise.resolve({{
+                                ok: true,
+                                json: () => new Promise(() => {{}}),
+                            }});
+                        }}
+                        return new Promise(() => {{}});
+                    }}
+                    if (window.__pollMode === 'done') {{
+                        return Promise.resolve({{
+                            ok: true,
+                            json: () => Promise.resolve({{
+                                active_count: 0,
+                                queued_count: 0,
+                                running_count: 0,
+                                batch: {{
+                                    id: '{batch_id}',
+                                    total: 1,
+                                    queued: 0,
+                                    running: 0,
+                                    succeeded: 1,
+                                    failed: 0,
+                                    done: 1,
+                                }},
+                                suppliers: [],
+                            }}),
+                        }});
+                    }}
+                }}
+                return origFetch(url, opts);
+            }};
+            """)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_id}", wait_until="load")
+        retry_btn = page.locator("[data-supplier-poll-retry]")
+        for _ in range(12):
+            page.clock.run_for(12_000)
+            if retry_btn.is_visible():
+                break
+
+        assert page.evaluate("window.__pollAttempts") >= 3
+        banner = page.locator("[data-supplier-job-banner]")
+        expect(banner).to_have_attribute("data-tone", "attention")
+        expect(retry_btn).to_be_visible()
+
+        SupplierRefreshJob.objects.filter(pk=job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        page.evaluate("window.__pollMode = 'done'")
+        with page.expect_navigation(wait_until="load"):
+            retry_btn.click()
+        assert f"batch={batch_id}" not in page.url
+
+        # 2. Detail page banner must update from its own supplier status, never unrelated batch counters.
+        detail_job = SupplierRefreshJob.objects.create(
+            supplier=sup,
+            token="tok-stall-2",  # noqa: S106
+            batch_id="",
+            status=SupplierRefreshJob.Status.QUEUED,
+        )
+        detail_page = context.new_page()
+        detail_page.set_default_timeout(5_000)
+        detail_page.clock.install()
+        detail_page.add_init_script("""
+            window.__detailState = 'running';
+            const origFetch = window.fetch.bind(window);
+            window.fetch = (url, opts) => {
+                if (String(url).includes('/suppliers/status/')) {
+                    const isDone = window.__detailState === 'done';
+                    return Promise.resolve({
+                        ok: true,
+                        json: () => Promise.resolve({
+                            active_count: isDone ? 1 : 2,
+                            queued_count: 0,
+                            running_count: isDone ? 1 : 2,
+                            batch: {
+                                id: 'unrelated-batch',
+                                total: 9,
+                                queued: 6,
+                                running: 1,
+                                succeeded: 2,
+                                failed: 0,
+                                done: 2,
+                            },
+                            suppliers: [
+                                {
+                                    key: 'stall_shop',
+                                    job: {
+                                        status: isDone ? 'succeeded' : 'running',
+                                        label: isDone ? 'انجام شد' : 'در حال دریافت',
+                                    },
+                                }
+                            ],
+                        }),
+                    });
+                }
+                return origFetch(url, opts);
+            };
+            """)
+        detail_page.goto(f"{live_server.url}{_detail_url('stall_shop')}", wait_until="load")
+        detail_banner = detail_page.locator("[data-supplier-job-banner]")
+        expect(detail_banner).to_contain_text("در صف")
+        detail_page.clock.run_for(3_000)
+        expect(detail_banner).to_have_text("در حال دریافت")
+        assert "۹" not in (detail_banner.text_content() or "")
+
+        SupplierRefreshJob.objects.filter(pk=detail_job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        detail_page.evaluate("window.__detailState = 'done'")
+        with detail_page.expect_navigation(wait_until="load"):
+            detail_page.clock.run_for(3_000)
+    finally:
+        context.close()
+
+
 def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(open_panel):
     from apps.catalog.models import SupplierItem, SupplierSettings
 
