@@ -4653,3 +4653,6 @@ msgstr "Total suppliers"
 
 msgid "کپی خلاصه"
 msgstr "Copy summary"
+
+msgid "بخش قبلی"
+msgstr "Previous section"

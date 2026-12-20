@@ -1,10 +1,9 @@
 """Reclassify existing SupplierItem and SupplierItemChange rows into expanded sections.
 
 Both pre-0058 and 0058 classification rules are frozen inside this migration so
-forward and reverse runs stay deterministic regardless of future runtime rule
-changes. `SupplierItemChange` rows are rewritten only when `item_name` alone
-maps cleanly into a 0058-only section so historical categories that differ from
-the current `SupplierItem` are preserved across forward and reverse runs.
+forward runs stay deterministic regardless of future runtime rule changes. Every
+modified row records its exact prior key in `previous_section_key` so reverse
+restores strictly those rows and leaves rows untouched forward unchanged.
 """
 
 from __future__ import annotations
@@ -95,7 +94,7 @@ _PRE_0058_SECTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
-# Frozen 0058 classification rules.
+# Frozen 0058/0059 classification rules.
 _POST_0058_SECTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "chatgpt",
@@ -271,7 +270,9 @@ def _classify_post_0058(name: str, upstream_category: str = "") -> str:
 
 def _flush(model: Any, buf: list[Any]) -> None:
     if buf:
-        model.objects.bulk_update(buf, ["section_key"], batch_size=_BATCH_SIZE)
+        model.objects.bulk_update(
+            buf, ["section_key", "previous_section_key"], batch_size=_BATCH_SIZE
+        )
         buf.clear()
 
 
@@ -281,28 +282,44 @@ def _reclassify_forward(apps: Any, schema_editor: Any) -> None:
 
     pending_items: list[Any] = []
     for item in SupplierItem.objects.only(
-        "id", "name", "upstream_category", "section_key"
+        "id", "name", "upstream_category", "section_key", "previous_section_key"
     ).iterator(chunk_size=_BATCH_SIZE):
-        pre = _classify_pre_0058(item.name, item.upstream_category)
+        if item.previous_section_key:
+            continue
         post = _classify_post_0058(item.name, item.upstream_category)
-        if pre != post and item.section_key == pre:
+        if item.section_key == "editing_media":
+            item.previous_section_key = "editing_media"
             item.section_key = post
             pending_items.append(item)
-            if len(pending_items) >= _BATCH_SIZE:
-                _flush(SupplierItem, pending_items)
+        else:
+            pre = _classify_pre_0058(item.name, item.upstream_category)
+            if pre != post and item.section_key == pre:
+                item.previous_section_key = item.section_key
+                item.section_key = post
+                pending_items.append(item)
+        if len(pending_items) >= _BATCH_SIZE:
+            _flush(SupplierItem, pending_items)
     _flush(SupplierItem, pending_items)
 
     pending_changes: list[Any] = []
-    for chg in SupplierItemChange.objects.only("id", "item_name", "section_key").iterator(
-        chunk_size=_BATCH_SIZE
-    ):
-        pre = _classify_pre_0058(chg.item_name)
+    for chg in SupplierItemChange.objects.only(
+        "id", "item_name", "section_key", "previous_section_key"
+    ).iterator(chunk_size=_BATCH_SIZE):
+        if chg.previous_section_key:
+            continue
         post = _classify_post_0058(chg.item_name)
-        if post in _NEW_ONLY_SECTIONS and chg.section_key == pre:
+        if chg.section_key == "editing_media":
+            chg.previous_section_key = "editing_media"
             chg.section_key = post
             pending_changes.append(chg)
-            if len(pending_changes) >= _BATCH_SIZE:
-                _flush(SupplierItemChange, pending_changes)
+        else:
+            pre = _classify_pre_0058(chg.item_name)
+            if post in _NEW_ONLY_SECTIONS and chg.section_key == pre:
+                chg.previous_section_key = chg.section_key
+                chg.section_key = post
+                pending_changes.append(chg)
+        if len(pending_changes) >= _BATCH_SIZE:
+            _flush(SupplierItemChange, pending_changes)
     _flush(SupplierItemChange, pending_changes)
 
 
@@ -310,46 +327,24 @@ def _reclassify_reverse(apps: Any, schema_editor: Any) -> None:
     SupplierItem = apps.get_model("catalog", "SupplierItem")
     SupplierItemChange = apps.get_model("catalog", "SupplierItemChange")
 
-    pending_items: list[Any] = []
-    for item in SupplierItem.objects.only(
-        "id", "name", "upstream_category", "section_key"
-    ).iterator(chunk_size=_BATCH_SIZE):
-        pre = _classify_pre_0058(item.name, item.upstream_category)
-        post = _classify_post_0058(item.name, item.upstream_category)
-        if (pre != post and item.section_key == post) or item.section_key in _NEW_ONLY_SECTIONS:
-            reverted = pre
-            if reverted != item.section_key:
-                item.section_key = reverted
-                pending_items.append(item)
-                if len(pending_items) >= _BATCH_SIZE:
-                    _flush(SupplierItem, pending_items)
-    _flush(SupplierItem, pending_items)
-
-    pending_changes: list[Any] = []
-    for chg in (
-        SupplierItemChange.objects.filter(section_key__in=_NEW_ONLY_SECTIONS)
-        .only("id", "item_name", "section_key")
-        .iterator(chunk_size=_BATCH_SIZE)
-    ):
-        pre = _classify_pre_0058(chg.item_name)
-        post = _classify_post_0058(chg.item_name)
-        if chg.section_key == post:
-            reverted = pre
-        elif chg.section_key in {"design_editing", "streaming_media"}:
-            reverted = "editing_media"
-        else:
-            reverted = pre
-        if reverted != chg.section_key:
-            chg.section_key = reverted
-            pending_changes.append(chg)
-            if len(pending_changes) >= _BATCH_SIZE:
-                _flush(SupplierItemChange, pending_changes)
-    _flush(SupplierItemChange, pending_changes)
+    for model in (SupplierItem, SupplierItemChange):
+        pending: list[Any] = []
+        for row in (
+            model.objects.exclude(previous_section_key="")
+            .only("id", "section_key", "previous_section_key")
+            .iterator(chunk_size=_BATCH_SIZE)
+        ):
+            row.section_key = row.previous_section_key
+            row.previous_section_key = ""
+            pending.append(row)
+            if len(pending) >= _BATCH_SIZE:
+                _flush(model, pending)
+        _flush(model, pending)
 
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("catalog", "0057_backfill_supplier_items_and_rate"),
+        ("catalog", "0058_supplier_previous_section_key"),
     ]
 
     operations = [

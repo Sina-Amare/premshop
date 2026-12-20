@@ -12,7 +12,7 @@ from django.utils import timezone
 
 pytestmark = pytest.mark.django_db(transaction=True)
 BEFORE = [("catalog", "0057_backfill_supplier_items_and_rate")]
-AFTER = [("catalog", "0058_reclassify_supplier_sections")]
+AFTER = [("catalog", "0059_reclassify_supplier_sections")]
 
 
 def _migrate(target: list[tuple[str, str]]) -> Any:
@@ -100,6 +100,30 @@ def test_migration_0058_round_trip_preserves_figma_historical_changes_and_fresh_
                     name="GPT Plus 1M",
                     search_text="gpt plus 1m p-gpt-plus",
                     section_key="other",
+                    **common,
+                ),
+                SupplierItem(
+                    product_id="p-gpt-plus-already",
+                    source_index=8,
+                    name="GPT Plus 1M",
+                    search_text="gpt plus 1m p-gpt-plus-already",
+                    section_key="chatgpt",
+                    **common,
+                ),
+                SupplierItem(
+                    product_id="p-figma-already",
+                    source_index=9,
+                    name="Figma Pro 1M",
+                    search_text="figma pro 1m p-figma-already",
+                    section_key="design_editing",
+                    **common,
+                ),
+                SupplierItem(
+                    product_id="p-ambiguous-media",
+                    source_index=10,
+                    name="Promo Pack",
+                    search_text="promo pack p-ambiguous-media",
+                    section_key="editing_media",
                     **common,
                 ),
                 SupplierItem(
@@ -192,9 +216,13 @@ def test_migration_0058_round_trip_preserves_figma_historical_changes_and_fresh_
                     "p-spotify": "streaming_media",
                     "p-api": "ai_api_credits",
                     "p-gpt-plus": "chatgpt",
+                    "p-gpt-plus-already": "chatgpt",
+                    "p-figma-already": "design_editing",
+                    "p-ambiguous-media": "other",
                     "p-repurposed": "streaming_media",
                     "p-old-media": "vpn_security",
                 }
+                assert "editing_media" not in items_after.values()
                 changes_after = {
                     row.pk: row.section_key
                     for row in apps_after.get_model("catalog", "SupplierItemChange").objects.filter(
@@ -206,9 +234,10 @@ def test_migration_0058_round_trip_preserves_figma_historical_changes_and_fresh_
                     c_adobe.pk: "design_editing",
                     c_spotify.pk: "streaming_media",
                     c_repurposed_vpn.pk: "vpn_security",
-                    c_old_media.pk: "editing_media",
+                    c_old_media.pk: "other",
                     c_gpt_hist.pk: "chatgpt",
                 }
+                assert "editing_media" not in changes_after.values()
 
                 apps_rev = _migrate(BEFORE)
                 items_rev = {
@@ -224,6 +253,9 @@ def test_migration_0058_round_trip_preserves_figma_historical_changes_and_fresh_
                     "p-spotify": "editing_media",
                     "p-api": "chatgpt",
                     "p-gpt-plus": "other",
+                    "p-gpt-plus-already": "chatgpt",
+                    "p-figma-already": "design_editing",
+                    "p-ambiguous-media": "editing_media",
                     "p-repurposed": "editing_media",
                     "p-old-media": "vpn_security",
                 }
@@ -241,6 +273,74 @@ def test_migration_0058_round_trip_preserves_figma_historical_changes_and_fresh_
                     c_old_media.pk: "editing_media",
                     c_gpt_hist.pk: "chatgpt",
                 }
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+def test_migration_0057_fresh_install_legacy_snapshot_survives_0059_round_trip() -> None:
+    """Rows created by 0057 using the runtime classifier must not be altered by 0059 rollback."""
+    PRE_0057 = [("catalog", "0056_multi_supplier_models")]
+    _migrate(PRE_0057)
+    try:
+        apps_0056 = MigrationExecutor(connection).loader.project_state(PRE_0057).apps
+        SupplierSnapshot = apps_0056.get_model("catalog", "SupplierSnapshot")
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="legacy-0057",
+            display_name="Legacy Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=now,
+            items=[
+                {
+                    "product_id": "legacy-gpt-plus",
+                    "name": "GPT Plus 1M",
+                    "price_amount": "5.00",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "source_index": 0,
+                },
+                {
+                    "product_id": "legacy-figma",
+                    "name": "Figma Pro 1M",
+                    "price_amount": "4.00",
+                    "price_currency": "USD",
+                    "stock_status": "in_stock",
+                    "source_index": 1,
+                },
+            ],
+        )
+
+        apps_0057 = _migrate(BEFORE)
+        before_map = {
+            row.product_id: row.section_key
+            for row in apps_0057.get_model("catalog", "SupplierItem").objects.filter(
+                supplier_id=snap.pk
+            )
+        }
+        assert before_map == {
+            "legacy-gpt-plus": "chatgpt",
+            "legacy-figma": "design_editing",
+        }
+
+        apps_after = _migrate(AFTER)
+        after_map = {
+            row.product_id: row.section_key
+            for row in apps_after.get_model("catalog", "SupplierItem").objects.filter(
+                supplier_id=snap.pk
+            )
+        }
+        assert after_map == before_map
+
+        apps_rev = _migrate(BEFORE)
+        rev_map = {
+            row.product_id: row.section_key
+            for row in apps_rev.get_model("catalog", "SupplierItem").objects.filter(
+                supplier_id=snap.pk
+            )
+        }
+        assert rev_map == before_map
     finally:
         executor = MigrationExecutor(connection)
         executor.migrate(executor.loader.graph.leaf_nodes())

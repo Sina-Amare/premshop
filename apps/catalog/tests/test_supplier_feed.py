@@ -2629,7 +2629,7 @@ class TestExpandedCategoriesAndMigration:
 
         from apps.catalog.models import SupplierItem, SupplierItemChange, SupplierSnapshot
 
-        mig = importlib.import_module("apps.catalog.migrations.0058_reclassify_supplier_sections")
+        mig = importlib.import_module("apps.catalog.migrations.0059_reclassify_supplier_sections")
         now = timezone.now()
         snap = SupplierSnapshot.objects.create(
             key="mig-sec",
