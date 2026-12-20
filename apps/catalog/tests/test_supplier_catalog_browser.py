@@ -1082,14 +1082,14 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
         dir_url = reverse("admin:catalog_product_supplier")
         page.goto(f"{live_server.url}{dir_url}?batch={batch_a}", wait_until="load")
 
-        # Advance 20+ virtual minutes across >200 sequential polls (well past the old 180 / 7.5 min cap).
+        # Advance 20+ virtual minutes across >=220 sequential polls (well past the old 180 / 7.5 min cap).
         start_ms = page.evaluate("() => Date.now()")
-        for _ in range(500):
+        for _ in range(600):
             page.clock.run_for(5_500)
             elapsed_ms = page.evaluate("() => Date.now()") - start_ms
-            if poll_count >= 205 and elapsed_ms >= 20 * 60_000:
+            if poll_count >= 220 and elapsed_ms >= 20 * 60_000:
                 break
-        assert poll_count >= 205
+        assert poll_count >= 220
         assert (page.evaluate("() => Date.now()") - start_ms) >= 20 * 60_000
         expect(page.locator("[data-supplier-job-banner]")).to_contain_text("۲۷")
         expect(page.locator("[data-supplier-job-banner]")).to_contain_text("۲۸")
