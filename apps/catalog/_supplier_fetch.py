@@ -8,19 +8,53 @@ Imports only Python's standard library and has no database or Django access.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import http.client
 import json
+import secrets
 import ssl
 import sys
+import time
 from urllib.parse import urlencode, urlsplit
 
 CHUNK_SIZE = 16_384
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 ALLOWED_AUTH_PREFIXES = frozenset({"", "Bearer "})
+ALLOWED_AUTH_SCHEMES = frozenset({"", "header", "bearer", "hmac_sha256"})
 ALLOWED_QUERY_PARAMS = frozenset(
-    {"page", "limit", "offset", "cursor", "lang", "currency", "in_stock", "purchasable"}
+    {
+        "page",
+        "limit",
+        "offset",
+        "cursor",
+        "lang",
+        "currency",
+        "in_stock",
+        "purchasable",
+        "include_note",
+    }
 )
 _FORBIDDEN_PARAM_SUBSTRINGS = ("key", "token", "secret", "auth", "pass")
+
+
+def sign_hmac_sha256_request(
+    *,
+    method: str,
+    request_target: str,
+    timestamp: str,
+    nonce: str,
+    body: bytes = b"",
+    api_secret: str,
+) -> str:
+    """Compute canonical lowercase hex HMAC-SHA256 request signature."""
+    body_sha = hashlib.sha256(body).hexdigest()
+    canonical = "\n".join((method.upper(), request_target, timestamp, nonce, body_sha))
+    return hmac.new(
+        api_secret.encode("utf-8"),
+        canonical.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
 
 
 def _emit(payload: dict[str, object]) -> None:
@@ -36,6 +70,8 @@ def main() -> int:
         header_name = str(params["header_name"])
         api_key = str(params["api_key"])
         auth_prefix = str(params.get("auth_prefix", ""))
+        auth_scheme = str(params.get("auth_scheme", "")).strip().lower()
+        api_secret = str(params.get("api_secret", ""))
         raw_query_params = params.get("query_params")
         max_bytes = int(params["max_bytes"])
         timeout = float(params["timeout"])
@@ -43,10 +79,22 @@ def main() -> int:
         _emit({"status": 0, "error_code": "invalid_config"})
         return 0
 
-    if auth_prefix not in ALLOWED_AUTH_PREFIXES or not api_key or not header_name:
+    if (
+        auth_prefix not in ALLOWED_AUTH_PREFIXES
+        or auth_scheme not in ALLOWED_AUTH_SCHEMES
+        or not api_key
+        or not header_name
+    ):
         _emit({"status": 0, "error_code": "invalid_config"})
         return 0
-    if any(ch in header_name for ch in "\r\n: ") or any(ch in api_key for ch in "\r\n"):
+    if auth_scheme == "hmac_sha256" and (not api_secret or auth_prefix):
+        _emit({"status": 0, "error_code": "invalid_config"})
+        return 0
+    if (
+        any(ch in header_name for ch in "\r\n: ")
+        or any(ch in api_key for ch in "\r\n")
+        or any(ch in api_secret for ch in "\r\n")
+    ):
         _emit({"status": 0, "error_code": "invalid_config"})
         return 0
 
@@ -71,6 +119,7 @@ def main() -> int:
                 or len(qval) > 256
                 or any(ch in qval for ch in "\x00\r\n")
                 or (api_key and api_key in qval)
+                or (api_secret and api_secret in qval)
             ):
                 _emit({"status": 0, "error_code": "invalid_config"})
                 return 0
@@ -101,16 +150,26 @@ def main() -> int:
             context=context,
         )
         target = f"{parsed.path}?{urlencode(clean_query)}" if clean_query else parsed.path
-        conn.request(
-            "GET",
-            target,
-            headers={
-                header_name: f"{auth_prefix}{api_key}",
-                "Accept": "application/json",
-                "User-Agent": "PremShop/1.0",
-                "Connection": "close",
-            },
-        )
+        headers = {
+            header_name: f"{auth_prefix}{api_key}",
+            "Accept": "application/json",
+            "User-Agent": "PremShop/1.0",
+            "Connection": "close",
+        }
+        if auth_scheme == "hmac_sha256":
+            ts = str(int(time.time()))
+            nonce = secrets.token_hex(16)
+            headers["X-Timestamp"] = ts
+            headers["X-Nonce"] = nonce
+            headers["X-Signature"] = sign_hmac_sha256_request(
+                method="GET",
+                request_target=target,
+                timestamp=ts,
+                nonce=nonce,
+                body=b"",
+                api_secret=api_secret,
+            )
+        conn.request("GET", target, headers=headers)
         response = conn.getresponse()
         status = response.status
         if status in REDIRECT_STATUSES:

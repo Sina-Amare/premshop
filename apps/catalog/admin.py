@@ -739,6 +739,8 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
             supplier_directory_view,
             supplier_offers_view,
             supplier_refresh_all_view,
+            supplier_refresh_one_view,
+            supplier_retry_failed_view,
             supplier_shared_rate_view,
             supplier_status_view,
         )
@@ -757,6 +759,15 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                     )
                 ),
                 name="catalog_product_supplier_avatar",
+            ),
+            path(
+                "supplier/<slug:supplier_key>/refresh/",
+                self.admin_site.admin_view(
+                    lambda request, supplier_key: supplier_refresh_one_view(
+                        self, request, supplier_key=supplier_key
+                    )
+                ),
+                name="catalog_product_supplier_refresh_one",
             ),
             path(
                 "supplier/<slug:supplier_key>/",
@@ -783,6 +794,13 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                     lambda request: supplier_refresh_all_view(self, request)
                 ),
                 name="catalog_product_supplier_refresh_all",
+            ),
+            path(
+                "suppliers/retry-failed/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_retry_failed_view(self, request)
+                ),
+                name="catalog_product_supplier_retry_failed",
             ),
             path(
                 "suppliers/rate/",

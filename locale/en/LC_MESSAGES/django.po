@@ -4499,3 +4499,160 @@ msgstr "Wallet balance unavailable"
 
 msgid "کلید مرتب‌سازی نام"
 msgstr "Name sort key"
+
+msgid "اعتبار و API هوش مصنوعی"
+msgstr "AI API and credits"
+
+msgid "طراحی و تدوین"
+msgstr "Design and editing"
+
+msgid "استریم، موسیقی و سرگرمی"
+msgstr "Streaming, music and entertainment"
+
+msgid "بازی و گیفت کارت"
+msgstr "Gaming and gift cards"
+
+msgid "تأیید هویت و دانشجویی"
+msgstr "Verification and student"
+
+msgid "بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgstr "Supplier refresh queued in the background."
+
+msgid "تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."
+msgstr "There are no failed suppliers to retry."
+
+#, python-format
+msgid "تلاش مجدد برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgstr "Queued retries for %(count)s suppliers in the background."
+
+#, python-format
+msgid "%(count)s انتخاب‌شده"
+msgstr "%(count)s selected"
+
+msgid "آخرین بروزرسانی"
+msgstr "Last updated"
+
+msgid "انتخاب همه‌ی نمایش‌داده‌شده‌ها"
+msgstr "Select all shown"
+
+msgid "با این فیلتر تأمین‌کننده‌ای پیدا نکردیم."
+msgstr "No suppliers matched this filter."
+
+msgid "بیشترین محصول"
+msgstr "Most items"
+
+msgid "تأمین‌کننده‌های انتخاب‌شده"
+msgstr "Selected suppliers"
+
+msgid "ترتیب پیش‌فرض"
+msgstr "Default order"
+
+msgid "تلاش مجدد ناموفق‌ها"
+msgstr "Retry failed"
+
+msgid "جدول تأمین‌کننده‌ها"
+msgstr "Suppliers table"
+
+msgid "جدیدترین بروزرسانی"
+msgstr "Most recently updated"
+
+msgid "جستجو و فیلتر تأمین‌کننده‌ها"
+msgstr "Search and filter suppliers"
+
+msgid "جستجوی تأمین‌کننده"
+msgstr "Search suppliers"
+
+msgid "حالت نمایش"
+msgstr "View mode"
+
+msgid "حداقل قیمت (دلار)"
+msgstr "Min price (USD)"
+
+msgid "حداکثر قیمت (دلار)"
+msgstr "Max price (USD)"
+
+msgid "خطا / بررسی"
+msgstr "Errors / check"
+
+msgid "خطادارها اول"
+msgstr "Errors first"
+
+msgid "خلاصه‌ی وضعیت تأمین‌کننده‌ها"
+msgstr "Supplier status overview"
+
+#, python-format
+msgid "در حال بروزرسانی · %(done)s از %(total)s انجام شد"
+msgstr "Refreshing · %(done)s of %(total)s done"
+
+msgid "بررسی خودکار وضعیت متوقف شد."
+msgstr "Live status updates paused."
+
+msgid "بررسی دوباره"
+msgstr "Check again"
+
+msgid "مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵."
+msgstr "Enter a valid USD amount, such as 12.5."
+
+msgid "مبلغ دلاری باید بین ۰ تا ۱,۰۰۰,۰۰۰ دلار باشد."
+msgstr "USD amount must be between 0 and 1,000,000."
+
+msgid "دلار و تتر (USD / USDT)"
+msgstr "USD and USDT"
+
+msgid "عملیات"
+msgstr "Actions"
+
+msgid "فقط موجود و به‌روز"
+msgstr "In stock & fresh only"
+
+msgid "فیلتر وضعیت تأمین‌کننده‌ها"
+msgstr "Filter suppliers by status"
+
+msgid "قدیمی"
+msgstr "Stale"
+
+msgid "مجموع موجودی کیف پول"
+msgstr "Total wallet balance"
+
+msgid "نام یا شناسه‌ی تأمین‌کننده..."
+msgstr "Supplier name or handle..."
+
+msgid "نام، شناسه یا یادداشت تأمین‌کننده"
+msgstr "Supplier name, handle, or notes"
+
+msgid "نمای جدولی"
+msgstr "Compact table"
+
+msgid "نمای کارتی"
+msgstr "Cards view"
+
+#, python-format
+msgid "نمایش %(shown)s از %(total)s تأمین‌کننده"
+msgstr "Showing %(shown)s of %(total)s suppliers"
+
+msgid "نیازمند بررسی"
+msgstr "Needs review"
+
+msgid "همه"
+msgstr "All"
+
+msgid "همه‌ی تأمین‌کننده‌ها"
+msgstr "All suppliers"
+
+msgid "همه‌ی واحدهای پول"
+msgstr "All currencies"
+
+msgid "پاک کردن انتخاب"
+msgstr "Clear selection"
+
+msgid "پیشنهادهای فعال"
+msgstr "Active offers"
+
+msgid "کل تأمین‌کننده‌ها"
+msgstr "Total suppliers"
+
+msgid "کپی خلاصه"
+msgstr "Copy summary"
+
+msgid "بخش قبلی"
+msgstr "Previous section"

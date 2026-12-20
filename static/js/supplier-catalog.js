@@ -15,6 +15,28 @@ document.addEventListener('DOMContentLoaded', () => {
     return grouped.replace(/[0-9]/g, (d) => PERSIAN_DIGITS[Number(d)]);
   };
 
+  const foldForMatch = (value) =>
+    String(value || '')
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[\u00df\u1e9e]/g, 'ss')
+      .replace(/\u03c2/g, '\u03c3');
+
+  const compareCodePoints = (a, b) => {
+    const iterA = a[Symbol.iterator]();
+    const iterB = b[Symbol.iterator]();
+    while (true) {
+      const nextA = iterA.next();
+      const nextB = iterB.next();
+      if (nextA.done && nextB.done) return 0;
+      if (nextA.done) return -1;
+      if (nextB.done) return 1;
+      const cpA = nextA.value.codePointAt(0);
+      const cpB = nextB.value.codePointAt(0);
+      if (cpA !== cpB) return cpA - cpB;
+    }
+  };
+
   // Exact scaled BigInt half-up multiplication matching Python Decimal(priceStr) * Decimal(rate).
   const estimateTomanBigInt = (priceStr, rateBigInt) => {
     const cleaned = String(priceStr || '').trim();
@@ -84,20 +106,48 @@ document.addEventListener('DOMContentLoaded', () => {
     typeof navigator.clipboard.writeText === 'function';
 
   if (canCopy) {
-    for (const button of document.querySelectorAll('[data-supplier-copy]')) {
+    const buildLiveSummary = (button) => {
+      const prefix = button.dataset.copySummaryPrefix || '';
+      if (!prefix) return button.dataset.supplierCopySummary || '';
+      const suffix = button.dataset.copySummarySuffix || '';
+      const usdPrice = button.dataset.copyUsdPrice || '';
+      let pricedPrefix = prefix;
+      if (usdPrice && rateInput) {
+        const parsed = parseRateInput(rateInput.value);
+        if (parsed.state === 'valid') {
+          const est = estimateTomanBigInt(usdPrice, parsed.value);
+          if (est !== null) {
+            const estText = `${formatPanelNumber(est)} ${i18n.currency || ''}`.trim();
+            pricedPrefix = `${prefix} (${estText})`;
+          }
+        }
+      } else if (usdPrice && !rateInput) {
+        return button.dataset.supplierCopySummary || '';
+      }
+      return suffix ? `${pricedPrefix} | ${suffix}` : pricedPrefix;
+    };
+
+    const wireCopyButton = (button, valueGetter, fallbackLabel) => {
       button.hidden = false;
+      const originalLabel = button.textContent.trim() || fallbackLabel;
       button.addEventListener('click', async () => {
-        const value = button.dataset.supplierCopy || '';
+        const value = valueGetter(button);
         try {
           await navigator.clipboard.writeText(value);
           button.textContent = i18n.copied || '';
           window.setTimeout(() => {
-            button.textContent = i18n.copyLabel || '';
+            button.textContent = originalLabel;
           }, 1600);
         } catch {
           // Clipboard blocked at runtime; manual selection on the <code> element remains available.
         }
       });
+    };
+    for (const button of document.querySelectorAll('[data-supplier-copy]')) {
+      wireCopyButton(button, (el) => el.dataset.supplierCopy || '', i18n.copyLabel || '');
+    }
+    for (const button of document.querySelectorAll('[data-supplier-copy-summary]')) {
+      wireCopyButton(button, buildLiveSummary, i18n.copySummaryLabel || '');
     }
   }
 
@@ -136,40 +186,388 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Gentle polling only while a background refresh job is active on this page.
+  // Bounded-cadence polling while a tracked batch or supplier refresh job is active.
   const pollingRoot = document.querySelector('[data-supplier-active-jobs="true"][data-status-url]');
   if (pollingRoot) {
     const statusUrl = pollingRoot.dataset.statusUrl;
-    let polls = 0;
+    const trackedBatch = pollingRoot.dataset.trackedBatch || '';
+    const trackedSupplier = pollingRoot.dataset.supplierKey || '';
+    const jobBanner = document.querySelector('[data-supplier-job-banner]');
+    const retryBtn = document.querySelector('[data-supplier-poll-retry]');
+    const BASE_INTERVAL_MS = 2500;
+    const MAX_INTERVAL_MS = 5000;
+    const REQUEST_TIMEOUT_MS = 10000;
+    const ERROR_BACKOFF_MS = [5000, 10000];
+
+    let pollTimer = null;
+    let activeController = null;
+    let stopped = false;
+    let inFlight = false;
     let errors = 0;
-    const maxPolls = 72; // ~180s at 2.5s interval
-    const pollTimer = window.setInterval(async () => {
-      polls += 1;
-      if (polls > maxPolls) {
-        window.clearInterval(pollTimer);
+    let unchangedPolls = 0;
+    let lastProgressKey = '';
+    let lastBannerText = jobBanner ? jobBanner.textContent.trim() : '';
+
+    const scheduleNext = (delayMs) => {
+      if (stopped) return;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(pollOnce, delayMs);
+    };
+
+    const finishTracking = () => {
+      stopped = true;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+      }
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('batch')) {
+        url.searchParams.delete('batch');
+        window.location.replace(url.toString());
+      } else {
+        window.location.reload();
+      }
+    };
+
+    const handlePollError = () => {
+      errors += 1;
+      if (errors >= 3) {
+        if (pollTimer !== null) window.clearTimeout(pollTimer);
+        pollTimer = null;
+        if (jobBanner) {
+          jobBanner.dataset.tone = 'attention';
+          if (i18n.pollErrorText) jobBanner.textContent = i18n.pollErrorText;
+        }
+        if (retryBtn) retryBtn.hidden = false;
         return;
       }
+      const backoff = ERROR_BACKOFF_MS[Math.min(errors - 1, ERROR_BACKOFF_MS.length - 1)];
+      scheduleNext(backoff);
+    };
+
+    const fetchStatusWithTimeout = () => {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      activeController = controller;
+      const opts = {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      };
+      if (controller) opts.signal = controller.signal;
+      return new Promise((resolve, reject) => {
+        const timerId = window.setTimeout(() => {
+          if (controller) controller.abort();
+          reject(new Error('poll_timeout'));
+        }, REQUEST_TIMEOUT_MS);
+        fetch(statusUrl, opts)
+          .then((resp) => {
+            if (!resp.ok) {
+              throw new Error('poll_http_error');
+            }
+            return resp.json();
+          })
+          .then((data) => {
+            window.clearTimeout(timerId);
+            resolve(data);
+          })
+          .catch((err) => {
+            window.clearTimeout(timerId);
+            reject(err);
+          });
+      }).finally(() => {
+        if (activeController === controller) activeController = null;
+      });
+    };
+
+    const updateBatchBanner = (batch) => {
+      if (jobBanner && batch && i18n.batchProgressPattern) {
+        const doneNum = formatPanelNumber(BigInt(batch.done || 0));
+        const totalNum = formatPanelNumber(BigInt(batch.total || 0));
+        lastBannerText = i18n.batchProgressPattern
+          .replace('%(done)s', doneNum)
+          .replace('%(total)s', totalNum);
+        jobBanner.textContent = lastBannerText;
+      }
+    };
+
+    const pollOnce = async () => {
+      if (stopped || inFlight) return;
+      inFlight = true;
       try {
-        const resp = await fetch(statusUrl, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        });
-        if (!resp.ok) {
-          errors += 1;
-          if (errors >= 3) window.clearInterval(pollTimer);
+        const data = await fetchStatusWithTimeout();
+        if (stopped) {
+          inFlight = false;
           return;
         }
         errors = 0;
-        const data = await resp.json();
-        if (data && data.active_count === 0) {
-          window.clearInterval(pollTimer);
-          window.location.reload();
+        if (retryBtn) retryBtn.hidden = true;
+        if (jobBanner) jobBanner.dataset.tone = 'progress';
+
+        let isTerminal = false;
+        let progressKey = '';
+        if (trackedBatch) {
+          const batch = data && data.batch ? data.batch : null;
+          if (!batch) {
+            isTerminal = true;
+          } else {
+            updateBatchBanner(batch);
+            const remaining = Number(batch.queued || 0) + Number(batch.running || 0);
+            progressKey = `${batch.done || 0}/${batch.total || 0}/${batch.running || 0}`;
+            isTerminal = remaining === 0;
+          }
+        } else if (trackedSupplier) {
+          const list = data && Array.isArray(data.suppliers) ? data.suppliers : [];
+          const sup = list.find((entry) => entry && entry.key === trackedSupplier);
+          const status = sup && sup.job ? sup.job.status : '';
+          const jobLabel =
+            sup && sup.job && typeof sup.job.label === 'string' ? sup.job.label.trim() : '';
+          if (jobBanner && jobLabel && (status === 'queued' || status === 'running')) {
+            lastBannerText = jobLabel;
+            jobBanner.textContent = lastBannerText;
+          }
+          progressKey = `${status}:${jobLabel}`;
+          isTerminal = status !== 'queued' && status !== 'running';
+        } else {
+          if (data && data.batch) updateBatchBanner(data.batch);
+          const activeCount = data ? Number(data.active_count || 0) : 0;
+          progressKey = `${activeCount}/${data && data.batch ? data.batch.done : ''}`;
+          isTerminal = activeCount === 0;
         }
+
+        inFlight = false;
+        if (isTerminal) {
+          finishTracking();
+          return;
+        }
+        if (progressKey !== lastProgressKey) {
+          lastProgressKey = progressKey;
+          unchangedPolls = 0;
+        } else {
+          unchangedPolls += 1;
+        }
+        const nextDelay = unchangedPolls >= 12 ? MAX_INTERVAL_MS : BASE_INTERVAL_MS;
+        scheduleNext(nextDelay);
       } catch {
-        errors += 1;
-        if (errors >= 3) window.clearInterval(pollTimer);
+        inFlight = false;
+        if (!stopped) handlePollError();
       }
-    }, 2500);
+    };
+
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        if (stopped) return;
+        errors = 0;
+        unchangedPolls = 0;
+        retryBtn.hidden = true;
+        if (jobBanner) {
+          jobBanner.dataset.tone = 'progress';
+          if (lastBannerText) jobBanner.textContent = lastBannerText;
+        }
+        pollOnce();
+      });
+    }
+
+    scheduleNext(BASE_INTERVAL_MS);
+  }
+
+  // Collapsible searchable multi-supplier picker (Offers & Changes).
+  for (const picker of document.querySelectorAll('[data-supplier-picker]')) {
+    const searchInput = picker.querySelector('[data-picker-search]');
+    const selectAllBtn = picker.querySelector('[data-picker-select-all]');
+    const clearBtn = picker.querySelector('[data-picker-clear]');
+    const countNode = picker.querySelector('[data-picker-count]');
+    const options = [...picker.querySelectorAll('[data-picker-option]')].map((el) => ({
+      el,
+      checkbox: el.querySelector('input[type="checkbox"]'),
+      blob: foldForMatch(el.dataset.search || el.textContent || ''),
+    }));
+
+    const syncCount = () => {
+      if (!countNode) return;
+      const selected = options.filter((o) => o.checkbox && o.checkbox.checked).length;
+      if (selected === 0) {
+        countNode.textContent = i18n.pickerAllLabel || '';
+      } else if (i18n.pickerSelectedPattern) {
+        countNode.textContent = i18n.pickerSelectedPattern.replace(
+          '%(count)s',
+          formatPanelNumber(BigInt(selected)),
+        );
+      }
+    };
+
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        const needle = foldForMatch(searchInput.value.trim());
+        for (const opt of options) {
+          opt.el.hidden = Boolean(needle && !opt.blob.includes(needle));
+        }
+      });
+    }
+    if (selectAllBtn) {
+      selectAllBtn.addEventListener('click', () => {
+        for (const opt of options) {
+          if (!opt.el.hidden && opt.checkbox) opt.checkbox.checked = true;
+        }
+        syncCount();
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        for (const opt of options) {
+          if (opt.checkbox) opt.checkbox.checked = false;
+        }
+        syncCount();
+      });
+    }
+    for (const opt of options) {
+      if (opt.checkbox) opt.checkbox.addEventListener('change', syncCount);
+    }
+  }
+
+  // Instant client-side search, status filter, sort, and Cards/Table view toggle on Supplier Directory.
+  const dirRoot = document.querySelector('[data-supplier-directory]');
+  if (dirRoot) {
+    const dirTotal = Number.parseInt(dirRoot.dataset.dirTotal || '0', 10) || 0;
+    const statusBtns = [...dirRoot.querySelectorAll('[data-dir-status]')];
+    const dirSearch = dirRoot.querySelector('[data-dir-search]');
+    const dirSort = dirRoot.querySelector('[data-dir-sort]');
+    const viewBtns = [...dirRoot.querySelectorAll('[data-dir-view]')];
+    const cardsWrap = dirRoot.querySelector('[data-dir-cards]');
+    const tableWrap = dirRoot.querySelector('[data-dir-table-wrap]');
+    const tbody = dirRoot.querySelector('[data-dir-tbody]');
+    const dirCountNode = dirRoot.querySelector('[data-dir-results-count]');
+    const dirEmptyNode = dirRoot.querySelector('[data-dir-empty]');
+    const dirResetBtn = dirRoot.querySelector('[data-dir-reset]');
+
+    const extractEntry = (el) => ({
+      el,
+      status: el.dataset.status || 'manual',
+      blob: foldForMatch(el.dataset.search || el.textContent || ''),
+      items: Number.parseInt(el.dataset.items || '0', 10) || 0,
+      fetched: Number.parseInt(el.dataset.fetched || '0', 10) || 0,
+      nameKey: foldForMatch(el.dataset.name || ''),
+      hasError: el.dataset.error === '1' ? 1 : 0,
+      order: Number.parseInt(el.dataset.order || '0', 10) || 0,
+    });
+
+    const cardEntries = [...dirRoot.querySelectorAll('[data-dir-item]')].map(extractEntry);
+    const rowEntries = [...dirRoot.querySelectorAll('[data-dir-row]')].map(extractEntry);
+
+    const VIEW_STORAGE_KEY = 'premshop_supplier_dir_view';
+    const dirState = {
+      status: 'all',
+      q: '',
+      sort: 'default',
+      view: 'cards',
+    };
+    try {
+      const savedView = window.localStorage.getItem(VIEW_STORAGE_KEY);
+      if (savedView === 'table' || savedView === 'cards') dirState.view = savedView;
+    } catch {
+      // Ignore storage restrictions.
+    }
+
+    const compareDirEntries = (a, b, mode) => {
+      if (mode === 'items_desc' && a.items !== b.items) return b.items - a.items;
+      if (mode === 'recent' && a.fetched !== b.fetched) return b.fetched - a.fetched;
+      if (mode === 'name') {
+        const cmp = compareCodePoints(a.nameKey, b.nameKey);
+        if (cmp !== 0) return cmp;
+      }
+      if (mode === 'errors_first' && a.hasError !== b.hasError) return b.hasError - a.hasError;
+      return a.order - b.order;
+    };
+
+    const syncDirView = () => {
+      const isTable = dirState.view === 'table';
+      for (const btn of viewBtns) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.dirView === dirState.view));
+      }
+      if (cardsWrap && tableWrap) {
+        const hasVisible = cardEntries.some((entry) => !entry.el.hidden);
+        cardsWrap.hidden = isTable || !hasVisible;
+        tableWrap.hidden = !isTable || !hasVisible;
+      }
+    };
+
+    const applyDirFilters = () => {
+      const needle = foldForMatch(dirState.q.trim());
+      const filterAndOrder = (entries, parent) => {
+        const visible = [];
+        for (const entry of entries) {
+          const okStatus = dirState.status === 'all' || entry.status === dirState.status;
+          const okSearch = !needle || entry.blob.includes(needle);
+          const show = okStatus && okSearch;
+          entry.el.hidden = !show;
+          if (show) visible.push(entry);
+        }
+        visible.sort((a, b) => compareDirEntries(a, b, dirState.sort));
+        if (parent) {
+          for (const entry of visible) parent.appendChild(entry.el);
+        }
+        return visible.length;
+      };
+
+      const shown = filterAndOrder(cardEntries, cardsWrap);
+      filterAndOrder(rowEntries, tbody);
+
+      for (const btn of statusBtns) {
+        if (btn.dataset.dirStatus === dirState.status) {
+          btn.setAttribute('aria-current', 'true');
+        } else {
+          btn.removeAttribute('aria-current');
+        }
+      }
+      if (dirCountNode && i18n.dirShowingPattern) {
+        dirCountNode.textContent = i18n.dirShowingPattern
+          .replace('%(shown)s', formatPanelNumber(BigInt(shown)))
+          .replace('%(total)s', formatPanelNumber(BigInt(dirTotal)));
+      }
+      if (dirEmptyNode) dirEmptyNode.hidden = shown > 0;
+      syncDirView();
+    };
+
+    for (const btn of statusBtns) {
+      btn.addEventListener('click', () => {
+        dirState.status = btn.dataset.dirStatus || 'all';
+        applyDirFilters();
+      });
+    }
+    if (dirSearch) {
+      dirSearch.addEventListener('input', () => {
+        dirState.q = dirSearch.value;
+        applyDirFilters();
+      });
+    }
+    if (dirSort) {
+      dirSort.addEventListener('change', () => {
+        dirState.sort = dirSort.value;
+        applyDirFilters();
+      });
+    }
+    for (const btn of viewBtns) {
+      btn.addEventListener('click', () => {
+        const nextView = btn.dataset.dirView === 'table' ? 'table' : 'cards';
+        dirState.view = nextView;
+        try {
+          window.localStorage.setItem(VIEW_STORAGE_KEY, nextView);
+        } catch {
+          // Ignore storage restrictions.
+        }
+        syncDirView();
+      });
+    }
+    if (dirResetBtn) {
+      dirResetBtn.addEventListener('click', () => {
+        dirState.status = 'all';
+        dirState.q = '';
+        dirState.sort = 'default';
+        if (dirSearch) dirSearch.value = '';
+        if (dirSort) dirSort.value = 'default';
+        applyDirFilters();
+      });
+    }
+    applyDirFilters();
   }
 
   // Instant client-side filtering, section switching, and sorting when the full snapshot is loaded.
@@ -195,28 +593,6 @@ document.addEventListener('DOMContentLoaded', () => {
         .slice(0, MAX_QUERY_CODEPOINTS)
         .join('')
         .trim();
-
-    const foldForMatch = (value) =>
-      String(value || '')
-        .normalize('NFC')
-        .toLowerCase()
-        .replace(/[\u00df\u1e9e]/g, 'ss')
-        .replace(/\u03c2/g, '\u03c3');
-
-    const compareCodePoints = (a, b) => {
-      const iterA = a[Symbol.iterator]();
-      const iterB = b[Symbol.iterator]();
-      while (true) {
-        const nextA = iterA.next();
-        const nextB = iterB.next();
-        if (nextA.done && nextB.done) return 0;
-        if (nextA.done) return -1;
-        if (nextB.done) return 1;
-        const cpA = nextA.value.codePointAt(0);
-        const cpB = nextB.value.codePointAt(0);
-        if (cpA !== cpB) return cpA - cpB;
-      }
-    };
 
     filterForm.dataset.instantActive = 'true';
     const baseUrl = pageRoot.dataset.baseUrl || window.location.pathname;

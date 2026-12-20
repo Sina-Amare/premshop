@@ -273,11 +273,11 @@ def test_instant_client_filtering_sorting_and_section_switching_without_page_rel
     page.evaluate("() => { window.__noReloadToken = 42; }")
 
     # Section pill click filters immediately without reloading the document.
-    page.locator('[data-section-pill="claude"]').click()
+    page.locator('[data-section-pill="ai_api_credits"]').click()
     expect(page.locator("article.supplier-item:visible")).to_have_count(1)
     expect(page.locator("article.supplier-item:visible")).to_contain_text("Claude API")
     assert page.evaluate("window.__noReloadToken") == 42
-    assert "section=claude" in page.url
+    assert "section=ai_api_credits" in page.url
 
     # Return to all sections and live-search as user types.
     page.locator('[data-section-pill="all"]').click()
@@ -761,3 +761,667 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
                 )
             )
         assert collected == expected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_directory_32_supplier_scale_search_status_filter_and_table_toggle(
+    open_panel, settings, width: int
+):
+    from apps.catalog.models import SupplierItem
+
+    now = timezone.now()
+    slot_keys = [f"sup{i:02d}" for i in range(1, 32)]
+    settings.SUPPLIER_CONNECTIONS = {
+        key: {
+            "profile_key": key,
+            "adapter": "flat_catalog_v1",
+            "products_url": f"https://{key}.example/v1/items",
+            "balance_url": "",
+            "api_key": f"key-{key}",
+            "auth_header": "X-API-Key",
+            "auth_scheme": "header",
+            "catalog_mode": "full",
+        }
+        for key in slot_keys
+    }
+
+    snaps: list[SupplierSnapshot] = []
+    for i in range(1, 33):
+        key = f"sup{i:02d}" if i <= 31 else "manual32"
+        if i <= 28:
+            fetched = now - datetime.timedelta(minutes=i)
+            err = ""
+        elif i <= 30:
+            fetched = now - datetime.timedelta(minutes=5)
+            err = "upstream_error"
+        elif i == 31:
+            fetched = now - datetime.timedelta(hours=10)
+            err = ""
+        else:
+            fetched = None
+            err = ""
+        snaps.append(
+            SupplierSnapshot(
+                key=key,
+                display_name=f"Vendor {i:02d}",
+                handle=f"@vendor_{i:02d}_bot",
+                currency="USD" if i % 2 else "VND",
+                item_count=1 if i <= 28 else 0,
+                fetched_at=fetched,
+                items_synced_at=fetched,
+                last_error_code=err,
+                last_error_at=now if err else None,
+                wallet_balance_amount=(
+                    Decimal("10.00") if i == 1 else (Decimal("50000") if i == 2 else None)
+                ),
+                wallet_balance_currency="USD" if i == 1 else ("VND" if i == 2 else ""),
+                sort_order=i,
+            )
+        )
+    created = SupplierSnapshot.objects.bulk_create(snaps)
+    SupplierItem.objects.bulk_create(
+        [
+            SupplierItem(
+                supplier=created[i],
+                product_id=f"p-{i}",
+                source_index=0,
+                name=f"ChatGPT Plan {i}",
+                search_text=f"chatgpt plan {i} p-{i}",
+                product_type="account",
+                price_amount=Decimal("5.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("5.00"),
+                stock_status="in_stock",
+                available=3,
+                section_key="chatgpt",
+            )
+            for i in range(28)
+        ]
+    )
+
+    page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
+    page.evaluate("() => { window.__dirToken = 99; }")
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(32)
+    expect(page.locator(".supplier-stat-wallet")).to_contain_text("$10.00")
+    expect(page.locator(".supplier-stat-wallet")).to_contain_text("50,000 VND")
+
+    overflow_cards = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_cards <= 1, f"directory cards overflow {overflow_cards}px at width={width}"
+
+    # Instant search filters without reloading.
+    page.locator("#supplier-dir-q").fill("vendor_17")
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(1)
+    assert page.evaluate("window.__dirToken") == 99
+
+    # Status pill filters attention rows cleanly.
+    page.locator("#supplier-dir-q").fill("")
+    page.locator('[data-dir-status="attention"]').click()
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(2)
+    page.locator('[data-dir-status="all"]').click()
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(32)
+
+    # Toggle to Compact Table view, check 0px page overflow, and verify localStorage persistence.
+    page.locator('[data-dir-view="table"]').click()
+    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    expect(page.locator("[data-dir-cards]")).to_be_hidden()
+    expect(page.locator("tr[data-dir-row]:visible")).to_have_count(32)
+    overflow_table = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_table <= 1, f"directory table overflow {overflow_table}px at width={width}"
+
+    page.reload(wait_until="load")
+    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    page.locator('[data-dir-view="cards"]').click()
+    expect(page.locator("[data-dir-cards]")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_offers_and_changes_searchable_picker_and_pre_pagination_filters(open_panel, width: int):
+    from apps.catalog.models import SupplierItem, SupplierItemChange
+
+    now = timezone.now()
+    snaps = SupplierSnapshot.objects.bulk_create(
+        [
+            SupplierSnapshot(
+                key=f"pick{i:02d}",
+                display_name=f"Picker Shop {i:02d}",
+                handle=f"@pick_{i:02d}_bot",
+                currency="USD",
+                item_count=1 if i <= 2 else 0,
+                fetched_at=now if i == 1 else now - datetime.timedelta(hours=10),
+                items_synced_at=now if i == 1 else now - datetime.timedelta(hours=10),
+                sort_order=i,
+            )
+            for i in range(1, 16)
+        ]
+    )
+    SupplierItem.objects.bulk_create(
+        [
+            SupplierItem(
+                supplier=snaps[0],
+                product_id="fresh-6",
+                source_index=0,
+                name="ChatGPT Plus Fresh",
+                search_text="chatgpt plus fresh fresh-6",
+                product_type="account",
+                price_amount=Decimal("6.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("6.00"),
+                stock_status="in_stock",
+                available=5,
+                section_key="chatgpt",
+            ),
+            SupplierItem(
+                supplier=snaps[0],
+                product_id="fresh-40",
+                source_index=1,
+                name="Claude Max Expensive",
+                search_text="claude max expensive fresh-40",
+                product_type="account",
+                price_amount=Decimal("40.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("40.00"),
+                stock_status="in_stock",
+                available=2,
+                section_key="claude",
+            ),
+            SupplierItem(
+                supplier=snaps[1],
+                product_id="stale-5",
+                source_index=0,
+                name="ChatGPT Plus Stale",
+                search_text="chatgpt plus stale stale-5",
+                product_type="account",
+                price_amount=Decimal("5.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("5.00"),
+                stock_status="in_stock",
+                available=3,
+                section_key="chatgpt",
+            ),
+        ]
+    )
+    SupplierItemChange.objects.create(
+        supplier=snaps[0],
+        product_id="fresh-6",
+        item_name="ChatGPT Plus Fresh",
+        section_key="chatgpt",
+        kind=SupplierItemChange.Kind.PRICE_DROP,
+        old_price_amount=Decimal("7.00"),
+        new_price_amount=Decimal("6.00"),
+        old_currency="USD",
+        new_currency="USD",
+        detected_at=now,
+    )
+
+    page = open_panel(reverse("admin:catalog_product_supplier_offers"), width=width)
+    picker = page.locator("[data-supplier-picker]")
+    expect(picker).not_to_have_attribute("open", "")
+    overflow_offers = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_offers <= 1, f"offers picker overflow {overflow_offers}px at width={width}"
+
+    # Open picker, filter by name, select visible match, combine with USD range + fresh_only.
+    picker.locator("summary").click()
+    picker.locator("[data-picker-search]").fill("Picker Shop 01")
+    expect(picker.locator("[data-picker-option]:visible")).to_have_count(1)
+    picker.locator("[data-picker-select-all]").click()
+    expect(picker.locator("[data-picker-count]")).to_contain_text("۱")
+
+    page.locator("#supplier-currency").select_option("usd_group")
+    page.locator("#supplier-min-usd").fill("4")
+    page.locator("#supplier-max-usd").fill("10")
+    page.locator('input[name="fresh"]').check()
+    page.locator('form.supplier-filters button[type="submit"]').click()
+    page.wait_for_load_state("load")
+
+    expect(page.locator("article.supplier-item")).to_have_count(1)
+    expect(page.locator("article.supplier-item")).to_contain_text("ChatGPT Plus Fresh")
+    expect(page.locator(".supplier-picker__selected")).to_contain_text("Picker Shop 01")
+
+    # Changes page also uses collapsible picker with 0px overflow.
+    page = open_panel(reverse("admin:catalog_product_supplier_changes"), width=width)
+    expect(page.locator("[data-supplier-picker]")).not_to_have_attribute("open", "")
+    overflow_changes = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_changes <= 1, f"changes picker overflow {overflow_changes}px at width={width}"
+    if width <= 390:
+        box = page.locator(".supplier-picker__summary").bounding_box()
+        assert box is not None and box["height"] >= 44
+
+
+def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_and_recovers_errors(
+    browser, live_server
+):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    operator = User.objects.create_superuser("poll-op@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    batch_a = "a" * 32
+    batch_b = "b" * 32
+    sup_a = SupplierSnapshot.objects.create(key="poll_a", display_name="Poll Shop A")
+    sup_other = SupplierSnapshot.objects.create(key="poll_other", display_name="Other Shop")
+    job_a = SupplierRefreshJob.objects.create(
+        supplier=sup_a,
+        token="tok-a-1",  # noqa: S106
+        batch_id=batch_a,
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+    # Unrelated active job that remains running after batch_a finishes.
+    SupplierRefreshJob.objects.create(
+        supplier=sup_other,
+        token="tok-other-1",  # noqa: S106
+        batch_id="",
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(5_000)
+        page.clock.install()
+
+        poll_count = 0
+        finish_batch_a = False
+
+        def handle_status(route):
+            nonlocal poll_count
+            poll_count += 1
+            if not finish_batch_a:
+                done = min(27, max(1, poll_count // 8))
+                payload = {
+                    "active_count": 2,
+                    "queued_count": 1,
+                    "running_count": 1,
+                    "batch": {
+                        "id": batch_a,
+                        "total": 28,
+                        "queued": 28 - done - 1,
+                        "running": 1,
+                        "succeeded": done,
+                        "failed": 0,
+                        "done": done,
+                    },
+                    "suppliers": [],
+                }
+            else:
+                payload = {
+                    "active_count": 1,
+                    "queued_count": 0,
+                    "running_count": 1,
+                    "batch": {
+                        "id": batch_a,
+                        "total": 28,
+                        "queued": 0,
+                        "running": 0,
+                        "succeeded": 28,
+                        "failed": 0,
+                        "done": 28,
+                    },
+                    "suppliers": [],
+                }
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+        import json
+
+        status_path = reverse("admin:catalog_product_supplier_status")
+        page.route(f"**{status_path}*", handle_status)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_a}", wait_until="load")
+
+        # Advance 20+ virtual minutes across >=220 sequential polls (well past the old 180 / 7.5 min cap).
+        start_ms = page.evaluate("() => Date.now()")
+        for _ in range(600):
+            page.clock.run_for(5_500)
+            elapsed_ms = page.evaluate("() => Date.now()") - start_ms
+            if poll_count >= 220 and elapsed_ms >= 20 * 60_000:
+                break
+        assert poll_count >= 220
+        assert (page.evaluate("() => Date.now()") - start_ms) >= 20 * 60_000
+        expect(page.locator("[data-supplier-job-banner]")).to_contain_text("۲۷")
+        expect(page.locator("[data-supplier-job-banner]")).to_contain_text("۲۸")
+
+        # Complete batch_a while unrelated job remains active: tracking must finish & strip ?batch=.
+        SupplierRefreshJob.objects.filter(pk=job_a.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        finish_batch_a = True
+        with page.expect_navigation(wait_until="load"):
+            for _ in range(10):
+                page.clock.run_for(6_000)
+                if f"batch={batch_a}" not in page.url:
+                    break
+        assert f"batch={batch_a}" not in page.url
+
+        # Now test recoverable polling error & manual retry on a new batch.
+        page.unroute(f"**{status_path}*")
+        job_b = SupplierRefreshJob.objects.create(
+            supplier=sup_a,
+            token="tok-b-1",  # noqa: S106
+            batch_id=batch_b,
+            status=SupplierRefreshJob.Status.RUNNING,
+        )
+        fail_mode = True
+
+        def handle_flaky(route):
+            if fail_mode:
+                route.fulfill(status=503, body="unavailable")
+                return
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(
+                    {
+                        "active_count": 1,
+                        "queued_count": 0,
+                        "running_count": 1,
+                        "batch": {
+                            "id": batch_b,
+                            "total": 2,
+                            "queued": 0,
+                            "running": 0,
+                            "succeeded": 2,
+                            "failed": 0,
+                            "done": 2,
+                        },
+                        "suppliers": [],
+                    }
+                ),
+            )
+
+        page.route(f"**{status_path}*", handle_flaky)
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_b}", wait_until="load")
+        retry_btn = page.locator("[data-supplier-poll-retry]")
+        for _ in range(20):
+            page.clock.run_for(11_000)
+            if retry_btn.is_visible():
+                break
+
+        banner = page.locator("[data-supplier-job-banner]")
+        expect(banner).to_have_attribute("data-tone", "attention")
+        expect(banner).to_contain_text("بررسی خودکار وضعیت متوقف شد")
+        expect(retry_btn).to_be_visible()
+
+        SupplierRefreshJob.objects.filter(pk=job_b.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        fail_mode = False
+        with page.expect_navigation(wait_until="load"):
+            retry_btn.click()
+        assert f"batch={batch_b}" not in page.url
+    finally:
+        context.close()
+
+
+def test_stalled_status_poll_times_out_to_retry_and_detail_banner_tracks_own_supplier(
+    browser, live_server
+):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    operator = User.objects.create_superuser("stall-op@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    batch_id = "c" * 32
+    sup = SupplierSnapshot.objects.create(key="stall_shop", display_name="Stall Shop")
+    job = SupplierRefreshJob.objects.create(
+        supplier=sup,
+        token="tok-stall-1",  # noqa: S106
+        batch_id=batch_id,
+        status=SupplierRefreshJob.Status.QUEUED,
+    )
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(5_000)
+        page.clock.install()
+
+        # 1. Stalled fetch and stalled resp.json() must time out into the retry UI.
+        page.add_init_script(f"""
+            window.__pollMode = 'stall_fetch';
+            window.__pollAttempts = 0;
+            const origFetch = window.fetch.bind(window);
+            window.fetch = (url, opts) => {{
+                if (String(url).includes('/suppliers/status/')) {{
+                    window.__pollAttempts += 1;
+                    if (window.__pollMode === 'stall_fetch') {{
+                        if (window.__pollAttempts >= 2) {{
+                            return Promise.resolve({{
+                                ok: true,
+                                json: () => new Promise(() => {{}}),
+                            }});
+                        }}
+                        return new Promise(() => {{}});
+                    }}
+                    if (window.__pollMode === 'done') {{
+                        return Promise.resolve({{
+                            ok: true,
+                            json: () => Promise.resolve({{
+                                active_count: 0,
+                                queued_count: 0,
+                                running_count: 0,
+                                batch: {{
+                                    id: '{batch_id}',
+                                    total: 1,
+                                    queued: 0,
+                                    running: 0,
+                                    succeeded: 1,
+                                    failed: 0,
+                                    done: 1,
+                                }},
+                                suppliers: [],
+                            }}),
+                        }});
+                    }}
+                }}
+                return origFetch(url, opts);
+            }};
+            """)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_id}", wait_until="load")
+        retry_btn = page.locator("[data-supplier-poll-retry]")
+        for _ in range(12):
+            page.clock.run_for(12_000)
+            if retry_btn.is_visible():
+                break
+
+        assert page.evaluate("window.__pollAttempts") >= 3
+        banner = page.locator("[data-supplier-job-banner]")
+        expect(banner).to_have_attribute("data-tone", "attention")
+        expect(retry_btn).to_be_visible()
+
+        SupplierRefreshJob.objects.filter(pk=job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        page.evaluate("window.__pollMode = 'done'")
+        with page.expect_navigation(wait_until="load"):
+            retry_btn.click()
+        assert f"batch={batch_id}" not in page.url
+
+        # 2. Detail page banner must update from its own supplier status, never unrelated batch counters.
+        detail_job = SupplierRefreshJob.objects.create(
+            supplier=sup,
+            token="tok-stall-2",  # noqa: S106
+            batch_id="",
+            status=SupplierRefreshJob.Status.QUEUED,
+        )
+        detail_page = context.new_page()
+        detail_page.set_default_timeout(5_000)
+        detail_page.clock.install()
+        detail_page.add_init_script("""
+            window.__detailState = 'running';
+            const origFetch = window.fetch.bind(window);
+            window.fetch = (url, opts) => {
+                if (String(url).includes('/suppliers/status/')) {
+                    const isDone = window.__detailState === 'done';
+                    return Promise.resolve({
+                        ok: true,
+                        json: () => Promise.resolve({
+                            active_count: isDone ? 1 : 2,
+                            queued_count: 0,
+                            running_count: isDone ? 1 : 2,
+                            batch: {
+                                id: 'unrelated-batch',
+                                total: 9,
+                                queued: 6,
+                                running: 1,
+                                succeeded: 2,
+                                failed: 0,
+                                done: 2,
+                            },
+                            suppliers: [
+                                {
+                                    key: 'stall_shop',
+                                    job: {
+                                        status: isDone ? 'succeeded' : 'running',
+                                        label: isDone ? 'انجام شد' : 'در حال دریافت',
+                                    },
+                                }
+                            ],
+                        }),
+                    });
+                }
+                return origFetch(url, opts);
+            };
+            """)
+        detail_page.goto(f"{live_server.url}{_detail_url('stall_shop')}", wait_until="load")
+        detail_banner = detail_page.locator("[data-supplier-job-banner]")
+        expect(detail_banner).to_contain_text("در صف")
+        detail_page.clock.run_for(3_000)
+        expect(detail_banner).to_have_text("در حال دریافت")
+        assert "۹" not in (detail_banner.text_content() or "")
+
+        SupplierRefreshJob.objects.filter(pk=detail_job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        detail_page.evaluate("window.__detailState = 'done'")
+        with detail_page.expect_navigation(wait_until="load"):
+            detail_page.clock.run_for(3_000)
+    finally:
+        context.close()
+
+
+def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(open_panel):
+    from apps.catalog.models import SupplierItem, SupplierSettings
+
+    now = timezone.now()
+    SupplierSettings.objects.update_or_create(
+        id=1, defaults={"usdt_rate_toman": Decimal("100000"), "mirrored_rate_synced": True}
+    )
+    snap = SupplierSnapshot.objects.create(
+        key="copy-shop",
+        display_name="Copy Shop",
+        currency="MIXED",
+        item_count=2,
+        fetched_at=now,
+        items_synced_at=now,
+    )
+    SupplierItem.objects.bulk_create(
+        [
+            SupplierItem(
+                supplier=snap,
+                product_id="usd-10",
+                source_index=0,
+                name="GPT Pro | Official 1M",
+                search_text="gpt pro official 1m usd-10",
+                product_type="account",
+                price_amount=Decimal("10.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("10.00"),
+                stock_status="in_stock",
+                available=5,
+                section_key="chatgpt",
+            ),
+            SupplierItem(
+                supplier=snap,
+                product_id="vnd-120k",
+                source_index=1,
+                name="Spotify Local VND",
+                search_text="spotify local vnd vnd-120k",
+                product_type="account",
+                price_amount=Decimal("120000"),
+                price_currency="VND",
+                usd_equivalent_price=None,
+                stock_status="in_stock",
+                available=3,
+                section_key="streaming_media",
+            ),
+        ]
+    )
+
+    for url in (
+        reverse("admin:catalog_product_supplier_offers"),
+        _detail_url("copy-shop"),
+    ):
+        page = open_panel(url)
+        page.context.add_init_script("""
+            window.__copied = [];
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: { writeText: async (text) => { window.__copied.push(text); } },
+            });
+            """)
+        page.goto(page.url, wait_until="load")
+
+        usd_card = page.locator("article.supplier-item", has_text="GPT Pro | Official 1M")
+        usd_card.locator("details.supplier-details summary").click()
+        copy_btn = usd_card.locator("[data-supplier-copy-summary]")
+        expect(copy_btn).to_be_visible()
+
+        # 1. Saved rate (100,000): visible and copied both show ۱,۰۰۰,۰۰۰ تومان.
+        expect(usd_card.locator("[data-supplier-estimate]")).to_have_text("۱,۰۰۰,۰۰۰ تومان")
+        copy_btn.click()
+        copied = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00 (۱,۰۰۰,۰۰۰ تومان)" in copied
+        assert "GPT Pro | Official 1M" in copied
+
+        # 2. Unsaved rate edit (120,000): copied summary must match visible ۱,۲۰۰,۰۰۰ تومان.
+        page.locator("#supplier-usdt-rate").fill("120,000")
+        expect(usd_card.locator("[data-supplier-estimate]")).to_have_text("۱,۲۰۰,۰۰۰ تومان")
+        copy_btn.click()
+        copied_updated = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00 (۱,۲۰۰,۰۰۰ تومان)" in copied_updated
+        assert "۱,۰۰۰,۰۰۰" not in copied_updated
+
+        # 3. Unsaved cleared rate: copied summary uses native USD price without stale toman.
+        page.locator("#supplier-usdt-rate").fill("")
+        copy_btn.click()
+        copied_cleared = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00" in copied_cleared
+        assert "تومان" not in copied_cleared
+
+        # 4. Unsaved invalid rate: copied summary uses native USD price without error text.
+        page.locator("#supplier-usdt-rate").fill("not-a-rate")
+        copy_btn.click()
+        copied_invalid = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00" in copied_invalid
+        assert "تومان" not in copied_invalid
+        assert "معتبر نیست" not in copied_invalid
+
+        # 5. Non-USD item copies native VND price cleanly.
+        vnd_card = page.locator("article.supplier-item", has_text="Spotify Local VND")
+        vnd_card.locator("details.supplier-details summary").click()
+        vnd_card.locator("[data-supplier-copy-summary]").click()
+        copied_vnd = page.evaluate("window.__copied.at(-1)")
+        assert "120,000 VND" in copied_vnd
+        assert "تومان" not in copied_vnd

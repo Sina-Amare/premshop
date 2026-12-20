@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -164,6 +165,24 @@ def _require_owner(request: HttpRequest) -> None:
         raise PermissionDenied
 
 
+_BATCH_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _clean_batch_id(raw: str) -> str:
+    candidate = (raw or "").strip().lower()
+    return candidate if _BATCH_ID_RE.fullmatch(candidate) else ""
+
+
+def _with_batch_param(url: str, batch_id: str) -> str:
+    cleaned = _clean_batch_id(batch_id)
+    if not cleaned:
+        return url
+    parts = urlsplit(url)
+    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=False) if k != "batch"]
+    params.append(("batch", cleaned))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
+
+
 def _safe_return_url(raw: str, *, fallback: str) -> str:
     candidate = (raw or "").strip()
     if not candidate:
@@ -180,7 +199,11 @@ def _safe_return_url(raw: str, *, fallback: str) -> str:
 
 def _read_filters(request: HttpRequest, *, default_sort: str = "supplier") -> dict[str, str]:
     section = request.GET.get("section", "all").strip()
-    if section != "all" and section not in supplier_feed.SECTION_LABELS:
+    if (
+        section != "all"
+        and section not in supplier_feed.SECTION_LABELS
+        and section not in supplier_feed.LEGACY_SECTION_ALIASES
+    ):
         section = "all"
     stock = request.GET.get("stock", "all").strip()
     if stock not in STOCK_FILTER_KEYS:
@@ -267,10 +290,17 @@ def _rate_i18n_payload() -> dict[str, Any]:
             "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود و با تایپ عدد تخمین دلاری/تتری در لحظه به‌روز می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
         ),
         "showingPattern": gettext("نمایش %(shown)s از %(total)s محصول"),
+        "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
+        "batchProgressPattern": gettext("در حال بروزرسانی · %(done)s از %(total)s انجام شد"),
+        "pollErrorText": gettext("بررسی خودکار وضعیت متوقف شد."),
+        "pollRetryLabel": gettext("بررسی دوباره"),
+        "pickerAllLabel": gettext("همه‌ی تأمین‌کننده‌ها"),
+        "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
         "itemUnit": gettext("محصول"),
         "availUnit": gettext("در دسترس"),
         "copied": gettext("کپی شد"),
         "copyLabel": gettext("کپی شناسه"),
+        "copySummaryLabel": gettext("کپی خلاصه"),
         "english": formatting.panel_is_english(),
         "maxRate": supplier_feed.SupplierSnapshot.MAX_USDT_RATE_TOMAN,
     }
@@ -371,6 +401,18 @@ def _decorate_item(item: dict[str, Any]) -> dict[str, Any]:
             supplier_feed.CHANGE_KIND_LABELS.get(item["change_hint"], "")
         )
         item["change_hint_tone"] = CHANGE_TONES.get(item["change_hint"], "neutral")
+    prefix_parts = [item["name"], item["supplier_label"], item["price_display"]]
+    suffix_parts = [item["stock_label"], item["warranty_label"], f"ID: {item['product_id']}"]
+    copy_prefix = " | ".join(part for part in prefix_parts if part)
+    copy_suffix = " | ".join(part for part in suffix_parts if part)
+    item["copy_summary_prefix"] = copy_prefix
+    item["copy_summary_suffix"] = copy_suffix
+    priced_prefix = (
+        f"{copy_prefix} ({item['estimated_toman_display']})"
+        if item.get("estimated_toman_display")
+        else copy_prefix
+    )
+    item["copy_summary"] = f"{priced_prefix} | {copy_suffix}" if copy_suffix else priced_prefix
     return item
 
 
@@ -393,7 +435,7 @@ def _build_groups(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         groups.append(
             {
                 "key": key,
-                "label": str(supplier_feed.SECTION_LABELS.get(key, key)),
+                "label": supplier_feed.section_label_for(key),
                 "count": len(sec_items),
                 "available_count": in_stock,
                 "min_price_display": (
@@ -448,6 +490,14 @@ def _supplier_card_data(
     freshness = supplier_feed.supplier_freshness_state(snapshot, now=now)
     item_count = int(getattr(snapshot, "_active_count", snapshot.item_count) or 0)
     avail_count = int(getattr(snapshot, "_avail_count", 0) or 0)
+    if not api_connected:
+        status_bucket = "manual"
+    elif snapshot.last_error_code or freshness == "never":
+        status_bucket = "attention"
+    elif freshness == "stale":
+        status_bucket = "stale"
+    else:
+        status_bucket = "fresh"
     return {
         "index": index,
         "key": snapshot.key,
@@ -468,9 +518,15 @@ def _supplier_card_data(
         "item_count": item_count,
         "available_count": avail_count,
         "fetched_at": snapshot.fetched_at,
+        "fetched_ts": int(snapshot.fetched_at.timestamp()) if snapshot.fetched_at else 0,
         "freshness": freshness,
         "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
         "freshness_tone": FRESHNESS_TONES.get(freshness, "neutral"),
+        "status_bucket": status_bucket,
+        "has_error": bool(snapshot.last_error_code),
+        "search_blob": supplier_feed.fold_for_match(
+            f"{snapshot.label} {snapshot.key} {snapshot.handle} {snapshot.external_id} {snapshot.notes}"
+        ),
         "wallet_balance_display": supplier_feed.format_wallet_balance(snapshot),
         "wallet_balance_updated_at": snapshot.wallet_balance_updated_at,
         "wallet_checked_at": snapshot.wallet_checked_at,
@@ -495,7 +551,18 @@ def _supplier_card_data(
         "detail_url": reverse(
             "admin:catalog_product_supplier_detail", kwargs={"supplier_key": snapshot.key}
         ),
+        "refresh_one_url": reverse(
+            "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": snapshot.key}
+        ),
     }
+
+
+def _status_url_and_batch(request: HttpRequest) -> tuple[str, dict[str, Any] | None]:
+    batch = _batch_summary(request.GET.get("batch", ""))
+    base_status = reverse("admin:catalog_product_supplier_status")
+    if batch is not None and (batch["queued"] + batch["running"] > 0):
+        return f"{base_status}?{urlencode({'batch': batch['id']})}", batch
+    return base_status, None
 
 
 def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
@@ -582,7 +649,31 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     rate_input_value = (
         formatting.panel_toman(saved_rate, with_unit=False) if saved_rate is not None else ""
     )
+    status_url, batch_summary = _status_url_and_batch(request)
     dir_url = reverse("admin:catalog_product_supplier")
+    fresh_count = sum(1 for c in cards if c["status_bucket"] == "fresh")
+    attention_count = sum(1 for c in cards if c["status_bucket"] == "attention")
+    stale_count = sum(1 for c in cards if c["status_bucket"] == "stale")
+    manual_count = sum(1 for c in cards if c["status_bucket"] == "manual")
+    connected_cards = [c for c in cards if c["api_connected"]]
+    failed_connected_count = sum(
+        1 for c in connected_cards if c["has_error"] or c["fetched_at"] is None
+    ) + len(pending_slots)
+    overview = {
+        "total_suppliers": len(cards),
+        "connected_count": len(connected_cards),
+        "fresh_count": fresh_count,
+        "attention_count": attention_count,
+        "stale_count": stale_count,
+        "manual_count": manual_count,
+        "failed_connected_count": failed_connected_count,
+        "total_offers": sum(c["item_count"] for c in cards),
+        "total_available": sum(c["available_count"] for c in cards),
+        "wallet_totals_display": supplier_feed.aggregate_wallet_balances(suppliers),
+    }
+    has_active_jobs = bool(active_jobs) or bool(
+        batch_summary and (batch_summary["queued"] + batch_summary["running"] > 0)
+    )
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
@@ -590,11 +681,14 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "nav_tabs": _supplier_nav_tabs("directory"),
         "suppliers": cards,
         "supplier_count": len(cards),
+        "overview": overview,
         "pending_slots": pending_slots,
         "configured_count": len(configured_keys),
-        "has_active_jobs": bool(active_jobs),
-        "status_url": reverse("admin:catalog_product_supplier_status"),
+        "has_active_jobs": has_active_jobs,
+        "batch_summary": batch_summary,
+        "status_url": status_url,
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
+        "retry_failed_url": reverse("admin:catalog_product_supplier_retry_failed"),
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "offers_url": reverse("admin:catalog_product_supplier_offers"),
         "changes_url": reverse("admin:catalog_product_supplier_changes"),
@@ -644,7 +738,7 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
         return HttpResponseNotAllowed(["POST"])
     fallback = reverse("admin:catalog_product_supplier")
     target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
-    _batch_id, queued, skipped = supplier_feed.enqueue_all_configured_refreshes()
+    batch_id, queued, skipped = supplier_feed.enqueue_all_configured_refreshes()
     if not queued and not skipped:
         messages.error(request, supplier_feed.error_message("not_configured"))
         return redirect(target)
@@ -662,7 +756,97 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
             )
             % {"count": formatting.to_panel_digits(len(skipped))},
         )
+    return redirect(_with_batch_param(target, batch_id) if queued else target)
+
+
+def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
+    """Enqueue background refreshes only for configured suppliers that errored or never fetched."""
+    _require_owner(request)
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    fallback = reverse("admin:catalog_product_supplier")
+    target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
+    if not queued and not skipped:
+        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."))
+        return redirect(target)
+    if queued:
+        messages.success(
+            request,
+            gettext("تلاش مجدد برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            % {"count": formatting.to_panel_digits(len(queued))},
+        )
+    if skipped:
+        messages.warning(
+            request,
+            gettext(
+                "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+            )
+            % {"count": formatting.to_panel_digits(len(skipped))},
+        )
+    return redirect(_with_batch_param(target, batch_id) if queued else target)
+
+
+def supplier_refresh_one_view(
+    admin_instance: Any, request: HttpRequest, *, supplier_key: str
+) -> HttpResponse:
+    """Enqueue a background refresh for one supplier directly from the directory."""
+    _require_owner(request)
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    fallback = reverse("admin:catalog_product_supplier")
+    target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    try:
+        supplier_feed.enqueue_supplier_refresh(supplier_key)
+    except supplier_feed.SupplierFeedError as exc:
+        messages.error(
+            request,
+            supplier_feed.error_message(exc.code, wait_seconds=exc.wait_seconds),
+        )
+    else:
+        messages.success(
+            request,
+            gettext("بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+        )
     return redirect(target)
+
+
+def _batch_summary(batch_id: str) -> dict[str, Any] | None:
+    cleaned = _clean_batch_id(batch_id)
+    if not cleaned:
+        latest_active = (
+            SupplierRefreshJob.objects.filter(
+                status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
+            )
+            .exclude(batch_id="")
+            .order_by("-queued_at", "-id")
+            .values_list("batch_id", flat=True)
+            .first()
+        )
+        cleaned = _clean_batch_id(latest_active or "")
+    if not cleaned:
+        return None
+    counts_by_status = {
+        row["status"]: int(row["total"])
+        for row in SupplierRefreshJob.objects.filter(batch_id=cleaned)
+        .values("status")
+        .annotate(total=Count("id"))
+    }
+    if not counts_by_status:
+        return None
+    queued = counts_by_status.get(SupplierRefreshJob.Status.QUEUED, 0)
+    running = counts_by_status.get(SupplierRefreshJob.Status.RUNNING, 0)
+    succeeded = counts_by_status.get(SupplierRefreshJob.Status.SUCCEEDED, 0)
+    failed = counts_by_status.get(SupplierRefreshJob.Status.FAILED, 0)
+    return {
+        "id": cleaned,
+        "total": queued + running + succeeded + failed,
+        "queued": queued,
+        "running": running,
+        "succeeded": succeeded,
+        "failed": failed,
+        "done": succeeded + failed,
+    }
 
 
 def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
@@ -676,18 +860,22 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
             "avatar_data", "items", "notes", "last_diff_summary"
         ).order_by("sort_order", "id")
     )
-    latest_jobs: dict[int, SupplierRefreshJob] = {}
-    for row in SupplierRefreshJob.objects.order_by("-queued_at", "-id")[:100]:
-        latest_jobs.setdefault(row.supplier_id, row)
-    active_count = 0
+    latest_jobs = {
+        row.supplier_id: row
+        for row in SupplierRefreshJob.objects.order_by("supplier_id", "-queued_at", "-id").distinct(
+            "supplier_id"
+        )
+    }
+    queued_count = 0
+    running_count = 0
     payload_suppliers: list[dict[str, Any]] = []
     for snap in snapshots:
         job = latest_jobs.get(snap.pk)
-        if job is not None and job.status in (
-            SupplierRefreshJob.Status.QUEUED,
-            SupplierRefreshJob.Status.RUNNING,
-        ):
-            active_count += 1
+        if job is not None:
+            if job.status == SupplierRefreshJob.Status.QUEUED:
+                queued_count += 1
+            elif job.status == SupplierRefreshJob.Status.RUNNING:
+                running_count += 1
         freshness = supplier_feed.supplier_freshness_state(snap, now=now)
         payload_suppliers.append(
             {
@@ -730,7 +918,18 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
                 ),
             }
         )
-    return _private(JsonResponse({"active_count": active_count, "suppliers": payload_suppliers}))
+    batch = _batch_summary(request.GET.get("batch", ""))
+    return _private(
+        JsonResponse(
+            {
+                "active_count": queued_count + running_count,
+                "queued_count": queued_count,
+                "running_count": running_count,
+                "batch": batch,
+                "suppliers": payload_suppliers,
+            }
+        )
+    )
 
 
 def supplier_catalog_view(
@@ -854,11 +1053,14 @@ def supplier_catalog_view(
         )
         stats = {k: int(v or 0) for k, v in agg.items()}
         product_types = sorted(
-            str(pt)
-            for pt in SupplierItem.objects.filter(supplier=snapshot, is_active=True)
-            .exclude(product_type="")
-            .values_list("product_type", flat=True)
-            .distinct()
+            {
+                str(pt)
+                for pt in SupplierItem.objects.filter(supplier=snapshot, is_active=True)
+                .exclude(product_type="")
+                .order_by("product_type")
+                .values_list("product_type", flat=True)
+                .distinct()
+            }
         )
 
     type_options = [
@@ -986,6 +1188,7 @@ def supplier_catalog_view(
     pagination_base = urlencode(
         {k: v for k, v in filters.items() if v and v != _FILTER_DEFAULTS.get(k, "")}
     )
+    status_url, batch_summary = _status_url_and_batch(request)
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
@@ -1002,7 +1205,8 @@ def supplier_catalog_view(
         "supplier_monogram": snapshot.monogram if snapshot is not None else "SP",
         "directory_url": reverse("admin:catalog_product_supplier"),
         "detail_url": base_url,
-        "status_url": reverse("admin:catalog_product_supplier_status"),
+        "status_url": status_url,
+        "batch_summary": batch_summary,
         "changes_url": f"{reverse('admin:catalog_product_supplier_changes')}?{urlencode({'supplier': supplier_key})}",
         "kind_choices": SupplierSnapshot.Kind.choices,
         "profile_values": profile_values,
@@ -1102,28 +1306,95 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     selected_suppliers = [key for key in request.GET.getlist("supplier") if key in valid_keys]
     filters = _read_filters(request, default_sort="cheapest_available")
 
+    distinct_currencies = sorted(
+        {
+            str(cur).strip().upper()
+            for cur in SupplierItem.objects.filter(is_active=True)
+            .exclude(price_currency="")
+            .order_by("price_currency")
+            .values_list("price_currency", flat=True)
+            .distinct()
+        }
+    )
+    currency_options: list[tuple[str, Any]] = [("all", _("همه‌ی واحدهای پول"))]
+    if any(c in supplier_feed.USD_EQUIVALENT_CURRENCIES for c in distinct_currencies):
+        currency_options.append(("usd_group", _("دلار و تتر (USD / USDT)")))
+    for code in distinct_currencies:
+        currency_options.append((code, code))
+    valid_currency_keys = {k for k, _ in currency_options}
+    raw_currency = request.GET.get("currency", "all").strip()
+    currency_filter = (
+        raw_currency
+        if raw_currency in valid_currency_keys
+        else (raw_currency.upper() if raw_currency.upper() in valid_currency_keys else "all")
+    )
+    raw_min_usd = supplier_feed.sanitize_query_text(request.GET.get("min_usd", ""), max_len=32)
+    raw_max_usd = supplier_feed.sanitize_query_text(request.GET.get("max_usd", ""), max_len=32)
+    min_usd_dec: Decimal | None = None
+    max_usd_dec: Decimal | None = None
+    min_usd_invalid = False
+    max_usd_invalid = False
+    price_errors: list[str] = []
+    try:
+        min_usd_dec = supplier_feed.parse_usd_bound(raw_min_usd)
+    except ValidationError as exc:
+        min_usd_invalid = True
+        price_errors.extend(exc.messages)
+    try:
+        max_usd_dec = supplier_feed.parse_usd_bound(raw_max_usd)
+    except ValidationError as exc:
+        max_usd_invalid = True
+        for msg in exc.messages:
+            if msg not in price_errors:
+                price_errors.append(msg)
+    price_filter_error = " ".join(price_errors)
+    fresh_only = request.GET.get("fresh", "").strip() == "1"
+    filters["currency"] = currency_filter
+    filters["min_usd"] = (
+        raw_min_usd
+        if min_usd_invalid
+        else (supplier_feed._trim_decimal_str(min_usd_dec) if min_usd_dec is not None else "")
+    )
+    filters["max_usd"] = (
+        raw_max_usd
+        if max_usd_invalid
+        else (supplier_feed._trim_decimal_str(max_usd_dec) if max_usd_dec is not None else "")
+    )
+    filters["fresh"] = "1" if fresh_only else ""
+
     product_types = sorted(
-        str(pt)
-        for pt in SupplierItem.objects.filter(is_active=True)
-        .exclude(product_type="")
-        .values_list("product_type", flat=True)
-        .distinct()
+        {
+            str(pt)
+            for pt in SupplierItem.objects.filter(is_active=True)
+            .exclude(product_type="")
+            .order_by("product_type")
+            .values_list("product_type", flat=True)
+            .distinct()
+        }
     )
     type_options = [
         ("all", _("همه‌ی نوع‌ها")),
         *[(pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt))) for pt in product_types],
     ]
 
-    qs, section_counts = supplier_feed.query_supplier_items(
-        supplier_keys=selected_suppliers if selected_suppliers else None,
-        section=filters["section"],
-        q=filters["q"],
-        stock=filters["stock"],
-        warranty=filters["warranty"],
-        product_type=filters["type"],
-        sort=filters["sort"],
-        now=now,
-    )
+    if price_filter_error:
+        qs = SupplierItem.objects.none()
+        section_counts: dict[str, int] = {}
+    else:
+        qs, section_counts = supplier_feed.query_supplier_items(
+            supplier_keys=selected_suppliers if selected_suppliers else None,
+            section=filters["section"],
+            q=filters["q"],
+            stock=filters["stock"],
+            warranty=filters["warranty"],
+            product_type=filters["type"],
+            currency=currency_filter,
+            min_usd=min_usd_dec,
+            max_usd=max_usd_dec,
+            fresh_only=fresh_only,
+            sort=filters["sort"],
+            now=now,
+        )
     paginator = Paginator(qs, PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
     saved_rate = supplier_feed.get_shared_usdt_rate()
@@ -1134,11 +1405,18 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
 
     base_url = reverse("admin:catalog_product_supplier_offers")
     base_params_list: list[tuple[str, str]] = [("supplier", key) for key in selected_suppliers]
+    offer_defaults = {
+        **_FILTER_DEFAULTS,
+        "sort": "cheapest_available",
+        "currency": "all",
+        "min_usd": "",
+        "max_usd": "",
+        "fresh": "",
+    }
     for k, v in filters.items():
         if k == "section":
             continue
-        default_val = "cheapest_available" if k == "sort" else _FILTER_DEFAULTS.get(k, "")
-        if v and v != default_val:
+        if v and v != offer_defaults.get(k, ""):
             base_params_list.append((k, v))
 
     section_pills: list[dict[str, Any]] = [
@@ -1174,6 +1452,8 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         {
             "key": sup.key,
             "label": sup.label,
+            "handle": sup.handle,
+            "search_blob": supplier_feed.fold_for_match(f"{sup.label} {sup.key} {sup.handle}"),
             "selected": sup.key in selected_suppliers,
             "freshness": supplier_feed.supplier_freshness_state(sup, now=now),
             "freshness_label": str(
@@ -1182,7 +1462,14 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         }
         for sup in all_suppliers
     ]
+    selected_supplier_chips = [
+        {"key": ch["key"], "label": ch["label"]} for ch in supplier_choices if ch["selected"]
+    ]
     active_jobs = _active_jobs_by_supplier()
+    status_url, batch_summary = _status_url_and_batch(request)
+    has_active_jobs = bool(active_jobs) or bool(
+        batch_summary and (batch_summary["queued"] + batch_summary["running"] > 0)
+    )
     has_active_filters = bool(
         selected_suppliers
         or filters["section"] != "all"
@@ -1190,6 +1477,10 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         or filters["stock"] != "all"
         or filters["warranty"] != "all"
         or filters["type"] != "all"
+        or filters["currency"] != "all"
+        or filters["min_usd"]
+        or filters["max_usd"]
+        or fresh_only
         or filters["sort"] != "cheapest_available"
     )
     rate_input_value = (
@@ -1210,17 +1501,23 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         "base_url": base_url,
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
-        "status_url": reverse("admin:catalog_product_supplier_status"),
+        "status_url": status_url,
+        "batch_summary": batch_summary,
         "return_url": f"{base_url}?{pagination_base}" if pagination_base else base_url,
         "configured_count": len(supplier_feed.list_configured_keys()),
-        "has_active_jobs": bool(active_jobs),
+        "has_active_jobs": has_active_jobs,
         "supplier_choices": supplier_choices,
         "selected_suppliers": selected_suppliers,
+        "selected_supplier_chips": selected_supplier_chips,
         "section_pills": section_pills,
         "filters": filters,
+        "price_filter_error": price_filter_error,
+        "min_usd_invalid": min_usd_invalid,
+        "max_usd_invalid": max_usd_invalid,
         "has_active_filters": has_active_filters,
         "sort_options": OFFER_SORT_OPTIONS,
         "stock_options": STOCK_FILTER_OPTIONS,
+        "currency_options": currency_options,
         "warranty_options": [
             ("all", _("همه‌ی وضعیت‌های گارانتی")),
             *[
@@ -1256,7 +1553,11 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     if kind not in CHANGE_KIND_KEYS:
         kind = "all"
     section = request.GET.get("section", "all").strip()
-    if section != "all" and section not in supplier_feed.SECTION_LABELS:
+    if (
+        section != "all"
+        and section not in supplier_feed.SECTION_LABELS
+        and section not in supplier_feed.LEGACY_SECTION_ALIASES
+    ):
         section = "all"
     days_raw = request.GET.get("days", "all").strip()
     if days_raw not in CHANGE_DAYS_KEYS:
@@ -1305,9 +1606,7 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                 ),
                 "product_id": row.product_id,
                 "item_name": row.item_name,
-                "section_label": str(
-                    supplier_feed.SECTION_LABELS.get(row.section_key, row.section_key)
-                ),
+                "section_label": supplier_feed.section_label_for(row.section_key),
                 "kind": row.kind,
                 "kind_label": str(supplier_feed.CHANGE_KIND_LABELS.get(row.kind, row.kind)),
                 "kind_tone": CHANGE_TONES.get(row.kind, "neutral"),
@@ -1345,6 +1644,19 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         params_list.append(("product_id", product_id))
     base_url = reverse("admin:catalog_product_supplier_changes")
 
+    supplier_choices = [
+        {
+            "key": sup.key,
+            "label": sup.label,
+            "handle": sup.handle,
+            "search_blob": supplier_feed.fold_for_match(f"{sup.label} {sup.key} {sup.handle}"),
+            "selected": sup.key in selected_suppliers,
+        }
+        for sup in all_suppliers
+    ]
+    selected_supplier_chips = [
+        {"key": ch["key"], "label": ch["label"]} for ch in supplier_choices if ch["selected"]
+    ]
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
@@ -1355,10 +1667,9 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         "matched_count": paginator.count,
         "pagination_base": urlencode(params_list),
         "base_url": base_url,
-        "supplier_choices": [
-            {"key": sup.key, "label": sup.label, "selected": sup.key in selected_suppliers}
-            for sup in all_suppliers
-        ],
+        "supplier_choices": supplier_choices,
+        "selected_suppliers": selected_suppliers,
+        "selected_supplier_chips": selected_supplier_chips,
         "kind_options": CHANGE_KIND_OPTIONS,
         "days_options": CHANGE_DAYS_OPTIONS,
         "section_options": [

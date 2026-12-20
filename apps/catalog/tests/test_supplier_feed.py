@@ -2315,6 +2315,14 @@ class TestMultiSupplierPanelViews:
         post_urls = [
             (reverse("admin:catalog_product_supplier_rate"), {"usdt_rate": "95000"}),
             (reverse("admin:catalog_product_supplier_refresh_all"), {}),
+            (reverse("admin:catalog_product_supplier_retry_failed"), {}),
+            (
+                reverse(
+                    "admin:catalog_product_supplier_refresh_one",
+                    kwargs={"supplier_key": "primary"},
+                ),
+                {},
+            ),
         ]
 
         # Anonymous redirects to panel login.
@@ -2459,3 +2467,702 @@ class TestMultiSupplierPanelViews:
         assert ids_p1.isdisjoint(ids_p2)
         assert len(ids_p1 | ids_p2) == 65
         assert "تأییدنشده (خطای آخرین بروزرسانی)" in p1.content.decode()
+
+
+class TestExpandedCategoriesAndMigration:
+    @pytest.mark.parametrize(
+        "title,upstream_cat,expected",
+        [
+            ("ChatGPT Plus 1 Month Private", "", "chatgpt"),
+            ("Claude Pro 1M Account", "", "claude"),
+            ("Gemini Pro 1 Year Student", "", "google_ai"),
+            ("OpenAI API Key $100 Tier 3", "", "ai_api_credits"),
+            ("Claude API Credit $50 Console", "", "ai_api_credits"),
+            ("OpenRouter $25 Balance", "", "ai_api_credits"),
+            ("Vertex AI Credit $300 Account", "", "ai_api_credits"),
+            ("DeepSeek API Relay Key", "", "ai_api_credits"),
+            ("Adobe Creative Cloud All Apps", "", "design_editing"),
+            ("CapCut Pro 1 Month", "", "design_editing"),
+            ("Canva Pro Team Invite", "", "design_editing"),
+            ("Figma Professional Edu", "", "design_editing"),
+            ("Netflix 4K UHD 1 Month", "", "streaming_media"),
+            ("Spotify Premium Individual 12M", "", "streaming_media"),
+            ("YouTube Premium Family Slot", "", "streaming_media"),
+            ("Steam Wallet $20 Global Gift Card", "", "gaming_giftcards"),
+            ("Xbox Game Pass Ultimate 3 Months", "", "gaming_giftcards"),
+            ("PlayStation Plus Deluxe 12M", "", "gaming_giftcards"),
+            ("Roblox 800 Robux Code", "", "gaming_giftcards"),
+            ("Apple Gift Card $15 US iTunes", "", "gaming_giftcards"),
+            ("SheerID Student Verification Link", "", "verification_student"),
+            ("K12 Teacher Verify Service", "", "verification_student"),
+            ("UNiDAYS Verified Student Account", "", "verification_student"),
+            ("Edu Mail .edu Fresh Inbox", "", "verification_student"),
+            # Generic item name falls back to upstream category.
+            ("Starter Bundle 1M", "Gaming & Gift Cards", "gaming_giftcards"),
+            ("Monthly Pass VIP", "Streaming Entertainment", "streaming_media"),
+        ],
+    )
+    def test_classify_item_section_covers_new_categories(
+        self, title: str, upstream_cat: str, expected: str
+    ) -> None:
+        from apps.catalog import supplier_feed
+
+        assert supplier_feed.classify_item_section(title, upstream_cat) == expected
+        assert expected in supplier_feed.SECTION_LABELS
+        assert "editing_media" not in supplier_feed.SECTION_LABELS
+
+    @pytest.mark.django_db
+    def test_legacy_editing_media_section_filter_matches_split_sections(self, client: Any) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog import supplier_feed
+        from apps.catalog.models import SupplierItem, SupplierItemChange, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="legacy-sec",
+            display_name="Shop Legacy",
+            currency="USD",
+            item_count=3,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="cap-1",
+                    source_index=0,
+                    name="CapCut Pro 1M",
+                    search_text="capcut pro 1m cap-1",
+                    product_type="account",
+                    price_amount=Decimal("2.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("2.00"),
+                    stock_status="in_stock",
+                    available=5,
+                    section_key="design_editing",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="nf-1",
+                    source_index=1,
+                    name="Netflix 4K 1M",
+                    search_text="netflix 4k 1m nf-1",
+                    product_type="account",
+                    price_amount=Decimal("3.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("3.00"),
+                    stock_status="in_stock",
+                    available=4,
+                    section_key="streaming_media",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="vpn-1",
+                    source_index=2,
+                    name="NordVPN 1Y",
+                    search_text="nordvpn 1y vpn-1",
+                    product_type="account",
+                    price_amount=Decimal("4.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("4.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="vpn_security",
+                ),
+            ]
+        )
+        SupplierItemChange.objects.bulk_create(
+            [
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="cap-1",
+                    item_name="CapCut Pro 1M",
+                    section_key="design_editing",
+                    kind=SupplierItemChange.Kind.PRICE_DROP,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="nf-1",
+                    item_name="Netflix 4K 1M",
+                    section_key="streaming_media",
+                    kind=SupplierItemChange.Kind.RESTOCKED,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="vpn-1",
+                    item_name="NordVPN 1Y",
+                    section_key="vpn_security",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+            ]
+        )
+
+        qs, _counts = supplier_feed.query_supplier_items(section="editing_media", now=now)
+        assert {it.product_id for it in qs} == {"cap-1", "nf-1"}
+
+        chg_qs = supplier_feed.query_supplier_changes(section="editing_media")
+        assert {c.product_id for c in chg_qs} == {"cap-1", "nf-1"}
+
+        owner = User.objects.create_superuser("legacy-sec@example.test", phone="09120000399")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        offers_resp = client.get(
+            reverse("admin:catalog_product_supplier_offers"), {"section": "editing_media"}
+        )
+        assert offers_resp.status_code == 200
+        assert {o["product_id"] for o in offers_resp.context["offers"]} == {"cap-1", "nf-1"}
+
+        changes_resp = client.get(
+            reverse("admin:catalog_product_supplier_changes"), {"section": "editing_media"}
+        )
+        assert changes_resp.status_code == 200
+        assert {c["product_id"] for c in changes_resp.context["changes"]} == {"cap-1", "nf-1"}
+
+    @pytest.mark.django_db
+    def test_reclassify_migration_forward_and_reverse_preserves_rows(self) -> None:
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        from apps.catalog.models import SupplierItem, SupplierItemChange, SupplierSnapshot
+
+        mig = importlib.import_module("apps.catalog.migrations.0059_reclassify_supplier_sections")
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="mig-sec",
+            display_name="Shop Mig",
+            currency="USD",
+            item_count=5,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        items = SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-adobe",
+                    source_index=0,
+                    name="Adobe Photoshop CC",
+                    search_text="adobe photoshop cc p-adobe",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    section_key="editing_media",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-spotify",
+                    source_index=1,
+                    name="Spotify Premium 1M",
+                    search_text="spotify premium 1m p-spotify",
+                    product_type="account",
+                    price_amount=Decimal("1.50"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("1.50"),
+                    stock_status="in_stock",
+                    section_key="editing_media",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-steam",
+                    source_index=2,
+                    name="Steam Gift Card $20",
+                    search_text="steam gift card $20 p-steam",
+                    product_type="code",
+                    price_amount=Decimal("19.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("19.00"),
+                    stock_status="in_stock",
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-api",
+                    source_index=3,
+                    name="OpenRouter API Credit $10",
+                    search_text="openrouter api credit $10 p-api",
+                    product_type="code",
+                    price_amount=Decimal("10.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("10.00"),
+                    stock_status="in_stock",
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-sheer",
+                    source_index=4,
+                    name="SheerID Student Verification",
+                    search_text="sheerid student verification p-sheer",
+                    product_type="manual",
+                    price_amount=Decimal("3.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("3.00"),
+                    stock_status="manual",
+                    section_key="other",
+                ),
+            ]
+        )
+        assert len(items) == 5
+        SupplierItemChange.objects.bulk_create(
+            [
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="p-adobe",
+                    item_name="Adobe Photoshop CC",
+                    section_key="editing_media",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="p-spotify",
+                    item_name="Spotify Premium 1M",
+                    section_key="editing_media",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="p-steam",
+                    item_name="Steam Gift Card $20",
+                    section_key="other",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+            ]
+        )
+
+        # Forward
+        mig._reclassify_forward(django_apps, None)
+        by_pid = {
+            row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
+        }
+        assert by_pid == {
+            "p-adobe": "design_editing",
+            "p-spotify": "streaming_media",
+            "p-steam": "gaming_giftcards",
+            "p-api": "ai_api_credits",
+            "p-sheer": "verification_student",
+        }
+        chg_by_pid = {
+            row.product_id: row.section_key
+            for row in SupplierItemChange.objects.filter(supplier=snap)
+        }
+        assert chg_by_pid == {
+            "p-adobe": "design_editing",
+            "p-spotify": "streaming_media",
+            "p-steam": "gaming_giftcards",
+        }
+
+        # Reverse -> back to pre-0058 keys cleanly (zero orphaned section keys)
+        mig._reclassify_reverse(django_apps, None)
+        rev_by_pid = {
+            row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
+        }
+        assert rev_by_pid == {
+            "p-adobe": "editing_media",
+            "p-spotify": "editing_media",
+            "p-steam": "other",
+            "p-api": "other",
+            "p-sheer": "other",
+        }
+        rev_chg = {
+            row.product_id: row.section_key
+            for row in SupplierItemChange.objects.filter(supplier=snap)
+        }
+        assert rev_chg == {
+            "p-adobe": "editing_media",
+            "p-spotify": "editing_media",
+            "p-steam": "other",
+        }
+
+        # Forward again is idempotent
+        mig._reclassify_forward(django_apps, None)
+        again = {
+            row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
+        }
+        assert again == by_pid
+
+
+class TestPrePaginationOfferFiltersAndDirectoryOverview:
+    @pytest.mark.django_db
+    def test_currency_usd_range_and_fresh_only_filter_before_pagination(self, client: Any) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog import supplier_feed
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        fresh_sup = SupplierSnapshot.objects.create(
+            key="fresh-shop",
+            display_name="Fresh Shop",
+            currency="USD",
+            item_count=3,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        stale_sup = SupplierSnapshot.objects.create(
+            key="stale-shop",
+            display_name="Stale Shop",
+            currency="USDT",
+            item_count=1,
+            fetched_at=now - datetime.timedelta(hours=12),
+            items_synced_at=now - datetime.timedelta(hours=12),
+        )
+        errored_sup = SupplierSnapshot.objects.create(
+            key="err-shop",
+            display_name="Errored Shop",
+            currency="VND",
+            item_count=1,
+            fetched_at=now,
+            items_synced_at=now,
+            last_error_code="upstream_error",
+            last_error_at=now,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=fresh_sup,
+                    product_id="usd-5",
+                    source_index=0,
+                    name="ChatGPT Plus $5",
+                    search_text="chatgpt plus $5 usd-5",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    available=10,
+                    section_key="chatgpt",
+                    upstream_category="AI Tools",
+                ),
+                SupplierItem(
+                    supplier=fresh_sup,
+                    product_id="usd-25",
+                    source_index=1,
+                    name="Claude Pro $25",
+                    search_text="claude pro $25 usd-25",
+                    product_type="account",
+                    price_amount=Decimal("25.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("25.00"),
+                    stock_status="in_stock",
+                    available=4,
+                    section_key="claude",
+                ),
+                SupplierItem(
+                    supplier=fresh_sup,
+                    product_id="usdt-12-oos",
+                    source_index=2,
+                    name="ChatGPT Team $12",
+                    search_text="chatgpt team $12 usdt-12-oos",
+                    product_type="account",
+                    price_amount=Decimal("12.00"),
+                    price_currency="USDT",
+                    usd_equivalent_price=Decimal("12.00"),
+                    stock_status="out_of_stock",
+                    available=0,
+                    section_key="chatgpt",
+                ),
+                SupplierItem(
+                    supplier=stale_sup,
+                    product_id="usdt-8-stale",
+                    source_index=0,
+                    name="ChatGPT Stale $8",
+                    search_text="chatgpt stale $8 usdt-8-stale",
+                    product_type="account",
+                    price_amount=Decimal("8.00"),
+                    price_currency="USDT",
+                    usd_equivalent_price=Decimal("8.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="chatgpt",
+                ),
+                SupplierItem(
+                    supplier=errored_sup,
+                    product_id="vnd-100k",
+                    source_index=0,
+                    name="Spotify VND",
+                    search_text="spotify vnd vnd-100k",
+                    product_type="account",
+                    price_amount=Decimal("100000"),
+                    price_currency="VND",
+                    usd_equivalent_price=None,
+                    stock_status="in_stock",
+                    available=6,
+                    section_key="streaming_media",
+                ),
+            ]
+        )
+
+        # USD range [4, 15] must match usd-5, usdt-12-oos, usdt-8-stale (excludes $25 & VND)
+        qs, sec_counts = supplier_feed.query_supplier_items(
+            min_usd=Decimal("4"),
+            max_usd=Decimal("15"),
+            now=now,
+        )
+        assert {it.product_id for it in qs} == {"usd-5", "usdt-12-oos", "usdt-8-stale"}
+        assert sec_counts == {"chatgpt": 3}
+
+        # Currency filter for exact VND
+        qs_vnd, vnd_counts = supplier_feed.query_supplier_items(currency="VND", now=now)
+        assert {it.product_id for it in qs_vnd} == {"vnd-100k"}
+        assert vnd_counts == {"streaming_media": 1}
+
+        # fresh_only must match strictly fresh + no error + in_stock + not inferred OOS
+        qs_fresh, fresh_counts = supplier_feed.query_supplier_items(fresh_only=True, now=now)
+        assert {it.product_id for it in qs_fresh} == {"usd-5", "usd-25"}
+        assert fresh_counts == {"chatgpt": 1, "claude": 1}
+
+        # End-to-end Offers view applies filters before pagination & tolerates malformed bounds.
+        owner = User.objects.create_superuser("offers-filt@example.test", phone="09120000401")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        resp = client.get(
+            reverse("admin:catalog_product_supplier_offers"),
+            {"currency": "usd_group", "min_usd": "4", "max_usd": "10", "fresh": "1"},
+        )
+        assert resp.status_code == 200
+        assert resp.context["matched_count"] == 1
+        assert [o["product_id"] for o in resp.context["offers"]] == ["usd-5"]
+        assert "AI Tools" in resp.content.decode()
+
+        # Persian decimal separator (۱۲٫۵) and valid grouping filter accurately.
+        fa_resp = client.get(
+            reverse("admin:catalog_product_supplier_offers"),
+            {"min_usd": "۷٫۵", "max_usd": "۱۲٫۵"},
+        )
+        assert fa_resp.status_code == 200
+        assert not fa_resp.context["price_filter_error"]
+        assert {o["product_id"] for o in fa_resp.context["offers"]} == {
+            "usdt-8-stale",
+            "usdt-12-oos",
+        }
+
+        # Invalid grouping (1,5) or malformed bounds must show validation error and NEVER widen.
+        for bad_params, bad_field, echoed in (
+            ({"max_usd": "1,5"}, "max_usd_invalid", "1,5"),
+            ({"max_usd": "$"}, "max_usd_invalid", "$"),
+            ({"min_usd": "not-a-number", "max_usd": "-5"}, "min_usd_invalid", "not-a-number"),
+        ):
+            bad_resp = client.get(
+                reverse("admin:catalog_product_supplier_offers"),
+                bad_params,
+            )
+            assert bad_resp.status_code == 200
+            assert bad_resp.context["matched_count"] == 0
+            assert bad_resp.context["offers"] == []
+            assert bad_resp.context["price_filter_error"]
+            assert bad_resp.context[bad_field] is True
+            body = bad_resp.content.decode()
+            assert "data-price-filter-error" in body
+            assert 'aria-invalid="true"' in body
+            assert echoed in body
+
+    def test_parse_usd_bound_accepts_persian_decimals_and_rejects_bad_grouping(self) -> None:
+        from django.core.exceptions import ValidationError
+
+        from apps.catalog import supplier_feed
+
+        assert supplier_feed.parse_usd_bound("") is None
+        assert supplier_feed.parse_usd_bound("   ") is None
+        assert supplier_feed.parse_usd_bound("0") == Decimal("0.0000")
+        assert supplier_feed.parse_usd_bound("۱۲٫۵") == Decimal("12.5000")
+        assert supplier_feed.parse_usd_bound("۱۲.۵") == Decimal("12.5000")
+        assert supplier_feed.parse_usd_bound("$12.50") == Decimal("12.5000")
+        assert supplier_feed.parse_usd_bound("1,250.75") == Decimal("1250.7500")
+        assert supplier_feed.parse_usd_bound("۱٬۲۵۰٫۷۵") == Decimal("1250.7500")
+        assert supplier_feed.parse_usd_bound("0.0005") == Decimal("0.0005")
+
+        for bad in (
+            "1,5",
+            "۱٬۵",
+            "1,23",
+            "1,2345",
+            "1,234٬567",
+            ",500",
+            "-5",
+            "12.",
+            "۱۲٫",
+            ".5",
+            "12.12345",
+            "$",
+            "$   ",
+            "$$5",
+            "abc",
+            "1000001",
+        ):
+            with pytest.raises(ValidationError):
+                supplier_feed.parse_usd_bound(bad)
+
+    @pytest.mark.django_db
+    def test_directory_overview_aggregates_kpis_and_wallet_balances_per_currency(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        settings.SUPPLIER_CONNECTIONS = {
+            "sup_a": {
+                "profile_key": "sup_a",
+                "adapter": "flat_catalog_v1",
+                "products_url": "https://sup-a.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-a",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "sup_b": {
+                "profile_key": "sup_b",
+                "adapter": "flat_catalog_v1",
+                "products_url": "https://sup-b.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-b",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+
+        sup_a = SupplierSnapshot.objects.create(
+            key="sup_a",
+            display_name="Alpha Bot",
+            currency="USD",
+            item_count=2,
+            fetched_at=now,
+            items_synced_at=now,
+            wallet_balance_amount=Decimal("12.50"),
+            wallet_balance_currency="USD",
+        )
+        SupplierSnapshot.objects.create(
+            key="sup_b",
+            display_name="Beta Bot",
+            currency="VND",
+            item_count=0,
+            fetched_at=now - datetime.timedelta(hours=1),
+            last_error_code="upstream_error",
+            last_error_at=now,
+            wallet_balance_amount=Decimal("250000"),
+            wallet_balance_currency="VND",
+        )
+        SupplierSnapshot.objects.create(
+            key="manual_shop",
+            display_name="Manual Shop",
+            currency="USD",
+            item_count=0,
+        )
+        SupplierItem.objects.create(
+            supplier=sup_a,
+            product_id="a-1",
+            name="ChatGPT Plus",
+            search_text="chatgpt plus a-1",
+            product_type="account",
+            price_amount=Decimal("5.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("5.00"),
+            stock_status="in_stock",
+            available=3,
+            section_key="chatgpt",
+        )
+
+        owner = User.objects.create_superuser("dir-kpi@example.test", phone="09120000402")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        resp = client.get(reverse("admin:catalog_product_supplier"))
+        assert resp.status_code == 200
+        overview = resp.context["overview"]
+        assert overview["total_suppliers"] == 3
+        assert overview["connected_count"] == 2
+        assert overview["fresh_count"] == 1
+        assert overview["attention_count"] == 1
+        assert overview["failed_connected_count"] == 1
+        assert overview["total_offers"] == 1
+        assert "$12.50" in overview["wallet_totals_display"]
+        assert "250,000 VND" in overview["wallet_totals_display"]
+        html = resp.content.decode()
+        assert reverse("admin:catalog_product_supplier_retry_failed") in html
+        assert (
+            reverse("admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "sup_a"})
+            in html
+        )
+
+    @pytest.mark.django_db
+    def test_type_and_currency_dropdowns_deduplicate_despite_model_ordering(
+        self, client: Any
+    ) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="dedup-shop",
+            display_name="Dedup Shop",
+            currency="USD",
+            item_count=4,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id=f"acc-{i}",
+                    source_index=i,
+                    name=f"ChatGPT Plan {i}",
+                    search_text=f"chatgpt plan {i} acc-{i}",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    available=3,
+                    section_key="chatgpt",
+                )
+                for i in range(3)
+            ]
+            + [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="slot-1",
+                    source_index=3,
+                    name="Claude Slot",
+                    search_text="claude slot slot-1",
+                    product_type="slot",
+                    price_amount=Decimal("4.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("4.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="claude",
+                )
+            ]
+        )
+
+        owner = User.objects.create_superuser("dedup-owner@example.test", phone="09120000405")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+
+        detail_resp = client.get(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "dedup-shop"})
+        )
+        assert detail_resp.status_code == 200
+        assert [k for k, _ in detail_resp.context["type_options"]] == ["all", "account", "slot"]
+
+        offers_resp = client.get(reverse("admin:catalog_product_supplier_offers"))
+        assert offers_resp.status_code == 200
+        assert [k for k, _ in offers_resp.context["type_options"]] == ["all", "account", "slot"]
+        assert [k for k, _ in offers_resp.context["currency_options"]] == [
+            "all",
+            "usd_group",
+            "USD",
+        ]

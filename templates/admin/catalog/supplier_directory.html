@@ -5,7 +5,9 @@
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div
   class="supplier-page supplier-directory-page"
-  {% if has_active_jobs %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% endif %}
+  data-supplier-directory
+  data-dir-total="{{ supplier_count }}"
+  {% if has_active_jobs %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% if batch_summary %} data-tracked-batch="{{ batch_summary.id }}"{% endif %}{% endif %}
 >
   {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
 
@@ -18,7 +20,14 @@
             {{ supplier_count|panel_digits }} {% translate "تأمین‌کننده" %}
           </span>
           {% if has_active_jobs %}
-            <span class="panel-pill" data-tone="progress" data-supplier-job-banner>{% translate "بروزرسانی در حال اجرا" %}</span>
+            <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">
+              {% if batch_summary %}
+                {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
+              {% else %}
+                {% translate "بروزرسانی در حال اجرا" %}
+              {% endif %}
+            </span>
+            <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
           {% endif %}
         </div>
         <p class="supplier-disclosure">
@@ -30,6 +39,15 @@
           <a href="{{ offers_url }}" class="supplier-btn supplier-btn--secondary">
             {% translate "همه‌ی پیشنهادها" %}
           </a>
+          {% if overview.failed_connected_count %}
+            <form method="post" action="{{ retry_failed_url }}" class="supplier-refresh-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ return_url }}">
+              <button type="submit" class="supplier-btn supplier-btn--secondary">
+                {% translate "تلاش مجدد ناموفق‌ها" %} ({{ overview.failed_connected_count|panel_digits }})
+              </button>
+            </form>
+          {% endif %}
           <form method="post" action="{{ refresh_all_url }}" class="supplier-refresh-form">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ return_url }}">
@@ -45,6 +63,35 @@
         {% endif %}
       </div>
     </div>
+
+    {% if suppliers %}
+      <dl class="supplier-stats supplier-stats--overview" aria-label='{% translate "خلاصه‌ی وضعیت تأمین‌کننده‌ها" %}'>
+        <div class="supplier-stat-card">
+          <dt>{% translate "کل تأمین‌کننده‌ها" %}</dt>
+          <dd>{{ overview.total_suppliers|panel_digits }}</dd>
+          <span class="supplier-stat-sub">{{ overview.connected_count|panel_digits }} {% translate "متصل به API" %}</span>
+        </div>
+        <div class="supplier-stat-card supplier-stat-card--ok">
+          <dt>{% translate "به‌روز" %}</dt>
+          <dd class="supplier-stat--ok">{{ overview.fresh_count|panel_digits }}</dd>
+        </div>
+        <div class="supplier-stat-card{% if overview.attention_count %} supplier-stat-card--out{% endif %}">
+          <dt>{% translate "نیازمند بررسی" %}</dt>
+          <dd{% if overview.attention_count %} class="supplier-stat--out"{% endif %}>{{ overview.attention_count|panel_digits }}</dd>
+        </div>
+        <div class="supplier-stat-card supplier-stat-card--info">
+          <dt>{% translate "پیشنهادهای فعال" %}</dt>
+          <dd class="supplier-stat--info">{{ overview.total_offers|panel_digits }}</dd>
+          <span class="supplier-stat-sub">{{ overview.total_available|panel_digits }} {% translate "در دسترس" %}</span>
+        </div>
+        {% if overview.wallet_totals_display %}
+          <div class="supplier-stat-card supplier-stat-card--wallet">
+            <dt>{% translate "مجموع موجودی کیف پول" %}</dt>
+            <dd dir="ltr" class="supplier-stat-wallet">{{ overview.wallet_totals_display }}</dd>
+          </div>
+        {% endif %}
+      </dl>
+    {% endif %}
 
     <form method="post" action="{{ rate_url }}" class="supplier-rate-bar" novalidate>
       {% csrf_token %}
@@ -84,9 +131,76 @@
   {% endif %}
 
   {% if suppliers %}
-    <section class="supplier-dir-grid" aria-label='{% translate "تأمین‌کننده‌های ثبت‌شده" %}'>
+    <section class="supplier-controls supplier-dir-toolbar" aria-label='{% translate "جستجو و فیلتر تأمین‌کننده‌ها" %}'>
+      <div class="supplier-sections" role="group" aria-label='{% translate "فیلتر وضعیت تأمین‌کننده‌ها" %}'>
+        <button type="button" class="supplier-section-pill" data-dir-status="all" aria-current="true">
+          <span>{% translate "همه" %}</span>
+          <span class="supplier-section-pill__count">{{ overview.total_suppliers|panel_digits }}</span>
+        </button>
+        <button type="button" class="supplier-section-pill" data-dir-status="fresh">
+          <span>{% translate "به‌روز" %}</span>
+          <span class="supplier-section-pill__count">{{ overview.fresh_count|panel_digits }}</span>
+        </button>
+        <button type="button" class="supplier-section-pill" data-dir-status="attention">
+          <span>{% translate "خطا / بررسی" %}</span>
+          <span class="supplier-section-pill__count">{{ overview.attention_count|panel_digits }}</span>
+        </button>
+        <button type="button" class="supplier-section-pill" data-dir-status="stale">
+          <span>{% translate "قدیمی" %}</span>
+          <span class="supplier-section-pill__count">{{ overview.stale_count|panel_digits }}</span>
+        </button>
+        <button type="button" class="supplier-section-pill" data-dir-status="manual">
+          <span>{% translate "ثبت دستی" %}</span>
+          <span class="supplier-section-pill__count">{{ overview.manual_count|panel_digits }}</span>
+        </button>
+      </div>
+
+      <div class="supplier-dir-toolbar__row">
+        <div class="supplier-filter-field supplier-filter-field--search">
+          <label for="supplier-dir-q">{% translate "جستجوی تأمین‌کننده" %}</label>
+          <input
+            id="supplier-dir-q"
+            type="search"
+            data-dir-search
+            placeholder='{% translate "نام، شناسه یا یادداشت تأمین‌کننده" %}'
+          >
+        </div>
+        <div class="supplier-filter-field supplier-dir-toolbar__sort">
+          <label for="supplier-dir-sort">{% translate "مرتب‌سازی" %}</label>
+          <select id="supplier-dir-sort" data-dir-sort>
+            <option value="default">{% translate "ترتیب پیش‌فرض" %}</option>
+            <option value="items_desc">{% translate "بیشترین محصول" %}</option>
+            <option value="recent">{% translate "جدیدترین بروزرسانی" %}</option>
+            <option value="name">{% translate "نام تأمین‌کننده" %}</option>
+            <option value="errors_first">{% translate "خطادارها اول" %}</option>
+          </select>
+        </div>
+        <div class="supplier-dir-view-toggle" role="group" aria-label='{% translate "حالت نمایش" %}'>
+          <button type="button" class="supplier-link-btn" data-dir-view="cards" aria-pressed="true">{% translate "نمای کارتی" %}</button>
+          <button type="button" class="supplier-link-btn" data-dir-view="table" aria-pressed="false">{% translate "نمای جدولی" %}</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="supplier-results-bar">
+      <p class="supplier-results-count" data-dir-results-count role="status" aria-live="polite">
+        {% blocktranslate with shown=supplier_count|panel_digits total=supplier_count|panel_digits %}نمایش {{ shown }} از {{ total }} تأمین‌کننده{% endblocktranslate %}
+      </p>
+    </div>
+
+    <section class="supplier-dir-grid" data-dir-cards aria-label='{% translate "تأمین‌کننده‌های ثبت‌شده" %}'>
       {% for sup in suppliers %}
-        <article class="supplier-dir-card">
+        <article
+          class="supplier-dir-card"
+          data-dir-item
+          data-status="{{ sup.status_bucket }}"
+          data-search="{{ sup.search_blob }}"
+          data-items="{{ sup.item_count }}"
+          data-fetched="{{ sup.fetched_ts }}"
+          data-name="{{ sup.label }}"
+          data-error="{% if sup.has_error %}1{% else %}0{% endif %}"
+          data-order="{{ sup.index }}"
+        >
           <div class="supplier-dir-card__top">
             <div class="supplier-dir-card__identity">
               {% if sup.avatar_url %}
@@ -192,9 +306,100 @@
             <a href="{{ sup.detail_url }}" class="supplier-btn supplier-btn--primary">
               {% translate "مشاهده‌ی محصولات" %}
             </a>
+            {% if sup.api_connected %}
+              <form method="post" action="{{ sup.refresh_one_url }}" class="supplier-refresh-form">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ return_url }}">
+                <button type="submit" class="supplier-btn supplier-btn--secondary">
+                  {% translate "بروزرسانی" %}
+                </button>
+              </form>
+            {% endif %}
           </div>
         </article>
       {% endfor %}
+    </section>
+
+    <section class="supplier-group supplier-dir-table-card" data-dir-table-wrap hidden aria-label='{% translate "جدول تأمین‌کننده‌ها" %}'>
+      <div class="supplier-dir-table-scroll">
+        <table class="supplier-dir-table">
+          <thead>
+            <tr>
+              <th scope="col">{% translate "نام تأمین‌کننده" %}</th>
+              <th scope="col">{% translate "وضعیت" %}</th>
+              <th scope="col">{% translate "محصولات" %}</th>
+              <th scope="col">{% translate "کیف پول" %}</th>
+              <th scope="col">{% translate "آخرین بروزرسانی" %}</th>
+              <th scope="col">{% translate "عملیات" %}</th>
+            </tr>
+          </thead>
+          <tbody data-dir-tbody>
+            {% for sup in suppliers %}
+              <tr
+                data-dir-row
+                data-status="{{ sup.status_bucket }}"
+                data-search="{{ sup.search_blob }}"
+                data-items="{{ sup.item_count }}"
+                data-fetched="{{ sup.fetched_ts }}"
+                data-name="{{ sup.label }}"
+                data-error="{% if sup.has_error %}1{% else %}0{% endif %}"
+                data-order="{{ sup.index }}"
+              >
+                <td>
+                  <div class="supplier-table-identity">
+                    {% if sup.avatar_url %}
+                      <img src="{{ sup.avatar_url }}" alt="" class="supplier-mini-avatar" width="22" height="22" loading="lazy">
+                    {% else %}
+                      <span class="supplier-mini-avatar supplier-mini-avatar--mono" aria-hidden="true">{{ sup.monogram }}</span>
+                    {% endif %}
+                    <div class="supplier-table-identity__text">
+                      <a href="{{ sup.detail_url }}" class="supplier-table-name" dir="auto">{{ sup.label }}</a>
+                      {% if sup.handle %}<span class="supplier-sold" dir="ltr">{{ sup.handle }}</span>{% endif %}
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="supplier-table-pills">
+                    <span class="panel-pill" data-tone="{{ sup.freshness_tone }}">{{ sup.freshness_label }}</span>
+                    {% if not sup.api_connected %}
+                      <span class="panel-pill" data-tone="neutral">{% translate "ثبت دستی" %}</span>
+                    {% endif %}
+                    {% if sup.active_job_label %}
+                      <span class="panel-pill" data-tone="progress">{{ sup.active_job_label }}</span>
+                    {% endif %}
+                  </div>
+                </td>
+                <td class="supplier-table-num">
+                  {{ sup.item_count|panel_digits }}{% if sup.available_count %} <span class="supplier-sold">({{ sup.available_count|panel_digits }})</span>{% endif %}
+                </td>
+                <td dir="ltr" class="supplier-table-num">
+                  {% if sup.wallet_balance_display %}{{ sup.wallet_balance_display }}{% else %}-{% endif %}
+                </td>
+                <td>
+                  {% if sup.fetched_at %}{{ sup.fetched_at|panel_when }}{% else %}{% translate "هنوز دریافت نشده است" %}{% endif %}
+                </td>
+                <td>
+                  <div class="supplier-table-actions">
+                    <a href="{{ sup.detail_url }}" class="supplier-link-btn">{% translate "مشاهده‌ی محصولات" %}</a>
+                    {% if sup.api_connected %}
+                      <form method="post" action="{{ sup.refresh_one_url }}" class="supplier-refresh-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ return_url }}">
+                        <button type="submit" class="supplier-link-btn">{% translate "بروزرسانی" %}</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="supplier-empty" data-dir-empty hidden>
+      <p>{% translate "با این فیلتر تأمین‌کننده‌ای پیدا نکردیم." %}</p>
+      <button type="button" class="supplier-reset-link" data-dir-reset>{% translate "پاک کردن فیلترها" %}</button>
     </section>
   {% else %}
     <section class="supplier-empty">

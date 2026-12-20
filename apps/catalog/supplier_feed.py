@@ -19,6 +19,7 @@ import sys
 import time
 import unicodedata
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -66,6 +67,7 @@ logger = logging.getLogger(__name__)
 SNAPSHOT_KEY = "primary"
 COOLDOWN_SECONDS = 20
 CLAIM_TTL_SECONDS = 120
+QUEUE_IDLE_TIMEOUT_SECONDS = 300
 STALE_AFTER = timedelta(hours=6)
 CHANGE_HINT_TTL = timedelta(days=7)
 HISTORY_RETENTION_DAYS = 90
@@ -94,6 +96,9 @@ _SAFE_SUBPROCESS_ENV_KEYS = (
 _ALL_DIGITS_TO_LATIN = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _PLAIN_RATE_RE = re.compile(r"^[0-9]+$")
 _GROUPED_RATE_RE = re.compile(r"^[0-9]{1,3}(?:[,٬][0-9]{3})+$")
+_USD_BOUND_RE = re.compile(
+    r"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?:٬[0-9]{3})+)(?:[.٫][0-9]{1,4})?$"
+)
 _SUPPLIER_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 _PAGINATION_KEYS = ("nextCursor", "next_cursor", "nextPage", "next_page")
@@ -126,12 +131,15 @@ ERROR_MESSAGES: dict[str, Any] = {
     "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
 }
 
-# Approximate topic sections derived from product names (in display order).
+# Approximate topic sections derived from product names and upstream categories (in display order).
 SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     (
         "chatgpt",
         _("ChatGPT و OpenAI"),
-        re.compile(r"\b(chatgpt|openai|sora|codex|gpt\s*business)\b", re.I),
+        re.compile(
+            r"\b(chatgpt|openai|sora|codex|gpt\s*(?:plus|pro|team|go|business|4o?|5))\b",
+            re.I,
+        ),
     ),
     (
         "claude",
@@ -153,15 +161,27 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         re.compile(r"\b(grok|supergrok|xai)\b", re.I),
     ),
     (
+        "ai_api_credits",
+        _("اعتبار و API هوش مصنوعی"),
+        re.compile(
+            r"\b(openrouter|api\s*(?:key|keys|credit|credits|balance|tier|token|tokens"
+            r"|quota|proxy|relay|console)|(?:openai|chatgpt|codex|claude|anthropic"
+            r"|gemini|vertex|grok|deepseek|kimi|qwen|mistral|perplexity|xai)\s+api\b"
+            r"|vertex\s*ai\s*(?:credit|credits|billing|account)|azure\s*openai"
+            r"|aws\s*credit|gcp\s*credit|cloud\s*credit|ai\s*api\s*credit)\b",
+            re.I,
+        ),
+    ),
+    (
         "ai_video_image",
         _("هوش مصنوعی ویدیو، تصویر و صدا"),
         re.compile(
             r"\b(kling(?:ai)?|pixverse|runway|heygen|suno|midjourney|eleven\s*labs?"
             r"|elevanlabs|elevenslabs|hailuo|minimax|higgsfield|luma|pika|udio|ideogram"
-            r"|leonardo|freepik|magnific|muse|morphic|tryclico|pollo|vidu|seaart|krea"
-            r"|recraft|flux|hedra|d-id|invideo|vidiq|opus\s*clip|descript|synthesia|artlist"
-            r"|envato|shutterstock|vecteezy|lovart|open\s*art|dreamina|jimeng|seedance"
-            r"|akool|viggle|topaz|gamma|napkin|lartai|elser|domo|flora\.ai|pippit|drama\s*plus)\b",
+            r"|leonardo|magnific|muse|morphic|tryclico|pollo|vidu|seaart|krea"
+            r"|recraft|flux|hedra|d-id|invideo|vidiq|opus\s*clip|descript|synthesia"
+            r"|lovart|open\s*art|dreamina|jimeng|seedance|akool|viggle|topaz|gamma"
+            r"|napkin|lartai|elser|domo|flora\.ai|pippit|drama\s*plus|kling\s*ai)\b",
             re.I,
         ),
     ),
@@ -171,23 +191,63 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(cursor|copilot|github|windsurf|codeium|trae|augment|perplexity|poe"
             r"|character\.?ai|quillbot|grammarly|turnitin|scispace|consensus|elicit|jenni"
-            r"|chatpdf|notion|linear|raycast|figma|canva|miro|beautiful\.?ai|tome|zapier"
+            r"|chatpdf|notion|linear|raycast|miro|beautiful\.?ai|tome|zapier|v0\.?dev"
             r"|n8n|replit|bolt|lovable|vercel|manus|genspark|kimi|deepseek|qwen|abacus"
             r"|monica|sider|merlin|harpa|blackbox|tabnine|jetbrain(?:s)?|kiro|wispr|ilovepdf"
             r"|kahoot|quizlet|brainfm|duolingo|elsa|cambly|busuu|babbel|coursera|udemy"
-            r"|datacamp|codecademy|skillshare|masterclass|scribd|everand|blinkist|headway)\b",
+            r"|datacamp|codecademy|skillshare|masterclass|scribd|everand|blinkist|headway"
+            r"|coding|developer|programming|education|productivity)\b",
             re.I,
         ),
     ),
     (
-        "editing_media",
-        _("تدوین، طراحی و سرگرمی"),
+        "design_editing",
+        _("طراحی و تدوین"),
         re.compile(
-            r"\b(capcut|adobe|photoshop|premiere|creative\s*cloud|meitu|xingtu|wink"
-            r"|lightroom|picsart|remini|photoroom|remove\.?bg|alight\s*motion|locket"
-            r"|youtube|netflix|spotify|apple\s*music|tidal|disney|crunchyroll|hbo"
-            r"|prime\s*video|paramount|iqiyi|wetv|youku|bilibili|twitch|soundcloud|deezer"
-            r"|plex|audible|kindle|chess\.com|calm|headspace|strava)\b",
+            r"\b(capcut|adobe|photoshop|premiere|after\s*effects|illustrator|creative\s*cloud"
+            r"|canva|figma|meitu|xingtu|wink|lightroom|picsart|remini|photoroom|remove\.?bg"
+            r"|alight\s*motion|locket|filmora|davinci|coreldraw|sketch|framer|spline"
+            r"|envato|freepik|shutterstock|vecteezy|artlist|motion\s*array|epidemic\s*sound"
+            r"|procreate|affinity|clip\s*studio|autodesk|autocad|3ds\s*max|cinema\s*4d"
+            r"|solidworks|sketchup|design|video\s*edit(?:ing|or)?|photo\s*edit(?:ing|or)?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "streaming_media",
+        _("استریم، موسیقی و سرگرمی"),
+        re.compile(
+            r"\b(youtube|netflix|spotify|apple\s*(?:music|tv|one|arcade)|tidal|qobuz|disney"
+            r"|crunchyroll|hbo|prime\s*video|amazon\s*prime|paramount|hulu|peacock|espn"
+            r"|dazn|iqiyi|wetv|youku|bilibili|viki|viu|kocowa|hotstar|sonyliv|zee5"
+            r"|fpt\s*play|vieon|galaxy\s*play|twitch|soundcloud|deezer|plex|audible"
+            r"|kindle|storytel|chess\.com|calm|headspace|strava|mubi|nebula|iptv"
+            r"|streaming|entertainment|music|movies?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "gaming_giftcards",
+        _("بازی و گیفت کارت"),
+        re.compile(
+            r"\b(steam|psn|playstation|ps\s*plus|xbox|game\s*pass|nintendo|eshop|roblox|robux"
+            r"|valorant|riot\s*(?:points|games|pin)|league\s*of\s*legends|genshin|honkai"
+            r"|pubg|free\s*fire|mobile\s*legends|call\s*of\s*duty|codm|fortnite|v-?bucks"
+            r"|minecraft|ea\s*play|ubisoft|epic\s*games|battle\.net|blizzard|gift\s*cards?"
+            r"|itunes|apple\s*gift|google\s*play|razer\s*gold|garena|exitlag|geforce\s*now"
+            r"|boosteroid|faceit|cd\s*key|game\s*key|steam\s*wallet|amazon\s*gift"
+            r"|gaming|games?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "verification_student",
+        _("تأیید هویت و دانشجویی"),
+        re.compile(
+            r"\b(sheerid|unidays|id\.me|k12\s*(?:teacher|verify|verification)?|student\s*verif\w*"
+            r"|teacher\s*verif\w*|veteran\s*verif\w*|military\s*verif\w*|verify\s*(?:link|service|bot|token|code)"
+            r"|verification\s*(?:service|link|code|tool)|edu\s*mail|student\s*id\s*card)\b"
+            r"|\.edu\b",
             re.I,
         ),
     ),
@@ -199,7 +259,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
             r"|facebook|discord|nitro|whatsapp|zoom|google\s*meet|microsoft|office|365"
             r"|windows|onedrive|icloud|dropbox|mega\.nz|terabox|pcloud|tradingview|investing"
             r"|bloomberg|wsj|economist|nytimes|medium|substack|similarweb|semrush|ahrefs"
-            r"|helium\s*10|shopify)\b",
+            r"|helium\s*10|shopify|social\s*media)\b",
             re.I,
         ),
     ),
@@ -223,9 +283,18 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         ),
     ),
 )
+# Sections checked before brand-level AI sections so API/credit SKUs are not swallowed
+# into consumer subscription buckets.
+_PRECEDENCE_SECTION_KEYS: tuple[str, ...] = ("ai_api_credits",)
 SECTION_LABELS: dict[str, Any] = {
     **{key: label for key, label, _ in SECTIONS},
     "other": _("سایر محصولات"),
+}
+LEGACY_SECTION_ALIASES: dict[str, tuple[str, ...]] = {
+    "editing_media": ("design_editing", "streaming_media"),
+}
+LEGACY_SECTION_LABELS: dict[str, Any] = {
+    "editing_media": _("تدوین، طراحی و سرگرمی"),
 }
 SECTION_ORDER: dict[str, int] = {key: idx for idx, key in enumerate(SECTION_LABELS)}
 
@@ -266,7 +335,15 @@ STOCK_LABELS: dict[str, Any] = {
 
 _BRAND_BADGES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
     (
-        re.compile(r"\b(chatgpt|openai|sora|codex|gpt\s*business)\b", re.I),
+        re.compile(r"\b(openrouter|deepseek|vertex\s*ai|api\s*(?:key|credit|relay))\b", re.I),
+        "api",
+        "AP",
+        "amber",
+    ),
+    (
+        re.compile(
+            r"\b(chatgpt|openai|sora|codex|gpt\s*(?:plus|pro|team|go|business|4o?|5))\b", re.I
+        ),
         "openai",
         "GP",
         "emerald",
@@ -281,21 +358,49 @@ _BRAND_BADGES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
     (re.compile(r"\b(grok|supergrok|xai)\b", re.I), "grok", "GK", "slate"),
     (
         re.compile(
-            r"\b(kling|pixverse|runway|heygen|higgsfield|minimax|open\s*art|krea|suno)\b", re.I
+            r"\b(kling|pixverse|runway|heygen|higgsfield|minimax|open\s*art|krea|suno|lovart|midjourney)\b",
+            re.I,
         ),
         "media-ai",
         "AI",
         "plum",
     ),
     (re.compile(r"\b(eleven\s*labs?|elevanlabs|elevenslabs)\b", re.I), "eleven", "EL", "plum"),
-    (re.compile(r"\b(cursor|github|copilot|jetbrain|kiro)\b", re.I), "dev", "DV", "indigo"),
     (
-        re.compile(r"\b(canva|figma|adobe|photoshop|capcut|meitu|xingtu)\b", re.I),
+        re.compile(r"\b(cursor|github|copilot|jetbrain|kiro|windsurf|replit|lovable|v0)\b", re.I),
+        "dev",
+        "DV",
+        "indigo",
+    ),
+    (
+        re.compile(
+            r"\b(canva|figma|adobe|photoshop|premiere|capcut|meitu|xingtu|envato|freepik)\b", re.I
+        ),
         "design",
         "DS",
         "teal",
     ),
-    (re.compile(r"\b(youtube|netflix|spotify)\b", re.I), "stream", "MD", "rose"),
+    (
+        re.compile(r"\b(youtube|netflix|spotify|disney|crunchyroll|apple\s*music|tidal)\b", re.I),
+        "stream",
+        "MD",
+        "rose",
+    ),
+    (
+        re.compile(
+            r"\b(steam|playstation|psn|xbox|nintendo|roblox|valorant|genshin|pubg|razer|itunes|gift\s*card)\b",
+            re.I,
+        ),
+        "gaming",
+        "GM",
+        "indigo",
+    ),
+    (
+        re.compile(r"\b(sheerid|unidays|id\.me|k12|student\s*verif\w*)\b", re.I),
+        "verify",
+        "ID",
+        "teal",
+    ),
     (
         re.compile(r"\b(telegram|tiktok|linkedin|microsoft|office|windows)\b", re.I),
         "social",
@@ -608,6 +713,8 @@ def fetch_upstream_products(
     header_name: str,
     api_key: str,
     auth_prefix: str = "",
+    auth_scheme: str = "",
+    api_secret: str = "",
     query_params: dict[str, str | int] | None = None,
     timeout: float | None = None,
     max_bytes: int = MAX_RESPONSE_BYTES,
@@ -625,6 +732,8 @@ def fetch_upstream_products(
         "header_name": header_name,
         "api_key": api_key,
         "auth_prefix": auth_prefix,
+        "auth_scheme": auth_scheme,
+        "api_secret": api_secret,
         "max_bytes": max_bytes,
         "timeout": effective_timeout,
     }
@@ -1023,6 +1132,13 @@ def _clear_claim(row: SupplierSnapshot) -> None:
     row.refresh_expires_at = None
 
 
+def _has_active_claim(row: SupplierSnapshot, now: datetime) -> bool:
+    """True while a queued (null-expiry) or unexpired running claim is held."""
+    return bool(row.refresh_token) and (
+        row.refresh_expires_at is None or row.refresh_expires_at > now
+    )
+
+
 def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     """Lock the named supplier snapshot row inside an active atomic block.
 
@@ -1075,6 +1191,8 @@ def get_supplier_avatar(key: str) -> tuple[bytes, str] | None:
 
 def configured_connections() -> dict[str, SupplierConnection]:
     """Return all configured read-only supplier connections keyed by exact `SupplierSnapshot.key`."""
+    from urllib.parse import parse_qsl
+
     raw_map = getattr(settings, "SUPPLIER_CONNECTIONS", None)
     connections: dict[str, SupplierConnection] = {}
     if isinstance(raw_map, dict):
@@ -1086,15 +1204,24 @@ def configured_connections() -> dict[str, SupplierConnection]:
             adapter = str(entry.get("adapter", "") or "").strip()
             if not (profile_key and url and api_key and adapter):
                 continue
+            raw_sq = entry.get("static_query", "")
+            static_query: tuple[tuple[str, str], ...] = ()
+            if isinstance(raw_sq, str) and raw_sq.strip():
+                static_query = tuple(parse_qsl(raw_sq.strip(), keep_blank_values=False))
+            elif isinstance(raw_sq, (list, tuple)):
+                static_query = tuple((str(k), str(v)) for k, v in raw_sq)
             connections[str(profile_key)] = SupplierConnection(
                 profile_key=str(profile_key),
                 adapter=adapter,
                 products_url=url,
                 balance_url=str(entry.get("balance_url", "") or "").strip(),
                 api_key=api_key,
+                api_secret=str(entry.get("api_secret", "") or "").strip(),
                 auth_header=str(entry.get("auth_header", "") or "X-Api-Key").strip(),
                 auth_scheme=str(entry.get("auth_scheme", "") or "header").strip().lower(),
                 catalog_mode=str(entry.get("catalog_mode", "") or "full").strip().lower(),
+                default_currency=str(entry.get("default_currency", "") or "").strip().upper(),
+                static_query=static_query,
             )
 
     if SNAPSHOT_KEY not in connections:
@@ -1155,7 +1282,7 @@ def all_configured_secret_tokens() -> tuple[str, ...]:
     _add(getattr(settings, "SUPPLIER_API_KEY", ""))
     _add(os.environ.get("SUPPLIER_API_KEY", ""))
     for env_key, env_val in os.environ.items():
-        if env_key.startswith("SUPPLIER_SLOT_") and env_key.endswith("_API_KEY"):
+        if env_key.startswith("SUPPLIER_SLOT_") and env_key.endswith(("_API_KEY", "_API_SECRET")):
             _add(env_val)
     return tuple(seen.keys())
 
@@ -1808,9 +1935,7 @@ def _sync_normalized_items_under_lock(
 
     for item in items:
         incoming_ids.add(item.product_id)
-        sec_key = classify_section(item.name)
-        if sec_key == "other" and item.upstream_category:
-            sec_key = classify_section(item.upstream_category)
+        sec_key = classify_item_section(item.name, item.upstream_category)
         warranty = resolve_warranty(
             item.name,
             item.description,
@@ -2466,7 +2591,7 @@ def enqueue_supplier_refresh(
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
-        if row.refresh_token and row.refresh_expires_at and row.refresh_expires_at > now:
+        if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
@@ -2474,7 +2599,8 @@ def enqueue_supplier_refresh(
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
         prev_attempted_at = row.last_attempted_at
         row.refresh_token = token
-        row.refresh_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
+        # Queued jobs wait without ticking the running lease; the 120s lease starts at RUNNING.
+        row.refresh_expires_at = None
         row.last_attempted_at = now
         row.save(update_fields=["refresh_token", "refresh_expires_at", "last_attempted_at"])
         job = SupplierRefreshJob.objects.create(
@@ -2566,6 +2692,54 @@ def enqueue_all_configured_refreshes() -> (
     return batch_id, queued, skipped
 
 
+def enqueue_failed_refreshes() -> tuple[str, list[SupplierRefreshJob], list[tuple[str, str]]]:
+    """Queue refreshes only for configured suppliers that failed last time or never fetched."""
+    connections = configured_connections()
+    if not connections:
+        return "", [], []
+
+    existing_rows = {
+        row.key: row
+        for row in SupplierSnapshot.objects.filter(key__in=connections.keys()).only(
+            "id", "key", "sort_order", "fetched_at", "last_error_code"
+        )
+    }
+    target_keys = [
+        key
+        for key in connections
+        if (
+            key not in existing_rows
+            or existing_rows[key].fetched_at is None
+            or bool(existing_rows[key].last_error_code)
+        )
+    ]
+    if not target_keys:
+        return "", [], []
+
+    ordered_keys = sorted(
+        target_keys,
+        key=lambda k: (
+            (
+                (existing_rows[k].sort_order, existing_rows[k].pk)
+                if k in existing_rows
+                else (9999, 999999)
+            ),
+            k,
+        ),
+    )
+    batch_id = uuid.uuid4().hex
+    queued: list[SupplierRefreshJob] = []
+    skipped: list[tuple[str, str]] = []
+    for key in ordered_keys:
+        try:
+            job = enqueue_supplier_refresh(key, batch_id=batch_id)
+        except SupplierFeedError as exc:
+            skipped.append((key, exc.code))
+        else:
+            queued.append(job)
+    return batch_id, queued, skipped
+
+
 def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
     """Atomically claim `queued -> running` and execute one supplier refresh job.
 
@@ -2585,10 +2759,8 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
         if row is None or job is None or job.status != SupplierRefreshJob.Status.QUEUED:
             return None
         now = timezone.now()
-        if (
-            row.refresh_token != job.token
-            or row.refresh_expires_at is None
-            or row.refresh_expires_at <= now
+        if row.refresh_token != job.token or (
+            row.refresh_expires_at is not None and row.refresh_expires_at <= now
         ):
             if row.refresh_token == job.token:
                 _clear_claim(row)
@@ -2607,12 +2779,14 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
             job.finished_at = now
             job.save(update_fields=["status", "error_code", "finished_at"])
             return None
+        claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
+        row.refresh_expires_at = claim_expires_at
+        row.save(update_fields=["refresh_expires_at"])
         job.status = SupplierRefreshJob.Status.RUNNING
         job.started_at = now
         job.save(update_fields=["status", "started_at"])
         supplier_key = row.key
         claim_token = job.token
-        claim_expires_at = row.refresh_expires_at
         confirm_drop_token = job.confirm_drop_token or None
 
     conn = get_connection_for(supplier_key)
@@ -2650,7 +2824,12 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
 
 
 def reconcile_stalled_jobs() -> int:
-    """Recover dead-worker claims and re-enqueue un-pushed queued jobs within TTL.
+    """Recover dead-worker claims and re-enqueue un-pushed queued jobs.
+
+    Running jobs expire after their 120s running lease (`CLAIM_TTL_SECONDS`).
+    Queued jobs wait safely while the worker is actively draining a batch, and
+    expire only after `QUEUE_IDLE_TIMEOUT_SECONDS` with zero live running jobs
+    and zero recent starts or completions.
 
     Always acquires `SupplierSnapshot` before `SupplierRefreshJob` (no joined lock)
     to match `_publish_refresh_result_under_lock` and eliminate AB-BA deadlocks.
@@ -2658,6 +2837,18 @@ def reconcile_stalled_jobs() -> int:
     from apps.catalog import supplier_queue
 
     recovered = 0
+    sweep_now = timezone.now()
+    idle_cutoff = sweep_now - timedelta(seconds=QUEUE_IDLE_TIMEOUT_SECONDS)
+    has_live_running = SupplierRefreshJob.objects.filter(
+        status=SupplierRefreshJob.Status.RUNNING,
+        supplier__refresh_token=F("token"),
+        supplier__refresh_expires_at__gt=sweep_now,
+    ).exists()
+    has_recent_activity = SupplierRefreshJob.objects.filter(
+        Q(started_at__gt=idle_cutoff) | Q(finished_at__gt=idle_cutoff)
+    ).exists()
+    queue_making_progress = has_live_running or has_recent_activity
+
     active_pairs = list(
         SupplierRefreshJob.objects.filter(
             status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
@@ -2681,11 +2872,23 @@ def reconcile_stalled_jobs() -> int:
             ):
                 continue
             now = timezone.now()
-            claim_live = (
-                row.refresh_token == job.token
-                and row.refresh_expires_at is not None
-                and row.refresh_expires_at > now
-            )
+            if job.status == SupplierRefreshJob.Status.RUNNING:
+                claim_live = (
+                    row.refresh_token == job.token
+                    and row.refresh_expires_at is not None
+                    and row.refresh_expires_at > now
+                )
+            else:
+                explicit_expired = (
+                    row.refresh_expires_at is not None and row.refresh_expires_at <= now
+                )
+                idle_stalled = (
+                    job.queued_at <= now - timedelta(seconds=QUEUE_IDLE_TIMEOUT_SECONDS)
+                    and not queue_making_progress
+                )
+                claim_live = (
+                    row.refresh_token == job.token and not explicit_expired and not idle_stalled
+                )
             if not claim_live:
                 job.status = SupplierRefreshJob.Status.FAILED
                 job.error_code = "worker_interrupted"
@@ -2721,9 +2924,11 @@ def reconcile_stalled_jobs() -> int:
                 )
                 recovered += 1
 
-    # Also clear any orphaned expired claims left on snapshots without an active job.
+    # Also clear any orphaned claims (expired or null-expiry) left without an active job.
     orphan_ids = list(
-        SupplierSnapshot.objects.filter(refresh_expires_at__lte=timezone.now())
+        SupplierSnapshot.objects.filter(
+            Q(refresh_expires_at__lte=timezone.now()) | Q(refresh_expires_at__isnull=True)
+        )
         .exclude(refresh_token="")  # nosec B106
         .order_by("id")
         .values_list("pk", flat=True)
@@ -2735,8 +2940,7 @@ def reconcile_stalled_jobs() -> int:
             if (
                 row is None
                 or not row.refresh_token
-                or row.refresh_expires_at is None
-                or row.refresh_expires_at > now
+                or (row.refresh_expires_at is not None and row.refresh_expires_at > now)
             ):
                 continue
             still_tracked = SupplierRefreshJob.objects.filter(
@@ -2795,7 +2999,7 @@ def refresh_snapshot(
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
-        if row.refresh_token and row.refresh_expires_at and row.refresh_expires_at > now:
+        if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
@@ -2829,11 +3033,46 @@ def refresh_snapshot(
     return published
 
 
+_SECTION_PATTERNS: dict[str, re.Pattern[str]] = {key: pattern for key, _label, pattern in SECTIONS}
+
+
 def classify_section(name: str) -> str:
+    text = str(name or "")
+    for key in _PRECEDENCE_SECTION_KEYS:
+        if _SECTION_PATTERNS[key].search(text):
+            return key
     for key, _label, pattern in SECTIONS:
-        if pattern.search(name):
+        if key in _PRECEDENCE_SECTION_KEYS:
+            continue
+        if pattern.search(text):
             return key
     return "other"
+
+
+def classify_item_section(name: str, upstream_category: str = "") -> str:
+    """Classify an item by name first, falling back to its upstream category when generic."""
+    section_key = classify_section(name)
+    if section_key == "other" and upstream_category:
+        section_key = classify_section(upstream_category)
+    return section_key
+
+
+def resolve_section_filter(section: str) -> tuple[str, tuple[str, ...]]:
+    """Return `(normalized_key, matching_db_keys)` supporting split legacy aliases."""
+    cleaned = (section or "").strip()
+    if cleaned in SECTION_LABELS:
+        return cleaned, (cleaned,)
+    if cleaned in LEGACY_SECTION_ALIASES:
+        return cleaned, (*LEGACY_SECTION_ALIASES[cleaned], cleaned)
+    return "all", ()
+
+
+def section_label_for(section_key: str) -> str:
+    if section_key in SECTION_LABELS:
+        return str(SECTION_LABELS[section_key])
+    if section_key in LEGACY_SECTION_LABELS:
+        return str(LEGACY_SECTION_LABELS[section_key])
+    return str(SECTION_LABELS["other"])
 
 
 def resolve_brand(name: str, section_key: str) -> tuple[str, str, str]:
@@ -3274,6 +3513,48 @@ def format_wallet_balance(snapshot: SupplierSnapshot | None) -> str:
     return " · ".join(parts)
 
 
+def aggregate_wallet_balances(snapshots: Iterable[SupplierSnapshot]) -> str:
+    """Sum cached supplier wallet balances per currency without ever mixing currencies."""
+    totals: dict[str, Decimal] = {}
+    for snap in snapshots:
+        if snap.wallet_balance_amount is not None:
+            cur = (snap.wallet_balance_currency or "USD").strip().upper()
+            totals[cur] = totals.get(cur, Decimal("0")) + snap.wallet_balance_amount
+        if snap.wallet_secondary_amount is not None and snap.wallet_secondary_currency:
+            sec_cur = snap.wallet_secondary_currency.strip().upper()
+            totals[sec_cur] = totals.get(sec_cur, Decimal("0")) + snap.wallet_secondary_amount
+    if not totals:
+        return ""
+    ordered_codes = sorted(
+        totals.keys(),
+        key=lambda code: (0 if code == "USD" else (1 if code == "USDT" else 2), code),
+    )
+    return " · ".join(
+        format_currency_amount(_trim_decimal_str(totals[code]), code) for code in ordered_codes
+    )
+
+
+def parse_usd_bound(raw: str) -> Decimal | None:
+    """Parse an optional non-negative USD filter bound; raise ValidationError on invalid input."""
+    cleaned = str(raw or "").strip().translate(_ALL_DIGITS_TO_LATIN)
+    if not cleaned:
+        return None
+    if cleaned.startswith("$"):
+        cleaned = cleaned[1:].strip()
+    if not cleaned or len(cleaned) > 24 or not _USD_BOUND_RE.fullmatch(cleaned):
+        raise ValidationError(_("مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵."))
+    normalized = cleaned.replace(",", "").replace("٬", "").replace("٫", ".")
+    try:
+        val = Decimal(normalized)
+    except InvalidOperation:
+        raise ValidationError(
+            _("مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵.")
+        ) from None
+    if not val.is_finite() or val < 0 or val > MAX_PRICE_USD:
+        raise ValidationError(_("مبلغ دلاری باید بین ۰ تا ۱,۰۰۰,۰۰۰ دلار باشد."))
+    return val.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
 def parse_toman_rate(raw: str) -> int | None:
     """Parse a positive bounded whole-toman USDT rate from Persian, Arabic, or Latin digits."""
     cleaned = raw.strip().translate(_ALL_DIGITS_TO_LATIN)
@@ -3452,7 +3733,7 @@ def serialize_supplier_item(
         "sold": obj.sold,
         "stock_label": str(STOCK_LABELS.get(obj.stock_status, STOCK_LABELS["unknown"])),
         "section_key": obj.section_key,
-        "section_label": str(SECTION_LABELS.get(obj.section_key, SECTION_LABELS["other"])),
+        "section_label": section_label_for(obj.section_key),
         "warranty_bucket": obj.warranty_bucket,
         "warranty_label": str(WARRANTY_LABELS.get(obj.warranty_bucket, WARRANTY_LABELS["unknown"])),
         "warranty_summary": obj.warranty_summary,
@@ -3520,6 +3801,10 @@ def query_supplier_items(
     stock: str = "all",
     warranty: str = "all",
     product_type: str = "all",
+    currency: str = "all",
+    min_usd: Decimal | None = None,
+    max_usd: Decimal | None = None,
+    fresh_only: bool = False,
     sort: str = "cheapest_available",
     group_by_section: bool = False,
     now: datetime | None = None,
@@ -3527,6 +3812,12 @@ def query_supplier_items(
     """Build a deterministically ordered `SupplierItem` queryset and section counts."""
     ref_now = now or timezone.now()
     stale_cutoff = ref_now - STALE_AFTER
+    is_verified_fresh = (
+        Q(supplier__fetched_at__isnull=False)
+        & Q(supplier__fetched_at__gt=stale_cutoff)
+        & Q(supplier__last_error_code="")
+        & Q(stock_inferred_oos=False)
+    )
     base_qs = (
         SupplierItem.objects.filter(is_active=True)
         .select_related("supplier")
@@ -3541,12 +3832,26 @@ def query_supplier_items(
     elif stock in ("in_stock", "manual", "out_of_stock", "unknown"):
         base_qs = base_qs.filter(stock_status=stock)
 
+    if fresh_only:
+        base_qs = base_qs.filter(is_verified_fresh & Q(stock_status="in_stock"))
+
     if warranty != "all" and warranty in WARRANTY_LABELS:
         base_qs = base_qs.filter(_warranty_filter_q(warranty))
 
     clean_type = sanitize_query_text(product_type, max_len=64) if product_type != "all" else "all"
     if clean_type != "all" and clean_type:
         base_qs = base_qs.filter(product_type=clean_type)
+
+    clean_currency = sanitize_query_text(currency, max_len=16) if currency != "all" else "all"
+    if clean_currency == "usd_group":
+        base_qs = base_qs.filter(price_currency__in=USD_EQUIVALENT_CURRENCIES)
+    elif clean_currency and clean_currency != "all":
+        base_qs = base_qs.filter(price_currency=clean_currency.upper())
+
+    if min_usd is not None:
+        base_qs = base_qs.filter(usd_equivalent_price__gte=min_usd)
+    if max_usd is not None:
+        base_qs = base_qs.filter(usd_equivalent_price__lte=max_usd)
 
     needle = fold_for_match(clamp_search_query(q))
     if needle:
@@ -3558,8 +3863,12 @@ def query_supplier_items(
     }
 
     qs = base_qs
-    if section and section != "all" and section in SECTION_LABELS:
-        qs = qs.filter(section_key=section)
+    _norm_sec, matching_sections = resolve_section_filter(section)
+    if matching_sections:
+        if len(matching_sections) == 1:
+            qs = qs.filter(section_key=matching_sections[0])
+        else:
+            qs = qs.filter(section_key__in=matching_sections)
 
     section_prefix: tuple[str, ...] = ()
     if group_by_section:
@@ -3584,12 +3893,6 @@ def query_supplier_items(
     )
 
     if sort == "cheapest_available":
-        is_verified_fresh = (
-            Q(supplier__fetched_at__isnull=False)
-            & Q(supplier__fetched_at__gt=stale_cutoff)
-            & Q(supplier__last_error_code="")
-            & Q(stock_inferred_oos=False)
-        )
         qs = qs.annotate(
             _offer_tier=Case(
                 When(
@@ -3705,8 +4008,12 @@ def query_supplier_changes(
         qs = qs.filter(supplier__key__in=[k for k in clean_keys if k])
     if kind != "all" and kind in SupplierItemChange.Kind.values:
         qs = qs.filter(kind=kind)
-    if section != "all" and section in SECTION_LABELS:
-        qs = qs.filter(section_key=section)
+    _norm_sec, matching_sections = resolve_section_filter(section)
+    if matching_sections:
+        if len(matching_sections) == 1:
+            qs = qs.filter(section_key=matching_sections[0])
+        else:
+            qs = qs.filter(section_key__in=matching_sections)
     if days is not None and days > 0:
         qs = qs.filter(detected_at__gte=timezone.now() - timedelta(days=days))
     clean_pid = sanitize_query_text(product_id, max_len=128)
@@ -3721,7 +4028,7 @@ def query_supplier_changes(
 def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, Any]:
     name = str(item.get("name", ""))
     description = str(item.get("description", ""))
-    section_key = classify_section(name)
+    section_key = classify_item_section(name, str(item.get("upstream_category", "") or ""))
     warranty = resolve_warranty(
         name,
         description,
@@ -3738,7 +4045,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         **item,
         "name_sort_key": fold_for_match(name),
         "section_key": section_key,
-        "section_label": str(SECTION_LABELS.get(section_key, SECTION_LABELS["other"])),
+        "section_label": section_label_for(section_key),
         "warranty_bucket": warranty.bucket,
         "warranty_label": str(WARRANTY_LABELS[warranty.bucket]),
         "warranty_summary": warranty.summary,
@@ -3852,8 +4159,10 @@ def query_snapshot_items(
         sec = item["section_key"]
         section_counts[sec] = section_counts.get(sec, 0) + 1
 
-    if section and section != "all" and section in SECTION_LABELS:
-        filtered = [item for item in pre_section if item["section_key"] == section]
+    _norm_sec, matching_sections = resolve_section_filter(section)
+    if matching_sections:
+        allowed = set(matching_sections)
+        filtered = [item for item in pre_section if item["section_key"] in allowed]
     else:
         filtered = pre_section
 

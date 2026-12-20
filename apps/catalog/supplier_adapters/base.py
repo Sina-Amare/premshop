@@ -19,7 +19,7 @@ MAX_TOTAL_FEED_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 25
 MAX_ITEMS_PER_SUPPLIER = 10_000
 TOTAL_FETCH_DEADLINE_SECONDS = 45.0
-PER_REQUEST_TIMEOUT_SECONDS = 12.0
+PER_REQUEST_TIMEOUT_SECONDS = 25.0
 BALANCE_FETCH_TIMEOUT_SECONDS = 8.0
 MAX_PRICE_USD = Decimal("1000000")
 MAX_PRICE_AMOUNT = Decimal("10000000000")
@@ -27,11 +27,21 @@ MAX_SOLD_OR_STOCK = 100_000_000
 
 _CURRENCY_RE = re.compile(r"^[A-Z0-9]{2,12}$")
 _CURSOR_KEYS = ("nextCursor", "next_cursor", "nextUrl", "next_url", "nextPageUrl", "next_page_url")
+_URL_CONTINUATION_KEYS = ("nextUrl", "next_url", "nextPageUrl", "next_page_url")
 _NEXT_PAGE_KEYS = ("nextPage", "next_page")
 _CURRENT_PAGE_KEYS = ("page", "currentPage", "current_page")
-_HAS_MORE_KEYS = ("hasMore", "has_more")
-_TOTAL_PAGES_KEYS = ("totalPages", "total_pages")
-_TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count")
+_OFFSET_KEYS = ("offset", "skip")
+_HAS_MORE_KEYS = ("hasMore", "has_more", "hasNext", "has_next")
+_TOTAL_PAGES_KEYS = ("totalPages", "total_pages", "last_page", "lastPage", "pages")
+_TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count", "total_products", "count")
+_CHILD_COUNT_KEYS = (
+    "variants_count",
+    "variant_count",
+    "total_variants",
+    "plans_count",
+    "plan_count",
+    "total_plans",
+)
 MAX_SECRET_DECODE_PASSES = 5
 MAX_SECRET_DECODE_VARIANTS = 24
 USD_EQUIVALENT_CURRENCIES = frozenset({"USD", "USDT"})
@@ -47,10 +57,17 @@ class SupplierConnection:
     auth_header: str
     auth_scheme: str = "header"
     catalog_mode: str = "full"
+    api_secret: str = ""
+    default_currency: str = ""
+    static_query: tuple[tuple[str, str], ...] = ()
 
     @property
     def auth_prefix(self) -> str:
         return "Bearer " if self.auth_scheme == "bearer" else ""
+
+    @property
+    def static_query_dict(self) -> dict[str, str | int]:
+        return dict(self.static_query)
 
     @property
     def secret_tokens(self) -> tuple[str, ...]:
@@ -59,6 +76,8 @@ class SupplierConnection:
             tokens.append(self.api_key)
             if self.auth_prefix:
                 tokens.append(f"{self.auth_prefix}{self.api_key}")
+        if self.api_secret:
+            tokens.append(self.api_secret)
         return tuple(tokens)
 
 
@@ -162,6 +181,8 @@ class FetchCallable(Protocol):
         header_name: str,
         api_key: str,
         auth_prefix: str = "",
+        auth_scheme: str = "",
+        api_secret: str = "",
         query_params: dict[str, str | int] | None = None,
         timeout: float | None = None,
         max_bytes: int = MAX_RESPONSE_BYTES,
@@ -386,6 +407,15 @@ def _validate_single_shot_pagination_mapping(mapping: dict[str, Any], item_count
         if item_count == 0 and val not in (0, 1):
             raise SupplierAdapterError("incomplete_feed")
 
+    for key in _OFFSET_KEYS:
+        if key not in mapping or mapping[key] is None:
+            continue
+        val = mapping[key]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise SupplierAdapterError("invalid_payload")
+        if val != 0:
+            raise SupplierAdapterError("incomplete_feed")
+
     for key in _TOTAL_PAGES_KEYS:
         if key not in mapping or mapping[key] is None:
             continue
@@ -407,14 +437,129 @@ def _validate_single_shot_pagination_mapping(mapping: dict[str, Any], item_count
             raise SupplierAdapterError("incomplete_feed")
 
 
+def collect_metadata_nodes(container: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """Return a container and its non-null `pagination`/`meta` mappings without merging keys."""
+    nodes: list[dict[str, Any]] = [container]
+    for subkey in ("pagination", "meta"):
+        if subkey in container and container[subkey] is not None:
+            sub = container[subkey]
+            if not isinstance(sub, dict):
+                raise SupplierAdapterError("invalid_payload")
+            nodes.append(sub)
+    return tuple(nodes)
+
+
+def extract_opt_bool(nodes: tuple[dict[str, Any], ...], *keys: str) -> bool | None:
+    """Inspect every present boolean alias key across all metadata nodes; fail closed on conflict."""
+    found: list[bool] = []
+    for node in nodes:
+        for key in keys:
+            if key in node and node[key] is not None:
+                val = node[key]
+                if not isinstance(val, bool):
+                    raise SupplierAdapterError("invalid_payload")
+                found.append(val)
+    if not found:
+        return None
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("incomplete_feed")
+    return found[0]
+
+
+def extract_opt_cursor(nodes: tuple[dict[str, Any], ...]) -> tuple[bool, bool, str]:
+    """Inspect cursor keys across all metadata nodes and reject unsupported URL continuations."""
+    present: list[tuple[bool, str]] = []
+    for node in nodes:
+        for url_key in _URL_CONTINUATION_KEYS:
+            if url_key in node and node[url_key] is not None:
+                url_val = node[url_key]
+                if not isinstance(url_val, str):
+                    raise SupplierAdapterError("invalid_payload")
+                if url_val.strip():
+                    raise SupplierAdapterError("incomplete_feed")
+        for key in ("next_cursor", "nextCursor"):
+            if key in node:
+                val = node[key]
+                if val is None:
+                    present.append((True, ""))
+                    continue
+                if not isinstance(val, str) or len(val) > 256:
+                    raise SupplierAdapterError("invalid_payload")
+                present.append((False, validate_safe_text(val.strip())))
+    if not present:
+        return False, False, ""
+    if len(set(present)) > 1:
+        raise SupplierAdapterError("incomplete_feed")
+    is_null, cursor = present[0]
+    return True, is_null, cursor
+
+
+def extract_opt_int(
+    nodes: tuple[dict[str, Any], ...], *keys: str, max_value: int = MAX_SOLD_OR_STOCK
+) -> int | None:
+    """Inspect every present integer alias key across all metadata nodes; fail closed on conflict."""
+    found: list[int] = []
+    for node in nodes:
+        for key in keys:
+            if key in node and node[key] is not None:
+                parsed = opt_nonneg_int(node[key], max_value=max_value)
+                if parsed is not None:
+                    found.append(parsed)
+    if not found:
+        return None
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("incomplete_feed")
+    return found[0]
+
+
+def extract_opt_currency(nodes: tuple[dict[str, Any], ...]) -> str:
+    """Inspect string currency defaults across metadata nodes; fail closed on conflict."""
+    found: list[str] = []
+    for node in nodes:
+        raw = node.get("currency")
+        if isinstance(raw, str) and raw.strip():
+            found.append(clean_currency(raw))
+    if not found:
+        return ""
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("invalid_payload")
+    return found[0]
+
+
 def reject_unexpected_pagination(envelope: dict[str, Any], item_count: int) -> None:
-    _validate_single_shot_pagination_mapping(envelope, item_count)
-    if "pagination" in envelope and envelope["pagination"] is not None:
-        if not isinstance(envelope["pagination"], dict):
-            raise SupplierAdapterError("invalid_payload")
-        _validate_single_shot_pagination_mapping(envelope["pagination"], item_count)
-    if isinstance(envelope.get("meta"), dict):
-        _validate_single_shot_pagination_mapping(envelope["meta"], item_count)
+    for node in collect_metadata_nodes(envelope):
+        _validate_single_shot_pagination_mapping(node, item_count)
+
+
+def reject_incomplete_child_list(container: dict[str, Any], child_count: int) -> None:
+    """Reject pagination signals or mismatched explicit counts on nested variant/plan lists."""
+    reject_unexpected_pagination(container, child_count)
+    nodes = collect_metadata_nodes(container)
+    if extract_opt_bool(nodes, *_HAS_MORE_KEYS) is True:
+        raise SupplierAdapterError("incomplete_feed")
+    _present, _is_null, next_cursor = extract_opt_cursor(nodes)
+    if next_cursor:
+        raise SupplierAdapterError("incomplete_feed")
+    if extract_opt_int(nodes, *_NEXT_PAGE_KEYS) is not None:
+        raise SupplierAdapterError("incomplete_feed")
+    current_page = extract_opt_int(nodes, *_CURRENT_PAGE_KEYS)
+    if current_page is not None:
+        if child_count > 0 and current_page != 1:
+            raise SupplierAdapterError("incomplete_feed")
+        if child_count == 0 and current_page not in (0, 1):
+            raise SupplierAdapterError("incomplete_feed")
+    offset_val = extract_opt_int(nodes, *_OFFSET_KEYS)
+    if offset_val is not None and offset_val != 0:
+        raise SupplierAdapterError("incomplete_feed")
+    total_pages = extract_opt_int(nodes, *_TOTAL_PAGES_KEYS)
+    if total_pages is not None:
+        if child_count > 0 and total_pages != 1:
+            raise SupplierAdapterError("incomplete_feed")
+        if child_count == 0 and total_pages not in (0, 1):
+            raise SupplierAdapterError("incomplete_feed")
+    child_total = extract_opt_int(nodes, *_TOTAL_COUNT_KEYS, *_CHILD_COUNT_KEYS)
+    if child_total is not None and child_total != child_count:
+        raise SupplierAdapterError("incomplete_feed")
 
 
 def remaining_timeout(deadline: float, *, cap: float) -> float:
@@ -435,6 +580,10 @@ def fetch_checked(
     max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> bytes:
     timeout = remaining_timeout(deadline, cap=timeout_cap)
+    extra_kwargs: dict[str, Any] = {}
+    if conn.auth_scheme == "hmac_sha256":
+        extra_kwargs["auth_scheme"] = conn.auth_scheme
+        extra_kwargs["api_secret"] = conn.api_secret
     response = fetcher(
         url=url,
         header_name=conn.auth_header,
@@ -443,6 +592,7 @@ def fetch_checked(
         query_params=query_params,
         timeout=timeout,
         max_bytes=max_bytes,
+        **extra_kwargs,
     )
     if response.error_code:
         raise SupplierAdapterError(

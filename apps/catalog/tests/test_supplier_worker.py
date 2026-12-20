@@ -1680,3 +1680,644 @@ class TestAuditRegressionsBatchD:
         snap.refresh_from_db()
         assert snap.refresh_token == job_running.token
         assert snap.last_error_code == ""
+
+
+class TestLargeBatchQueueAndStatusTracking:
+    def test_slow_batch_queued_jobs_survive_long_wait_while_worker_makes_progress(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            f"shop-{idx:02d}": {
+                "profile_key": f"shop-{idx:02d}",
+                "adapter": "buyer_envelope_v2",
+                "products_url": f"https://shop-{idx:02d}.example/v2/products",
+                "balance_url": "",
+                "api_key": f"secret-{idx:02d}",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+            for idx in range(1, 5)
+        }
+        batch_id, queued, skipped = supplier_feed.enqueue_all_configured_refreshes()
+        assert batch_id
+        assert len(queued) == 4
+        assert skipped == []
+
+        # Queued rows wait without a prematurely ticking running lease.
+        for job in queued:
+            snap = SupplierSnapshot.objects.get(pk=job.supplier_id)
+            assert snap.refresh_token == job.token
+            assert snap.refresh_expires_at is None
+
+        # Simulate a slow 1-worker batch: queued 12 minutes ago, first job just finished 20s ago.
+        now = timezone.now()
+        old_queue_time = now - datetime.timedelta(minutes=12)
+        SupplierRefreshJob.objects.filter(batch_id=batch_id).update(
+            queued_at=old_queue_time,
+            enqueued_at=old_queue_time,
+        )
+        SupplierRefreshJob.objects.filter(pk=queued[0].pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED,
+            started_at=now - datetime.timedelta(seconds=35),
+            finished_at=now - datetime.timedelta(seconds=20),
+        )
+        SupplierSnapshot.objects.filter(pk=queued[0].supplier_id).update(
+            refresh_token="",
+            refresh_expires_at=None,
+            fetched_at=now - datetime.timedelta(seconds=20),
+        )
+
+        # Worker is actively draining: reconcile must leave remaining queued jobs untouched.
+        assert supplier_feed.reconcile_stalled_jobs() == 0
+
+        # Next queued job transitions to RUNNING with a fresh 120s running lease and succeeds.
+        seen_lease: list[datetime.datetime | None] = []
+
+        def fetch_and_inspect(**kw: Any) -> UpstreamResponse:
+            snap_live = SupplierSnapshot.objects.get(pk=queued[1].supplier_id)
+            seen_lease.append(snap_live.refresh_expires_at)
+            return UpstreamResponse(status=200, body=_envelope([_prod(1)]))
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fetch_and_inspect)
+        published = supplier_feed.run_supplier_refresh_job(queued[1].pk)
+        assert published is not None
+        assert len(seen_lease) == 1
+        assert seen_lease[0] is not None
+        assert seen_lease[0] > now + datetime.timedelta(seconds=60)
+        queued[1].refresh_from_db()
+        assert queued[1].status == SupplierRefreshJob.Status.SUCCEEDED
+
+    def test_reconcile_stalled_jobs_recovers_idle_queued_jobs_when_worker_is_dead(
+        self, settings: Any
+    ) -> None:
+        _configure_primary(settings)
+        job = supplier_feed.enqueue_supplier_refresh("primary")
+        stale_time = timezone.now() - datetime.timedelta(
+            seconds=supplier_feed.QUEUE_IDLE_TIMEOUT_SECONDS + 30
+        )
+        SupplierRefreshJob.objects.filter(pk=job.pk).update(
+            queued_at=stale_time,
+            enqueued_at=stale_time,
+        )
+
+        # No running jobs and no recent worker activity -> recover dead queued job.
+        recovered = supplier_feed.reconcile_stalled_jobs()
+        assert recovered == 1
+        job.refresh_from_db()
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "worker_interrupted"
+        assert snap.refresh_token == ""
+        assert snap.refresh_expires_at is None
+        assert snap.last_error_code == "worker_interrupted"
+
+    def test_reconcile_stalled_jobs_clears_orphaned_null_expiry_claim(self) -> None:
+        snap = SupplierSnapshot.objects.create(
+            key="orphan-null",
+            refresh_token="orphan-token-no-job",  # noqa: S106
+            refresh_expires_at=None,
+        )
+        recovered = supplier_feed.reconcile_stalled_jobs()
+        assert recovered == 1
+        snap.refresh_from_db()
+        assert snap.refresh_token == ""
+        assert snap.last_error_code == "worker_interrupted"
+
+    def test_enqueue_failed_refreshes_targets_only_errored_or_unfetched_suppliers(
+        self, settings: Any
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            key: {
+                "profile_key": key,
+                "adapter": "buyer_envelope_v2",
+                "products_url": f"https://{key}.example/v2/products",
+                "balance_url": "",
+                "api_key": f"secret-{key}",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+            for key in ("healthy", "errored", "unfetched")
+        }
+        now = timezone.now()
+        SupplierSnapshot.objects.create(
+            key="healthy",
+            fetched_at=now - datetime.timedelta(minutes=5),
+            last_error_code="",
+        )
+        SupplierSnapshot.objects.create(
+            key="errored",
+            fetched_at=now - datetime.timedelta(hours=1),
+            last_error_code="timeout",
+            last_error_at=now - datetime.timedelta(minutes=2),
+        )
+        batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
+        assert batch_id
+        assert skipped == []
+        queued_keys = {SupplierSnapshot.objects.get(pk=job.supplier_id).key for job in queued}
+        assert queued_keys == {"errored", "unfetched"}
+
+    def test_refresh_all_preserves_batch_id_and_status_view_ignores_100_job_cap(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-batch@example.test", phone="09120000499")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-old": {
+                "profile_key": "shop-old",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://old.example/v2/products",
+                "balance_url": "",
+                "api_key": "old-secret",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-noisy": {
+                "profile_key": "shop-noisy",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://noisy.example/v2/products",
+                "balance_url": "",
+                "api_key": "noisy-secret",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+        snap_old = SupplierSnapshot.objects.create(key="shop-old", display_name="Shop Old")
+        snap_noisy = SupplierSnapshot.objects.create(key="shop-noisy", display_name="Shop Noisy")
+        base_t = timezone.now() - datetime.timedelta(hours=2)
+        old_job = SupplierRefreshJob.objects.create(
+            supplier=snap_old,
+            token="old-finished-token",  # noqa: S106
+            status=SupplierRefreshJob.Status.SUCCEEDED,
+            queued_at=base_t,
+            finished_at=base_t + datetime.timedelta(seconds=5),
+        )
+        # Create 115 newer jobs on shop-noisy so shop-old falls well past a global [:100] slice.
+        SupplierRefreshJob.objects.bulk_create(
+            [
+                SupplierRefreshJob(
+                    supplier=snap_noisy,
+                    token=f"noisy-hist-{i:03d}",  # noqa: S106
+                    status=SupplierRefreshJob.Status.SUCCEEDED,
+                    queued_at=base_t + datetime.timedelta(seconds=10 + i),
+                    finished_at=base_t + datetime.timedelta(seconds=11 + i),
+                )
+                for i in range(115)
+            ]
+        )
+
+        # Verify status view still finds shop-old's latest job past 115 newer jobs.
+        pre_status = client.get(reverse("admin:catalog_product_supplier_status")).json()
+        by_key = {s["key"]: s for s in pre_status["suppliers"]}
+        assert by_key["shop-old"]["job"] is not None
+        assert by_key["shop-old"]["job"]["id"] == old_job.pk
+
+        # Trigger Refresh All and verify redirect preserves ?batch=<id> and status reports batch progress.
+        resp = client.post(reverse("admin:catalog_product_supplier_refresh_all"))
+        assert resp.status_code == 302
+        assert "batch=" in resp["Location"]
+        batch_id = resp["Location"].split("batch=", 1)[1].split("&", 1)[0]
+        assert len(batch_id) == 32
+
+        status_data = client.get(
+            f"{reverse('admin:catalog_product_supplier_status')}?batch={batch_id}"
+        ).json()
+        assert status_data["active_count"] == 2
+        assert status_data["queued_count"] == 2
+        assert status_data["running_count"] == 0
+        assert status_data["batch"] == {
+            "id": batch_id,
+            "total": 2,
+            "queued": 2,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "done": 0,
+        }
+
+    def test_supplier_worker_threads_parser_validates_bounds(self) -> None:
+        from django.core.exceptions import ImproperlyConfigured
+
+        from config.settings.base import supplier_worker_threads
+
+        assert supplier_worker_threads("") == 2
+        assert supplier_worker_threads("6") == 6
+        assert supplier_worker_threads("1") == 1
+        assert supplier_worker_threads("12") == 12
+        for bad in ("0", "-1", "13", "abc", "2.5"):
+            with pytest.raises(ImproperlyConfigured):
+                supplier_worker_threads(bad)
+
+    def test_rejected_incomplete_paginated_and_parent_detail_refresh_preserves_prior_snapshot(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-pag": {
+                "profile_key": "shop-pag",
+                "adapter": "paginated_catalog_v1",
+                "products_url": "https://pag.example/v1/products",
+                "balance_url": "",
+                "api_key": "pag-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-det": {
+                "profile_key": "shop-det",
+                "adapter": "parent_detail_v1",
+                "products_url": "https://det.example/v2/products",
+                "balance_url": "",
+                "api_key": "det-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "in_stock_only",
+            },
+        }
+        prev_fetched = timezone.now() - datetime.timedelta(hours=1)
+        pag_snap = SupplierSnapshot.objects.create(
+            key="shop-pag",
+            display_name="Paginated Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        det_snap = SupplierSnapshot.objects.create(
+            key="shop-det",
+            display_name="Detail Shop",
+            catalog_mode=SupplierSnapshot.CatalogMode.IN_STOCK_ONLY,
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        for snap in (pag_snap, det_snap):
+            SupplierItem.objects.bulk_create(
+                [
+                    SupplierItem(
+                        supplier=snap,
+                        product_id="keep-1",
+                        source_index=0,
+                        name="Keep Plan 1",
+                        search_text="keep plan 1 keep-1",
+                        product_type="account",
+                        price_amount=Decimal("5.00"),
+                        price_currency="USD",
+                        usd_equivalent_price=Decimal("5.00"),
+                        stock_status="in_stock",
+                        available=7,
+                        section_key="other",
+                    ),
+                    SupplierItem(
+                        supplier=snap,
+                        product_id="keep-2",
+                        source_index=1,
+                        name="Keep Plan 2",
+                        search_text="keep plan 2 keep-2",
+                        product_type="account",
+                        price_amount=Decimal("9.00"),
+                        price_currency="USD",
+                        usd_equivalent_price=Decimal("9.00"),
+                        stock_status="in_stock",
+                        available=3,
+                        section_key="other",
+                    ),
+                ]
+            )
+
+        def incomplete_fetch(**kw: Any) -> UpstreamResponse:
+            url = kw["url"]
+            if url == "https://pag.example/v1/products":
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {
+                            "has_more": True,
+                            "data": {
+                                "items": [
+                                    {
+                                        "id": "keep-1",
+                                        "name": "Keep Plan 1",
+                                        "price": "5.00",
+                                        "currency": "USD",
+                                        "stock": 7,
+                                    }
+                                ],
+                                "has_more": False,
+                                "total": 1,
+                            },
+                        }
+                    ).encode(),
+                )
+            if url == "https://det.example/v2/products":
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {
+                            "has_more": True,
+                            "data": [{"id": "grp_1", "title": "Group 1"}],
+                            "meta": {"count": 1, "limit": 100, "offset": 0},
+                        }
+                    ).encode(),
+                )
+            return UpstreamResponse(
+                status=200,
+                body=json.dumps(
+                    {
+                        "data": {
+                            "id": "grp_1",
+                            "title": "Group 1",
+                            "variants": [
+                                {
+                                    "id": "keep-1",
+                                    "title": "Keep Plan 1",
+                                    "prices": {"usd": 5.0},
+                                    "in_stock": True,
+                                    "available_quantity": 7,
+                                }
+                            ],
+                        }
+                    }
+                ).encode(),
+            )
+
+        monkeypatch.setattr(supplier_feed, "fetch_upstream_products", incomplete_fetch)
+        for key, snap in (("shop-pag", pag_snap), ("shop-det", det_snap)):
+            job = supplier_feed.enqueue_supplier_refresh(key)
+            assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+            job.refresh_from_db()
+            snap.refresh_from_db()
+            assert job.status == SupplierRefreshJob.Status.FAILED
+            assert job.error_code == "incomplete_feed"
+            assert snap.last_error_code == "incomplete_feed"
+            assert snap.fetched_at == prev_fetched
+            assert snap.item_count == 2
+            kept = {
+                it.product_id: (it.is_active, it.stock_status, it.stock_inferred_oos)
+                for it in SupplierItem.objects.filter(supplier=snap)
+            }
+            assert kept == {
+                "keep-1": (True, "in_stock", False),
+                "keep-2": (True, "in_stock", False),
+            }
+
+    def test_parent_detail_byte_budget_overflow_preserves_prior_snapshot(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.catalog.supplier_adapters import parent_detail_v1
+
+        monkeypatch.setattr(parent_detail_v1, "MAX_TOTAL_FEED_BYTES", 8_000)
+        monkeypatch.setattr(parent_detail_v1, "DETAIL_FETCH_CONCURRENCY", 2)
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-det-budget": {
+                "profile_key": "shop-det-budget",
+                "adapter": "parent_detail_v1",
+                "products_url": "https://det-budget.example/v2/products",
+                "balance_url": "",
+                "api_key": "det-budget-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+        }
+        prev_fetched = timezone.now() - datetime.timedelta(hours=1)
+        snap = SupplierSnapshot.objects.create(
+            key="shop-det-budget",
+            display_name="Detail Budget Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="prior-1",
+                    source_index=0,
+                    name="Prior Plan 1",
+                    search_text="prior plan 1 prior-1",
+                    product_type="account",
+                    price_amount=Decimal("4.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("4.00"),
+                    stock_status="in_stock",
+                    available=5,
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="prior-2",
+                    source_index=1,
+                    name="Prior Plan 2",
+                    search_text="prior plan 2 prior-2",
+                    product_type="account",
+                    price_amount=Decimal("8.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("8.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="other",
+                ),
+            ]
+        )
+
+        detail_calls = 0
+        call_lock = threading.Lock()
+        parents = [{"id": f"grp_{i}", "title": f"Group {i}"} for i in range(6)]
+        list_body = json.dumps(
+            {"data": parents, "meta": {"count": 6, "limit": 100, "offset": 0}}
+        ).encode()
+
+        def overflow_fetch(**kw: Any) -> UpstreamResponse:
+            nonlocal detail_calls
+            if kw["url"] == "https://det-budget.example/v2/products":
+                return UpstreamResponse(status=200, body=list_body)
+            with call_lock:
+                detail_calls += 1
+            pid = kw["url"].rsplit("/", 1)[-1]
+            body = json.dumps(
+                {
+                    "data": {
+                        "id": pid,
+                        "title": pid,
+                        "variants": [
+                            {
+                                "id": f"v_{pid}",
+                                "title": f"Offer {pid}",
+                                "description": "d" * 3500,
+                                "prices": {"usd": 3.0},
+                                "in_stock": True,
+                                "available_quantity": 2,
+                            }
+                        ],
+                    }
+                }
+            ).encode()
+            return UpstreamResponse(status=200, body=body)
+
+        monkeypatch.setattr(supplier_feed, "fetch_upstream_products", overflow_fetch)
+        job = supplier_feed.enqueue_supplier_refresh("shop-det-budget")
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+        job.refresh_from_db()
+        snap.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "invalid_payload"
+        assert snap.last_error_code == "invalid_payload"
+        assert snap.fetched_at == prev_fetched
+        assert snap.item_count == 2
+        assert detail_calls < 6
+        assert sorted(
+            SupplierItem.objects.filter(supplier=snap, is_active=True).values_list(
+                "product_id", flat=True
+            )
+        ) == ["prior-1", "prior-2"]
+
+    def test_positive_offset_on_single_shot_feed_preserves_prior_snapshot(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-flat-offset": {
+                "profile_key": "shop-flat-offset",
+                "adapter": "flat_catalog_v1",
+                "products_url": "https://flat-offset.example/v1/products",
+                "balance_url": "",
+                "api_key": "flat-offset-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+        }
+        prev_fetched = timezone.now() - datetime.timedelta(hours=1)
+        snap = SupplierSnapshot.objects.create(
+            key="shop-flat-offset",
+            display_name="Flat Offset Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="keep-1",
+                    source_index=0,
+                    name="Keep Plan 1",
+                    search_text="keep plan 1 keep-1",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    available=4,
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="keep-2",
+                    source_index=1,
+                    name="Keep Plan 2",
+                    search_text="keep plan 2 keep-2",
+                    product_type="account",
+                    price_amount=Decimal("9.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("9.00"),
+                    stock_status="in_stock",
+                    available=3,
+                    section_key="other",
+                ),
+            ]
+        )
+
+        partial_offset_body = json.dumps(
+            {
+                "products": [
+                    {
+                        "id": "keep-2",
+                        "name": "Keep Plan 2",
+                        "price": "9.00",
+                        "currency": "USD",
+                        "stock": 3,
+                    }
+                ],
+                "pagination": {"offset": 1, "has_more": False},
+            }
+        ).encode()
+        monkeypatch.setattr(
+            supplier_feed,
+            "fetch_upstream_products",
+            lambda **kw: UpstreamResponse(status=200, body=partial_offset_body),
+        )
+
+        job = supplier_feed.enqueue_supplier_refresh("shop-flat-offset")
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+        job.refresh_from_db()
+        snap.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "incomplete_feed"
+        assert snap.last_error_code == "incomplete_feed"
+        assert snap.fetched_at == prev_fetched
+        assert snap.item_count == 2
+        assert sorted(
+            SupplierItem.objects.filter(supplier=snap, is_active=True).values_list(
+                "product_id", flat=True
+            )
+        ) == ["keep-1", "keep-2"]
+
+    def test_cli_refresh_respects_queued_claim_and_recovers_expired_running_lease(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        _configure_primary(settings)
+        job = supplier_feed.enqueue_supplier_refresh("primary")
+        SupplierSnapshot.objects.filter(key="primary").update(
+            last_attempted_at=timezone.now() - datetime.timedelta(seconds=60)
+        )
+
+        def ok_fetch(**kw: Any) -> UpstreamResponse:
+            if "balance" in kw["url"]:
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {"success": True, "balance": {"amount": 10, "currency": "USD"}}
+                    ).encode(),
+                )
+            return UpstreamResponse(status=200, body=_envelope([_prod(1), _prod(2)]))
+
+        monkeypatch.setattr(supplier_feed, "fetch_upstream_products", ok_fetch)
+
+        # CLI must not steal a waiting queued job's null-expiry claim after cooldown passes.
+        with pytest.raises(CommandError, match="refresh_in_progress"):
+            call_command("supplier_catalog", "refresh", "--supplier", "primary")
+
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.refresh_token == job.token
+        assert snap.refresh_expires_at is None
+
+        # The original queued job still completes cleanly when a worker picks it up.
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is not None
+        job.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.SUCCEEDED
+
+        # A genuinely expired running lease must still be recoverable by the CLI.
+        SupplierSnapshot.objects.filter(key="primary").update(
+            refresh_token="expired-running-lease",  # noqa: S106
+            refresh_expires_at=timezone.now() - datetime.timedelta(seconds=10),
+            last_attempted_at=timezone.now() - datetime.timedelta(seconds=60),
+        )
+        call_command("supplier_catalog", "refresh", "--supplier", "primary")
+        snap.refresh_from_db()
+        assert snap.refresh_token == ""
+        assert snap.refresh_expires_at is None
+        assert snap.item_count == 2

@@ -1,0 +1,47 @@
+{% load i18n fa %}
+{% if supplier_choices %}
+  <div class="supplier-picker-wrap">
+    <details class="supplier-picker" data-supplier-picker>
+      <summary class="supplier-picker__summary">
+        <span class="supplier-picker__title">{% translate "انتخاب تأمین‌کننده‌ها" %}</span>
+        <span class="supplier-chip supplier-picker__badge" data-picker-count>
+          {% if selected_suppliers %}
+            {% blocktranslate with count=selected_suppliers|length|panel_digits %}{{ count }} انتخاب‌شده{% endblocktranslate %}
+          {% else %}
+            {% translate "همه‌ی تأمین‌کننده‌ها" %}
+          {% endif %}
+        </span>
+      </summary>
+      <div class="supplier-picker__body">
+        <div class="supplier-picker__controls">
+          <input
+            type="search"
+            class="supplier-picker__search"
+            data-picker-search
+            aria-label='{% translate "جستجوی تأمین‌کننده" %}'
+            placeholder='{% translate "نام یا شناسه‌ی تأمین‌کننده..." %}'
+          >
+          <div class="supplier-picker__quick">
+            <button type="button" class="supplier-link-btn" data-picker-select-all>{% translate "انتخاب همه‌ی نمایش‌داده‌شده‌ها" %}</button>
+            <button type="button" class="supplier-link-btn" data-picker-clear>{% translate "پاک کردن انتخاب" %}</button>
+          </div>
+        </div>
+        <div class="supplier-picker__list" role="group" aria-label='{% translate "فهرست تأمین‌کننده‌ها" %}'>
+          {% for sup in supplier_choices %}
+            <label class="supplier-check-pill" data-picker-option data-search="{{ sup.search_blob }}">
+              <input type="checkbox" name="supplier" value="{{ sup.key }}"{% if sup.selected %} checked{% endif %}>
+              <span dir="auto">{{ sup.label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+    </details>
+    {% if selected_supplier_chips %}
+      <div class="supplier-picker__selected" aria-label='{% translate "تأمین‌کننده‌های انتخاب‌شده" %}'>
+        {% for chip in selected_supplier_chips %}
+          <span class="supplier-chip" dir="auto">{{ chip.label }}</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+{% endif %}

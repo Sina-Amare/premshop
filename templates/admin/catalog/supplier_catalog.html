@@ -10,6 +10,7 @@
   data-total-items="{{ stats.total }}"
   data-base-url="{{ detail_url }}"
   data-supplier-freshness="{{ freshness }}"
+  data-supplier-key="{{ supplier_key }}"
   {% if active_job_status %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% endif %}
 >
   {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
@@ -41,7 +42,8 @@
                 {% endif %}
               </span>
               {% if active_job_label %}
-                <span class="panel-pill" data-tone="progress" data-supplier-job-banner>{{ active_job_label }}</span>
+                <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">{{ active_job_label }}</span>
+                <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
               {% endif %}
             </div>
             <div class="supplier-identity-facts">
@@ -383,6 +385,9 @@
                     <div class="supplier-item__titles">
                       <h4 class="supplier-item__name" dir="ltr">{{ item.name }}</h4>
                       <div class="supplier-item__tags">
+                        {% if item.upstream_category %}
+                          <span class="supplier-chip" dir="ltr">{{ item.upstream_category }}</span>
+                        {% endif %}
                         <span class="supplier-chip">{{ item.product_type_label }}</span>
                         {% if item.access_type %}<span class="supplier-chip">{{ item.access_type_label }}</span>{% endif %}
                         {% if item.duration_label %}<span class="supplier-chip">{{ item.duration_label }}</span>{% endif %}
@@ -461,6 +466,15 @@
                             data-supplier-copy="{{ item.product_id }}"
                             hidden
                           >{% translate "کپی شناسه" %}</button>
+                          <button
+                            type="button"
+                            class="supplier-copy-btn"
+                            data-supplier-copy-summary="{{ item.copy_summary }}"
+                            data-copy-summary-prefix="{{ item.copy_summary_prefix }}"
+                            data-copy-summary-suffix="{{ item.copy_summary_suffix }}"
+                            data-copy-usd-price="{{ item.usd_equivalent_price }}"
+                            hidden
+                          >{% translate "کپی خلاصه" %}</button>
                         </div>
                       </div>
                       <div class="supplier-meta-block">
