@@ -70,9 +70,9 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 
 ## Quality gate and CI
 
-`.github/workflows/ci.yml` and `scripts/check.py` stay in lockstep across `ruff check .`, `black --check .`, `mypy apps config`, the five pure-file documentation guards (run inside CI's unconditional `lint` job so Markdown-only pull requests are still checked when `changes` skips PostgreSQL/Chromium), `npm run css`, `manage.py makemigrations --check --dry-run`, `pytest -q -n auto` (`REQUIRE_BROWSER=1`), `pip-audit --skip-editable` and `bandit -q -r apps config -x "*/tests/*"` (suppress Bandit only with `# nosec B###` and a reason). `.github/workflows/codeql.yml` runs required data-flow analysis on every PR and push to `main`.
+CI and CodeQL run on pull requests and pushes to `main`. The complete pytest collection is split into two backend and three Chromium shards, each checking its planned test IDs. The required test gate needs every shard to pass. Markdown-only changes retain lint, documentation guards and security checks. `scripts/check.py` mirrors the full local gate without sharding. Suppress Bandit only with `# nosec B###` and a reason.
 
-`main` is protected: changes merge via pull requests with green, up-to-date checks. Never pipe `gh run watch --exit-status` into `tail`, which masks a non-zero exit code; use `uv run python scripts/ci.py`.
+`main` requires green, up-to-date checks. Open the pull request before running `scripts/ci.py`. Piping `gh run watch --exit-status` into `tail` masks failures.
 
 ## Tests
 

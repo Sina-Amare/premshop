@@ -5,7 +5,7 @@ local run said green. The local habit had drifted from the workflow: black was r
 on `apps/` instead of `.`, bandit was never run at all, and four tests leaned on
 the developer's machine (a running Redis, relay credentials in `.env`). One command that mirrors `.github/workflows/ci.yml`
 closes the first two gaps; the third is closed by checking the run on GitHub after
-every push — a local pass is evidence, the workflow run is the verdict.
+each pull request update and main merge — a local pass is evidence, the workflow run is the verdict.
 
 Each step prints one line, and its full output only when it fails; pytest adds its
 summary line. `--verbose` prints everything as it runs. `--no-audit` skips pip-audit,
@@ -14,8 +14,8 @@ only `docs/` and Markdown files: it runs the pure-file documentation guards, and
 to the whole gate when anything else has changed. Installing packages is not mirrored:
 `npm ci` and Playwright's Chromium are set up once (docs/development.md), as `uv sync` is.
 
-pytest is most of the wait. CI runs it as a job of its own beside the linters,
-so it runs beside them here too, once the CSS it renders with is built.
+pytest is most of the wait. CI runs it as parallel shards beside the linters,
+so the complete local suite runs beside them here too, once its CSS is built.
 """
 
 from __future__ import annotations
