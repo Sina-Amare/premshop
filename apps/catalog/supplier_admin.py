@@ -1051,11 +1051,14 @@ def supplier_catalog_view(
         )
         stats = {k: int(v or 0) for k, v in agg.items()}
         product_types = sorted(
-            str(pt)
-            for pt in SupplierItem.objects.filter(supplier=snapshot, is_active=True)
-            .exclude(product_type="")
-            .values_list("product_type", flat=True)
-            .distinct()
+            {
+                str(pt)
+                for pt in SupplierItem.objects.filter(supplier=snapshot, is_active=True)
+                .exclude(product_type="")
+                .order_by("product_type")
+                .values_list("product_type", flat=True)
+                .distinct()
+            }
         )
 
     type_options = [
@@ -1306,6 +1309,7 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
             str(cur).strip().upper()
             for cur in SupplierItem.objects.filter(is_active=True)
             .exclude(price_currency="")
+            .order_by("price_currency")
             .values_list("price_currency", flat=True)
             .distinct()
         }
@@ -1335,11 +1339,14 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     filters["fresh"] = "1" if fresh_only else ""
 
     product_types = sorted(
-        str(pt)
-        for pt in SupplierItem.objects.filter(is_active=True)
-        .exclude(product_type="")
-        .values_list("product_type", flat=True)
-        .distinct()
+        {
+            str(pt)
+            for pt in SupplierItem.objects.filter(is_active=True)
+            .exclude(product_type="")
+            .order_by("product_type")
+            .values_list("product_type", flat=True)
+            .distinct()
+        }
     )
     type_options = [
         ("all", _("همه‌ی نوع‌ها")),

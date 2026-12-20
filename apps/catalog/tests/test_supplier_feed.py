@@ -3032,3 +3032,76 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
             reverse("admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "sup_a"})
             in html
         )
+
+    @pytest.mark.django_db
+    def test_type_and_currency_dropdowns_deduplicate_despite_model_ordering(
+        self, client: Any
+    ) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="dedup-shop",
+            display_name="Dedup Shop",
+            currency="USD",
+            item_count=4,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id=f"acc-{i}",
+                    source_index=i,
+                    name=f"ChatGPT Plan {i}",
+                    search_text=f"chatgpt plan {i} acc-{i}",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    available=3,
+                    section_key="chatgpt",
+                )
+                for i in range(3)
+            ]
+            + [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="slot-1",
+                    source_index=3,
+                    name="Claude Slot",
+                    search_text="claude slot slot-1",
+                    product_type="slot",
+                    price_amount=Decimal("4.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("4.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="claude",
+                )
+            ]
+        )
+
+        owner = User.objects.create_superuser("dedup-owner@example.test", phone="09120000405")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+
+        detail_resp = client.get(
+            reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "dedup-shop"})
+        )
+        assert detail_resp.status_code == 200
+        assert [k for k, _ in detail_resp.context["type_options"]] == ["all", "account", "slot"]
+
+        offers_resp = client.get(reverse("admin:catalog_product_supplier_offers"))
+        assert offers_resp.status_code == 200
+        assert [k for k, _ in offers_resp.context["type_options"]] == ["all", "account", "slot"]
+        assert [k for k, _ in offers_resp.context["currency_options"]] == [
+            "all",
+            "usd_group",
+            "USD",
+        ]
