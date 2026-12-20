@@ -131,7 +131,10 @@ def memory_tasks(monkeypatch: Any) -> None:
     from huey.contrib.djhuey import HUEY
     from huey.storage import MemoryStorage
 
+    from apps.catalog.supplier_queue import SUPPLIER_HUEY
+
     monkeypatch.setattr(HUEY, "storage", MemoryStorage(HUEY.name))
+    monkeypatch.setattr(SUPPLIER_HUEY, "storage", MemoryStorage(SUPPLIER_HUEY.name))
 
 
 @pytest.fixture(autouse=True)
@@ -169,7 +172,10 @@ def ordinary_catalog(settings: Any) -> None:
 def supplier_feed_off(settings: Any) -> None:
     """Supplier refreshes are opt-in per test, whatever local .env holds."""
     settings.SUPPLIER_PRODUCTS_URL = ""
+    settings.SUPPLIER_BALANCE_URL = ""
     settings.SUPPLIER_API_KEY = ""
+    settings.SUPPLIER_SLOTS = []
+    settings.SUPPLIER_CONNECTIONS = {}
 
 
 @pytest.fixture(autouse=True)

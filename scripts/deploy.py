@@ -90,6 +90,7 @@ class Stack:
         self.env_file = str(Path(options.env_file).resolve())
         self.health_url, self.health_timeout = options.health_url, options.health_timeout
         self.run, self.fetch = run, fetch
+        self._supplier_worker_support: dict[str, bool] = {}
 
     def compose(self, image: str, *args: str, **kwargs: Any) -> subprocess.CompletedProcess:
         command = ["docker", "compose", "--env-file", self.env_file, "--file", str(COMPOSE_FILE)]
@@ -142,12 +143,62 @@ class Stack:
         if self.compose(image, *test, check=False).returncode:
             raise Failed("nginx refuses the files in deploy/nginx/; nothing was changed")
 
+    def has_supplier_worker(self, image: str) -> bool:
+        """True when the image ships the isolated supplier queue consumer.
+
+        Only an explicit Django `Unknown command: 'run_supplier_huey'` exit 1 marks a
+        pre-feature image; any Docker or runtime failure raises so deployment never
+        silently reports healthy without the supplier worker.
+        """
+        cached = self._supplier_worker_support.get(image)
+        if cached is not None:
+            return cached
+        probe = self.manage(
+            image, "help", "run_supplier_huey", check=False, capture_output=True, text=True
+        )
+        if probe.returncode == 0:
+            self._supplier_worker_support[image] = True
+            return True
+        stdout_text = (
+            probe.stdout.decode("utf-8", "replace")
+            if isinstance(probe.stdout, bytes)
+            else (probe.stdout or "")
+        )
+        stderr_text = (
+            probe.stderr.decode("utf-8", "replace")
+            if isinstance(probe.stderr, bytes)
+            else (probe.stderr or "")
+        )
+        combined = f"{stdout_text}\n{stderr_text}"
+        if probe.returncode == 1 and "Unknown command: 'run_supplier_huey'" in combined:
+            self._supplier_worker_support[image] = False
+            return False
+        raise subprocess.CalledProcessError(
+            probe.returncode, probe.args, output=stdout_text, stderr=stderr_text
+        )
+
     def switch(self, image: str) -> None:
         # Static files are copied beside the ones already there, so a page loaded
         # before the switch still finds its stylesheet. While web is replaced,
         # nginx answers with the maintenance page.
         self.compose(image, "run", "--rm", "--no-deps", "static")
-        self.compose(image, "up", "--detach", "--no-deps", "web", "worker", "nginx")
+        if self.has_supplier_worker(image):
+            self.compose(
+                image, "up", "--detach", "--no-deps", "web", "worker", "supplier-worker", "nginx"
+            )
+        else:
+            existing = self.compose(
+                image,
+                "ps",
+                "--all",
+                "--quiet",
+                "supplier-worker",
+                capture_output=True,
+                text=True,
+            ).stdout.split()
+            if existing:
+                self.compose(image, "rm", "--stop", "--force", "supplier-worker")
+            self.compose(image, "up", "--detach", "--no-deps", "web", "worker", "nginx")
         # The official image reloads its configuration on SIGHUP.
         self.compose(image, "kill", "--signal", "HUP", "nginx")
 
@@ -155,15 +206,22 @@ class Stack:
         # A crash-looping worker is "running" between its restarts, and one that
         # cannot reach Redis may stay up and only log the error.
         output: dict[str, Any] = {"capture_output": True, "text": True}
-        worker = self.compose(image, "ps", "--all", "--quiet", "worker", **output).stdout.split()
-        inspect = ["docker", "inspect", "--format", "{{.State.Status}} {{.RestartCount}}"]
-        state = self.run([*inspect, *worker], check=False, **output).stdout.split()
-        # Compose writes a container's stderr, where the app logs, to its own stderr.
-        logs = self.compose(image, "logs", "--no-color", "worker", **output)
-        if state == ["running", "0"] and "Traceback" not in logs.stdout + logs.stderr:
-            return True
-        say(f"the worker on {image} is not running cleanly: {' '.join(state) or 'missing'}")
-        return False
+        services = ("worker", "supplier-worker") if self.has_supplier_worker(image) else ("worker",)
+        for service in services:
+            container = self.compose(
+                image, "ps", "--all", "--quiet", service, **output
+            ).stdout.split()
+            inspect = ["docker", "inspect", "--format", "{{.State.Status}} {{.RestartCount}}"]
+            state = self.run([*inspect, *container], check=False, **output).stdout.split()
+            # Compose writes a container's stderr, where the app logs, to its own stderr.
+            logs = self.compose(image, "logs", "--no-color", service, **output)
+            if state != ["running", "0"] or "Traceback" in logs.stdout + logs.stderr:
+                say(
+                    f"the {service} on {image} is not running cleanly: "
+                    f"{' '.join(state) or 'missing'}"
+                )
+                return False
+        return True
 
     def healthy(self, image: str) -> bool:
         commit = image.rpartition(":")[2]

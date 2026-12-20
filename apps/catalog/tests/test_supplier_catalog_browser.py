@@ -522,5 +522,242 @@ def test_long_search_clamps_by_unicode_code_points_matching_server_reload(
         page.reload()
         expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_visible()
         expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_hidden()
+
+        # Trailing spaces exposed after clamping at 120 code points are trimmed identically.
+        padded_118 = ("a" * 118) + (" " * 10) + "z"
+        page.goto(live_server.url + _detail_url())
+        page.fill("#supplier-q", padded_118)
+        assert parse_qs(urlparse(page.url).query).get("q") == ["a" * 118]
+        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
+        page.reload()
+        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("lang", ["fa", "en"])
+def test_multi_supplier_offers_and_changes_responsive(
+    browser, live_server, settings, width: int, lang: str
+):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog import supplier_feed
+    from apps.catalog.models import SupplierItem, SupplierItemChange
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(95_000)
+    fresh = SupplierSnapshot.objects.create(
+        key="primary",
+        display_name="Shop One",
+        currency="USD",
+        item_count=1,
+        fetched_at=now,
+        items_synced_at=now,
+    )
+    unverified = SupplierSnapshot.objects.create(
+        key="shop-two",
+        display_name="Shop Two",
+        currency="USDT",
+        item_count=2,
+        fetched_at=now - datetime.timedelta(minutes=20),
+        items_synced_at=now - datetime.timedelta(minutes=20),
+        last_error_code="upstream_error",
+        last_error_at=now - datetime.timedelta(minutes=2),
+    )
+    SupplierItem.objects.create(
+        supplier=fresh,
+        product_id="p-fresh",
+        name="ChatGPT Fresh Offer",
+        search_text="chatgpt fresh offer p-fresh",
+        product_type="account",
+        price_amount=Decimal("5.00"),
+        price_currency="USD",
+        usd_equivalent_price=Decimal("5.00"),
+        stock_status="in_stock",
+        available=10,
+        section_key="chatgpt",
+        warranty_bucket="days_28_plus",
+        warranty_min_days=28,
+    )
+    SupplierItem.objects.create(
+        supplier=unverified,
+        product_id="p-unv",
+        name="ChatGPT Unverified Offer",
+        search_text="chatgpt unverified offer p-unv",
+        product_type="account",
+        price_amount=Decimal("3.00"),
+        price_currency="USDT",
+        usd_equivalent_price=Decimal("3.00"),
+        stock_status="in_stock",
+        available=4,
+        section_key="chatgpt",
+        warranty_bucket="unknown",
+    )
+    SupplierItem.objects.create(
+        supplier=unverified,
+        product_id="p-vnd",
+        name="ChatGPT Local Offer",
+        search_text="chatgpt local offer p-vnd",
+        product_type="account",
+        price_amount=Decimal("100000"),
+        price_currency="VND",
+        usd_equivalent_price=None,
+        stock_status="in_stock",
+        available=2,
+        section_key="chatgpt",
+        warranty_bucket="unknown",
+    )
+    SupplierItemChange.objects.create(
+        supplier=fresh,
+        product_id="p-fresh",
+        item_name="ChatGPT Fresh Offer",
+        section_key="chatgpt",
+        kind=SupplierItemChange.Kind.PRICE_DROP,
+        old_price_amount=Decimal("6.00"),
+        new_price_amount=Decimal("5.00"),
+        old_currency="USD",
+        new_currency="USD",
+        detected_at=now,
+    )
+
+    operator = User.objects.create_superuser(f"op-multi-{lang}-{width}@example.test")
+    client = Client()
+    client.force_login(operator)
+    if lang == "en":
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+
+    context = browser.new_context(viewport={"width": width, "height": 844})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+
+        page.goto(live_server.url + reverse("admin:catalog_product_supplier_offers"))
+        rows = page.locator("article.supplier-item")
+        expect(rows).to_have_count(3)
+        # Fresh $5 must outrank unverified $3, and VND-only must not carry a Toman estimate node.
+        titles = rows.locator("h3.supplier-item__name").all_inner_texts()
+        assert titles == [
+            "ChatGPT Fresh Offer",
+            "ChatGPT Unverified Offer",
+            "ChatGPT Local Offer",
+        ]
+        assert rows.nth(2).locator("[data-supplier-estimate]").count() == 0
+        expected_unverified = (
+            "Unverified (last refresh failed)"
+            if lang == "en"
+            else "تأییدنشده (خطای آخرین بروزرسانی)"
+        )
+        expect(rows.nth(1)).to_contain_text(expected_unverified)
+        overflow_offers = page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert overflow_offers <= 1, f"offers overflow {overflow_offers}px ({width}, {lang})"
+
+        page.goto(live_server.url + reverse("admin:catalog_product_supplier_changes"))
+        expect(page.locator("article.supplier-change-row")).to_have_count(1)
+        overflow_changes = page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert overflow_changes <= 1, f"changes overflow {overflow_changes}px ({width}, {lang})"
+        if width <= 390:
+            box = page.locator(".supplier-tab").first.bounding_box()
+            assert box is not None and box["height"] >= 44
+    finally:
+        context.close()
+
+
+def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_panel, monkeypatch):
+    from apps.catalog import supplier_admin
+    from apps.catalog.models import SupplierItem
+
+    now = timezone.now()
+    snap = SupplierSnapshot.objects.create(
+        key="primary",
+        display_name="Parity Shop",
+        currency="USD",
+        item_count=6,
+        fetched_at=now,
+        items_synced_at=now,
+    )
+    rows = [
+        ("nfd-first", 0, "ChatGPT Cafe\u0301", "9.00", "chatgpt"),
+        ("nfc-second", 1, "ChatGPT Caf\u00e9", "2.00", "chatgpt"),
+        ("turkish-dot-i", 2, "\u0130stanbul Claude", "5.00", "claude"),
+        ("accent-e", 3, "\u00c9clair Claude", "4.00", "claude"),
+        (
+            "greek-upper",
+            4,
+            "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3 Tool",
+            "1.00",
+            "other",
+        ),
+        (
+            "greek-final",
+            5,
+            "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c2 Tool",
+            "3.00",
+            "other",
+        ),
+    ]
+    for pid, idx, name, price, sec in rows:
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id=pid,
+            source_index=idx,
+            name=name,
+            search_text=f"{name.lower()} {pid}",
+            product_type="account",
+            price_amount=Decimal(price),
+            price_currency="USD",
+            usd_equivalent_price=Decimal(price),
+            stock_status="in_stock",
+            available=3,
+            section_key=sec,
+        )
+
+    # 1. Instant mode: check NFC, Turkish dotted I, Greek final sigma, and section price_asc order.
+    page = open_panel(_detail_url())
+    page.locator("#supplier-sort").select_option("name")
+    instant_name = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert instant_name == [
+        "nfd-first",
+        "nfc-second",
+        "turkish-dot-i",
+        "accent-e",
+        "greek-upper",
+        "greek-final",
+    ]
+
+    page.locator("#supplier-sort").select_option("price_asc")
+    instant_price = page.locator("article.supplier-item:visible").evaluate_all(
+        "(els) => els.map((e) => e.dataset.id)"
+    )
+    assert instant_price == [
+        "nfc-second",
+        "nfd-first",
+        "accent-e",
+        "turkish-dot-i",
+        "greek-upper",
+        "greek-final",
+    ]
+
+    # 2. Force server-paginated mode (PAGE_SIZE=2, INSTANT_FILTER_LIMIT=1) and verify exact
+    #    same cross-page sequence for both `name` and `price_asc`.
+    monkeypatch.setattr(supplier_admin, "INSTANT_FILTER_LIMIT", 1)
+    monkeypatch.setattr(supplier_admin, "PAGE_SIZE", 2)
+
+    for sort_key, expected in (("name", instant_name), ("price_asc", instant_price)):
+        collected: list[str] = []
+        for page_num in (1, 2, 3):
+            p = open_panel(f"{_detail_url()}?sort={sort_key}&page={page_num}")
+            collected.extend(
+                p.locator("article.supplier-item:visible").evaluate_all(
+                    "(els) => els.map((e) => e.dataset.id)"
+                )
+            )
+        assert collected == expected
