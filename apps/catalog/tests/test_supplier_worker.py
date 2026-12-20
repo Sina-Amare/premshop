@@ -2180,3 +2180,52 @@ class TestLargeBatchQueueAndStatusTracking:
                 "product_id", flat=True
             )
         ) == ["prior-1", "prior-2"]
+
+    def test_cli_refresh_respects_queued_claim_and_recovers_expired_running_lease(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        _configure_primary(settings)
+        job = supplier_feed.enqueue_supplier_refresh("primary")
+        SupplierSnapshot.objects.filter(key="primary").update(
+            last_attempted_at=timezone.now() - datetime.timedelta(seconds=60)
+        )
+
+        def ok_fetch(**kw: Any) -> UpstreamResponse:
+            if "balance" in kw["url"]:
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {"success": True, "balance": {"amount": 10, "currency": "USD"}}
+                    ).encode(),
+                )
+            return UpstreamResponse(status=200, body=_envelope([_prod(1), _prod(2)]))
+
+        monkeypatch.setattr(supplier_feed, "fetch_upstream_products", ok_fetch)
+
+        # CLI must not steal a waiting queued job's null-expiry claim after cooldown passes.
+        with pytest.raises(CommandError, match="refresh_in_progress"):
+            call_command("supplier_catalog", "refresh", "--supplier", "primary")
+
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert snap.refresh_token == job.token
+        assert snap.refresh_expires_at is None
+
+        # The original queued job still completes cleanly when a worker picks it up.
+        assert supplier_feed.run_supplier_refresh_job(job.pk) is not None
+        job.refresh_from_db()
+        assert job.status == SupplierRefreshJob.Status.SUCCEEDED
+
+        # A genuinely expired running lease must still be recoverable by the CLI.
+        SupplierSnapshot.objects.filter(key="primary").update(
+            refresh_token="expired-running-lease",  # noqa: S106
+            refresh_expires_at=timezone.now() - datetime.timedelta(seconds=10),
+            last_attempted_at=timezone.now() - datetime.timedelta(seconds=60),
+        )
+        call_command("supplier_catalog", "refresh", "--supplier", "primary")
+        snap.refresh_from_db()
+        assert snap.refresh_token == ""
+        assert snap.refresh_expires_at is None
+        assert snap.item_count == 2

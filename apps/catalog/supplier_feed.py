@@ -1129,6 +1129,13 @@ def _clear_claim(row: SupplierSnapshot) -> None:
     row.refresh_expires_at = None
 
 
+def _has_active_claim(row: SupplierSnapshot, now: datetime) -> bool:
+    """True while a queued (null-expiry) or unexpired running claim is held."""
+    return bool(row.refresh_token) and (
+        row.refresh_expires_at is None or row.refresh_expires_at > now
+    )
+
+
 def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     """Lock the named supplier snapshot row inside an active atomic block.
 
@@ -2581,7 +2588,7 @@ def enqueue_supplier_refresh(
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
-        if row.refresh_token and (row.refresh_expires_at is None or row.refresh_expires_at > now):
+        if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
@@ -2989,7 +2996,7 @@ def refresh_snapshot(
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
-        if row.refresh_token and row.refresh_expires_at and row.refresh_expires_at > now:
+        if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
