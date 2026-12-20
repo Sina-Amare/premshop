@@ -735,7 +735,12 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         from apps.catalog.supplier_admin import (
             supplier_avatar_view,
             supplier_catalog_view,
+            supplier_changes_view,
             supplier_directory_view,
+            supplier_offers_view,
+            supplier_refresh_all_view,
+            supplier_shared_rate_view,
+            supplier_status_view,
         )
 
         return [
@@ -761,6 +766,35 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                     )
                 ),
                 name="catalog_product_supplier_detail",
+            ),
+            path(
+                "suppliers/offers/",
+                self.admin_site.admin_view(lambda request: supplier_offers_view(self, request)),
+                name="catalog_product_supplier_offers",
+            ),
+            path(
+                "suppliers/changes/",
+                self.admin_site.admin_view(lambda request: supplier_changes_view(self, request)),
+                name="catalog_product_supplier_changes",
+            ),
+            path(
+                "suppliers/refresh-all/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_refresh_all_view(self, request)
+                ),
+                name="catalog_product_supplier_refresh_all",
+            ),
+            path(
+                "suppliers/rate/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_shared_rate_view(self, request)
+                ),
+                name="catalog_product_supplier_rate",
+            ),
+            path(
+                "suppliers/status/",
+                self.admin_site.admin_view(lambda request: supplier_status_view(self, request)),
+                name="catalog_product_supplier_status",
             ),
             path(
                 "<path:object_id>/saved/",

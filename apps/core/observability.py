@@ -42,6 +42,7 @@ SENSITIVE_KEY_PARTS: tuple[str, ...] = (
     "api_key",
     "apikey",
     "buyer_key",
+    "reseller_key",
     "supplier_api_key",
     "credential",
     "customer_input",
@@ -89,6 +90,10 @@ def _key_words(key: str) -> set[str]:
     return {word for word in _WORD_SPLIT_RE.split(spaced.lower()) if word}
 
 
+_SLOT_API_KEY_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_API_KEY$")
+_SLOT_AUTH_HEADER_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_AUTH_HEADER$")
+
+
 def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
     """Return configured supplier header names (lowercased) and live secret values."""
     headers: set[str] = set()
@@ -99,6 +104,15 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
     env_key = os.environ.get("SUPPLIER_API_KEY", "").strip()
     if env_key:
         values.add(env_key)
+    for name, raw_val in os.environ.items():
+        if _SLOT_API_KEY_RE.fullmatch(name):
+            cleaned = raw_val.strip()
+            if cleaned:
+                values.add(cleaned)
+        elif _SLOT_AUTH_HEADER_RE.fullmatch(name):
+            cleaned = raw_val.strip().lower()
+            if cleaned:
+                headers.add(cleaned)
     # Read Django settings only if already configured, preserving zero top-level Django imports.
     django_conf = sys.modules.get("django.conf")
     if django_conf is not None:
@@ -110,6 +124,17 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
             key = str(getattr(settings_obj, "SUPPLIER_API_KEY", "") or "").strip()
             if key:
                 values.add(key)
+            connections = getattr(settings_obj, "SUPPLIER_CONNECTIONS", None)
+            if isinstance(connections, dict):
+                for entry in connections.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    slot_hdr = str(entry.get("auth_header", "") or "").strip().lower()
+                    if slot_hdr:
+                        headers.add(slot_hdr)
+                    slot_key = str(entry.get("api_key", "") or "").strip()
+                    if slot_key:
+                        values.add(slot_key)
     return headers, values
 
 
@@ -117,7 +142,8 @@ def _is_sensitive_key(key: str) -> bool:
     lowered = key.lower()
     if lowered in SENSITIVE_KEY_EXACT:
         return True
-    if any(part in lowered for part in SENSITIVE_KEY_PARTS):
+    normalized = lowered.replace("-", "_")
+    if any(part in normalized for part in SENSITIVE_KEY_PARTS):
         return True
     headers, _ = _configured_supplier_secrets()
     if lowered in headers:
@@ -125,9 +151,22 @@ def _is_sensitive_key(key: str) -> bool:
     return bool(_key_words(key) & SENSITIVE_KEY_WORDS)
 
 
+def _secret_encoded_pattern(secret: str) -> re.Pattern[str]:
+    """Match a configured secret verbatim or with single/double URL percent-encoding."""
+    parts: list[str] = []
+    for ch in secret:
+        raw_bytes = ch.encode("utf-8")
+        encoded = "".join(f"%(?:25)?{b:02x}" for b in raw_bytes)
+        if ch == " ":
+            parts.append(rf"(?: |\+|(?i:{encoded}))")
+        else:
+            parts.append(rf"(?:{re.escape(ch)}|(?i:{encoded}))")
+    return re.compile("".join(parts))
+
+
 def redact_url(text: str) -> str:
     """Remove delivery and tracking tokens, including encoded return links, bot tokens,
-    and any live configured supplier key."""
+    and any live configured supplier key (raw or URL-percent-encoded)."""
 
     def unescape(match: re.Match[str]) -> str:
         character = chr(int(match[1], 16))
@@ -146,6 +185,8 @@ def redact_url(text: str) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         if secret in redacted:
             redacted = redacted.replace(secret, REDACTED)
+        if "%" in redacted or "+" in redacted:
+            redacted = _secret_encoded_pattern(secret).sub(REDACTED, redacted)
     return redacted
 
 
@@ -168,10 +209,15 @@ def scrub(data: Any, *, _depth: int = 0) -> Any:
     if _depth > _MAX_DEPTH:
         return REDACTED
     if isinstance(data, dict):
-        return {
-            key: REDACTED if _is_sensitive_key(str(key)) else scrub(value, _depth=_depth + 1)
-            for key, value in data.items()
-        }
+        scrubbed_dict: dict[Any, Any] = {}
+        for key, value in data.items():
+            key_str = str(key)
+            clean_key: Any = redact_url(key) if isinstance(key, str) else key
+            if _is_sensitive_key(key_str):
+                scrubbed_dict[clean_key] = REDACTED
+            else:
+                scrubbed_dict[clean_key] = scrub(value, _depth=_depth + 1)
+        return scrubbed_dict
     if isinstance(data, (list, tuple)):
         scrubbed = [scrub(item, _depth=_depth + 1) for item in data]
         return tuple(scrubbed) if isinstance(data, tuple) else scrubbed

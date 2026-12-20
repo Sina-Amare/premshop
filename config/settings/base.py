@@ -61,10 +61,19 @@ def env_list(key: str, default: str = "") -> list[str]:
 
 
 _HEADER_TOKEN = re.compile(r"^[A-Za-z0-9-]+$")
+_SUPPLIER_SLOT_ID = re.compile(r"^[A-Z0-9][A-Z0-9_]{0,31}$")
+_SUPPLIER_PROFILE_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+SUPPLIER_ADAPTER_SUPPORTED_MODES: dict[str, frozenset[str]] = {
+    "buyer_envelope_v2": frozenset({"full"}),
+    "dual_currency_v1": frozenset({"full"}),
+    "paginated_catalog_v1": frozenset({"full", "in_stock_only"}),
+}
+SUPPLIER_ADAPTER_NAMES = frozenset(SUPPLIER_ADAPTER_SUPPORTED_MODES.keys())
+SUPPLIER_CATALOG_MODES = frozenset({"full", "in_stock_only"})
 
 
-def supplier_products_url(value: str) -> str:
-    """Validate the single read-only HTTPS supplier endpoint from configuration."""
+def supplier_products_url(value: str, *, var_name: str = "SUPPLIER_PRODUCTS_URL") -> str:
+    """Validate an explicit read-only HTTPS supplier endpoint from configuration."""
     cleaned = value.strip()
     if not cleaned:
         return ""
@@ -81,20 +90,141 @@ def supplier_products_url(value: str) -> str:
         or parsed.password is not None
     ):
         raise ImproperlyConfigured(
-            "SUPPLIER_PRODUCTS_URL must be an explicit HTTPS URL with host and path, "
+            f"{var_name} must be an explicit HTTPS URL with host and path, "
             "and no query, fragment, or userinfo. See .env.example."
         )
     return cleaned
 
 
-def supplier_header_name(value: str) -> str:
-    """Validate the configured HTTP header name carrying the supplier key."""
+def supplier_header_name(value: str, *, var_name: str = "SUPPLIER_API_KEY_HEADER") -> str:
+    """Validate an HTTP header token carrying a supplier credential."""
     cleaned = value.strip()
     if not cleaned or not _HEADER_TOKEN.fullmatch(cleaned):
         raise ImproperlyConfigured(
-            "SUPPLIER_API_KEY_HEADER must be a single ASCII HTTP header token. See .env.example."
+            f"{var_name} must be a single ASCII HTTP header token. See .env.example."
         )
     return cleaned
+
+
+def parse_supplier_connections(
+    environ: Any = None,
+) -> dict[str, dict[str, str]]:
+    """Resolve explicit `.env` supplier slots keyed verbatim by `SupplierSnapshot.key`.
+
+    Supports the legacy `SUPPLIER_PRODUCTS_URL` / `SUPPLIER_API_KEY` primary slot
+    alongside any number of explicit `SUPPLIER_SLOTS` entries. Refuses duplicate
+    profile keys, plain HTTP, query-string credentials, and unknown adapters.
+    """
+    source = os.environ if environ is None else environ
+    connections: dict[str, dict[str, str]] = {}
+
+    legacy_url = supplier_products_url(
+        str(source.get("SUPPLIER_PRODUCTS_URL", "")), var_name="SUPPLIER_PRODUCTS_URL"
+    )
+    legacy_balance_url = supplier_products_url(
+        str(source.get("SUPPLIER_BALANCE_URL", "")), var_name="SUPPLIER_BALANCE_URL"
+    )
+    legacy_key = str(source.get("SUPPLIER_API_KEY", "")).strip()
+    legacy_header = supplier_header_name(
+        str(source.get("SUPPLIER_API_KEY_HEADER", "") or "X-Api-Key"),
+        var_name="SUPPLIER_API_KEY_HEADER",
+    )
+    if legacy_url and legacy_key:
+        connections["primary"] = {
+            "profile_key": "primary",
+            "adapter": "buyer_envelope_v2",
+            "products_url": legacy_url,
+            "balance_url": legacy_balance_url,
+            "api_key": legacy_key,
+            "auth_header": legacy_header,
+            "auth_scheme": "header",
+            "catalog_mode": "full",
+        }
+
+    raw_slots = str(source.get("SUPPLIER_SLOTS", ""))
+    slot_ids = [item.strip() for item in raw_slots.split(",") if item.strip()]
+    seen_slots: set[str] = set()
+    for slot_id in slot_ids:
+        if not _SUPPLIER_SLOT_ID.fullmatch(slot_id):
+            raise ImproperlyConfigured(
+                f"SUPPLIER_SLOTS entry {slot_id!r} must match [A-Z0-9_]+. See .env.example."
+            )
+        if slot_id in seen_slots:
+            raise ImproperlyConfigured(f"Duplicate slot id {slot_id!r} in SUPPLIER_SLOTS.")
+        seen_slots.add(slot_id)
+        prefix = f"SUPPLIER_SLOT_{slot_id}_"
+
+        profile_key = str(source.get(f"{prefix}KEY", "")).strip()
+        if not _SUPPLIER_PROFILE_KEY.fullmatch(profile_key):
+            raise ImproperlyConfigured(
+                f"{prefix}KEY must be a valid lowercase profile key. See .env.example."
+            )
+        if profile_key in connections:
+            raise ImproperlyConfigured(
+                f"{prefix}KEY binds duplicate supplier profile key {profile_key!r}."
+            )
+
+        adapter = str(source.get(f"{prefix}ADAPTER", "")).strip()
+        if adapter not in SUPPLIER_ADAPTER_NAMES:
+            raise ImproperlyConfigured(
+                f"{prefix}ADAPTER must be one of {sorted(SUPPLIER_ADAPTER_NAMES)}."
+            )
+
+        products_url = supplier_products_url(
+            str(source.get(f"{prefix}PRODUCTS_URL", "")),
+            var_name=f"{prefix}PRODUCTS_URL",
+        )
+        if not products_url:
+            raise ImproperlyConfigured(f"{prefix}PRODUCTS_URL is required for slot {slot_id}.")
+        balance_url = supplier_products_url(
+            str(source.get(f"{prefix}BALANCE_URL", "")),
+            var_name=f"{prefix}BALANCE_URL",
+        )
+
+        api_key = str(source.get(f"{prefix}API_KEY", "")).strip()
+        if not api_key:
+            raise ImproperlyConfigured(f"{prefix}API_KEY is required for slot {slot_id}.")
+
+        auth_scheme = str(source.get(f"{prefix}AUTH_SCHEME", "") or "header").strip().lower()
+        if auth_scheme not in {"header", "bearer"}:
+            raise ImproperlyConfigured(
+                f"{prefix}AUTH_SCHEME must be 'header' or 'bearer'; query auth is refused."
+            )
+        raw_header = str(source.get(f"{prefix}AUTH_HEADER", "")).strip()
+        if auth_scheme == "bearer":
+            if raw_header and raw_header.lower() != "authorization":
+                raise ImproperlyConfigured(
+                    f"{prefix}AUTH_HEADER must be 'Authorization' or blank when using bearer auth."
+                )
+            auth_header = "Authorization"
+        else:
+            auth_header = supplier_header_name(
+                raw_header or "X-Api-Key", var_name=f"{prefix}AUTH_HEADER"
+            )
+
+        catalog_mode = str(source.get(f"{prefix}CATALOG_MODE", "") or "full").strip().lower()
+        if catalog_mode not in SUPPLIER_CATALOG_MODES:
+            raise ImproperlyConfigured(
+                f"{prefix}CATALOG_MODE must be one of {sorted(SUPPLIER_CATALOG_MODES)}."
+            )
+        if catalog_mode not in SUPPLIER_ADAPTER_SUPPORTED_MODES[adapter]:
+            raise ImproperlyConfigured(
+                f"{prefix}CATALOG_MODE={catalog_mode!r} is not supported by adapter {adapter!r}; "
+                f"supported modes: {sorted(SUPPLIER_ADAPTER_SUPPORTED_MODES[adapter])}."
+            )
+
+        connections[profile_key] = {
+            "profile_key": profile_key,
+            "adapter": adapter,
+            "products_url": products_url,
+            "balance_url": balance_url,
+            "api_key": api_key,
+            "auth_header": auth_header,
+            "auth_scheme": auth_scheme,
+            "catalog_mode": catalog_mode,
+        }
+
+    return connections
 
 
 def site_url(value: str) -> str:
@@ -264,6 +394,17 @@ HUEY = {
     "consumer": {"workers": 2, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
 }
 
+# Dedicated queue and consumer for supplier catalog refreshes so slow external
+# fetches can never delay Telegram polling, order notifications, or unpaid sweeps.
+SUPPLIER_HUEY = {
+    "name": f"{queue_name(DATABASES['default'])}_suppliers",
+    "huey_class": "huey.RedisHuey",
+    "connection": {"url": REDIS_URL},
+    "immediate": False,
+    "results": False,
+    "consumer": {"workers": 2, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
+}
+
 # OTP codes and rate-limit counters go through Django's cache API rather than a
 # raw redis client. Two reasons: an expiring code should evaporate on its own
 # instead of accumulating as dead rows someone has to sweep, and the cache API
@@ -330,11 +471,16 @@ SMS_IR_TEMPLATE_ID = env("SMS_IR_TEMPLATE_ID")
 SMS_IR_DELIVERY_TEMPLATE_ID = env("SMS_IR_DELIVERY_TEMPLATE_ID")
 SMS_IR_LINE_NUMBER = env("SMS_IR_LINE_NUMBER")
 
-# Read-only supplier catalog snapshot feed. Blank disables live refreshes without
-# blocking startup; the real endpoint and credential live only in .env.
+# Read-only supplier catalog snapshot feeds. Blank disables live refreshes without
+# blocking startup; real endpoints and credentials live only in .env.
 SUPPLIER_PRODUCTS_URL = supplier_products_url(env("SUPPLIER_PRODUCTS_URL"))
+SUPPLIER_BALANCE_URL = supplier_products_url(
+    env("SUPPLIER_BALANCE_URL"), var_name="SUPPLIER_BALANCE_URL"
+)
 SUPPLIER_API_KEY = env("SUPPLIER_API_KEY").strip()
 SUPPLIER_API_KEY_HEADER = supplier_header_name(env("SUPPLIER_API_KEY_HEADER", "X-Api-Key"))
+SUPPLIER_SLOTS = env_list("SUPPLIER_SLOTS")
+SUPPLIER_CONNECTIONS = parse_supplier_connections()
 SUPPLIER_API_TIMEOUT = 12.0
 if SMS_IR_API_KEY and not (SMS_IR_TEMPLATE_ID or SMS_IR_LINE_NUMBER):
     # With neither, every code would be refused by SMS.ir after the customer asked.
@@ -566,6 +712,9 @@ UNFOLD = {
                         )
                         and not request.path.startswith(
                             str(reverse_lazy("admin:catalog_product_supplier"))
+                        )
+                        and not request.path.startswith(
+                            f"{reverse_lazy('admin:catalog_product_changelist')}suppliers/"
                         ),
                         # Change rights open the list as view rights do. Not so for reviews,
                         # whose admin admits view rights only.
@@ -587,6 +736,9 @@ UNFOLD = {
                         "link": reverse_lazy("admin:catalog_product_supplier"),
                         "active": lambda request: request.path.startswith(
                             str(reverse_lazy("admin:catalog_product_supplier"))
+                        )
+                        or request.path.startswith(
+                            f"{reverse_lazy('admin:catalog_product_changelist')}suppliers/"
                         ),
                         "permission": lambda request: request.user.is_active
                         and request.user.is_superuser,

@@ -66,7 +66,7 @@ stack run --rm --no-deps web python manage.py migrate --noinput >/dev/null
 # seed_catalog seeds only a development database; this one is thrown away at the end.
 stack run --rm --no-deps -e DJANGO_SETTINGS_MODULE=config.settings.dev -e DEBUG=true \
     web python manage.py seed_catalog --no-images >/dev/null
-stack up --detach web worker nginx
+stack up --detach web worker supplier-worker nginx
 
 for _ in $(seq 60); do
     curl -skf "$url/healthz" >/dev/null && break
@@ -160,14 +160,16 @@ echo "smoke: forged client headers leave the search limit at $limit a minute per
 
 reply=$(stack exec -T redis redis-cli ping 2>&1 || true)
 [[ $reply == *NOAUTH* ]] || fail "Redis answered without its password: $reply"
-[[ $(stack ps --status running --services) == *worker* ]] || fail "the worker is not running"
-# A crash-looping worker is "running" between its restarts, and one that cannot
-# reach Redis may stay up and only log the error. Compose writes a container's
-# stderr, where Django logs, to its own stderr, so each log check reads both.
-worker=$(stack ps --all --quiet worker)
-[ "$(docker inspect --format '{{.RestartCount}}' "$worker")" = 0 ] || fail "the worker restarted"
-worker_logs=$(stack logs --no-color worker 2>&1)
-[[ $worker_logs != *Traceback* ]] || fail "the worker logged a traceback"
+for svc in worker supplier-worker; do
+    [[ $(stack ps --status running --services) == *"$svc"* ]] || fail "the $svc is not running"
+    # A crash-looping worker is "running" between its restarts, and one that cannot
+    # reach Redis may stay up and only log the error. Compose writes a container's
+    # stderr, where Django logs, to its own stderr, so each log check reads both.
+    cid=$(stack ps --all --quiet "$svc")
+    [ "$(docker inspect --format '{{.RestartCount}}' "$cid")" = 0 ] || fail "the $svc restarted"
+    svc_logs=$(stack logs --no-color "$svc" 2>&1)
+    [[ $svc_logs != *Traceback* ]] || fail "the $svc logged a traceback"
+done
 
 # A token over HTTP, over HTTPS to Django, and over HTTPS while Django is down.
 token=/track/smoke-private-token/

@@ -1,6 +1,6 @@
 # Deploy
 
-`scripts/deploy.py deploy` puts one image on the server: it backs up the database, migrates with the new image, switches `web` and `worker` to it while nginx shows the maintenance page, and waits for `/healthz` to report the new commit, then checks that the worker runs without a restart or a traceback in its log. When that check fails it switches back to the image that was running and exits with status 1. It never runs a down-migration: migrations only add, so the previous image runs on the new schema, as long as each migration follows the rule below. CI rehearses this on every code change (`deploy/rehearse.sh`).
+`scripts/deploy.py deploy` backs up the database, migrates with the new image, switches `web`, `worker` and `supplier-worker` behind nginx's maintenance page, waits for `/healthz`, and checks that each worker runs without restarts or tracebacks. On failure it returns to the prior image (stopping `supplier-worker` if the prior image predates it) and exits 1. Migrations only add, so rollbacks never down-migrate as long as each migration follows the rule below. CI rehearses this via `deploy/rehearse.sh`.
 
 ## Once per server
 

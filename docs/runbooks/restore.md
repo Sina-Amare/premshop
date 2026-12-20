@@ -1,6 +1,6 @@
 # Restore
 
-`scripts/deploy.py restore` brings the shop back from a database backup: it reads a `pg_dump` archive into an empty database, applies any migration the image has and the backup lacks, then decrypts every encrypted value with the configured key (`manage.py verify_decrypt`, which prints the key's fingerprint and counts, never the key or a value). Only when every value decrypts does it start `web`, `worker` and nginx and wait for `/healthz`. A restore that cannot decrypt is a failed restore (ADR-0007), so the site stays closed: under a wrong key it would also write new input that the right key could never read.
+`scripts/deploy.py restore` loads a `pg_dump` archive into an empty database, applies missing migrations, and verifies every encrypted field with `manage.py verify_decrypt` (printing only the key fingerprint and counts). Only when every value decrypts does it start `web`, `worker`, `supplier-worker` (when included) and nginx, then wait for `/healthz`. A restore that cannot decrypt fails closed (ADR-0007), preventing new writes under a wrong key.
 
 ## What you need
 
