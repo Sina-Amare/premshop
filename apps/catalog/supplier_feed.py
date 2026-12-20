@@ -19,6 +19,7 @@ import sys
 import time
 import unicodedata
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -3502,6 +3503,42 @@ def format_wallet_balance(snapshot: SupplierSnapshot | None) -> str:
     return " · ".join(parts)
 
 
+def aggregate_wallet_balances(snapshots: Iterable[SupplierSnapshot]) -> str:
+    """Sum cached supplier wallet balances per currency without ever mixing currencies."""
+    totals: dict[str, Decimal] = {}
+    for snap in snapshots:
+        if snap.wallet_balance_amount is not None:
+            cur = (snap.wallet_balance_currency or "USD").strip().upper()
+            totals[cur] = totals.get(cur, Decimal("0")) + snap.wallet_balance_amount
+        if snap.wallet_secondary_amount is not None and snap.wallet_secondary_currency:
+            sec_cur = snap.wallet_secondary_currency.strip().upper()
+            totals[sec_cur] = totals.get(sec_cur, Decimal("0")) + snap.wallet_secondary_amount
+    if not totals:
+        return ""
+    ordered_codes = sorted(
+        totals.keys(),
+        key=lambda code: (0 if code == "USD" else (1 if code == "USDT" else 2), code),
+    )
+    return " · ".join(
+        format_currency_amount(_trim_decimal_str(totals[code]), code) for code in ordered_codes
+    )
+
+
+def parse_usd_bound(raw: str) -> Decimal | None:
+    """Parse an optional non-negative USD filter bound; returns None on empty or invalid input."""
+    cleaned = str(raw or "").strip().translate(_ALL_DIGITS_TO_LATIN).lstrip("$").strip()
+    if not cleaned or len(cleaned) > 24:
+        return None
+    cleaned = cleaned.replace(",", "").replace("٬", "")
+    try:
+        val = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    if not val.is_finite() or val < 0 or val > MAX_PRICE_USD:
+        return None
+    return val.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
 def parse_toman_rate(raw: str) -> int | None:
     """Parse a positive bounded whole-toman USDT rate from Persian, Arabic, or Latin digits."""
     cleaned = raw.strip().translate(_ALL_DIGITS_TO_LATIN)
@@ -3748,6 +3785,10 @@ def query_supplier_items(
     stock: str = "all",
     warranty: str = "all",
     product_type: str = "all",
+    currency: str = "all",
+    min_usd: Decimal | None = None,
+    max_usd: Decimal | None = None,
+    fresh_only: bool = False,
     sort: str = "cheapest_available",
     group_by_section: bool = False,
     now: datetime | None = None,
@@ -3755,6 +3796,12 @@ def query_supplier_items(
     """Build a deterministically ordered `SupplierItem` queryset and section counts."""
     ref_now = now or timezone.now()
     stale_cutoff = ref_now - STALE_AFTER
+    is_verified_fresh = (
+        Q(supplier__fetched_at__isnull=False)
+        & Q(supplier__fetched_at__gt=stale_cutoff)
+        & Q(supplier__last_error_code="")
+        & Q(stock_inferred_oos=False)
+    )
     base_qs = (
         SupplierItem.objects.filter(is_active=True)
         .select_related("supplier")
@@ -3769,12 +3816,26 @@ def query_supplier_items(
     elif stock in ("in_stock", "manual", "out_of_stock", "unknown"):
         base_qs = base_qs.filter(stock_status=stock)
 
+    if fresh_only:
+        base_qs = base_qs.filter(is_verified_fresh & Q(stock_status="in_stock"))
+
     if warranty != "all" and warranty in WARRANTY_LABELS:
         base_qs = base_qs.filter(_warranty_filter_q(warranty))
 
     clean_type = sanitize_query_text(product_type, max_len=64) if product_type != "all" else "all"
     if clean_type != "all" and clean_type:
         base_qs = base_qs.filter(product_type=clean_type)
+
+    clean_currency = sanitize_query_text(currency, max_len=16) if currency != "all" else "all"
+    if clean_currency == "usd_group":
+        base_qs = base_qs.filter(price_currency__in=USD_EQUIVALENT_CURRENCIES)
+    elif clean_currency and clean_currency != "all":
+        base_qs = base_qs.filter(price_currency=clean_currency.upper())
+
+    if min_usd is not None:
+        base_qs = base_qs.filter(usd_equivalent_price__gte=min_usd)
+    if max_usd is not None:
+        base_qs = base_qs.filter(usd_equivalent_price__lte=max_usd)
 
     needle = fold_for_match(clamp_search_query(q))
     if needle:
@@ -3816,12 +3877,6 @@ def query_supplier_items(
     )
 
     if sort == "cheapest_available":
-        is_verified_fresh = (
-            Q(supplier__fetched_at__isnull=False)
-            & Q(supplier__fetched_at__gt=stale_cutoff)
-            & Q(supplier__last_error_code="")
-            & Q(stock_inferred_oos=False)
-        )
         qs = qs.annotate(
             _offer_tier=Case(
                 When(

@@ -761,3 +761,235 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
                 )
             )
         assert collected == expected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_directory_32_supplier_scale_search_status_filter_and_table_toggle(
+    open_panel, settings, width: int
+):
+    from apps.catalog.models import SupplierItem
+
+    now = timezone.now()
+    slot_keys = [f"sup{i:02d}" for i in range(1, 32)]
+    settings.SUPPLIER_CONNECTIONS = {
+        key: {
+            "profile_key": key,
+            "adapter": "flat_catalog_v1",
+            "products_url": f"https://{key}.example/v1/items",
+            "balance_url": "",
+            "api_key": f"key-{key}",
+            "auth_header": "X-API-Key",
+            "auth_scheme": "header",
+            "catalog_mode": "full",
+        }
+        for key in slot_keys
+    }
+
+    snaps: list[SupplierSnapshot] = []
+    for i in range(1, 33):
+        key = f"sup{i:02d}" if i <= 31 else "manual32"
+        if i <= 28:
+            fetched = now - datetime.timedelta(minutes=i)
+            err = ""
+        elif i <= 30:
+            fetched = now - datetime.timedelta(minutes=5)
+            err = "upstream_error"
+        elif i == 31:
+            fetched = now - datetime.timedelta(hours=10)
+            err = ""
+        else:
+            fetched = None
+            err = ""
+        snaps.append(
+            SupplierSnapshot(
+                key=key,
+                display_name=f"Vendor {i:02d}",
+                handle=f"@vendor_{i:02d}_bot",
+                currency="USD" if i % 2 else "VND",
+                item_count=1 if i <= 28 else 0,
+                fetched_at=fetched,
+                items_synced_at=fetched,
+                last_error_code=err,
+                last_error_at=now if err else None,
+                wallet_balance_amount=(
+                    Decimal("10.00") if i == 1 else (Decimal("50000") if i == 2 else None)
+                ),
+                wallet_balance_currency="USD" if i == 1 else ("VND" if i == 2 else ""),
+                sort_order=i,
+            )
+        )
+    created = SupplierSnapshot.objects.bulk_create(snaps)
+    SupplierItem.objects.bulk_create(
+        [
+            SupplierItem(
+                supplier=created[i],
+                product_id=f"p-{i}",
+                source_index=0,
+                name=f"ChatGPT Plan {i}",
+                search_text=f"chatgpt plan {i} p-{i}",
+                product_type="account",
+                price_amount=Decimal("5.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("5.00"),
+                stock_status="in_stock",
+                available=3,
+                section_key="chatgpt",
+            )
+            for i in range(28)
+        ]
+    )
+
+    page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
+    page.evaluate("() => { window.__dirToken = 99; }")
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(32)
+    expect(page.locator(".supplier-stat-wallet")).to_contain_text("$10.00")
+    expect(page.locator(".supplier-stat-wallet")).to_contain_text("50,000 VND")
+
+    overflow_cards = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_cards <= 1, f"directory cards overflow {overflow_cards}px at width={width}"
+
+    # Instant search filters without reloading.
+    page.locator("#supplier-dir-q").fill("vendor_17")
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(1)
+    assert page.evaluate("window.__dirToken") == 99
+
+    # Status pill filters attention rows cleanly.
+    page.locator("#supplier-dir-q").fill("")
+    page.locator('[data-dir-status="attention"]').click()
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(2)
+    page.locator('[data-dir-status="all"]').click()
+    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(32)
+
+    # Toggle to Compact Table view, check 0px page overflow, and verify localStorage persistence.
+    page.locator('[data-dir-view="table"]').click()
+    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    expect(page.locator("[data-dir-cards]")).to_be_hidden()
+    expect(page.locator("tr[data-dir-row]:visible")).to_have_count(32)
+    overflow_table = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_table <= 1, f"directory table overflow {overflow_table}px at width={width}"
+
+    page.reload(wait_until="load")
+    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    page.locator('[data-dir-view="cards"]').click()
+    expect(page.locator("[data-dir-cards]")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_offers_and_changes_searchable_picker_and_pre_pagination_filters(open_panel, width: int):
+    from apps.catalog.models import SupplierItem, SupplierItemChange
+
+    now = timezone.now()
+    snaps = SupplierSnapshot.objects.bulk_create(
+        [
+            SupplierSnapshot(
+                key=f"pick{i:02d}",
+                display_name=f"Picker Shop {i:02d}",
+                handle=f"@pick_{i:02d}_bot",
+                currency="USD",
+                item_count=1 if i <= 2 else 0,
+                fetched_at=now if i == 1 else now - datetime.timedelta(hours=10),
+                items_synced_at=now if i == 1 else now - datetime.timedelta(hours=10),
+                sort_order=i,
+            )
+            for i in range(1, 16)
+        ]
+    )
+    SupplierItem.objects.bulk_create(
+        [
+            SupplierItem(
+                supplier=snaps[0],
+                product_id="fresh-6",
+                source_index=0,
+                name="ChatGPT Plus Fresh",
+                search_text="chatgpt plus fresh fresh-6",
+                product_type="account",
+                price_amount=Decimal("6.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("6.00"),
+                stock_status="in_stock",
+                available=5,
+                section_key="chatgpt",
+            ),
+            SupplierItem(
+                supplier=snaps[0],
+                product_id="fresh-40",
+                source_index=1,
+                name="Claude Max Expensive",
+                search_text="claude max expensive fresh-40",
+                product_type="account",
+                price_amount=Decimal("40.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("40.00"),
+                stock_status="in_stock",
+                available=2,
+                section_key="claude",
+            ),
+            SupplierItem(
+                supplier=snaps[1],
+                product_id="stale-5",
+                source_index=0,
+                name="ChatGPT Plus Stale",
+                search_text="chatgpt plus stale stale-5",
+                product_type="account",
+                price_amount=Decimal("5.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("5.00"),
+                stock_status="in_stock",
+                available=3,
+                section_key="chatgpt",
+            ),
+        ]
+    )
+    SupplierItemChange.objects.create(
+        supplier=snaps[0],
+        product_id="fresh-6",
+        item_name="ChatGPT Plus Fresh",
+        section_key="chatgpt",
+        kind=SupplierItemChange.Kind.PRICE_DROP,
+        old_price_amount=Decimal("7.00"),
+        new_price_amount=Decimal("6.00"),
+        old_currency="USD",
+        new_currency="USD",
+        detected_at=now,
+    )
+
+    page = open_panel(reverse("admin:catalog_product_supplier_offers"), width=width)
+    picker = page.locator("[data-supplier-picker]")
+    expect(picker).not_to_have_attribute("open", "")
+    overflow_offers = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_offers <= 1, f"offers picker overflow {overflow_offers}px at width={width}"
+
+    # Open picker, filter by name, select visible match, combine with USD range + fresh_only.
+    picker.locator("summary").click()
+    picker.locator("[data-picker-search]").fill("Picker Shop 01")
+    expect(picker.locator("[data-picker-option]:visible")).to_have_count(1)
+    picker.locator("[data-picker-select-all]").click()
+    expect(picker.locator("[data-picker-count]")).to_contain_text("۱")
+
+    page.locator("#supplier-currency").select_option("usd_group")
+    page.locator("#supplier-min-usd").fill("4")
+    page.locator("#supplier-max-usd").fill("10")
+    page.locator('input[name="fresh"]').check()
+    page.locator('form.supplier-filters button[type="submit"]').click()
+    page.wait_for_load_state("load")
+
+    expect(page.locator("article.supplier-item")).to_have_count(1)
+    expect(page.locator("article.supplier-item")).to_contain_text("ChatGPT Plus Fresh")
+    expect(page.locator(".supplier-picker__selected")).to_contain_text("Picker Shop 01")
+
+    # Changes page also uses collapsible picker with 0px overflow.
+    page = open_panel(reverse("admin:catalog_product_supplier_changes"), width=width)
+    expect(page.locator("[data-supplier-picker]")).not_to_have_attribute("open", "")
+    overflow_changes = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_changes <= 1, f"changes picker overflow {overflow_changes}px at width={width}"
+    if width <= 390:
+        box = page.locator(".supplier-picker__summary").bounding_box()
+        assert box is not None and box["height"] >= 44

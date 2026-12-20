@@ -16,7 +16,13 @@
           <h2 id="supplier-offers-title">{% translate "همه‌ی پیشنهادهای تأمین‌کننده‌ها" %}</h2>
           <span class="supplier-chip">{{ total_items|panel_digits }} {% translate "پیشنهاد فعال" %}</span>
           {% if has_active_jobs %}
-            <span class="panel-pill" data-tone="progress" data-supplier-job-banner>{% translate "بروزرسانی در حال اجرا" %}</span>
+            <span class="panel-pill" data-tone="progress" data-supplier-job-banner>
+              {% if batch_summary %}
+                {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
+              {% else %}
+                {% translate "بروزرسانی در حال اجرا" %}
+              {% endif %}
+            </span>
           {% endif %}
         </div>
         <p class="supplier-disclosure">
@@ -81,19 +87,7 @@
         <input type="hidden" name="section" value="{{ filters.section }}">
       {% endif %}
 
-      {% if supplier_choices %}
-        <fieldset class="supplier-multi-fieldset">
-          <legend class="supplier-meta-label">{% translate "انتخاب تأمین‌کننده‌ها" %}</legend>
-          <div class="supplier-multi-checks">
-            {% for sup in supplier_choices %}
-              <label class="supplier-check-pill">
-                <input type="checkbox" name="supplier" value="{{ sup.key }}"{% if sup.selected %} checked{% endif %}>
-                <span dir="auto">{{ sup.label }}</span>
-              </label>
-            {% endfor %}
-          </div>
-        </fieldset>
-      {% endif %}
+      {% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_suppliers=selected_suppliers selected_supplier_chips=selected_supplier_chips only %}
 
       <div class="supplier-filters__top">
         <div class="supplier-filter-field supplier-filter-field--search">
@@ -148,6 +142,49 @@
           </select>
         </div>
       </div>
+
+      <div class="supplier-filters__extras">
+        <div class="supplier-filter-field">
+          <label for="supplier-currency">{% translate "واحد پول" %}</label>
+          <select id="supplier-currency" name="currency">
+            {% for val, label in currency_options %}
+              <option value="{{ val }}"{% if filters.currency == val %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="supplier-filter-field">
+          <label for="supplier-min-usd">{% translate "حداقل قیمت (دلار)" %}</label>
+          <input
+            id="supplier-min-usd"
+            name="min_usd"
+            type="text"
+            dir="ltr"
+            inputmode="decimal"
+            autocomplete="off"
+            value="{{ filters.min_usd }}"
+            placeholder="0"
+          >
+        </div>
+        <div class="supplier-filter-field">
+          <label for="supplier-max-usd">{% translate "حداکثر قیمت (دلار)" %}</label>
+          <input
+            id="supplier-max-usd"
+            name="max_usd"
+            type="text"
+            dir="ltr"
+            inputmode="decimal"
+            autocomplete="off"
+            value="{{ filters.max_usd }}"
+            placeholder="50"
+          >
+        </div>
+        <div class="supplier-filter-field supplier-filter-field--toggle">
+          <label class="supplier-check-pill supplier-fresh-toggle">
+            <input type="checkbox" name="fresh" value="1"{% if filters.fresh == "1" %} checked{% endif %}>
+            <span>{% translate "فقط موجود و به‌روز" %}</span>
+          </label>
+        </div>
+      </div>
     </form>
   </section>
 
@@ -183,6 +220,9 @@
                   <h3 class="supplier-item__name" dir="ltr">{{ item.name }}</h3>
                   <div class="supplier-item__tags">
                     <span class="supplier-chip">{{ item.section_label }}</span>
+                    {% if item.upstream_category %}
+                      <span class="supplier-chip" dir="ltr">{{ item.upstream_category }}</span>
+                    {% endif %}
                     <span class="supplier-chip">{{ item.product_type_label }}</span>
                     {% if item.access_type %}<span class="supplier-chip">{{ item.access_type_label }}</span>{% endif %}
                     {% if item.duration_label %}<span class="supplier-chip">{{ item.duration_label }}</span>{% endif %}
@@ -261,6 +301,12 @@
                         data-supplier-copy="{{ item.product_id }}"
                         hidden
                       >{% translate "کپی شناسه" %}</button>
+                      <button
+                        type="button"
+                        class="supplier-copy-btn"
+                        data-supplier-copy-summary="{{ item.copy_summary }}"
+                        hidden
+                      >{% translate "کپی خلاصه" %}</button>
                     </div>
                   </div>
                   <div class="supplier-meta-block">

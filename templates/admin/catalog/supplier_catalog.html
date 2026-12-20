@@ -383,6 +383,9 @@
                     <div class="supplier-item__titles">
                       <h4 class="supplier-item__name" dir="ltr">{{ item.name }}</h4>
                       <div class="supplier-item__tags">
+                        {% if item.upstream_category %}
+                          <span class="supplier-chip" dir="ltr">{{ item.upstream_category }}</span>
+                        {% endif %}
                         <span class="supplier-chip">{{ item.product_type_label }}</span>
                         {% if item.access_type %}<span class="supplier-chip">{{ item.access_type_label }}</span>{% endif %}
                         {% if item.duration_label %}<span class="supplier-chip">{{ item.duration_label }}</span>{% endif %}
@@ -461,6 +464,12 @@
                             data-supplier-copy="{{ item.product_id }}"
                             hidden
                           >{% translate "کپی شناسه" %}</button>
+                          <button
+                            type="button"
+                            class="supplier-copy-btn"
+                            data-supplier-copy-summary="{{ item.copy_summary }}"
+                            hidden
+                          >{% translate "کپی خلاصه" %}</button>
                         </div>
                       </div>
                       <div class="supplier-meta-block">

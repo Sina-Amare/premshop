@@ -26,19 +26,7 @@
         <input type="hidden" name="product_id" value="{{ filters.product_id }}">
       {% endif %}
 
-      {% if supplier_choices %}
-        <fieldset class="supplier-multi-fieldset">
-          <legend class="supplier-meta-label">{% translate "انتخاب تأمین‌کننده‌ها" %}</legend>
-          <div class="supplier-multi-checks">
-            {% for sup in supplier_choices %}
-              <label class="supplier-check-pill">
-                <input type="checkbox" name="supplier" value="{{ sup.key }}"{% if sup.selected %} checked{% endif %}>
-                <span dir="auto">{{ sup.label }}</span>
-              </label>
-            {% endfor %}
-          </div>
-        </fieldset>
-      {% endif %}
+      {% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_suppliers=selected_suppliers selected_supplier_chips=selected_supplier_chips only %}
 
       <div class="supplier-filters__top">
         <div class="supplier-filter-field supplier-filter-field--search">

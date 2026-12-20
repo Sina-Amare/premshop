@@ -970,7 +970,7 @@ class TestFlatCatalogV1Adapter:
                 {
                     "id": 10,
                     "name": "<b>Pro Plan</b> 1M",
-                    "description": "<blockquote><tg-emoji emoji-id='1'>✅</tg-emoji> Fast</blockquote>",
+                    "description": "<blockquote><tg-emoji emoji-id='1'>[OK]</tg-emoji> Fast</blockquote>",
                     "your_price_usdt": 8.36,
                     "your_price": 209000,
                     "currency": {"usdt": "USDT", "vnd": "VND"},

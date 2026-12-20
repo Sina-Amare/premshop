@@ -2785,3 +2785,250 @@ class TestExpandedCategoriesAndMigration:
             row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
         }
         assert again == by_pid
+
+
+class TestPrePaginationOfferFiltersAndDirectoryOverview:
+    @pytest.mark.django_db
+    def test_currency_usd_range_and_fresh_only_filter_before_pagination(self, client: Any) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog import supplier_feed
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        fresh_sup = SupplierSnapshot.objects.create(
+            key="fresh-shop",
+            display_name="Fresh Shop",
+            currency="USD",
+            item_count=3,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        stale_sup = SupplierSnapshot.objects.create(
+            key="stale-shop",
+            display_name="Stale Shop",
+            currency="USDT",
+            item_count=1,
+            fetched_at=now - datetime.timedelta(hours=12),
+            items_synced_at=now - datetime.timedelta(hours=12),
+        )
+        errored_sup = SupplierSnapshot.objects.create(
+            key="err-shop",
+            display_name="Errored Shop",
+            currency="VND",
+            item_count=1,
+            fetched_at=now,
+            items_synced_at=now,
+            last_error_code="upstream_error",
+            last_error_at=now,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=fresh_sup,
+                    product_id="usd-5",
+                    source_index=0,
+                    name="ChatGPT Plus $5",
+                    search_text="chatgpt plus $5 usd-5",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    available=10,
+                    section_key="chatgpt",
+                    upstream_category="AI Tools",
+                ),
+                SupplierItem(
+                    supplier=fresh_sup,
+                    product_id="usd-25",
+                    source_index=1,
+                    name="Claude Pro $25",
+                    search_text="claude pro $25 usd-25",
+                    product_type="account",
+                    price_amount=Decimal("25.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("25.00"),
+                    stock_status="in_stock",
+                    available=4,
+                    section_key="claude",
+                ),
+                SupplierItem(
+                    supplier=fresh_sup,
+                    product_id="usdt-12-oos",
+                    source_index=2,
+                    name="ChatGPT Team $12",
+                    search_text="chatgpt team $12 usdt-12-oos",
+                    product_type="account",
+                    price_amount=Decimal("12.00"),
+                    price_currency="USDT",
+                    usd_equivalent_price=Decimal("12.00"),
+                    stock_status="out_of_stock",
+                    available=0,
+                    section_key="chatgpt",
+                ),
+                SupplierItem(
+                    supplier=stale_sup,
+                    product_id="usdt-8-stale",
+                    source_index=0,
+                    name="ChatGPT Stale $8",
+                    search_text="chatgpt stale $8 usdt-8-stale",
+                    product_type="account",
+                    price_amount=Decimal("8.00"),
+                    price_currency="USDT",
+                    usd_equivalent_price=Decimal("8.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="chatgpt",
+                ),
+                SupplierItem(
+                    supplier=errored_sup,
+                    product_id="vnd-100k",
+                    source_index=0,
+                    name="Spotify VND",
+                    search_text="spotify vnd vnd-100k",
+                    product_type="account",
+                    price_amount=Decimal("100000"),
+                    price_currency="VND",
+                    usd_equivalent_price=None,
+                    stock_status="in_stock",
+                    available=6,
+                    section_key="streaming_media",
+                ),
+            ]
+        )
+
+        # USD range [4, 15] must match usd-5, usdt-12-oos, usdt-8-stale (excludes $25 & VND)
+        qs, sec_counts = supplier_feed.query_supplier_items(
+            min_usd=Decimal("4"),
+            max_usd=Decimal("15"),
+            now=now,
+        )
+        assert {it.product_id for it in qs} == {"usd-5", "usdt-12-oos", "usdt-8-stale"}
+        assert sec_counts == {"chatgpt": 3}
+
+        # Currency filter for exact VND
+        qs_vnd, vnd_counts = supplier_feed.query_supplier_items(currency="VND", now=now)
+        assert {it.product_id for it in qs_vnd} == {"vnd-100k"}
+        assert vnd_counts == {"streaming_media": 1}
+
+        # fresh_only must match strictly fresh + no error + in_stock + not inferred OOS
+        qs_fresh, fresh_counts = supplier_feed.query_supplier_items(fresh_only=True, now=now)
+        assert {it.product_id for it in qs_fresh} == {"usd-5", "usd-25"}
+        assert fresh_counts == {"chatgpt": 1, "claude": 1}
+
+        # End-to-end Offers view applies filters before pagination & tolerates malformed bounds.
+        owner = User.objects.create_superuser("offers-filt@example.test", phone="09120000401")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        resp = client.get(
+            reverse("admin:catalog_product_supplier_offers"),
+            {"currency": "usd_group", "min_usd": "4", "max_usd": "10", "fresh": "1"},
+        )
+        assert resp.status_code == 200
+        assert resp.context["matched_count"] == 1
+        assert [o["product_id"] for o in resp.context["offers"]] == ["usd-5"]
+        assert "AI Tools" in resp.content.decode()
+
+        bad_resp = client.get(
+            reverse("admin:catalog_product_supplier_offers"),
+            {"min_usd": "not-a-number", "max_usd": "-5"},
+        )
+        assert bad_resp.status_code == 200
+        assert bad_resp.context["matched_count"] == 5
+
+    @pytest.mark.django_db
+    def test_directory_overview_aggregates_kpis_and_wallet_balances_per_currency(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        settings.SUPPLIER_CONNECTIONS = {
+            "sup_a": {
+                "profile_key": "sup_a",
+                "adapter": "flat_catalog_v1",
+                "products_url": "https://sup-a.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-a",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "sup_b": {
+                "profile_key": "sup_b",
+                "adapter": "flat_catalog_v1",
+                "products_url": "https://sup-b.example/v1/products",
+                "balance_url": "",
+                "api_key": "key-b",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+
+        sup_a = SupplierSnapshot.objects.create(
+            key="sup_a",
+            display_name="Alpha Bot",
+            currency="USD",
+            item_count=2,
+            fetched_at=now,
+            items_synced_at=now,
+            wallet_balance_amount=Decimal("12.50"),
+            wallet_balance_currency="USD",
+        )
+        SupplierSnapshot.objects.create(
+            key="sup_b",
+            display_name="Beta Bot",
+            currency="VND",
+            item_count=0,
+            fetched_at=now - datetime.timedelta(hours=1),
+            last_error_code="upstream_error",
+            last_error_at=now,
+            wallet_balance_amount=Decimal("250000"),
+            wallet_balance_currency="VND",
+        )
+        SupplierSnapshot.objects.create(
+            key="manual_shop",
+            display_name="Manual Shop",
+            currency="USD",
+            item_count=0,
+        )
+        SupplierItem.objects.create(
+            supplier=sup_a,
+            product_id="a-1",
+            name="ChatGPT Plus",
+            search_text="chatgpt plus a-1",
+            product_type="account",
+            price_amount=Decimal("5.00"),
+            price_currency="USD",
+            usd_equivalent_price=Decimal("5.00"),
+            stock_status="in_stock",
+            available=3,
+            section_key="chatgpt",
+        )
+
+        owner = User.objects.create_superuser("dir-kpi@example.test", phone="09120000402")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        resp = client.get(reverse("admin:catalog_product_supplier"))
+        assert resp.status_code == 200
+        overview = resp.context["overview"]
+        assert overview["total_suppliers"] == 3
+        assert overview["connected_count"] == 2
+        assert overview["fresh_count"] == 1
+        assert overview["attention_count"] == 1
+        assert overview["failed_connected_count"] == 1
+        assert overview["total_offers"] == 1
+        assert "$12.50" in overview["wallet_totals_display"]
+        assert "250,000 VND" in overview["wallet_totals_display"]
+        html = resp.content.decode()
+        assert reverse("admin:catalog_product_supplier_retry_failed") in html
+        assert (
+            reverse("admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "sup_a"})
+            in html
+        )
