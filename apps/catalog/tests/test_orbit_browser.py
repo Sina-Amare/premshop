@@ -168,7 +168,10 @@ def test_late_fonts_do_not_move_the_home_hero(browser, live_server, catalog):
         page.evaluate(
             "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
         )
-        assert page.evaluate("window.homeShift") < 0.01, page.evaluate("window.homeShiftSources")
+        shift = page.evaluate("window.homeShift")
+        if shift >= 0.01:
+            print(page.evaluate("JSON.stringify(window.homeShiftSources)"))
+        assert shift < 0.01
     finally:
         for route in held:
             route.continue_()

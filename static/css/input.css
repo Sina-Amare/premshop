@@ -74,10 +74,21 @@
   src: local("Tahoma");
   size-adjust: 76.5%; ascent-override: 125%; descent-override: 66%; line-gap-override: 0%;
 }
+/* Linux's wider DejaVu Sans needs its own metrics when Tahoma is absent. */
+@font-face {
+  font-family: "Vazirmatn DejaVu Fallback";
+  src: local("DejaVu Sans");
+  size-adjust: 90%; ascent-override: 110.5%; descent-override: 57.9%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Estedad DejaVu Fallback";
+  src: local("DejaVu Sans");
+  size-adjust: 76%; ascent-override: 125.8%; descent-override: 66.4%; line-gap-override: 0%;
+}
 
 @theme {
-  --font-body: "Vazirmatn", "Vazirmatn Fallback", Tahoma, sans-serif;
-  --font-head: "Estedad", "Estedad Fallback", "Vazirmatn", Tahoma, sans-serif;
+  --font-body: "Vazirmatn", "Vazirmatn Fallback", "Vazirmatn DejaVu Fallback", Tahoma, sans-serif;
+  --font-head: "Estedad", "Estedad Fallback", "Estedad DejaVu Fallback", "Vazirmatn", Tahoma, sans-serif;
 
   /* Shared spacing values; component rules also use optical adjustments. */
   --spacing-1: 4px;  --spacing-2: 8px;  --spacing-3: 12px;
