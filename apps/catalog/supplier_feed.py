@@ -66,6 +66,7 @@ logger = logging.getLogger(__name__)
 SNAPSHOT_KEY = "primary"
 COOLDOWN_SECONDS = 20
 CLAIM_TTL_SECONDS = 120
+QUEUE_IDLE_TIMEOUT_SECONDS = 300
 STALE_AFTER = timedelta(hours=6)
 CHANGE_HINT_TTL = timedelta(days=7)
 HISTORY_RETENTION_DAYS = 90
@@ -2466,7 +2467,7 @@ def enqueue_supplier_refresh(
         if row.retry_after_until and row.retry_after_until > now:
             wait = max(1, int((row.retry_after_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
-        if row.refresh_token and row.refresh_expires_at and row.refresh_expires_at > now:
+        if row.refresh_token and (row.refresh_expires_at is None or row.refresh_expires_at > now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
@@ -2474,7 +2475,8 @@ def enqueue_supplier_refresh(
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
         prev_attempted_at = row.last_attempted_at
         row.refresh_token = token
-        row.refresh_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
+        # Queued jobs wait without ticking the running lease; the 120s lease starts at RUNNING.
+        row.refresh_expires_at = None
         row.last_attempted_at = now
         row.save(update_fields=["refresh_token", "refresh_expires_at", "last_attempted_at"])
         job = SupplierRefreshJob.objects.create(
@@ -2566,6 +2568,54 @@ def enqueue_all_configured_refreshes() -> (
     return batch_id, queued, skipped
 
 
+def enqueue_failed_refreshes() -> tuple[str, list[SupplierRefreshJob], list[tuple[str, str]]]:
+    """Queue refreshes only for configured suppliers that failed last time or never fetched."""
+    connections = configured_connections()
+    if not connections:
+        return "", [], []
+
+    existing_rows = {
+        row.key: row
+        for row in SupplierSnapshot.objects.filter(key__in=connections.keys()).only(
+            "id", "key", "sort_order", "fetched_at", "last_error_code"
+        )
+    }
+    target_keys = [
+        key
+        for key in connections
+        if (
+            key not in existing_rows
+            or existing_rows[key].fetched_at is None
+            or bool(existing_rows[key].last_error_code)
+        )
+    ]
+    if not target_keys:
+        return "", [], []
+
+    ordered_keys = sorted(
+        target_keys,
+        key=lambda k: (
+            (
+                (existing_rows[k].sort_order, existing_rows[k].pk)
+                if k in existing_rows
+                else (9999, 999999)
+            ),
+            k,
+        ),
+    )
+    batch_id = uuid.uuid4().hex
+    queued: list[SupplierRefreshJob] = []
+    skipped: list[tuple[str, str]] = []
+    for key in ordered_keys:
+        try:
+            job = enqueue_supplier_refresh(key, batch_id=batch_id)
+        except SupplierFeedError as exc:
+            skipped.append((key, exc.code))
+        else:
+            queued.append(job)
+    return batch_id, queued, skipped
+
+
 def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
     """Atomically claim `queued -> running` and execute one supplier refresh job.
 
@@ -2585,10 +2635,8 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
         if row is None or job is None or job.status != SupplierRefreshJob.Status.QUEUED:
             return None
         now = timezone.now()
-        if (
-            row.refresh_token != job.token
-            or row.refresh_expires_at is None
-            or row.refresh_expires_at <= now
+        if row.refresh_token != job.token or (
+            row.refresh_expires_at is not None and row.refresh_expires_at <= now
         ):
             if row.refresh_token == job.token:
                 _clear_claim(row)
@@ -2607,12 +2655,14 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
             job.finished_at = now
             job.save(update_fields=["status", "error_code", "finished_at"])
             return None
+        claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
+        row.refresh_expires_at = claim_expires_at
+        row.save(update_fields=["refresh_expires_at"])
         job.status = SupplierRefreshJob.Status.RUNNING
         job.started_at = now
         job.save(update_fields=["status", "started_at"])
         supplier_key = row.key
         claim_token = job.token
-        claim_expires_at = row.refresh_expires_at
         confirm_drop_token = job.confirm_drop_token or None
 
     conn = get_connection_for(supplier_key)
@@ -2650,7 +2700,12 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
 
 
 def reconcile_stalled_jobs() -> int:
-    """Recover dead-worker claims and re-enqueue un-pushed queued jobs within TTL.
+    """Recover dead-worker claims and re-enqueue un-pushed queued jobs.
+
+    Running jobs expire after their 120s running lease (`CLAIM_TTL_SECONDS`).
+    Queued jobs wait safely while the worker is actively draining a batch, and
+    expire only after `QUEUE_IDLE_TIMEOUT_SECONDS` with zero live running jobs
+    and zero recent starts or completions.
 
     Always acquires `SupplierSnapshot` before `SupplierRefreshJob` (no joined lock)
     to match `_publish_refresh_result_under_lock` and eliminate AB-BA deadlocks.
@@ -2658,6 +2713,18 @@ def reconcile_stalled_jobs() -> int:
     from apps.catalog import supplier_queue
 
     recovered = 0
+    sweep_now = timezone.now()
+    idle_cutoff = sweep_now - timedelta(seconds=QUEUE_IDLE_TIMEOUT_SECONDS)
+    has_live_running = SupplierRefreshJob.objects.filter(
+        status=SupplierRefreshJob.Status.RUNNING,
+        supplier__refresh_token=F("token"),
+        supplier__refresh_expires_at__gt=sweep_now,
+    ).exists()
+    has_recent_activity = SupplierRefreshJob.objects.filter(
+        Q(started_at__gt=idle_cutoff) | Q(finished_at__gt=idle_cutoff)
+    ).exists()
+    queue_making_progress = has_live_running or has_recent_activity
+
     active_pairs = list(
         SupplierRefreshJob.objects.filter(
             status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
@@ -2681,11 +2748,23 @@ def reconcile_stalled_jobs() -> int:
             ):
                 continue
             now = timezone.now()
-            claim_live = (
-                row.refresh_token == job.token
-                and row.refresh_expires_at is not None
-                and row.refresh_expires_at > now
-            )
+            if job.status == SupplierRefreshJob.Status.RUNNING:
+                claim_live = (
+                    row.refresh_token == job.token
+                    and row.refresh_expires_at is not None
+                    and row.refresh_expires_at > now
+                )
+            else:
+                explicit_expired = (
+                    row.refresh_expires_at is not None and row.refresh_expires_at <= now
+                )
+                idle_stalled = (
+                    job.queued_at <= now - timedelta(seconds=QUEUE_IDLE_TIMEOUT_SECONDS)
+                    and not queue_making_progress
+                )
+                claim_live = (
+                    row.refresh_token == job.token and not explicit_expired and not idle_stalled
+                )
             if not claim_live:
                 job.status = SupplierRefreshJob.Status.FAILED
                 job.error_code = "worker_interrupted"
@@ -2721,9 +2800,11 @@ def reconcile_stalled_jobs() -> int:
                 )
                 recovered += 1
 
-    # Also clear any orphaned expired claims left on snapshots without an active job.
+    # Also clear any orphaned claims (expired or null-expiry) left without an active job.
     orphan_ids = list(
-        SupplierSnapshot.objects.filter(refresh_expires_at__lte=timezone.now())
+        SupplierSnapshot.objects.filter(
+            Q(refresh_expires_at__lte=timezone.now()) | Q(refresh_expires_at__isnull=True)
+        )
         .exclude(refresh_token="")  # nosec B106
         .order_by("id")
         .values_list("pk", flat=True)
@@ -2735,8 +2816,7 @@ def reconcile_stalled_jobs() -> int:
             if (
                 row is None
                 or not row.refresh_token
-                or row.refresh_expires_at is None
-                or row.refresh_expires_at > now
+                or (row.refresh_expires_at is not None and row.refresh_expires_at > now)
             ):
                 continue
             still_tracked = SupplierRefreshJob.objects.filter(

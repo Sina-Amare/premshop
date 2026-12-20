@@ -1680,3 +1680,238 @@ class TestAuditRegressionsBatchD:
         snap.refresh_from_db()
         assert snap.refresh_token == job_running.token
         assert snap.last_error_code == ""
+
+
+class TestLargeBatchQueueAndStatusTracking:
+    def test_slow_batch_queued_jobs_survive_long_wait_while_worker_makes_progress(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            f"shop-{idx:02d}": {
+                "profile_key": f"shop-{idx:02d}",
+                "adapter": "buyer_envelope_v2",
+                "products_url": f"https://shop-{idx:02d}.example/v2/products",
+                "balance_url": "",
+                "api_key": f"secret-{idx:02d}",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+            for idx in range(1, 5)
+        }
+        batch_id, queued, skipped = supplier_feed.enqueue_all_configured_refreshes()
+        assert batch_id
+        assert len(queued) == 4
+        assert skipped == []
+
+        # Queued rows wait without a prematurely ticking running lease.
+        for job in queued:
+            snap = SupplierSnapshot.objects.get(pk=job.supplier_id)
+            assert snap.refresh_token == job.token
+            assert snap.refresh_expires_at is None
+
+        # Simulate a slow 1-worker batch: queued 12 minutes ago, first job just finished 20s ago.
+        now = timezone.now()
+        old_queue_time = now - datetime.timedelta(minutes=12)
+        SupplierRefreshJob.objects.filter(batch_id=batch_id).update(
+            queued_at=old_queue_time,
+            enqueued_at=old_queue_time,
+        )
+        SupplierRefreshJob.objects.filter(pk=queued[0].pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED,
+            started_at=now - datetime.timedelta(seconds=35),
+            finished_at=now - datetime.timedelta(seconds=20),
+        )
+        SupplierSnapshot.objects.filter(pk=queued[0].supplier_id).update(
+            refresh_token="",
+            refresh_expires_at=None,
+            fetched_at=now - datetime.timedelta(seconds=20),
+        )
+
+        # Worker is actively draining: reconcile must leave remaining queued jobs untouched.
+        assert supplier_feed.reconcile_stalled_jobs() == 0
+
+        # Next queued job transitions to RUNNING with a fresh 120s running lease and succeeds.
+        seen_lease: list[datetime.datetime | None] = []
+
+        def fetch_and_inspect(**kw: Any) -> UpstreamResponse:
+            snap_live = SupplierSnapshot.objects.get(pk=queued[1].supplier_id)
+            seen_lease.append(snap_live.refresh_expires_at)
+            return UpstreamResponse(status=200, body=_envelope([_prod(1)]))
+
+        monkeypatch.setattr("apps.catalog.supplier_feed.fetch_upstream_products", fetch_and_inspect)
+        published = supplier_feed.run_supplier_refresh_job(queued[1].pk)
+        assert published is not None
+        assert len(seen_lease) == 1
+        assert seen_lease[0] is not None
+        assert seen_lease[0] > now + datetime.timedelta(seconds=60)
+        queued[1].refresh_from_db()
+        assert queued[1].status == SupplierRefreshJob.Status.SUCCEEDED
+
+    def test_reconcile_stalled_jobs_recovers_idle_queued_jobs_when_worker_is_dead(
+        self, settings: Any
+    ) -> None:
+        _configure_primary(settings)
+        job = supplier_feed.enqueue_supplier_refresh("primary")
+        stale_time = timezone.now() - datetime.timedelta(
+            seconds=supplier_feed.QUEUE_IDLE_TIMEOUT_SECONDS + 30
+        )
+        SupplierRefreshJob.objects.filter(pk=job.pk).update(
+            queued_at=stale_time,
+            enqueued_at=stale_time,
+        )
+
+        # No running jobs and no recent worker activity -> recover dead queued job.
+        recovered = supplier_feed.reconcile_stalled_jobs()
+        assert recovered == 1
+        job.refresh_from_db()
+        snap = SupplierSnapshot.objects.get(key="primary")
+        assert job.status == SupplierRefreshJob.Status.FAILED
+        assert job.error_code == "worker_interrupted"
+        assert snap.refresh_token == ""
+        assert snap.refresh_expires_at is None
+        assert snap.last_error_code == "worker_interrupted"
+
+    def test_reconcile_stalled_jobs_clears_orphaned_null_expiry_claim(self) -> None:
+        snap = SupplierSnapshot.objects.create(
+            key="orphan-null",
+            refresh_token="orphan-token-no-job",  # noqa: S106
+            refresh_expires_at=None,
+        )
+        recovered = supplier_feed.reconcile_stalled_jobs()
+        assert recovered == 1
+        snap.refresh_from_db()
+        assert snap.refresh_token == ""
+        assert snap.last_error_code == "worker_interrupted"
+
+    def test_enqueue_failed_refreshes_targets_only_errored_or_unfetched_suppliers(
+        self, settings: Any
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            key: {
+                "profile_key": key,
+                "adapter": "buyer_envelope_v2",
+                "products_url": f"https://{key}.example/v2/products",
+                "balance_url": "",
+                "api_key": f"secret-{key}",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            }
+            for key in ("healthy", "errored", "unfetched")
+        }
+        now = timezone.now()
+        SupplierSnapshot.objects.create(
+            key="healthy",
+            fetched_at=now - datetime.timedelta(minutes=5),
+            last_error_code="",
+        )
+        SupplierSnapshot.objects.create(
+            key="errored",
+            fetched_at=now - datetime.timedelta(hours=1),
+            last_error_code="timeout",
+            last_error_at=now - datetime.timedelta(minutes=2),
+        )
+        batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
+        assert batch_id
+        assert skipped == []
+        queued_keys = {SupplierSnapshot.objects.get(pk=job.supplier_id).key for job in queued}
+        assert queued_keys == {"errored", "unfetched"}
+
+    def test_refresh_all_preserves_batch_id_and_status_view_ignores_100_job_cap(
+        self, client: Any, settings: Any
+    ) -> None:
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        owner = User.objects.create_superuser("owner-batch@example.test", phone="09120000499")
+        client.force_login(owner, backend=PASSWORD_BACKEND)
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-old": {
+                "profile_key": "shop-old",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://old.example/v2/products",
+                "balance_url": "",
+                "api_key": "old-secret",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-noisy": {
+                "profile_key": "shop-noisy",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://noisy.example/v2/products",
+                "balance_url": "",
+                "api_key": "noisy-secret",
+                "auth_header": "X-Buyer-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+        snap_old = SupplierSnapshot.objects.create(key="shop-old", display_name="Shop Old")
+        snap_noisy = SupplierSnapshot.objects.create(key="shop-noisy", display_name="Shop Noisy")
+        base_t = timezone.now() - datetime.timedelta(hours=2)
+        old_job = SupplierRefreshJob.objects.create(
+            supplier=snap_old,
+            token="old-finished-token",  # noqa: S106
+            status=SupplierRefreshJob.Status.SUCCEEDED,
+            queued_at=base_t,
+            finished_at=base_t + datetime.timedelta(seconds=5),
+        )
+        # Create 115 newer jobs on shop-noisy so shop-old falls well past a global [:100] slice.
+        SupplierRefreshJob.objects.bulk_create(
+            [
+                SupplierRefreshJob(
+                    supplier=snap_noisy,
+                    token=f"noisy-hist-{i:03d}",  # noqa: S106
+                    status=SupplierRefreshJob.Status.SUCCEEDED,
+                    queued_at=base_t + datetime.timedelta(seconds=10 + i),
+                    finished_at=base_t + datetime.timedelta(seconds=11 + i),
+                )
+                for i in range(115)
+            ]
+        )
+
+        # Verify status view still finds shop-old's latest job past 115 newer jobs.
+        pre_status = client.get(reverse("admin:catalog_product_supplier_status")).json()
+        by_key = {s["key"]: s for s in pre_status["suppliers"]}
+        assert by_key["shop-old"]["job"] is not None
+        assert by_key["shop-old"]["job"]["id"] == old_job.pk
+
+        # Trigger Refresh All and verify redirect preserves ?batch=<id> and status reports batch progress.
+        resp = client.post(reverse("admin:catalog_product_supplier_refresh_all"))
+        assert resp.status_code == 302
+        assert "batch=" in resp["Location"]
+        batch_id = resp["Location"].split("batch=", 1)[1].split("&", 1)[0]
+        assert len(batch_id) == 32
+
+        status_data = client.get(
+            f"{reverse('admin:catalog_product_supplier_status')}?batch={batch_id}"
+        ).json()
+        assert status_data["active_count"] == 2
+        assert status_data["queued_count"] == 2
+        assert status_data["running_count"] == 0
+        assert status_data["batch"] == {
+            "id": batch_id,
+            "total": 2,
+            "queued": 2,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "done": 0,
+        }
+
+    def test_supplier_worker_threads_parser_validates_bounds(self) -> None:
+        from django.core.exceptions import ImproperlyConfigured
+
+        from config.settings.base import supplier_worker_threads
+
+        assert supplier_worker_threads("") == 2
+        assert supplier_worker_threads("6") == 6
+        assert supplier_worker_threads("1") == 1
+        assert supplier_worker_threads("12") == 12
+        for bad in ("0", "-1", "13", "abc", "2.5"):
+            with pytest.raises(ImproperlyConfigured):
+                supplier_worker_threads(bad)

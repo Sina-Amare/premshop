@@ -2315,6 +2315,14 @@ class TestMultiSupplierPanelViews:
         post_urls = [
             (reverse("admin:catalog_product_supplier_rate"), {"usdt_rate": "95000"}),
             (reverse("admin:catalog_product_supplier_refresh_all"), {}),
+            (reverse("admin:catalog_product_supplier_retry_failed"), {}),
+            (
+                reverse(
+                    "admin:catalog_product_supplier_refresh_one",
+                    kwargs={"supplier_key": "primary"},
+                ),
+                {},
+            ),
         ]
 
         # Anonymous redirects to panel login.

@@ -106,6 +106,23 @@ def supplier_header_name(value: str, *, var_name: str = "SUPPLIER_API_KEY_HEADER
     return cleaned
 
 
+def supplier_worker_threads(value: str, *, default: int = 2) -> int:
+    """Validate the bounded thread count for the isolated supplier Huey consumer."""
+    cleaned = value.strip()
+    if not cleaned:
+        return default
+    if not cleaned.isascii() or not cleaned.isdigit():
+        raise ImproperlyConfigured(
+            "SUPPLIER_WORKER_THREADS must be an integer between 1 and 12. See .env.example."
+        )
+    parsed = int(cleaned)
+    if parsed < 1 or parsed > 12:
+        raise ImproperlyConfigured(
+            "SUPPLIER_WORKER_THREADS must be an integer between 1 and 12. See .env.example."
+        )
+    return parsed
+
+
 def parse_supplier_connections(
     environ: Any = None,
 ) -> dict[str, dict[str, str]]:
@@ -396,13 +413,19 @@ HUEY = {
 
 # Dedicated queue and consumer for supplier catalog refreshes so slow external
 # fetches can never delay Telegram polling, order notifications, or unpaid sweeps.
+SUPPLIER_WORKER_THREADS = supplier_worker_threads(env("SUPPLIER_WORKER_THREADS", "2"))
 SUPPLIER_HUEY = {
     "name": f"{queue_name(DATABASES['default'])}_suppliers",
     "huey_class": "huey.RedisHuey",
     "connection": {"url": REDIS_URL},
     "immediate": False,
     "results": False,
-    "consumer": {"workers": 2, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
+    "consumer": {
+        "workers": SUPPLIER_WORKER_THREADS,
+        "worker_type": "thread",
+        "flush_locks": True,
+        "max_delay": 1.0,
+    },
 }
 
 # OTP codes and rate-limit counters go through Django's cache API rather than a

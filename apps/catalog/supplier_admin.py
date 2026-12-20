@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -162,6 +163,24 @@ def _private(response: HttpResponse) -> HttpResponse:
 def _require_owner(request: HttpRequest) -> None:
     if not (request.user.is_active and request.user.is_superuser):
         raise PermissionDenied
+
+
+_BATCH_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _clean_batch_id(raw: str) -> str:
+    candidate = (raw or "").strip().lower()
+    return candidate if _BATCH_ID_RE.fullmatch(candidate) else ""
+
+
+def _with_batch_param(url: str, batch_id: str) -> str:
+    cleaned = _clean_batch_id(batch_id)
+    if not cleaned:
+        return url
+    parts = urlsplit(url)
+    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=False) if k != "batch"]
+    params.append(("batch", cleaned))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
 def _safe_return_url(raw: str, *, fallback: str) -> str:
@@ -644,7 +663,7 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
         return HttpResponseNotAllowed(["POST"])
     fallback = reverse("admin:catalog_product_supplier")
     target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
-    _batch_id, queued, skipped = supplier_feed.enqueue_all_configured_refreshes()
+    batch_id, queued, skipped = supplier_feed.enqueue_all_configured_refreshes()
     if not queued and not skipped:
         messages.error(request, supplier_feed.error_message("not_configured"))
         return redirect(target)
@@ -662,7 +681,97 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
             )
             % {"count": formatting.to_panel_digits(len(skipped))},
         )
+    return redirect(_with_batch_param(target, batch_id) if queued else target)
+
+
+def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
+    """Enqueue background refreshes only for configured suppliers that errored or never fetched."""
+    _require_owner(request)
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    fallback = reverse("admin:catalog_product_supplier")
+    target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
+    if not queued and not skipped:
+        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."))
+        return redirect(target)
+    if queued:
+        messages.success(
+            request,
+            gettext("تلاش مجدد برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            % {"count": formatting.to_panel_digits(len(queued))},
+        )
+    if skipped:
+        messages.warning(
+            request,
+            gettext(
+                "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+            )
+            % {"count": formatting.to_panel_digits(len(skipped))},
+        )
+    return redirect(_with_batch_param(target, batch_id) if queued else target)
+
+
+def supplier_refresh_one_view(
+    admin_instance: Any, request: HttpRequest, *, supplier_key: str
+) -> HttpResponse:
+    """Enqueue a background refresh for one supplier directly from the directory."""
+    _require_owner(request)
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    fallback = reverse("admin:catalog_product_supplier")
+    target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    try:
+        supplier_feed.enqueue_supplier_refresh(supplier_key)
+    except supplier_feed.SupplierFeedError as exc:
+        messages.error(
+            request,
+            supplier_feed.error_message(exc.code, wait_seconds=exc.wait_seconds),
+        )
+    else:
+        messages.success(
+            request,
+            gettext("بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+        )
     return redirect(target)
+
+
+def _batch_summary(batch_id: str) -> dict[str, Any] | None:
+    cleaned = _clean_batch_id(batch_id)
+    if not cleaned:
+        latest_active = (
+            SupplierRefreshJob.objects.filter(
+                status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
+            )
+            .exclude(batch_id="")
+            .order_by("-queued_at", "-id")
+            .values_list("batch_id", flat=True)
+            .first()
+        )
+        cleaned = _clean_batch_id(latest_active or "")
+    if not cleaned:
+        return None
+    counts_by_status = {
+        row["status"]: int(row["total"])
+        for row in SupplierRefreshJob.objects.filter(batch_id=cleaned)
+        .values("status")
+        .annotate(total=Count("id"))
+    }
+    if not counts_by_status:
+        return None
+    queued = counts_by_status.get(SupplierRefreshJob.Status.QUEUED, 0)
+    running = counts_by_status.get(SupplierRefreshJob.Status.RUNNING, 0)
+    succeeded = counts_by_status.get(SupplierRefreshJob.Status.SUCCEEDED, 0)
+    failed = counts_by_status.get(SupplierRefreshJob.Status.FAILED, 0)
+    return {
+        "id": cleaned,
+        "total": queued + running + succeeded + failed,
+        "queued": queued,
+        "running": running,
+        "succeeded": succeeded,
+        "failed": failed,
+        "done": succeeded + failed,
+    }
 
 
 def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
@@ -676,18 +785,22 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
             "avatar_data", "items", "notes", "last_diff_summary"
         ).order_by("sort_order", "id")
     )
-    latest_jobs: dict[int, SupplierRefreshJob] = {}
-    for row in SupplierRefreshJob.objects.order_by("-queued_at", "-id")[:100]:
-        latest_jobs.setdefault(row.supplier_id, row)
-    active_count = 0
+    latest_jobs = {
+        row.supplier_id: row
+        for row in SupplierRefreshJob.objects.order_by("supplier_id", "-queued_at", "-id").distinct(
+            "supplier_id"
+        )
+    }
+    queued_count = 0
+    running_count = 0
     payload_suppliers: list[dict[str, Any]] = []
     for snap in snapshots:
         job = latest_jobs.get(snap.pk)
-        if job is not None and job.status in (
-            SupplierRefreshJob.Status.QUEUED,
-            SupplierRefreshJob.Status.RUNNING,
-        ):
-            active_count += 1
+        if job is not None:
+            if job.status == SupplierRefreshJob.Status.QUEUED:
+                queued_count += 1
+            elif job.status == SupplierRefreshJob.Status.RUNNING:
+                running_count += 1
         freshness = supplier_feed.supplier_freshness_state(snap, now=now)
         payload_suppliers.append(
             {
@@ -730,7 +843,18 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
                 ),
             }
         )
-    return _private(JsonResponse({"active_count": active_count, "suppliers": payload_suppliers}))
+    batch = _batch_summary(request.GET.get("batch", ""))
+    return _private(
+        JsonResponse(
+            {
+                "active_count": queued_count + running_count,
+                "queued_count": queued_count,
+                "running_count": running_count,
+                "batch": batch,
+                "suppliers": payload_suppliers,
+            }
+        )
+    )
 
 
 def supplier_catalog_view(
