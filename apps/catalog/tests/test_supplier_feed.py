@@ -2946,6 +2946,7 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         # Invalid grouping (1,5) or malformed bounds must show validation error and NEVER widen.
         for bad_params, bad_field, echoed in (
             ({"max_usd": "1,5"}, "max_usd_invalid", "1,5"),
+            ({"max_usd": "$"}, "max_usd_invalid", "$"),
             ({"min_usd": "not-a-number", "max_usd": "-5"}, "min_usd_invalid", "not-a-number"),
         ):
             bad_resp = client.get(
@@ -2989,6 +2990,8 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
             "۱۲٫",
             ".5",
             "12.12345",
+            "$",
+            "$   ",
             "$$5",
             "abc",
             "1000001",

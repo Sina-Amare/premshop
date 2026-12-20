@@ -3537,11 +3537,11 @@ def aggregate_wallet_balances(snapshots: Iterable[SupplierSnapshot]) -> str:
 def parse_usd_bound(raw: str) -> Decimal | None:
     """Parse an optional non-negative USD filter bound; raise ValidationError on invalid input."""
     cleaned = str(raw or "").strip().translate(_ALL_DIGITS_TO_LATIN)
-    if cleaned.startswith("$"):
-        cleaned = cleaned[1:].strip()
     if not cleaned:
         return None
-    if len(cleaned) > 24 or not _USD_BOUND_RE.fullmatch(cleaned):
+    if cleaned.startswith("$"):
+        cleaned = cleaned[1:].strip()
+    if not cleaned or len(cleaned) > 24 or not _USD_BOUND_RE.fullmatch(cleaned):
         raise ValidationError(_("مبلغ دلاری را با عدد معتبر وارد کنید، مانند ۱۲٫۵ یا ۱۲.۵."))
     normalized = cleaned.replace(",", "").replace("٬", "").replace("٫", ".")
     try:
