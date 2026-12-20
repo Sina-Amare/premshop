@@ -32,6 +32,7 @@ from apps.catalog.supplier_adapters.base import (
 )
 from apps.catalog.supplier_adapters.structured_items import (
     expand_raw_entry,
+    extract_exchange_rate,
     fetch_structured_balance,
 )
 
@@ -131,6 +132,7 @@ class PaginatedCatalogV1Adapter:
             assert_no_secret_echo(payload, secrets)
 
             page_items, meta_nodes, is_bare_list = _extract_page_container(payload)
+            exchange_rate = extract_exchange_rate(meta_nodes)
 
             default_currency = conn.default_currency or ""
             for cur_src in reversed(meta_nodes):
@@ -192,6 +194,7 @@ class PaginatedCatalogV1Adapter:
                     raw_item,
                     start_index=len(collected),
                     default_currency=default_currency or "USD",
+                    exchange_rate=exchange_rate,
                 )
                 for item in expanded:
                     if item.product_id in seen_ids:

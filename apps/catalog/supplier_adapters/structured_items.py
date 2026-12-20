@@ -173,8 +173,64 @@ def _extract_category(raw: dict[str, Any], *, parent_category: str = "") -> str:
     return ""
 
 
+def extract_exchange_rate(
+    nodes: tuple[dict[str, Any], ...],
+) -> tuple[str, str, Decimal] | None:
+    """Validate optional envelope `exchange_rate` (`base`, `quote`, `rate`) across metadata nodes."""
+    found: list[tuple[str, str, Decimal]] = []
+    for node in nodes:
+        if "exchange_rate" not in node or node["exchange_rate"] is None:
+            continue
+        raw_er = node["exchange_rate"]
+        if not isinstance(raw_er, dict):
+            raise SupplierAdapterError("invalid_payload")
+        base = clean_currency(raw_er.get("base"))
+        quote = clean_currency(raw_er.get("quote"))
+        rate_str = canonical_decimal_str(
+            raw_er.get("rate"), max_value=MAX_PRICE_AMOUNT, max_places=18
+        )
+        rate = Decimal(rate_str)
+        if rate <= 0:
+            raise SupplierAdapterError("invalid_payload")
+        found.append((base, quote, rate))
+    if not found:
+        return None
+    if len(set(found)) > 1:
+        raise SupplierAdapterError("invalid_payload")
+    return found[0]
+
+
+def _convert_usd_via_exchange_rate(
+    amount: Decimal, currency: str, exchange_rate: tuple[str, str, Decimal] | None
+) -> str | None:
+    if exchange_rate is None or currency in USD_EQUIVALENT_CURRENCIES:
+        return None
+    base, quote, rate = exchange_rate
+    if base in USD_EQUIVALENT_CURRENCIES and quote == currency:
+        converted = (amount / rate).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        return _quantize_4(converted, max_value=MAX_PRICE_USD)
+    if quote in USD_EQUIVALENT_CURRENCIES and base == currency:
+        converted = (amount * rate).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        return _quantize_4(converted, max_value=MAX_PRICE_USD)
+    return None
+
+
+def _non_usd_currency_from_map(raw_currency: Any) -> str:
+    if not isinstance(raw_currency, dict):
+        return ""
+    for key, val in raw_currency.items():
+        candidate = val if isinstance(val, str) and val.strip() else str(key)
+        cur = clean_currency(candidate)
+        if cur not in USD_EQUIVALENT_CURRENCIES:
+            return cur
+    return ""
+
+
 def _resolve_prices(
-    raw: dict[str, Any], *, default_currency: str
+    raw: dict[str, Any],
+    *,
+    default_currency: str,
+    exchange_rate: tuple[str, str, Decimal] | None = None,
 ) -> tuple[str, str, str | None, str | None, str]:
     """Return (price_amount, price_currency, usd_equiv, secondary_amount, secondary_currency)."""
     fallback_cur = default_currency or "USD"
@@ -248,11 +304,14 @@ def _resolve_prices(
             usd_equiv = price_amount
         return price_amount, cur, usd_equiv, secondary_amount, secondary_currency
 
-    # 4. Dual USDT + local price (e.g. price_usdt + price_rub, or your_price_usdt + your_price).
+    # 4. Dual USD/USDT + local price (e.g. price_usdt + price_rub, price/price_amount, or your_price).
     if usd_equiv is not None:
         if raw.get("price_rub") is not None:
             secondary_amount = _quantize_4(raw["price_rub"], max_value=MAX_PRICE_AMOUNT)
             secondary_currency = "RUB"
+        elif raw.get("price_vnd") is not None:
+            secondary_amount = _quantize_4(raw["price_vnd"], max_value=MAX_PRICE_AMOUNT)
+            secondary_currency = "VND"
         elif raw.get("your_price") is not None or raw.get("shop_price") is not None:
             local_val = (
                 raw["your_price"] if raw.get("your_price") is not None else raw["shop_price"]
@@ -260,11 +319,32 @@ def _resolve_prices(
             local_cur = (
                 item_cur
                 if item_cur and item_cur not in USD_EQUIVALENT_CURRENCIES
-                else ("VND" if isinstance(raw.get("currency"), dict) else "")
+                else _non_usd_currency_from_map(raw.get("currency"))
             )
             if local_cur:
                 secondary_amount = _quantize_4(local_val, max_value=MAX_PRICE_AMOUNT)
                 secondary_currency = local_cur
+        elif raw.get("price") is not None or raw.get("price_amount") is not None:
+            local_raw = raw["price"] if raw.get("price") is not None else raw["price_amount"]
+            if isinstance(local_raw, dict):
+                local_cur = clean_currency(local_raw.get("currency") or item_cur or fallback_cur)
+                if local_cur not in USD_EQUIVALENT_CURRENCIES:
+                    secondary_amount = _quantize_4(
+                        local_raw.get("amount"), max_value=MAX_PRICE_AMOUNT
+                    )
+                    secondary_currency = local_cur
+            else:
+                local_cur = (
+                    item_cur
+                    if item_cur and item_cur not in USD_EQUIVALENT_CURRENCIES
+                    else (
+                        _non_usd_currency_from_map(raw.get("currency"))
+                        or (fallback_cur if fallback_cur not in USD_EQUIVALENT_CURRENCIES else "")
+                    )
+                )
+                if local_cur:
+                    secondary_amount = _quantize_4(local_raw, max_value=MAX_PRICE_AMOUNT)
+                    secondary_currency = local_cur
         return usd_equiv, raw_usdt_cur, usd_equiv, secondary_amount, secondary_currency
 
     # 5. Standard major-unit price fields.
@@ -303,21 +383,42 @@ def _resolve_prices(
                         and raw["settlement_currency"].strip()
                         else "RUB"
                     )
+        elif usd_equiv is None and exchange_rate is not None:
+            usd_equiv = _convert_usd_via_exchange_rate(Decimal(price_amount), cur, exchange_rate)
         return price_amount, cur, usd_equiv, secondary_amount, secondary_currency
 
-    # 6. Kopeks-only fallback.
+    # 6. Kopeks-only fallback (with optional envelope exchange_rate conversion).
     if raw.get("price_kopeks") is not None:
         kopeks = opt_nonneg_int(raw["price_kopeks"], max_value=10**12)
         if kopeks is None:
             raise SupplierAdapterError("invalid_payload")
-        cur = item_cur or "RUB"
-        price_amount = _quantize_4(Decimal(kopeks) / Decimal("100"), max_value=MAX_PRICE_AMOUNT)
-        return price_amount, cur, None, None, ""
+        settlement_cur = (
+            clean_currency(raw["settlement_currency"])
+            if isinstance(raw.get("settlement_currency"), str)
+            and raw["settlement_currency"].strip()
+            else ""
+        )
+        cur = settlement_cur or item_cur or "RUB"
+        major = Decimal(kopeks) / Decimal("100")
+        price_amount = _quantize_4(major, max_value=MAX_PRICE_AMOUNT)
+        usd_equiv = (
+            price_amount
+            if cur in USD_EQUIVALENT_CURRENCIES
+            else _convert_usd_via_exchange_rate(major, cur, exchange_rate)
+        )
+        return price_amount, cur, usd_equiv, None, ""
 
     raise SupplierAdapterError("invalid_payload")
 
 
 def _resolve_stock(raw: dict[str, Any]) -> tuple[str, int | None]:
+    # Explicit unavailability flags always take precedence over numeric stock or unlimited flags.
+    for flag_key in ("available", "in_stock", "is_in_stock"):
+        if raw.get(flag_key) is False:
+            return "out_of_stock", 0
+    if raw.get("maintenance") is True:
+        return "out_of_stock", 0
+
     unlimited = (
         raw.get("infinite_stock") is True
         or raw.get("unlimited") is True
@@ -325,7 +426,7 @@ def _resolve_stock(raw: dict[str, Any]) -> tuple[str, int | None]:
         or raw.get("stock_unlimited") is True
         or raw.get("is_manual") is True
     )
-    if unlimited and raw.get("available") is not False and raw.get("in_stock") is not False:
+    if unlimited:
         return "manual", None
 
     # Check explicit integer stock counters first (ignoring booleans like available=false).
@@ -427,6 +528,7 @@ def parse_structured_item(
     default_currency: str,
     parent_category: str = "",
     parent_name: str = "",
+    exchange_rate: tuple[str, str, Decimal] | None = None,
 ) -> NormalizedSupplierItem:
     if not isinstance(raw, dict):
         raise SupplierAdapterError("invalid_payload")
@@ -471,7 +573,7 @@ def parse_structured_item(
         usd_equiv,
         secondary_amount,
         secondary_currency,
-    ) = _resolve_prices(raw, default_currency=default_currency)
+    ) = _resolve_prices(raw, default_currency=default_currency, exchange_rate=exchange_rate)
     stock_status, available = _resolve_stock(raw)
     sold = opt_nonneg_int(raw.get("sold", 0)) or 0
 
@@ -550,6 +652,7 @@ def expand_raw_entry(
     start_index: int,
     default_currency: str,
     parent_category: str = "",
+    exchange_rate: tuple[str, str, Decimal] | None = None,
 ) -> list[NormalizedSupplierItem]:
     """Normalize one entry, expanding nested `variants` or `plans` lists when present."""
     if not isinstance(raw, dict):
@@ -581,6 +684,7 @@ def expand_raw_entry(
                         default_currency=default_currency,
                         parent_category=cat,
                         parent_name=parent_title,
+                        exchange_rate=exchange_rate,
                     )
                 )
             return out
@@ -590,6 +694,7 @@ def expand_raw_entry(
             source_index=start_index,
             default_currency=default_currency,
             parent_category=parent_category,
+            exchange_rate=exchange_rate,
         )
     ]
 

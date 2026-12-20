@@ -19,6 +19,7 @@ from apps.catalog.supplier_adapters.base import (
     WalletBalanceResult,
     assert_no_secret_echo,
     clean_currency,
+    collect_metadata_nodes,
     decode_json_strict,
     effective_secrets,
     fetch_checked,
@@ -27,6 +28,7 @@ from apps.catalog.supplier_adapters.base import (
 )
 from apps.catalog.supplier_adapters.structured_items import (
     expand_raw_entry,
+    extract_exchange_rate,
     fetch_structured_balance,
 )
 
@@ -87,10 +89,14 @@ class FlatCatalogV1Adapter:
         assert_no_secret_echo(payload, secrets)
 
         raw_items, envelope, env_currency = _extract_flat_list(payload)
+        meta_nodes: list[dict[str, Any]] = []
         if isinstance(payload, dict):
             reject_unexpected_pagination(payload, len(raw_items))
+            meta_nodes.extend(collect_metadata_nodes(payload))
         if envelope is not None and envelope is not payload:
             reject_unexpected_pagination(envelope, len(raw_items))
+            meta_nodes.extend(collect_metadata_nodes(envelope))
+        exchange_rate = extract_exchange_rate(tuple(meta_nodes))
 
         default_currency = env_currency or conn.default_currency or "USD"
         collected: list[NormalizedSupplierItem] = []
@@ -102,6 +108,7 @@ class FlatCatalogV1Adapter:
                 raw_entry,
                 start_index=len(collected),
                 default_currency=default_currency,
+                exchange_rate=exchange_rate,
             )
             for item in expanded:
                 if item.product_id in seen_ids:

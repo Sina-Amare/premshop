@@ -1799,3 +1799,240 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
         )
         assert [it.product_id for it in res.items] == ["var_prod_0", "var_prod_1", "var_prod_2"]
         assert [it.source_index for it in res.items] == [0, 1, 2]
+
+    def test_structured_parser_preserves_dual_currency_unavailability_precedence_and_kopeks_fx(
+        self,
+    ) -> None:
+        conn_pag = _conn(adapter="paginated_catalog_v1")
+
+        # 1. Previously supported price_usdt + local price/price_amount/dict preserves secondary.
+        dual_payload = {
+            "has_more": False,
+            "total": 5,
+            "items": [
+                {
+                    "id": "dual-price",
+                    "name": "Dual Local Price",
+                    "price_usdt": "4.75",
+                    "price": "120000",
+                    "currency": "VND",
+                    "stock": 4,
+                },
+                {
+                    "id": "dual-amount",
+                    "name": "Dual Price Amount",
+                    "price_usdt": "4.75",
+                    "price_amount": "120000",
+                    "currency": "VND",
+                    "stock": 4,
+                },
+                {
+                    "id": "dual-dict",
+                    "name": "Dual Dict Price",
+                    "price_usd": "4.75",
+                    "price": {"amount": "120000", "currency": "VND"},
+                    "stock": 4,
+                },
+                {
+                    "id": "dual-rub-kopeks",
+                    "name": "Dual Price RUB Precedence",
+                    "price_usdt": 3.78,
+                    "price_rub": 315.0,
+                    "price": 31500,
+                    "in_stock": 5,
+                    "available": True,
+                },
+                {
+                    "id": "same-usd",
+                    "name": "Same Currency No Duplicate Secondary",
+                    "price_usdt": "4.75",
+                    "price": "4.75",
+                    "currency": "USDT",
+                    "stock": 4,
+                },
+            ],
+        }
+        res_dual = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn_pag,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200, body=json.dumps(dual_payload).encode()
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        by_id = {it.product_id: it for it in res_dual.items}
+        for pid, primary_cur in (
+            ("dual-price", "USDT"),
+            ("dual-amount", "USDT"),
+            ("dual-dict", "USD"),
+        ):
+            assert by_id[pid].price_amount == "4.75"
+            assert by_id[pid].price_currency == primary_cur
+            assert by_id[pid].usd_equivalent_price == "4.75"
+            assert by_id[pid].secondary_price_amount == "120000"
+            assert by_id[pid].secondary_price_currency == "VND"
+        assert by_id["dual-rub-kopeks"].secondary_price_amount == "315"
+        assert by_id["dual-rub-kopeks"].secondary_price_currency == "RUB"
+        assert by_id["same-usd"].secondary_price_amount is None
+        assert by_id["same-usd"].secondary_price_currency == ""
+
+        # 2. Explicit unavailability flags override remaining numeric stock and unlimited flags.
+        unavail_payload = {
+            "has_more": False,
+            "total": 6,
+            "items": [
+                {
+                    "id": "avail-false-stock",
+                    "name": "Unavailable With Stock",
+                    "price": "5.00",
+                    "currency": "USD",
+                    "available": False,
+                    "stock": 5,
+                },
+                {
+                    "id": "instock-false-qty",
+                    "name": "InStock False With Qty",
+                    "price": "5.00",
+                    "currency": "USD",
+                    "in_stock": False,
+                    "available_quantity": 12,
+                },
+                {
+                    "id": "is-instock-false",
+                    "name": "IsInStock False With Count",
+                    "price": "5.00",
+                    "currency": "USD",
+                    "is_in_stock": False,
+                    "stock_count": 7,
+                },
+                {
+                    "id": "avail-false-null-stock",
+                    "name": "Unavailable With Null Stock",
+                    "price": "5.00",
+                    "currency": "USD",
+                    "available": False,
+                    "stock": None,
+                },
+                {
+                    "id": "maint-true",
+                    "name": "Under Maintenance",
+                    "price_usdt": "5.00",
+                    "available": 5,
+                    "in_stock": True,
+                    "maintenance": True,
+                },
+                {
+                    "id": "truly-in-stock",
+                    "name": "Available Offer",
+                    "price": "5.00",
+                    "currency": "USD",
+                    "available": True,
+                    "stock": 5,
+                    "maintenance": False,
+                },
+            ],
+        }
+        res_unavail = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn_pag,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200, body=json.dumps(unavail_payload).encode()
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        u_by_id = {it.product_id: it for it in res_unavail.items}
+        for pid in (
+            "avail-false-stock",
+            "instock-false-qty",
+            "is-instock-false",
+            "avail-false-null-stock",
+            "maint-true",
+        ):
+            assert u_by_id[pid].stock_status == "out_of_stock"
+            assert u_by_id[pid].available == 0
+        assert u_by_id["truly-in-stock"].stock_status == "in_stock"
+        assert u_by_id["truly-in-stock"].available == 5
+
+        # 3. Kopeks + envelope exchange_rate fallback derives usd_equivalent_price cleanly.
+        kopeks_fx_payload = {
+            "ok": True,
+            "data": {
+                "page": 1,
+                "pages": 1,
+                "total": 3,
+                "has_more": False,
+                "exchange_rate": {
+                    "base": "USD",
+                    "quote": "RUB",
+                    "rate": "83.49920337002368",
+                    "updated_at": "2026-12-20T10:47:31.980Z",
+                },
+                "items": [
+                    {
+                        "id": 1,
+                        "name": "Kopeks Only With Envelope FX",
+                        "price_kopeks": 83500,
+                        "settlement_currency": "RUB",
+                        "stock": 3,
+                        "available": True,
+                    },
+                    {
+                        "id": 2,
+                        "name": "Direct USD Plus Kopeks Settlement",
+                        "price": "5.00",
+                        "currency": "USD",
+                        "price_kopeks": 41750,
+                        "settlement_currency": "RUB",
+                        "stock": 2,
+                        "available": True,
+                    },
+                    {
+                        "id": 3,
+                        "name": "RUB Major With Envelope FX",
+                        "price": "835.00",
+                        "currency": "RUB",
+                        "price_kopeks": 83500,
+                        "settlement_currency": "RUB",
+                        "stock": 2,
+                        "available": True,
+                    },
+                ],
+            },
+        }
+        res_fx = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn_pag,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200, body=json.dumps(kopeks_fx_payload).encode()
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        fx_by_id = {it.product_id: it for it in res_fx.items}
+        assert fx_by_id["1"].price_amount == "835"
+        assert fx_by_id["1"].price_currency == "RUB"
+        assert fx_by_id["1"].usd_equivalent_price == "10.0001"
+        assert fx_by_id["2"].price_amount == "5"
+        assert fx_by_id["2"].price_currency == "USD"
+        assert fx_by_id["2"].usd_equivalent_price == "5"
+        assert fx_by_id["2"].secondary_price_amount == "417.5"
+        assert fx_by_id["2"].secondary_price_currency == "RUB"
+        assert fx_by_id["3"].price_amount == "835"
+        assert fx_by_id["3"].price_currency == "RUB"
+        assert fx_by_id["3"].usd_equivalent_price == "10.0001"
+
+        # Malformed envelope exchange_rate (zero or negative) must fail closed.
+        for bad_rate in ("0", "-83.5", "not-a-rate"):
+            bad_fx = {
+                "has_more": False,
+                "total": 1,
+                "exchange_rate": {"base": "USD", "quote": "RUB", "rate": bad_rate},
+                "items": [
+                    {"id": 1, "name": "Bad FX", "price_kopeks": 83500, "stock": 1},
+                ],
+            }
+            with pytest.raises(SupplierAdapterError) as exc_fx:
+                get_adapter("paginated_catalog_v1").fetch_catalog(
+                    conn_pag,
+                    fetcher=lambda _bf=bad_fx, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_bf).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc_fx.value.code == "invalid_payload"
