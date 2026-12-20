@@ -509,6 +509,7 @@ def reject_unexpected_pagination(envelope: dict[str, Any], item_count: int) -> N
 
 def reject_incomplete_child_list(container: dict[str, Any], child_count: int) -> None:
     """Reject pagination signals or mismatched explicit counts on nested variant/plan lists."""
+    reject_unexpected_pagination(container, child_count)
     nodes = collect_metadata_nodes(container)
     if extract_opt_bool(nodes, *_HAS_MORE_KEYS) is True:
         raise SupplierAdapterError("incomplete_feed")
@@ -517,13 +518,19 @@ def reject_incomplete_child_list(container: dict[str, Any], child_count: int) ->
         raise SupplierAdapterError("incomplete_feed")
     if extract_opt_int(nodes, *_NEXT_PAGE_KEYS) is not None:
         raise SupplierAdapterError("incomplete_feed")
+    current_page = extract_opt_int(nodes, *_CURRENT_PAGE_KEYS)
+    if current_page is not None:
+        if child_count > 0 and current_page != 1:
+            raise SupplierAdapterError("incomplete_feed")
+        if child_count == 0 and current_page not in (0, 1):
+            raise SupplierAdapterError("incomplete_feed")
     total_pages = extract_opt_int(nodes, *_TOTAL_PAGES_KEYS)
     if total_pages is not None:
         if child_count > 0 and total_pages != 1:
             raise SupplierAdapterError("incomplete_feed")
         if child_count == 0 and total_pages not in (0, 1):
             raise SupplierAdapterError("incomplete_feed")
-    child_total = extract_opt_int(nodes, *_CHILD_COUNT_KEYS)
+    child_total = extract_opt_int(nodes, *_TOTAL_COUNT_KEYS, *_CHILD_COUNT_KEYS)
     if child_total is not None and child_total != child_count:
         raise SupplierAdapterError("incomplete_feed")
 

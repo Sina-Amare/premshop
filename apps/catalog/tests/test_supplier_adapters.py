@@ -1548,6 +1548,91 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
         assert res.is_complete is True
         assert [it.product_id for it in res.items] == ["p1"]
 
+    def test_nested_variant_pagination_rejected_and_bare_sku_empty_variants_preserved(
+        self,
+    ) -> None:
+        variant = {"id": "v1", "name": "Variant 1", "price": "5.00", "currency": "USD", "stock": 4}
+        bad_groups: list[dict[str, Any]] = [
+            {
+                "id": "parent-1",
+                "title": "Group A",
+                "variants": [variant],
+                "pagination": {"total": 2},
+            },
+            {
+                "id": "parent-1",
+                "title": "Group A",
+                "variants": [variant],
+                "meta": {"total_count": 2},
+            },
+            {
+                "id": "parent-1",
+                "title": "Group A",
+                "plans": [variant],
+                "pagination": {"page": 2, "total": 1},
+            },
+            {
+                "id": "parent-1",
+                "title": "Group A",
+                "variants_count": 1,
+                "pagination": {"total": 2},
+                "variants": [variant],
+            },
+            {
+                "id": "parent-1",
+                "title": "Group A",
+                "variants": [],
+                "pagination": {"total": 2},
+            },
+        ]
+        for adapter_name in ("flat_catalog_v1", "paginated_catalog_v1"):
+            conn = _conn(adapter=adapter_name)
+            for group in bad_groups:
+                payload: dict[str, Any] = (
+                    {"products": [group]}
+                    if adapter_name == "flat_catalog_v1"
+                    else {"items": [group], "has_more": False, "total": 1}
+                )
+                with pytest.raises(SupplierAdapterError) as exc:
+                    get_adapter(adapter_name).fetch_catalog(
+                        conn,
+                        fetcher=lambda _p=payload, **kw: UpstreamResponse(
+                            status=200, body=json.dumps(_p).encode()
+                        ),
+                        deadline=time.monotonic() + 30.0,
+                    )
+                assert exc.value.code == "incomplete_feed"
+
+            # Valid bare SKU with optional empty `variants: []` remains a standalone offer.
+            bare_sku = {
+                "id": "sku-bare",
+                "name": "Bare SKU",
+                "price": "7.50",
+                "currency": "USD",
+                "stock": 3,
+                "variants": [],
+            }
+            empty_parent = {
+                "id": "empty-group",
+                "title": "Empty Parent",
+                "variants": [],
+            }
+            valid_payload: dict[str, Any] = (
+                {"products": [bare_sku, empty_parent]}
+                if adapter_name == "flat_catalog_v1"
+                else {"items": [bare_sku, empty_parent], "has_more": False, "total": 2}
+            )
+            res = get_adapter(adapter_name).fetch_catalog(
+                conn,
+                fetcher=lambda _p=valid_payload, **kw: UpstreamResponse(
+                    status=200, body=json.dumps(_p).encode()
+                ),
+                deadline=time.monotonic() + 30.0,
+            )
+            assert res.is_complete is True
+            assert [it.product_id for it in res.items] == ["sku-bare"]
+            assert res.items[0].price_amount == "7.5"
+
     def test_parent_detail_rejects_contradictory_list_and_detail_pagination_signals(
         self,
     ) -> None:

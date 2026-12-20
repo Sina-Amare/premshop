@@ -646,6 +646,31 @@ def parse_structured_item(
     )
 
 
+_STANDALONE_PRICE_KEYS: tuple[str, ...] = (
+    "your_price_usdt",
+    "shop_price_usdt",
+    "price_usdt",
+    "price_usd",
+    "unit_price_minor",
+    "reseller_cost",
+    "your_price",
+    "shop_price",
+    "price",
+    "price_amount",
+    "public_price",
+    "price_kopeks",
+)
+
+
+def _has_own_price_field(raw: dict[str, Any]) -> bool:
+    raw_prices = raw.get("prices")
+    if isinstance(raw_prices, dict) and any(
+        val is not None and not isinstance(val, bool) for val in raw_prices.values()
+    ):
+        return True
+    return any(raw.get(key) is not None for key in _STANDALONE_PRICE_KEYS)
+
+
 def expand_raw_entry(
     raw: Any,
     *,
@@ -659,6 +684,7 @@ def expand_raw_entry(
         raise SupplierAdapterError("invalid_payload")
     if is_synthetic_test_item(raw):
         return []
+    saw_empty_child_list = False
     for child_key in ("variants", "plans"):
         if child_key in raw and raw[child_key] is not None:
             children = raw[child_key]
@@ -666,7 +692,8 @@ def expand_raw_entry(
                 raise SupplierAdapterError("invalid_payload")
             reject_incomplete_child_list(raw, len(children))
             if not children:
-                return []
+                saw_empty_child_list = True
+                continue
             parent_title = ""
             for tk in ("name_en", "name", "title"):
                 if isinstance(raw.get(tk), str) and raw[tk].strip():
@@ -688,6 +715,8 @@ def expand_raw_entry(
                     )
                 )
             return out
+    if saw_empty_child_list and not _has_own_price_field(raw):
+        return []
     return [
         parse_structured_item(
             raw,
