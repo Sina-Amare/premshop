@@ -1429,3 +1429,258 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                 conn, fetcher=fetch_partial, deadline=time.monotonic() + 30.0
             )
         assert exc_part.value.code == "upstream_error"
+
+    def test_paginated_rejects_contradictory_outer_nested_and_merged_pagination_signals(
+        self,
+    ) -> None:
+        conn = _conn(adapter="paginated_catalog_v1")
+        item = {"id": "p1", "name": "Plan 1", "price": "5.00", "currency": "USD", "stock": 4}
+        bad_incomplete_payloads: list[dict[str, Any]] = [
+            # Outer has_more disagrees with nested data.has_more=false.
+            {
+                "has_more": True,
+                "data": {"items": [item], "has_more": False, "total": 1},
+            },
+            # Outer total disagrees with inner data.total.
+            {
+                "total": 5,
+                "data": {"items": [item], "has_more": False, "total": 1},
+            },
+            # pagination.has_more disagrees with meta.has_more (must not overwrite).
+            {
+                "items": [item],
+                "pagination": {"has_more": True},
+                "meta": {"has_more": False, "total": 1},
+            },
+            # Outer meta.total disagrees with inner data.meta.total.
+            {
+                "meta": {"total": 4},
+                "data": {"items": [item], "meta": {"total": 1, "has_more": False}},
+            },
+            # Outer next_cursor present while inner data claims completion.
+            {
+                "next_cursor": "cursor-2",
+                "data": {"items": [item], "has_more": False, "total": 1},
+            },
+            # Unsupported next_url continuation signal present.
+            {
+                "items": [item],
+                "has_more": False,
+                "total": 1,
+                "next_url": "https://supplier.example/v1/products?page=2",
+            },
+            # Nested variants list carries continuation signal.
+            {
+                "items": [
+                    {
+                        "id": "parent-1",
+                        "title": "Group A",
+                        "has_more": True,
+                        "variants": [item],
+                    }
+                ],
+                "has_more": False,
+                "total": 1,
+            },
+            # Nested variants_count disagrees with returned variants length.
+            {
+                "items": [
+                    {
+                        "id": "parent-1",
+                        "title": "Group A",
+                        "variants_count": 3,
+                        "variants": [item],
+                    }
+                ],
+                "has_more": False,
+                "total": 1,
+            },
+        ]
+        for payload in bad_incomplete_payloads:
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("paginated_catalog_v1").fetch_catalog(
+                    conn,
+                    fetcher=lambda _p=payload, **kw: UpstreamResponse(
+                        status=200, body=json.dumps(_p).encode()
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc.value.code == "incomplete_feed"
+
+        # Non-list variants wrapper must fail closed instead of falling back to parent parsing.
+        bad_variants_wrapper = {
+            "items": [
+                {
+                    "id": "parent-1",
+                    "name": "Group A",
+                    "price": "5.00",
+                    "currency": "USD",
+                    "stock": 2,
+                    "variants": {"items": [item], "has_more": True},
+                }
+            ],
+            "has_more": False,
+            "total": 1,
+        }
+        with pytest.raises(SupplierAdapterError) as exc_wrap:
+            get_adapter("paginated_catalog_v1").fetch_catalog(
+                conn,
+                fetcher=lambda **kw: UpstreamResponse(
+                    status=200, body=json.dumps(bad_variants_wrapper).encode()
+                ),
+                deadline=time.monotonic() + 30.0,
+            )
+        assert exc_wrap.value.code == "invalid_payload"
+
+        # Matching outer and inner metadata succeeds cleanly.
+        valid_nested = {
+            "has_more": False,
+            "total": 1,
+            "data": {"items": [item], "has_more": False, "total": 1},
+        }
+        res = get_adapter("paginated_catalog_v1").fetch_catalog(
+            conn,
+            fetcher=lambda **kw: UpstreamResponse(
+                status=200, body=json.dumps(valid_nested).encode()
+            ),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert res.is_complete is True
+        assert [it.product_id for it in res.items] == ["p1"]
+
+    def test_parent_detail_rejects_contradictory_list_and_detail_pagination_signals(
+        self,
+    ) -> None:
+        conn = SupplierConnection(
+            profile_key="detail-shop",
+            adapter="parent_detail_v1",
+            products_url="https://detail.example/api/v2/products",
+            balance_url="",
+            api_key="detail-secret",
+            auth_header="x-api-key",
+            auth_scheme="header",
+            catalog_mode="full",
+            static_query=(("limit", "100"),),
+        )
+        valid_detail = {
+            "data": {
+                "id": "prod_1",
+                "title": "Gemini",
+                "variants": [
+                    {
+                        "id": "var_1",
+                        "title": "Gemini Plus 12M",
+                        "prices": {"usd": 0.84, "vnd": 21800},
+                        "in_stock": True,
+                        "available_quantity": 5,
+                    }
+                ],
+            }
+        }
+        bad_parent_lists: list[dict[str, Any]] = [
+            # Outer has_more=True contradicts matching meta.count.
+            {
+                "has_more": True,
+                "data": [{"id": "prod_1", "title": "Gemini"}],
+                "meta": {"count": 1, "limit": 100, "offset": 0},
+            },
+            # meta.has_more=True contradicts matching meta.count.
+            {
+                "data": [{"id": "prod_1", "title": "Gemini"}],
+                "meta": {"count": 1, "limit": 100, "offset": 0, "has_more": True},
+            },
+            # Outer total disagrees with meta.count.
+            {
+                "total": 4,
+                "data": [{"id": "prod_1", "title": "Gemini"}],
+                "meta": {"count": 1, "limit": 100, "offset": 0},
+            },
+            # Outer next_cursor contradicts completion.
+            {
+                "next_cursor": "page-2",
+                "data": [{"id": "prod_1", "title": "Gemini"}],
+                "meta": {"count": 1, "limit": 100, "offset": 0},
+            },
+        ]
+        for bad_list in bad_parent_lists:
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("parent_detail_v1").fetch_catalog(
+                    conn,
+                    fetcher=lambda _bl=bad_list, **kw: UpstreamResponse(
+                        status=200,
+                        body=json.dumps(
+                            _bl if kw["url"] == conn.products_url else valid_detail
+                        ).encode(),
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc.value.code == "incomplete_feed"
+
+        valid_list = {
+            "data": [{"id": "prod_1", "title": "Gemini"}],
+            "meta": {"count": 1, "limit": 100, "offset": 0},
+        }
+        bad_details: list[dict[str, Any]] = [
+            {**valid_detail, "has_more": True},
+            {
+                "data": {
+                    **valid_detail["data"],
+                    "has_more": True,
+                }
+            },
+            {
+                **valid_detail,
+                "meta": {"total": 3},
+            },
+            {
+                "data": {
+                    **valid_detail["data"],
+                    "variants_count": 3,
+                }
+            },
+            {
+                "data": {
+                    "id": "prod_1",
+                    "title": "Gemini",
+                    "variants": [],
+                    "has_more": True,
+                }
+            },
+        ]
+        for bad_detail in bad_details:
+            with pytest.raises(SupplierAdapterError) as exc:
+                get_adapter("parent_detail_v1").fetch_catalog(
+                    conn,
+                    fetcher=lambda _bd=bad_detail, **kw: UpstreamResponse(
+                        status=200,
+                        body=json.dumps(
+                            valid_list if kw["url"] == conn.products_url else _bd
+                        ).encode(),
+                    ),
+                    deadline=time.monotonic() + 30.0,
+                )
+            assert exc.value.code == "incomplete_feed"
+
+        # Non-list variants in detail response must fail closed.
+        non_list_variants = {
+            "data": {
+                "id": "prod_1",
+                "title": "Gemini",
+                "price": "1.00",
+                "currency": "USD",
+                "stock": 1,
+                "variants": {"items": valid_detail["data"]["variants"], "has_more": True},
+            }
+        }
+        with pytest.raises(SupplierAdapterError) as exc_bad_var:
+            get_adapter("parent_detail_v1").fetch_catalog(
+                conn,
+                fetcher=lambda **kw: UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        valid_list if kw["url"] == conn.products_url else non_list_variants
+                    ).encode(),
+                ),
+                deadline=time.monotonic() + 30.0,
+            )
+        assert exc_bad_var.value.code == "invalid_payload"

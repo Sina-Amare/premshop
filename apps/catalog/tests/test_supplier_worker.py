@@ -1915,3 +1915,156 @@ class TestLargeBatchQueueAndStatusTracking:
         for bad in ("0", "-1", "13", "abc", "2.5"):
             with pytest.raises(ImproperlyConfigured):
                 supplier_worker_threads(bad)
+
+    def test_rejected_incomplete_paginated_and_parent_detail_refresh_preserves_prior_snapshot(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop-pag": {
+                "profile_key": "shop-pag",
+                "adapter": "paginated_catalog_v1",
+                "products_url": "https://pag.example/v1/products",
+                "balance_url": "",
+                "api_key": "pag-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop-det": {
+                "profile_key": "shop-det",
+                "adapter": "parent_detail_v1",
+                "products_url": "https://det.example/v2/products",
+                "balance_url": "",
+                "api_key": "det-secret",
+                "auth_header": "X-API-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "in_stock_only",
+            },
+        }
+        prev_fetched = timezone.now() - datetime.timedelta(hours=1)
+        pag_snap = SupplierSnapshot.objects.create(
+            key="shop-pag",
+            display_name="Paginated Shop",
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        det_snap = SupplierSnapshot.objects.create(
+            key="shop-det",
+            display_name="Detail Shop",
+            catalog_mode=SupplierSnapshot.CatalogMode.IN_STOCK_ONLY,
+            currency="USD",
+            item_count=2,
+            fetched_at=prev_fetched,
+            items_synced_at=prev_fetched,
+        )
+        for snap in (pag_snap, det_snap):
+            SupplierItem.objects.bulk_create(
+                [
+                    SupplierItem(
+                        supplier=snap,
+                        product_id="keep-1",
+                        source_index=0,
+                        name="Keep Plan 1",
+                        search_text="keep plan 1 keep-1",
+                        product_type="account",
+                        price_amount=Decimal("5.00"),
+                        price_currency="USD",
+                        usd_equivalent_price=Decimal("5.00"),
+                        stock_status="in_stock",
+                        available=7,
+                        section_key="other",
+                    ),
+                    SupplierItem(
+                        supplier=snap,
+                        product_id="keep-2",
+                        source_index=1,
+                        name="Keep Plan 2",
+                        search_text="keep plan 2 keep-2",
+                        product_type="account",
+                        price_amount=Decimal("9.00"),
+                        price_currency="USD",
+                        usd_equivalent_price=Decimal("9.00"),
+                        stock_status="in_stock",
+                        available=3,
+                        section_key="other",
+                    ),
+                ]
+            )
+
+        def incomplete_fetch(**kw: Any) -> UpstreamResponse:
+            url = kw["url"]
+            if url == "https://pag.example/v1/products":
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {
+                            "has_more": True,
+                            "data": {
+                                "items": [
+                                    {
+                                        "id": "keep-1",
+                                        "name": "Keep Plan 1",
+                                        "price": "5.00",
+                                        "currency": "USD",
+                                        "stock": 7,
+                                    }
+                                ],
+                                "has_more": False,
+                                "total": 1,
+                            },
+                        }
+                    ).encode(),
+                )
+            if url == "https://det.example/v2/products":
+                return UpstreamResponse(
+                    status=200,
+                    body=json.dumps(
+                        {
+                            "has_more": True,
+                            "data": [{"id": "grp_1", "title": "Group 1"}],
+                            "meta": {"count": 1, "limit": 100, "offset": 0},
+                        }
+                    ).encode(),
+                )
+            return UpstreamResponse(
+                status=200,
+                body=json.dumps(
+                    {
+                        "data": {
+                            "id": "grp_1",
+                            "title": "Group 1",
+                            "variants": [
+                                {
+                                    "id": "keep-1",
+                                    "title": "Keep Plan 1",
+                                    "prices": {"usd": 5.0},
+                                    "in_stock": True,
+                                    "available_quantity": 7,
+                                }
+                            ],
+                        }
+                    }
+                ).encode(),
+            )
+
+        monkeypatch.setattr(supplier_feed, "fetch_upstream_products", incomplete_fetch)
+        for key, snap in (("shop-pag", pag_snap), ("shop-det", det_snap)):
+            job = supplier_feed.enqueue_supplier_refresh(key)
+            assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+            job.refresh_from_db()
+            snap.refresh_from_db()
+            assert job.status == SupplierRefreshJob.Status.FAILED
+            assert job.error_code == "incomplete_feed"
+            assert snap.last_error_code == "incomplete_feed"
+            assert snap.fetched_at == prev_fetched
+            assert snap.item_count == 2
+            kept = {
+                it.product_id: (it.is_active, it.stock_status, it.stock_inferred_oos)
+                for it in SupplierItem.objects.filter(supplier=snap)
+            }
+            assert kept == {
+                "keep-1": (True, "in_stock", False),
+                "keep-2": (True, "in_stock", False),
+            }

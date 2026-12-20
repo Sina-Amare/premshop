@@ -21,11 +21,13 @@ from apps.catalog.supplier_adapters.base import (
     WalletBalanceResult,
     assert_no_secret_echo,
     clean_currency,
+    collect_metadata_nodes,
     decode_json_strict,
     effective_secrets,
+    extract_opt_bool,
+    extract_opt_cursor,
+    extract_opt_int,
     fetch_checked,
-    opt_nonneg_int,
-    validate_safe_text,
     verify_items_json_safe,
 )
 from apps.catalog.supplier_adapters.structured_items import (
@@ -34,96 +36,30 @@ from apps.catalog.supplier_adapters.structured_items import (
 )
 
 
-def _extract_page_container(payload: Any) -> tuple[list[Any], dict[str, Any], dict[str, Any], bool]:
-    """Return (page_items, primary_meta_node, secondary_meta_node, is_bare_list)."""
+def _extract_page_container(
+    payload: Any,
+) -> tuple[list[Any], tuple[dict[str, Any], ...], bool]:
+    """Return (page_items, all_metadata_nodes, is_bare_list) without discarding outer keys."""
     if isinstance(payload, list):
-        return payload, {}, {}, True
+        return payload, (), True
     if not isinstance(payload, dict):
         raise SupplierAdapterError("invalid_payload")
-    raw_meta = payload.get("meta")
-    meta_node: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
-    raw_pag = payload.get("pagination")
-    pag_node: dict[str, Any] = raw_pag if isinstance(raw_pag, dict) else {}
-    secondary: dict[str, Any] = {**pag_node, **meta_node}
+    outer_nodes = collect_metadata_nodes(payload)
     for key in ("items", "products", "data"):
         if key in payload:
             raw = payload[key]
             if isinstance(raw, list):
-                return raw, payload, secondary, False
+                return raw, outer_nodes, False
             if key == "data" and isinstance(raw, dict):
-                raw_inner_meta = raw.get("meta")
-                inner_meta: dict[str, Any] = (
-                    raw_inner_meta if isinstance(raw_inner_meta, dict) else {}
-                )
-                raw_inner_pag = raw.get("pagination")
-                inner_pag: dict[str, Any] = raw_inner_pag if isinstance(raw_inner_pag, dict) else {}
+                inner_nodes = collect_metadata_nodes(raw)
                 for inner_key in ("items", "products", "data"):
                     if inner_key in raw:
                         inner_raw = raw[inner_key]
                         if not isinstance(inner_raw, list):
                             raise SupplierAdapterError("invalid_payload")
-                        merged_sec: dict[str, Any] = {**secondary, **inner_pag, **inner_meta}
-                        return inner_raw, raw, merged_sec, False
+                        return inner_raw, (*outer_nodes, *inner_nodes), False
             raise SupplierAdapterError("invalid_payload")
     raise SupplierAdapterError("invalid_payload")
-
-
-def _extract_opt_bool(
-    primary: dict[str, Any], secondary: dict[str, Any], *keys: str
-) -> bool | None:
-    """Inspect every present boolean alias key and fail closed on any disagreement."""
-    found: list[bool] = []
-    for node in (primary, secondary):
-        for key in keys:
-            if key in node and node[key] is not None:
-                val = node[key]
-                if not isinstance(val, bool):
-                    raise SupplierAdapterError("invalid_payload")
-                found.append(val)
-    if not found:
-        return None
-    if len(set(found)) > 1:
-        raise SupplierAdapterError("incomplete_feed")
-    return found[0]
-
-
-def _extract_opt_cursor(
-    primary: dict[str, Any], secondary: dict[str, Any]
-) -> tuple[bool, bool, str]:
-    """Inspect every cursor alias key, distinguishing absent, explicit null, and non-empty."""
-    present: list[tuple[bool, str]] = []
-    for node in (primary, secondary):
-        for key in ("next_cursor", "nextCursor"):
-            if key in node:
-                val = node[key]
-                if val is None:
-                    present.append((True, ""))
-                    continue
-                if not isinstance(val, str) or len(val) > 256:
-                    raise SupplierAdapterError("invalid_payload")
-                present.append((False, validate_safe_text(val.strip())))
-    if not present:
-        return False, False, ""
-    if len(set(present)) > 1:
-        raise SupplierAdapterError("incomplete_feed")
-    is_null, cursor = present[0]
-    return True, is_null, cursor
-
-
-def _extract_opt_int(primary: dict[str, Any], secondary: dict[str, Any], *keys: str) -> int | None:
-    """Inspect every present integer alias key and fail closed on any disagreement."""
-    found: list[int] = []
-    for node in (primary, secondary):
-        for key in keys:
-            if key in node and node[key] is not None:
-                parsed = opt_nonneg_int(node[key])
-                if parsed is not None:
-                    found.append(parsed)
-    if not found:
-        return None
-    if len(set(found)) > 1:
-        raise SupplierAdapterError("incomplete_feed")
-    return found[0]
 
 
 def _parse_static_limit(base_query: dict[str, str | int]) -> int | None:
@@ -194,33 +130,30 @@ class PaginatedCatalogV1Adapter:
             payload = decode_json_strict(body)
             assert_no_secret_echo(payload, secrets)
 
-            page_items, primary, secondary, is_bare_list = _extract_page_container(payload)
+            page_items, meta_nodes, is_bare_list = _extract_page_container(payload)
 
             default_currency = conn.default_currency or ""
-            for cur_src in (primary, payload if isinstance(payload, dict) else {}):
+            for cur_src in reversed(meta_nodes):
                 if isinstance(cur_src.get("currency"), str) and cur_src["currency"].strip():
                     default_currency = clean_currency(cur_src["currency"])
                     break
 
-            has_more = _extract_opt_bool(primary, secondary, "has_more", "hasMore")
-            _cursor_present, cursor_explicit_null, next_cursor = _extract_opt_cursor(
-                primary, secondary
+            has_more = extract_opt_bool(meta_nodes, "has_more", "hasMore", "has_next", "hasNext")
+            _cursor_present, cursor_explicit_null, next_cursor = extract_opt_cursor(meta_nodes)
+            page_num = extract_opt_int(meta_nodes, "page", "current_page", "currentPage")
+            next_page = extract_opt_int(meta_nodes, "next_page", "nextPage")
+            total_pages = extract_opt_int(
+                meta_nodes, "total_pages", "totalPages", "pages", "last_page", "lastPage"
             )
-            page_num = _extract_opt_int(primary, secondary, "page", "current_page", "currentPage")
-            next_page = _extract_opt_int(primary, secondary, "next_page", "nextPage")
-            total_pages = _extract_opt_int(
-                primary, secondary, "total_pages", "totalPages", "pages", "last_page", "lastPage"
-            )
-            total_count = _extract_opt_int(
-                primary,
-                secondary,
+            total_count = extract_opt_int(
+                meta_nodes,
                 "total",
                 "total_count",
                 "totalCount",
                 "total_products",
             )
-            resp_offset = _extract_opt_int(primary, secondary, "offset")
-            resp_limit = _extract_opt_int(primary, secondary, "limit")
+            resp_offset = extract_opt_int(meta_nodes, "offset")
+            resp_limit = extract_opt_int(meta_nodes, "limit")
 
             if total_count is not None:
                 if expected_total is None:

@@ -26,6 +26,7 @@ from apps.catalog.supplier_adapters.base import (
     effective_secrets,
     fetch_checked,
     opt_nonneg_int,
+    reject_incomplete_child_list,
     validate_safe_text,
 )
 
@@ -556,8 +557,13 @@ def expand_raw_entry(
     if is_synthetic_test_item(raw):
         return []
     for child_key in ("variants", "plans"):
-        children = raw.get(child_key)
-        if isinstance(children, list) and children:
+        if child_key in raw and raw[child_key] is not None:
+            children = raw[child_key]
+            if not isinstance(children, list):
+                raise SupplierAdapterError("invalid_payload")
+            reject_incomplete_child_list(raw, len(children))
+            if not children:
+                return []
             parent_title = ""
             for tk in ("name_en", "name", "title"):
                 if isinstance(raw.get(tk), str) and raw[tk].strip():
