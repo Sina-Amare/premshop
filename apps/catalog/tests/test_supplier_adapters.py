@@ -2515,7 +2515,17 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                 )
             assert exc_ov.value.code == "invalid_payload"
 
-    def test_flat_catalog_parses_currency_code_to_symbol_map(self) -> None:
+    @pytest.mark.parametrize(
+        ("currency_map", "expected_secondary"),
+        [
+            ({"usdt": "$", "vnd": "₫"}, "VND"),
+            ({"local": "VND"}, "VND"),
+            ({"primary": "USD", "secondary": "RUB"}, "RUB"),
+        ],
+    )
+    def test_flat_catalog_parses_currency_code_and_symbol_maps(
+        self, currency_map: dict[str, str], expected_secondary: str
+    ) -> None:
         conn = _conn(adapter="flat_catalog_v1")
         payload = {
             "success": True,
@@ -2524,7 +2534,7 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                 {
                     "id": "dual-sym-1",
                     "name": "Example Pro 1 Year",
-                    "currency": {"usdt": "$", "vnd": "₫"},
+                    "currency": currency_map,
                     "your_price_usdt": 8.36,
                     "your_price": 209000,
                     "stock": 4,
@@ -2542,5 +2552,5 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
         item = result.items[0]
         assert item.price_currency == "USDT"
         assert item.price_amount == "8.36"
-        assert item.secondary_price_currency == "VND"
+        assert item.secondary_price_currency == expected_secondary
         assert item.secondary_price_amount == "209000"

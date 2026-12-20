@@ -225,19 +225,25 @@ def _non_usd_currency_from_map(raw_currency: Any) -> str:
     if not isinstance(raw_currency, dict):
         return ""
     for key, val in raw_currency.items():
-        # APIs may send {"usdt": "$", "vnd": "₫"} (code -> symbol) or {"local": "VND"}.
-        candidates: list[str] = []
-        if isinstance(key, str) and key.strip():
-            candidates.append(key.strip())
+        # Prefer explicit currency codes in values (e.g. {"local": "VND"}); fall back
+        # to the key only when the value is a symbol or non-code (e.g. {"vnd": "₫"}).
+        val_cur = ""
         if isinstance(val, str) and val.strip():
-            candidates.append(val.strip())
-        for candidate in candidates:
             try:
-                cur = clean_currency(candidate)
+                val_cur = clean_currency(val.strip())
+            except SupplierAdapterError:
+                val_cur = ""
+        if val_cur:
+            if val_cur not in USD_EQUIVALENT_CURRENCIES:
+                return val_cur
+            continue
+        if isinstance(key, str) and key.strip():
+            try:
+                key_cur = clean_currency(key.strip())
             except SupplierAdapterError:
                 continue
-            if cur not in USD_EQUIVALENT_CURRENCIES:
-                return cur
+            if key_cur not in USD_EQUIVALENT_CURRENCIES:
+                return key_cur
     return ""
 
 
