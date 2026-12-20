@@ -1706,9 +1706,7 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
                 auth_header="X-API-Key",
                 static_query=(("offset", "0"), ("page", "1")),
             ),
-            fetcher=lambda **kw: UpstreamResponse(
-                status=200, body=json.dumps(valid_flat).encode()
-            ),
+            fetcher=lambda **kw: UpstreamResponse(status=200, body=json.dumps(valid_flat).encode()),
             deadline=time.monotonic() + 30.0,
         )
         assert res_flat.is_complete is True
