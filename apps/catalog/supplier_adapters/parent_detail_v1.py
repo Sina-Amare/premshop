@@ -122,12 +122,16 @@ class ParentDetailV1Adapter:
             req_query: dict[str, str | int] = dict(base_query)
             if pages_fetched > 1 or "offset" in req_query:
                 req_query["offset"] = offset
+            remaining_list_bytes = MAX_TOTAL_FEED_BYTES - total_bytes
+            if remaining_list_bytes <= 0:
+                raise SupplierAdapterError("invalid_payload")
             body = fetch_checked(
                 conn,
                 fetcher=fetcher,
                 url=conn.products_url,
                 deadline=deadline,
                 query_params=req_query or None,
+                max_bytes=min(MAX_RESPONSE_BYTES, remaining_list_bytes),
             )
             total_bytes += len(body)
             if total_bytes > MAX_TOTAL_FEED_BYTES:
@@ -341,31 +345,48 @@ class ParentDetailV1Adapter:
         max_workers = max(1, min(DETAIL_FETCH_CONCURRENCY, len(parents)))
         per_parent_items: list[list[NormalizedSupplierItem]] = [[] for _ in parents]
         running_item_count = 0
-        parent_iter = iter(enumerate(parents))
-        in_flight: set[concurrent.futures.Future[tuple[int, str, str, bytes]]] = set()
+        pending_parents: list[tuple[int, str, str]] = [
+            (idx, pid, ptitle) for idx, (pid, ptitle) in enumerate(parents)
+        ]
+        next_parent_pos = 0
+        in_flight: dict[concurrent.futures.Future[tuple[int, str, str, bytes]], int] = {}
+        reserved_bytes = 0
 
         def _schedule_up_to_cap(executor: concurrent.futures.ThreadPoolExecutor) -> None:
-            while len(in_flight) < max_workers:
-                try:
-                    p_idx, (pid, ptitle) = next(parent_iter)
-                except StopIteration:
-                    return
-                remaining_bytes = MAX_TOTAL_FEED_BYTES - total_bytes
-                if remaining_bytes <= 0:
+            nonlocal next_parent_pos, reserved_bytes
+            while len(in_flight) < max_workers and next_parent_pos < len(pending_parents):
+                unreserved = MAX_TOTAL_FEED_BYTES - total_bytes - reserved_bytes
+                if unreserved <= 0:
+                    if in_flight:
+                        return
                     raise SupplierAdapterError("invalid_payload")
-                req_max_bytes = min(MAX_RESPONSE_BYTES, remaining_bytes)
-                in_flight.add(executor.submit(_fetch_one_detail, p_idx, pid, ptitle, req_max_bytes))
+                # Reserve a full response cap for parallel reads; near the aggregate limit, wait
+                # for in-flight reads to finish and fall back to sequential bounded reads.
+                if unreserved >= MAX_RESPONSE_BYTES:
+                    req_max_bytes = MAX_RESPONSE_BYTES
+                elif in_flight:
+                    return
+                else:
+                    req_max_bytes = unreserved
+                p_idx, pid, ptitle = pending_parents[next_parent_pos]
+                next_parent_pos += 1
+                reserved_bytes += req_max_bytes
+                fut = executor.submit(_fetch_one_detail, p_idx, pid, ptitle, req_max_bytes)
+                in_flight[fut] = req_max_bytes
 
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
         try:
             _schedule_up_to_cap(executor)
             while in_flight:
                 done, _ = concurrent.futures.wait(
-                    in_flight, return_when=concurrent.futures.FIRST_COMPLETED
+                    in_flight.keys(), return_when=concurrent.futures.FIRST_COMPLETED
                 )
                 for fut in done:
-                    in_flight.remove(fut)
+                    reserved = in_flight.pop(fut)
+                    reserved_bytes -= reserved
                     p_idx, _pid, ptitle, detail_body = fut.result()
+                    if len(detail_body) > reserved:
+                        raise SupplierAdapterError("invalid_payload")
                     total_bytes += len(detail_body)
                     if total_bytes > MAX_TOTAL_FEED_BYTES:
                         raise SupplierAdapterError("invalid_payload")

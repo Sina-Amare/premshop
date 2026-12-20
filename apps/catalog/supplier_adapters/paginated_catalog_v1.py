@@ -12,6 +12,7 @@ from typing import Any
 from apps.catalog.supplier_adapters.base import (
     MAX_ITEMS_PER_SUPPLIER,
     MAX_PAGES,
+    MAX_RESPONSE_BYTES,
     MAX_TOTAL_FEED_BYTES,
     AdapterCatalogResult,
     FetchCallable,
@@ -117,12 +118,16 @@ class PaginatedCatalogV1Adapter:
             else:
                 req_query = None
 
+            remaining_bytes = MAX_TOTAL_FEED_BYTES - total_bytes
+            if remaining_bytes <= 0:
+                raise SupplierAdapterError("invalid_payload")
             body = fetch_checked(
                 conn,
                 fetcher=fetcher,
                 url=conn.products_url,
                 deadline=deadline,
                 query_params=req_query,
+                max_bytes=min(MAX_RESPONSE_BYTES, remaining_bytes),
             )
             total_bytes += len(body)
             if total_bytes > MAX_TOTAL_FEED_BYTES:

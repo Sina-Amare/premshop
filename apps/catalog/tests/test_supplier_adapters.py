@@ -1885,6 +1885,127 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
         assert [it.product_id for it in res.items] == ["var_prod_0", "var_prod_1", "var_prod_2"]
         assert [it.source_index for it in res.items] == [0, 1, 2]
 
+    def test_parent_detail_reserves_inflight_bytes_so_combined_reads_never_exceed_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from apps.catalog.supplier_adapters import parent_detail_v1
+
+        conn = SupplierConnection(
+            profile_key="detail-strict-cap",
+            adapter="parent_detail_v1",
+            products_url="https://detail.example/api/v2/products",
+            balance_url="",
+            api_key="detail-secret",
+            auth_header="x-api-key",
+            auth_scheme="header",
+            catalog_mode="full",
+            static_query=(("limit", "100"),),
+        )
+        list_body = json.dumps(
+            {
+                "data": [
+                    {"id": "prod_0", "title": "Group 0"},
+                    {"id": "prod_1", "title": "Group 1"},
+                ],
+                "meta": {"count": 2, "limit": 100, "offset": 0},
+            }
+        ).encode()
+        detail_body = json.dumps(
+            {
+                "data": {
+                    "id": "prod_0",
+                    "title": "Group 0",
+                    "variants": [
+                        {
+                            "id": "v0",
+                            "title": "Plan",
+                            "prices": {"usd": 2.0},
+                            "in_stock": True,
+                            "available_quantity": 1,
+                        }
+                    ],
+                }
+            }
+        ).encode()
+        # Tight budget: enough for list + one detail, far below list + two details.
+        budget = len(list_body) + len(detail_body) + 10
+        monkeypatch.setattr(parent_detail_v1, "MAX_TOTAL_FEED_BYTES", budget)
+        monkeypatch.setattr(parent_detail_v1, "MAX_RESPONSE_BYTES", len(detail_body) + 10)
+        monkeypatch.setattr(parent_detail_v1, "DETAIL_FETCH_CONCURRENCY", 2)
+
+        lock = threading.Lock()
+        bytes_read = 0
+
+        def bounded_fetch(**kw: Any) -> UpstreamResponse:
+            nonlocal bytes_read
+            url = kw["url"]
+            req_cap = int(kw.get("max_bytes") or 0)
+            payload = list_body if url == conn.products_url else detail_body
+            if url != conn.products_url:
+                time.sleep(0.02)
+            # Simulate a real transport that enforces `max_bytes` while reading the stream.
+            if len(payload) > req_cap:
+                with lock:
+                    bytes_read += max(0, req_cap)
+                return UpstreamResponse(status=200, error_code="response_too_large")
+            with lock:
+                bytes_read += len(payload)
+            return UpstreamResponse(status=200, body=payload)
+
+        with pytest.raises(SupplierAdapterError) as exc:
+            get_adapter("parent_detail_v1").fetch_catalog(
+                conn, fetcher=bounded_fetch, deadline=time.monotonic() + 30.0
+            )
+        assert exc.value.code in {"response_too_large", "invalid_payload"}
+        assert bytes_read <= budget
+
+        # With headroom for two full per-response reservations, parallel fetching still runs.
+        monkeypatch.setattr(parent_detail_v1, "MAX_TOTAL_FEED_BYTES", 20_000)
+        monkeypatch.setattr(parent_detail_v1, "MAX_RESPONSE_BYTES", 5_000)
+        in_flight_now = 0
+        peak_in_flight = 0
+
+        def parallel_ok_fetch(**kw: Any) -> UpstreamResponse:
+            nonlocal in_flight_now, peak_in_flight
+            url = kw["url"]
+            if url == conn.products_url:
+                return UpstreamResponse(status=200, body=list_body)
+            pid = url.rsplit("/", 1)[-1]
+            with lock:
+                in_flight_now += 1
+                peak_in_flight = max(peak_in_flight, in_flight_now)
+            try:
+                time.sleep(0.03)
+                body = json.dumps(
+                    {
+                        "data": {
+                            "id": pid,
+                            "title": pid,
+                            "variants": [
+                                {
+                                    "id": f"v_{pid}",
+                                    "title": f"Plan {pid}",
+                                    "prices": {"usd": 2.0},
+                                    "in_stock": True,
+                                    "available_quantity": 1,
+                                }
+                            ],
+                        }
+                    }
+                ).encode()
+                return UpstreamResponse(status=200, body=body)
+            finally:
+                with lock:
+                    in_flight_now -= 1
+
+        ok_res = get_adapter("parent_detail_v1").fetch_catalog(
+            conn, fetcher=parallel_ok_fetch, deadline=time.monotonic() + 30.0
+        )
+        assert [it.product_id for it in ok_res.items] == ["v_prod_0", "v_prod_1"]
+        assert peak_in_flight == 2
+
     def test_structured_parser_preserves_dual_currency_unavailability_precedence_and_kopeks_fx(
         self,
     ) -> None:
