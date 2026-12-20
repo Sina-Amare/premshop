@@ -216,7 +216,7 @@ def _convert_usd_via_exchange_rate(
         if not raw_converted.is_finite() or raw_converted < 0 or raw_converted > MAX_PRICE_USD:
             raise SupplierAdapterError("invalid_payload")
         converted = raw_converted.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-    except (ArithmeticError, InvalidOperation):
+    except ArithmeticError, InvalidOperation:
         raise SupplierAdapterError("invalid_payload") from None
     return _quantize_4(converted, max_value=MAX_PRICE_USD)
 

@@ -2248,7 +2248,13 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
         for adapter_name in ("paginated_catalog_v1", "flat_catalog_v1"):
             conn = _conn(adapter=adapter_name)
             conflicting = (
-                {"currency": "VND", "meta": {"currency": "USD"}, "items": [item], "has_more": False, "total": 1}
+                {
+                    "currency": "VND",
+                    "meta": {"currency": "USD"},
+                    "items": [item],
+                    "has_more": False,
+                    "total": 1,
+                }
                 if adapter_name == "paginated_catalog_v1"
                 else {"currency": "VND", "meta": {"currency": "USD"}, "products": [item]}
             )
@@ -2263,7 +2269,13 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
             assert exc_cur.value.code == "invalid_payload"
 
             agreeing = (
-                {"currency": "VND", "meta": {"currency": "VND"}, "items": [item], "has_more": False, "total": 1}
+                {
+                    "currency": "VND",
+                    "meta": {"currency": "VND"},
+                    "items": [item],
+                    "has_more": False,
+                    "total": 1,
+                }
                 if adapter_name == "paginated_catalog_v1"
                 else {"currency": "VND", "meta": {"currency": "VND"}, "products": [item]}
             )
