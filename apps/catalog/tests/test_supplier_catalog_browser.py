@@ -1164,3 +1164,109 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
         assert f"batch={batch_b}" not in page.url
     finally:
         context.close()
+
+
+def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(open_panel):
+    from apps.catalog.models import SupplierItem, SupplierSettings
+
+    now = timezone.now()
+    SupplierSettings.objects.update_or_create(
+        id=1, defaults={"usdt_rate_toman": Decimal("100000"), "mirrored_rate_synced": True}
+    )
+    snap = SupplierSnapshot.objects.create(
+        key="copy-shop",
+        display_name="Copy Shop",
+        currency="MIXED",
+        item_count=2,
+        fetched_at=now,
+        items_synced_at=now,
+    )
+    SupplierItem.objects.bulk_create(
+        [
+            SupplierItem(
+                supplier=snap,
+                product_id="usd-10",
+                source_index=0,
+                name="GPT Pro | Official 1M",
+                search_text="gpt pro official 1m usd-10",
+                product_type="account",
+                price_amount=Decimal("10.00"),
+                price_currency="USD",
+                usd_equivalent_price=Decimal("10.00"),
+                stock_status="in_stock",
+                available=5,
+                section_key="chatgpt",
+            ),
+            SupplierItem(
+                supplier=snap,
+                product_id="vnd-120k",
+                source_index=1,
+                name="Spotify Local VND",
+                search_text="spotify local vnd vnd-120k",
+                product_type="account",
+                price_amount=Decimal("120000"),
+                price_currency="VND",
+                usd_equivalent_price=None,
+                stock_status="in_stock",
+                available=3,
+                section_key="streaming_media",
+            ),
+        ]
+    )
+
+    for url in (
+        reverse("admin:catalog_product_supplier_offers"),
+        _detail_url("copy-shop"),
+    ):
+        page = open_panel(url)
+        page.context.add_init_script("""
+            window.__copied = [];
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: { writeText: async (text) => { window.__copied.push(text); } },
+            });
+            """)
+        page.goto(page.url, wait_until="load")
+
+        usd_card = page.locator("article.supplier-item", has_text="GPT Pro | Official 1M")
+        usd_card.locator("details.supplier-details summary").click()
+        copy_btn = usd_card.locator("[data-supplier-copy-summary]")
+        expect(copy_btn).to_be_visible()
+
+        # 1. Saved rate (100,000): visible and copied both show ۱,۰۰۰,۰۰۰ تومان.
+        expect(usd_card.locator("[data-supplier-estimate]")).to_have_text("۱,۰۰۰,۰۰۰ تومان")
+        copy_btn.click()
+        copied = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00 (۱,۰۰۰,۰۰۰ تومان)" in copied
+        assert "GPT Pro | Official 1M" in copied
+
+        # 2. Unsaved rate edit (120,000): copied summary must match visible ۱,۲۰۰,۰۰۰ تومان.
+        page.locator("#supplier-usdt-rate").fill("120,000")
+        expect(usd_card.locator("[data-supplier-estimate]")).to_have_text("۱,۲۰۰,۰۰۰ تومان")
+        copy_btn.click()
+        copied_updated = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00 (۱,۲۰۰,۰۰۰ تومان)" in copied_updated
+        assert "۱,۰۰۰,۰۰۰" not in copied_updated
+
+        # 3. Unsaved cleared rate: copied summary uses native USD price without stale toman.
+        page.locator("#supplier-usdt-rate").fill("")
+        copy_btn.click()
+        copied_cleared = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00" in copied_cleared
+        assert "تومان" not in copied_cleared
+
+        # 4. Unsaved invalid rate: copied summary uses native USD price without error text.
+        page.locator("#supplier-usdt-rate").fill("not-a-rate")
+        copy_btn.click()
+        copied_invalid = page.evaluate("window.__copied.at(-1)")
+        assert "$10.00" in copied_invalid
+        assert "تومان" not in copied_invalid
+        assert "معتبر نیست" not in copied_invalid
+
+        # 5. Non-USD item copies native VND price cleanly.
+        vnd_card = page.locator("article.supplier-item", has_text="Spotify Local VND")
+        vnd_card.locator("details.supplier-details summary").click()
+        vnd_card.locator("[data-supplier-copy-summary]").click()
+        copied_vnd = page.evaluate("window.__copied.at(-1)")
+        assert "120,000 VND" in copied_vnd
+        assert "تومان" not in copied_vnd

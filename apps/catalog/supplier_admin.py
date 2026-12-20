@@ -401,18 +401,18 @@ def _decorate_item(item: dict[str, Any]) -> dict[str, Any]:
             supplier_feed.CHANGE_KIND_LABELS.get(item["change_hint"], "")
         )
         item["change_hint_tone"] = CHANGE_TONES.get(item["change_hint"], "neutral")
-    price_part = item["price_display"]
-    if item.get("estimated_toman_display"):
-        price_part = f"{price_part} ({item['estimated_toman_display']})"
-    summary_parts = [
-        item["name"],
-        item["supplier_label"],
-        price_part,
-        item["stock_label"],
-        item["warranty_label"],
-        f"ID: {item['product_id']}",
-    ]
-    item["copy_summary"] = " | ".join(part for part in summary_parts if part)
+    prefix_parts = [item["name"], item["supplier_label"], item["price_display"]]
+    suffix_parts = [item["stock_label"], item["warranty_label"], f"ID: {item['product_id']}"]
+    copy_prefix = " | ".join(part for part in prefix_parts if part)
+    copy_suffix = " | ".join(part for part in suffix_parts if part)
+    item["copy_summary_prefix"] = copy_prefix
+    item["copy_summary_suffix"] = copy_suffix
+    priced_prefix = (
+        f"{copy_prefix} ({item['estimated_toman_display']})"
+        if item.get("estimated_toman_display")
+        else copy_prefix
+    )
+    item["copy_summary"] = f"{priced_prefix} | {copy_suffix}" if copy_suffix else priced_prefix
     return item
 
 

@@ -106,11 +106,32 @@ document.addEventListener('DOMContentLoaded', () => {
     typeof navigator.clipboard.writeText === 'function';
 
   if (canCopy) {
-    const wireCopyButton = (button, attrName, fallbackLabel) => {
+    const buildLiveSummary = (button) => {
+      const prefix = button.dataset.copySummaryPrefix || '';
+      if (!prefix) return button.dataset.supplierCopySummary || '';
+      const suffix = button.dataset.copySummarySuffix || '';
+      const usdPrice = button.dataset.copyUsdPrice || '';
+      let pricedPrefix = prefix;
+      if (usdPrice && rateInput) {
+        const parsed = parseRateInput(rateInput.value);
+        if (parsed.state === 'valid') {
+          const est = estimateTomanBigInt(usdPrice, parsed.value);
+          if (est !== null) {
+            const estText = `${formatPanelNumber(est)} ${i18n.currency || ''}`.trim();
+            pricedPrefix = `${prefix} (${estText})`;
+          }
+        }
+      } else if (usdPrice && !rateInput) {
+        return button.dataset.supplierCopySummary || '';
+      }
+      return suffix ? `${pricedPrefix} | ${suffix}` : pricedPrefix;
+    };
+
+    const wireCopyButton = (button, valueGetter, fallbackLabel) => {
       button.hidden = false;
       const originalLabel = button.textContent.trim() || fallbackLabel;
       button.addEventListener('click', async () => {
-        const value = button.dataset[attrName] || '';
+        const value = valueGetter(button);
         try {
           await navigator.clipboard.writeText(value);
           button.textContent = i18n.copied || '';
@@ -123,10 +144,10 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     };
     for (const button of document.querySelectorAll('[data-supplier-copy]')) {
-      wireCopyButton(button, 'supplierCopy', i18n.copyLabel || '');
+      wireCopyButton(button, (el) => el.dataset.supplierCopy || '', i18n.copyLabel || '');
     }
     for (const button of document.querySelectorAll('[data-supplier-copy-summary]')) {
-      wireCopyButton(button, 'supplierCopySummary', i18n.copySummaryLabel || '');
+      wireCopyButton(button, buildLiveSummary, i18n.copySummaryLabel || '');
     }
   }
 
