@@ -273,11 +273,11 @@ def test_instant_client_filtering_sorting_and_section_switching_without_page_rel
     page.evaluate("() => { window.__noReloadToken = 42; }")
 
     # Section pill click filters immediately without reloading the document.
-    page.locator('[data-section-pill="claude"]').click()
+    page.locator('[data-section-pill="ai_api_credits"]').click()
     expect(page.locator("article.supplier-item:visible")).to_have_count(1)
     expect(page.locator("article.supplier-item:visible")).to_contain_text("Claude API")
     assert page.evaluate("window.__noReloadToken") == 42
-    assert "section=claude" in page.url
+    assert "section=ai_api_credits" in page.url
 
     # Return to all sections and live-search as user types.
     page.locator('[data-section-pill="all"]').click()

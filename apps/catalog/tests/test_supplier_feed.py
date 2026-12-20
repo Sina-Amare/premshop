@@ -2467,3 +2467,321 @@ class TestMultiSupplierPanelViews:
         assert ids_p1.isdisjoint(ids_p2)
         assert len(ids_p1 | ids_p2) == 65
         assert "تأییدنشده (خطای آخرین بروزرسانی)" in p1.content.decode()
+
+
+class TestExpandedCategoriesAndMigration:
+    @pytest.mark.parametrize(
+        "title,upstream_cat,expected",
+        [
+            ("ChatGPT Plus 1 Month Private", "", "chatgpt"),
+            ("Claude Pro 1M Account", "", "claude"),
+            ("Gemini Pro 1 Year Student", "", "google_ai"),
+            ("OpenAI API Key $100 Tier 3", "", "ai_api_credits"),
+            ("Claude API Credit $50 Console", "", "ai_api_credits"),
+            ("OpenRouter $25 Balance", "", "ai_api_credits"),
+            ("Vertex AI Credit $300 Account", "", "ai_api_credits"),
+            ("DeepSeek API Relay Key", "", "ai_api_credits"),
+            ("Adobe Creative Cloud All Apps", "", "design_editing"),
+            ("CapCut Pro 1 Month", "", "design_editing"),
+            ("Canva Pro Team Invite", "", "design_editing"),
+            ("Figma Professional Edu", "", "design_editing"),
+            ("Netflix 4K UHD 1 Month", "", "streaming_media"),
+            ("Spotify Premium Individual 12M", "", "streaming_media"),
+            ("YouTube Premium Family Slot", "", "streaming_media"),
+            ("Steam Wallet $20 Global Gift Card", "", "gaming_giftcards"),
+            ("Xbox Game Pass Ultimate 3 Months", "", "gaming_giftcards"),
+            ("PlayStation Plus Deluxe 12M", "", "gaming_giftcards"),
+            ("Roblox 800 Robux Code", "", "gaming_giftcards"),
+            ("Apple Gift Card $15 US iTunes", "", "gaming_giftcards"),
+            ("SheerID Student Verification Link", "", "verification_student"),
+            ("K12 Teacher Verify Service", "", "verification_student"),
+            ("UNiDAYS Verified Student Account", "", "verification_student"),
+            ("Edu Mail .edu Fresh Inbox", "", "verification_student"),
+            # Generic item name falls back to upstream category.
+            ("Starter Bundle 1M", "Gaming & Gift Cards", "gaming_giftcards"),
+            ("Monthly Pass VIP", "Streaming Entertainment", "streaming_media"),
+        ],
+    )
+    def test_classify_item_section_covers_new_categories(
+        self, title: str, upstream_cat: str, expected: str
+    ) -> None:
+        from apps.catalog import supplier_feed
+
+        assert supplier_feed.classify_item_section(title, upstream_cat) == expected
+        assert expected in supplier_feed.SECTION_LABELS
+        assert "editing_media" not in supplier_feed.SECTION_LABELS
+
+    @pytest.mark.django_db
+    def test_legacy_editing_media_section_filter_matches_split_sections(self, client: Any) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.catalog import supplier_feed
+        from apps.catalog.models import SupplierItem, SupplierItemChange, SupplierSnapshot
+
+        User = get_user_model()
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="legacy-sec",
+            display_name="Shop Legacy",
+            currency="USD",
+            item_count=3,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="cap-1",
+                    source_index=0,
+                    name="CapCut Pro 1M",
+                    search_text="capcut pro 1m cap-1",
+                    product_type="account",
+                    price_amount=Decimal("2.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("2.00"),
+                    stock_status="in_stock",
+                    available=5,
+                    section_key="design_editing",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="nf-1",
+                    source_index=1,
+                    name="Netflix 4K 1M",
+                    search_text="netflix 4k 1m nf-1",
+                    product_type="account",
+                    price_amount=Decimal("3.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("3.00"),
+                    stock_status="in_stock",
+                    available=4,
+                    section_key="streaming_media",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="vpn-1",
+                    source_index=2,
+                    name="NordVPN 1Y",
+                    search_text="nordvpn 1y vpn-1",
+                    product_type="account",
+                    price_amount=Decimal("4.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("4.00"),
+                    stock_status="in_stock",
+                    available=2,
+                    section_key="vpn_security",
+                ),
+            ]
+        )
+        SupplierItemChange.objects.bulk_create(
+            [
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="cap-1",
+                    item_name="CapCut Pro 1M",
+                    section_key="design_editing",
+                    kind=SupplierItemChange.Kind.PRICE_DROP,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="nf-1",
+                    item_name="Netflix 4K 1M",
+                    section_key="streaming_media",
+                    kind=SupplierItemChange.Kind.RESTOCKED,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="vpn-1",
+                    item_name="NordVPN 1Y",
+                    section_key="vpn_security",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+            ]
+        )
+
+        qs, _counts = supplier_feed.query_supplier_items(section="editing_media", now=now)
+        assert {it.product_id for it in qs} == {"cap-1", "nf-1"}
+
+        chg_qs = supplier_feed.query_supplier_changes(section="editing_media")
+        assert {c.product_id for c in chg_qs} == {"cap-1", "nf-1"}
+
+        owner = User.objects.create_superuser("legacy-sec@example.test", phone="09120000399")
+        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        offers_resp = client.get(
+            reverse("admin:catalog_product_supplier_offers"), {"section": "editing_media"}
+        )
+        assert offers_resp.status_code == 200
+        assert {o["product_id"] for o in offers_resp.context["offers"]} == {"cap-1", "nf-1"}
+
+        changes_resp = client.get(
+            reverse("admin:catalog_product_supplier_changes"), {"section": "editing_media"}
+        )
+        assert changes_resp.status_code == 200
+        assert {c["product_id"] for c in changes_resp.context["changes"]} == {"cap-1", "nf-1"}
+
+    @pytest.mark.django_db
+    def test_reclassify_migration_forward_and_reverse_preserves_rows(self) -> None:
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        from apps.catalog.models import SupplierItem, SupplierItemChange, SupplierSnapshot
+
+        mig = importlib.import_module("apps.catalog.migrations.0058_reclassify_supplier_sections")
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="mig-sec",
+            display_name="Shop Mig",
+            currency="USD",
+            item_count=5,
+            fetched_at=now,
+            items_synced_at=now,
+        )
+        items = SupplierItem.objects.bulk_create(
+            [
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-adobe",
+                    source_index=0,
+                    name="Adobe Photoshop CC",
+                    search_text="adobe photoshop cc p-adobe",
+                    product_type="account",
+                    price_amount=Decimal("5.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("5.00"),
+                    stock_status="in_stock",
+                    section_key="editing_media",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-spotify",
+                    source_index=1,
+                    name="Spotify Premium 1M",
+                    search_text="spotify premium 1m p-spotify",
+                    product_type="account",
+                    price_amount=Decimal("1.50"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("1.50"),
+                    stock_status="in_stock",
+                    section_key="editing_media",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-steam",
+                    source_index=2,
+                    name="Steam Gift Card $20",
+                    search_text="steam gift card $20 p-steam",
+                    product_type="code",
+                    price_amount=Decimal("19.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("19.00"),
+                    stock_status="in_stock",
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-api",
+                    source_index=3,
+                    name="OpenRouter API Credit $10",
+                    search_text="openrouter api credit $10 p-api",
+                    product_type="code",
+                    price_amount=Decimal("10.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("10.00"),
+                    stock_status="in_stock",
+                    section_key="other",
+                ),
+                SupplierItem(
+                    supplier=snap,
+                    product_id="p-sheer",
+                    source_index=4,
+                    name="SheerID Student Verification",
+                    search_text="sheerid student verification p-sheer",
+                    product_type="manual",
+                    price_amount=Decimal("3.00"),
+                    price_currency="USD",
+                    usd_equivalent_price=Decimal("3.00"),
+                    stock_status="manual",
+                    section_key="other",
+                ),
+            ]
+        )
+        assert len(items) == 5
+        SupplierItemChange.objects.bulk_create(
+            [
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="p-adobe",
+                    item_name="Adobe Photoshop CC",
+                    section_key="editing_media",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="p-spotify",
+                    item_name="Spotify Premium 1M",
+                    section_key="editing_media",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+                SupplierItemChange(
+                    supplier=snap,
+                    product_id="p-steam",
+                    item_name="Steam Gift Card $20",
+                    section_key="other",
+                    kind=SupplierItemChange.Kind.ADDED,
+                ),
+            ]
+        )
+
+        # Forward
+        mig._reclassify_forward(django_apps, None)
+        by_pid = {
+            row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
+        }
+        assert by_pid == {
+            "p-adobe": "design_editing",
+            "p-spotify": "streaming_media",
+            "p-steam": "gaming_giftcards",
+            "p-api": "ai_api_credits",
+            "p-sheer": "verification_student",
+        }
+        chg_by_pid = {
+            row.product_id: row.section_key
+            for row in SupplierItemChange.objects.filter(supplier=snap)
+        }
+        assert chg_by_pid == {
+            "p-adobe": "design_editing",
+            "p-spotify": "streaming_media",
+            "p-steam": "gaming_giftcards",
+        }
+
+        # Reverse -> back to pre-0058 keys cleanly (zero orphaned section keys)
+        mig._reclassify_reverse(django_apps, None)
+        rev_by_pid = {
+            row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
+        }
+        assert rev_by_pid == {
+            "p-adobe": "editing_media",
+            "p-spotify": "editing_media",
+            "p-steam": "other",
+            "p-api": "other",
+            "p-sheer": "other",
+        }
+        rev_chg = {
+            row.product_id: row.section_key
+            for row in SupplierItemChange.objects.filter(supplier=snap)
+        }
+        assert rev_chg == {
+            "p-adobe": "editing_media",
+            "p-spotify": "editing_media",
+            "p-steam": "other",
+        }
+
+        # Forward again is idempotent
+        mig._reclassify_forward(django_apps, None)
+        again = {
+            row.product_id: row.section_key for row in SupplierItem.objects.filter(supplier=snap)
+        }
+        assert again == by_pid

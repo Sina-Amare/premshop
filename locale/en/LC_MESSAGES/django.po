@@ -4499,3 +4499,28 @@ msgstr "Wallet balance unavailable"
 
 msgid "کلید مرتب‌سازی نام"
 msgstr "Name sort key"
+
+msgid "اعتبار و API هوش مصنوعی"
+msgstr "AI API and credits"
+
+msgid "طراحی و تدوین"
+msgstr "Design and editing"
+
+msgid "استریم، موسیقی و سرگرمی"
+msgstr "Streaming, music and entertainment"
+
+msgid "بازی و گیفت کارت"
+msgstr "Gaming and gift cards"
+
+msgid "تأیید هویت و دانشجویی"
+msgstr "Verification and student"
+
+msgid "بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgstr "Supplier refresh queued in the background."
+
+msgid "تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."
+msgstr "There are no failed suppliers to retry."
+
+#, python-format
+msgid "تلاش مجدد برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgstr "Queued retries for %(count)s suppliers in the background."

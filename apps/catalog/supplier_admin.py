@@ -199,7 +199,11 @@ def _safe_return_url(raw: str, *, fallback: str) -> str:
 
 def _read_filters(request: HttpRequest, *, default_sort: str = "supplier") -> dict[str, str]:
     section = request.GET.get("section", "all").strip()
-    if section != "all" and section not in supplier_feed.SECTION_LABELS:
+    if (
+        section != "all"
+        and section not in supplier_feed.SECTION_LABELS
+        and section not in supplier_feed.LEGACY_SECTION_ALIASES
+    ):
         section = "all"
     stock = request.GET.get("stock", "all").strip()
     if stock not in STOCK_FILTER_KEYS:
@@ -412,7 +416,7 @@ def _build_groups(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         groups.append(
             {
                 "key": key,
-                "label": str(supplier_feed.SECTION_LABELS.get(key, key)),
+                "label": supplier_feed.section_label_for(key),
                 "count": len(sec_items),
                 "available_count": in_stock,
                 "min_price_display": (
@@ -1380,7 +1384,11 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     if kind not in CHANGE_KIND_KEYS:
         kind = "all"
     section = request.GET.get("section", "all").strip()
-    if section != "all" and section not in supplier_feed.SECTION_LABELS:
+    if (
+        section != "all"
+        and section not in supplier_feed.SECTION_LABELS
+        and section not in supplier_feed.LEGACY_SECTION_ALIASES
+    ):
         section = "all"
     days_raw = request.GET.get("days", "all").strip()
     if days_raw not in CHANGE_DAYS_KEYS:
@@ -1429,9 +1437,7 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                 ),
                 "product_id": row.product_id,
                 "item_name": row.item_name,
-                "section_label": str(
-                    supplier_feed.SECTION_LABELS.get(row.section_key, row.section_key)
-                ),
+                "section_label": supplier_feed.section_label_for(row.section_key),
                 "kind": row.kind,
                 "kind_label": str(supplier_feed.CHANGE_KIND_LABELS.get(row.kind, row.kind)),
                 "kind_tone": CHANGE_TONES.get(row.kind, "neutral"),

@@ -127,12 +127,15 @@ ERROR_MESSAGES: dict[str, Any] = {
     "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
 }
 
-# Approximate topic sections derived from product names (in display order).
+# Approximate topic sections derived from product names and upstream categories (in display order).
 SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     (
         "chatgpt",
         _("ChatGPT و OpenAI"),
-        re.compile(r"\b(chatgpt|openai|sora|codex|gpt\s*business)\b", re.I),
+        re.compile(
+            r"\b(chatgpt|openai|sora|codex|gpt\s*(?:plus|pro|team|go|business|4o?|5))\b",
+            re.I,
+        ),
     ),
     (
         "claude",
@@ -154,15 +157,27 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         re.compile(r"\b(grok|supergrok|xai)\b", re.I),
     ),
     (
+        "ai_api_credits",
+        _("اعتبار و API هوش مصنوعی"),
+        re.compile(
+            r"\b(openrouter|api\s*(?:key|keys|credit|credits|balance|tier|token|tokens"
+            r"|quota|proxy|relay|console)|(?:openai|chatgpt|codex|claude|anthropic"
+            r"|gemini|vertex|grok|deepseek|kimi|qwen|mistral|perplexity|xai)\s+api\b"
+            r"|vertex\s*ai\s*(?:credit|credits|billing|account)|azure\s*openai"
+            r"|aws\s*credit|gcp\s*credit|cloud\s*credit|ai\s*api\s*credit)\b",
+            re.I,
+        ),
+    ),
+    (
         "ai_video_image",
         _("هوش مصنوعی ویدیو، تصویر و صدا"),
         re.compile(
             r"\b(kling(?:ai)?|pixverse|runway|heygen|suno|midjourney|eleven\s*labs?"
             r"|elevanlabs|elevenslabs|hailuo|minimax|higgsfield|luma|pika|udio|ideogram"
-            r"|leonardo|freepik|magnific|muse|morphic|tryclico|pollo|vidu|seaart|krea"
-            r"|recraft|flux|hedra|d-id|invideo|vidiq|opus\s*clip|descript|synthesia|artlist"
-            r"|envato|shutterstock|vecteezy|lovart|open\s*art|dreamina|jimeng|seedance"
-            r"|akool|viggle|topaz|gamma|napkin|lartai|elser|domo|flora\.ai|pippit|drama\s*plus)\b",
+            r"|leonardo|magnific|muse|morphic|tryclico|pollo|vidu|seaart|krea"
+            r"|recraft|flux|hedra|d-id|invideo|vidiq|opus\s*clip|descript|synthesia"
+            r"|lovart|open\s*art|dreamina|jimeng|seedance|akool|viggle|topaz|gamma"
+            r"|napkin|lartai|elser|domo|flora\.ai|pippit|drama\s*plus|kling\s*ai)\b",
             re.I,
         ),
     ),
@@ -172,23 +187,63 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(cursor|copilot|github|windsurf|codeium|trae|augment|perplexity|poe"
             r"|character\.?ai|quillbot|grammarly|turnitin|scispace|consensus|elicit|jenni"
-            r"|chatpdf|notion|linear|raycast|figma|canva|miro|beautiful\.?ai|tome|zapier"
+            r"|chatpdf|notion|linear|raycast|miro|beautiful\.?ai|tome|zapier|v0\.?dev"
             r"|n8n|replit|bolt|lovable|vercel|manus|genspark|kimi|deepseek|qwen|abacus"
             r"|monica|sider|merlin|harpa|blackbox|tabnine|jetbrain(?:s)?|kiro|wispr|ilovepdf"
             r"|kahoot|quizlet|brainfm|duolingo|elsa|cambly|busuu|babbel|coursera|udemy"
-            r"|datacamp|codecademy|skillshare|masterclass|scribd|everand|blinkist|headway)\b",
+            r"|datacamp|codecademy|skillshare|masterclass|scribd|everand|blinkist|headway"
+            r"|coding|developer|programming|education|productivity)\b",
             re.I,
         ),
     ),
     (
-        "editing_media",
-        _("تدوین، طراحی و سرگرمی"),
+        "design_editing",
+        _("طراحی و تدوین"),
         re.compile(
-            r"\b(capcut|adobe|photoshop|premiere|creative\s*cloud|meitu|xingtu|wink"
-            r"|lightroom|picsart|remini|photoroom|remove\.?bg|alight\s*motion|locket"
-            r"|youtube|netflix|spotify|apple\s*music|tidal|disney|crunchyroll|hbo"
-            r"|prime\s*video|paramount|iqiyi|wetv|youku|bilibili|twitch|soundcloud|deezer"
-            r"|plex|audible|kindle|chess\.com|calm|headspace|strava)\b",
+            r"\b(capcut|adobe|photoshop|premiere|after\s*effects|illustrator|creative\s*cloud"
+            r"|canva|figma|meitu|xingtu|wink|lightroom|picsart|remini|photoroom|remove\.?bg"
+            r"|alight\s*motion|locket|filmora|davinci|coreldraw|sketch|framer|spline"
+            r"|envato|freepik|shutterstock|vecteezy|artlist|motion\s*array|epidemic\s*sound"
+            r"|procreate|affinity|clip\s*studio|autodesk|autocad|3ds\s*max|cinema\s*4d"
+            r"|solidworks|sketchup|design|video\s*edit(?:ing|or)?|photo\s*edit(?:ing|or)?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "streaming_media",
+        _("استریم، موسیقی و سرگرمی"),
+        re.compile(
+            r"\b(youtube|netflix|spotify|apple\s*(?:music|tv|one|arcade)|tidal|qobuz|disney"
+            r"|crunchyroll|hbo|prime\s*video|amazon\s*prime|paramount|hulu|peacock|espn"
+            r"|dazn|iqiyi|wetv|youku|bilibili|viki|viu|kocowa|hotstar|sonyliv|zee5"
+            r"|fpt\s*play|vieon|galaxy\s*play|twitch|soundcloud|deezer|plex|audible"
+            r"|kindle|storytel|chess\.com|calm|headspace|strava|mubi|nebula|iptv"
+            r"|streaming|entertainment|music|movies?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "gaming_giftcards",
+        _("بازی و گیفت کارت"),
+        re.compile(
+            r"\b(steam|psn|playstation|ps\s*plus|xbox|game\s*pass|nintendo|eshop|roblox|robux"
+            r"|valorant|riot\s*(?:points|games|pin)|league\s*of\s*legends|genshin|honkai"
+            r"|pubg|free\s*fire|mobile\s*legends|call\s*of\s*duty|codm|fortnite|v-?bucks"
+            r"|minecraft|ea\s*play|ubisoft|epic\s*games|battle\.net|blizzard|gift\s*cards?"
+            r"|itunes|apple\s*gift|google\s*play|razer\s*gold|garena|exitlag|geforce\s*now"
+            r"|boosteroid|faceit|cd\s*key|game\s*key|steam\s*wallet|amazon\s*gift"
+            r"|gaming|games?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "verification_student",
+        _("تأیید هویت و دانشجویی"),
+        re.compile(
+            r"\b(sheerid|unidays|id\.me|k12\s*(?:teacher|verify|verification)?|student\s*verif\w*"
+            r"|teacher\s*verif\w*|veteran\s*verif\w*|military\s*verif\w*|verify\s*(?:link|service|bot|token|code)"
+            r"|verification\s*(?:service|link|code|tool)|edu\s*mail|student\s*id\s*card)\b"
+            r"|\.edu\b",
             re.I,
         ),
     ),
@@ -200,7 +255,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
             r"|facebook|discord|nitro|whatsapp|zoom|google\s*meet|microsoft|office|365"
             r"|windows|onedrive|icloud|dropbox|mega\.nz|terabox|pcloud|tradingview|investing"
             r"|bloomberg|wsj|economist|nytimes|medium|substack|similarweb|semrush|ahrefs"
-            r"|helium\s*10|shopify)\b",
+            r"|helium\s*10|shopify|social\s*media)\b",
             re.I,
         ),
     ),
@@ -224,9 +279,18 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
         ),
     ),
 )
+# Sections checked before brand-level AI sections so API/credit SKUs are not swallowed
+# into consumer subscription buckets.
+_PRECEDENCE_SECTION_KEYS: tuple[str, ...] = ("ai_api_credits",)
 SECTION_LABELS: dict[str, Any] = {
     **{key: label for key, label, _ in SECTIONS},
     "other": _("سایر محصولات"),
+}
+LEGACY_SECTION_ALIASES: dict[str, tuple[str, ...]] = {
+    "editing_media": ("design_editing", "streaming_media"),
+}
+LEGACY_SECTION_LABELS: dict[str, Any] = {
+    "editing_media": _("تدوین، طراحی و سرگرمی"),
 }
 SECTION_ORDER: dict[str, int] = {key: idx for idx, key in enumerate(SECTION_LABELS)}
 
@@ -267,7 +331,15 @@ STOCK_LABELS: dict[str, Any] = {
 
 _BRAND_BADGES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
     (
-        re.compile(r"\b(chatgpt|openai|sora|codex|gpt\s*business)\b", re.I),
+        re.compile(r"\b(openrouter|deepseek|vertex\s*ai|api\s*(?:key|credit|relay))\b", re.I),
+        "api",
+        "AP",
+        "amber",
+    ),
+    (
+        re.compile(
+            r"\b(chatgpt|openai|sora|codex|gpt\s*(?:plus|pro|team|go|business|4o?|5))\b", re.I
+        ),
         "openai",
         "GP",
         "emerald",
@@ -282,21 +354,49 @@ _BRAND_BADGES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
     (re.compile(r"\b(grok|supergrok|xai)\b", re.I), "grok", "GK", "slate"),
     (
         re.compile(
-            r"\b(kling|pixverse|runway|heygen|higgsfield|minimax|open\s*art|krea|suno)\b", re.I
+            r"\b(kling|pixverse|runway|heygen|higgsfield|minimax|open\s*art|krea|suno|lovart|midjourney)\b",
+            re.I,
         ),
         "media-ai",
         "AI",
         "plum",
     ),
     (re.compile(r"\b(eleven\s*labs?|elevanlabs|elevenslabs)\b", re.I), "eleven", "EL", "plum"),
-    (re.compile(r"\b(cursor|github|copilot|jetbrain|kiro)\b", re.I), "dev", "DV", "indigo"),
     (
-        re.compile(r"\b(canva|figma|adobe|photoshop|capcut|meitu|xingtu)\b", re.I),
+        re.compile(r"\b(cursor|github|copilot|jetbrain|kiro|windsurf|replit|lovable|v0)\b", re.I),
+        "dev",
+        "DV",
+        "indigo",
+    ),
+    (
+        re.compile(
+            r"\b(canva|figma|adobe|photoshop|premiere|capcut|meitu|xingtu|envato|freepik)\b", re.I
+        ),
         "design",
         "DS",
         "teal",
     ),
-    (re.compile(r"\b(youtube|netflix|spotify)\b", re.I), "stream", "MD", "rose"),
+    (
+        re.compile(r"\b(youtube|netflix|spotify|disney|crunchyroll|apple\s*music|tidal)\b", re.I),
+        "stream",
+        "MD",
+        "rose",
+    ),
+    (
+        re.compile(
+            r"\b(steam|playstation|psn|xbox|nintendo|roblox|valorant|genshin|pubg|razer|itunes|gift\s*card)\b",
+            re.I,
+        ),
+        "gaming",
+        "GM",
+        "indigo",
+    ),
+    (
+        re.compile(r"\b(sheerid|unidays|id\.me|k12|student\s*verif\w*)\b", re.I),
+        "verify",
+        "ID",
+        "teal",
+    ),
     (
         re.compile(r"\b(telegram|tiktok|linkedin|microsoft|office|windows)\b", re.I),
         "social",
@@ -1824,9 +1924,7 @@ def _sync_normalized_items_under_lock(
 
     for item in items:
         incoming_ids.add(item.product_id)
-        sec_key = classify_section(item.name)
-        if sec_key == "other" and item.upstream_category:
-            sec_key = classify_section(item.upstream_category)
+        sec_key = classify_item_section(item.name, item.upstream_category)
         warranty = resolve_warranty(
             item.name,
             item.description,
@@ -2924,11 +3022,46 @@ def refresh_snapshot(
     return published
 
 
+_SECTION_PATTERNS: dict[str, re.Pattern[str]] = {key: pattern for key, _label, pattern in SECTIONS}
+
+
 def classify_section(name: str) -> str:
+    text = str(name or "")
+    for key in _PRECEDENCE_SECTION_KEYS:
+        if _SECTION_PATTERNS[key].search(text):
+            return key
     for key, _label, pattern in SECTIONS:
-        if pattern.search(name):
+        if key in _PRECEDENCE_SECTION_KEYS:
+            continue
+        if pattern.search(text):
             return key
     return "other"
+
+
+def classify_item_section(name: str, upstream_category: str = "") -> str:
+    """Classify an item by name first, falling back to its upstream category when generic."""
+    section_key = classify_section(name)
+    if section_key == "other" and upstream_category:
+        section_key = classify_section(upstream_category)
+    return section_key
+
+
+def resolve_section_filter(section: str) -> tuple[str, tuple[str, ...]]:
+    """Return `(normalized_key, matching_db_keys)` supporting split legacy aliases."""
+    cleaned = (section or "").strip()
+    if cleaned in SECTION_LABELS:
+        return cleaned, (cleaned,)
+    if cleaned in LEGACY_SECTION_ALIASES:
+        return cleaned, (*LEGACY_SECTION_ALIASES[cleaned], cleaned)
+    return "all", ()
+
+
+def section_label_for(section_key: str) -> str:
+    if section_key in SECTION_LABELS:
+        return str(SECTION_LABELS[section_key])
+    if section_key in LEGACY_SECTION_LABELS:
+        return str(LEGACY_SECTION_LABELS[section_key])
+    return str(SECTION_LABELS["other"])
 
 
 def resolve_brand(name: str, section_key: str) -> tuple[str, str, str]:
@@ -3547,7 +3680,7 @@ def serialize_supplier_item(
         "sold": obj.sold,
         "stock_label": str(STOCK_LABELS.get(obj.stock_status, STOCK_LABELS["unknown"])),
         "section_key": obj.section_key,
-        "section_label": str(SECTION_LABELS.get(obj.section_key, SECTION_LABELS["other"])),
+        "section_label": section_label_for(obj.section_key),
         "warranty_bucket": obj.warranty_bucket,
         "warranty_label": str(WARRANTY_LABELS.get(obj.warranty_bucket, WARRANTY_LABELS["unknown"])),
         "warranty_summary": obj.warranty_summary,
@@ -3653,8 +3786,12 @@ def query_supplier_items(
     }
 
     qs = base_qs
-    if section and section != "all" and section in SECTION_LABELS:
-        qs = qs.filter(section_key=section)
+    _norm_sec, matching_sections = resolve_section_filter(section)
+    if matching_sections:
+        if len(matching_sections) == 1:
+            qs = qs.filter(section_key=matching_sections[0])
+        else:
+            qs = qs.filter(section_key__in=matching_sections)
 
     section_prefix: tuple[str, ...] = ()
     if group_by_section:
@@ -3800,8 +3937,12 @@ def query_supplier_changes(
         qs = qs.filter(supplier__key__in=[k for k in clean_keys if k])
     if kind != "all" and kind in SupplierItemChange.Kind.values:
         qs = qs.filter(kind=kind)
-    if section != "all" and section in SECTION_LABELS:
-        qs = qs.filter(section_key=section)
+    _norm_sec, matching_sections = resolve_section_filter(section)
+    if matching_sections:
+        if len(matching_sections) == 1:
+            qs = qs.filter(section_key=matching_sections[0])
+        else:
+            qs = qs.filter(section_key__in=matching_sections)
     if days is not None and days > 0:
         qs = qs.filter(detected_at__gte=timezone.now() - timedelta(days=days))
     clean_pid = sanitize_query_text(product_id, max_len=128)
@@ -3816,7 +3957,7 @@ def query_supplier_changes(
 def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, Any]:
     name = str(item.get("name", ""))
     description = str(item.get("description", ""))
-    section_key = classify_section(name)
+    section_key = classify_item_section(name, str(item.get("upstream_category", "") or ""))
     warranty = resolve_warranty(
         name,
         description,
@@ -3833,7 +3974,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         **item,
         "name_sort_key": fold_for_match(name),
         "section_key": section_key,
-        "section_label": str(SECTION_LABELS.get(section_key, SECTION_LABELS["other"])),
+        "section_label": section_label_for(section_key),
         "warranty_bucket": warranty.bucket,
         "warranty_label": str(WARRANTY_LABELS[warranty.bucket]),
         "warranty_summary": warranty.summary,
@@ -3947,8 +4088,10 @@ def query_snapshot_items(
         sec = item["section_key"]
         section_counts[sec] = section_counts.get(sec, 0) + 1
 
-    if section and section != "all" and section in SECTION_LABELS:
-        filtered = [item for item in pre_section if item["section_key"] == section]
+    _norm_sec, matching_sections = resolve_section_filter(section)
+    if matching_sections:
+        allowed = set(matching_sections)
+        filtered = [item for item in pre_section if item["section_key"] in allowed]
     else:
         filtered = pre_section
 
