@@ -165,52 +165,144 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Gentle polling only while a background refresh job is active on this page.
+  // Bounded-cadence polling while a tracked batch or supplier refresh job is active.
   const pollingRoot = document.querySelector('[data-supplier-active-jobs="true"][data-status-url]');
   if (pollingRoot) {
     const statusUrl = pollingRoot.dataset.statusUrl;
+    const trackedBatch = pollingRoot.dataset.trackedBatch || '';
+    const trackedSupplier = pollingRoot.dataset.supplierKey || '';
     const jobBanner = document.querySelector('[data-supplier-job-banner]');
-    let polls = 0;
+    const retryBtn = document.querySelector('[data-supplier-poll-retry]');
+    const BASE_INTERVAL_MS = 2500;
+    const MAX_INTERVAL_MS = 5000;
+    const ERROR_BACKOFF_MS = [5000, 10000];
+
+    let pollTimer = null;
+    let stopped = false;
+    let inFlight = false;
     let errors = 0;
-    const maxPolls = 180; // ~450s at 2.5s interval for large multi-supplier batches
-    const pollTimer = window.setInterval(async () => {
-      polls += 1;
-      if (polls > maxPolls) {
-        window.clearInterval(pollTimer);
+    let unchangedPolls = 0;
+    let lastProgressKey = '';
+    let lastBannerText = jobBanner ? jobBanner.textContent.trim() : '';
+
+    const scheduleNext = (delayMs) => {
+      if (stopped) return;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(pollOnce, delayMs);
+    };
+
+    const finishTracking = () => {
+      stopped = true;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('batch')) {
+        url.searchParams.delete('batch');
+        window.location.replace(url.toString());
+      } else {
+        window.location.reload();
+      }
+    };
+
+    const handlePollError = () => {
+      errors += 1;
+      if (errors >= 3) {
+        if (pollTimer !== null) window.clearTimeout(pollTimer);
+        pollTimer = null;
+        if (jobBanner) {
+          jobBanner.dataset.tone = 'attention';
+          if (i18n.pollErrorText) jobBanner.textContent = i18n.pollErrorText;
+        }
+        if (retryBtn) retryBtn.hidden = false;
         return;
       }
+      const backoff = ERROR_BACKOFF_MS[Math.min(errors - 1, ERROR_BACKOFF_MS.length - 1)];
+      scheduleNext(backoff);
+    };
+
+    const pollOnce = async () => {
+      if (stopped || inFlight) return;
+      inFlight = true;
       try {
         const resp = await fetch(statusUrl, {
           credentials: 'same-origin',
           headers: { Accept: 'application/json' },
         });
         if (!resp.ok) {
-          errors += 1;
-          if (errors >= 3) window.clearInterval(pollTimer);
+          inFlight = false;
+          handlePollError();
           return;
         }
-        errors = 0;
         const data = await resp.json();
+        errors = 0;
+        if (retryBtn) retryBtn.hidden = true;
+        if (jobBanner) jobBanner.dataset.tone = 'progress';
+
         if (jobBanner && data && data.batch && i18n.batchProgressPattern) {
           const doneNum = formatPanelNumber(BigInt(data.batch.done || 0));
           const totalNum = formatPanelNumber(BigInt(data.batch.total || 0));
-          jobBanner.textContent = i18n.batchProgressPattern
+          lastBannerText = i18n.batchProgressPattern
             .replace('%(done)s', doneNum)
             .replace('%(total)s', totalNum);
+          jobBanner.textContent = lastBannerText;
         }
-        const batchDone =
-          data && data.batch
-            ? Number(data.batch.queued || 0) + Number(data.batch.running || 0) === 0
-            : true;
-        if (data && data.active_count === 0 && batchDone) {
-          window.clearInterval(pollTimer);
-          window.location.reload();
+
+        let isTerminal = false;
+        let progressKey = '';
+        if (trackedBatch) {
+          const batch = data && data.batch ? data.batch : null;
+          if (!batch) {
+            isTerminal = true;
+          } else {
+            const remaining = Number(batch.queued || 0) + Number(batch.running || 0);
+            progressKey = `${batch.done || 0}/${batch.total || 0}/${batch.running || 0}`;
+            isTerminal = remaining === 0;
+          }
+        } else if (trackedSupplier) {
+          const list = data && Array.isArray(data.suppliers) ? data.suppliers : [];
+          const sup = list.find((entry) => entry && entry.key === trackedSupplier);
+          const status = sup && sup.job ? sup.job.status : '';
+          progressKey = status;
+          isTerminal = status !== 'queued' && status !== 'running';
+        } else {
+          const activeCount = data ? Number(data.active_count || 0) : 0;
+          progressKey = `${activeCount}/${data && data.batch ? data.batch.done : ''}`;
+          isTerminal = activeCount === 0;
         }
+
+        inFlight = false;
+        if (isTerminal) {
+          finishTracking();
+          return;
+        }
+        if (progressKey !== lastProgressKey) {
+          lastProgressKey = progressKey;
+          unchangedPolls = 0;
+        } else {
+          unchangedPolls += 1;
+        }
+        const nextDelay = unchangedPolls >= 12 ? MAX_INTERVAL_MS : BASE_INTERVAL_MS;
+        scheduleNext(nextDelay);
       } catch {
-        errors += 1;
-        if (errors >= 3) window.clearInterval(pollTimer);
+        inFlight = false;
+        handlePollError();
       }
-    }, 2500);
+    };
+
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        if (stopped) return;
+        errors = 0;
+        unchangedPolls = 0;
+        retryBtn.hidden = true;
+        if (jobBanner) {
+          jobBanner.dataset.tone = 'progress';
+          if (lastBannerText) jobBanner.textContent = lastBannerText;
+        }
+        pollOnce();
+      });
+    }
+
+    scheduleNext(BASE_INTERVAL_MS);
   }
 
   // Collapsible searchable multi-supplier picker (Offers & Changes).

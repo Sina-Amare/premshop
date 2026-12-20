@@ -993,3 +993,174 @@ def test_offers_and_changes_searchable_picker_and_pre_pagination_filters(open_pa
     if width <= 390:
         box = page.locator(".supplier-picker__summary").bounding_box()
         assert box is not None and box["height"] >= 44
+
+
+def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_and_recovers_errors(
+    browser, live_server
+):
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    operator = User.objects.create_superuser("poll-op@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    batch_a = "a" * 32
+    batch_b = "b" * 32
+    sup_a = SupplierSnapshot.objects.create(key="poll_a", display_name="Poll Shop A")
+    sup_other = SupplierSnapshot.objects.create(key="poll_other", display_name="Other Shop")
+    job_a = SupplierRefreshJob.objects.create(
+        supplier=sup_a,
+        token="tok-a-1",  # noqa: S106
+        batch_id=batch_a,
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+    # Unrelated active job that remains running after batch_a finishes.
+    SupplierRefreshJob.objects.create(
+        supplier=sup_other,
+        token="tok-other-1",  # noqa: S106
+        batch_id="",
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(5_000)
+        page.clock.install()
+
+        poll_count = 0
+        finish_batch_a = False
+
+        def handle_status(route):
+            nonlocal poll_count
+            poll_count += 1
+            if not finish_batch_a:
+                done = min(27, max(1, poll_count // 8))
+                payload = {
+                    "active_count": 2,
+                    "queued_count": 1,
+                    "running_count": 1,
+                    "batch": {
+                        "id": batch_a,
+                        "total": 28,
+                        "queued": 28 - done - 1,
+                        "running": 1,
+                        "succeeded": done,
+                        "failed": 0,
+                        "done": done,
+                    },
+                    "suppliers": [],
+                }
+            else:
+                payload = {
+                    "active_count": 1,
+                    "queued_count": 0,
+                    "running_count": 1,
+                    "batch": {
+                        "id": batch_a,
+                        "total": 28,
+                        "queued": 0,
+                        "running": 0,
+                        "succeeded": 28,
+                        "failed": 0,
+                        "done": 28,
+                    },
+                    "suppliers": [],
+                }
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+        import json
+
+        status_path = reverse("admin:catalog_product_supplier_status")
+        page.route(f"**{status_path}*", handle_status)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_a}", wait_until="load")
+
+        # Advance 20+ virtual minutes across >200 sequential polls (well past the old 180 / 7.5 min cap).
+        start_ms = page.evaluate("() => Date.now()")
+        for _ in range(500):
+            page.clock.run_for(5_500)
+            elapsed_ms = page.evaluate("() => Date.now()") - start_ms
+            if poll_count >= 205 and elapsed_ms >= 20 * 60_000:
+                break
+        assert poll_count >= 205
+        assert (page.evaluate("() => Date.now()") - start_ms) >= 20 * 60_000
+        expect(page.locator("[data-supplier-job-banner]")).to_contain_text("۲۷")
+        expect(page.locator("[data-supplier-job-banner]")).to_contain_text("۲۸")
+
+        # Complete batch_a while unrelated job remains active: tracking must finish & strip ?batch=.
+        SupplierRefreshJob.objects.filter(pk=job_a.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        finish_batch_a = True
+        with page.expect_navigation(wait_until="load"):
+            for _ in range(10):
+                page.clock.run_for(6_000)
+                if f"batch={batch_a}" not in page.url:
+                    break
+        assert f"batch={batch_a}" not in page.url
+
+        # Now test recoverable polling error & manual retry on a new batch.
+        page.unroute(f"**{status_path}*")
+        job_b = SupplierRefreshJob.objects.create(
+            supplier=sup_a,
+            token="tok-b-1",  # noqa: S106
+            batch_id=batch_b,
+            status=SupplierRefreshJob.Status.RUNNING,
+        )
+        fail_mode = True
+
+        def handle_flaky(route):
+            if fail_mode:
+                route.fulfill(status=503, body="unavailable")
+                return
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(
+                    {
+                        "active_count": 1,
+                        "queued_count": 0,
+                        "running_count": 1,
+                        "batch": {
+                            "id": batch_b,
+                            "total": 2,
+                            "queued": 0,
+                            "running": 0,
+                            "succeeded": 2,
+                            "failed": 0,
+                            "done": 2,
+                        },
+                        "suppliers": [],
+                    }
+                ),
+            )
+
+        page.route(f"**{status_path}*", handle_flaky)
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_b}", wait_until="load")
+        retry_btn = page.locator("[data-supplier-poll-retry]")
+        for _ in range(20):
+            page.clock.run_for(11_000)
+            if retry_btn.is_visible():
+                break
+
+        banner = page.locator("[data-supplier-job-banner]")
+        expect(banner).to_have_attribute("data-tone", "attention")
+        expect(banner).to_contain_text("بررسی خودکار وضعیت متوقف شد")
+        expect(retry_btn).to_be_visible()
+
+        SupplierRefreshJob.objects.filter(pk=job_b.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED
+        )
+        fail_mode = False
+        with page.expect_navigation(wait_until="load"):
+            retry_btn.click()
+        assert f"batch={batch_b}" not in page.url
+    finally:
+        context.close()

@@ -4584,6 +4584,12 @@ msgstr "Supplier status overview"
 msgid "در حال بروزرسانی · %(done)s از %(total)s انجام شد"
 msgstr "Refreshing · %(done)s of %(total)s done"
 
+msgid "بررسی خودکار وضعیت متوقف شد."
+msgstr "Live status updates paused."
+
+msgid "بررسی دوباره"
+msgstr "Check again"
+
 msgid "دلار و تتر (USD / USDT)"
 msgstr "USD and USDT"
 

@@ -5,7 +5,7 @@
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div
   class="supplier-page"
-  {% if has_active_jobs %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% endif %}
+  {% if has_active_jobs %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% if batch_summary %} data-tracked-batch="{{ batch_summary.id }}"{% endif %}{% endif %}
 >
   {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
 
@@ -16,13 +16,14 @@
           <h2 id="supplier-offers-title">{% translate "همه‌ی پیشنهادهای تأمین‌کننده‌ها" %}</h2>
           <span class="supplier-chip">{{ total_items|panel_digits }} {% translate "پیشنهاد فعال" %}</span>
           {% if has_active_jobs %}
-            <span class="panel-pill" data-tone="progress" data-supplier-job-banner>
+            <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">
               {% if batch_summary %}
                 {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
               {% else %}
                 {% translate "بروزرسانی در حال اجرا" %}
               {% endif %}
             </span>
+            <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
           {% endif %}
         </div>
         <p class="supplier-disclosure">

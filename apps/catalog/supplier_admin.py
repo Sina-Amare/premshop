@@ -292,6 +292,8 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "showingPattern": gettext("نمایش %(shown)s از %(total)s محصول"),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
         "batchProgressPattern": gettext("در حال بروزرسانی · %(done)s از %(total)s انجام شد"),
+        "pollErrorText": gettext("بررسی خودکار وضعیت متوقف شد."),
+        "pollRetryLabel": gettext("بررسی دوباره"),
         "pickerAllLabel": gettext("همه‌ی تأمین‌کننده‌ها"),
         "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
         "itemUnit": gettext("محصول"),
@@ -558,7 +560,7 @@ def _supplier_card_data(
 def _status_url_and_batch(request: HttpRequest) -> tuple[str, dict[str, Any] | None]:
     batch = _batch_summary(request.GET.get("batch", ""))
     base_status = reverse("admin:catalog_product_supplier_status")
-    if batch is not None:
+    if batch is not None and (batch["queued"] + batch["running"] > 0):
         return f"{base_status}?{urlencode({'batch': batch['id']})}", batch
     return base_status, None
 

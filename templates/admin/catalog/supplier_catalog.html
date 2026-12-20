@@ -10,6 +10,7 @@
   data-total-items="{{ stats.total }}"
   data-base-url="{{ detail_url }}"
   data-supplier-freshness="{{ freshness }}"
+  data-supplier-key="{{ supplier_key }}"
   {% if active_job_status %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% endif %}
 >
   {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
@@ -41,7 +42,8 @@
                 {% endif %}
               </span>
               {% if active_job_label %}
-                <span class="panel-pill" data-tone="progress" data-supplier-job-banner>{{ active_job_label }}</span>
+                <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">{{ active_job_label }}</span>
+                <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
               {% endif %}
             </div>
             <div class="supplier-identity-facts">
