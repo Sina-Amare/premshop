@@ -1954,7 +1954,6 @@ def apply_supplier_price_approval(
     if promo_action not in {"keep", "update", "clear"}:
         raise ApprovalValidationError("invalid_promo_action", gettext("گزینه‌ی تخفیف معتبر نیست."))
 
-    ref = now or timezone.now()
     with transaction.atomic():
         # Strict global lock order: 1 -> 2 -> 4 -> 5 -> 6 -> 7
         settings_row = supplier_feed._get_or_create_locked_settings()
@@ -1982,6 +1981,9 @@ def apply_supplier_price_approval(
             .filter(plan_id=plan.pk)
             .order_by("priority", "pk")
         )
+        # Read the clock only after every lock is held so quote aging or promo boundaries
+        # crossed while waiting for locks are always caught.
+        ref = now or timezone.now()
         link = next((lnk for lnk in links if lnk.pk == snap["link_id"]), None)
         if (
             link is None

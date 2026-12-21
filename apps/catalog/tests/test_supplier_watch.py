@@ -1233,6 +1233,111 @@ def test_concurrent_two_supplier_refreshes_same_plan_deadlock_free(
     )
 
 
+@pytest.mark.django_db
+def test_price_approval_reads_clock_after_acquiring_locks(
+    owner_user: User, monkeypatch: Any
+) -> None:
+    """Freshness cutoff, promo boundaries, and price_confirmed_at use the post-lock clock."""
+    t0 = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+
+    # 1. Quote ages from 44m to 46m (> 45m cutoff) while waiting on locks -> refused.
+    plan_stale = _make_plan(slug="clk-stale", cost_price=2_000_000, sale_price=3_800_000)
+    _, item_stale = _make_supplier_and_item(
+        key="sup_clk1",
+        product_id="oclk1",
+        price="8.0000",
+        usd_price="8.0000",
+        fetched_at=t0 - timedelta(minutes=44),
+    )
+    lnk_stale = supplier_watch.add_plan_link(plan_stale.pk, item_stale.pk)
+    supplier_watch.verify_plan_link(lnk_stale.pk, user=owner_user)
+    lnk_stale = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(
+        pk=lnk_stale.pk
+    )
+    tok_stale = supplier_watch.build_approval_token(
+        plan_stale, lnk_stale, usdt_rate_toman=290_000, at=t0
+    )
+
+    clock = [t0]
+    monkeypatch.setattr(timezone, "now", lambda: clock[0])
+    orig_lock_settings = supplier_feed._get_or_create_locked_settings
+
+    def advance_by(delta: timedelta) -> Any:
+        def _hook() -> Any:
+            row = orig_lock_settings()
+            clock[0] = t0 + delta
+            return row
+
+        return _hook
+
+    monkeypatch.setattr(
+        supplier_feed, "_get_or_create_locked_settings", advance_by(timedelta(minutes=2))
+    )
+    with pytest.raises(supplier_watch.StaleApprovalError) as exc_stale:
+        supplier_watch.apply_supplier_price_approval(
+            token=tok_stale,
+            user=owner_user,
+            new_cost_price=Decimal(2_320_000),
+            new_sale_price=Decimal(3_900_000),
+        )
+    assert exc_stale.value.code == "quote_stale"
+    plan_stale.refresh_from_db()
+    assert plan_stale.sale_price == Decimal(3_800_000)
+
+    # 2. Scheduled promotion starts while waiting on locks -> refused as plan_changed.
+    clock[0] = t0
+    plan_promo = _make_plan(
+        slug="clk-promo",
+        cost_price=2_000_000,
+        sale_price=3_800_000,
+        promo_price=2_100_000,
+        promo_starts_at=t0 + timedelta(minutes=1),
+    )
+    _, item_promo = _make_supplier_and_item(
+        key="sup_clk2",
+        product_id="oclk2",
+        price="8.0000",
+        usd_price="8.0000",
+        fetched_at=t0 - timedelta(minutes=5),
+    )
+    lnk_promo = supplier_watch.add_plan_link(plan_promo.pk, item_promo.pk)
+    supplier_watch.verify_plan_link(lnk_promo.pk, user=owner_user)
+    lnk_promo = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(
+        pk=lnk_promo.pk
+    )
+    tok_promo = supplier_watch.build_approval_token(
+        plan_promo, lnk_promo, usdt_rate_toman=290_000, at=t0
+    )
+    monkeypatch.setattr(
+        supplier_feed, "_get_or_create_locked_settings", advance_by(timedelta(minutes=2))
+    )
+    with pytest.raises(supplier_watch.StaleApprovalError) as exc_promo:
+        supplier_watch.apply_supplier_price_approval(
+            token=tok_promo,
+            user=owner_user,
+            new_cost_price=Decimal(2_320_000),
+            new_sale_price=Decimal(3_900_000),
+        )
+    assert exc_promo.value.code == "plan_changed"
+    plan_promo.refresh_from_db()
+    assert plan_promo.sale_price == Decimal(3_800_000)
+
+    # 3. Nearby valid case: wait is 30s (quote still 44m30s <= 45m, promo inactive) -> succeeds.
+    clock[0] = t0
+    monkeypatch.setattr(
+        supplier_feed, "_get_or_create_locked_settings", advance_by(timedelta(seconds=30))
+    )
+    res = supplier_watch.apply_supplier_price_approval(
+        token=tok_stale,
+        user=owner_user,
+        new_cost_price=Decimal(2_320_000),
+        new_sale_price=Decimal(3_900_000),
+    )
+    assert res.plan.sale_price == Decimal(3_900_000)
+    assert res.plan.price_confirmed_at == t0 + timedelta(seconds=30)
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_0060_reversible_round_trip() -> None:
     executor = MigrationExecutor(connection)
