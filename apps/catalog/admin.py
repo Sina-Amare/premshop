@@ -22,7 +22,18 @@ from django.contrib.admin.actions import delete_selected
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
-from django.db.models import Case, IntegerField, Max, OuterRef, Q, QuerySet, Subquery, Value, When
+from django.db.models import (
+    Case,
+    IntegerField,
+    Max,
+    OuterRef,
+    Prefetch,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.http import Http404, HttpRequest, HttpResponse
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -50,6 +61,7 @@ from apps.catalog.models import (
     Category,
     PageRow,
     Plan,
+    PlanSupplierLink,
     Product,
     ProductQuestion,
     ProductSection,
@@ -319,6 +331,17 @@ def stock_levels(obj: Plan) -> str:
     return gettext("%(available)s تا مانده") % {"available": to_panel_digits(obj.stock_quantity)}
 
 
+def _fieldsets_with_linked_suppliers(fieldsets: Any) -> list[tuple[Any, dict[str, Any]]]:
+    result: list[tuple[Any, dict[str, Any]]] = []
+    for heading, raw_opts in fieldsets:
+        opts = cast(dict[str, Any], raw_opts)
+        fields = list(opts["fields"])
+        if "supplier_url" in fields and "linked_suppliers" not in fields:
+            fields = ["linked_suppliers", *fields]
+        result.append((heading, {**opts, "fields": fields}))
+    return result
+
+
 class PlanInline(StackedInline):
     model = Plan
     # The section on the product page; the plans list is «پلن‌ها و قیمت‌ها».
@@ -335,7 +358,38 @@ class PlanInline(StackedInline):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Plan]:
         # A row's title is the plan's name, which names its product (Plan.__str__).
-        return super().get_queryset(request).select_related("product")
+        qs = super().get_queryset(request).select_related("product")
+        if request.user.is_superuser:
+            from apps.catalog import supplier_watch_admin
+
+            qs = supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
+                "product__specs",
+                "product__sections",
+                Prefetch(
+                    "supplier_links",
+                    queryset=PlanSupplierLink.objects.select_related(
+                        "supplier_item", "supplier_item__supplier"
+                    ).order_by("priority", "id"),
+                ),
+            )
+        return qs
+
+    def get_readonly_fields(self, request: HttpRequest, obj: Any = None) -> list[str]:
+        fields = list(super().get_readonly_fields(request, obj))
+        if request.user.is_superuser and "linked_suppliers" not in fields:
+            fields.append("linked_suppliers")
+        return fields
+
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        if not request.user.is_superuser:
+            return self.fieldsets
+        return _fieldsets_with_linked_suppliers(self.fieldsets)
+
+    @admin.display(description=_("تأمین‌کننده‌های متصل"))
+    def linked_suppliers(self, obj: Plan) -> SafeString:
+        from apps.catalog import supplier_watch_admin
+
+        return supplier_watch_admin.render_plan_supply_inline_html(obj)
 
     fieldsets = [
         (
@@ -1171,8 +1225,68 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         with transaction.atomic():
             return delete_selected(self, request, queryset)
 
+    def get_list_display(self, request: HttpRequest) -> Any:
+        columns = list(super().get_list_display(request))
+        if request.user.is_superuser and "supply_source" not in columns:
+            columns.append("supply_source")
+        return columns
+
+    @admin.display(description=_("تأمین‌کننده"))
+    def supply_source(self, obj: Product) -> SafeString | str:
+        from apps.catalog import supplier_watch_admin
+
+        settings_row = supplier_watch_admin.watch_settings_from_obj(obj)
+        now = timezone.now()
+        linked_summaries = [
+            supplier_watch_admin.summarize_plan_links_light(
+                plan, list(plan.supplier_links.all()), settings_row=settings_row, now=now
+            )
+            for plan in obj.plans.all()
+        ]
+        connected = [s for s in linked_summaries if s["has_links"]]
+        if not connected:
+            return "—"
+        first = connected[0]
+        extra = ""
+        if len(connected) > 1:
+            extra = gettext(" (+%(count)s پلن)") % {"count": to_panel_digits(len(connected) - 1)}
+        elif first["backup_count"]:
+            extra = gettext(" (+%(count)s جایگزین)") % {
+                "count": to_panel_digits(first["backup_count"])
+            }
+        return format_html(
+            '<a href="{}" class="panel-supply-cell">'
+            '<span class="panel-supply-cell__name"><bdi>{}</bdi><bdi>{}</bdi></span>'
+            '<span class="panel-pill" data-tone="{}">{}</span>'
+            "</a>",
+            first["plan_watch_url"],
+            first["primary_label"],
+            extra,
+            first["status_tone"],
+            first["status_label"],
+        )
+
     def get_queryset(self, request: Any) -> Any:
-        return super().get_queryset(request).prefetch_related("plans")
+        qs = super().get_queryset(request)
+        if request.user.is_superuser:
+            from apps.catalog import supplier_watch_admin
+
+            return supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
+                Prefetch(
+                    "plans",
+                    queryset=Plan.objects.order_by("sort_order", "id").prefetch_related(
+                        "product__specs",
+                        "product__sections",
+                        Prefetch(
+                            "supplier_links",
+                            queryset=PlanSupplierLink.objects.select_related(
+                                "supplier_item", "supplier_item__supplier"
+                            ).order_by("priority", "id"),
+                        ),
+                    ),
+                )
+            )
+        return qs.prefetch_related("plans")
 
     def get_readonly_fields(self, request: HttpRequest, obj: Product | None = None) -> Any:
         fields = super().get_readonly_fields(request, obj)
@@ -1233,6 +1347,34 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         context["spec_titles"] = (
             ProductSpec.objects.order_by("title").values_list("title", flat=True).distinct()[:200]
         )
+        if request.user.is_superuser and obj is not None:
+            from apps.catalog import supplier_watch_admin
+
+            settings_row = supplier_watch_admin.watch_settings_from_obj(obj)
+            now = timezone.now()
+            plans = list(
+                Plan.objects.filter(product=obj)
+                .select_related("product")
+                .prefetch_related(
+                    "product__specs",
+                    "product__sections",
+                    Prefetch(
+                        "supplier_links",
+                        queryset=PlanSupplierLink.objects.select_related(
+                            "supplier_item", "supplier_item__supplier"
+                        ).order_by("priority", "id"),
+                    ),
+                )
+                .order_by("sort_order", "id")
+            )
+            context["product_supply_rows"] = [
+                supplier_watch_admin.build_plan_sourcing_panel(
+                    plan, list(plan.supplier_links.all()), settings_row=settings_row, now=now
+                )
+                for plan in plans
+            ]
+            context["supplier_directory_url"] = reverse("admin:catalog_product_supplier")
+            context["supplier_watch_url"] = reverse("admin:catalog_product_supplier_watch")
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def get_search_results(
@@ -1473,6 +1615,77 @@ class PlanAdmin(PreviewAdminMixin):
     def has_add_permission(self, request: HttpRequest) -> bool:
         # A plan with no product is meaningless; it is added on the product.
         return False
+
+    def get_list_display(self, request: HttpRequest) -> Any:
+        columns = list(super().get_list_display(request))
+        if request.user.is_superuser and "supply_source" not in columns:
+            columns.append("supply_source")
+        return columns
+
+    def get_readonly_fields(self, request: HttpRequest, obj: Any = None) -> list[str]:
+        fields = list(super().get_readonly_fields(request, obj))
+        if request.user.is_superuser and "linked_suppliers" not in fields:
+            fields.append("linked_suppliers")
+        return fields
+
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        if not request.user.is_superuser:
+            return self.fieldsets
+        return _fieldsets_with_linked_suppliers(self.fieldsets)
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Plan]:
+        qs = super().get_queryset(request)
+        if request.user.is_superuser:
+            from apps.catalog import supplier_watch_admin
+
+            qs = supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
+                "product__specs",
+                "product__sections",
+                Prefetch(
+                    "supplier_links",
+                    queryset=PlanSupplierLink.objects.select_related(
+                        "supplier_item", "supplier_item__supplier"
+                    ).order_by("priority", "id"),
+                ),
+            )
+        return qs
+
+    @admin.display(description=_("تأمین‌کننده"))
+    def supply_source(self, obj: Plan) -> SafeString | str:
+        from apps.catalog import supplier_watch_admin
+
+        settings_row = supplier_watch_admin.watch_settings_from_obj(obj)
+        summary = supplier_watch_admin.summarize_plan_links_light(
+            obj, list(obj.supplier_links.all()), settings_row=settings_row
+        )
+        if not summary["has_links"]:
+            return format_html(
+                '<a href="{}" class="panel-supply-cell panel-supply-cell--empty">{}</a>',
+                summary["plan_watch_url"],
+                gettext("متصل نشده"),
+            )
+        extra = (
+            gettext(" (+%(count)s جایگزین)") % {"count": to_panel_digits(summary["backup_count"])}
+            if summary["backup_count"]
+            else ""
+        )
+        return format_html(
+            '<a href="{}" class="panel-supply-cell">'
+            '<span class="panel-supply-cell__name"><bdi>{}</bdi><bdi>{}</bdi></span>'
+            '<span class="panel-pill" data-tone="{}">{}</span>'
+            "</a>",
+            summary["plan_watch_url"],
+            summary["primary_label"],
+            extra,
+            summary["status_tone"],
+            summary["status_label"],
+        )
+
+    @admin.display(description=_("تأمین‌کننده‌های متصل"))
+    def linked_suppliers(self, obj: Plan) -> SafeString:
+        from apps.catalog import supplier_watch_admin
+
+        return supplier_watch_admin.render_plan_supply_inline_html(obj)
 
     @admin.action(description=_("قیمت‌ها را امروز بررسی کردم"), permissions=["change"])
     def confirm_prices(self, request: HttpRequest, queryset: QuerySet[Plan]) -> None:

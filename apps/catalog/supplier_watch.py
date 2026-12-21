@@ -85,11 +85,11 @@ CATALOG_FAILURE_CODES = frozenset(
 )
 
 READING_LABELS: dict[str, Any] = {
-    "fresh_in_stock": _("موجود · تأییدشده"),
-    "fresh_manual": _("سفارشی / دستی · تأییدشده"),
-    "confirmed_oos": _("ناموجود قطعی"),
-    "inferred_oos": _("احتمالاً ناموجود · فهرست موجودی"),
-    "unknown": _("نامشخص"),
+    "fresh_in_stock": _("موجود"),
+    "fresh_manual": _("سفارشی / دستی"),
+    "confirmed_oos": _("ناموجود"),
+    "inferred_oos": _("احتمالاً ناموجود"),
+    "unknown": _("موجودی نامشخص"),
 }
 
 READING_TONES: dict[str, str] = {
@@ -114,10 +114,10 @@ USABILITY_REASON_LABELS: dict[str, Any] = {
     ),
     "incompatible_max_quantity": _("بیشترین سفارش تأمین‌کننده از حداکثر خرید این پلن کمتر است."),
     "insufficient_quantity": _("موجودی تأمین‌کننده از حداکثر خرید این پلن کمتر است."),
-    "unverified": _("هم‌خوانی این پیشنهاد با شرایط پلن هنوز تأیید نشده است."),
+    "unverified": _("هنوز تأیید نکرده‌اید که این پیشنهاد با شرایط پلن یکی است."),
     "offer_drifted": _("مشخصات پیشنهاد تأمین‌کننده پس از تأیید تغییر کرده است."),
     "promise_drifted": _("شرایط محصول یا پلن فروشگاه پس از تأیید تغییر کرده است."),
-    "incompatible_delivery": _("نوع تحویل یا اطلاعات موردنیاز پیشنهاد با این پلن هم‌خوانی ندارد."),
+    "incompatible_delivery": _("نوع تحویل یا اطلاعات موردنیاز این پیشنهاد با پلن یکی نیست."),
 }
 
 SUPPLY_STATE_LABELS: dict[str, Any] = dict(PlanWatchState.SupplyState.choices)
@@ -2131,7 +2131,7 @@ def apply_supplier_price_approval(
             raise StaleApprovalError(
                 "link_verification_invalidated",
                 gettext(
-                    "وضعیت تأیید این پیشنهاد تغییر کرده است. ابتدا هم‌خوانی را دوباره بررسی کنید."
+                    "وضعیت تأیید این تأمین‌کننده تغییر کرده است. ابتدا آن را دوباره بررسی و تأیید کنید."
                 ),
             )
 
@@ -2148,7 +2148,7 @@ def apply_supplier_price_approval(
             raise StaleApprovalError(
                 "link_verification_invalidated",
                 gettext(
-                    "هم‌خوانی این پیشنهاد دیگر معتبر نیست. پیش از تأیید قیمت، آن را دوباره تأیید کنید."
+                    "تأیید این تأمین‌کننده دیگر معتبر نیست. پیش از ثبت قیمت، آن را دوباره تأیید کنید."
                 ),
             )
         if not link_eval.usable:
@@ -2157,7 +2157,7 @@ def apply_supplier_price_approval(
                 first_reason,
                 str(
                     USABILITY_REASON_LABELS.get(
-                        first_reason, gettext("این پیشنهاد فعلاً قابل‌استفاده نیست.")
+                        first_reason, gettext("این تأمین‌کننده فعلاً در دسترس نیست.")
                     )
                 ),
             )

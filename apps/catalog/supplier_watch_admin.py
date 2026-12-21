@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.db.models import F, Q
+from django.db.models import F, Q, Subquery
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.safestring import SafeString
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
@@ -22,8 +25,200 @@ from apps.catalog.models import (
     Product,
     SupplierAlert,
     SupplierItem,
+    SupplierSettings,
 )
 from apps.core import formatting
+
+
+def annotate_watch_settings(qs: Any) -> Any:
+    """Attach singleton SupplierSettings fields via Subquery so lazy admin rendering stays O(1)."""
+    return qs.annotate(
+        _watch_usdt_rate=Subquery(
+            SupplierSettings.objects.filter(id=1).values("usdt_rate_toman")[:1]
+        ),
+        _watch_interval_minutes=Subquery(
+            SupplierSettings.objects.filter(id=1).values("watch_interval_minutes")[:1]
+        ),
+    )
+
+
+def watch_settings_from_obj(obj: Any) -> SupplierSettings:
+    if hasattr(obj, "_watch_interval_minutes"):
+        return SupplierSettings(
+            id=1,
+            usdt_rate_toman=getattr(obj, "_watch_usdt_rate", None),
+            watch_interval_minutes=getattr(obj, "_watch_interval_minutes", None) or 15,
+        )
+    return SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
+
+
+def summarize_plan_links_light(
+    plan: Plan,
+    links: Sequence[PlanSupplierLink],
+    *,
+    settings_row: SupplierSettings,
+    now: Any | None = None,
+) -> dict[str, Any]:
+    """Compact O(1) sourcing summary for Product and Plan admin changelist columns."""
+    ref = now or timezone.now()
+    plan_watch_url = reverse(
+        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
+    )
+    if not links:
+        return {
+            "has_links": False,
+            "primary_label": "",
+            "backup_count": 0,
+            "status_label": str(_("تأمین‌کننده متصل نشده")),
+            "status_tone": "neutral",
+            "plan_watch_url": plan_watch_url,
+        }
+    supply = supplier_watch.evaluate_plan_supply(
+        plan, links, watch_interval_minutes=settings_row.watch_interval_minutes, now=ref
+    )
+    primary = supply.link_evals[0]
+    if primary.usable:
+        status_label, status_tone = str(_("آماده")), "done"
+    elif supply.ready_backups:
+        status_label, status_tone = str(_("جایگزین آماده")), "attention"
+    elif any(ev.reasons == ("unverified",) for ev in supply.link_evals):
+        status_label, status_tone = str(_("در انتظار تأیید")), "attention"
+    elif any(
+        ev.verification_status in {"offer_drifted", "promise_drifted"} for ev in supply.link_evals
+    ):
+        status_label, status_tone = str(_("نیاز به تأیید دوباره")), "attention"
+    else:
+        status_label, status_tone = str(_("فعلاً در دسترس نیست")), "problem"
+    return {
+        "has_links": True,
+        "primary_label": primary.supplier.label,
+        "backup_count": len(supply.link_evals) - 1,
+        "status_label": status_label,
+        "status_tone": status_tone,
+        "plan_watch_url": plan_watch_url,
+    }
+
+
+def build_plan_sourcing_panel(
+    plan: Plan,
+    links: Sequence[PlanSupplierLink],
+    *,
+    settings_row: SupplierSettings,
+    now: Any | None = None,
+) -> dict[str, Any]:
+    """Detailed sourcing card context for Product and Plan change forms (O(1) on prefetched rows)."""
+    ref = now or timezone.now()
+    usdt_rate = (
+        int(settings_row.usdt_rate_toman) if settings_row.usdt_rate_toman is not None else None
+    )
+    ordered = list(links)
+    plan_watch_url = reverse(
+        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
+    )
+    if not ordered:
+        return {
+            "plan": plan,
+            "plan_watch_url": plan_watch_url,
+            "has_links": False,
+            "supply_label": str(_("تأمین‌کننده متصل نشده")),
+            "supply_tone": "neutral",
+            "estimated_cost_display": "",
+            "margin_toman_display": "",
+            "margin_is_loss": False,
+            "margin_tone": "neutral",
+            "unverified_count": 0,
+            "links": [],
+        }
+    supply = supplier_watch.evaluate_plan_supply(
+        plan, ordered, watch_interval_minutes=settings_row.watch_interval_minutes, now=ref
+    )
+    margin = supplier_watch.evaluate_plan_margin(
+        plan,
+        supply.margin_driving_eval,
+        usdt_rate_toman=usdt_rate,
+        at=ref,
+        active_codes=[],
+    )
+    link_entries: list[dict[str, Any]] = []
+    for idx, ev in enumerate(supply.link_evals):
+        item = ev.item
+        est = (
+            supplier_feed.estimate_toman(str(item.usd_equivalent_price), usdt_rate)
+            if item.usd_equivalent_price is not None and usdt_rate is not None
+            else None
+        )
+        if ev.usable:
+            status_label, status_tone = str(_("فعال")), "done"
+        elif ev.reasons == ("unverified",):
+            status_label, status_tone = str(_("در انتظار تأیید")), "attention"
+        elif ev.verification_status in {"offer_drifted", "promise_drifted"}:
+            status_label, status_tone = str(_("نیاز به تأیید دوباره")), "problem"
+        elif not item.is_active:
+            status_label, status_tone = str(_("حذف‌شده از تأمین‌کننده")), "problem"
+        elif ev.reading.state in {"confirmed_oos", "inferred_oos"}:
+            status_label, status_tone = (
+                str(supplier_watch.READING_LABELS[ev.reading.state]),
+                "problem",
+            )
+        else:
+            status_label, status_tone = str(_("فعلاً در دسترس نیست")), "problem"
+        link_entries.append(
+            {
+                "role_label": (
+                    gettext("اصلی")
+                    if ev.link.priority == 1
+                    else gettext("جایگزین %(num)s") % {"num": formatting.to_panel_digits(idx)}
+                ),
+                "supplier_label": ev.supplier.label,
+                "offer_name": item.name,
+                "price_display": supplier_feed.format_currency_amount(
+                    str(item.price_amount), item.price_currency
+                ),
+                "estimate_display": formatting.panel_toman(est) if est is not None else "",
+                "status_label": status_label,
+                "status_tone": status_tone,
+                "anchor_url": f"{plan_watch_url}#link-{ev.link.pk}",
+            }
+        )
+    unverified_count = sum(1 for ev in supply.link_evals if ev.verification_status != "verified")
+    return {
+        "plan": plan,
+        "plan_watch_url": plan_watch_url,
+        "has_links": True,
+        "supply_label": str(supplier_watch.SUPPLY_STATE_LABELS[supply.supply_state]),
+        "supply_tone": supplier_watch.SUPPLY_STATE_TONES[supply.supply_state],
+        "estimated_cost_display": (
+            formatting.panel_toman(margin.estimated_cost)
+            if margin.estimated_cost is not None
+            else ""
+        ),
+        "margin_toman_display": (
+            formatting.panel_toman(abs(margin.margin_toman))
+            if margin.margin_toman is not None
+            else ""
+        ),
+        "margin_is_loss": margin.margin_toman is not None and margin.margin_toman < 0,
+        "margin_tone": supplier_watch.MARGIN_STATE_TONES[margin.margin_state],
+        "unverified_count": unverified_count,
+        "links": link_entries,
+    }
+
+
+def render_plan_supply_inline_html(plan: Plan | None) -> SafeString:
+    """Render the owner-only supplier summary block inside PlanInline and PlanAdmin."""
+    if plan is None or plan.pk is None:
+        return render_to_string(
+            "admin/catalog/product/_plan_supply_inline.html",
+            {"unsaved": True},
+        )
+    settings_row = watch_settings_from_obj(plan)
+    links = list(plan.supplier_links.all())
+    summary = build_plan_sourcing_panel(plan, links, settings_row=settings_row)
+    return render_to_string(
+        "admin/catalog/product/_plan_supply_inline.html",
+        {"unsaved": False, "summary": summary},
+    )
+
 
 WATCH_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("all", _("همه‌ی پلن‌های متصل")),
@@ -377,6 +572,7 @@ def _build_plan_review_context(
     plan: Plan,
     *,
     selected_link_id: int | None = None,
+    just_linked_id: int | None = None,
     approval_error: str = "",
     submitted_form: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -449,12 +645,20 @@ def _build_plan_review_context(
             else None
         )
         ver_labels = {
-            "verified": (_("تأییدشده"), "done"),
-            "unverified": (_("تأییدنشده"), "attention"),
+            "verified": (
+                (_("فعال برای این پلن"), "done") if ev.usable else (_("تأییدشده"), "done")
+            ),
+            "unverified": (_("در انتظار تأیید شما"), "attention"),
             "offer_drifted": (_("مشخصات تأمین‌کننده تغییر کرده"), "problem"),
-            "promise_drifted": (_("شرایط فروشگاه تغییر کرده"), "problem"),
+            "promise_drifted": (_("شرایط پلن تغییر کرده"), "problem"),
         }
         ver_label, ver_tone = ver_labels[ev.verification_status]
+        state_pill_label = ""
+        state_pill_tone = ""
+        if ev.reasons == ("unverified",):
+            ver_label, ver_tone = _("آماده‌ی تأیید"), "attention"
+        elif not ev.usable and ev.verification_status == "verified":
+            state_pill_label, state_pill_tone = str(_("فعلاً در دسترس نیست")), "problem"
         link_cards.append(
             {
                 "eval": ev,
@@ -462,6 +666,7 @@ def _build_plan_review_context(
                 "item": item,
                 "supplier": sup,
                 "is_primary": ev.link.priority == 1,
+                "is_just_linked": just_linked_id is not None and ev.link.pk == just_linked_id,
                 "can_move_up": idx > 0,
                 "can_move_down": idx < len(supply.link_evals) - 1,
                 "role_label": (
@@ -488,6 +693,8 @@ def _build_plan_review_context(
                 ),
                 "ver_label": str(ver_label),
                 "ver_tone": ver_tone,
+                "state_pill_label": state_pill_label,
+                "state_pill_tone": state_pill_tone,
                 "reason_messages": [
                     str(supplier_watch.USABILITY_REASON_LABELS.get(code, code))
                     for code in ev.reasons
@@ -584,7 +791,11 @@ def _build_plan_review_context(
         "opts": Product._meta,
         "nav_tabs": supplier_admin._supplier_nav_tabs("watch"),
         "watch_overview_url": reverse("admin:catalog_product_supplier_watch"),
+        "product_admin_url": reverse("admin:catalog_product_change", args=[plan.product_id]),
         "plan_admin_url": reverse("admin:catalog_plan_change", args=[plan.pk]),
+        "has_unverified_links": any(
+            ev.verification_status != "verified" for ev in supply.link_evals
+        ),
         "plan": plan,
         "product": plan.product,
         "settings_row": settings_row,
@@ -659,8 +870,14 @@ def supplier_watch_plan_view(
         raise Http404
     raw_ref = request.GET.get("ref_link", "").strip()
     selected_link_id = int(raw_ref) if raw_ref.isascii() and raw_ref.isdigit() else None
+    raw_linked = request.GET.get("linked", "").strip()
+    just_linked_id = int(raw_linked) if raw_linked.isascii() and raw_linked.isdigit() else None
     context = _build_plan_review_context(
-        admin_instance, request, plan, selected_link_id=selected_link_id
+        admin_instance,
+        request,
+        plan,
+        selected_link_id=selected_link_id,
+        just_linked_id=just_linked_id,
     )
     return supplier_admin._private(
         render(request, "admin/catalog/supplier_watch_plan.html", context)
@@ -762,16 +979,32 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
     plan_id = int(raw_plan)
     item_id = int(raw_item)
     plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-    next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=plan_url)
+    raw_next = request.POST.get("next", "").strip()
+    next_url = supplier_admin._safe_return_url(raw_next, fallback=plan_url)
     try:
-        supplier_watch.add_plan_link(plan_id, item_id)
+        link = supplier_watch.add_plan_link(plan_id, item_id)
     except supplier_watch.WatchServiceError as exc:
         messages.error(request, exc.message)
     else:
-        messages.success(
-            request,
-            gettext("پیشنهاد به پلن متصل شد. برای فعال شدن در پایش، هم‌خوانی آن را تأیید کنید."),
-        )
+        supplier_label = link.supplier_item.supplier.label
+        if link.priority == 1:
+            messages.success(
+                request,
+                gettext(
+                    "«%(supplier)s» به‌عنوان تأمین‌کننده‌ی اصلی اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
+                )
+                % {"supplier": supplier_label},
+            )
+        else:
+            messages.success(
+                request,
+                gettext(
+                    "«%(supplier)s» به‌عنوان جایگزین اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
+                )
+                % {"supplier": supplier_label},
+            )
+        if not raw_next or next_url == plan_url:
+            next_url = f"{plan_url}?{urlencode({'linked': link.pk})}#link-{link.pk}"
     return supplier_admin._private(redirect(next_url))
 
 
@@ -801,7 +1034,7 @@ def supplier_watch_link_verify_view(
     except supplier_watch.WatchServiceError as exc:
         messages.error(request, exc.message)
     else:
-        messages.success(request, gettext("هم‌خوانی این پیشنهاد با شرایط پلن تأیید شد."))
+        messages.success(request, gettext("مشخصات این تأمین‌کننده برای پلن تأیید شد."))
     return supplier_admin._private(redirect(fallback))
 
 

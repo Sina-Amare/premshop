@@ -28,7 +28,7 @@ from django.utils.cache import patch_cache_control
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import supplier_feed
+from apps.catalog import supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -500,25 +500,39 @@ def _watch_link_context_for_items(
     if item_ids:
         links = (
             PlanSupplierLink.objects.filter(supplier_item_id__in=item_ids)
-            .select_related("plan", "plan__product")
-            .only(
-                "id",
-                "priority",
-                "supplier_item_id",
-                "plan_id",
-                "plan__title",
-                "plan__product__name",
-            )
+            .select_related("plan", "plan__product", "supplier_item")
+            .prefetch_related("plan__product__specs", "plan__product__sections")
             .order_by("priority", "id")
         )
         for lnk in links:
+            verification_label = ""
+            if lnk.verified_at is None:
+                verification_label = gettext("در انتظار تأیید")
+            elif lnk.verified_offer_fingerprint != supplier_watch.compute_offer_fingerprint(
+                lnk.supplier_item
+            ) or lnk.verified_promise_fingerprint != supplier_watch.compute_promise_fingerprint(
+                lnk.plan
+            ):
+                verification_label = gettext("نیاز به تأیید دوباره")
+            role_label = (
+                gettext("اصلی")
+                if lnk.priority == 1
+                else gettext("جایگزین %(num)s")
+                % {"num": formatting.to_panel_digits(lnk.priority - 1)}
+            )
             linked_by_item.setdefault(lnk.supplier_item_id, []).append(
                 {
                     "plan_id": lnk.plan_id,
                     "product_name": lnk.plan.product.name,
                     "plan_title": lnk.plan.title,
-                    "plan_url": reverse(
-                        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": lnk.plan_id}
+                    "role_label": role_label,
+                    "verification_label": verification_label,
+                    "plan_url": (
+                        reverse(
+                            "admin:catalog_product_supplier_watch_plan",
+                            kwargs={"plan_id": lnk.plan_id},
+                        )
+                        + f"#link-{lnk.pk}"
                     ),
                 }
             )
@@ -1523,7 +1537,12 @@ def supplier_catalog_view(
         decorated = _decorate_item(
             supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now)
         )
-        decorated["linked_plans"] = linked_by_item.get(obj.pk, [])
+        item_links = linked_by_item.get(obj.pk, [])
+        linked_ids = {lp["plan_id"] for lp in item_links}
+        decorated["linked_plans"] = item_links
+        decorated["available_watch_plans"] = [
+            p for p in watch_plan_choices if p["id"] not in linked_ids
+        ]
         filtered_items.append(decorated)
 
     base_params = {
@@ -1830,7 +1849,12 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         decorated = _decorate_item(
             supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now)
         )
-        decorated["linked_plans"] = linked_by_item.get(obj.pk, [])
+        item_links = linked_by_item.get(obj.pk, [])
+        linked_ids = {lp["plan_id"] for lp in item_links}
+        decorated["linked_plans"] = item_links
+        decorated["available_watch_plans"] = [
+            p for p in watch_plan_choices if p["id"] not in linked_ids
+        ]
         offers.append(decorated)
 
     base_url = reverse("admin:catalog_product_supplier_offers")
