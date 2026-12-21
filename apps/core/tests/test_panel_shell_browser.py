@@ -303,3 +303,101 @@ def test_palette_keeps_private_customer_results_out_of_local_storage_history(ope
     assert "09129998877" not in stored
     assert "private-history@example.test" not in stored
     assert "/accounts/user/" not in stored
+
+
+def test_palette_clear_resets_results_selection_and_discards_pending_response(open_panel):
+    """Clearing Ctrl+K resets rendered results and keyboard selection, and discards any
+    pending search response that arrives for the cleared term."""
+    User.objects.create_user("clear-palette@example.test", phone="09128887766")
+    page = open_panel("/admin/")
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+
+    page.keyboard.press("Control+k")
+    search = page.locator("#search-input-command")
+    expect(search).to_be_focused()
+    search.fill("09128887766")
+    hit = page.locator("#command-results-list a").first
+    expect(hit).to_be_visible()
+
+    # Move keyboard selection onto the first result, then clear via the clear button.
+    search.press("ArrowDown")
+    selected_before = page.evaluate(
+        "() => Alpine.$data(document.querySelector('[x-data=\"searchCommand()\"]')).currentIndex"
+    )
+    assert selected_before == 1
+
+    page.locator(".panel-command-clear").click()
+    expect(search).to_have_value("")
+    expect(page.locator("#command-results-list")).to_have_count(0)
+    state_after_clear = page.evaluate("""() => {
+        const d = Alpine.$data(document.querySelector('[x-data="searchCommand()"]'));
+        return { currentIndex: d.currentIndex, totalItems: d.totalItems, hasResponse: d.hasResponse };
+    }""")
+    assert state_after_clear["currentIndex"] == 0
+    assert state_after_clear["totalItems"] == 0
+    assert state_after_clear["hasResponse"] is False
+
+    # Pressing Enter after clearing must not navigate to the cleared item or throw a page error.
+    url_before_enter = page.url
+    search.press("Enter")
+    assert page.url == url_before_enter
+
+    # Pending response for a cleared term must be aborted and discarded if it resolves late
+    # (also proves re-entering the same query after clicking clear triggers a new search).
+    search_path = reverse("admin:search")
+    page.evaluate(f"""() => {{
+        window.__aborted = false;
+        const origOpen = XMLHttpRequest.prototype.open;
+        const origSend = XMLHttpRequest.prototype.send;
+        const origAbort = XMLHttpRequest.prototype.abort;
+        XMLHttpRequest.prototype.open = function(method, url, ...rest) {{
+            this.__isSearch = String(url).includes({search_path!r});
+            return origOpen.call(this, method, url, ...rest);
+        }};
+        XMLHttpRequest.prototype.abort = function() {{
+            if (this.__isSearch) {{
+                window.__aborted = true;
+                return; // Keep XHR deliverable so we also verify beforeSwap discards a late reply.
+            }}
+            return origAbort.call(this);
+        }};
+        XMLHttpRequest.prototype.send = function(body) {{
+            if (this.__isSearch) {{
+                const xhr = this;
+                window.__releaseSearchXhr = () => origSend.call(xhr, body);
+                return;
+            }}
+            return origSend.call(this, body);
+        }};
+    }}""")
+    page.route(
+        f"**{search_path}*",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=(
+                '<ul id="command-results-list"><li><a href="/admin/accounts/user/1/change/">'
+                "Late Stale Hit</a></li></ul>"
+                '<span id="command-results-note">1</span>'
+            ),
+        ),
+    )
+    search.fill("09128887766")
+    page.wait_for_function("() => typeof window.__releaseSearchXhr === 'function'", timeout=3_000)
+    # Clear the input via user input before the in-flight response delivers.
+    search.fill("")
+    assert page.evaluate("() => window.__aborted === true")
+    page.evaluate("() => window.__releaseSearchXhr()")
+    page.wait_for_timeout(200)
+
+    expect(search).to_have_value("")
+    expect(page.locator("#command-results-list")).to_have_count(0)
+    assert page.locator("#command-results").inner_text().strip() == ""
+    final_state = page.evaluate("""() => {
+        const d = Alpine.$data(document.querySelector('[x-data="searchCommand()"]'));
+        return { currentIndex: d.currentIndex, totalItems: d.totalItems };
+    }""")
+    assert final_state["currentIndex"] == 0
+    assert final_state["totalItems"] == 0
+    assert not errors, errors

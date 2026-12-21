@@ -4719,4 +4719,3 @@ msgstr "Current offers from"
 
 msgid "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
 msgstr "Previous offers are still active; you can retry this supplier."
-

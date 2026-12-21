@@ -30,21 +30,22 @@ the input itself, after the same half second.
                     id="search-input-command"
                     x-ref="searchInputCommand"
                     hx-indicator="#command-submit"
-                    x-on:keydown.escape.prevent="handleClear()"
+                    x-on:input="window.panelCommandInput && window.panelCommandInput($data)"
+                    x-on:keydown.escape.prevent="window.panelCommandClear ? window.panelCommandClear($data) : handleClear()"
                     x-on:keydown.arrow-down.prevent="nextItem()"
                     x-on:keydown.arrow-up.prevent="prevItem()"
-                    x-on:keydown.meta.enter.prevent="selectItem({% if command_show_history %}!(items && items[currentIndex - 1]?.querySelector('a')?.dataset.noHistory === '1'){% else %}false{% endif %}, true)"
-                    x-on:keydown.ctrl.enter.prevent="selectItem({% if command_show_history %}!(items && items[currentIndex - 1]?.querySelector('a')?.dataset.noHistory === '1'){% else %}false{% endif %}, true)"
+                    x-on:keydown.meta.enter.prevent="if (items && currentIndex > 0 && items[currentIndex - 1]) selectItem({% if command_show_history %}!(items[currentIndex - 1]?.querySelector('a')?.dataset.noHistory === '1'){% else %}false{% endif %}, true)"
+                    x-on:keydown.ctrl.enter.prevent="if (items && currentIndex > 0 && items[currentIndex - 1]) selectItem({% if command_show_history %}!(items[currentIndex - 1]?.querySelector('a')?.dataset.noHistory === '1'){% else %}false{% endif %}, true)"
                     x-on:keydown.meta.k.prevent="handleOpen()"
                     x-on:keydown.ctrl.k.prevent="handleOpen()"
-                    x-on:keydown.enter.prevent="if (!$event.metaKey && !$event.ctrlKey) selectItem({% if command_show_history %}!(items && items[currentIndex - 1]?.querySelector('a')?.dataset.noHistory === '1'){% else %}false{% endif %}, false)"
+                    x-on:keydown.enter.prevent="if (!$event.metaKey && !$event.ctrlKey && items && currentIndex > 0 && items[currentIndex - 1]) selectItem({% if command_show_history %}!(items[currentIndex - 1]?.querySelector('a')?.dataset.noHistory === '1'){% else %}false{% endif %}, false)"
                     hx-get="{% url "admin:search" %}"
                     hx-trigger="input changed delay:200ms"
                     hx-select="#command-results-list"
                     hx-select-oob="#command-results-note"
                     hx-target="#command-results">
 
-                <button type="button" class="panel-command-clear text-icon-action" aria-label="{% translate 'پاک کردن جستجو' %}" x-on:click="handleClear()">
+                <button type="button" class="panel-command-clear text-icon-action" aria-label="{% translate 'پاک کردن جستجو' %}" x-on:click="window.panelCommandClear ? window.panelCommandClear($data) : handleClear()">
                     <span class="material-symbols-outlined">close</span>
                 </button>
             </div>

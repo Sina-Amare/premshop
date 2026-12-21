@@ -164,3 +164,52 @@ def test_orders_live_search_updates_whole_queue_without_reload_or_losing_focus(
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_orders_live_search_shows_failure_and_enter_falls_back_to_form_submit(
+    browser, live_server, buyer, plan
+):
+    """If the background live-search request fails, Orders shows an inline error and pressing
+    Enter falls back cleanly to normal form submission."""
+    operator = User.objects.create_superuser("queue-fallback@example.test")
+    other = User.objects.create_user("other-fallback@example.test", phone="09127776655")
+    now = timezone.now()
+    target = make_order(buyer, plan, due_at=now + timedelta(hours=2))
+    make_order(other, plan, due_at=now + timedelta(hours=3))
+
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    listing = reverse("admin:orders_order_changelist")
+    try:
+
+        def fail_xhr(route):
+            if route.request.headers.get("x-requested-with") == "XMLHttpRequest":
+                route.fulfill(status=503, body="unavailable")
+                return
+            route.continue_()
+
+        page.route(f"**{listing}*", fail_xhr)
+        page.goto(live_server.url + listing)
+        expect(page.locator("#result_list tbody tr")).to_have_count(2)
+
+        search = page.locator("#searchbar")
+        search.click()
+        search.fill(str(target.order_number))
+
+        error_notice = page.locator("[data-orders-live-error]")
+        expect(error_notice).to_be_visible()
+        expect(error_notice).to_contain_text("جستجوی زنده انجام نشد")
+
+        # Pressing Enter falls back to normal GET form submission and loads the matching row.
+        with page.expect_navigation(wait_until="load"):
+            search.press("Enter")
+        assert f"q={target.order_number}" in page.url
+        expect(page.locator("#result_list tbody tr")).to_have_count(1)
+        assert not errors, errors
+    finally:
+        context.close()

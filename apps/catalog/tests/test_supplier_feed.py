@@ -3429,3 +3429,62 @@ class TestSupplierDirectoryRecovery:
         assert 'data-dir-status-trigger="attention"' in body
         assert by_key["shop_b"]["drop_review_url"] in body
         assert "بررسی و تأیید کاهش" in body
+
+    def test_status_endpoint_reads_consistent_job_snapshot_wallet_and_diff_chips(
+        self, client: Any, settings: Any, django_assert_num_queries: Any
+    ) -> None:
+        from datetime import timedelta
+        from decimal import Decimal
+
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierRefreshJob, SupplierSnapshot
+
+        self._configure_two_suppliers(settings)
+        owner = User.objects.create_superuser("consistent-status@example.test")
+        client.force_login(owner)
+        now = timezone.now()
+        snap = SupplierSnapshot.objects.create(
+            key="shop_a",
+            display_name="Wallet Shop",
+            item_count=3,
+            fetched_at=now,
+            wallet_balance_amount=Decimal("42.50"),
+            wallet_balance_currency="USD",
+            wallet_balance_updated_at=now,
+            wallet_error_code="wallet_timeout",
+            last_diff_summary={"price_drops": 2, "restocked": 1},
+        )
+        old_job = SupplierRefreshJob.objects.create(
+            supplier=snap,
+            token="tok-old",  # noqa: S106
+            status=SupplierRefreshJob.Status.FAILED,
+            error_code="timeout",
+            queued_at=now - timedelta(minutes=10),
+            finished_at=now - timedelta(minutes=9),
+        )
+        new_job = SupplierRefreshJob.objects.create(
+            supplier=snap,
+            token="tok-new",  # noqa: S106
+            status=SupplierRefreshJob.Status.SUCCEEDED,
+            queued_at=now - timedelta(minutes=1),
+            finished_at=now,
+        )
+
+        # Single atomic SQL query fetches snapshots + latest job together (plus session/auth + batch check).
+        with django_assert_num_queries(4):
+            resp = client.get(reverse("admin:catalog_product_supplier_status"))
+        assert resp.status_code == 200
+        payload = resp.json()
+        row = next(item for item in payload["suppliers"] if item["key"] == "shop_a")
+        assert row["job"]["id"] == new_job.pk
+        assert row["job"]["id"] != old_job.pk
+        assert row["job"]["status"] == SupplierRefreshJob.Status.SUCCEEDED
+        assert row["wallet_balance_display"] == "$42.50"
+        assert row["wallet_error_code"] == "wallet_timeout"
+        assert row["wallet_balance_updated_at_display"]
+        assert payload["overview"]["wallet_totals_display"] == "$42.50"
+        assert len(row["diff_chips"]) == 2
+        assert any("کاهش قیمت" in chip["label"] for chip in row["diff_chips"])
+        assert any("بازگشت به موجودی" in chip["label"] for chip in row["diff_chips"])

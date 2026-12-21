@@ -1582,3 +1582,339 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
     expect(row_b.locator("[data-supplier-job-pill]")).to_be_hidden()
     assert page.evaluate("window.__dirStayed === true")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+def test_single_retry_tracks_exact_job_ignores_late_status_and_survives_bulk_finish(
+    browser, live_server, settings, monkeypatch
+):
+    """A late status response for an older job must not stop tracking a new retry, and a bulk
+    batch finishing must not reload the page out from under an active individual retry."""
+    import json
+    from datetime import timedelta
+    from unittest.mock import MagicMock
+
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog import supplier_queue
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    settings.SUPPLIER_CONNECTIONS = {
+        "bulk_shop": {
+            "profile_key": "bulk_shop",
+            "adapter": "flat_catalog_v1",
+            "products_url": "https://example.invalid/bulk",
+            "balance_url": "",
+            "api_key": "k-bulk",
+            "api_secret": "",
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "catalog_mode": "full",
+            "default_currency": "USD",
+            "query_string": "",
+            "slot_id": "1",
+        },
+        "solo_shop": {
+            "profile_key": "solo_shop",
+            "adapter": "flat_catalog_v1",
+            "products_url": "https://example.invalid/solo",
+            "balance_url": "",
+            "api_key": "k-solo",
+            "api_secret": "",
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "catalog_mode": "full",
+            "default_currency": "USD",
+            "query_string": "",
+            "slot_id": "2",
+        },
+    }
+    now = timezone.now()
+    old_fetch = now - timedelta(hours=3)
+    batch_id = "d" * 32
+
+    snap_bulk = SupplierSnapshot.objects.create(
+        key="bulk_shop",
+        display_name="Bulk Shop",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=now - timedelta(minutes=2),
+    )
+    snap_solo = SupplierSnapshot.objects.create(
+        key="solo_shop",
+        display_name="Solo Retry Shop",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=now - timedelta(minutes=5),
+        last_error_code="timeout",
+        last_error_at=now - timedelta(minutes=5),
+    )
+    bulk_job = SupplierRefreshJob.objects.create(
+        supplier=snap_bulk,
+        token="tok-bulk-1",  # noqa: S106
+        batch_id=batch_id,
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+    old_solo_job = SupplierRefreshJob.objects.create(
+        supplier=snap_solo,
+        token="tok-solo-old",  # noqa: S106
+        status=SupplierRefreshJob.Status.FAILED,
+        error_code="timeout",
+        queued_at=now - timedelta(minutes=5),
+        finished_at=now - timedelta(minutes=4),
+    )
+
+    monkeypatch.setattr(supplier_queue, "execute_supplier_refresh_job", MagicMock())
+    operator = User.objects.create_superuser("exact-job@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(8_000)
+
+        status_path = reverse("admin:catalog_product_supplier_status")
+        status_phase = {"step": "stale_then_bulk_done"}
+
+        def handle_status(route):
+            resp = route.fetch()
+            data = json.loads(resp.text())
+            if status_phase["step"] == "stale_then_bulk_done":
+                # Simulate an older status response that reports old_solo_job (FAILED) while
+                # also reporting the bulk batch as completed.
+                data["batch"] = {
+                    "id": batch_id,
+                    "total": 1,
+                    "queued": 0,
+                    "running": 0,
+                    "succeeded": 1,
+                    "failed": 0,
+                    "done": 1,
+                }
+                for row in data["suppliers"]:
+                    if row["key"] == "solo_shop":
+                        row["job"] = {
+                            "id": old_solo_job.pk,
+                            "status": "failed",
+                            "label": "ناموفق",
+                            "error_code": "timeout",
+                            "error_message": "پاسخ از تأمین‌کننده دریافت نشد.",
+                        }
+                status_phase["step"] = "live"
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(data),
+            )
+
+        page.route(f"**{status_path}*", handle_status)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_id}", wait_until="load")
+        page.evaluate("window.__noReload = true")
+
+        # Start individual retry on solo_shop while the bulk batch is running.
+        solo_card = page.locator('[data-dir-item][data-supplier-key="solo_shop"]')
+        solo_card.locator("[data-supplier-retry-btn]").click()
+        expect(solo_card.locator("[data-supplier-job-pill]")).to_be_visible()
+
+        new_solo_job = SupplierRefreshJob.objects.filter(supplier=snap_solo).order_by("-id").first()
+        assert new_solo_job is not None and new_solo_job.pk > old_solo_job.pk
+
+        # Wait until the stale + bulk-finished status poll has been processed.
+        page.wait_for_function(
+            "() => !window.location.search.includes('batch=')",
+            timeout=6_000,
+        )
+        # Page must NOT have reloaded, and solo_shop must still be actively tracked (not falsely failed).
+        assert page.evaluate("window.__noReload === true")
+        expect(solo_card.locator("[data-supplier-job-pill]")).to_be_visible()
+        expect(solo_card.locator("[data-supplier-feedback]")).to_be_hidden()
+
+        # Now finish bulk_job and new_solo_job in DB; next poll must report solo_shop succeeded.
+        SupplierRefreshJob.objects.filter(pk=bulk_job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED, finished_at=timezone.now()
+        )
+        SupplierRefreshJob.objects.filter(pk=new_solo_job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED, finished_at=timezone.now()
+        )
+        snap_solo.last_error_code = ""
+        snap_solo.last_error_at = None
+        snap_solo.fetched_at = timezone.now()
+        snap_solo.refresh_token = ""
+        snap_solo.refresh_expires_at = None
+        snap_solo.save(
+            update_fields=[
+                "last_error_code",
+                "last_error_at",
+                "fetched_at",
+                "refresh_token",
+                "refresh_expires_at",
+            ]
+        )
+
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        assert page.evaluate("window.__noReload === true")
+    finally:
+        context.close()
+
+
+def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
+    browser, live_server, settings, monkeypatch
+):
+    """From an idle directory, three failed status polls expose a recheck action that resumes
+    checking the accepted job without creating another one, updates wallet/diff details on
+    completion, and clears stale rate-limit copy when retry unlocks."""
+    from datetime import timedelta
+    from decimal import Decimal
+    from unittest.mock import MagicMock
+
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog import supplier_queue
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    settings.SUPPLIER_CONNECTIONS = {
+        "wallet_shop": {
+            "profile_key": "wallet_shop",
+            "adapter": "flat_catalog_v1",
+            "products_url": "https://example.invalid/wallet",
+            "balance_url": "https://example.invalid/wallet/balance",
+            "api_key": "k-wallet",
+            "api_secret": "",
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "catalog_mode": "full",
+            "default_currency": "USD",
+            "query_string": "",
+            "slot_id": "1",
+        },
+        "rl_shop": {
+            "profile_key": "rl_shop",
+            "adapter": "flat_catalog_v1",
+            "products_url": "https://example.invalid/rl",
+            "balance_url": "",
+            "api_key": "k-rl",
+            "api_secret": "",
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "catalog_mode": "full",
+            "default_currency": "USD",
+            "query_string": "",
+            "slot_id": "2",
+        },
+    }
+    now = timezone.now()
+    snap_w = SupplierSnapshot.objects.create(
+        key="wallet_shop",
+        display_name="Wallet Recovery Shop",
+        item_count=1,
+        fetched_at=now - timedelta(hours=4),
+        last_attempted_at=now - timedelta(minutes=5),
+        last_error_code="timeout",
+        last_error_at=now - timedelta(minutes=5),
+        wallet_balance_amount=Decimal("10.00"),
+        wallet_balance_currency="USD",
+        wallet_balance_updated_at=now - timedelta(hours=4),
+        wallet_error_code="wallet_timeout",
+    )
+    SupplierSnapshot.objects.create(
+        key="rl_shop",
+        display_name="Short Limit Shop",
+        item_count=1,
+        fetched_at=now - timedelta(hours=4),
+        last_attempted_at=now - timedelta(minutes=2),
+        last_error_code="rate_limited",
+        last_error_at=now - timedelta(minutes=2),
+        retry_after_until=now + timedelta(seconds=2),
+    )
+    monkeypatch.setattr(supplier_queue, "execute_supplier_refresh_job", MagicMock())
+
+    operator = User.objects.create_superuser("idle-recover@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(8_000)
+
+        status_path = reverse("admin:catalog_product_supplier_status")
+        fail_status = {"enabled": True, "calls": 0}
+
+        def handle_status(route):
+            fail_status["calls"] += 1
+            if fail_status["enabled"]:
+                route.fulfill(status=503, body="unavailable")
+                return
+            route.continue_()
+
+        page.route(f"**{status_path}*", handle_status)
+        page.clock.install()
+
+        page.goto(live_server.url + reverse("admin:catalog_product_supplier"), wait_until="load")
+        # 1. Rate-limited supplier unlocks after 2s and clears the stale rate-limit message.
+        rl_card = page.locator('[data-dir-item][data-supplier-key="rl_shop"]')
+        expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
+        expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text("محدودیت نرخ")
+        page.clock.run_for(3_000)
+        expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_enabled()
+        expect(rl_card.locator("[data-supplier-next-hint]")).not_to_contain_text("محدودیت نرخ")
+        expect(rl_card.locator("[data-supplier-error-text]")).to_be_hidden()
+
+        # 2. Idle page starts retry on wallet_shop, then 3 status polls fail -> recovery control appears.
+        w_card = page.locator('[data-dir-item][data-supplier-key="wallet_shop"]')
+        expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("$10.00")
+        expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("آخرین بررسی ناموفق")
+        expect(page.locator("[data-overview-wallet-total]")).to_have_text("$10.00")
+
+        w_card.locator("[data-supplier-retry-btn]").click()
+        expect(w_card.locator("[data-supplier-job-pill]")).to_be_visible()
+        assert SupplierRefreshJob.objects.filter(supplier=snap_w).count() == 1
+
+        row_recheck = w_card.locator("[data-supplier-row-poll-retry]")
+        for _ in range(8):
+            page.clock.run_for(11_000)
+            if row_recheck.is_visible():
+                break
+        expect(row_recheck).to_be_visible()
+        expect(page.locator("[data-supplier-poll-retry]")).to_be_visible()
+
+        # Complete the existing job with updated wallet balance, cleared wallet error, and diff chips.
+        job_w = SupplierRefreshJob.objects.get(supplier=snap_w)
+        job_w.status = SupplierRefreshJob.Status.SUCCEEDED
+        job_w.finished_at = timezone.now()
+        job_w.save(update_fields=["status", "finished_at"])
+        snap_w.last_error_code = ""
+        snap_w.last_error_at = None
+        snap_w.fetched_at = timezone.now()
+        snap_w.wallet_balance_amount = Decimal("88.25")
+        snap_w.wallet_balance_currency = "USD"
+        snap_w.wallet_balance_updated_at = timezone.now()
+        snap_w.wallet_error_code = ""
+        snap_w.last_diff_summary = {"price_drops": 3, "restocked": 1}
+        snap_w.refresh_token = ""
+        snap_w.refresh_expires_at = None
+        snap_w.save()
+
+        fail_status["enabled"] = False
+        row_recheck.click()
+        expect(w_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        # Must NOT have created a second refresh job.
+        assert SupplierRefreshJob.objects.filter(supplier=snap_w).count() == 1
+        # Wallet balance, cleared wallet error, wallet total KPI, and diff chips are all refreshed.
+        expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("$88.25")
+        expect(w_card.locator("[data-supplier-wallet-cell]")).not_to_contain_text(
+            "آخرین بررسی ناموفق"
+        )
+        expect(page.locator("[data-overview-wallet-total]")).to_have_text("$88.25")
+        expect(w_card.locator("[data-supplier-diff-chips]")).to_be_visible()
+        expect(w_card.locator("[data-supplier-diff-chips]")).to_contain_text("کاهش قیمت")
+    finally:
+        context.close()

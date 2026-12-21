@@ -237,6 +237,25 @@ document.addEventListener('DOMContentLoaded', () => {
     clearBtn.hidden = !input.value.trim();
   };
 
+  const errorBanner = document.createElement('p');
+  errorBanner.className = 'order-live-search-error';
+  errorBanner.setAttribute('data-orders-live-error', '');
+  errorBanner.setAttribute('role', 'alert');
+  errorBanner.setAttribute('aria-live', 'assertive');
+  errorBanner.hidden = true;
+  form.after(errorBanner);
+
+  const showLiveError = () => {
+    errorBanner.textContent = isPersian
+      ? 'جستجوی زنده انجام نشد. برای بارگذاری کامل نتایج، Enter را بزنید.'
+      : 'Live search failed. Press Enter to reload with this search.';
+    errorBanner.hidden = false;
+  };
+  const hideLiveError = () => {
+    errorBanner.textContent = '';
+    errorBanner.hidden = true;
+  };
+
   let debounceTimer = null;
   let controller = null;
   let requestSeq = 0;
@@ -277,11 +296,19 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         signal: controller ? controller.signal : undefined,
       });
-      if (seq !== requestSeq || !resp.ok) return;
+      if (seq !== requestSeq) return;
+      if (!resp.ok) {
+        showLiveError();
+        return;
+      }
       const html = await resp.text();
       if (seq !== requestSeq) return;
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      if (!doc.querySelector('[data-orders-live-results]')) return;
+      if (!doc.querySelector('[data-orders-live-results]')) {
+        showLiveError();
+        return;
+      }
+      hideLiveError();
       swapRegions(doc);
       try {
         if (pushHistory) window.history.pushState(null, '', targetUrl);
@@ -289,8 +316,10 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch {
         // Ignore history restrictions.
       }
-    } catch {
-      // Aborted or network failure; native form submit remains available.
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      if (err && err.name === 'AbortError') return;
+      showLiveError();
     } finally {
       if (seq === requestSeq) form.removeAttribute('aria-busy');
     }
@@ -306,13 +335,17 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   input.addEventListener('input', () => scheduleSearch(250));
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
+  // Let Enter fall back to normal form submission after cancelling any pending live fetch.
+  form.addEventListener('submit', () => {
     if (debounceTimer !== null) {
       window.clearTimeout(debounceTimer);
       debounceTimer = null;
     }
-    fetchAndSwap(buildUrl(input.value), { pushHistory: false });
+    if (controller) {
+      controller.abort();
+      controller = null;
+    }
+    hideLiveError();
   });
   clearBtn.addEventListener('click', () => {
     input.value = '';

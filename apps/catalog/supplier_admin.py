@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -11,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import (
     Http404,
     HttpRequest,
@@ -314,6 +315,11 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "retryNetworkError": gettext("ارتباط با سرور برای شروع بروزرسانی برقرار نشد."),
         "retryAfterPattern": gettext("امکان تلاش مجدد از %(when)s"),
         "retryCountdownPattern": gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر."),
+        "retryReadyHint": gettext(
+            "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
+        ),
+        "walletFailedLabel": gettext("آخرین بررسی ناموفق (موجودی قبلی)"),
+        "walletUnavailableLabel": gettext("در دسترس نیست"),
         "english": formatting.panel_is_english(),
         "maxRate": supplier_feed.SupplierSnapshot.MAX_USDT_RATE_TOMAN,
     }
@@ -713,6 +719,7 @@ def _supplier_card_data(
         **recovery,
         "diff_chips": _diff_chips(snapshot.last_diff_summary),
         "api_connected": api_connected,
+        "active_job_id": active_job.pk if active_job is not None else "",
         "active_job_status": active_job.status if active_job is not None else "",
         "active_job_label": (
             str(JOB_STATUS_LABELS.get(active_job.status, "")) if active_job is not None else ""
@@ -1043,10 +1050,19 @@ def _serialize_status_supplier(
         "wallet_balance_updated_at": (
             snap.wallet_balance_updated_at.isoformat() if snap.wallet_balance_updated_at else None
         ),
+        "wallet_balance_updated_at_display": (
+            formatting.panel_moment(snap.wallet_balance_updated_at)
+            if snap.wallet_balance_updated_at
+            else ""
+        ),
         "wallet_checked_at": (
             snap.wallet_checked_at.isoformat() if snap.wallet_checked_at else None
         ),
         "wallet_error_code": snap.wallet_error_code,
+        "wallet_error_message": (
+            supplier_feed.error_message(snap.wallet_error_code) if snap.wallet_error_code else ""
+        ),
+        "diff_chips": _diff_chips(snap.last_diff_summary),
         "job": (
             {
                 "id": job.pk,
@@ -1065,7 +1081,10 @@ def _serialize_status_supplier(
     }
 
 
-def _status_overview_counts(payload_suppliers: list[dict[str, Any]]) -> dict[str, int]:
+def _status_overview_counts(
+    payload_suppliers: list[dict[str, Any]],
+    snapshots: Sequence[SupplierSnapshot],
+) -> dict[str, Any]:
     configured_keys = supplier_feed.list_configured_keys()
     existing_keys = {row["key"] for row in payload_suppliers}
     pending_count = sum(1 for key in configured_keys if key not in existing_keys)
@@ -1085,7 +1104,23 @@ def _status_overview_counts(payload_suppliers: list[dict[str, Any]]) -> dict[str
         ),
         "total_offers": sum(int(row["item_count"]) for row in payload_suppliers),
         "total_available": sum(int(row["available_count"]) for row in payload_suppliers),
+        "wallet_totals_display": supplier_feed.aggregate_wallet_balances(snapshots),
     }
+
+
+def _job_from_annotated_snapshot(snap: SupplierSnapshot) -> SupplierRefreshJob | None:
+    job_id = getattr(snap, "_latest_job_id", None)
+    queued_at = getattr(snap, "_latest_job_queued_at", None)
+    if job_id is None or queued_at is None:
+        return None
+    return SupplierRefreshJob(
+        id=job_id,
+        supplier_id=snap.pk,
+        status=getattr(snap, "_latest_job_status", ""),
+        error_code=getattr(snap, "_latest_job_error_code", "") or "",
+        queued_at=queued_at,
+        finished_at=getattr(snap, "_latest_job_finished_at", None),
+    )
 
 
 def supplier_refresh_one_view(
@@ -1126,7 +1161,7 @@ def supplier_refresh_one_view(
     if wants_json:
         now = timezone.now()
         snap = (
-            SupplierSnapshot.objects.defer("avatar_data", "items", "notes", "last_diff_summary")
+            SupplierSnapshot.objects.defer("avatar_data", "items", "notes")
             .annotate(
                 _active_count=Count("catalog_items", filter=Q(catalog_items__is_active=True)),
                 _avail_count=Count(
@@ -1206,8 +1241,16 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
     now = timezone.now()
+    # Read batch summary before the atomic snapshot+job query so a completed batch never
+    # pairs with older supplier snapshots under READ COMMITTED.
+    batch = _batch_summary(request.GET.get("batch", ""))
+    latest_job_qs = SupplierRefreshJob.objects.filter(supplier_id=OuterRef("pk")).order_by(
+        "-queued_at", "-id"
+    )
+    # Single SQL statement reads each SupplierSnapshot, its active counts, and its latest job
+    # from one MVCC snapshot so a terminal job is never reported alongside an older snapshot.
     snapshots = list(
-        SupplierSnapshot.objects.defer("avatar_data", "items", "notes", "last_diff_summary")
+        SupplierSnapshot.objects.defer("avatar_data", "items", "notes")
         .annotate(
             _active_count=Count("catalog_items", filter=Q(catalog_items__is_active=True)),
             _avail_count=Count(
@@ -1217,28 +1260,26 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
                     catalog_items__stock_status__in=["in_stock", "manual"],
                 ),
             ),
+            _latest_job_id=Subquery(latest_job_qs.values("pk")[:1]),
+            _latest_job_status=Subquery(latest_job_qs.values("status")[:1]),
+            _latest_job_error_code=Subquery(latest_job_qs.values("error_code")[:1]),
+            _latest_job_queued_at=Subquery(latest_job_qs.values("queued_at")[:1]),
+            _latest_job_finished_at=Subquery(latest_job_qs.values("finished_at")[:1]),
         )
         .order_by("sort_order", "id")
     )
-    latest_jobs = {
-        row.supplier_id: row
-        for row in SupplierRefreshJob.objects.order_by("supplier_id", "-queued_at", "-id").distinct(
-            "supplier_id"
-        )
-    }
     queued_count = 0
     running_count = 0
     payload_suppliers: list[dict[str, Any]] = []
     for snap in snapshots:
-        job = latest_jobs.get(snap.pk)
+        job = _job_from_annotated_snapshot(snap)
         if job is not None:
             if job.status == SupplierRefreshJob.Status.QUEUED:
                 queued_count += 1
             elif job.status == SupplierRefreshJob.Status.RUNNING:
                 running_count += 1
         payload_suppliers.append(_serialize_status_supplier(snap, job=job, now=now))
-    batch = _batch_summary(request.GET.get("batch", ""))
-    overview = _status_overview_counts(payload_suppliers)
+    overview = _status_overview_counts(payload_suppliers, snapshots)
     return _private(
         JsonResponse(
             {

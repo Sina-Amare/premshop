@@ -23,16 +23,21 @@
           <span class="supplier-chip">
             {{ supplier_count|panel_digits }} {% translate "تأمین‌کننده" %}
           </span>
-          {% if has_active_jobs %}
-            <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">
-              {% if batch_summary %}
-                {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
-              {% else %}
-                {% translate "بروزرسانی در حال اجرا" %}
-              {% endif %}
-            </span>
-            <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
-          {% endif %}
+          <span
+            class="panel-pill"
+            data-tone="progress"
+            data-supplier-job-banner
+            role="status"
+            aria-live="polite"
+            {% if not has_active_jobs %}hidden{% endif %}
+          >
+            {% if batch_summary %}
+              {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
+            {% elif has_active_jobs %}
+              {% translate "بروزرسانی در حال اجرا" %}
+            {% endif %}
+          </span>
+          <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
         </div>
         <p class="supplier-disclosure">
           {% translate "هر تأمین‌کننده را باز کنید تا فهرست محصول‌هایش را ببینید، یا از بخش همه‌ی پیشنهادها همه را کنار هم بررسی کنید. بروزرسانی‌ها در صف جداگانه‌ی پس‌زمینه اجرا می‌شوند." %}
@@ -95,12 +100,10 @@
           <dd class="supplier-stat--info" data-overview-count="total_offers">{{ overview.total_offers|panel_digits }}</dd>
           <span class="supplier-stat-sub"><span data-overview-count="total_available">{{ overview.total_available|panel_digits }}</span> {% translate "در دسترس" %}</span>
         </div>
-        {% if overview.wallet_totals_display %}
-          <div class="supplier-stat-card supplier-stat-card--wallet">
-            <dt>{% translate "مجموع موجودی کیف پول" %}</dt>
-            <dd dir="ltr" class="supplier-stat-wallet">{{ overview.wallet_totals_display }}</dd>
-          </div>
-        {% endif %}
+        <div class="supplier-stat-card supplier-stat-card--wallet" data-overview-wallet-card{% if not overview.wallet_totals_display %} hidden{% endif %}>
+          <dt>{% translate "مجموع موجودی کیف پول" %}</dt>
+          <dd dir="ltr" class="supplier-stat-wallet" data-overview-wallet-total>{{ overview.wallet_totals_display }}</dd>
+        </div>
       </dl>
     {% endif %}
 
@@ -213,6 +216,7 @@
           data-name="{{ sup.label }}"
           data-error="{% if sup.has_error %}1{% else %}0{% endif %}"
           data-order="{{ sup.index }}"
+          data-active-job-id="{{ sup.active_job_id }}"
         >
           <div class="supplier-dir-card__top">
             <div class="supplier-dir-card__identity">
@@ -278,24 +282,22 @@
                 {{ sup.fetched_at_display }}
               </dd>
             </div>
-            {% if sup.wallet_balance_display or sup.wallet_error_code %}
-              <div>
-                <dt>{% translate "موجودی کیف پول" %}</dt>
-                <dd>
-                  {% if sup.wallet_balance_display %}
-                    <span dir="ltr">{{ sup.wallet_balance_display }}</span>
-                    {% if sup.wallet_error_code %}
-                      <span class="panel-pill" data-tone="attention">{% translate "آخرین بررسی ناموفق (موجودی قبلی)" %}</span>
-                    {% endif %}
-                    {% if sup.wallet_balance_updated_at %}
-                      <span class="supplier-sold">{{ sup.wallet_balance_updated_at|panel_when }}</span>
-                    {% endif %}
-                  {% else %}
-                    <span class="panel-pill" data-tone="attention">{% translate "در دسترس نیست" %}</span>
+            <div data-supplier-wallet-row{% if not sup.wallet_balance_display and not sup.wallet_error_code %} hidden{% endif %}>
+              <dt>{% translate "موجودی کیف پول" %}</dt>
+              <dd data-supplier-wallet-cell>
+                {% if sup.wallet_balance_display %}
+                  <span dir="ltr">{{ sup.wallet_balance_display }}</span>
+                  {% if sup.wallet_error_code %}
+                    <span class="panel-pill" data-tone="attention">{% translate "آخرین بررسی ناموفق (موجودی قبلی)" %}</span>
                   {% endif %}
-                </dd>
-              </div>
-            {% endif %}
+                  {% if sup.wallet_balance_updated_at %}
+                    <span class="supplier-sold">{{ sup.wallet_balance_updated_at|panel_when }}</span>
+                  {% endif %}
+                {% elif sup.wallet_error_code %}
+                  <span class="panel-pill" data-tone="attention">{% translate "در دسترس نیست" %}</span>
+                {% endif %}
+              </dd>
+            </div>
           </dl>
 
           <div class="supplier-recovery-box" data-supplier-recovery{% if not sup.needs_recovery_box %} hidden{% endif %}>
@@ -310,15 +312,16 @@
             </div>
             <p class="supplier-recovery-hint" data-supplier-next-hint{% if not sup.next_action_hint %} hidden{% endif %}>{{ sup.next_action_hint }}</p>
           </div>
-          <p class="supplier-inline-feedback" data-supplier-feedback role="status" aria-live="polite" hidden></p>
+          <div class="supplier-inline-feedback-row">
+            <p class="supplier-inline-feedback" data-supplier-feedback role="status" aria-live="polite" hidden></p>
+            <button type="button" class="supplier-link-btn" data-supplier-row-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
+          </div>
 
-          {% if sup.diff_chips %}
-            <div class="supplier-diff-chips">
-              {% for chip in sup.diff_chips %}
-                <span class="panel-pill" data-tone="{{ chip.tone }}">{{ chip.label }}</span>
-              {% endfor %}
-            </div>
-          {% endif %}
+          <div class="supplier-diff-chips" data-supplier-diff-chips{% if not sup.diff_chips %} hidden{% endif %}>
+            {% for chip in sup.diff_chips %}
+              <span class="panel-pill" data-tone="{{ chip.tone }}">{{ chip.label }}</span>
+            {% endfor %}
+          </div>
 
           {% if sup.notes %}
             <p class="supplier-dir-notes" dir="auto">{{ sup.notes }}</p>
@@ -349,6 +352,7 @@
                   type="submit"
                   class="supplier-btn supplier-btn--secondary"
                   data-supplier-retry-btn
+                  {% if sup.wait_reason %}data-wait-reason="{{ sup.wait_reason }}"{% endif %}
                   {% if sup.wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ sup.wait_seconds }}" disabled{% elif sup.active_job_status %}disabled{% endif %}
                 >{{ sup.next_action_label|default:_("بروزرسانی") }}</button>
               </form>
@@ -383,6 +387,7 @@
                 data-name="{{ sup.label }}"
                 data-error="{% if sup.has_error %}1{% else %}0{% endif %}"
                 data-order="{{ sup.index }}"
+                data-active-job-id="{{ sup.active_job_id }}"
               >
                 <td>
                   <div class="supplier-table-identity">
@@ -417,13 +422,23 @@
                     </p>
                     <p class="supplier-table-hint" data-supplier-next-hint{% if not sup.next_action_hint %} hidden{% endif %}>{{ sup.next_action_hint }}</p>
                   </div>
-                  <p class="supplier-inline-feedback" data-supplier-feedback role="status" aria-live="polite" hidden></p>
+                  <div class="supplier-inline-feedback-row">
+                    <p class="supplier-inline-feedback" data-supplier-feedback role="status" aria-live="polite" hidden></p>
+                    <button type="button" class="supplier-link-btn" data-supplier-row-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
+                  </div>
                 </td>
                 <td class="supplier-table-num" data-supplier-items-cell>
                   {{ sup.item_count|panel_digits }}{% if sup.available_count %} <span class="supplier-sold">({{ sup.available_count|panel_digits }})</span>{% endif %}
                 </td>
-                <td dir="ltr" class="supplier-table-num">
-                  {% if sup.wallet_balance_display %}{{ sup.wallet_balance_display }}{% else %}-{% endif %}
+                <td dir="ltr" class="supplier-table-num" data-supplier-wallet-cell>
+                  {% if sup.wallet_balance_display %}
+                    <span>{{ sup.wallet_balance_display }}</span>
+                    {% if sup.wallet_error_code %}
+                      <span class="panel-pill" data-tone="attention" dir="rtl">{% translate "آخرین بررسی ناموفق (موجودی قبلی)" %}</span>
+                    {% endif %}
+                  {% elif sup.wallet_error_code %}
+                    <span class="panel-pill" data-tone="attention" dir="rtl">{% translate "در دسترس نیست" %}</span>
+                  {% else %}-{% endif %}
                 </td>
                 <td data-supplier-fetched-cell>
                   {{ sup.fetched_at_display }}
@@ -452,6 +467,7 @@
                           type="submit"
                           class="supplier-link-btn"
                           data-supplier-retry-btn
+                          {% if sup.wait_reason %}data-wait-reason="{{ sup.wait_reason }}"{% endif %}
                           {% if sup.wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ sup.wait_seconds }}" disabled{% elif sup.active_job_status %}disabled{% endif %}
                         >{{ sup.next_action_label|default:_("بروزرسانی") }}</button>
                       </form>
