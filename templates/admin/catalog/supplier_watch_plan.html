@@ -350,6 +350,8 @@
 
                 <form method="post" action="{{ card.verify_url }}" class="watch-verify-form">
                   {% csrf_token %}
+                  <input type="hidden" name="expected_offer_fingerprint" value="{{ card.eval.current_offer_fingerprint }}">
+                  <input type="hidden" name="expected_promise_fingerprint" value="{{ card.eval.current_promise_fingerprint }}">
                   <div class="supplier-filter-field">
                     <label for="verify-note-{{ card.link.pk }}">{% translate "یادداشت بررسی (اختیاری)" %}</label>
                     <input

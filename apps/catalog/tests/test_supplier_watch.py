@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import uuid
 from datetime import timedelta
@@ -1336,6 +1337,89 @@ def test_price_approval_reads_clock_after_acquiring_locks(
     )
     assert res.plan.sale_price == Decimal(3_900_000)
     assert res.plan.price_confirmed_at == t0 + timedelta(seconds=30)
+
+
+@pytest.mark.django_db
+def test_verification_rejects_stale_offer_or_promise_fingerprints_on_submit(
+    client: Any, owner_user: User
+) -> None:
+    """Verification binds reviewed offer and promise fingerprints and rejects mid-review edits."""
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(slug="ver-race-plan")
+    _, item = _make_supplier_and_item(
+        key="sup_vr2",
+        product_id="ovr2",
+        description="Full 28-day warranty including Codex.",
+    )
+    lnk = supplier_watch.add_plan_link(plan.pk, item.pk)
+    client.force_login(owner_user)
+
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
+    verify_url = reverse(
+        "admin:catalog_product_supplier_watch_link_verify", kwargs={"link_id": lnk.pk}
+    )
+
+    def read_fps() -> tuple[str, str]:
+        resp = client.get(plan_url)
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        m_offer = re.search(r'name="expected_offer_fingerprint"\s+value="([0-9a-f]{64})"', body)
+        m_prom = re.search(r'name="expected_promise_fingerprint"\s+value="([0-9a-f]{64})"', body)
+        assert m_offer is not None and m_prom is not None
+        return m_offer.group(1), m_prom.group(1)
+
+    offer_fp1, prom_fp1 = read_fps()
+
+    # 1. Supplier warranty fine print changes after page load -> POST with old hash is refused.
+    item.description = "28-day warranty only for account death; Codex excluded."
+    item.save(update_fields=["description"])
+    client.post(
+        verify_url,
+        {
+            "verification_note": "checked",
+            "expected_offer_fingerprint": offer_fp1,
+            "expected_promise_fingerprint": prom_fp1,
+        },
+    )
+    lnk.refresh_from_db()
+    assert lnk.verified_at is None
+
+    # 2. Reload gets updated offer hash; now shop promise changes before submit -> refused.
+    offer_fp2, prom_fp2 = read_fps()
+    assert offer_fp2 != offer_fp1
+    plan.product.refund_note = "تعویض تا پایان دوره برای همه‌ی خطاها."
+    plan.product.save(update_fields=["refund_note"])
+    client.post(
+        verify_url,
+        {
+            "verification_note": "checked",
+            "expected_offer_fingerprint": offer_fp2,
+            "expected_promise_fingerprint": prom_fp2,
+        },
+    )
+    lnk.refresh_from_db()
+    assert lnk.verified_at is None
+
+    # 3. Missing fingerprint fields are also rejected.
+    client.post(verify_url, {"verification_note": "checked"})
+    lnk.refresh_from_db()
+    assert lnk.verified_at is None
+
+    # 4. Nearby valid case: fresh reload with matching fingerprints succeeds.
+    offer_fp3, prom_fp3 = read_fps()
+    assert prom_fp3 != prom_fp2
+    client.post(
+        verify_url,
+        {
+            "verification_note": "reviewed updated terms",
+            "expected_offer_fingerprint": offer_fp3,
+            "expected_promise_fingerprint": prom_fp3,
+        },
+    )
+    lnk.refresh_from_db()
+    assert lnk.verified_at is not None
+    assert lnk.verified_offer_fingerprint == offer_fp3
+    assert lnk.verified_promise_fingerprint == prom_fp3
 
 
 @pytest.mark.django_db(transaction=True)

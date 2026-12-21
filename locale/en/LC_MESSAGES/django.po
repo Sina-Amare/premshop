@@ -5457,3 +5457,9 @@ msgstr "A scheduled promotion on this plan is below the current estimated cost. 
 
 msgid "مبلغ قیمت را به صورت عدد صحیح مثبت وارد کنید."
 msgstr "Enter the price as a positive whole number."
+
+msgid "مشخصات پیشنهاد تأمین‌کننده از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "Supplier offer terms changed since the page was opened. Reload the page."
+
+msgid "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "Product or plan terms changed since the page was opened. Reload the page."

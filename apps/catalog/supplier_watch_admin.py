@@ -793,6 +793,10 @@ def supplier_watch_link_verify_view(
             user=request.user,
             note=request.POST.get("verification_note", ""),
             allow_manual_as_ready=request.POST.get("allow_manual_as_ready") == "on",
+            expected_offer_fingerprint=request.POST.get("expected_offer_fingerprint", "").strip(),
+            expected_promise_fingerprint=request.POST.get(
+                "expected_promise_fingerprint", ""
+            ).strip(),
         )
     except supplier_watch.WatchServiceError as exc:
         messages.error(request, exc.message)

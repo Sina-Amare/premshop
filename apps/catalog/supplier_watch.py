@@ -1555,6 +1555,8 @@ def verify_plan_link(
     user: Any,
     note: str = "",
     allow_manual_as_ready: bool = False,
+    expected_offer_fingerprint: str | None = None,
+    expected_promise_fingerprint: str | None = None,
 ) -> PlanSupplierLink:
     meta = (
         PlanSupplierLink.objects.filter(pk=link_id)
@@ -1593,14 +1595,37 @@ def verify_plan_link(
         if link is None or link.supplier_item.supplier_id != meta["supplier_item__supplier_id"]:
             raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
 
+        current_offer_fp = compute_offer_fingerprint(link.supplier_item)
+        current_promise_fp = compute_promise_fingerprint(plan)
+        if (
+            expected_offer_fingerprint is not None
+            and expected_offer_fingerprint != current_offer_fp
+        ):
+            raise WatchServiceError(
+                "offer_changed_since_review",
+                gettext(
+                    "مشخصات پیشنهاد تأمین‌کننده از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+                ),
+            )
+        if (
+            expected_promise_fingerprint is not None
+            and expected_promise_fingerprint != current_promise_fp
+        ):
+            raise WatchServiceError(
+                "promise_changed_since_review",
+                gettext(
+                    "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+                ),
+            )
+
         comparison = compare_plan_and_offer(plan, link.supplier_item)
         if comparison.hard_issues:
             raise WatchServiceError(comparison.hard_issues[0][0], comparison.hard_issues[0][1])
 
         link.verified_at = now
         link.verified_by = user
-        link.verified_offer_fingerprint = compute_offer_fingerprint(link.supplier_item)
-        link.verified_promise_fingerprint = compute_promise_fingerprint(plan)
+        link.verified_offer_fingerprint = current_offer_fp
+        link.verified_promise_fingerprint = current_promise_fp
         link.verification_note = (note or "").strip()[:240]
         link.allow_manual_as_ready = bool(allow_manual_as_ready)
         link.price_baseline_amount = link.supplier_item.price_amount
