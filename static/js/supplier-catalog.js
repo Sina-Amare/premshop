@@ -1074,6 +1074,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const hadBatch = Boolean(trackedBatch);
       try {
         const data = await fetchDirStatusWithTimeout();
+        const hadTrackedSuppliers = trackedSuppliers.size > 0;
         pollErrors = 0;
         if (pollRetryBtn) pollRetryBtn.hidden = true;
         for (const btn of dirRoot.querySelectorAll('[data-supplier-row-poll-retry]')) {
@@ -1150,11 +1151,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         pollInFlight = false;
         if (hadBatch && !trackedBatch) {
-          if (trackedSuppliers.size === 0) {
+          if (!hadTrackedSuppliers && trackedSuppliers.size === 0) {
             finishBatchTracking();
             return;
           }
-          // Bulk batch finished while an individual retry is still active: keep polling in place.
+          // Bulk batch finished while an individual retry was tracked: preserve in-place result/polling.
           stripBatchFromUrls();
           if (jobBanner) jobBanner.hidden = true;
         }

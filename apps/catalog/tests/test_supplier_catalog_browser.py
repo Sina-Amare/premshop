@@ -1762,6 +1762,138 @@ def test_single_retry_tracks_exact_job_ignores_late_status_and_survives_bulk_fin
         context.close()
 
 
+def test_simultaneous_bulk_and_single_retry_completion_preserves_feedback_without_reload(
+    browser, live_server, settings, monkeypatch
+):
+    """When a bulk refresh and an individual retry finish in the exact same status response,
+    the directory must strip ?batch= in place without reloading and keep the single retry's
+    final feedback visible."""
+    from datetime import timedelta
+    from unittest.mock import MagicMock
+
+    from django.test import Client
+
+    from apps.accounts.models import User
+    from apps.catalog import supplier_queue
+    from apps.catalog.models import SupplierRefreshJob
+    from apps.core.tests.test_panel_session import browser_cookies
+
+    settings.SUPPLIER_CONNECTIONS = {
+        "bulk_same": {
+            "profile_key": "bulk_same",
+            "adapter": "flat_catalog_v1",
+            "products_url": "https://example.invalid/bulk-same",
+            "balance_url": "",
+            "api_key": "k-bulk-same",
+            "api_secret": "",
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "catalog_mode": "full",
+            "default_currency": "USD",
+            "query_string": "",
+            "slot_id": "1",
+        },
+        "solo_same": {
+            "profile_key": "solo_same",
+            "adapter": "flat_catalog_v1",
+            "products_url": "https://example.invalid/solo-same",
+            "balance_url": "",
+            "api_key": "k-solo-same",
+            "api_secret": "",
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "catalog_mode": "full",
+            "default_currency": "USD",
+            "query_string": "",
+            "slot_id": "2",
+        },
+    }
+    now = timezone.now()
+    old_fetch = now - timedelta(hours=3)
+    batch_id = "e" * 32
+
+    snap_bulk = SupplierSnapshot.objects.create(
+        key="bulk_same",
+        display_name="Bulk Same Shop",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=now - timedelta(minutes=2),
+    )
+    snap_solo = SupplierSnapshot.objects.create(
+        key="solo_same",
+        display_name="Solo Same Shop",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=now - timedelta(minutes=5),
+        last_error_code="timeout",
+        last_error_at=now - timedelta(minutes=5),
+    )
+    bulk_job = SupplierRefreshJob.objects.create(
+        supplier=snap_bulk,
+        token="tok-bulk-same-1",  # noqa: S106
+        batch_id=batch_id,
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+
+    monkeypatch.setattr(supplier_queue, "execute_supplier_refresh_job", MagicMock())
+    operator = User.objects.create_superuser("same-poll@example.test")
+    client = Client()
+    client.force_login(operator)
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.set_default_timeout(8_000)
+
+        dir_url = reverse("admin:catalog_product_supplier")
+        page.goto(f"{live_server.url}{dir_url}?batch={batch_id}", wait_until="load")
+        page.evaluate("window.__noReloadSamePoll = true")
+
+        # Start individual retry on solo_same while the bulk batch is running.
+        solo_card = page.locator('[data-dir-item][data-supplier-key="solo_same"]')
+        solo_card.locator("[data-supplier-retry-btn]").click()
+        expect(solo_card.locator("[data-supplier-job-pill]")).to_be_visible()
+
+        solo_job = SupplierRefreshJob.objects.get(supplier=snap_solo)
+
+        # Complete BOTH the bulk batch job and the individual retry before the next status poll.
+        finished = timezone.now()
+        SupplierRefreshJob.objects.filter(pk=bulk_job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED, finished_at=finished
+        )
+        SupplierRefreshJob.objects.filter(pk=solo_job.pk).update(
+            status=SupplierRefreshJob.Status.SUCCEEDED, finished_at=finished
+        )
+        snap_solo.last_error_code = ""
+        snap_solo.last_error_at = None
+        snap_solo.fetched_at = finished
+        snap_solo.refresh_token = ""
+        snap_solo.refresh_expires_at = None
+        snap_solo.save(
+            update_fields=[
+                "last_error_code",
+                "last_error_at",
+                "fetched_at",
+                "refresh_token",
+                "refresh_expires_at",
+            ]
+        )
+
+        # Next status response finishes both together: ?batch= is stripped in place with no reload
+        # and the single retry's completion feedback remains visible.
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        page.wait_for_function(
+            "() => !window.location.search.includes('batch=')",
+            timeout=6_000,
+        )
+        assert page.evaluate("window.__noReloadSamePoll === true")
+        expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+    finally:
+        context.close()
+
+
 def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
     browser, live_server, settings, monkeypatch
 ):
