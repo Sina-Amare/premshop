@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import json
 import select
+import socket
+import ssl
 import threading
 import time
-from http.client import HTTPSConnection
+from http.client import HTTPSConnection, InvalidURL
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
@@ -29,15 +31,33 @@ _local = threading.local()
 
 
 class TelegramError(Exception):
-    def __init__(self, status: int | None, retry_after: int | None = None) -> None:
+    def __init__(
+        self,
+        status: int | None,
+        retry_after: int | None = None,
+        *,
+        uncertain: bool = False,
+    ) -> None:
         super().__init__(f"Telegram request failed ({status or 'network'})")
         self.status = status
         self.retry_after = retry_after
+        self.uncertain = uncertain
+
+
+def _parse_json_object(body: bytes) -> dict[str, Any] | None:
+    try:
+        parsed = json.loads(body)
+    except Exception:  # noqa: BLE001 - any non-JSON body (e.g. proxy error page)
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def _retry_after(body: bytes) -> int | None:
+    parsed = _parse_json_object(body)
+    if parsed is None:
+        return None
     try:
-        return int(json.loads(body)["parameters"]["retry_after"])
+        return int(parsed["parameters"]["retry_after"])
     except Exception:  # noqa: BLE001 - any body that is not Telegram's refusal
         return None
 
@@ -81,16 +101,29 @@ def _connection(timeout: float) -> HTTPSConnection:
 def call(method: str, payload: dict[str, Any], *, timeout: float = 5) -> Any:
     try:
         connection = _connection(timeout)
+        if connection.sock is None and callable(getattr(connection, "connect", None)):
+            connection.connect()
+    except Exception:  # noqa: BLE001 - DNS, connect, proxy tunnel or TLS failure before POST
+        _drop()
+        raise TelegramError(None, uncertain=False) from None
+    try:
         connection.request(
             "POST",
             f"/bot{settings.TELEGRAM_BOT_TOKEN}/{method}",
             body=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
-        response = connection.getresponse()
-    except Exception:  # noqa: BLE001 - socket, TLS and http.client errors; some quote the path
+    except ConnectionRefusedError, socket.gaierror, InvalidURL, ssl.SSLCertVerificationError:
         _drop()
-        raise TelegramError(None) from None
+        raise TelegramError(None, uncertain=False) from None
+    except Exception:  # noqa: BLE001 - partial POST, broken pipe, reset, or write timeout
+        _drop()
+        raise TelegramError(None, uncertain=True) from None
+    try:
+        response = connection.getresponse()
+    except Exception:  # noqa: BLE001 - socket/HTTP error after POST was written
+        _drop()
+        raise TelegramError(None, uncertain=True) from None
     try:
         body = response.read()
         _local.used = time.monotonic()
@@ -98,11 +131,18 @@ def call(method: str, payload: dict[str, Any], *, timeout: float = 5) -> Any:
         _drop()
         body = b""
     if response.status != 200:
-        raise TelegramError(response.status, _retry_after(body)) from None
-    try:
-        return json.loads(body)["result"]
-    except Exception:  # noqa: BLE001 - a relay's error page, or a reply of another shape
-        raise TelegramError(None) from None
+        parsed = _parse_json_object(body)
+        confirmed_telegram_rejection = parsed is not None and parsed.get("ok") is False
+        # Proxy/relay 5xx (especially 502/503/504) or non-JSON 5xx can occur after Telegram
+        # already accepted the POST; confirmed 4xx/429 rejections did not post a message.
+        uncertain = 500 <= response.status < 600 and not confirmed_telegram_rejection
+        if response.status in (502, 503, 504):
+            uncertain = True
+        raise TelegramError(response.status, _retry_after(body), uncertain=uncertain) from None
+    parsed = _parse_json_object(body)
+    if parsed is None or parsed.get("ok") is False or "result" not in parsed:
+        raise TelegramError(None, uncertain=True) from None
+    return parsed["result"]
 
 
 def _text(text: str, rich: bool) -> dict[str, Any]:
@@ -119,10 +159,13 @@ def send_message(
     *,
     buttons: list[list[dict[str, str]]] | None = None,
     rich: bool = False,
+    disable_notification: bool = False,
 ) -> Any:
     """`text` is Telegram HTML, or with `rich` a rich message's HTML: the caller escapes
     every value it puts in."""
     payload = {"chat_id": chat_id, **_text(text, rich)}
+    if disable_notification:
+        payload["disable_notification"] = True
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": buttons}
     return call("sendRichMessage" if rich else "sendMessage", payload)
