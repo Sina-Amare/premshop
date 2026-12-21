@@ -5485,11 +5485,11 @@ msgstr " (+%(count)s backup)"
 msgid " (+%(count)s پلن)"
 msgstr " (+%(count)s plan)"
 
-msgid "«%(supplier)s» به‌عنوان تأمین‌کننده‌ی اصلی اضافه شد. پایین‌تر مشخصات آن را بررسی کنید و «تأیید این تأمین‌کننده» را بزنید تا فعال شود."
-msgstr "«%(supplier)s» was added as the primary supplier. Review its details below and click «Confirm this supplier» to activate it."
+msgid "«%(supplier)s» به‌عنوان تأمین‌کننده‌ی اصلی اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
+msgstr "«%(supplier)s» was added as the primary supplier. If its details match the plan, click «Confirm this supplier»."
 
-msgid "«%(supplier)s» به‌عنوان جایگزین به این پلن اضافه شد. پایین‌تر مشخصات آن را بررسی و تأیید کنید، یا در صورت نیاز به‌عنوان اصلی تنظیم کنید."
-msgstr "«%(supplier)s» was added as a backup supplier for this plan. Review and confirm it below, or set it as primary if needed."
+msgid "«%(supplier)s» به‌عنوان جایگزین اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
+msgstr "«%(supplier)s» was added as a backup. If its details match the plan, click «Confirm this supplier»."
 
 msgid "آماده"
 msgstr "Ready"
@@ -5515,11 +5515,11 @@ msgstr "This supplier's details have been confirmed for the plan."
 msgid "این تأمین‌کننده فعلاً در دسترس نیست."
 msgstr "This supplier is currently unavailable."
 
-msgid "برای بروزرسانی قیمت از روی تأمین‌کننده، ابتدا یکی از تأمین‌کننده‌های موجود را در بخش بالا تأیید کنید و نرخ تتر را ثبت کرده باشید."
-msgstr "To update prices from a supplier, first confirm an in-stock supplier above and make sure the shared USDT rate is saved."
+msgid "برای ثبت قیمت جدید، یک تأمین‌کننده‌ی آماده با مشخصات تأییدشده و قیمت دلاری به‌روز لازم است. نرخ تتر را هم ثبت کنید."
+msgstr "To save new prices, a ready supplier with confirmed details and a current USD price is required. Save the USDT rate too."
 
-msgid "برای جلوگیری از خطا در قیمت‌گذاری و هشدارها، هر تأمین‌کننده‌ی جدید را یک بار با شرایط پلن مقایسه کنید و «تأیید این تأمین‌کننده» را بزنید تا فعال شود."
-msgstr "To prevent pricing and alert mistakes, compare each newly linked supplier with the plan terms once and click «Confirm this supplier» to activate it."
+msgid "پیش از استفاده از قیمت و موجودی تأمین‌کننده، مطمئن شوید مشخصات آن با شرایط پلن یکی است و آن را تأیید کنید."
+msgstr "Before relying on a supplier's price and stock, check that its details match the plan and confirm it."
 
 msgid "بررسی مشخصات و تأیید این تأمین‌کننده"
 msgstr "Review details and confirm this supplier"

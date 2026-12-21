@@ -28,7 +28,7 @@ from django.utils.cache import patch_cache_control
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import supplier_feed
+from apps.catalog import supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -500,19 +500,20 @@ def _watch_link_context_for_items(
     if item_ids:
         links = (
             PlanSupplierLink.objects.filter(supplier_item_id__in=item_ids)
-            .select_related("plan", "plan__product")
-            .only(
-                "id",
-                "priority",
-                "verified_at",
-                "supplier_item_id",
-                "plan_id",
-                "plan__title",
-                "plan__product__name",
-            )
+            .select_related("plan", "plan__product", "supplier_item")
+            .prefetch_related("plan__product__specs", "plan__product__sections")
             .order_by("priority", "id")
         )
         for lnk in links:
+            verification_label = ""
+            if lnk.verified_at is None:
+                verification_label = gettext("در انتظار تأیید")
+            elif lnk.verified_offer_fingerprint != supplier_watch.compute_offer_fingerprint(
+                lnk.supplier_item
+            ) or lnk.verified_promise_fingerprint != supplier_watch.compute_promise_fingerprint(
+                lnk.plan
+            ):
+                verification_label = gettext("نیاز به تأیید دوباره")
             role_label = (
                 gettext("اصلی")
                 if lnk.priority == 1
@@ -525,7 +526,7 @@ def _watch_link_context_for_items(
                     "product_name": lnk.plan.product.name,
                     "plan_title": lnk.plan.title,
                     "role_label": role_label,
-                    "needs_confirm": lnk.verified_at is None,
+                    "verification_label": verification_label,
                     "plan_url": (
                         reverse(
                             "admin:catalog_product_supplier_watch_plan",

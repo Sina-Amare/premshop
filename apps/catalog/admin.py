@@ -1256,7 +1256,7 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
             }
         return format_html(
             '<a href="{}" class="panel-supply-cell">'
-            '<span class="panel-supply-cell__name"><bdi>{}</bdi>{}</span>'
+            '<span class="panel-supply-cell__name"><bdi>{}</bdi><bdi>{}</bdi></span>'
             '<span class="panel-pill" data-tone="{}">{}</span>'
             "</a>",
             first["plan_watch_url"],
@@ -1671,7 +1671,7 @@ class PlanAdmin(PreviewAdminMixin):
         )
         return format_html(
             '<a href="{}" class="panel-supply-cell">'
-            '<span class="panel-supply-cell__name"><bdi>{}</bdi>{}</span>'
+            '<span class="panel-supply-cell__name"><bdi>{}</bdi><bdi>{}</bdi></span>'
             '<span class="panel-pill" data-tone="{}">{}</span>'
             "</a>",
             summary["plan_watch_url"],

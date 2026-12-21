@@ -1828,6 +1828,14 @@ def test_offer_rows_expose_owner_only_link_to_plan_shortcut(
         assert "در انتظار تأیید" in body
         assert f'<option value="{plan.pk}">' not in body
 
+    supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
+    for url in (detail_url, offers_url):
+        assert "نیاز به تأیید دوباره" not in client.get(url).content.decode()
+    plan.duration_days = 60
+    plan.save(update_fields=["duration_days"])
+    for url in (detail_url, offers_url):
+        assert "نیاز به تأیید دوباره" in client.get(url).content.decode()
+
 
 @pytest.mark.django_db
 def test_product_and_plan_admin_show_owner_only_sourcing_summary(

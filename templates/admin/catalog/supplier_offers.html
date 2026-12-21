@@ -338,7 +338,7 @@
                         <div class="watch-badge-row">
                           {% for lp in item.linked_plans %}
                             <a href="{{ lp.plan_url }}" class="supplier-link-btn">
-                              <bdi>{{ lp.product_name }}</bdi> · <bdi>{{ lp.plan_title }}</bdi> · {{ lp.role_label }}{% if lp.needs_confirm %} · {% translate "در انتظار تأیید" %}{% endif %}
+                              <bdi>{{ lp.product_name }}</bdi> · <bdi>{{ lp.plan_title }}</bdi> · {{ lp.role_label }}{% if lp.verification_label %} · {{ lp.verification_label }}{% endif %}
                             </a>
                           {% endfor %}
                         </div>

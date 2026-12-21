@@ -76,7 +76,7 @@
 
     {% if has_unverified_links %}
       <div class="watch-banner watch-banner--attention" role="status">
-        {% translate "برای جلوگیری از خطا در قیمت‌گذاری و هشدارها، هر تأمین‌کننده‌ی جدید را یک بار با شرایط پلن مقایسه کنید و «تأیید این تأمین‌کننده» را بزنید تا فعال شود." %}
+        {% translate "پیش از استفاده از قیمت و موجودی تأمین‌کننده، مطمئن شوید مشخصات آن با شرایط پلن یکی است و آن را تأیید کنید." %}
       </div>
     {% endif %}
 
@@ -105,10 +105,10 @@
                 </div>
                 <h4 class="supplier-item__name" dir="ltr">{{ card.item.name }}</h4>
                 <p class="supplier-sold">
-                  {{ card.supplier.label }} ·
-                  <span dir="ltr">{{ card.price_display }}</span> ·
-                  {{ card.estimate_display }} ·
-                  {% translate "آخرین دریافت" %}: {{ card.fetched_display }}
+                  <bdi>{{ card.supplier.label }}</bdi> ·
+                  <bdi dir="ltr">{{ card.price_display }}</bdi> ·
+                  <bdi>{{ card.estimate_display }}</bdi> ·
+                  {% translate "آخرین دریافت" %}: <bdi>{{ card.fetched_display }}</bdi>
                   {% if card.eval.reading.available is not None %}
                     · {% translate "موجودی" %}: {{ card.eval.reading.available|panel_digits }}
                   {% endif %}
@@ -455,7 +455,7 @@
       </form>
     {% else %}
       <div class="watch-banner watch-banner--neutral">
-        {% translate "برای بروزرسانی قیمت از روی تأمین‌کننده، ابتدا یکی از تأمین‌کننده‌های موجود را در بخش بالا تأیید کنید و نرخ تتر را ثبت کرده باشید." %}
+        {% translate "برای ثبت قیمت جدید، یک تأمین‌کننده‌ی آماده با مشخصات تأییدشده و قیمت دلاری به‌روز لازم است. نرخ تتر را هم ثبت کنید." %}
       </div>
     {% endif %}
   </section>

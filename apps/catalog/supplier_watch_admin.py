@@ -655,11 +655,10 @@ def _build_plan_review_context(
         ver_label, ver_tone = ver_labels[ev.verification_status]
         state_pill_label = ""
         state_pill_tone = ""
-        if not ev.usable:
-            if ev.reasons == ("unverified",):
-                state_pill_label, state_pill_tone = str(_("آماده‌ی تأیید")), "attention"
-            elif ev.verification_status == "verified":
-                state_pill_label, state_pill_tone = str(_("فعلاً در دسترس نیست")), "problem"
+        if ev.reasons == ("unverified",):
+            ver_label, ver_tone = _("آماده‌ی تأیید"), "attention"
+        elif not ev.usable and ev.verification_status == "verified":
+            state_pill_label, state_pill_tone = str(_("فعلاً در دسترس نیست")), "problem"
         link_cards.append(
             {
                 "eval": ev,
@@ -992,7 +991,7 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
             messages.success(
                 request,
                 gettext(
-                    "«%(supplier)s» به‌عنوان تأمین‌کننده‌ی اصلی اضافه شد. پایین‌تر مشخصات آن را بررسی کنید و «تأیید این تأمین‌کننده» را بزنید تا فعال شود."
+                    "«%(supplier)s» به‌عنوان تأمین‌کننده‌ی اصلی اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
                 )
                 % {"supplier": supplier_label},
             )
@@ -1000,7 +999,7 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
             messages.success(
                 request,
                 gettext(
-                    "«%(supplier)s» به‌عنوان جایگزین به این پلن اضافه شد. پایین‌تر مشخصات آن را بررسی و تأیید کنید، یا در صورت نیاز به‌عنوان اصلی تنظیم کنید."
+                    "«%(supplier)s» به‌عنوان جایگزین اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
                 )
                 % {"supplier": supplier_label},
             )
