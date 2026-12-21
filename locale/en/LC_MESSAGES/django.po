@@ -5509,8 +5509,8 @@ msgstr "Likely out of stock"
 msgid "افزودن تأمین‌کننده‌ی جدید به این پلن"
 msgstr "Add a new supplier to this plan"
 
-msgid "این تأمین‌کننده برای پلن تأیید و فعال شد."
-msgstr "This supplier is confirmed and active for the plan."
+msgid "مشخصات این تأمین‌کننده برای پلن تأیید شد."
+msgstr "This supplier's details have been confirmed for the plan."
 
 msgid "این تأمین‌کننده فعلاً در دسترس نیست."
 msgstr "This supplier is currently unavailable."

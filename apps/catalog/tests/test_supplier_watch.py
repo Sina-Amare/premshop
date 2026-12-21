@@ -1835,7 +1835,9 @@ def test_product_and_plan_admin_show_owner_only_sourcing_summary(
 ) -> None:
     """Product and Plan admin lists and forms expose linked suppliers only to the owner."""
     supplier_feed.save_shared_usdt_rate(100_000)
-    plan = _make_plan(slug="chatgpt-sourcing", cost_price=1_000_000, sale_price=2_000_000)
+    plan = _make_plan(
+        slug="chatgpt-sourcing", cost_price=1_000_000, sale_price=2_000_000, max_quantity=2
+    )
     sup, item = _make_supplier_and_item(
         key="rainy_test",
         product_id="rainy-1",
@@ -1868,6 +1870,23 @@ def test_product_and_plan_admin_show_owner_only_sourcing_summary(
     assert "تأمین‌کننده‌های این محصول" in change_body
     assert "ChatGPT Plus 1 month full warranty" in change_body
     assert f"{plan_watch_url}#link-{lnk.pk}" in change_body
+
+    # A ready link can stop covering the plan while its verification timestamp remains set.
+    supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
+    for url in (product_list_url, plan_list_url):
+        assert 'data-tone="done">آماده</span>' in client.get(url).content.decode()
+    item.available = 1
+    item.save(update_fields=["available"])
+    for url in (product_list_url, plan_list_url):
+        assert 'data-tone="done">آماده</span>' not in client.get(url).content.decode()
+    item.available = 5
+    item.save(update_fields=["available"])
+    for url in (product_list_url, plan_list_url):
+        assert 'data-tone="done">آماده</span>' in client.get(url).content.decode()
+    plan.duration_days = 60
+    plan.save(update_fields=["duration_days"])
+    for url in (product_list_url, plan_list_url):
+        assert 'data-tone="done">آماده</span>' not in client.get(url).content.decode()
 
     # Non-superuser staff with catalog permissions never sees supplier sourcing details.
     from django.contrib.auth.models import Permission

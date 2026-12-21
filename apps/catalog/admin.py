@@ -1275,12 +1275,14 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                 Prefetch(
                     "plans",
                     queryset=Plan.objects.order_by("sort_order", "id").prefetch_related(
+                        "product__specs",
+                        "product__sections",
                         Prefetch(
                             "supplier_links",
                             queryset=PlanSupplierLink.objects.select_related(
                                 "supplier_item", "supplier_item__supplier"
                             ).order_by("priority", "id"),
-                        )
+                        ),
                     ),
                 )
             )

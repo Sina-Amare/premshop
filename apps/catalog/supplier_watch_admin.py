@@ -52,32 +52,6 @@ def watch_settings_from_obj(obj: Any) -> SupplierSettings:
     return SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
 
 
-def _quick_link_state(
-    link: PlanSupplierLink, *, watch_interval_minutes: int, now: Any
-) -> tuple[str, str, bool]:
-    """Classify one prefetched PlanSupplierLink without reading Product specs/sections."""
-    reading = supplier_watch.classify_offer_reading(
-        link.supplier_item,
-        link.supplier_item.supplier,
-        watch_interval_minutes=watch_interval_minutes,
-        now=now,
-    )
-    in_stock = reading.state == "fresh_in_stock" or (
-        reading.state == "fresh_manual" and link.allow_manual_as_ready
-    )
-    if link.verified_at is None:
-        return (
-            str(_("در انتظار تأیید")),
-            "attention" if in_stock else "neutral",
-            False,
-        )
-    if in_stock:
-        return str(_("فعال")), "done", True
-    if reading.state in {"confirmed_oos", "inferred_oos"} or not link.supplier_item.is_active:
-        return str(_("ناموجود")), "problem", False
-    return str(supplier_watch.READING_LABELS[reading.state]), "attention", False
-
-
 def summarize_plan_links_light(
     plan: Plan,
     links: Sequence[PlanSupplierLink],
@@ -99,27 +73,26 @@ def summarize_plan_links_light(
             "status_tone": "neutral",
             "plan_watch_url": plan_watch_url,
         }
-    interval = settings_row.watch_interval_minutes
-    ordered = list(links)
-    primary = ordered[0]
-    p_label, p_tone, p_ready = _quick_link_state(primary, watch_interval_minutes=interval, now=ref)
-    backups = ordered[1:]
-    if p_ready:
+    supply = supplier_watch.evaluate_plan_supply(
+        plan, links, watch_interval_minutes=settings_row.watch_interval_minutes, now=ref
+    )
+    primary = supply.link_evals[0]
+    if primary.usable:
         status_label, status_tone = str(_("آماده")), "done"
+    elif supply.ready_backups:
+        status_label, status_tone = str(_("جایگزین آماده")), "attention"
+    elif any(ev.reasons == ("unverified",) for ev in supply.link_evals):
+        status_label, status_tone = str(_("در انتظار تأیید")), "attention"
+    elif any(
+        ev.verification_status in {"offer_drifted", "promise_drifted"} for ev in supply.link_evals
+    ):
+        status_label, status_tone = str(_("نیاز به تأیید دوباره")), "attention"
     else:
-        backup_ready = any(
-            _quick_link_state(b, watch_interval_minutes=interval, now=ref)[2] for b in backups
-        )
-        if backup_ready:
-            status_label, status_tone = str(_("جایگزین آماده")), "attention"
-        elif any(lnk.verified_at is None for lnk in ordered):
-            status_label, status_tone = str(_("در انتظار تأیید")), "attention"
-        else:
-            status_label, status_tone = p_label, p_tone
+        status_label, status_tone = str(_("فعلاً در دسترس نیست")), "problem"
     return {
         "has_links": True,
-        "primary_label": primary.supplier_item.supplier.label,
-        "backup_count": len(backups),
+        "primary_label": primary.supplier.label,
+        "backup_count": len(supply.link_evals) - 1,
         "status_label": status_label,
         "status_tone": status_tone,
         "plan_watch_url": plan_watch_url,
@@ -187,13 +160,8 @@ def build_plan_sourcing_panel(
                 str(supplier_watch.READING_LABELS[ev.reading.state]),
                 "problem",
             )
-        elif ev.verification_status == "unverified":
-            status_label, status_tone = str(_("در انتظار تأیید")), "attention"
         else:
-            status_label, status_tone = (
-                str(supplier_watch.READING_LABELS[ev.reading.state]),
-                supplier_watch.READING_TONES[ev.reading.state],
-            )
+            status_label, status_tone = str(_("فعلاً در دسترس نیست")), "problem"
         link_entries.append(
             {
                 "role_label": (
@@ -1067,7 +1035,7 @@ def supplier_watch_link_verify_view(
     except supplier_watch.WatchServiceError as exc:
         messages.error(request, exc.message)
     else:
-        messages.success(request, gettext("این تأمین‌کننده برای پلن تأیید و فعال شد."))
+        messages.success(request, gettext("مشخصات این تأمین‌کننده برای پلن تأیید شد."))
     return supplier_admin._private(redirect(fallback))
 
 
