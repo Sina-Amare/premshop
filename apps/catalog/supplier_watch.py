@@ -970,7 +970,6 @@ def _evaluate_plan_state_locked(
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
-    suppress_stale_transitions: bool = False,
 ) -> int:
     """Evaluate Plan supply, margin, price moves, and drift under active locks."""
     supply = evaluate_plan_supply(
@@ -989,10 +988,10 @@ def _evaluate_plan_state_locked(
     plan_label = f"{plan.product.name} · {plan.title}"
 
     # 1. Plan-level supply episode transitions (deduplicated across multiple suppliers).
-    # While scheduled watch is paused, suppress transitions caused solely by quote aging.
+    # While paused, age alone cannot start a supply episode, regardless of what triggered evaluation.
     aging_only_supply = False
     if (
-        suppress_stale_transitions
+        not settings_row.watch_enabled
         and supply.supply_state != watch_state.supply_state
         and any(ev.reading.freshness == "stale" for ev in supply.link_evals)
     ):
@@ -1272,7 +1271,6 @@ def _lock_and_evaluate_plans(
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
-    suppress_stale_transitions: bool = False,
 ) -> int:
     """Acquire locks 4 -> 5 -> 6 -> 7 in ascending pk order and evaluate each Plan."""
     unique_ids = sorted(set(plan_ids))
@@ -1318,7 +1316,6 @@ def _lock_and_evaluate_plans(
             now=now,
             refresh_job=refresh_job,
             emit_alerts=emit_alerts,
-            suppress_stale_transitions=suppress_stale_transitions,
         )
     return created
 
@@ -2429,13 +2426,12 @@ def evaluate_periodic_watch_conditions(*, now: datetime | None = None) -> int:
                         is not None
                     )
 
-        # Evaluate promo boundaries and non-aging plan state; suppress aging-only supply alerts while paused.
+        # Evaluate promo boundaries and Plan state under the shared Pause rule.
         created += _lock_and_evaluate_plans(
             monitored_plan_ids,
             settings_row=settings_row,
             now=ref,
             emit_alerts=True,
-            suppress_stale_transitions=not settings_row.watch_enabled,
         )
 
     return created

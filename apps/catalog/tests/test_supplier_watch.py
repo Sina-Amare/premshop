@@ -1595,6 +1595,53 @@ def test_pause_suppresses_aging_only_supply_alerts_while_keeping_promo_panel_and
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("event", ["rate_edit", "backup_refresh", "settings_save"])
+def test_paused_watch_suppresses_aging_only_alerts_across_events(
+    owner_user: User, monkeypatch: Any, event: str
+) -> None:
+    now = timezone.now()
+    plan = _make_plan()
+    _, primary = _make_supplier_and_item(key="sup_pause_primary", fetched_at=now)
+    backup_supplier, backup = _make_supplier_and_item(key="sup_pause_backup", fetched_at=now)
+    for item in (primary, backup):
+        link = supplier_watch.add_plan_link(plan.pk, item.pk)
+        supplier_watch.verify_plan_link(link.pk, user=owner_user)
+
+    assert not supplier_watch.get_watch_settings().watch_enabled
+    later = now + timedelta(minutes=46)
+    assert supplier_watch.evaluate_periodic_watch_conditions(now=later) == 0
+    monkeypatch.setattr(supplier_watch.timezone, "now", lambda: later)
+
+    if event == "rate_edit":
+        supplier_feed.save_shared_usdt_rate(290_000)
+    elif event == "backup_refresh":
+        backup_supplier.fetched_at = later
+        backup_supplier.save(update_fields=["fetched_at"])
+        supplier_watch.evaluate_supplier_after_refresh(
+            backup_supplier, catalog_succeeded=True, error_code="", refresh_job=None, finished=later
+        )
+    else:
+        supplier_watch.save_watch_settings(
+            watch_enabled=False,
+            watch_interval_minutes=15,
+            hike_threshold_percent=3,
+            drop_threshold_percent=5,
+        )
+
+    assert not SupplierAlert.objects.filter(
+        plan=plan,
+        kind__in=[
+            SupplierAlert.Kind.NO_CONFIRMED_BACKUP,
+            SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY,
+        ],
+    ).exists()
+    assert (
+        PlanWatchState.objects.get(plan=plan).supply_state
+        == PlanWatchState.SupplyState.PRIMARY_USABLE
+    )
+
+
+@pytest.mark.django_db
 def test_relinking_after_removing_last_link_preserves_monotonic_episode_sequence(
     owner_user: User, settings: Any
 ) -> None:
