@@ -1,6 +1,8 @@
+import mimetypes
 import os
 import posixpath
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -8,11 +10,18 @@ from typing import Any
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    StreamingHttpResponse,
+)
 from django.shortcuts import redirect
 from django.templatetags.static import static as static_url
 from django.urls import include, path
 from django.utils._os import safe_join
+from django.utils.http import http_date
 from django.views.static import serve as static_serve
 
 from apps.core import views as core_views
@@ -65,6 +74,89 @@ handler404 = "apps.core.errors.page_not_found"
 handler500 = "apps.core.errors.server_error"
 
 
+_BYTE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_RANGE_CHUNK_SIZE = 64 * 1024
+
+
+def _iter_file_range(path: Path, start: int, length: int) -> Iterator[bytes]:
+    with path.open("rb") as handle:
+        handle.seek(start)
+        remaining = length
+        while remaining > 0:
+            chunk = handle.read(min(_RANGE_CHUNK_SIZE, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
+def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase | None:
+    """Serve a single HTTP byte range (206/416), or None to fall back to a full 200."""
+    if request.method not in ("GET", "HEAD"):
+        return None
+    range_header = request.headers.get("Range")
+    if not range_header:
+        return None
+    match = _BYTE_RANGE_RE.fullmatch(range_header.strip())
+    if not match:
+        return None
+    start_s, end_s = match.groups()
+    if not start_s and not end_s:
+        return None
+
+    statobj = candidate.stat()
+    file_size = statobj.st_size
+    last_modified = http_date(statobj.st_mtime)
+    if_range = request.headers.get("If-Range")
+    if if_range and if_range.strip() != last_modified:
+        return None
+
+    if file_size == 0:
+        response = HttpResponse(status=416)
+        response["Content-Range"] = "bytes */0"
+        response["Accept-Ranges"] = "bytes"
+        return response
+
+    if not start_s:
+        suffix = int(end_s)
+        if suffix == 0:
+            response = HttpResponse(status=416)
+            response["Content-Range"] = f"bytes */{file_size}"
+            response["Accept-Ranges"] = "bytes"
+            return response
+        start = max(file_size - suffix, 0)
+        end = file_size - 1
+    else:
+        start = int(start_s)
+        end = int(end_s) if end_s else file_size - 1
+        if start >= file_size or end < start:
+            response = HttpResponse(status=416)
+            response["Content-Range"] = f"bytes */{file_size}"
+            response["Accept-Ranges"] = "bytes"
+            return response
+        end = min(end, file_size - 1)
+
+    length = end - start + 1
+    content_type, encoding = mimetypes.guess_type(str(candidate))
+    content_type = content_type or "application/octet-stream"
+    partial: HttpResponseBase
+    if request.method == "HEAD":
+        partial = HttpResponse(status=206, content_type=content_type)
+    else:
+        partial = StreamingHttpResponse(
+            _iter_file_range(candidate, start, length),
+            status=206,
+            content_type=content_type,
+        )
+    partial["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+    partial["Content-Length"] = str(length)
+    partial["Accept-Ranges"] = "bytes"
+    partial["Last-Modified"] = last_modified
+    if encoding:
+        partial["Content-Encoding"] = encoding
+    return partial
+
+
 def serve_public_media(
     request: HttpRequest,
     path: str,
@@ -95,12 +187,19 @@ def serve_public_media(
         raise Http404 from exc
     if rel_parts and rel_parts[0].casefold() == "suppliers":
         raise Http404
-    return static_serve(
+    if candidate.is_file():
+        ranged = _serve_byte_range(request, candidate)
+        if ranged is not None:
+            return ranged
+    response = static_serve(
         request,
         normalized,
         document_root=str(root),
         show_indexes=show_indexes,
     )
+    if candidate.is_file():
+        response.setdefault("Accept-Ranges", "bytes")
+    return response
 
 
 # Product images in development only. In production the reverse proxy serves
