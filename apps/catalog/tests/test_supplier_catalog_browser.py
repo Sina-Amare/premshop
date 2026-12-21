@@ -1425,3 +1425,160 @@ def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(op
         copied_vnd = page.evaluate("window.__copied.at(-1)")
         assert "120,000 VND" in copied_vnd
         assert "تومان" not in copied_vnd
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_directory_needs_review_and_single_supplier_retry_preserves_state(
+    open_panel, settings, monkeypatch, width: int
+) -> None:
+    """Clicking Needs review opens attention; retrying one of two failed suppliers runs in place,
+    leaves the other failed supplier untouched, and shows rate-limit and suspicious-drop actions."""
+    from datetime import timedelta
+    from decimal import Decimal
+    from unittest.mock import MagicMock
+
+    from django.utils import timezone
+
+    from apps.catalog import supplier_queue
+    from apps.catalog.models import SupplierItem, SupplierRefreshJob, SupplierSnapshot
+
+    settings.SUPPLIER_CONNECTIONS = {
+        key: {
+            "profile_key": key,
+            "adapter": "buyer_envelope_v2",
+            "products_url": f"https://{key}.example/api/products",
+            "balance_url": "",
+            "api_key": f"secret-{key}",
+            "auth_header": "X-Api-Key",
+            "auth_scheme": "header",
+            "catalog_mode": "full",
+        }
+        for key in ("sup_a", "sup_b", "sup_rl", "sup_drop", "sup_ok")
+    }
+
+    now = timezone.now()
+    old_fetch = now - timedelta(hours=2)
+    old_attempt = now - timedelta(minutes=8)
+
+    snap_a = SupplierSnapshot.objects.create(
+        key="sup_a",
+        display_name="Retry Alpha",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=old_attempt,
+        last_error_code="timeout",
+        last_error_at=old_attempt,
+    )
+    snap_b = SupplierSnapshot.objects.create(
+        key="sup_b",
+        display_name="Untouched Beta",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=old_attempt,
+        last_error_code="upstream_error",
+        last_error_at=old_attempt,
+    )
+    snap_rl = SupplierSnapshot.objects.create(
+        key="sup_rl",
+        display_name="Limited Gamma",
+        item_count=1,
+        fetched_at=old_fetch,
+        last_attempted_at=old_attempt,
+        last_error_code="rate_limited",
+        last_error_at=old_attempt,
+        retry_after_until=now + timedelta(minutes=4),
+    )
+    snap_drop = SupplierSnapshot.objects.create(
+        key="sup_drop",
+        display_name="Drop Delta",
+        item_count=2,
+        fetched_at=old_fetch,
+        last_attempted_at=old_attempt,
+        last_error_code="suspicious_drop",
+        last_error_at=old_attempt,
+    )
+    SupplierSnapshot.objects.create(
+        key="sup_ok",
+        display_name="Healthy Epsilon",
+        item_count=1,
+        fetched_at=now - timedelta(minutes=5),
+        last_attempted_at=now - timedelta(minutes=5),
+    )
+    for snap in (snap_a, snap_b, snap_rl, snap_drop):
+        SupplierItem.objects.create(
+            supplier=snap,
+            product_id=f"{snap.key}-1",
+            name=f"{snap.display_name} Offer",
+            price_amount=Decimal("6.00"),
+            usd_equivalent_price=Decimal("6.00"),
+            stock_status="in_stock",
+            available=5,
+        )
+
+    enqueue_mock = MagicMock()
+    monkeypatch.setattr(supplier_queue, "execute_supplier_refresh_job", enqueue_mock)
+
+    page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
+    page.evaluate("window.__dirStayed = true")
+    # 1. Click Needs review tile to open attention filter.
+    page.locator("[data-attention-tile]").click()
+    expect(page.locator('[data-dir-status="attention"]')).to_have_attribute("aria-current", "true")
+    expect(page.locator('[data-dir-item][data-supplier-key="sup_ok"]')).to_be_hidden()
+    expect(page.locator('[data-dir-item][data-supplier-key="sup_a"]')).to_be_visible()
+    expect(page.locator('[data-dir-item][data-supplier-key="sup_b"]')).to_be_visible()
+
+    # 2. Verify rate-limit disabled button and suspicious-drop review link.
+    rl_card = page.locator('[data-dir-item][data-supplier-key="sup_rl"]')
+    expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
+    expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text("محدودیت نرخ")
+
+    drop_card = page.locator('[data-dir-item][data-supplier-key="sup_drop"]')
+    drop_link = drop_card.locator("[data-supplier-drop-link]")
+    expect(drop_link).to_be_visible()
+    assert (drop_link.get_attribute("href") or "").endswith("#supplier-drop-review")
+    expect(drop_card.locator("[data-supplier-retry-form]")).to_be_hidden()
+
+    # 3. Switch to Table view and verify table recovery details + retry only sup_a.
+    page.locator('[data-dir-view="table"]').click()
+    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    row_a = page.locator('[data-dir-row][data-supplier-key="sup_a"]')
+    row_b = page.locator('[data-dir-row][data-supplier-key="sup_b"]')
+    expect(row_a.locator("[data-supplier-retry-btn]")).to_have_text("تلاش مجدد")
+    expect(row_b.locator("[data-supplier-error-text]")).to_be_visible()
+
+    row_a.locator("[data-supplier-retry-btn]").click()
+    expect(row_a.locator("[data-supplier-job-pill]")).to_be_visible()
+    expect(row_a.locator("[data-supplier-job-pill]")).to_contain_text("در صف")
+    assert page.evaluate("window.__dirStayed === true"), "retrying reloaded the directory"
+    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    expect(page.locator('[data-dir-status="attention"]')).to_have_attribute("aria-current", "true")
+
+    assert SupplierRefreshJob.objects.filter(supplier=snap_a).count() == 1
+    assert SupplierRefreshJob.objects.filter(supplier=snap_b).count() == 0
+
+    # Simulate worker completing sup_a cleanly and verify in-place final status update.
+    job_a = SupplierRefreshJob.objects.get(supplier=snap_a)
+    job_a.status = SupplierRefreshJob.Status.SUCCEEDED
+    job_a.finished_at = timezone.now()
+    job_a.save(update_fields=["status", "finished_at"])
+    snap_a.last_error_code = ""
+    snap_a.last_error_at = None
+    snap_a.fetched_at = timezone.now()
+    snap_a.refresh_token = ""
+    snap_a.refresh_expires_at = None
+    snap_a.save(
+        update_fields=[
+            "last_error_code",
+            "last_error_at",
+            "fetched_at",
+            "refresh_token",
+            "refresh_expires_at",
+        ]
+    )
+
+    expect(row_a.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+    # sup_b stays untouched in failure state with its original error visible.
+    expect(row_b.locator("[data-supplier-error-text]")).to_be_visible()
+    expect(row_b.locator("[data-supplier-job-pill]")).to_be_hidden()
+    assert page.evaluate("window.__dirStayed === true")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

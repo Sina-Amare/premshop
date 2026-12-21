@@ -132,7 +132,7 @@
     {% endif %}
 
     {% if last_error_message %}
-      <div role="alert" class="supplier-notice" data-panel-notice="error">
+      <div id="supplier-drop-review" role="alert" class="supplier-notice" data-panel-notice="error">
         {% include "admin/notice_cue.html" with tone="error" only %}
         <div class="panel-notice__body">
           <p>

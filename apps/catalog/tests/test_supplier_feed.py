@@ -3221,3 +3221,211 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         from apps.catalog import supplier_feed
 
         assert supplier_feed.classify_item_section(title, upstream_cat) == expected
+
+
+@pytest.mark.django_db
+class TestSupplierDirectoryRecovery:
+    def _configure_two_suppliers(self, settings: Any) -> None:
+        settings.SUPPLIER_CONNECTIONS = {
+            "shop_a": {
+                "profile_key": "shop_a",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://shop-a.example/api/products",
+                "balance_url": "",
+                "api_key": "key-a",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+            "shop_b": {
+                "profile_key": "shop_b",
+                "adapter": "buyer_envelope_v2",
+                "products_url": "https://shop-b.example/api/products",
+                "balance_url": "",
+                "api_key": "key-b",
+                "auth_header": "X-Api-Key",
+                "auth_scheme": "header",
+                "catalog_mode": "full",
+            },
+        }
+
+    def test_two_failed_suppliers_retrying_one_creates_one_job_and_preserves_other(
+        self, client: Any, settings: Any, monkeypatch: Any
+    ) -> None:
+        from datetime import timedelta
+        from decimal import Decimal
+        from unittest.mock import MagicMock
+
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog import supplier_queue
+        from apps.catalog.models import SupplierItem, SupplierRefreshJob, SupplierSnapshot
+
+        self._configure_two_suppliers(settings)
+        owner = User.objects.create_superuser("recovery-owner@example.test")
+        client.force_login(owner)
+        now = timezone.now()
+        old_fetch = now - timedelta(hours=2)
+        old_attempt = now - timedelta(minutes=10)
+
+        snap_a = SupplierSnapshot.objects.create(
+            key="shop_a",
+            display_name="Shop Alpha",
+            item_count=1,
+            fetched_at=old_fetch,
+            last_attempted_at=old_attempt,
+            last_error_code="timeout",
+            last_error_at=old_attempt,
+        )
+        snap_b = SupplierSnapshot.objects.create(
+            key="shop_b",
+            display_name="Shop Beta",
+            item_count=1,
+            fetched_at=old_fetch,
+            last_attempted_at=old_attempt,
+            last_error_code="upstream_error",
+            last_error_at=old_attempt,
+        )
+        SupplierItem.objects.create(
+            supplier=snap_a,
+            product_id="a-1",
+            name="Alpha Plus",
+            price_amount=Decimal("6.00"),
+            usd_equivalent_price=Decimal("6.00"),
+            stock_status="in_stock",
+            available=5,
+        )
+        SupplierItem.objects.create(
+            supplier=snap_b,
+            product_id="b-1",
+            name="Beta Plus",
+            price_amount=Decimal("7.00"),
+            usd_equivalent_price=Decimal("7.00"),
+            stock_status="in_stock",
+            available=3,
+        )
+
+        # Keep job in QUEUED state without running the external fetch.
+        enqueue_mock = MagicMock()
+        monkeypatch.setattr(supplier_queue, "execute_supplier_refresh_job", enqueue_mock)
+
+        retry_url = reverse(
+            "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "shop_a"}
+        )
+        first = client.post(
+            retry_url,
+            {"next": reverse("admin:catalog_product_supplier") + "?status=attention"},
+            HTTP_ACCEPT="application/json",
+        )
+        assert first.status_code == 202
+        payload = first.json()
+        assert payload["ok"] is True
+        assert payload["supplier_key"] == "shop_a"
+        assert payload["job"]["status"] == SupplierRefreshJob.Status.QUEUED
+
+        # Double-click / concurrent retry while queued is refused with 409 and no second job.
+        second = client.post(retry_url, {}, HTTP_ACCEPT="application/json")
+        assert second.status_code == 409
+        assert second.json()["code"] == "refresh_in_progress"
+
+        assert SupplierRefreshJob.objects.filter(supplier=snap_a).count() == 1
+        assert SupplierRefreshJob.objects.filter(supplier=snap_b).count() == 0
+        enqueue_mock.assert_called_once()
+
+        snap_b.refresh_from_db()
+        assert snap_b.last_error_code == "upstream_error"
+        assert snap_b.fetched_at == old_fetch
+        assert SupplierItem.objects.filter(supplier=snap_b, is_active=True).count() == 1
+
+    def test_rate_limit_and_suspicious_drop_recovery_metadata_and_guards(
+        self, client: Any, settings: Any
+    ) -> None:
+        from datetime import timedelta
+        from decimal import Decimal
+
+        from django.urls import reverse
+
+        from apps.accounts.models import User
+        from apps.catalog.models import SupplierItem, SupplierRefreshJob, SupplierSnapshot
+
+        self._configure_two_suppliers(settings)
+        owner = User.objects.create_superuser("recovery-states@example.test")
+        client.force_login(owner)
+        now = timezone.now()
+        old_fetch = now - timedelta(hours=3)
+        old_attempt = now - timedelta(minutes=2)
+
+        snap_rl = SupplierSnapshot.objects.create(
+            key="shop_a",
+            display_name="Rate Limited Shop",
+            item_count=1,
+            fetched_at=old_fetch,
+            last_attempted_at=old_attempt,
+            last_error_code="rate_limited",
+            last_error_at=old_attempt,
+            retry_after_until=now + timedelta(minutes=5),
+        )
+        snap_drop = SupplierSnapshot.objects.create(
+            key="shop_b",
+            display_name="Drop Shop",
+            item_count=2,
+            fetched_at=old_fetch,
+            last_attempted_at=old_attempt,
+            last_error_code="suspicious_drop",
+            last_error_at=old_attempt,
+        )
+        SupplierItem.objects.create(
+            supplier=snap_rl,
+            product_id="rl-1",
+            name="Preserved RL Offer",
+            price_amount=Decimal("5.00"),
+            usd_equivalent_price=Decimal("5.00"),
+            stock_status="in_stock",
+            available=4,
+        )
+        SupplierItem.objects.create(
+            supplier=snap_drop,
+            product_id="dr-1",
+            name="Preserved Drop Offer",
+            price_amount=Decimal("8.00"),
+            usd_equivalent_price=Decimal("8.00"),
+            stock_status="in_stock",
+            available=9,
+        )
+
+        # Early retry on rate-limited supplier returns 429 and creates no job.
+        rl_resp = client.post(
+            reverse(
+                "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "shop_a"}
+            ),
+            {},
+            HTTP_ACCEPT="application/json",
+        )
+        assert rl_resp.status_code == 429
+        assert rl_resp.json()["code"] == "rate_limited"
+        assert rl_resp.json()["wait_seconds"] >= 200
+        assert SupplierRefreshJob.objects.filter(supplier=snap_rl).count() == 0
+
+        # Status JSON carries recovery metadata and overview counts.
+        status_resp = client.get(reverse("admin:catalog_product_supplier_status"))
+        assert status_resp.status_code == 200
+        data = status_resp.json()
+        by_key = {row["key"]: row for row in data["suppliers"]}
+        assert data["overview"]["attention_count"] == 2
+        assert by_key["shop_a"]["recovery_kind"] == "rate_limited"
+        assert by_key["shop_a"]["next_action_kind"] == "wait"
+        assert by_key["shop_a"]["wait_seconds"] >= 200
+        assert by_key["shop_a"]["fetched_at"] is not None
+        assert by_key["shop_a"]["last_attempted_display"]
+
+        assert by_key["shop_b"]["recovery_kind"] == "suspicious_drop"
+        assert by_key["shop_b"]["next_action_kind"] == "drop_review"
+        assert by_key["shop_b"]["drop_review_url"].endswith("#supplier-drop-review")
+        assert SupplierItem.objects.filter(supplier=snap_drop, is_active=True).count() == 1
+
+        # Directory page exposes clickable Needs review tile and drop-review anchor link.
+        body = client.get(reverse("admin:catalog_product_supplier")).content.decode()
+        assert 'data-dir-status-trigger="attention"' in body
+        assert by_key["shop_b"]["drop_review_url"] in body
+        assert "بررسی و تأیید کاهش" in body

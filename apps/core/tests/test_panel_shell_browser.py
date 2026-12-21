@@ -259,3 +259,47 @@ def test_the_english_panel_lets_a_persian_run_take_its_own_direction(
     )
     listing.reload()
     assert listing.evaluate(bidi, ".panel-date") == "plaintext"
+
+
+def test_dark_mode_sidebar_hover_has_accessible_contrast(open_panel):
+    """Hovering a sidebar item in dark mode stays readable above WCAG AA 4.5:1."""
+    page = open_panel("/admin/")
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("document.documentElement.classList.add('dark')")
+    mail_link = page.locator("#nav-sidebar a", has_text="سابقه‌ی ارسال ایمیل‌ها")
+    expect(mail_link).to_be_visible()
+    mail_link.hover()
+    info = mail_link.evaluate("""el => {
+            const parse = str => (str.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+            const lum = ([r, g, b]) => [r, g, b].map(v => {
+                const c = v / 255;
+                return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+            }).reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0);
+            const style = getComputedStyle(el);
+            const fg = lum(parse(style.color));
+            const bg = lum(parse(style.backgroundColor));
+            return {
+                color: style.color,
+                bg: style.backgroundColor,
+                ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+            };
+        }""")
+    assert info["ratio"] >= 4.5, f"Dark sidebar hover contrast too low: {info}"
+
+
+def test_palette_keeps_private_customer_results_out_of_local_storage_history(open_panel):
+    """Selecting a customer in Ctrl+K must never persist their phone or email in localStorage."""
+    User.objects.create_user("private-history@example.test", phone="09129998877")
+    page = open_panel("/admin/")
+    page.keyboard.press("Control+k")
+    search = page.locator("#search-input-command")
+    expect(search).to_be_focused()
+    search.fill("09129998877")
+    hit = page.locator("#command-results-list a[data-no-history='1']").first
+    expect(hit).to_be_visible()
+    hit.click()
+    page.wait_for_load_state("domcontentloaded")
+    stored = page.evaluate("localStorage.getItem('commandHistory') || '[]'")
+    assert "09129998877" not in stored
+    assert "private-history@example.test" not in stored
+    assert "/accounts/user/" not in stored

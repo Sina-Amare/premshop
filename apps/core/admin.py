@@ -52,6 +52,7 @@ class MailAttemptAdmin(ModelAdmin):
     list_display = ("requested_at", "status_pill", "template", "smtp_shown")
     list_filter = ("status", "template")
     search_fields = ("recipient_hash",)
+    palette_private = True
     # The recipient's fingerprint and the raw exception class stay stored for debugging; an
     # admin can neither read nor act on them.
     fields = readonly_fields = tuple(
@@ -137,6 +138,7 @@ class SmsAttemptAdmin(ModelAdmin):
     )
     list_filter = ("status", "delivery_state", "kind", "mode")
     search_fields = ("recipient_hash",)
+    palette_private = True
     fields = readonly_fields = (
         "id_shown",
         "kind",

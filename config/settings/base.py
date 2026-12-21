@@ -708,7 +708,11 @@ UNFOLD = {
     # emoji outright, and the lint caught these.
     # Ctrl+K jumps to a model. With a dozen products it is faster than the
     # sidebar, and it costs nothing to turn on.
-    "COMMAND": {"search_models": True, "show_history": True},
+    "COMMAND": {
+        "search_models": True,
+        "search_callback": "apps.orders.admin.palette_search_extras",
+        "show_history": True,
+    },
     "SIDEBAR": {
         "show_search": True,
         # Deliberately off: it lists every registered model including Django's
@@ -759,6 +763,14 @@ UNFOLD = {
                         # The page admits view or change rights, as the order list does.
                         "permission": lambda request: request.user.has_perm("orders.view_order")
                         or request.user.has_perm("orders.change_order"),
+                    },
+                    {
+                        "title": _("پرداخت‌ها"),
+                        "icon": "payments",
+                        "link": reverse_lazy("admin:payments_payment_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "payments.view_payment"
+                        ),
                     },
                     {
                         # The bank-matching day view is reached from here, beside the money.

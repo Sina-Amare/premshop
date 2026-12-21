@@ -204,6 +204,28 @@
     });
   };
 
+  // Keep private customer/order/payment records out of browser-stored palette history.
+  const PRIVATE_HISTORY_PATH =
+    /\/(?:accounts\/user|orders\/order|payments\/payment|notifications\/notification|core\/mailattempt|core\/smsattempt)\//;
+  const scrubPrivateCommandHistory = () => {
+    try {
+      const raw = localStorage.getItem("commandHistory");
+      if (!raw) return;
+      const items = JSON.parse(raw);
+      if (!Array.isArray(items)) return;
+      const filtered = items.filter((item) => {
+        const link = typeof item?.link === "string" ? item.link : "";
+        return !PRIVATE_HISTORY_PATH.test(link);
+      });
+      if (filtered.length !== items.length) {
+        localStorage.setItem("commandHistory", JSON.stringify(filtered));
+      }
+    } catch {
+      // Ignore storage restrictions or malformed JSON.
+    }
+  };
+  scrubPrivateCommandHistory();
+
   // `change` too: the date picker's «امروز» sets the value without an input event.
   document.addEventListener("input", refresh);
   document.addEventListener("change", refresh);
