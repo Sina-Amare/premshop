@@ -374,3 +374,252 @@ def test_the_buy_box_does_not_repeat_the_shop_under_the_button(client, product):
     body = page(client, product)
     assert "پرداخت تومانی، بدون کارت ارزی" not in body
     assert "در اولین فرصت" not in body
+
+
+def test_serve_public_media_supports_byte_ranges_and_keeps_suppliers_blocked(tmp_path):
+    from django.http import Http404
+    from django.test import RequestFactory
+
+    from config.urls import serve_public_media
+
+    payload = b"0123456789abcdef"
+    video = tmp_path / "videos" / "clip.mp4"
+    video.parent.mkdir(parents=True, exist_ok=True)
+    video.write_bytes(payload)
+    secret = tmp_path / "suppliers" / "secret.png"
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_bytes(b"private")
+
+    rf = RequestFactory()
+
+    # Plain GET advertises byte ranges so browsers enable video timeline scrubbing.
+    full = serve_public_media(rf.get("/media/videos/clip.mp4"), "videos/clip.mp4", tmp_path)
+    assert full.status_code == 200
+    assert full["Accept-Ranges"] == "bytes"
+    assert b"".join(full.streaming_content) == payload
+
+    # Explicit byte slice.
+    part = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE="bytes=0-3"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert part.status_code == 206
+    assert part["Accept-Ranges"] == "bytes"
+    assert part["Content-Range"] == f"bytes 0-3/{len(payload)}"
+    assert part["Content-Length"] == "4"
+    assert b"".join(part.streaming_content) == b"0123"
+
+    # Open-ended slice, suffix slice, and clamped end.
+    tail = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE="bytes=12-"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert tail.status_code == 206
+    assert tail["Content-Range"] == f"bytes 12-15/{len(payload)}"
+    assert b"".join(tail.streaming_content) == b"cdef"
+
+    suffix = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE="bytes=-4"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert suffix.status_code == 206
+    assert suffix["Content-Range"] == f"bytes 12-15/{len(payload)}"
+    assert b"".join(suffix.streaming_content) == b"cdef"
+
+    clamped = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE="bytes=14-999"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert clamped.status_code == 206
+    assert clamped["Content-Range"] == f"bytes 14-15/{len(payload)}"
+    assert b"".join(clamped.streaming_content) == b"ef"
+
+    # HEAD ignores Range per RFC 9110 §14.2 and returns 200 with full length.
+    head = serve_public_media(
+        rf.head("/media/videos/clip.mp4", HTTP_RANGE="bytes=0-3"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert head.status_code == 200
+    assert head["Accept-Ranges"] == "bytes"
+    assert head["Content-Length"] == str(len(payload))
+    assert "Content-Range" not in head
+
+    # Conditional GET preconditions run before Range (RFC 9110 §13.2.2).
+    unmodified = serve_public_media(
+        rf.get(
+            "/media/videos/clip.mp4",
+            HTTP_RANGE="bytes=0-3",
+            HTTP_IF_MODIFIED_SINCE=part["Last-Modified"],
+        ),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert unmodified.status_code == 304
+    modified_since = serve_public_media(
+        rf.get(
+            "/media/videos/clip.mp4",
+            HTTP_RANGE="bytes=0-3",
+            HTTP_IF_MODIFIED_SINCE="Wed, 21 Oct 2015 07:28:00 GMT",
+        ),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert modified_since.status_code == 206
+    assert b"".join(modified_since.streaming_content) == b"0123"
+
+    # If-Range matches Last-Modified for 206 and falls back to 200 on mismatch.
+    matching = serve_public_media(
+        rf.get(
+            "/media/videos/clip.mp4",
+            HTTP_RANGE="bytes=0-3",
+            HTTP_IF_RANGE=part["Last-Modified"],
+        ),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert matching.status_code == 206
+    mismatched = serve_public_media(
+        rf.get(
+            "/media/videos/clip.mp4",
+            HTTP_RANGE="bytes=0-3",
+            HTTP_IF_RANGE="Wed, 21 Oct 2015 07:28:00 GMT",
+        ),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert mismatched.status_code == 200
+    assert mismatched["Accept-Ranges"] == "bytes"
+
+    # Unsatisfiable ranges return 416 with total length; malformed or multi-range falls back to 200.
+    for bad_range in ("bytes=999-", "bytes=5-2", "bytes=-0"):
+        unsat = serve_public_media(
+            rf.get("/media/videos/clip.mp4", HTTP_RANGE=bad_range),
+            "videos/clip.mp4",
+            tmp_path,
+        )
+        assert unsat.status_code == 416, bad_range
+        assert unsat["Content-Range"] == f"bytes */{len(payload)}"
+
+    for ignored in ("bytes=0-1, 2-3", "bytes=-", "items=0-3"):
+        fallback = serve_public_media(
+            rf.get("/media/videos/clip.mp4", HTTP_RANGE=ignored),
+            "videos/clip.mp4",
+            tmp_path,
+        )
+        assert fallback.status_code == 200, ignored
+        assert fallback["Accept-Ranges"] == "bytes"
+
+    # Huge offsets beyond Python's int-string digit limit return defined HTTP statuses, not 500.
+    huge = "9" * 5000
+    zeros = "0" * 5000
+    huge_start = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes={huge}-"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert huge_start.status_code == 416
+    assert huge_start["Content-Range"] == f"bytes */{len(payload)}"
+
+    huge_end = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes=0-{huge}"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert huge_end.status_code == 206
+    assert huge_end["Content-Range"] == f"bytes 0-{len(payload) - 1}/{len(payload)}"
+    assert b"".join(huge_end.streaming_content) == payload
+
+    huge_suffix = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes=-{huge}"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert huge_suffix.status_code == 206
+    assert huge_suffix["Content-Range"] == f"bytes 0-{len(payload) - 1}/{len(payload)}"
+    assert b"".join(huge_suffix.streaming_content) == payload
+
+    zero_suffix = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes=-{zeros}"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert zero_suffix.status_code == 416
+
+    zero_start = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes={zeros}-3"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert zero_start.status_code == 206
+    assert b"".join(zero_start.streaming_content) == b"0123"
+
+    # Range requests never bypass the legacy suppliers/ block.
+    with pytest.raises(Http404):
+        serve_public_media(
+            rf.get("/media/suppliers/secret.png", HTTP_RANGE="bytes=0-3"),
+            "suppliers/secret.png",
+            tmp_path,
+        )
+
+
+def test_public_media_range_keeps_identity_encoding_through_gzip_middleware(client, tmp_path):
+    import importlib
+    from pathlib import Path
+
+    from django.test import override_settings
+
+    import config.urls as root_urls
+
+    clip = (Path(__file__).with_name("fixtures") / "product-demo.mp4").read_bytes()
+    video = tmp_path / "videos" / "demo.mp4"
+    video.parent.mkdir(parents=True, exist_ok=True)
+    video.write_bytes(clip)
+
+    try:
+        with override_settings(DEBUG=True, MEDIA_ROOT=str(tmp_path)):
+            importlib.reload(root_urls)
+            with override_settings(ROOT_URLCONF=root_urls):
+                full = client.get(
+                    "/media/videos/demo.mp4",
+                    HTTP_ACCEPT_ENCODING="gzip",
+                )
+                assert full.status_code == 200
+                assert full["Accept-Ranges"] == "bytes"
+                assert full.get("Content-Encoding") == "identity"
+                assert full["Content-Length"] == str(len(clip))
+                assert b"".join(full.streaming_content) == clip
+
+                part = client.get(
+                    "/media/videos/demo.mp4",
+                    HTTP_ACCEPT_ENCODING="gzip",
+                    HTTP_RANGE="bytes=0-63",
+                )
+                assert part.status_code == 206
+                assert part["Accept-Ranges"] == "bytes"
+                assert part.get("Content-Encoding") == "identity"
+                assert part["Content-Range"] == f"bytes 0-63/{len(clip)}"
+                assert part["Content-Length"] == "64"
+                assert b"".join(part.streaming_content) == clip[:64]
+
+                not_mod = client.get(
+                    "/media/videos/demo.mp4",
+                    HTTP_IF_MODIFIED_SINCE=full["Last-Modified"],
+                    HTTP_RANGE="bytes=0-63",
+                )
+                assert not_mod.status_code == 304
+
+                head_resp = client.head(
+                    "/media/videos/demo.mp4",
+                    HTTP_RANGE="bytes=0-63",
+                )
+                assert head_resp.status_code == 200
+                assert head_resp["Accept-Ranges"] == "bytes"
+                assert head_resp["Content-Length"] == str(len(clip))
+                assert "Content-Range" not in head_resp
+    finally:
+        importlib.reload(root_urls)

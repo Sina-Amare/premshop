@@ -60,6 +60,81 @@ def test_a_product_demo_can_play_on_a_fresh_load(
         )
 
 
+def test_playing_one_product_demo_pauses_the_other_and_range_seeking_works(
+    browser, live_server, shop, settings, tmp_path
+):
+    from django.test import RequestFactory
+
+    from config.urls import serve_public_media
+
+    settings.MEDIA_ROOT = tmp_path
+    clip = Path(__file__).with_name("fixtures") / "product-demo.mp4"
+    for name in ("first.mp4", "second.mp4"):
+        (tmp_path / name).write_bytes(clip.read_bytes())
+    product = Product.objects.public().first()
+    ProductSection.objects.create(product=product, kind="benefits", video="first.mp4", sort_order=0)
+    ProductSection.objects.create(
+        product=product, kind="includes", video="second.mp4", sort_order=1
+    )
+
+    rf = RequestFactory()
+
+    def serve_clip(route):
+        url_path = route.request.url.split("/media/", 1)[1].split("?", 1)[0]
+        extra = {}
+        if rng := route.request.headers.get("range"):
+            extra["HTTP_RANGE"] = rng
+        resp = serve_public_media(rf.get(f"/media/{url_path}", **extra), url_path, tmp_path)
+        body = b"".join(resp.streaming_content) if resp.streaming else resp.content
+        headers = {k: v for k, v in resp.headers.items()}
+        route.fulfill(status=resp.status_code, body=body, headers=headers)
+
+    with browser.new_page(viewport={"width": 1440, "height": 900}) as page:
+        page.route("**/media/*.mp4*", serve_clip)
+        page.goto(live_server.url + product.get_absolute_url())
+        demos = page.locator("[data-product-demo]")
+        expect(demos).to_have_count(2)
+
+        first_play = demos.nth(0).get_by_role("button", name=re.compile("تماشای ویدیو"))
+        second_play = demos.nth(1).get_by_role("button", name=re.compile("تماشای ویدیو"))
+
+        first_play.scroll_into_view_if_needed()
+        first_play.click()
+        page.wait_for_function(
+            "() => !document.querySelectorAll('[data-product-demo] video')[0].paused"
+        )
+
+        # Seeking along the timeline works because serve_public_media answers byte ranges.
+        seeked = page.evaluate("""() => new Promise((resolve) => {
+              const v = document.querySelectorAll('[data-product-demo] video')[0];
+              const target = Math.min(0.4, (v.duration || 1) / 2);
+              const finish = () => resolve({
+                seekable: v.seekable.length,
+                time: v.currentTime,
+                target,
+              });
+              v.addEventListener('seeked', finish, {once: true});
+              v.currentTime = target;
+            })""")
+        assert seeked["seekable"] > 0
+        assert abs(seeked["time"] - seeked["target"]) < 0.25, seeked
+
+        # Starting the second demo pauses the first.
+        second_play.scroll_into_view_if_needed()
+        second_play.click()
+        page.wait_for_function("""() => {
+              const [a, b] = document.querySelectorAll('[data-product-demo] video');
+              return a.paused && !b.paused;
+            }""")
+
+        # Resuming the first via native controls pauses the second.
+        page.evaluate("() => document.querySelectorAll('[data-product-demo] video')[0].play()")
+        page.wait_for_function("""() => {
+              const [a, b] = document.querySelectorAll('[data-product-demo] video');
+              return !a.paused && b.paused;
+            }""")
+
+
 def open_page(browser, live_server, width, path, customer=None, height=900):
     context = context_for(browser, live_server, width, customer)
     page = context.new_page()
