@@ -35,13 +35,15 @@ Checking a line against code proves it true, not natural. Put the draft away, sa
 
 | Tell | Translated | Said in Persian | Why |
 |---|---|---|---|
-| System state over reader state | «از این شبکه پشت سر هم جستجو شده است.» | «فعلاً نمی‌توانید جستجو کنید.» / «یک دقیقه دیگر دوباره امتحان کنید.» | Shared-IP buyers did nothing wrong; say search paused and when to retry. |
-| English heading shape | «چه چیزهایی می‌گیرید» | «امکانات» | One Persian noun beats an English marketing question. |
-| Noun for verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.» / «از این کد تخفیف قبلاً استفاده کرده‌اید.» | "Allowed count" is a column; say the code ran out or was already used. |
-| Subjectless passive | «تعداد ایمیل‌های ارسالی خوانده نشد.» | «تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم.» | Name the consequence and shop action; standard idioms like «ارسال کد ناموفق بود» stay. |
-| Manual clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان محصولی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask the buyer's question, then give the action. |
-| Status as report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید. تا فرم را ذخیره نکنید، در سایت چیزی عوض نمی‌شود.» | State what shows and that nothing is live yet. |
+| System state over reader state | «از این شبکه پشت سر هم جستجو شده است.» | «فعلاً نمی‌توانید جستجو کنید.» / «یک دقیقه دیگر دوباره امتحان کنید.» | Say search paused and when to retry. |
+| English heading shape | «چه چیزهایی می‌گیرید» | «امکانات» | One noun beats an English question. |
+| Noun for verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.» / «از این کد تخفیف قبلاً استفاده کرده‌اید.» | Say it ran out or was used. |
+| Subjectless passive | «تعداد ایمیل‌های ارسالی خوانده نشد.» | «تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم.» | Name the consequence; idioms like «ارسال کد ناموفق بود» stay. |
+| Manual clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان محصولی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask first, then give the action. |
+| Status as report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید. تا فرم را ذخیره نکنید، در سایت چیزی عوض نمی‌شود.» | Say what shows and that nothing is live. |
 | Two words, one concept | «ظرفیت» then «سقف» for mail quota | «سهمیه» everywhere | One word per concept. |
+| Stiff phrasing | «دیگر لازم نیست هر بار از اول بگویید» | «لازم نیست هر بار حرف‌هایتان را تکرار کنید» | Name the irritation ("repeating yourself"), not "say from the start". |
+| Narrowing a feature | «ارائه‌تان را با صدا تمرین کنید» | «با هوش مصنوعی با صدای طبیعی و روان صحبت کنید و همان لحظه جواب بگیرید.» | Lead with the broad experience, not one niche scenario. |
 
 ## Lines the owner rewrote
 
@@ -101,7 +103,7 @@ Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گ�
 - **Commitments and promises:** Every money or time commitment names the number, the starting event («پس از تأیید پرداخت», «پس از تحویل») and the shop as actor. Site-wide promises live in `apps/catalog/promises.py` and hold for every public product (`test_promises.py`).
 - **Limits, numbers and names:** «از این محصول تا ۳ عدد می‌توانید بخرید.», never «قابل» + infinitive; «تا ۱۲ ساعت», never «سریع» or superlatives («بهترین», «سریع‌ترین»). Product names stay in English except in search aliases and page titles. Currency is «تومان» («تومن» allowed only in conversational FAQ).
 - **Formatting and market terms:** Operator text stands alone without template wrapping; punctuation uses «،», «؟» and «» with no em dash and at most one «؛» per page. FAQ answers target two sentences and 30 words without cutting money terms. Use market words («۲ کاربره», «پخش هم‌زمان: ۲ دستگاه», «نوع اکانت: اختصاصی / اشتراکی»), concrete product capabilities, and honest limitations («سرویس Netflix با آی‌پی ایران باز نمی‌شود.»).
-- **Product pages sell:** each line names what the buyer gets done, the feature only the means («ایده‌هایتان را به واقعیت تبدیل کنید»). The line under the name takes 90 characters, card tags three of 20, and selling sections open short, then one `###` per result, one feature each. No caveat guards the shop and nothing every buyer knows about Iran; a limit that decides the purchase goes in «پیش از خرید». «بهتر» for quality, «بیشتر» for quantity.
+- **Product pages sell:** each line names what the buyer gets done, the feature only the means («ایده‌هایتان را به واقعیت تبدیل کنید»). Lead with the broad experience in plain Persian, not a narrow scenario or literal English. The line under the name takes 90 characters, card tags three of 20, and selling sections open short, then one `###` per result, one feature each. No caveat guards the shop and nothing every buyer knows about Iran; a limit that decides the purchase goes in «پیش از خرید». «بهتر» for quality, «بیشتر» for quantity.
 - **One verb, two halves:** «تمام و … تبدیل کنید», not «تمام کنید و … تبدیل کنید»; fixed pairs stay («صبر کنید و دوباره امتحان کنید»).
 - **No generated clichés:** Avoid «همچنین», «علاوه بر این», «لازم به ذکر است», «با خیال راحت», «نگران نباشید», «به راحتی», «تنها با چند کلیک», «تجربه‌ای بی‌نظیر», «ما در پرم‌شاپ», «در دنیای امروز», «نه تنها … بلکه», synonym pairs («امن و مطمئن») and three-adjective cadences.
 
@@ -138,9 +140,9 @@ Automated checks live in `test_storefront_copy.py`, `test_persian_register.py`, 
 
 ### When text earns its place
 
-Read the heading, badge, label and button together before editing. Remove copy that repeats what is already visible: in `supply_delayed` the heading and new deadline already say delivery moved; an empty cart's «دیدن محصولات» button already says browse, while recovering an earlier cart by signing in earns a sentence.
+Read headings, badges, labels and buttons together. Drop repeats: in `supply_delayed` the heading and deadline already say delivery moved; an empty cart's «دیدن محصولات» button covers browsing, while signing in to recover a cart earns a line.
 
-Keep copy that states an unshown consequence or irreversible rule: the panel's refund form explains that the bank transfer happens outside the site first and the recorded entry cannot be edited after saving; a disabled checkout or cart button keeps its reason beside it.
+Keep unshown consequences or irreversible rules: the refund form states the transfer happens outside the site and cannot be edited once saved; a disabled cart or checkout button keeps its reason.
 
 ### Surface needs
 
