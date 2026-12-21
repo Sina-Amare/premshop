@@ -744,6 +744,19 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
             supplier_shared_rate_view,
             supplier_status_view,
         )
+        from apps.catalog.supplier_watch_admin import (
+            supplier_watch_alert_ack_view,
+            supplier_watch_alert_retry_view,
+            supplier_watch_link_create_view,
+            supplier_watch_link_move_view,
+            supplier_watch_link_primary_view,
+            supplier_watch_link_remove_view,
+            supplier_watch_link_verify_view,
+            supplier_watch_overview_view,
+            supplier_watch_plan_approve_view,
+            supplier_watch_plan_view,
+            supplier_watch_settings_view,
+        )
 
         return [
             path(
@@ -813,6 +826,99 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                 "suppliers/status/",
                 self.admin_site.admin_view(lambda request: supplier_status_view(self, request)),
                 name="catalog_product_supplier_status",
+            ),
+            path(
+                "suppliers/watch/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_watch_overview_view(self, request)
+                ),
+                name="catalog_product_supplier_watch",
+            ),
+            path(
+                "suppliers/watch/settings/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_watch_settings_view(self, request)
+                ),
+                name="catalog_product_supplier_watch_settings",
+            ),
+            path(
+                "suppliers/watch/link/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_watch_link_create_view(self, request)
+                ),
+                name="catalog_product_supplier_watch_link_create",
+            ),
+            path(
+                "suppliers/watch/plan/<int:plan_id>/approve/",
+                self.admin_site.admin_view(
+                    lambda request, plan_id: supplier_watch_plan_approve_view(
+                        self, request, plan_id=plan_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_plan_approve",
+            ),
+            path(
+                "suppliers/watch/plan/<int:plan_id>/",
+                self.admin_site.admin_view(
+                    lambda request, plan_id: supplier_watch_plan_view(
+                        self, request, plan_id=plan_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_plan",
+            ),
+            path(
+                "suppliers/watch/link/<int:link_id>/verify/",
+                self.admin_site.admin_view(
+                    lambda request, link_id: supplier_watch_link_verify_view(
+                        self, request, link_id=link_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_link_verify",
+            ),
+            path(
+                "suppliers/watch/link/<int:link_id>/primary/",
+                self.admin_site.admin_view(
+                    lambda request, link_id: supplier_watch_link_primary_view(
+                        self, request, link_id=link_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_link_primary",
+            ),
+            path(
+                "suppliers/watch/link/<int:link_id>/move/",
+                self.admin_site.admin_view(
+                    lambda request, link_id: supplier_watch_link_move_view(
+                        self, request, link_id=link_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_link_move",
+            ),
+            path(
+                "suppliers/watch/link/<int:link_id>/remove/",
+                self.admin_site.admin_view(
+                    lambda request, link_id: supplier_watch_link_remove_view(
+                        self, request, link_id=link_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_link_remove",
+            ),
+            path(
+                "suppliers/watch/alert/<int:alert_id>/ack/",
+                self.admin_site.admin_view(
+                    lambda request, alert_id: supplier_watch_alert_ack_view(
+                        self, request, alert_id=alert_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_alert_ack",
+            ),
+            path(
+                "suppliers/watch/alert/<int:alert_id>/retry/",
+                self.admin_site.admin_view(
+                    lambda request, alert_id: supplier_watch_alert_retry_view(
+                        self, request, alert_id=alert_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_alert_retry",
             ),
             path(
                 "<path:object_id>/saved/",
@@ -1179,6 +1285,18 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
         for plan in saved:
             warn_if_below_cost(request, plan)
 
+    def save_related(self, request: HttpRequest, form: Any, formsets: Any, change: bool) -> None:
+        super().save_related(request, form, formsets, change)
+        product_id = getattr(form.instance, "pk", None)
+        if product_id is not None:
+            from functools import partial
+
+            from apps.catalog import supplier_watch
+
+            transaction.on_commit(
+                partial(supplier_watch.evaluate_product_promise_change, int(product_id))
+            )
+
 
 TONE_GRAPHITE = _("زغالی")
 
@@ -1450,3 +1568,11 @@ class PlanAdmin(PreviewAdminMixin):
                 entry = {"name": str(Plan._meta.verbose_name), "object": str(obj)}
             self.log_change(request, obj.product, [{"changed": {**entry, "fields": changes}}])
         warn_if_below_cost(request, obj)
+        product_id = obj.product_id
+        from functools import partial
+
+        from apps.catalog import supplier_watch
+
+        transaction.on_commit(
+            partial(supplier_watch.evaluate_product_promise_change, int(product_id))
+        )

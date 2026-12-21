@@ -25,6 +25,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
+from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import TrigramWordSimilarity
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
@@ -1836,6 +1837,26 @@ class SupplierSettings(models.Model):
         blank=True,
     )
     mirrored_rate_synced = models.BooleanField(default=False, db_default=False)
+    watch_enabled = models.BooleanField(
+        _("پایش زمان‌بندی‌شده"),
+        default=False,
+        db_default=False,
+    )
+    watch_interval_minutes = models.PositiveSmallIntegerField(
+        _("بازه‌ی پایش (دقیقه)"),
+        default=15,
+        db_default=15,
+    )
+    price_alert_threshold_percent = models.PositiveSmallIntegerField(
+        _("آستانه‌ی هشدار افزایش قیمت (درصد)"),
+        default=3,
+        db_default=3,
+    )
+    price_drop_alert_threshold_percent = models.PositiveSmallIntegerField(
+        _("آستانه‌ی هشدار کاهش قیمت (درصد)"),
+        default=5,
+        db_default=5,
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -1862,6 +1883,20 @@ class SupplierSettings(models.Model):
                     & Q(mirrored_usdt_rate_toman__lte=Decimal("100000000"))
                 ),
                 name="supplier_settings_mirrored_rate_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(watch_interval_minutes__gte=5) & Q(watch_interval_minutes__lte=120),
+                name="supplier_settings_watch_interval_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(price_alert_threshold_percent__gte=1)
+                & Q(price_alert_threshold_percent__lte=50),
+                name="supplier_settings_hike_threshold_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(price_drop_alert_threshold_percent__gte=1)
+                & Q(price_drop_alert_threshold_percent__lte=50),
+                name="supplier_settings_drop_threshold_bounds",
             ),
         ]
 
@@ -1950,6 +1985,14 @@ class SupplierSnapshot(models.Model):
     last_attempted_at = models.DateTimeField(_("زمان آخرین تلاش"), null=True, blank=True)
     last_error_code = models.CharField(_("کد آخرین خطا"), max_length=32, blank=True)
     last_error_at = models.DateTimeField(_("زمان آخرین خطا"), null=True, blank=True)
+    consecutive_failures = models.PositiveSmallIntegerField(
+        _("خطاهای پیاپی فهرست"), default=0, db_default=0
+    )
+    first_failed_at = models.DateTimeField(_("شروع خطای پیاپی فهرست"), null=True, blank=True)
+    unverified_alerted_at = models.DateTimeField(_("زمان هشدار خطای فهرست"), null=True, blank=True)
+    stale_alerted_for_fetched_at = models.DateTimeField(
+        _("آخرین دریافت هشدارداده‌شده برای قدیمی‌شدن"), null=True, blank=True
+    )
     retry_after_until = models.DateTimeField(_("مهلت انتظار محدودیت"), null=True, blank=True)
     refresh_token = models.CharField(_("نشانه‌ی بروزرسانی"), max_length=36, blank=True)
     refresh_expires_at = models.DateTimeField(_("انقضای نشانه‌ی بروزرسانی"), null=True, blank=True)
@@ -2178,6 +2221,10 @@ class SupplierRefreshJob(models.Model):
         SUCCEEDED = "succeeded", _("انجام شد")
         FAILED = "failed", _("ناموفق")
 
+    class Trigger(models.TextChoices):
+        MANUAL = "manual", _("دستی")
+        SCHEDULED = "scheduled", _("زمان‌بندی‌شده")
+
     supplier = models.ForeignKey(
         SupplierSnapshot,
         on_delete=models.CASCADE,
@@ -2187,6 +2234,13 @@ class SupplierRefreshJob(models.Model):
     token = models.CharField(_("نشانه‌ی اجرا"), max_length=36, unique=True)
     batch_id = models.CharField(
         _("شناسه‌ی دسته"), max_length=36, blank=True, default="", db_index=True
+    )
+    trigger = models.CharField(
+        _("منشأ بروزرسانی"),
+        max_length=16,
+        choices=Trigger.choices,
+        default=Trigger.MANUAL,
+        db_default="manual",
     )
     status = models.CharField(
         _("وضعیت"),
@@ -2214,6 +2268,10 @@ class SupplierRefreshJob(models.Model):
             models.CheckConstraint(
                 condition=Q(status__in=["queued", "running", "succeeded", "failed"]),
                 name="supplier_refresh_job_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(trigger__in=["manual", "scheduled"]),
+                name="supplier_refresh_job_trigger_valid",
             ),
         ]
         indexes = [
@@ -2326,3 +2384,289 @@ class SupplierItemChange(models.Model):
 
     def __str__(self) -> str:
         return f"{self.supplier.key}:{self.product_id}:{self.kind}"
+
+
+class PlanSupplierLink(models.Model):
+    """Links a shop Plan to a primary (priority=1) or ordered backup SupplierItem."""
+
+    plan = models.ForeignKey(
+        Plan,
+        on_delete=models.CASCADE,
+        related_name="supplier_links",
+        verbose_name=_("پلن"),
+    )
+    supplier_item = models.ForeignKey(
+        SupplierItem,
+        on_delete=models.PROTECT,
+        related_name="plan_links",
+        verbose_name=_("پیشنهاد تأمین‌کننده"),
+    )
+    priority = models.PositiveSmallIntegerField(_("اولویت"), default=1)
+    allow_manual_as_ready = models.BooleanField(
+        _("پذیرش وضعیت دستی به‌عنوان آماده"),
+        default=False,
+        db_default=False,
+    )
+    verified_at = models.DateTimeField(_("زمان تأیید هم‌خوانی"), null=True, blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="verified_supplier_links",
+        verbose_name=_("تأییدکننده"),
+    )
+    verified_offer_fingerprint = models.CharField(
+        _("اثر انگشت مشخصات تأمین‌کننده"), max_length=64, blank=True, default=""
+    )
+    verified_promise_fingerprint = models.CharField(
+        _("اثر انگشت شرایط فروشگاه"), max_length=64, blank=True, default=""
+    )
+    verification_note = models.CharField(_("یادداشت تأیید"), max_length=240, blank=True, default="")
+    price_baseline_amount = models.DecimalField(
+        _("قیمت مبنای هشدار"), max_digits=16, decimal_places=4, null=True, blank=True
+    )
+    price_baseline_currency = models.CharField(
+        _("واحد پول مبنا"), max_length=12, blank=True, default=""
+    )
+    price_baseline_at = models.DateTimeField(_("زمان ثبت مبنا"), null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("اتصال تأمین‌کننده به پلن")
+        verbose_name_plural = _("اتصال‌های تأمین‌کننده به پلن")
+        ordering = ["plan_id", "priority", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["plan", "supplier_item"],
+                name="plan_supplier_link_unique_item",
+            ),
+            models.UniqueConstraint(
+                fields=["plan", "priority"],
+                name="plan_supplier_link_unique_priority",
+            ),
+            models.CheckConstraint(
+                condition=Q(priority__gte=1),
+                name="plan_supplier_link_priority_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(price_baseline_amount__isnull=True)
+                | Q(price_baseline_amount__gte=Decimal("0")),
+                name="plan_supplier_link_baseline_nonneg",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["plan", "priority"], name="plan_sup_link_plan_prio_idx"),
+            models.Index(fields=["supplier_item"], name="plan_sup_link_item_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.plan_id}:{self.priority}:{self.supplier_item_id}"
+
+
+class PlanWatchState(models.Model):
+    """Per-Plan alert episode tracker deduplicating multi-supplier transitions."""
+
+    class SupplyState(models.TextChoices):
+        PRIMARY_USABLE = "primary_usable", _("تأمین اصلی آماده")
+        PRIMARY_UNUSABLE_BACKUP_READY = (
+            "primary_unusable_backup_ready",
+            _("اصلی غیرقابل‌استفاده · جایگزین آماده"),
+        )
+        ALL_SUPPLY_OOS = "all_supply_oos", _("همه‌ی تأمین‌کننده‌ها ناموجود")
+        PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP = (
+            "primary_unusable_no_confirmed_backup",
+            _("بدون تأمین‌کننده‌ی تأییدشده"),
+        )
+
+    class MarginState(models.TextChoices):
+        HEALTHY = "healthy", _("سودده")
+        BELOW_COST_PRE_CODE = "below_cost_pre_code", _("زیان در قیمت فعلی")
+        UNKNOWN = "unknown", _("نامشخص")
+
+    plan = models.OneToOneField(
+        Plan,
+        on_delete=models.CASCADE,
+        primary_key=True,
+        related_name="watch_state",
+        verbose_name=_("پلن"),
+    )
+    supply_state = models.CharField(
+        _("وضعیت تأمین"),
+        max_length=40,
+        choices=SupplyState.choices,
+        default=SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP,
+    )
+    supply_episode_seq = models.PositiveIntegerField(default=0)
+    margin_state = models.CharField(
+        _("وضعیت سود"),
+        max_length=24,
+        choices=MarginState.choices,
+        default=MarginState.UNKNOWN,
+    )
+    margin_episode_seq = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("وضعیت پایش پلن")
+        verbose_name_plural = _("وضعیت‌های پایش پلن")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    supply_state__in=[
+                        "primary_usable",
+                        "primary_unusable_backup_ready",
+                        "all_supply_oos",
+                        "primary_unusable_no_confirmed_backup",
+                    ]
+                ),
+                name="plan_watch_supply_state_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(margin_state__in=["healthy", "below_cost_pre_code", "unknown"]),
+                name="plan_watch_margin_state_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"watch:{self.plan_id}:{self.supply_state}"
+
+
+class SupplierAlert(models.Model):
+    """Durable operator alert outbox and panel history for monitored supply and pricing."""
+
+    class Kind(models.TextChoices):
+        PRIMARY_UNUSABLE_BACKUP_READY = (
+            "primary_unusable_backup_ready",
+            _("اصلی غیرقابل‌استفاده · جایگزین آماده"),
+        )
+        ALL_SUPPLY_OOS = "all_supply_oos", _("همه‌ی تأمین‌کننده‌ها ناموجود")
+        NO_CONFIRMED_BACKUP = "no_confirmed_backup", _("بدون تأمین‌کننده‌ی تأییدشده")
+        PRIMARY_RECOVERED = "primary_recovered", _("بازگشت تأمین اصلی")
+        PRICE_HIKE = "price_hike", _("افزایش قیمت تأمین‌کننده")
+        PRICE_DROP = "price_drop", _("کاهش قیمت تأمین‌کننده")
+        BELOW_COST = "below_cost", _("قیمت فروش زیر هزینه‌ی تخمینی")
+        VERIFICATION_INVALIDATED = (
+            "verification_invalidated",
+            _("نیاز به تأیید دوباره‌ی پیشنهاد"),
+        )
+        SUPPLIER_UNVERIFIED = "supplier_unverified", _("خطای پیاپی بروزرسانی تأمین‌کننده")
+        SUPPLIER_STALE = "supplier_stale", _("قدیمی‌شدن فهرست تأمین‌کننده")
+        SUPPLIER_RECOVERED = "supplier_recovered", _("رفع خطای بروزرسانی تأمین‌کننده")
+
+    class Severity(models.TextChoices):
+        URGENT = "urgent", _("فوری")
+        INFO = "info", _("اطلاع")
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("در انتظار ارسال")
+        SENDING = "sending", _("در حال ارسال")
+        SENT = "sent", _("ارسال‌شده")
+        FAILED = "failed", _("ناموفق")
+        SKIPPED = "skipped", _("ارسال تلگرام غیرفعال")
+
+    dedupe_key = models.CharField(max_length=180, unique=True)
+    kind = models.CharField(_("نوع هشدار"), max_length=32, choices=Kind.choices, db_index=True)
+    severity = models.CharField(
+        _("اهمیت"), max_length=16, choices=Severity.choices, default=Severity.URGENT
+    )
+    silent = models.BooleanField(_("بی‌صدا"), default=False)
+    plan = models.ForeignKey(
+        Plan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="supplier_alerts",
+        verbose_name=_("پلن"),
+    )
+    link = models.ForeignKey(
+        PlanSupplierLink,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="alerts",
+        verbose_name=_("اتصال"),
+    )
+    supplier = models.ForeignKey(
+        SupplierSnapshot,
+        on_delete=models.CASCADE,
+        related_name="watch_alerts",
+        verbose_name=_("تأمین‌کننده"),
+    )
+    refresh_job = models.ForeignKey(
+        SupplierRefreshJob,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="watch_alerts",
+        verbose_name=_("بروزرسانی"),
+    )
+    title = models.CharField(_("عنوان"), max_length=220)
+    body_html = models.TextField(_("متن پیام"))
+    status = models.CharField(
+        _("وضعیت ارسال"),
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    retry_attempts = models.PositiveSmallIntegerField(_("تلاش‌های این دوره"), default=0)
+    total_attempts = models.PositiveIntegerField(_("کل تلاش‌ها"), default=0)
+    attempt_token = models.CharField(max_length=36, blank=True, default="")
+    lease_until = models.DateTimeField(null=True, blank=True)
+    next_attempt_at = models.DateTimeField(
+        _("تلاش بعدی"), default=timezone.now, null=True, blank=True
+    )
+    last_attempt_at = models.DateTimeField(_("آخرین تلاش"), null=True, blank=True)
+    sent_at = models.DateTimeField(_("زمان ارسال"), null=True, blank=True)
+    telegram_message_id = models.BigIntegerField(_("شناسه‌ی پیام تلگرام"), null=True, blank=True)
+    delivery_uncertain = models.BooleanField(_("ارسال قبلی نامطمئن"), default=False)
+    last_error = models.CharField(_("آخرین خطا"), max_length=120, blank=True, default="")
+    acknowledged_at = models.DateTimeField(_("زمان بررسی اپراتور"), null=True, blank=True)
+    created_at = models.DateTimeField(_("زمان ثبت"), default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = _("هشدار تأمین و قیمت")
+        verbose_name_plural = _("هشدارهای تأمین و قیمت")
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    kind__in=[
+                        "primary_unusable_backup_ready",
+                        "all_supply_oos",
+                        "no_confirmed_backup",
+                        "primary_recovered",
+                        "price_hike",
+                        "price_drop",
+                        "below_cost",
+                        "verification_invalidated",
+                        "supplier_unverified",
+                        "supplier_stale",
+                        "supplier_recovered",
+                    ]
+                ),
+                name="supplier_alert_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(severity__in=["urgent", "info"]),
+                name="supplier_alert_severity_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=["pending", "sending", "sent", "failed", "skipped"]),
+                name="supplier_alert_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(retry_attempts__lte=6),
+                name="supplier_alert_retry_attempts_bounded",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at"], name="sup_alert_due_idx"),
+            models.Index(fields=["status", "lease_until"], name="sup_alert_lease_idx"),
+            models.Index(fields=["-created_at", "-id"], name="sup_alert_recent_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.status}:{self.pk}"

@@ -794,3 +794,50 @@ html.dark .supplier-picker__search{border-color:#475366}
   .supplier-item__main{grid-template-columns:minmax(0,1fr);gap:12px}
   .supplier-details__body{grid-template-columns:minmax(0,1fr)}
 }
+.watch-settings-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+.watch-settings-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}
+.watch-checkbox-field{grid-column:span 2;display:flex;align-items:center;min-block-size:44px}
+.watch-settings-submit{display:flex;justify-content:flex-end}
+.watch-check-label{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--panel-ink);cursor:pointer}
+.watch-section-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.watch-section-head h3,.watch-discount-panel h4,.watch-link-picker h4{margin:0;font-size:16px;font-weight:600;color:var(--panel-ink)}
+.watch-plan-list,.watch-link-list,.watch-alert-list,.watch-candidate-list{display:grid;gap:12px}
+.watch-plan-card__main{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.3fr) auto;gap:14px;align-items:center}
+.watch-plan-card__id,.watch-link-card__info,.watch-alert-row__meta{display:grid;gap:8px;min-inline-size:0}
+.watch-plan-card__title-row,.watch-badge-row,.watch-action-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.watch-badge-row .panel-pill,.watch-badge-row .supplier-chip{max-inline-size:100%;white-space:normal;overflow-wrap:break-word;text-align:start}
+.watch-plan-card__title-row h4,.watch-alert-row__title{margin:0;font-size:15px;font-weight:600;color:var(--panel-ink)}
+.watch-plan-card__prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-inline-size:0}
+.watch-price-kv{display:grid;gap:4px;min-inline-size:0}
+.watch-blocker-text{margin:0;font-size:13px;color:var(--panel-problem-text);line-height:1.6}
+.watch-quick-open__list{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px}
+.watch-plan-link{text-decoration:none}
+.watch-alert-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.watch-alert-row__actions{display:flex;flex-wrap:wrap;gap:8px}
+.watch-banner{padding:12px 14px;border-radius:8px;border:1px solid var(--panel-line);font-size:13px;line-height:1.7}
+.watch-banner--attention{background:var(--panel-attention-bg);border-color:var(--panel-attention-line);color:var(--panel-attention-text)}
+.watch-banner--problem{background:var(--panel-problem-bg);border-color:var(--panel-problem-line);color:var(--panel-problem-text)}
+.watch-banner--neutral{background:var(--panel-soft);color:var(--panel-text)}
+.watch-warning-list{margin:6px 0 0;padding-inline-start:20px;display:grid;gap:4px;font-size:13px}
+.watch-discount-panel,.watch-approval-form,.watch-verify-form,.watch-compare-body,.watch-link-picker{display:grid;gap:12px}
+.watch-approval-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.watch-promo-fieldset{display:grid;gap:10px;padding:12px 14px;border-radius:8px;border:1px solid var(--panel-line);margin:0}
+.watch-promo-fieldset legend{padding:0 6px;font-size:13px;font-weight:600;color:var(--panel-ink)}
+.watch-link-card__head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+.watch-table-wrap{overflow-x:auto;max-inline-size:100%}
+.watch-table{inline-size:100%;border-collapse:collapse;font-size:13px}
+.watch-table th,.watch-table td{padding:8px 10px;border-bottom:1px solid var(--panel-line);text-align:start;vertical-align:top}
+.watch-table th{font-weight:600;color:var(--panel-text);background:var(--panel-soft)}
+.watch-search-form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.watch-inline-link-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.watch-inline-select{flex:1 1 12rem;min-inline-size:0;max-inline-size:100%;min-block-size:40px;padding:6px 10px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px}
+.watch-candidate-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--panel-line);border-radius:8px}
+.watch-candidate-row__meta{display:grid;gap:4px;min-inline-size:0}
+@media(max-width:1100px){
+  .watch-settings-grid,.watch-plan-card__main{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:720px){
+  .watch-settings-fields,.watch-plan-card__prices,.watch-approval-fields{grid-template-columns:minmax(0,1fr)}
+  .watch-checkbox-field{grid-column:auto}
+  .watch-settings-submit{justify-content:flex-start}
+}

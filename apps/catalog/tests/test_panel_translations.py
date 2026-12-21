@@ -36,6 +36,8 @@ PANEL_CODE = [
     "apps/catalog/admin_preview.py",
     "apps/catalog/supplier_feed.py",
     "apps/catalog/supplier_admin.py",
+    "apps/catalog/supplier_watch.py",
+    "apps/catalog/supplier_watch_admin.py",
     "apps/catalog/placements.py",
     "apps/catalog/dashboard.py",
     "apps/accounts/admin.py",

@@ -4719,3 +4719,762 @@ msgstr "Current offers from"
 
 msgid "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
 msgstr "Previous offers are still active; you can retry this supplier."
+
+msgid "%(val)s تخفیف ثابت با حداقل سبد %(min_amt)s (در تسویه، تخفیف فقط میان کالاهای مشمول تقسیم می‌شود و می‌تواند سهم زیادی از این پلن کم کند)."
+msgstr "%(val)s fixed discount with %(min_amt)s minimum cart (checkout allocates discounts only across eligible items and can cut a large share from this plan)."
+
+msgid "%(val)s٪ تخفیف با حداقل سبد %(min_amt)s (در سبد چندقلمی می‌تواند قیمت نهایی این پلن را پایین بیاورد)."
+msgstr "%(val)s%% off with %(min_amt)s minimum cart (a multi-item cart can reduce this plan's final price)."
+
+msgid "آخرین بررسی قیمت"
+msgstr "Last price review"
+
+msgid "آخرین بروزرسانی تأمین‌کننده ناموفق بوده است."
+msgstr "The latest supplier refresh failed."
+
+msgid "آخرین خطا"
+msgstr "Last error"
+
+msgid "آخرین دریافت"
+msgstr "Last fetch"
+
+msgid "آخرین دریافت هشدارداده‌شده برای قدیمی‌شدن"
+msgstr "Last fetch timestamp alerted as stale"
+
+msgid "آستانه‌ی افزایش قیمت"
+msgstr "Price hike threshold"
+
+msgid "آستانه‌ی هشدار افزایش قیمت (درصد)"
+msgstr "Price hike alert threshold (%)"
+
+msgid "آستانه‌ی هشدار افزایش قیمت باید بین ۱ تا ۵۰ درصد باشد."
+msgstr "Price hike alert threshold must be between 1 and 50 percent."
+
+msgid "آستانه‌ی هشدار کاهش قیمت (درصد)"
+msgstr "Price drop alert threshold (%)"
+
+msgid "آستانه‌ی هشدار کاهش قیمت باید بین ۱ تا ۵۰ درصد باشد."
+msgstr "Price drop alert threshold must be between 1 and 50 percent."
+
+msgid "آستانه‌ی کاهش قیمت"
+msgstr "Price drop threshold"
+
+msgid "اتصال"
+msgstr "Link"
+
+msgid "اتصال انتخاب‌شده تغییر کرده یا حذف شده است. صفحه را دوباره باز کنید."
+msgstr "The selected supplier link changed or was removed. Reload the page."
+
+msgid "اتصال به این پلن"
+msgstr "Link to this plan"
+
+msgid "اتصال تأمین‌کننده به پلن"
+msgstr "Plan supplier link"
+
+msgid "اتصال تأمین‌کننده حذف شد."
+msgstr "Supplier link removed."
+
+msgid "اتصال موردنظر را پیدا نکردیم."
+msgstr "Supplier link not found."
+
+msgid "اتصال پیشنهاد جدید به این پلن"
+msgstr "Link a new offer to this plan"
+
+msgid "اتصال‌های تأمین‌کننده به پلن"
+msgstr "Plan supplier links"
+
+msgid "اثر انگشت شرایط فروشگاه"
+msgstr "Shop promise fingerprint"
+
+msgid "اثر انگشت مشخصات تأمین‌کننده"
+msgstr "Supplier offer fingerprint"
+
+msgid "اثر کدهای تخفیف فعال (مطابق قوانین تسویه)"
+msgstr "Active discount code impact (checkout rules)"
+
+msgid "احتمالاً ناموجود · فهرست موجودی"
+msgstr "Inferred out of stock (in-stock feed)"
+
+msgid "ارسال تلگرام غیرفعال"
+msgstr "Telegram disabled"
+
+msgid "ارسال قبلی نامطمئن"
+msgstr "Previous send uncertain"
+
+msgid "ارسال مجدد"
+msgstr "Resend"
+
+msgid "اصلی"
+msgstr "Primary"
+
+msgid "اصلی غیرقابل‌استفاده · جایگزین آماده"
+msgstr "Primary unusable · backup ready"
+
+msgid "اطلاعات محصول این پلن تغییر کرده است."
+msgstr "This plan's product details changed."
+
+msgid "اطلاعات پیشنهاد تغییر کرده است."
+msgstr "Supplier offer details changed."
+
+msgid "افزایش قیمت تأمین‌کننده"
+msgstr "Supplier price hike"
+
+msgid "انتخاب به‌عنوان اصلی"
+msgstr "Set as primary"
+
+msgid "انتخاب جایگزین مرجع:"
+msgstr "Select reference backup:"
+
+msgid "اهمیت"
+msgstr "Severity"
+
+msgid "اولویت"
+msgstr "Priority"
+
+msgid "اولویت این تأمین‌کننده از زمان باز کردن فرم تغییر کرده است."
+msgstr "This supplier link's priority changed since the form was opened."
+
+msgid "اولویت بالاتر"
+msgstr "Move up"
+
+msgid "اولویت پایین‌تر"
+msgstr "Move down"
+
+msgid "این فرم دیگر معتبر نیست. صفحه را دوباره بارگذاری کنید."
+msgstr "This form is no longer valid. Reload the page."
+
+msgid "این پیشنهاد از فهرست تأمین‌کننده حذف شده است."
+msgstr "This offer was removed from the supplier catalog."
+
+msgid "این پیشنهاد فعلاً قابل‌استفاده نیست."
+msgstr "This offer is not currently usable."
+
+msgid "این پیشنهاد قبلاً به این پلن متصل شده است."
+msgstr "This offer is already linked to this plan."
+
+msgid "این پیشنهاد قیمت دلاری ندارد و تخمین تومانی برای آن محاسبه نمی‌شود."
+msgstr "This offer has no USD quote, so no toman estimate is calculated."
+
+msgid "باز کردن پلن دیگر برای اتصال تأمین‌کننده"
+msgstr "Open another plan to link a supplier"
+
+msgid "بازه‌ی پایش"
+msgstr "Polling interval"
+
+msgid "بازه‌ی پایش (دقیقه)"
+msgstr "Polling interval (minutes)"
+
+msgid "بازه‌ی پایش باید بین ۵ تا ۱۲۰ دقیقه باشد."
+msgstr "Polling interval must be between 5 and 120 minutes."
+
+msgid "بازگشت به پایش"
+msgstr "Back to watch"
+
+msgid "بازگشت تأمین اصلی"
+msgstr "Primary supply restored"
+
+msgid "بدون تأمین‌کننده‌ی تأییدشده"
+msgstr "No confirmed backup"
+
+msgid "بدون تاریخ پایان"
+msgstr "No expiry"
+
+msgid "بدون تخمین تومانی"
+msgstr "No toman estimate"
+
+msgid "برای تأیید قیمت از مسیر تأمین‌کننده، دست‌کم یک پیشنهاد به‌روز، تأییدشده، قابل‌استفاده و دارای قیمت دلاری و نرخ مشترک تتر لازم است."
+msgstr "Supplier-backed price approval requires at least one fresh, verified, usable offer with a USD quote and a shared USDT rate."
+
+msgid "بررسی تأمین و قیمت: %(plan)s"
+msgstr "Supply and price review: %(plan)s"
+
+msgid "بررسی هشدار ثبت شد."
+msgstr "Alert acknowledged."
+
+msgid "بررسی و قیمت‌گذاری"
+msgstr "Review & pricing"
+
+msgid "بررسی‌شده"
+msgstr "Acknowledged"
+
+msgid "بروزرسانی تأمین‌کننده"
+msgstr "Refresh supplier"
+
+msgid "بی‌صدا"
+msgstr "Silent"
+
+msgid "تأمین اصلی آماده"
+msgstr "Primary supply ready"
+
+msgid "تأمین‌کننده این پیشنهاد را ناموجود اعلام کرده است."
+msgstr "The supplier marked this offer out of stock."
+
+msgid "تأمین‌کننده‌ی اصلی"
+msgstr "Primary supplier"
+
+msgid "تأمین‌کننده‌ی اصلی این پلن تغییر کرد."
+msgstr "Primary supplier updated for this plan."
+
+msgid "تأمین‌کننده‌ی اصلی در حال حاضر آماده است؛ قیمت را بر اساس اصلی بررسی کنید."
+msgstr "The primary supplier is currently ready; review pricing against the primary offer."
+
+msgid "تأمین‌کننده‌ی اصلی و جایگزین‌ها"
+msgstr "Primary and backup suppliers"
+
+msgid "تأمین‌کننده‌ی اصلی و همه‌ی جایگزین‌ها ناموجود هستند."
+msgstr "The primary supplier and all backups are out of stock."
+
+msgid "تأیید ارسال قبلی نامطمئن"
+msgstr "Previous send confirmation lost"
+
+msgid "تأیید قیمت پلن بر اساس پیشنهاد تأمین‌کننده"
+msgstr "Approve plan price from supplier offer"
+
+msgid "تأیید مشاهده"
+msgstr "Acknowledge"
+
+msgid "تأیید می‌کنم اگر قیمت فعلی مشتری کمتر از قیمت تأمین باشد، فروش زیر هزینه با آگاهی من است."
+msgstr "I confirm selling below cost if the live customer price is lower than the cost price."
+
+msgid "تأیید هم‌خوانی با پلن"
+msgstr "Verify match with plan"
+
+msgid "تأیید و ثبت قیمت جدید"
+msgstr "Approve and save new price"
+
+msgid "تأییدنشده"
+msgstr "Unverified"
+
+msgid "تأییدکننده"
+msgstr "Verified by"
+
+msgid "تخفیف فعلی پلن (%(promo)s)"
+msgstr "Current plan promotion (%(promo)s)"
+
+msgid "تخمین تومانی در دسترس نیست."
+msgstr "Toman estimate is unavailable."
+
+msgid "ترتیب اولویت تأمین‌کننده‌ها به‌روز شد."
+msgstr "Supplier priority order updated."
+
+msgid "تعداد در هر سفارش"
+msgstr "Quantity per order"
+
+msgid "موجودی تأمین‌کننده از حداکثر خرید این پلن کمتر است."
+msgstr "Supplier available stock is lower than this plan's maximum order quantity."
+
+msgid "تغییر قیمت تخفیفی"
+msgstr "Update promotional price"
+
+msgid "تغییر نرخ تتر تخمین هزینه‌ها را همان لحظه به‌روز می‌کند ولی قیمت تأییدشده‌ی پلن‌ها را تغییر نمی‌دهد."
+msgstr "Changing the USDT rate updates cost estimates immediately without changing confirmed plan prices."
+
+msgid "تلاش ارسال"
+msgstr "Send attempts"
+
+msgid "تلاش‌های این دوره"
+msgstr "Current cycle attempts"
+
+msgid "تلگرام اپراتور تنظیم نشده"
+msgstr "Operator Telegram not configured"
+
+msgid "تنظیمات ربات یا کانال تلگرام اپراتور در سرور کامل نیست."
+msgstr "Operator Telegram bot or channel settings are incomplete."
+
+msgid "تنظیمات پایش ذخیره شد."
+msgstr "Watch settings saved."
+
+msgid "توقف پایش زمان‌بندی‌شده"
+msgstr "Pause scheduled watch"
+
+msgid "ثبت‌نشده"
+msgstr "Not recorded"
+
+msgid "جایگزین %(num)s"
+msgstr "Backup %(num)s"
+
+msgid "جایگزین آماده: %(ready)s از %(total)s"
+msgstr "Ready backups: %(ready)s of %(total)s"
+
+msgid "جستجو در پیشنهادهای تأمین‌کننده‌ها"
+msgstr "Search supplier offers"
+
+msgid "انتخاب جابه‌جایی درست نیست."
+msgstr "Invalid reorder direction."
+
+msgid "حداقل"
+msgstr "Min"
+
+msgid "حداقل روز گارانتی تأمین‌کننده کمتر از وعده‌ی محصول است."
+msgstr "The supplier's minimum warranty days are shorter than the product's promise."
+
+msgid "حداقل سفارش تأمین‌کننده بیشتر از ۱ است و سفارش تکی مشتری را پوشش نمی‌دهد."
+msgstr "Supplier minimum quantity exceeds 1 and cannot fulfill a single-unit customer order."
+
+msgid "حداکثر"
+msgstr "Max"
+
+msgid "بیشترین سفارش تأمین‌کننده از حداکثر خرید این پلن کمتر است."
+msgstr "Supplier maximum quantity is lower than this plan's maximum order quantity."
+
+msgid "حذف اتصال"
+msgstr "Remove link"
+
+msgid "حذف تخفیف فعلی"
+msgstr "Clear current promotion"
+
+msgid "خطاهای پیاپی فهرست"
+msgstr "Consecutive catalog failures"
+
+msgid "خطای بررسی کیف پول"
+msgstr "Wallet check failed"
+
+msgid "خطای پیاپی بروزرسانی تأمین‌کننده"
+msgstr "Repeated supplier refresh failure"
+
+msgid "خطای کیف پول"
+msgstr "Wallet error"
+
+msgid "در این فیلتر پلن متصلی وجود ندارد. یکی از پلن‌های فروشگاه را زیر همین بخش باز کنید تا تأمین‌کننده‌ی اصلی و جایگزین به آن وصل کنید."
+msgstr "No linked plans match this filter. Open a shop plan below to link primary and backup suppliers."
+
+msgid "دستی"
+msgstr "Manual"
+
+msgid "ذخیره‌ی تنظیمات پایش"
+msgstr "Save watch settings"
+
+msgid "رفع خطای بروزرسانی تأمین‌کننده"
+msgstr "Supplier refresh recovered"
+
+msgid "زمان اعتبار فرم تأیید قیمت تمام شده است. صفحه را دوباره بارگذاری کنید."
+msgstr "The price approval form expired. Reload the page."
+
+msgid "زمان بررسی اپراتور"
+msgstr "Acknowledged at"
+
+msgid "زمان تأیید هم‌خوانی"
+msgstr "Verified at"
+
+msgid "زمان ثبت مبنا"
+msgstr "Baseline set at"
+
+msgid "زمان هشدار خطای فهرست"
+msgstr "Catalog failure alerted at"
+
+msgid "زیان در قیمت فعلی"
+msgstr "Loss at live price"
+
+msgid "زیان پیش از کد تخفیف"
+msgstr "Pre-code loss"
+
+msgid "سفارش صفر در تسویه رد می‌شود"
+msgstr "Zero-total orders are rejected at checkout"
+
+msgid "سفارشی / دستی · تأییدشده"
+msgstr "Manual · confirmed"
+
+msgid "سود پیش از کد تخفیف"
+msgstr "Pre-code margin"
+
+msgid "سودده"
+msgstr "Profitable"
+
+msgid "شرایط فروشگاه تغییر کرده"
+msgstr "Shop promise changed"
+
+msgid "شرایط محصول یا پلن فروشگاه پس از تأیید تغییر کرده است."
+msgstr "The product or plan promise changed after verification."
+
+msgid "شروع خطای پیاپی فهرست"
+msgstr "Catalog failure streak started"
+
+msgid "شناسه‌ی پیام تلگرام"
+msgstr "Telegram message ID"
+
+msgid "صفحه‌ی پلن"
+msgstr "Plan page"
+
+msgid "غیرقابل‌استفاده"
+msgstr "Unusable"
+
+msgid "فروش متوقف"
+msgstr "Sales paused"
+
+msgid "فعال‌کردن پایش زمان‌بندی‌شده"
+msgstr "Enable scheduled watch"
+
+msgid "فقط هشدارهای ناموفق یا ارسال‌نشده را می‌توانید دوباره بفرستید."
+msgstr "Only failed or skipped alerts can be resent."
+
+msgid "فهرست این تأمین‌کننده هنوز دریافت نشده است."
+msgstr "This supplier catalog has never been fetched."
+
+msgid "فهرست تأمین‌کننده قدیمی شده است."
+msgstr "The supplier catalog is older than the freshness limit."
+
+msgid "فوری"
+msgstr "Urgent"
+
+msgid "فیلتر پلن‌های متصل"
+msgstr "Filter linked plans"
+
+msgid "قابل‌استفاده"
+msgstr "Usable"
+
+msgid "قدیمی‌شدن فهرست تأمین‌کننده"
+msgstr "Supplier feed stale"
+
+msgid "قیمت تأمین تأییدشده"
+msgstr "Confirmed cost price"
+
+msgid "قیمت تأمین جدید (تومان)"
+msgstr "New cost price (toman)"
+
+msgid "قیمت تأمین نمی‌تواند منفی باشد."
+msgstr "Cost price cannot be negative."
+
+msgid "قیمت تأییدشده‌ی پلن تا زمان ثبت فرم تأیید تغییر نمی‌کند. وضعیت فروش و موجودی فروشگاه نیز همیشه به دست شماست."
+msgstr "Confirmed plan prices never change until you submit the approval form. Storefront stock and availability stay under your control."
+
+msgid "قیمت تخفیفی باید کمتر از قیمت فروش باشد."
+msgstr "Promotional price must be lower than sale price."
+
+msgid "قیمت تخفیفی جدید (تومان)"
+msgstr "New promotional price (toman)"
+
+msgid "قیمت تخفیفی جدید را بیشتر از صفر وارد کنید."
+msgstr "Enter a new promotional price greater than zero."
+
+msgid "قیمت تخفیفی فعلی کمتر از قیمت فروش جدید نیست؛ تخفیف را ویرایش یا حذف کنید."
+msgstr "Current promotional price is not below the new sale price; update or clear the promotion."
+
+msgid "قیمت جدید پلن «%(plan)s» ثبت و در تاریخچه ذخیره شد."
+msgstr "New price for \"%(plan)s\" saved and recorded in history."
+
+msgid "قیمت فروش (لیست)"
+msgstr "Sale price (list)"
+
+msgid "قیمت فروش باید بیشتر از صفر باشد."
+msgstr "Sale price must be greater than zero."
+
+msgid "قیمت فروش جدید (تومان)"
+msgstr "New sale price (toman)"
+
+msgid "قیمت فروش زیر هزینه‌ی تخمینی"
+msgstr "Price below estimated cost"
+
+msgid "قیمت فعلی (پیش از کد تخفیف)"
+msgstr "Live price (pre-code)"
+
+msgid "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر هزینه را بزنید."
+msgstr "Live customer pre-code price is below cost price. Update or clear the promotion, or tick intentional-loss confirmation."
+
+msgid "قیمت فعلی مشتری (پیش از کد)"
+msgstr "Live customer price (pre-code)"
+
+msgid "قیمت مبنای هشدار"
+msgstr "Alert baseline price"
+
+msgid "قیمت یا وضعیت تأمین‌کننده از زمان باز کردن فرم تغییر کرده است."
+msgstr "The supplier quote or status changed since the form was opened."
+
+msgid "قیمت یا وضعیت تخفیف این پلن هم‌زمان تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "This plan's price or promotion state changed concurrently. Reload the page."
+
+msgid "لیست"
+msgstr "List"
+
+msgid "مبلغ را فقط با عدد صحیح به تومان وارد کنید."
+msgstr "Enter a whole-number toman amount."
+
+msgid "مبلغ را وارد کنید."
+msgstr "Enter an amount."
+
+msgid "مبلغ پرداختی مشتری (سبد ۱ عددی)"
+msgstr "Customer pays (1-unit cart)"
+
+msgid "مثلاً پوشش گارانتی یا شرط تحویل بررسی شد"
+msgstr "e.g., Warranty coverage and delivery terms verified"
+
+msgid "محصول روی اکانت شخصی فعال می‌شود ولی پیشنهاد تأمین‌کننده اکانت آماده است."
+msgstr "The product activates on the customer's account, while the supplier offer is a ready account."
+
+msgid "مدت اعتبار"
+msgstr "Duration"
+
+msgid "مدت پلن با مدت ثبت‌شده در پیشنهاد تأمین‌کننده یکسان نیست."
+msgstr "The plan duration differs from the supplier offer duration."
+
+msgid "مشخصات تأمین‌کننده تغییر کرده"
+msgstr "Supplier terms changed"
+
+msgid "مشخصات محصول یا تأمین‌کننده تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "Product or supplier details changed. Reload the page."
+
+msgid "مشخصات پیشنهاد تأمین‌کننده پس از تأیید تغییر کرده است."
+msgstr "Supplier offer terms changed after verification."
+
+msgid "مشکل تأمین یا تأیید"
+msgstr "Supply or verification issue"
+
+msgid "مقایسه‌ی شرایط پلن با پیشنهاد و تأیید هم‌خوانی"
+msgstr "Compare plan terms with offer and verify match"
+
+msgid "مقدار «%(field)s» باید عددی بین %(low)s تا %(high)s باشد."
+msgstr "\"%(field)s\" must be a number between %(low)s and %(high)s."
+
+msgid "مقدار تخفیف (سبد ۱ عددی)"
+msgstr "Discount amount (1-unit cart)"
+
+msgid "منشأ بروزرسانی"
+msgstr "Refresh trigger"
+
+msgid "موجود · تأییدشده"
+msgstr "In stock · confirmed"
+
+msgid "نام پیشنهاد، شناسه یا نام تأمین‌کننده"
+msgstr "Offer name, ID, or supplier name"
+
+msgid "ناموجود قطعی"
+msgstr "Confirmed out of stock"
+
+msgid "نرخ مشترک تتر از زمان باز کردن فرم تغییر کرده است. اعداد جدید را ببینید."
+msgstr "The shared USDT rate changed since the form was opened. Review the new figures."
+
+msgid "اطلاعات قیمت تأمین‌کننده قدیمی شده است. ابتدا فهرست را بروزرسانی کنید."
+msgstr "The supplier price reading is stale. Refresh the catalog first."
+
+msgid "نوع تحویل و اطلاعات"
+msgstr "Delivery & input"
+
+msgid "نوع تحویل یا اطلاعات موردنیاز پیشنهاد با این پلن هم‌خوانی ندارد."
+msgstr "Offer delivery type or purchase requirements do not match this plan."
+
+msgid "نوع هشدار"
+msgstr "Alert kind"
+
+msgid "نگه داشتن تخفیف فعلی"
+msgstr "Keep current promotion"
+
+msgid "نیاز به تأیید دوباره‌ی پیشنهاد"
+msgstr "Offer re-verification required"
+
+msgid "نیاز به تلگرام"
+msgstr "Telegram required"
+
+msgid "هزینه نامشخص"
+msgstr "Cost unknown"
+
+msgid "هزینه‌ی تخمینی تأمین"
+msgstr "Estimated supplier cost"
+
+msgid "هشدار افزایش قیمت (درصد)"
+msgstr "Price hike alert (%)"
+
+msgid "هشدار تأمین و قیمت"
+msgstr "Supply & price alert"
+
+msgid "هشدار دوباره در صف ارسال تلگرام قرار گرفت."
+msgstr "Alert queued for Telegram resend."
+
+msgid "هشدار ریسک کد تخفیف در سبد چندقلمی:"
+msgstr "Multi-item cart discount risk warning:"
+
+msgid "هشدار موردنظر را پیدا نکردیم."
+msgstr "Alert not found."
+
+msgid "هشدار کاهش قیمت (درصد)"
+msgstr "Price drop alert (%)"
+
+msgid "هشدار کد تخفیف"
+msgstr "Discount code warning"
+
+msgid "هشدارهای اخیر اپراتور"
+msgstr "Recent operator alerts"
+
+msgid "هشدارهای بررسی‌نشده"
+msgstr "Unacknowledged alerts"
+
+msgid "هشدارهای تأمین و قیمت"
+msgstr "Supply & price alerts"
+
+msgid "همه‌ی تأمین‌کننده‌ها ناموجود"
+msgstr "All suppliers out of stock"
+
+msgid "همه‌ی پلن‌های متصل"
+msgstr "All linked plans"
+
+msgid "هم‌خوانی این پیشنهاد با شرایط پلن تأیید شد."
+msgstr "Offer verified against plan terms."
+
+msgid "هم‌خوانی این پیشنهاد با شرایط پلن هنوز تأیید نشده است."
+msgstr "This offer has not been verified against plan terms yet."
+
+msgid "هم‌خوانی این پیشنهاد دیگر معتبر نیست. پیش از تأیید قیمت، آن را دوباره تأیید کنید."
+msgstr "This offer's verification is no longer valid. Re-verify before approving prices."
+
+msgid "هنوز هشداری ثبت نشده است."
+msgstr "No alerts recorded yet."
+
+msgid "هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نشده است."
+msgstr "No supplier has been linked to this plan yet."
+
+msgid "هنوز پیشنهادی به این پلن متصل نشده است. از بخش زیر پیشنهادهای تأمین‌کننده‌ها را جستجو و متصل کنید."
+msgstr "No offer is linked to this plan yet. Search and link supplier offers below."
+
+msgid "واحد پول مبنا"
+msgstr "Baseline currency"
+
+msgid "وضعیت ارسال"
+msgstr "Delivery status"
+
+msgid "وضعیت تأمین"
+msgstr "Supply status"
+
+msgid "وضعیت تأیید این پیشنهاد تغییر کرده است. ابتدا هم‌خوانی را دوباره بررسی کنید."
+msgstr "This offer's verification status changed. Re-verify the match first."
+
+msgid "وضعیت دستی این پیشنهاد به‌عنوان موجودی آماده پذیرفته شود"
+msgstr "Count this manual offer as ready availability"
+
+msgid "وضعیت سود"
+msgstr "Margin status"
+
+msgid "وضعیت موجودی این پیشنهاد مشخص نیست."
+msgstr "This offer's stock status is unknown."
+
+msgid "وضعیت نسبت به هزینه"
+msgstr "Margin status"
+
+msgid "وضعیت پایش پلن"
+msgstr "Plan watch state"
+
+msgid "وضعیت‌های پایش پلن"
+msgstr "Plan watch states"
+
+msgid "وعده‌ی فروشگاه (پلن)"
+msgstr "Shop promise (plan)"
+
+msgid "ویرایش پلن در پنل"
+msgstr "Edit plan in panel"
+
+msgid "پایش تأمین و قیمت‌گذاری پلن‌ها"
+msgstr "Plan supply watch & pricing"
+
+msgid "پایش زمان‌بندی‌شده"
+msgstr "Scheduled watch"
+
+msgid "پایش زمان‌بندی‌شده روشن باشد"
+msgstr "Keep scheduled watch enabled"
+
+msgid "پایش زمان‌بندی‌شده فعال"
+msgstr "Scheduled watch active"
+
+msgid "پایش زمان‌بندی‌شده فعال شد."
+msgstr "Scheduled watch enabled."
+
+msgid "پایش زمان‌بندی‌شده متوقف"
+msgstr "Scheduled watch paused"
+
+msgid "پایش زمان‌بندی‌شده متوقف شد. بروزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شوند و هشدارهای ثبت‌شده همچنان ارسال می‌شوند."
+msgstr "Scheduled watch paused. Queued scheduled refreshes will be cancelled while pending alerts continue delivering."
+
+msgid "پایش زمان‌بندی‌شده متوقف شده بود و این درخواست لغو شد."
+msgstr "Scheduled watch was paused and this job was cancelled."
+
+msgid "پایش فقط وضعیت تأمین‌کننده‌های متصل را می‌خواند و هشدار می‌دهد. هیچ قیمت، موجودی یا وضعیت فروشی بدون تأیید شما در پنل تغییر نمی‌کند."
+msgstr "Watch only reads linked suppliers and sends alerts. No published price, stock, or availability changes without your approval."
+
+msgid "پایش و قیمت‌گذاری"
+msgstr "Watch & pricing"
+
+msgid "پایش و قیمت‌گذاری پلن‌ها"
+msgstr "Plan watch & pricing"
+
+msgid "پذیرش وضعیت دستی به‌عنوان آماده"
+msgstr "Accept manual availability as ready"
+
+msgid "پلن انتخاب‌شده را پیدا نکردیم."
+msgstr "Selected plan not found."
+
+msgid "پلن یا پیشنهاد انتخاب‌شده معتبر نیست."
+msgstr "Selected plan or offer is invalid."
+
+msgid "پلن‌های متصل"
+msgstr "Linked plans"
+
+msgid "پلن‌های متصل به تأمین‌کننده"
+msgstr "Plans linked to suppliers"
+
+msgid "پوشش هزینه"
+msgstr "Covers cost"
+
+msgid "پیشنهاد انتخاب‌شده را پیدا نکردیم."
+msgstr "Selected offer not found."
+
+msgid "پیشنهاد به پلن متصل شد. برای فعال شدن در پایش، هم‌خوانی آن را تأیید کنید."
+msgstr "Offer linked to plan. Verify its match with plan terms to activate it in watch."
+
+msgid "پیشنهاد جدیدی با این عبارت پیدا نکردیم."
+msgstr "No matching unlinked offers found."
+
+msgid "پیشنهاد در آخرین فهرست موجودی تأمین‌کننده دیده نشد."
+msgstr "The offer was absent from the latest in-stock-only supplier feed."
+
+msgid "پیشنهاد دستی است و به‌عنوان موجودی آماده تأیید نشده است."
+msgstr "This offer is manual and has not been opted in as ready supply."
+
+msgid "پیشنهاد مرجع تأیید"
+msgstr "Reference offer for approval"
+
+msgid "کانال تلگرام اپراتور متصل"
+msgstr "Operator Telegram channel connected"
+
+msgid "کاهش قیمت تأمین‌کننده"
+msgstr "Supplier price drop"
+
+msgid "کل تلاش‌ها"
+msgstr "Total attempts"
+
+msgid "گارانتی تأمین‌کننده مشروط یا نامشخص است؛ متن توضیحات را کامل بخوانید."
+msgstr "The supplier warranty is conditional or unspecified; read the full description."
+
+msgid "گارانتی پیشنهاد تأمین‌کننده از وعده‌ی گارانتی این محصول کمتر است."
+msgstr "The supplier offer warranty is shorter than the product's promise."
+
+msgid "گزینه‌ی تخفیف معتبر نیست."
+msgstr "Invalid promotion option."
+
+msgid "یادداشت بررسی (اختیاری)"
+msgstr "Review note (optional)"
+
+msgid "یادداشت تأیید"
+msgstr "Verification note"
+
+msgid "یک تخفیف زمان‌بندی‌شده روی این پلن کمتر از هزینه‌ی تخمینی فعلی است. پیش از شروع آن، قیمت تخفیفی را بازبینی کنید."
+msgstr "A scheduled promotion on this plan is below the current estimated cost. Review it before it starts."
+
+msgid "مبلغ قیمت را به صورت عدد صحیح مثبت وارد کنید."
+msgstr "Enter the price as a positive whole number."
+
+msgid "مشخصات پیشنهاد تأمین‌کننده از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "Supplier offer terms changed since the page was opened. Reload the page."
+
+msgid "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "Product or plan terms changed since the page was opened. Reload the page."
+
+msgid "مبالغ سبد ۱ عددی مشروط به واجد شرایط بودن خریدار (محدودیت هر حساب و ظرفیت باقی‌مانده) است."
+msgstr "Single-unit cart figures assume the buyer is eligible (per-account limit and remaining capacity)."
+
+msgid "سفارش تکی با این کد صفر و رد می‌شود، ولی در سبد چندقلمی با جمع نهایی مثبت، سهم این پلن می‌تواند تا ۰ تومان پایین بیاید و فروش زیر هزینه شود."
+msgstr "A standalone order is rejected at zero total, but in a positive mixed cart this plan's payable share can drop to 0 toman and sell below cost."
+
+msgid "پایش و اتصال به پلن"
+msgstr "Watch & link to plan"
+
+msgid "انتخاب پلن"
+msgstr "Select plan"
+
+msgid "اتصال به پلن"
+msgstr "Link to plan"

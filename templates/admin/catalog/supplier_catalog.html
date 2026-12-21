@@ -487,6 +487,31 @@
                         <span class="supplier-meta-label">{% translate "تاریخچه‌ی تغییرات" %}</span>
                         <a href="{{ item.history_url }}" class="supplier-link-btn">{% translate "دیدن تغییرات این محصول" %}</a>
                       </div>
+                      {% if item.id and watch_plan_choices or item.linked_plans %}
+                        <div class="supplier-meta-block">
+                          <span class="supplier-meta-label">{% translate "پایش و اتصال به پلن" %}</span>
+                          {% if item.linked_plans %}
+                            <div class="watch-badge-row">
+                              {% for lp in item.linked_plans %}
+                                <a href="{{ lp.plan_url }}" class="supplier-link-btn"><bdi>{{ lp.product_name }}</bdi> · <bdi>{{ lp.plan_title }}</bdi></a>
+                              {% endfor %}
+                            </div>
+                          {% endif %}
+                          {% if item.id and watch_plan_choices %}
+                            <form method="post" action="{{ watch_link_create_url }}" class="watch-inline-link-form">
+                              {% csrf_token %}
+                              <input type="hidden" name="supplier_item_id" value="{{ item.id }}">
+                              <label class="sr-only" for="watch-cat-plan-{{ item.id }}">{% translate "انتخاب پلن" %}</label>
+                              <select id="watch-cat-plan-{{ item.id }}" name="plan_id" class="watch-inline-select">
+                                {% for p in watch_plan_choices %}
+                                  <option value="{{ p.id }}">{{ p.label }}</option>
+                                {% endfor %}
+                              </select>
+                              <button type="submit" class="supplier-link-btn">{% translate "اتصال به پلن" %}</button>
+                            </form>
+                          {% endif %}
+                        </div>
+                      {% endif %}
                       <div class="supplier-meta-block">
                         <span class="supplier-meta-label">{% translate "اطلاعات مورد نیاز هنگام سفارش" %}</span>
                         {% if item.requirement_chips %}

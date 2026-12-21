@@ -56,6 +56,16 @@ def env_bool(key: str, default: bool = False) -> bool:
     return env(key, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def env_optional_int(key: str) -> int | None:
+    raw = env(key).strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        raise ImproperlyConfigured(f"{key} must be a whole number. See .env.example.") from None
+
+
 def env_list(key: str, default: str = "") -> list[str]:
     return [item.strip() for item in env(key, default).split(",") if item.strip()]
 
@@ -551,6 +561,7 @@ OPERATOR_ALERT_EMAIL = env("OPERATOR_ALERT_EMAIL").strip()
 # notices there. A blank token switches Telegram off entirely.
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_BOT_USERNAME = env("TELEGRAM_BOT_USERNAME").lstrip("@")
+OPERATOR_TELEGRAM_CHAT_ID = env_optional_int("OPERATOR_TELEGRAM_CHAT_ID")
 if TELEGRAM_BOT_TOKEN and not TELEGRAM_BOT_USERNAME:
     # Without it every link the account page opens points at nobody.
     raise ImproperlyConfigured("TELEGRAM_BOT_TOKEN needs TELEGRAM_BOT_USERNAME. See .env.example.")

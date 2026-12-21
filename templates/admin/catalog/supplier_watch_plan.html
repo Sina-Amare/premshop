@@ -1,0 +1,441 @@
+{% extends "admin/base_site.html" %}
+{% load i18n fa static %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
+{% block content %}
+{{ supplier_i18n|json_script:"supplier-i18n" }}
+<div class="supplier-page watch-page">
+  {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
+
+  <section class="supplier-head-card" aria-labelledby="watch-plan-title">
+    <div class="supplier-head-top">
+      <div class="supplier-head-meta">
+        <div class="supplier-title-row">
+          <h2 id="watch-plan-title"><bdi>{{ product.name }}</bdi> · <bdi>{{ plan.title }}</bdi></h2>
+          <span class="supplier-chip">{{ product.get_status_display }}</span>
+          <span class="panel-pill" data-tone="{{ supply_tone }}">{{ supply_label }}</span>
+          <span class="panel-pill" data-tone="{{ margin_tone }}">{{ margin_label }}</span>
+        </div>
+        <p class="supplier-disclosure">
+          {% translate "قیمت تأییدشده‌ی پلن تا زمان ثبت فرم تأیید تغییر نمی‌کند. وضعیت فروش و موجودی فروشگاه نیز همیشه به دست شماست." %}
+        </p>
+      </div>
+      <div class="supplier-head-actions">
+        <div class="watch-action-row">
+          <a href="{{ watch_overview_url }}" class="supplier-btn supplier-btn--secondary">{% translate "بازگشت به پایش" %}</a>
+          <a href="{{ plan_admin_url }}" class="supplier-btn supplier-btn--secondary">{% translate "ویرایش پلن در پنل" %}</a>
+        </div>
+      </div>
+    </div>
+
+    <dl class="supplier-stats">
+      <div class="supplier-stat-card">
+        <dt>{% translate "قیمت فروش (لیست)" %}</dt>
+        <dd>{{ sale_price_display }}</dd>
+      </div>
+      <div class="supplier-stat-card">
+        <dt>{% translate "قیمت فعلی مشتری (پیش از کد)" %}</dt>
+        <dd>{{ pre_code_display }}</dd>
+      </div>
+      <div class="supplier-stat-card">
+        <dt>{% translate "قیمت تأمین تأییدشده" %}</dt>
+        <dd>{{ cost_price_display }}</dd>
+      </div>
+      <div class="supplier-stat-card {% if margin_is_loss %}supplier-stat-card--out{% else %}supplier-stat-card--ok{% endif %}">
+        <dt>{% translate "هزینه‌ی تخمینی تأمین" %}</dt>
+        <dd>{{ estimated_cost_display }}</dd>
+      </div>
+    </dl>
+
+    <form method="post" action="{{ rate_url }}" class="supplier-rate-bar" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ return_url }}">
+      <div class="supplier-rate-field">
+        <label for="supplier-usdt-rate">{% translate "نرخ مشترک تتر (تومان)" %}</label>
+        <div class="supplier-rate-controls">
+          <input
+            id="supplier-usdt-rate"
+            name="usdt_rate"
+            type="text"
+            dir="ltr"
+            inputmode="numeric"
+            autocomplete="off"
+            value="{{ rate_input_value }}"
+            placeholder="95,000"
+          >
+          <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره‌ی نرخ مشترک" %}</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <section class="supplier-controls" aria-labelledby="watch-approval-heading">
+    <div class="watch-section-head">
+      <h3 id="watch-approval-heading">{% translate "تأیید قیمت پلن بر اساس پیشنهاد تأمین‌کننده" %}</h3>
+      <span class="supplier-sold">{% translate "آخرین بررسی قیمت" %}: {{ price_confirmed_display }}</span>
+    </div>
+
+    {% if margin.scheduled_promo_below_cost %}
+      <div class="watch-banner watch-banner--attention" role="status">
+        {% translate "یک تخفیف زمان‌بندی‌شده روی این پلن کمتر از هزینه‌ی تخمینی فعلی است. پیش از شروع آن، قیمت تخفیفی را بازبینی کنید." %}
+      </div>
+    {% endif %}
+
+    {% if margin.single_unit_codes or margin.cart_dependent_warnings %}
+      <div class="watch-discount-panel">
+        <h4>{% translate "اثر کدهای تخفیف فعال (مطابق قوانین تسویه)" %}</h4>
+        {% if margin.single_unit_codes %}
+          <div class="watch-table-wrap">
+            <table class="watch-table">
+              <thead>
+                <tr>
+                  <th>{% translate "کد تخفیف" %}</th>
+                  <th>{% translate "مقدار تخفیف (سبد ۱ عددی)" %}</th>
+                  <th>{% translate "مبلغ پرداختی مشتری (سبد ۱ عددی)" %}</th>
+                  <th>{% translate "وضعیت نسبت به هزینه" %}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for code in margin.single_unit_codes %}
+                  <tr>
+                    <td dir="ltr"><code>{{ code.code }}</code></td>
+                    <td>{{ code.discount_amount|panel_toman }}</td>
+                    <td>{{ code.net_price|panel_toman }}</td>
+                    <td>
+                      {% if code.zero_total_refused %}
+                        <span class="panel-pill" data-tone="neutral">{% translate "سفارش صفر در تسویه رد می‌شود" %}</span>
+                      {% elif code.below_cost %}
+                        <span class="panel-pill" data-tone="problem">
+                          {% translate "زیان" %} {{ code.loss_amount|panel_toman }}
+                        </span>
+                      {% elif margin.estimated_cost is None %}
+                        <span class="panel-pill" data-tone="neutral">{% translate "هزینه نامشخص" %}</span>
+                      {% else %}
+                        <span class="panel-pill" data-tone="done">{% translate "پوشش هزینه" %}</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="supplier-sold">
+            {% translate "مبالغ سبد ۱ عددی مشروط به واجد شرایط بودن خریدار (محدودیت هر حساب و ظرفیت باقی‌مانده) است." %}
+          </p>
+        {% endif %}
+
+        {% if margin.cart_dependent_warnings %}
+          <div class="watch-banner watch-banner--attention">
+            <strong>{% translate "هشدار ریسک کد تخفیف در سبد چندقلمی:" %}</strong>
+            <ul class="watch-warning-list">
+              {% for warn in margin.cart_dependent_warnings %}
+                <li>
+                  <code dir="ltr">{{ warn.code }}</code>:
+                  {% if warn.reason == "zero_line_in_mixed_cart" %}
+                    {% translate "سفارش تکی با این کد صفر و رد می‌شود، ولی در سبد چندقلمی با جمع نهایی مثبت، سهم این پلن می‌تواند تا ۰ تومان پایین بیاید و فروش زیر هزینه شود." %}
+                  {% elif warn.kind == "percent" %}
+                    {% blocktranslate with val=warn.value|panel_digits min_amt=warn.min_order_amount|panel_toman %}{{ val }}٪ تخفیف با حداقل سبد {{ min_amt }} (در سبد چندقلمی می‌تواند قیمت نهایی این پلن را پایین بیاورد).{% endblocktranslate %}
+                  {% else %}
+                    {% blocktranslate with val=warn.value|panel_toman min_amt=warn.min_order_amount|panel_toman %}{{ val }} تخفیف ثابت با حداقل سبد {{ min_amt }} (در تسویه، تخفیف فقط میان کالاهای مشمول تقسیم می‌شود و می‌تواند سهم زیادی از این پلن کم کند).{% endblocktranslate %}
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if approval_error %}
+      <div class="watch-banner watch-banner--problem" role="alert">{{ approval_error }}</div>
+    {% endif %}
+
+    {% if chosen_eval and approval_token %}
+      <div class="watch-approval-meta">
+        <p>
+          {% translate "پیشنهاد مرجع تأیید" %}:
+          <strong>{{ chosen_eval.supplier.label }}</strong> ·
+          <span dir="ltr">{{ chosen_eval.item.name }}</span>
+          (<span dir="ltr">{{ approval_quote_display }}</span> → <strong>{{ approval_estimate_display }}</strong>)
+        </p>
+        {% if eligible_links|length > 1 %}
+          <div class="watch-badge-row">
+            <span>{% translate "انتخاب جایگزین مرجع:" %}</span>
+            {% for card in link_cards %}
+              {% if card.is_eligible_ref %}
+                <a
+                  href="{{ card.select_url }}"
+                  class="supplier-section-pill"
+                  {% if card.is_selected_ref %}aria-current="true"{% endif %}
+                >{{ card.role_label }} · {{ card.supplier.label }}</a>
+              {% endif %}
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+
+      <form method="post" action="{{ approve_url }}" class="watch-approval-form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="approval_token" value="{{ approval_token }}">
+        <input type="hidden" name="ref_link_id" value="{{ chosen_eval.link.pk }}">
+
+        <div class="watch-approval-fields">
+          <div class="supplier-filter-field">
+            <label for="approve-cost">{% translate "قیمت تأمین جدید (تومان)" %}</label>
+            <input id="approve-cost" name="new_cost_price" type="text" dir="ltr" inputmode="numeric" value="{{ form_cost_price }}">
+          </div>
+          <div class="supplier-filter-field">
+            <label for="approve-sale">{% translate "قیمت فروش جدید (تومان)" %}</label>
+            <input id="approve-sale" name="new_sale_price" type="text" dir="ltr" inputmode="numeric" value="{{ form_sale_price }}">
+          </div>
+        </div>
+
+        {% if plan.promo_price is not None %}
+          <fieldset class="watch-promo-fieldset">
+            <legend>
+              {% blocktranslate with promo=promo_price_display %}تخفیف فعلی پلن ({{ promo }}){% endblocktranslate %}
+            </legend>
+            <label class="watch-check-label">
+              <input type="radio" name="promo_action" value="keep" {% if form_promo_action == "keep" %}checked{% endif %}>
+              <span>{% translate "نگه داشتن تخفیف فعلی" %}</span>
+            </label>
+            <label class="watch-check-label">
+              <input type="radio" name="promo_action" value="update" {% if form_promo_action == "update" %}checked{% endif %}>
+              <span>{% translate "تغییر قیمت تخفیفی" %}</span>
+            </label>
+            <div class="supplier-filter-field">
+              <label for="approve-promo">{% translate "قیمت تخفیفی جدید (تومان)" %}</label>
+              <input id="approve-promo" name="new_promo_price" type="text" dir="ltr" inputmode="numeric" value="{{ form_promo_price }}">
+            </div>
+            <label class="watch-check-label">
+              <input type="radio" name="promo_action" value="clear" {% if form_promo_action == "clear" %}checked{% endif %}>
+              <span>{% translate "حذف تخفیف فعلی" %}</span>
+            </label>
+          </fieldset>
+        {% else %}
+          <input type="hidden" name="promo_action" value="keep">
+        {% endif %}
+
+        <label class="watch-check-label">
+          <input type="checkbox" name="confirm_loss" {% if form_confirm_loss %}checked{% endif %}>
+          <span>{% translate "تأیید می‌کنم اگر قیمت فعلی مشتری کمتر از قیمت تأمین باشد، فروش زیر هزینه با آگاهی من است." %}</span>
+        </label>
+
+        <div>
+          <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "تأیید و ثبت قیمت جدید" %}</button>
+        </div>
+      </form>
+    {% else %}
+      <div class="watch-banner watch-banner--neutral">
+        {% translate "برای تأیید قیمت از مسیر تأمین‌کننده، دست‌کم یک پیشنهاد به‌روز، تأییدشده، قابل‌استفاده و دارای قیمت دلاری و نرخ مشترک تتر لازم است." %}
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="supplier-controls" aria-labelledby="watch-chain-heading">
+    <div class="watch-section-head">
+      <h3 id="watch-chain-heading">{% translate "تأمین‌کننده‌ی اصلی و جایگزین‌ها" %}</h3>
+    </div>
+
+    {% if link_cards %}
+      <div class="watch-link-list">
+        {% for card in link_cards %}
+          <article class="supplier-item watch-link-card">
+            <div class="watch-link-card__head">
+              <div class="watch-link-card__info">
+                <div class="watch-badge-row">
+                  <span class="supplier-chip">{{ card.role_label }}</span>
+                  <span class="panel-pill" data-tone="{{ card.reading_tone }}">{{ card.reading_label }}</span>
+                  <span class="panel-pill" data-tone="{{ card.ver_tone }}">{{ card.ver_label }}</span>
+                  {% if card.eval.usable %}
+                    <span class="panel-pill" data-tone="done">{% translate "قابل‌استفاده" %}</span>
+                  {% else %}
+                    <span class="panel-pill" data-tone="attention">{% translate "غیرقابل‌استفاده" %}</span>
+                  {% endif %}
+                  {% if card.eval.reading.has_wallet_warning %}
+                    <span class="panel-pill" data-tone="attention">{% translate "خطای کیف پول" %}: {{ card.wallet_error_message }}</span>
+                  {% endif %}
+                </div>
+                <h4 class="supplier-item__name" dir="ltr">{{ card.item.name }}</h4>
+                <p class="supplier-sold">
+                  {{ card.supplier.label }} ·
+                  <span dir="ltr">{{ card.price_display }}</span> ·
+                  {{ card.estimate_display }} ·
+                  {% translate "آخرین دریافت" %}: {{ card.fetched_display }}
+                  {% if card.eval.reading.available is not None %}
+                    · {% translate "موجودی" %}: {{ card.eval.reading.available|panel_digits }}
+                  {% endif %}
+                </p>
+                {% if card.error_message %}
+                  <p class="watch-blocker-text">{{ card.error_message }}</p>
+                {% endif %}
+                {% if card.reason_messages %}
+                  <ul class="watch-warning-list">
+                    {% for msg in card.reason_messages %}
+                      <li>{{ msg }}</li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+                {% if card.link.verification_note %}
+                  <p class="supplier-sold">{% translate "یادداشت تأیید" %}: {{ card.link.verification_note }}</p>
+                {% endif %}
+              </div>
+
+              <div class="watch-action-row">
+                {% if card.is_configured %}
+                  <form method="post" action="{{ card.retry_supplier_url }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ return_url }}">
+                    <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "بروزرسانی تأمین‌کننده" %}</button>
+                  </form>
+                {% endif %}
+                {% if not card.is_primary %}
+                  <form method="post" action="{{ card.primary_url }}">
+                    {% csrf_token %}
+                    <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "انتخاب به‌عنوان اصلی" %}</button>
+                  </form>
+                {% endif %}
+                {% if card.can_move_up %}
+                  <form method="post" action="{{ card.move_url }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="direction" value="up">
+                    <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "اولویت بالاتر" %}</button>
+                  </form>
+                {% endif %}
+                {% if card.can_move_down %}
+                  <form method="post" action="{{ card.move_url }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="direction" value="down">
+                    <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "اولویت پایین‌تر" %}</button>
+                  </form>
+                {% endif %}
+                <form method="post" action="{{ card.remove_url }}">
+                  {% csrf_token %}
+                  <button type="submit" class="supplier-btn supplier-btn--danger">{% translate "حذف اتصال" %}</button>
+                </form>
+              </div>
+            </div>
+
+            <details class="supplier-details" {% if card.eval.verification_status != "verified" %}open{% endif %}>
+              <summary>{% translate "مقایسه‌ی شرایط پلن با پیشنهاد و تأیید هم‌خوانی" %}</summary>
+              <div class="watch-compare-body">
+                <div class="watch-table-wrap">
+                  <table class="watch-table">
+                    <thead>
+                      <tr>
+                        <th>{% translate "مورد" %}</th>
+                        <th>{% translate "وعده‌ی فروشگاه (پلن)" %}</th>
+                        <th>{% translate "پیشنهاد تأمین‌کننده" %}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for row in card.eval.comparison.rows %}
+                        <tr>
+                          <td><strong>{{ row.label }}</strong></td>
+                          <td>{{ row.plan }}</td>
+                          <td dir="auto">{{ row.offer }}</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+
+                {% if card.eval.comparison.warnings %}
+                  <div class="watch-banner watch-banner--attention">
+                    <ul class="watch-warning-list">
+                      {% for _code, warn_msg in card.eval.comparison.warnings %}
+                        <li>{{ warn_msg }}</li>
+                      {% endfor %}
+                    </ul>
+                  </div>
+                {% endif %}
+
+                {% if card.item.description %}
+                  <div class="supplier-desc" dir="ltr">{{ card.item.description }}</div>
+                {% endif %}
+
+                <form method="post" action="{{ card.verify_url }}" class="watch-verify-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="expected_offer_fingerprint" value="{{ card.eval.current_offer_fingerprint }}">
+                  <input type="hidden" name="expected_promise_fingerprint" value="{{ card.eval.current_promise_fingerprint }}">
+                  <div class="supplier-filter-field">
+                    <label for="verify-note-{{ card.link.pk }}">{% translate "یادداشت بررسی (اختیاری)" %}</label>
+                    <input
+                      id="verify-note-{{ card.link.pk }}"
+                      name="verification_note"
+                      type="text"
+                      maxlength="240"
+                      value="{{ card.link.verification_note }}"
+                      placeholder='{% translate "مثلاً پوشش گارانتی یا شرط تحویل بررسی شد" %}'
+                    >
+                  </div>
+                  {% if card.item.stock_status == "manual" %}
+                    <label class="watch-check-label">
+                      <input type="checkbox" name="allow_manual_as_ready" {% if card.link.allow_manual_as_ready %}checked{% endif %}>
+                      <span>{% translate "وضعیت دستی این پیشنهاد به‌عنوان موجودی آماده پذیرفته شود" %}</span>
+                    </label>
+                  {% endif %}
+                  <div>
+                    <button
+                      type="submit"
+                      class="supplier-btn supplier-btn--primary"
+                      {% if card.eval.comparison.hard_issues %}disabled{% endif %}
+                    >{% translate "تأیید هم‌خوانی با پلن" %}</button>
+                  </div>
+                </form>
+              </div>
+            </details>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="supplier-empty">
+        <p>{% translate "هنوز پیشنهادی به این پلن متصل نشده است. از بخش زیر پیشنهادهای تأمین‌کننده‌ها را جستجو و متصل کنید." %}</p>
+      </div>
+    {% endif %}
+
+    <div class="watch-link-picker">
+      <h4>{% translate "اتصال پیشنهاد جدید به این پلن" %}</h4>
+      <form method="get" action="{{ plan_url }}" class="watch-search-form">
+        <div class="supplier-filter-field supplier-filter-field--search">
+          <label for="watch-offer-q">{% translate "جستجو در پیشنهادهای تأمین‌کننده‌ها" %}</label>
+          <input
+            id="watch-offer-q"
+            type="search"
+            name="offer_q"
+            value="{{ offer_q }}"
+            placeholder='{% translate "نام پیشنهاد، شناسه یا نام تأمین‌کننده" %}'
+          >
+        </div>
+        <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "جستجو" %}</button>
+      </form>
+
+      {% if candidate_offers %}
+        <div class="watch-candidate-list">
+          {% for cand in candidate_offers %}
+            <div class="watch-candidate-row">
+              <div class="watch-candidate-row__meta">
+                <strong dir="ltr">{{ cand.item.name }}</strong>
+                <span class="supplier-sold">
+                  {{ cand.supplier_label }} ·
+                  <span dir="ltr">{{ cand.price_display }}</span> ·
+                  {{ cand.stock_label }} ·
+                  {{ cand.warranty_label }}
+                </span>
+              </div>
+              <form method="post" action="{{ link_create_url }}">
+                {% csrf_token %}
+                <input type="hidden" name="plan_id" value="{{ plan.pk }}">
+                <input type="hidden" name="supplier_item_id" value="{{ cand.item.pk }}">
+                <input type="hidden" name="next" value="{{ plan_url }}">
+                <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "اتصال به این پلن" %}</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% elif offer_q %}
+        <p class="supplier-sold">{% translate "پیشنهاد جدیدی با این عبارت پیدا نکردیم." %}</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

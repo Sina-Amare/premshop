@@ -80,6 +80,35 @@ def test_a_message_goes_out_as_escaped_html_without_a_preview(api):
     }
 
 
+def test_silent_flag_and_uncertainty_classification(api):
+    telegram.send_message(42, "silent", disable_notification=True)
+    assert api.requests[0][2]["disable_notification"] is True
+
+    # Confirmed non-acceptance: pre-send connect refusal and Telegram 403/429 JSON.
+    for outcome in (
+        ConnectionRefusedError("refused"),
+        (403, {"ok": False, "description": "Forbidden"}),
+        (429, {"ok": False, "parameters": {"retry_after": 9}}),
+    ):
+        api.outcomes.append(outcome)
+        with pytest.raises(telegram.TelegramError) as caught:
+            telegram.send_message(42, "x")
+        assert caught.value.uncertain is False
+
+    # Ambiguous outcomes: partial POST, proxy 502/504, and truncated 200 body.
+    for outcome in (
+        BrokenPipeError("broken during write"),
+        TimeoutError("write/read timeout"),
+        (502, b"<html>bad gateway</html>"),
+        (504, b""),
+        (200, IncompleteRead(b"partial")),
+    ):
+        api.outcomes.append(outcome)
+        with pytest.raises(telegram.TelegramError) as caught:
+            telegram.send_message(42, "x")
+        assert caught.value.uncertain is True
+
+
 def test_a_rich_message_is_laid_out_right_to_left_and_edits_either_kind(api):
     rows = [[{"text": "x", "callback_data": "p:home"}]]
     telegram.send_message(42, "<h2>t</h2>", buttons=rows, rich=True)
