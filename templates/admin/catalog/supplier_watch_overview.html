@@ -61,60 +61,65 @@
     </dl>
 
     <div class="watch-settings-grid">
-      <form method="post" action="{{ watch_settings_url }}" class="watch-settings-form" novalidate>
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ return_url }}">
-        <input type="hidden" name="watch_action" value="save">
-        <div class="watch-settings-fields">
-          <div class="supplier-filter-field">
-            <label for="watch-interval">{% translate "بازه‌ی پایش (دقیقه)" %}</label>
-            <input
-              id="watch-interval"
-              name="watch_interval_minutes"
-              type="text"
-              dir="ltr"
-              inputmode="numeric"
-              value="{{ settings_row.watch_interval_minutes }}"
-            >
-          </div>
-          <div class="supplier-filter-field">
-            <label for="watch-hike-pct">{% translate "هشدار افزایش قیمت (درصد)" %}</label>
-            <input
-              id="watch-hike-pct"
-              name="price_alert_threshold_percent"
-              type="text"
-              dir="ltr"
-              inputmode="numeric"
-              value="{{ settings_row.price_alert_threshold_percent }}"
-            >
-          </div>
-          <div class="supplier-filter-field">
-            <label for="watch-drop-pct">{% translate "هشدار کاهش قیمت (درصد)" %}</label>
-            <input
-              id="watch-drop-pct"
-              name="price_drop_alert_threshold_percent"
-              type="text"
-              dir="ltr"
-              inputmode="numeric"
-              value="{{ settings_row.price_drop_alert_threshold_percent }}"
-            >
-          </div>
-          <div class="watch-checkbox-field">
-            <label class="watch-check-label" for="watch-enabled-box">
+      <details class="supplier-details watch-settings-disclosure">
+        <summary>
+          {% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}تنظیمات پایش خودکار · هر {{ interval }} دقیقه · افزایش {{ hike }}٪ · کاهش {{ drop }}٪{% endblocktranslate %}
+        </summary>
+        <form method="post" action="{{ watch_settings_url }}" class="watch-settings-form" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ return_url }}">
+          <input type="hidden" name="watch_action" value="save">
+          <div class="watch-settings-fields">
+            <div class="supplier-filter-field">
+              <label for="watch-interval">{% translate "بازه‌ی پایش (دقیقه)" %}</label>
               <input
-                id="watch-enabled-box"
-                type="checkbox"
-                name="watch_enabled"
-                {% if settings_row.watch_enabled %}checked{% endif %}
+                id="watch-interval"
+                name="watch_interval_minutes"
+                type="text"
+                dir="ltr"
+                inputmode="numeric"
+                value="{{ settings_row.watch_interval_minutes }}"
               >
-              <span>{% translate "پایش زمان‌بندی‌شده روشن باشد" %}</span>
-            </label>
+            </div>
+            <div class="supplier-filter-field">
+              <label for="watch-hike-pct">{% translate "هشدار افزایش قیمت (درصد)" %}</label>
+              <input
+                id="watch-hike-pct"
+                name="price_alert_threshold_percent"
+                type="text"
+                dir="ltr"
+                inputmode="numeric"
+                value="{{ settings_row.price_alert_threshold_percent }}"
+              >
+            </div>
+            <div class="supplier-filter-field">
+              <label for="watch-drop-pct">{% translate "هشدار کاهش قیمت (درصد)" %}</label>
+              <input
+                id="watch-drop-pct"
+                name="price_drop_alert_threshold_percent"
+                type="text"
+                dir="ltr"
+                inputmode="numeric"
+                value="{{ settings_row.price_drop_alert_threshold_percent }}"
+              >
+            </div>
+            <div class="watch-checkbox-field">
+              <label class="watch-check-label" for="watch-enabled-box">
+                <input
+                  id="watch-enabled-box"
+                  type="checkbox"
+                  name="watch_enabled"
+                  {% if settings_row.watch_enabled %}checked{% endif %}
+                >
+                <span>{% translate "پایش زمان‌بندی‌شده روشن باشد" %}</span>
+              </label>
+            </div>
+            <div class="watch-settings-submit">
+              <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره‌ی تنظیمات پایش" %}</button>
+            </div>
           </div>
-          <div class="watch-settings-submit">
-            <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره‌ی تنظیمات پایش" %}</button>
-          </div>
-        </div>
-      </form>
+        </form>
+      </details>
 
       <form method="post" action="{{ rate_url }}" class="supplier-rate-bar" novalidate>
         {% csrf_token %}
@@ -256,6 +261,11 @@
   <section class="supplier-controls" aria-labelledby="watch-alerts-heading">
     <div class="watch-section-head">
       <h3 id="watch-alerts-heading">{% translate "هشدارهای اخیر اپراتور" %}</h3>
+      {% if unread_alerts %}
+        <span class="panel-pill" data-tone="attention">
+          {% blocktranslate with count=unread_alerts|panel_digits %}{{ count }} بررسی‌نشده{% endblocktranslate %}
+        </span>
+      {% endif %}
     </div>
 
     {% if recent_alerts %}

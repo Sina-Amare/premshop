@@ -733,7 +733,7 @@ UNFOLD = {
         # the sidebar; capfirst because those names are lower case in English.
         "navigation": [
             {
-                "title": _("فروشگاه"),
+                "title": _("عملیات روزانه"),
                 "separator": False,
                 "items": [
                     {
@@ -804,22 +804,12 @@ UNFOLD = {
                         "link": reverse_lazy("admin:orders_review_changelist"),
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
                     },
-                    {
-                        "title": _("تعطیلی فروشگاه"),
-                        "icon": "pause_circle",
-                        "link": reverse_lazy("admin:orders_order_holiday"),
-                        "permission": lambda request: request.user.has_perm(
-                            "orders.change_holiday"
-                        ),
-                    },
-                    {
-                        "title": _("کدهای تخفیف"),
-                        "icon": "local_offer",
-                        "link": reverse_lazy("admin:orders_discountcode_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "orders.view_discountcode"
-                        ),
-                    },
+                ],
+            },
+            {
+                "title": _("فروشگاه"),
+                "separator": True,
+                "items": [
                     {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
@@ -869,11 +859,19 @@ UNFOLD = {
                         ),
                     },
                     {
-                        "title": _("صفحه‌های فروشگاه"),
-                        "icon": "article",
-                        "link": reverse_lazy("admin:cms_page_changelist"),
-                        "permission": lambda request: request.user.has_perm("cms.view_page"),
+                        "title": _("کدهای تخفیف"),
+                        "icon": "local_offer",
+                        "link": reverse_lazy("admin:orders_discountcode_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "orders.view_discountcode"
+                        ),
                     },
+                ],
+            },
+            {
+                "title": _("ویترین و تنظیمات"),
+                "separator": True,
+                "items": [
                     {
                         "title": _("بنرها"),
                         "icon": "image",
@@ -881,26 +879,32 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm("catalog.view_banner"),
                     },
                     {
+                        "title": _("صفحه‌های فروشگاه"),
+                        "icon": "article",
+                        "link": reverse_lazy("admin:cms_page_changelist"),
+                        "permission": lambda request: request.user.has_perm("cms.view_page"),
+                    },
+                    {
+                        "title": _("تعطیلی فروشگاه"),
+                        "icon": "pause_circle",
+                        "link": reverse_lazy("admin:orders_order_holiday"),
+                        "permission": lambda request: request.user.has_perm(
+                            "orders.change_holiday"
+                        ),
+                    },
+                ],
+            },
+            {
+                "title": _("ارسال و پیام‌ها"),
+                "separator": True,
+                "items": [
+                    {
                         "title": _("وضعیت ارسال‌ها"),
                         "icon": "cell_tower",
                         "link": reverse_lazy("admin:notifications_messaging_status"),
                         "permission": lambda request: request.user.has_perm("core.view_mailattempt")
                         or request.user.has_perm("core.view_smsattempt")
                         or request.user.has_perm("notifications.view_notification"),
-                    },
-                    {
-                        "title": _("سابقه‌ی ارسال ایمیل‌ها"),
-                        "icon": "mail",
-                        "link": reverse_lazy("admin:core_mailattempt_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "core.view_mailattempt"
-                        ),
-                    },
-                    {
-                        "title": _("سابقه‌ی ارسال پیامک‌ها"),
-                        "icon": "sms",
-                        "link": reverse_lazy("admin:core_smsattempt_changelist"),
-                        "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
                     },
                     {
                         "title": _("پیام‌های سفارش"),
@@ -915,6 +919,20 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm(
                             "notifications.view_notification"
                         ),
+                    },
+                    {
+                        "title": _("سابقه‌ی ارسال ایمیل‌ها"),
+                        "icon": "mail",
+                        "link": reverse_lazy("admin:core_mailattempt_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "core.view_mailattempt"
+                        ),
+                    },
+                    {
+                        "title": _("سابقه‌ی ارسال پیامک‌ها"),
+                        "icon": "sms",
+                        "link": reverse_lazy("admin:core_smsattempt_changelist"),
+                        "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
                     },
                 ],
             },

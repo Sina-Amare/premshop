@@ -1914,6 +1914,61 @@ def test_product_and_plan_admin_show_owner_only_sourcing_summary(
         assert plan_watch_url not in body
 
 
+@pytest.mark.django_db
+def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_sidebar(
+    client: Any, owner_user: User, staff_user: User
+) -> None:
+    """Home dashboard bounds long draft lists, surfaces owner-only supply watch, and groups sidebar."""
+    from django.contrib.auth.models import Permission
+
+    cat, _ = Category.objects.get_or_create(slug="panel2-dash", defaults={"name": "هوش مصنوعی"})
+    for idx in range(12):
+        Product.objects.create(
+            category=cat,
+            name=f"Draft Service {idx:02d}",
+            slug=f"draft-service-{idx:02d}",
+            status=Product.Status.DRAFT,
+        )
+    plan = _make_plan(slug="dash-watch-plan")
+    _, item = _make_supplier_and_item(key="dash_sup", product_id="d1")
+    supplier_watch.add_plan_link(plan.pk, item.pk)
+
+    watch_url = reverse("admin:catalog_product_supplier_watch")
+    client.force_login(owner_user)
+    body = client.get(reverse("admin:index")).content.decode()
+
+    # Sidebar groups all operator sections cleanly.
+    for group_title in (
+        "عملیات روزانه",
+        "فروشگاه",
+        "ویترین و تنظیمات",
+        "ارسال و پیام‌ها",
+        "حساب‌ها",
+    ):
+        assert group_title in body
+
+    # Dashboard bounds drafts to 8 and links to the full filtered list.
+    assert "Draft Service 00" in body
+    assert "Draft Service 07" in body
+    assert "Draft Service 08" not in body
+    assert "مشاهده‌ی همه‌ی ۱۲ پیش‌نویس" in body
+
+    # Owner sees the supply watch summary strip on Home.
+    assert 'id="panel-supply-watch-title"' in body
+    assert watch_url in body
+
+    # Non-superuser staff with catalog permissions never sees the owner-only supply watch strip.
+    perms = Permission.objects.filter(
+        content_type__app_label="catalog",
+        codename__in=["view_product", "view_plan"],
+    )
+    staff_user.user_permissions.add(*perms)
+    client.force_login(staff_user)
+    staff_body = client.get(reverse("admin:index")).content.decode()
+    assert 'id="panel-supply-watch-title"' not in staff_body
+    assert watch_url not in staff_body
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_0060_reversible_round_trip() -> None:
     executor = MigrationExecutor(connection)

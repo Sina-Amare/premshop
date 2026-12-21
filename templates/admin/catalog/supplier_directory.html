@@ -45,9 +45,6 @@
       </div>
       <div class="supplier-head-actions">
         <div class="supplier-head-buttons">
-          <a href="{{ offers_url }}" class="supplier-btn supplier-btn--secondary">
-            {% translate "همه‌ی پیشنهادها" %}
-          </a>
           {% if overview.failed_connected_count %}
             <form method="post" action="{{ retry_failed_url }}" class="supplier-refresh-form" data-dir-bulk-retry-form>
               {% csrf_token %}

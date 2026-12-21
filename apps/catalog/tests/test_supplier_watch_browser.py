@@ -116,7 +116,8 @@ def test_watch_empty_error_long_content_and_approval_flow(
     # Before verification, price approval form is withheld; verify match first.
     expect(page.locator("#approve-sale")).to_have_count(0)
     page.fill('input[name="verification_note"]', "پوشش مرگ اکانت و لغو اشتراک بررسی شد")
-    page.locator(".watch-verify-form button[type='submit']").click()
+    with page.expect_navigation():
+        page.locator(".watch-verify-form button[type='submit']").click(no_wait_after=True)
     page.wait_for_load_state("load")
 
     # Now approval form is active; submit an approved price update.
@@ -127,7 +128,8 @@ def test_watch_empty_error_long_content_and_approval_flow(
     )
     page.fill("#approve-cost", "1977800")
     page.fill("#approve-sale", "3850000")
-    page.locator(".watch-approval-form button[type='submit']").click()
+    with page.expect_navigation():
+        page.locator(".watch-approval-form button[type='submit']").click(no_wait_after=True)
     page.wait_for_load_state("load")
 
     plan.refresh_from_db()
@@ -136,7 +138,8 @@ def test_watch_empty_error_long_content_and_approval_flow(
 
     # Product change page displays the sourcing summary card cleanly at both 390px and 1440px.
     product_url = reverse("admin:catalog_product_change", args=[plan.product_id])
-    page.locator(f'a[href="{product_url}"]').first.click()
+    with page.expect_navigation():
+        page.locator(f'a[href="{product_url}"]').first.click(no_wait_after=True)
     page.wait_for_load_state("load")
     expect(page.locator("#product-supply-heading")).to_be_visible()
     assert page.evaluate("window.__xss") is None
