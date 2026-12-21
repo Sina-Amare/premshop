@@ -128,6 +128,7 @@ ERROR_MESSAGES: dict[str, Any] = {
     "cooldown": _("به‌تازگی درخواست بروزرسانی فرستاده شده است. چند ثانیه صبر کنید."),
     "queue_unavailable": _("صف بروزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."),
     "worker_interrupted": _("پردازشگر بروزرسانی ناتمام متوقف شد. دوباره امتحان کنید."),
+    "watch_paused": _("پایش زمان‌بندی‌شده متوقف شده بود و این درخواست لغو شد."),
     "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
 }
 
@@ -1623,6 +1624,9 @@ def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
             ]
         )
         SupplierSnapshot.objects.update(usdt_rate_toman=value, rate_mirrored=True)
+        from apps.catalog import supplier_watch
+
+        supplier_watch.evaluate_linked_plans_after_rate_change(settings_row=row)
         return row
 
 
@@ -2428,6 +2432,15 @@ def _publish_refresh_result_under_lock(
                 ]
             )
             _fail_job(err_code)
+            from apps.catalog import supplier_watch
+
+            supplier_watch.evaluate_supplier_after_refresh(
+                row,
+                catalog_succeeded=False,
+                error_code=err_code,
+                refresh_job=job,
+                finished=finished,
+            )
             if err_code == "rate_limited" and retry_wait is not None:
                 pending_error = SupplierRateLimitError(retry_wait)
             else:
@@ -2452,6 +2465,15 @@ def _publish_refresh_result_under_lock(
                     ]
                 )
                 _fail_job(exc.code)
+                from apps.catalog import supplier_watch
+
+                supplier_watch.evaluate_supplier_after_refresh(
+                    row,
+                    catalog_succeeded=False,
+                    error_code=exc.code,
+                    refresh_job=job,
+                    finished=finished,
+                )
                 pending_error = SupplierFeedError(exc.code)
                 return published, pending_error
             if catalog_result.catalog_mode == "in_stock_only":
@@ -2490,6 +2512,15 @@ def _publish_refresh_result_under_lock(
                     ]
                 )
                 _fail_job("suspicious_drop")
+                from apps.catalog import supplier_watch
+
+                supplier_watch.evaluate_supplier_after_refresh(
+                    row,
+                    catalog_succeeded=False,
+                    error_code="suspicious_drop",
+                    refresh_job=job,
+                    finished=finished,
+                )
                 pending_error = SupplierFeedError("suspicious_drop")
             else:
                 active_count, diff_summary = _sync_normalized_items_under_lock(
@@ -2564,6 +2595,15 @@ def _publish_refresh_result_under_lock(
                             "finished_at",
                         ]
                     )
+                from apps.catalog import supplier_watch
+
+                supplier_watch.evaluate_supplier_after_refresh(
+                    row,
+                    catalog_succeeded=True,
+                    error_code="",
+                    refresh_job=job,
+                    finished=finished,
+                )
                 published = row
 
     return published, pending_error
@@ -2574,6 +2614,7 @@ def enqueue_supplier_refresh(
     *,
     confirm_drop_token: str | None = None,
     batch_id: str = "",
+    trigger: str = SupplierRefreshJob.Trigger.MANUAL,
 ) -> SupplierRefreshJob:
     """Create a recoverable refresh job under row lock and enqueue it on `SUPPLIER_HUEY`."""
     from apps.catalog import supplier_queue
@@ -2609,6 +2650,7 @@ def enqueue_supplier_refresh(
             supplier=row,
             token=token,
             batch_id=batch_id[:36],
+            trigger=trigger,
             status=SupplierRefreshJob.Status.QUEUED,
             confirm_drop_token=confirm_drop_token or "",
             queued_at=now,
@@ -2781,6 +2823,21 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
             job.finished_at = now
             job.save(update_fields=["status", "error_code", "finished_at"])
             return None
+        if job.trigger == SupplierRefreshJob.Trigger.SCHEDULED:
+            watch_on = (
+                SupplierSettings.objects.filter(id=1)
+                .values_list("watch_enabled", flat=True)
+                .first()
+            )
+            if not watch_on:
+                if row.refresh_token == job.token:
+                    _clear_claim(row)
+                    row.save(update_fields=["refresh_token", "refresh_expires_at"])
+                job.status = SupplierRefreshJob.Status.FAILED
+                job.error_code = "watch_paused"
+                job.finished_at = now
+                job.save(update_fields=["status", "error_code", "finished_at"])
+                return None
         claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
         row.refresh_expires_at = claim_expires_at
         row.save(update_fields=["refresh_expires_at"])
@@ -2908,6 +2965,15 @@ def reconcile_stalled_jobs() -> int:
                             "last_error_at",
                         ]
                     )
+                    from apps.catalog import supplier_watch
+
+                    supplier_watch.evaluate_supplier_after_refresh(
+                        row,
+                        catalog_succeeded=False,
+                        error_code="worker_interrupted",
+                        refresh_job=job,
+                        finished=now,
+                    )
                 recovered += 1
             elif (
                 job.status == SupplierRefreshJob.Status.QUEUED
@@ -2969,14 +3035,24 @@ def reconcile_stalled_jobs() -> int:
 
 
 def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
-    """Prune per-item change history and finished refresh jobs older than `days`."""
+    """Prune per-item change history, finished refresh jobs, and terminal alerts older than `days`."""
+    from apps.catalog.models import SupplierAlert
+
     cutoff = timezone.now() - timedelta(days=days)
     changes_deleted, _ = SupplierItemChange.objects.filter(detected_at__lt=cutoff).delete()
     jobs_deleted, _ = SupplierRefreshJob.objects.filter(
         status__in=[SupplierRefreshJob.Status.SUCCEEDED, SupplierRefreshJob.Status.FAILED],
         queued_at__lt=cutoff,
     ).delete()
-    return changes_deleted + jobs_deleted
+    alerts_deleted, _ = SupplierAlert.objects.filter(
+        status__in=[
+            SupplierAlert.Status.SENT,
+            SupplierAlert.Status.FAILED,
+            SupplierAlert.Status.SKIPPED,
+        ],
+        created_at__lt=cutoff,
+    ).delete()
+    return changes_deleted + jobs_deleted + alerts_deleted
 
 
 def refresh_snapshot(

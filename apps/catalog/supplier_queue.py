@@ -83,6 +83,29 @@ def reconcile_stalled_supplier_jobs() -> int:
     return supplier_feed.reconcile_stalled_jobs()
 
 
+@supplier_db_task()
+def deliver_supplier_alerts() -> int:
+    from apps.catalog import supplier_watch
+
+    return supplier_watch.deliver_due_supplier_alerts()
+
+
+@supplier_db_periodic_task(crontab(minute="*"))
+def run_supplier_watch_tick() -> dict[str, int]:
+    from apps.catalog import supplier_watch
+
+    queued = supplier_watch.enqueue_due_linked_refreshes()
+    alerts_created = supplier_watch.evaluate_periodic_watch_conditions()
+    recovered = supplier_watch.reconcile_stalled_alerts()
+    delivered = supplier_watch.deliver_due_supplier_alerts()
+    return {
+        "queued": len(queued),
+        "alerts_created": alerts_created,
+        "recovered": recovered,
+        "delivered": delivered,
+    }
+
+
 @supplier_db_periodic_task(crontab(hour="3", minute="30"))
 def clean_supplier_history() -> int:
     from apps.catalog import supplier_feed
