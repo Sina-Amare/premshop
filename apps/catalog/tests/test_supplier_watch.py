@@ -1422,6 +1422,76 @@ def test_verification_rejects_stale_offer_or_promise_fingerprints_on_submit(
     assert lnk.verified_promise_fingerprint == prom_fp3
 
 
+@pytest.mark.django_db
+def test_ready_account_offer_refused_for_personal_activation_while_valid_cases_pass(
+    owner_user: User,
+) -> None:
+    """Ready-account offers cannot verify for ON_CUSTOMER_ACCOUNT plans; adjacent valid cases pass."""
+    now = timezone.now()
+    personal_plan = _make_plan(
+        slug="personal-act-plan",
+        delivery_type=Product.DeliveryType.ON_CUSTOMER_ACCOUNT,
+        input_type=Plan.InputType.EMAIL,
+    )
+    _, ready_item = _make_supplier_and_item(
+        key="sup_d4_ready",
+        product_id="od4_ready",
+        product_type="account",
+        purchase_requirements={},
+        fetched_at=now,
+    )
+    ready_link = supplier_watch.add_plan_link(personal_plan.pk, ready_item.pk)
+    with pytest.raises(supplier_watch.WatchServiceError) as exc:
+        supplier_watch.verify_plan_link(ready_link.pk, user=owner_user)
+    assert exc.value.code == "incompatible_delivery"
+    ready_link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(
+        pk=ready_link.pk
+    )
+    ev = supplier_watch.evaluate_link_usability(
+        ready_link, personal_plan, watch_interval_minutes=15, now=now
+    )
+    assert ev.usable is False
+    assert "incompatible_delivery" in ev.reasons
+
+    # Nearby valid case 1: upgrade_account offer on ON_CUSTOMER_ACCOUNT plan succeeds.
+    _, upgrade_item = _make_supplier_and_item(
+        key="sup_d4_upg",
+        product_id="od4_upg",
+        product_type="upgrade_account",
+        purchase_requirements={"customer_email": True},
+        fetched_at=now,
+    )
+    upg_link = supplier_watch.add_plan_link(personal_plan.pk, upgrade_item.pk)
+    supplier_watch.verify_plan_link(upg_link.pk, user=owner_user)
+    upg_link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(
+        pk=upg_link.pk
+    )
+    assert (
+        supplier_watch.evaluate_link_usability(
+            upg_link, personal_plan, watch_interval_minutes=15, now=now
+        ).usable
+        is True
+    )
+
+    # Nearby valid case 2: ready-account offer on READY_ACCOUNT plan succeeds.
+    ready_plan = _make_plan(
+        slug="ready-acct-plan",
+        delivery_type=Product.DeliveryType.READY_ACCOUNT,
+        input_type=Plan.InputType.NONE,
+    )
+    valid_ready_link = supplier_watch.add_plan_link(ready_plan.pk, ready_item.pk)
+    supplier_watch.verify_plan_link(valid_ready_link.pk, user=owner_user)
+    valid_ready_link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(
+        pk=valid_ready_link.pk
+    )
+    assert (
+        supplier_watch.evaluate_link_usability(
+            valid_ready_link, ready_plan, watch_interval_minutes=15, now=now
+        ).usable
+        is True
+    )
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_0060_reversible_round_trip() -> None:
     executor = MigrationExecutor(connection)

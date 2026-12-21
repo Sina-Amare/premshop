@@ -359,12 +359,12 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         )
     elif (
         product.delivery_type == Product.DeliveryType.ON_CUSTOMER_ACCOUNT
-        and item.product_type == "account"
         and not requires_customer_account
+        and (item.product_type == "account" or item.access_type == "ready_account")
     ):
-        warnings.append(
+        hard_issues.append(
             (
-                "delivery_mismatch",
+                "incompatible_delivery",
                 gettext(
                     "محصول روی اکانت شخصی فعال می‌شود ولی پیشنهاد تأمین‌کننده اکانت آماده است."
                 ),
