@@ -1594,6 +1594,74 @@ def test_pause_suppresses_aging_only_supply_alerts_while_keeping_promo_panel_and
     )
 
 
+@pytest.mark.django_db
+def test_relinking_after_removing_last_link_preserves_monotonic_episode_sequence(
+    owner_user: User, settings: Any
+) -> None:
+    """Removing the final link preserves PlanWatchState sequence so relinking never swallows future alerts."""
+    settings.TELEGRAM_BOT_TOKEN = "123456:AAEtesttoken1234567890"  # noqa: S105
+    settings.OPERATOR_TELEGRAM_CHAT_ID = -1001234567890
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+
+    plan = _make_plan(slug="relink-seq-plan", cost_price=2_000_000, sale_price=3_800_000)
+    sup, item = _make_supplier_and_item(
+        key="sup_rl6", product_id="orl6", price="8.0000", usd_price="8.0000", fetched_at=now
+    )
+    lnk1 = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(lnk1.pk, user=owner_user)
+    SupplierAlert.objects.all().delete()
+
+    # Outage #1
+    item.stock_status = "out_of_stock"
+    item.available = 0
+    item.save(update_fields=["stock_status", "available"])
+    assert (
+        supplier_watch.evaluate_supplier_after_refresh(
+            sup, catalog_succeeded=True, error_code="", refresh_job=None, finished=now
+        )
+        == 1
+    )
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.ALL_SUPPLY_OOS).count() == 1
+    seq_after_first = PlanWatchState.objects.get(plan=plan).supply_episode_seq
+
+    # Remove final link -> PlanWatchState stays with monotonic sequence; relinking emits no immediate alert.
+    supplier_watch.remove_plan_link(lnk1.pk)
+    ws_unlinked = PlanWatchState.objects.get(plan=plan)
+    assert ws_unlinked.supply_episode_seq == seq_after_first
+    assert (
+        ws_unlinked.supply_state == PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+    )
+
+    item.stock_status = "in_stock"
+    item.available = 5
+    item.save(update_fields=["stock_status", "available"])
+    lnk2 = supplier_watch.add_plan_link(plan.pk, item.pk)
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.ALL_SUPPLY_OOS).count() == 1
+    supplier_watch.verify_plan_link(lnk2.pk, user=owner_user)
+
+    # Outage #2 emits a second distinct ALL_SUPPLY_OOS alert with a strictly higher episode sequence!
+    item.stock_status = "out_of_stock"
+    item.available = 0
+    item.save(update_fields=["stock_status", "available"])
+    assert (
+        supplier_watch.evaluate_supplier_after_refresh(
+            sup,
+            catalog_succeeded=True,
+            error_code="",
+            refresh_job=None,
+            finished=now + timedelta(minutes=5),
+        )
+        == 1
+    )
+    alerts = list(
+        SupplierAlert.objects.filter(kind=SupplierAlert.Kind.ALL_SUPPLY_OOS).order_by("pk")
+    )
+    assert len(alerts) == 2
+    assert alerts[0].dedupe_key != alerts[1].dedupe_key
+    assert PlanWatchState.objects.get(plan=plan).supply_episode_seq > seq_after_first
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_0060_reversible_round_trip() -> None:
     executor = MigrationExecutor(connection)

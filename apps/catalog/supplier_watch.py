@@ -1546,15 +1546,14 @@ def add_plan_link(
             raise WatchServiceError(
                 "plan_changed", gettext("اطلاعات محصول این پلن تغییر کرده است.")
             )
-        existing_watch = PlanWatchState.objects.select_for_update().filter(plan_id=plan.pk).first()
-        is_first_link = existing_watch is None
-        watch_state = existing_watch or _ensure_watch_state_locked(plan)
+        watch_state = _ensure_watch_state_locked(plan)
         existing_links = list(
             PlanSupplierLink.objects.select_for_update(of=("self",))
             .select_related("supplier_item", "supplier_item__supplier")
             .filter(plan_id=plan.pk)
             .order_by("priority", "pk")
         )
+        is_first_link = len(existing_links) == 0
         if any(lnk.supplier_item_id == item.pk for lnk in existing_links):
             raise WatchServiceError(
                 "already_linked", gettext("این پیشنهاد قبلاً به این پلن متصل شده است.")
@@ -1820,7 +1819,13 @@ def remove_plan_link(link_id: int) -> None:
         target.delete()
         if not remaining:
             if watch_state is not None:
-                watch_state.delete()
+                # Keep the row so episode sequences remain monotonic across unlink/relink
+                # and historical SupplierAlert dedupe keys never suppress a future outage.
+                watch_state.supply_state = (
+                    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+                )
+                watch_state.margin_state = PlanWatchState.MarginState.UNKNOWN
+                watch_state.save(update_fields=["supply_state", "margin_state", "updated_at"])
             return
         _normalize_priorities_locked(remaining)
         ws = watch_state or _ensure_watch_state_locked(plan)
