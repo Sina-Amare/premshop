@@ -30,4 +30,64 @@ fields thousands of pixels apart on a phone.
     </div>
 {% endif %}
 
+{% if product_supply_rows %}
+    <section class="panel-supply-card" aria-labelledby="product-supply-heading">
+        <div class="panel-supply-card__head">
+            <h2 id="product-supply-heading">{% translate "تأمین‌کننده‌های این محصول" %}</h2>
+            <div class="panel-supply-card__links">
+                <a href="{{ supplier_watch_url }}" class="supplier-link-btn">{% translate "همه‌ی پلن‌های متصل" %}</a>
+                <a href="{{ supplier_directory_url }}" class="supplier-link-btn">{% translate "فهرست تأمین‌کننده‌ها" %}</a>
+            </div>
+        </div>
+        <div class="panel-supply-card__plans">
+            {% for row in product_supply_rows %}
+                <div class="panel-supply-card__plan">
+                    <div class="panel-supply-card__plan-head">
+                        <div class="panel-supply-card__plan-title">
+                            <strong><bdi>{{ row.plan.title }}</bdi></strong>
+                            <span class="panel-pill" data-tone="{{ row.supply_tone }}">{{ row.supply_label }}</span>
+                            {% if row.estimated_cost_display %}
+                                <span class="panel-supply-inline__cost">
+                                    {% translate "هزینه‌ی تخمینی" %}: <strong>{{ row.estimated_cost_display }}</strong>
+                                </span>
+                            {% endif %}
+                            {% if row.margin_toman_display %}
+                                <span class="panel-pill" data-tone="{{ row.margin_tone }}">
+                                    {% if row.margin_is_loss %}
+                                        {% translate "زیان" %} {{ row.margin_toman_display }}
+                                    {% else %}
+                                        {% translate "سود" %} {{ row.margin_toman_display }}
+                                    {% endif %}
+                                </span>
+                            {% endif %}
+                        </div>
+                        <a href="{{ row.plan_watch_url }}" class="supplier-link-btn">
+                            {% if row.has_links %}{% translate "بررسی و مدیریت تأمین" %}{% else %}{% translate "اتصال تأمین‌کننده" %}{% endif %}
+                        </a>
+                    </div>
+                    {% if row.links %}
+                        <ul class="panel-supply-inline__list">
+                            {% for lnk in row.links %}
+                                <li class="panel-supply-inline__item">
+                                    <span class="supplier-chip">{{ lnk.role_label }}</span>
+                                    <a href="{{ lnk.anchor_url }}" class="panel-supply-inline__link">
+                                        <strong><bdi>{{ lnk.supplier_label }}</bdi></strong>
+                                        <span class="panel-supply-inline__offer" dir="auto">{{ lnk.offer_name }}</span>
+                                    </a>
+                                    <span class="panel-supply-inline__price" dir="ltr">
+                                        {{ lnk.price_display }}{% if lnk.estimate_display %} · <span dir="rtl">{{ lnk.estimate_display }}</span>{% endif %}
+                                    </span>
+                                    <span class="panel-pill" data-tone="{{ lnk.status_tone }}">{{ lnk.status_label }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="panel-supply-inline__empty">{% translate "هنوز هیچ تأمین‌کننده‌ای به این پلن وصل نشده است." %}</p>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+{% endif %}
+
 <nav class="panel-section-jumps" aria-label="{% translate "بخش‌های فرم محصول" %}" hidden></nav>

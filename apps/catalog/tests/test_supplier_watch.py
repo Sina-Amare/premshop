@@ -1809,13 +1809,82 @@ def test_offer_rows_expose_owner_only_link_to_plan_shortcut(
 
     post_resp = client.post(link_url, {"plan_id": plan.pk, "supplier_item_id": item.pk})
     assert post_resp.status_code == 302
-    assert post_resp["Location"] == plan_watch_url
-    assert PlanSupplierLink.objects.filter(plan=plan, supplier_item=item).exists()
+    lnk = PlanSupplierLink.objects.get(plan=plan, supplier_item=item)
+    assert post_resp["Location"] == f"{plan_watch_url}?linked={lnk.pk}#link-{lnk.pk}"
 
-    # Once linked, both offer views display a direct link to the Plan Review screen.
+    # Redirected Plan Review highlights the just-linked card and renders suppliers before pricing.
+    review_resp = client.get(post_resp["Location"])
+    assert review_resp.status_code == 200
+    review_body = review_resp.content.decode()
+    assert f'id="link-{lnk.pk}"' in review_body
+    assert "watch-link-card--just-linked" in review_body
+    assert review_body.index("watch-chain-heading") < review_body.index("watch-approval-heading")
+    assert "به‌تازگی اضافه شد" in review_body
+
+    # Once linked, both offer views display the link chip with status and omit that plan from select.
     for url in (detail_url, offers_url):
         body = client.get(url).content.decode()
+        assert f"{plan_watch_url}#link-{lnk.pk}" in body
+        assert "در انتظار تأیید" in body
+        assert f'<option value="{plan.pk}">' not in body
+
+
+@pytest.mark.django_db
+def test_product_and_plan_admin_show_owner_only_sourcing_summary(
+    client: Any, owner_user: User, staff_user: User
+) -> None:
+    """Product and Plan admin lists and forms expose linked suppliers only to the owner."""
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _make_plan(slug="chatgpt-sourcing", cost_price=1_000_000, sale_price=2_000_000)
+    sup, item = _make_supplier_and_item(
+        key="rainy_test",
+        product_id="rainy-1",
+        name="ChatGPT Plus 1 month full warranty",
+        price="12.0000",
+        usd_price="12.0000",
+        available=5,
+    )
+    sup.display_name = "Rainystore"
+    sup.save(update_fields=["display_name"])
+    lnk = supplier_watch.add_plan_link(plan.pk, item.pk)
+    plan_watch_url = reverse(
+        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
+    )
+
+    product_list_url = reverse("admin:catalog_product_changelist")
+    product_change_url = reverse("admin:catalog_product_change", args=[plan.product_id])
+    plan_list_url = reverse("admin:catalog_plan_changelist")
+    plan_change_url = reverse("admin:catalog_plan_change", args=[plan.pk])
+
+    # Owner sees the linked supplier and direct management link across all four pages.
+    client.force_login(owner_user)
+    for url in (product_list_url, product_change_url, plan_list_url, plan_change_url):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "Rainystore" in body
         assert plan_watch_url in body
+    change_body = client.get(product_change_url).content.decode()
+    assert "تأمین‌کننده‌های این محصول" in change_body
+    assert "ChatGPT Plus 1 month full warranty" in change_body
+    assert f"{plan_watch_url}#link-{lnk.pk}" in change_body
+
+    # Non-superuser staff with catalog permissions never sees supplier sourcing details.
+    from django.contrib.auth.models import Permission
+
+    perms = Permission.objects.filter(
+        content_type__app_label="catalog",
+        codename__in=["view_product", "change_product", "view_plan", "change_plan"],
+    )
+    staff_user.user_permissions.add(*perms)
+    client.force_login(staff_user)
+    for url in (product_list_url, product_change_url, plan_list_url, plan_change_url):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "Rainystore" not in body
+        assert "تأمین‌کننده‌های این محصول" not in body
+        assert plan_watch_url not in body
 
 
 @pytest.mark.django_db(transaction=True)

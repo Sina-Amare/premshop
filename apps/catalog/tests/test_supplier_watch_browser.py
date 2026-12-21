@@ -133,3 +133,14 @@ def test_watch_empty_error_long_content_and_approval_flow(
     plan.refresh_from_db()
     assert plan.cost_price == Decimal(1_977_800)
     assert plan.sale_price == Decimal(3_850_000)
+
+    # Product change page displays the sourcing summary card cleanly at both 390px and 1440px.
+    product_url = reverse("admin:catalog_product_change", args=[plan.product_id])
+    page.locator(f'a[href="{product_url}"]').first.click()
+    page.wait_for_load_state("load")
+    expect(page.locator("#product-supply-heading")).to_be_visible()
+    assert page.evaluate("window.__xss") is None
+    assert (
+        page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        <= 0
+    )
