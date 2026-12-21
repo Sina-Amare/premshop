@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -10,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import (
     Http404,
     HttpRequest,
@@ -301,6 +303,23 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "copied": gettext("کپی شد"),
         "copyLabel": gettext("کپی شناسه"),
         "copySummaryLabel": gettext("کپی خلاصه"),
+        "retryLabel": gettext("تلاش مجدد"),
+        "refreshLabel": gettext("بروزرسانی"),
+        "dropReviewLabel": gettext("بررسی و تأیید کاهش"),
+        "lastAttemptLabel": gettext("آخرین تلاش"),
+        "lastSuccessLabel": gettext("پیشنهادهای فعلی از"),
+        "retryDoneMessage": gettext("بروزرسانی انجام شد."),
+        "retryFailedMessage": gettext(
+            "تلاش مجدد ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شوند."
+        ),
+        "retryNetworkError": gettext("ارتباط با سرور برای شروع بروزرسانی برقرار نشد."),
+        "retryAfterPattern": gettext("امکان تلاش مجدد از %(when)s"),
+        "retryCountdownPattern": gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر."),
+        "retryReadyHint": gettext(
+            "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
+        ),
+        "walletFailedLabel": gettext("آخرین بررسی ناموفق (موجودی قبلی)"),
+        "walletUnavailableLabel": gettext("در دسترس نیست"),
         "english": formatting.panel_is_english(),
         "maxRate": supplier_feed.SupplierSnapshot.MAX_USDT_RATE_TOMAN,
     }
@@ -479,6 +498,156 @@ def supplier_avatar_view(
     return _private(response)
 
 
+_DIR_STATUS_KEYS = {"all", "fresh", "attention", "stale", "manual"}
+_DIR_SORT_KEYS = {"default", "items_desc", "recent", "name", "errors_first"}
+
+
+def _wants_json(request: HttpRequest) -> bool:
+    accept = request.headers.get("Accept", "")
+    return (
+        "application/json" in accept or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    )
+
+
+def _supplier_wait_info(
+    snapshot: SupplierSnapshot,
+    active_job: SupplierRefreshJob | None,
+    now: Any,
+) -> tuple[int | None, str, Any | None]:
+    if active_job is not None:
+        return None, "active_job", None
+    if snapshot.retry_after_until and snapshot.retry_after_until > now:
+        wait = max(1, int((snapshot.retry_after_until - now).total_seconds()))
+        return wait, "rate_limited", snapshot.retry_after_until
+    if snapshot.refresh_token and snapshot.refresh_expires_at and snapshot.refresh_expires_at > now:
+        wait = max(1, int((snapshot.refresh_expires_at - now).total_seconds()))
+        return wait, "refresh_in_progress", snapshot.refresh_expires_at
+    if snapshot.last_attempted_at is not None:
+        elapsed = (now - snapshot.last_attempted_at).total_seconds()
+        if elapsed < supplier_feed.COOLDOWN_SECONDS:
+            wait = max(1, int(supplier_feed.COOLDOWN_SECONDS - elapsed + 0.999))
+            return (
+                wait,
+                "cooldown",
+                snapshot.last_attempted_at + timedelta(seconds=supplier_feed.COOLDOWN_SECONDS),
+            )
+    return None, "", None
+
+
+def _supplier_recovery_meta(
+    snapshot: SupplierSnapshot,
+    *,
+    active_job: SupplierRefreshJob | None,
+    api_connected: bool,
+    detail_url: str,
+    now: Any,
+) -> dict[str, Any]:
+    wait_seconds, wait_reason, retry_after_at = _supplier_wait_info(snapshot, active_job, now)
+    drop_review_url = f"{detail_url}#supplier-drop-review"
+    fetched_at_display = (
+        formatting.panel_moment(snapshot.fetched_at)
+        if snapshot.fetched_at
+        else str(_("هنوز دریافت نشده است"))
+    )
+    last_attempted_display = (
+        formatting.panel_moment(snapshot.last_attempted_at) if snapshot.last_attempted_at else ""
+    )
+    last_error_at_display = (
+        formatting.panel_moment(snapshot.last_error_at) if snapshot.last_error_at else ""
+    )
+    retry_after_display = formatting.panel_moment(retry_after_at) if retry_after_at else ""
+    has_drop_confirm = snapshot.last_error_code == "suspicious_drop" and bool(
+        supplier_feed.drop_warning_token(snapshot)
+    )
+    error_text = (
+        supplier_feed.error_message(
+            snapshot.last_error_code,
+            wait_seconds=wait_seconds if snapshot.last_error_code == "rate_limited" else None,
+        )
+        if snapshot.last_error_code
+        else ""
+    )
+
+    if not api_connected:
+        recovery_kind = "manual"
+        next_action_kind = "none"
+        next_action_label = ""
+        next_action_hint = ""
+    elif active_job is not None:
+        recovery_kind = "active_job"
+        next_action_kind = "pending"
+        next_action_label = str(JOB_STATUS_LABELS.get(active_job.status, active_job.status))
+        next_action_hint = ""
+    elif has_drop_confirm:
+        recovery_kind = "suspicious_drop"
+        next_action_kind = "drop_review"
+        next_action_label = str(_("بررسی و تأیید کاهش"))
+        next_action_hint = str(
+            _("فهرست قبلی همچنان فعال است. کاهش محصول‌ها را بررسی و در صورت صحت تأیید کنید.")
+        )
+    elif wait_reason == "rate_limited" and wait_seconds is not None:
+        recovery_kind = "rate_limited"
+        next_action_kind = "wait"
+        next_action_label = str(_("تلاش مجدد"))
+        next_action_hint = gettext("محدودیت نرخ تأمین‌کننده؛ امکان تلاش مجدد در %(when)s.") % {
+            "when": retry_after_display
+        }
+    elif wait_reason == "cooldown" and wait_seconds is not None:
+        recovery_kind = "cooldown"
+        next_action_kind = "wait"
+        next_action_label = (
+            str(_("تلاش مجدد"))
+            if snapshot.last_error_code or snapshot.fetched_at is None
+            else str(_("بروزرسانی"))
+        )
+        next_action_hint = gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر.") % {
+            "seconds": formatting.to_panel_digits(wait_seconds)
+        }
+    elif snapshot.last_error_code or snapshot.fetched_at is None:
+        recovery_kind = "retryable_error"
+        next_action_kind = "retry"
+        next_action_label = str(_("تلاش مجدد"))
+        next_action_hint = (
+            str(
+                _(
+                    "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
+                )
+            )
+            if snapshot.fetched_at
+            else str(
+                _("هنوز فهرستی دریافت نشده؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید.")
+            )
+        )
+    else:
+        recovery_kind = "ok"
+        next_action_kind = "refresh"
+        next_action_label = str(_("بروزرسانی"))
+        next_action_hint = ""
+
+    return {
+        "fetched_at_display": fetched_at_display,
+        "last_attempted_at": snapshot.last_attempted_at,
+        "last_attempted_display": last_attempted_display,
+        "last_error_at": snapshot.last_error_at,
+        "last_error_at_display": last_error_at_display,
+        "retry_after_until": retry_after_at,
+        "retry_after_display": retry_after_display,
+        "wait_seconds": wait_seconds,
+        "wait_reason": wait_reason,
+        "drop_review_url": drop_review_url,
+        "last_error_message": error_text,
+        "recovery_kind": recovery_kind,
+        "next_action_kind": next_action_kind,
+        "next_action_label": next_action_label,
+        "next_action_hint": next_action_hint,
+        "needs_recovery_box": bool(
+            snapshot.last_error_code
+            or (api_connected and snapshot.fetched_at is None)
+            or wait_reason == "rate_limited"
+        ),
+    }
+
+
 def _supplier_card_data(
     snapshot: SupplierSnapshot,
     *,
@@ -498,6 +667,16 @@ def _supplier_card_data(
         status_bucket = "stale"
     else:
         status_bucket = "fresh"
+    detail_url = reverse(
+        "admin:catalog_product_supplier_detail", kwargs={"supplier_key": snapshot.key}
+    )
+    recovery = _supplier_recovery_meta(
+        snapshot,
+        active_job=active_job,
+        api_connected=api_connected,
+        detail_url=detail_url,
+        now=now,
+    )
     return {
         "index": index,
         "key": snapshot.key,
@@ -537,20 +716,15 @@ def _supplier_card_data(
             else ""
         ),
         "last_error_code": snapshot.last_error_code,
-        "last_error_message": (
-            supplier_feed.error_message(snapshot.last_error_code)
-            if snapshot.last_error_code
-            else ""
-        ),
+        **recovery,
         "diff_chips": _diff_chips(snapshot.last_diff_summary),
         "api_connected": api_connected,
+        "active_job_id": active_job.pk if active_job is not None else "",
         "active_job_status": active_job.status if active_job is not None else "",
         "active_job_label": (
             str(JOB_STATUS_LABELS.get(active_job.status, "")) if active_job is not None else ""
         ),
-        "detail_url": reverse(
-            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": snapshot.key}
-        ),
+        "detail_url": detail_url,
         "refresh_one_url": reverse(
             "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": snapshot.key}
         ),
@@ -651,6 +825,21 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     )
     status_url, batch_summary = _status_url_and_batch(request)
     dir_url = reverse("admin:catalog_product_supplier")
+    dir_status = request.GET.get("status", "all").strip()
+    if dir_status not in _DIR_STATUS_KEYS:
+        dir_status = "all"
+    dir_q = supplier_feed.clamp_search_query(request.GET.get("q", ""))
+    dir_sort = request.GET.get("sort", "default").strip()
+    if dir_sort not in _DIR_SORT_KEYS:
+        dir_sort = "default"
+    dir_params: dict[str, str] = {}
+    if dir_status != "all":
+        dir_params["status"] = dir_status
+    if dir_q:
+        dir_params["q"] = dir_q
+    if dir_sort != "default":
+        dir_params["sort"] = dir_sort
+    return_url = f"{dir_url}?{urlencode(dir_params)}" if dir_params else dir_url
     fresh_count = sum(1 for c in cards if c["status_bucket"] == "fresh")
     attention_count = sum(1 for c in cards if c["status_bucket"] == "attention")
     stale_count = sum(1 for c in cards if c["status_bucket"] == "stale")
@@ -692,7 +881,8 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "offers_url": reverse("admin:catalog_product_supplier_offers"),
         "changes_url": reverse("admin:catalog_product_supplier_changes"),
-        "return_url": dir_url,
+        "return_url": return_url,
+        "dir_filters": {"status": dir_status, "q": dir_q, "sort": dir_sort},
         "rate_input_value": rate_input_value,
         "saved_rate": saved_rate,
         "kind_choices": SupplierSnapshot.Kind.choices,
@@ -787,6 +977,152 @@ def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> Htt
     return redirect(_with_batch_param(target, batch_id) if queued else target)
 
 
+def _serialize_status_supplier(
+    snap: SupplierSnapshot,
+    *,
+    job: SupplierRefreshJob | None,
+    now: Any,
+) -> dict[str, Any]:
+    api_connected = supplier_feed.is_api_configured_for(snap.key)
+    freshness = supplier_feed.supplier_freshness_state(snap, now=now)
+    item_count = int(getattr(snap, "_active_count", snap.item_count) or 0)
+    avail_count = int(getattr(snap, "_avail_count", 0) or 0)
+    if not api_connected:
+        status_bucket = "manual"
+    elif snap.last_error_code or freshness == "never":
+        status_bucket = "attention"
+    elif freshness == "stale":
+        status_bucket = "stale"
+    else:
+        status_bucket = "fresh"
+    active_job = (
+        job
+        if job is not None
+        and job.status in (SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING)
+        else None
+    )
+    detail_url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": snap.key})
+    recovery = _supplier_recovery_meta(
+        snap,
+        active_job=active_job,
+        api_connected=api_connected,
+        detail_url=detail_url,
+        now=now,
+    )
+    return {
+        "key": snap.key,
+        "label": snap.label,
+        "item_count": item_count,
+        "item_count_display": formatting.to_panel_digits(item_count),
+        "available_count": avail_count,
+        "available_count_display": formatting.to_panel_digits(avail_count),
+        "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+        "fetched_ts": int(snap.fetched_at.timestamp()) if snap.fetched_at else 0,
+        "fetched_at_display": recovery["fetched_at_display"],
+        "last_attempted_at": (
+            snap.last_attempted_at.isoformat() if snap.last_attempted_at else None
+        ),
+        "last_attempted_display": recovery["last_attempted_display"],
+        "last_error_at": snap.last_error_at.isoformat() if snap.last_error_at else None,
+        "last_error_at_display": recovery["last_error_at_display"],
+        "retry_after_until": (
+            recovery["retry_after_until"].isoformat() if recovery["retry_after_until"] else None
+        ),
+        "retry_after_display": recovery["retry_after_display"],
+        "wait_seconds": recovery["wait_seconds"],
+        "wait_reason": recovery["wait_reason"],
+        "freshness": freshness,
+        "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
+        "freshness_tone": FRESHNESS_TONES.get(freshness, "neutral"),
+        "status_bucket": status_bucket,
+        "has_error": bool(snap.last_error_code),
+        "api_connected": api_connected,
+        "last_error_code": snap.last_error_code,
+        "last_error_message": recovery["last_error_message"],
+        "recovery_kind": recovery["recovery_kind"],
+        "next_action_kind": recovery["next_action_kind"],
+        "next_action_label": recovery["next_action_label"],
+        "next_action_hint": recovery["next_action_hint"],
+        "needs_recovery_box": recovery["needs_recovery_box"],
+        "detail_url": detail_url,
+        "drop_review_url": recovery["drop_review_url"],
+        "wallet_balance_display": supplier_feed.format_wallet_balance(snap),
+        "wallet_balance_updated_at": (
+            snap.wallet_balance_updated_at.isoformat() if snap.wallet_balance_updated_at else None
+        ),
+        "wallet_balance_updated_at_display": (
+            formatting.panel_moment(snap.wallet_balance_updated_at)
+            if snap.wallet_balance_updated_at
+            else ""
+        ),
+        "wallet_checked_at": (
+            snap.wallet_checked_at.isoformat() if snap.wallet_checked_at else None
+        ),
+        "wallet_error_code": snap.wallet_error_code,
+        "wallet_error_message": (
+            supplier_feed.error_message(snap.wallet_error_code) if snap.wallet_error_code else ""
+        ),
+        "diff_chips": _diff_chips(snap.last_diff_summary),
+        "job": (
+            {
+                "id": job.pk,
+                "status": job.status,
+                "label": str(JOB_STATUS_LABELS.get(job.status, job.status)),
+                "error_code": job.error_code,
+                "error_message": (
+                    supplier_feed.error_message(job.error_code) if job.error_code else ""
+                ),
+                "queued_at": job.queued_at.isoformat(),
+                "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+            }
+            if job is not None
+            else None
+        ),
+    }
+
+
+def _status_overview_counts(
+    payload_suppliers: list[dict[str, Any]],
+    snapshots: Sequence[SupplierSnapshot],
+) -> dict[str, Any]:
+    configured_keys = supplier_feed.list_configured_keys()
+    existing_keys = {row["key"] for row in payload_suppliers}
+    pending_count = sum(1 for key in configured_keys if key not in existing_keys)
+    connected = [row for row in payload_suppliers if row["api_connected"]]
+    return {
+        "total_suppliers": len(payload_suppliers),
+        "connected_count": len(connected),
+        "fresh_count": sum(1 for row in payload_suppliers if row["status_bucket"] == "fresh"),
+        "attention_count": sum(
+            1 for row in payload_suppliers if row["status_bucket"] == "attention"
+        ),
+        "stale_count": sum(1 for row in payload_suppliers if row["status_bucket"] == "stale"),
+        "manual_count": sum(1 for row in payload_suppliers if row["status_bucket"] == "manual"),
+        "failed_connected_count": (
+            sum(1 for row in connected if row["has_error"] or row["fetched_at"] is None)
+            + pending_count
+        ),
+        "total_offers": sum(int(row["item_count"]) for row in payload_suppliers),
+        "total_available": sum(int(row["available_count"]) for row in payload_suppliers),
+        "wallet_totals_display": supplier_feed.aggregate_wallet_balances(snapshots),
+    }
+
+
+def _job_from_annotated_snapshot(snap: SupplierSnapshot) -> SupplierRefreshJob | None:
+    job_id = getattr(snap, "_latest_job_id", None)
+    queued_at = getattr(snap, "_latest_job_queued_at", None)
+    if job_id is None or queued_at is None:
+        return None
+    return SupplierRefreshJob(
+        id=job_id,
+        supplier_id=snap.pk,
+        status=getattr(snap, "_latest_job_status", ""),
+        error_code=getattr(snap, "_latest_job_error_code", "") or "",
+        queued_at=queued_at,
+        finished_at=getattr(snap, "_latest_job_finished_at", None),
+    )
+
+
 def supplier_refresh_one_view(
     admin_instance: Any, request: HttpRequest, *, supplier_key: str
 ) -> HttpResponse:
@@ -796,18 +1132,68 @@ def supplier_refresh_one_view(
         return HttpResponseNotAllowed(["POST"])
     fallback = reverse("admin:catalog_product_supplier")
     target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    wants_json = _wants_json(request)
     try:
-        supplier_feed.enqueue_supplier_refresh(supplier_key)
+        job = supplier_feed.enqueue_supplier_refresh(supplier_key)
     except supplier_feed.SupplierFeedError as exc:
-        messages.error(
-            request,
-            supplier_feed.error_message(exc.code, wait_seconds=exc.wait_seconds),
+        msg = supplier_feed.error_message(exc.code, wait_seconds=exc.wait_seconds)
+        if wants_json:
+            status_code = (
+                429
+                if exc.code == "rate_limited"
+                else (409 if exc.code in ("refresh_in_progress", "cooldown") else 400)
+            )
+            return _private(
+                JsonResponse(
+                    {
+                        "ok": False,
+                        "supplier_key": supplier_key,
+                        "code": exc.code,
+                        "message": msg,
+                        "wait_seconds": exc.wait_seconds,
+                    },
+                    status=status_code,
+                )
+            )
+        messages.error(request, msg)
+        return redirect(target)
+
+    if wants_json:
+        now = timezone.now()
+        snap = (
+            SupplierSnapshot.objects.defer("avatar_data", "items", "notes")
+            .annotate(
+                _active_count=Count("catalog_items", filter=Q(catalog_items__is_active=True)),
+                _avail_count=Count(
+                    "catalog_items",
+                    filter=Q(
+                        catalog_items__is_active=True,
+                        catalog_items__stock_status__in=["in_stock", "manual"],
+                    ),
+                ),
+            )
+            .filter(key=supplier_key)
+            .first()
         )
-    else:
-        messages.success(
-            request,
-            gettext("بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+        supplier_payload = (
+            _serialize_status_supplier(snap, job=job, now=now) if snap is not None else None
         )
+        return _private(
+            JsonResponse(
+                {
+                    "ok": True,
+                    "supplier_key": supplier_key,
+                    "job": supplier_payload["job"] if supplier_payload is not None else None,
+                    "supplier": supplier_payload,
+                },
+                status=202 if job.status in ("queued", "running") else 200,
+            )
+        )
+
+    messages.success(
+        request,
+        gettext("بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+    )
     return redirect(target)
 
 
@@ -855,70 +1241,45 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
     now = timezone.now()
-    snapshots = list(
-        SupplierSnapshot.objects.defer(
-            "avatar_data", "items", "notes", "last_diff_summary"
-        ).order_by("sort_order", "id")
+    # Read batch summary before the atomic snapshot+job query so a completed batch never
+    # pairs with older supplier snapshots under READ COMMITTED.
+    batch = _batch_summary(request.GET.get("batch", ""))
+    latest_job_qs = SupplierRefreshJob.objects.filter(supplier_id=OuterRef("pk")).order_by(
+        "-queued_at", "-id"
     )
-    latest_jobs = {
-        row.supplier_id: row
-        for row in SupplierRefreshJob.objects.order_by("supplier_id", "-queued_at", "-id").distinct(
-            "supplier_id"
+    # Single SQL statement reads each SupplierSnapshot, its active counts, and its latest job
+    # from one MVCC snapshot so a terminal job is never reported alongside an older snapshot.
+    snapshots = list(
+        SupplierSnapshot.objects.defer("avatar_data", "items", "notes")
+        .annotate(
+            _active_count=Count("catalog_items", filter=Q(catalog_items__is_active=True)),
+            _avail_count=Count(
+                "catalog_items",
+                filter=Q(
+                    catalog_items__is_active=True,
+                    catalog_items__stock_status__in=["in_stock", "manual"],
+                ),
+            ),
+            _latest_job_id=Subquery(latest_job_qs.values("pk")[:1]),
+            _latest_job_status=Subquery(latest_job_qs.values("status")[:1]),
+            _latest_job_error_code=Subquery(latest_job_qs.values("error_code")[:1]),
+            _latest_job_queued_at=Subquery(latest_job_qs.values("queued_at")[:1]),
+            _latest_job_finished_at=Subquery(latest_job_qs.values("finished_at")[:1]),
         )
-    }
+        .order_by("sort_order", "id")
+    )
     queued_count = 0
     running_count = 0
     payload_suppliers: list[dict[str, Any]] = []
     for snap in snapshots:
-        job = latest_jobs.get(snap.pk)
+        job = _job_from_annotated_snapshot(snap)
         if job is not None:
             if job.status == SupplierRefreshJob.Status.QUEUED:
                 queued_count += 1
             elif job.status == SupplierRefreshJob.Status.RUNNING:
                 running_count += 1
-        freshness = supplier_feed.supplier_freshness_state(snap, now=now)
-        payload_suppliers.append(
-            {
-                "key": snap.key,
-                "label": snap.label,
-                "item_count": snap.item_count,
-                "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
-                "freshness": freshness,
-                "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
-                "last_error_code": snap.last_error_code,
-                "last_error_message": (
-                    supplier_feed.error_message(snap.last_error_code)
-                    if snap.last_error_code
-                    else ""
-                ),
-                "wallet_balance_display": supplier_feed.format_wallet_balance(snap),
-                "wallet_balance_updated_at": (
-                    snap.wallet_balance_updated_at.isoformat()
-                    if snap.wallet_balance_updated_at
-                    else None
-                ),
-                "wallet_checked_at": (
-                    snap.wallet_checked_at.isoformat() if snap.wallet_checked_at else None
-                ),
-                "wallet_error_code": snap.wallet_error_code,
-                "job": (
-                    {
-                        "id": job.pk,
-                        "status": job.status,
-                        "label": str(JOB_STATUS_LABELS.get(job.status, job.status)),
-                        "error_code": job.error_code,
-                        "error_message": (
-                            supplier_feed.error_message(job.error_code) if job.error_code else ""
-                        ),
-                        "queued_at": job.queued_at.isoformat(),
-                        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
-                    }
-                    if job is not None
-                    else None
-                ),
-            }
-        )
-    batch = _batch_summary(request.GET.get("batch", ""))
+        payload_suppliers.append(_serialize_status_supplier(snap, job=job, now=now))
+    overview = _status_overview_counts(payload_suppliers, snapshots)
     return _private(
         JsonResponse(
             {
@@ -926,6 +1287,7 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
                 "queued_count": queued_count,
                 "running_count": running_count,
                 "batch": batch,
+                "overview": overview,
                 "suppliers": payload_suppliers,
             }
         )

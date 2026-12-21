@@ -34,7 +34,8 @@ from unfold.views import ChangeList
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
-from apps.catalog.models import Product
+from apps.catalog.models import Product, SupplierItem
+from apps.core.admin_site import PALETTE_MODEL_LIMIT, PanelSearchResult
 from apps.core.formatting import (
     format_countdown,
     panel_jalali,
@@ -486,6 +487,8 @@ class OrderAdmin(ModelAdmin):
     list_max_show_all = 0
     show_full_result_count = False
     search_fields = ("=order_number", "user__phone", "user__email")
+    search_help_text = _("شماره‌ی سفارش، نام محصول، مشتری یا پیگیری پرداخت")
+    palette_private = True
     ordering = ("-created_at", "-pk")
     actions = None
     inlines = (OrderItemInline,)
@@ -1195,8 +1198,75 @@ class OrderAdmin(ModelAdmin):
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Order], search_term: str
     ) -> tuple[QuerySet[Order], bool]:
-        term = phone_search_term(to_latin_digits(search_term))
-        return super().get_search_results(request, queryset, term)
+        raw = (search_term or "").strip()[:120]
+        if not raw:
+            return queryset, False
+        latin = to_latin_digits(raw)
+        order_digits = re.sub(r"^(?:#|سفارش\s*)+", "", latin).strip()
+        cond = Q(pk__in=[])
+
+        if order_digits.isascii() and order_digits.isdigit() and len(order_digits) <= 18:
+            number = int(order_digits)
+            if number <= 9_223_372_036_854_775_807:
+                cond |= Q(order_number=number)
+
+        # Historical product and plan names from the purchase snapshot, using Exists
+        # so an order with multiple matching items is never duplicated or double-counted.
+        item_matches = (
+            OrderItem.objects.filter(order_id=OuterRef("pk"))
+            .annotate(
+                _snap_name=KeyTextTransform("name", "product_snapshot"),
+                _snap_plan=KeyTextTransform("plan_title", "product_snapshot"),
+            )
+            .filter(Q(_snap_name__icontains=raw) | Q(_snap_plan__icontains=raw))
+        )
+        cond |= Q(Exists(item_matches))
+
+        if request.user.has_perm("accounts.view_user"):
+            phone_term = phone_search_term(latin)
+            if phone_term:
+                cond |= Q(user__phone__icontains=phone_term)
+            cond |= Q(user__email__icontains=raw) | Q(placement_email__icontains=raw)
+            handle = raw.lstrip("@").strip()
+            if handle:
+                cond |= Q(user__telegram_username__icontains=handle)
+            if latin.isascii() and latin.isdigit() and len(latin) <= 18:
+                cond |= Q(user__telegram_id=int(latin))
+
+        if request.user.has_perm("payments.view_payment"):
+            pay_q = Q(bank_ref__icontains=latin)
+            if raw != latin:
+                pay_q |= Q(bank_ref__icontains=raw)
+            cond |= Q(Exists(Payment.objects.filter(order_id=OuterRef("pk")).filter(pay_q)))
+
+        if request.user.has_perm("payments.view_refund"):
+            refund_q = Q(bank_ref__icontains=latin)
+            if raw != latin:
+                refund_q |= Q(bank_ref__icontains=raw)
+            if latin.isascii() and latin.isdigit() and len(latin) == 4:
+                refund_q |= Q(destination_last4=latin)
+            cond |= Q(
+                Exists(Refund.objects.filter(order_item__order_id=OuterRef("pk")).filter(refund_q))
+            )
+
+        return queryset.filter(cond), False
+
+    def palette_search_result(
+        self, request: HttpRequest, obj: Order, default_description: str
+    ) -> PanelSearchResult:
+        number_label = f"#{to_panel_digits(obj.order_number)}"
+        title = (
+            f"{number_label} · {obj.user}"
+            if request.user.has_perm("accounts.view_user")
+            else f"{number_label} · {panel_toman(obj.total_amount)}"
+        )
+        return PanelSearchResult(
+            title=title,
+            description=default_description,
+            link=reverse("admin:orders_order_change", args=[obj.pk]),
+            icon="receipt_long",
+            is_private=True,
+        )
 
     def render_change_form(
         self,
@@ -1650,3 +1720,64 @@ class DiscountAdmin(ModelAdmin):
             and not Order.objects.filter(discount_code=obj).exists()
             and not DiscountRedemption.objects.filter(discount_code=obj).exists()
         )
+
+
+_SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{4,20}$")
+_SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پشتیبانی")
+
+
+def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchResult]:
+    """Permission-checked palette shortcuts: POST support lookup and owner-only supplier offers."""
+    from urllib.parse import urlencode
+
+    raw = (term or "").strip()[:120]
+    if not raw:
+        return []
+    lowered = raw.lower()
+    results: list[PanelSearchResult] = []
+
+    if request.user.has_perm("orders.view_order") or request.user.has_perm("orders.change_order"):
+        compact = re.sub(r"[\s-]+", "", raw)
+        wants_support = any(word in lowered for word in _SUPPORT_WORDS) or (
+            len(compact) >= 6
+            and bool(_SUPPORT_HINT_RE.fullmatch(raw))
+            and any(ch.isalpha() for ch in compact)
+        )
+        if wants_support:
+            results.append(
+                PanelSearchResult(
+                    title=str(_("جستجوی شناسه‌ی پشتیبانی")),
+                    description=str(_("باز کردن فرم امن بررسی شناسه‌ی پشتیبانی")),
+                    link=reverse("admin:orders_order_support_lookup"),
+                    icon="person_search",
+                    is_private=False,
+                )
+            )
+
+    if request.user.is_active and request.user.is_superuser:
+        offers = (
+            SupplierItem.objects.filter(is_active=True)
+            .filter(
+                Q(name__icontains=raw)
+                | Q(product_id__icontains=raw)
+                | Q(supplier__display_name__icontains=raw)
+                | Q(supplier__handle__icontains=raw)
+            )
+            .select_related("supplier")
+            .order_by("usd_equivalent_price", "pk")[:PALETTE_MODEL_LIMIT]
+        )
+        offers_base = reverse("admin:catalog_product_supplier_offers")
+        desc_prefix = str(_("پیشنهاد تأمین‌کننده"))
+        for item in offers:
+            query = urlencode({"q": item.product_id or item.name[:60]})
+            results.append(
+                PanelSearchResult(
+                    title=item.name[:90],
+                    description=f"{desc_prefix} · {item.supplier.label}",
+                    link=f"{offers_base}?{query}",
+                    icon="storefront",
+                    is_private=False,
+                )
+            )
+
+    return results

@@ -194,8 +194,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // On a phone a list reads as cards, so each cell carries its column's name for the CSS to show.
-document.addEventListener('DOMContentLoaded', () => {
-  for (const table of document.querySelectorAll('#result_list')) {
+const labelResultTables = (root = document) => {
+  for (const table of root.querySelectorAll('#result_list')) {
     // The title alone: a sortable header also holds its sort icons, whose names are text.
     const heads = [...table.querySelectorAll('thead th')].map((th) => {
       const title = th.cloneNode(true);
@@ -208,6 +208,170 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
   }
+};
+document.addEventListener('DOMContentLoaded', () => labelResultTables(document));
+
+// Orders queue live search pilot: updates tabs, counts, freshness, results/empty state, and
+// pagination together while keeping #searchbar focused and URL state in sync.
+document.addEventListener('DOMContentLoaded', () => {
+  if (!document.body.matches('.app-orders.model-order.change-list')) return;
+  const form = document.getElementById('changelist-search');
+  const input = document.getElementById('searchbar');
+  if (!form || !input || !window.fetch || !window.DOMParser) return;
+
+  const isPersian = document.documentElement.lang.startsWith('fa');
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.className = 'order-search-clear';
+  clearBtn.setAttribute('aria-label', isPersian ? 'پاک کردن جستجو' : 'Clear search');
+  clearBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
+  clearBtn.hidden = !input.value.trim();
+  const wrapper = input.parentElement;
+  if (wrapper) {
+    const shortcut = wrapper.querySelector('kbd')?.closest('div, span');
+    if (shortcut) shortcut.before(clearBtn);
+    else wrapper.append(clearBtn);
+  }
+
+  const syncClear = () => {
+    clearBtn.hidden = !input.value.trim();
+  };
+
+  const errorBanner = document.createElement('p');
+  errorBanner.className = 'order-live-search-error';
+  errorBanner.setAttribute('data-orders-live-error', '');
+  errorBanner.setAttribute('role', 'alert');
+  errorBanner.setAttribute('aria-live', 'assertive');
+  errorBanner.hidden = true;
+  form.after(errorBanner);
+
+  const showLiveError = () => {
+    errorBanner.textContent = isPersian
+      ? 'جستجوی زنده انجام نشد. برای بارگذاری کامل نتایج، Enter را بزنید.'
+      : 'Live search failed. Press Enter to reload with this search.';
+    errorBanner.hidden = false;
+  };
+  const hideLiveError = () => {
+    errorBanner.textContent = '';
+    errorBanner.hidden = true;
+  };
+
+  let debounceTimer = null;
+  let controller = null;
+  let requestSeq = 0;
+
+  const buildUrl = (queryValue) => {
+    const url = new URL(window.location.href);
+    const trimmed = String(queryValue || '').trim();
+    if (trimmed) url.searchParams.set(input.name || 'q', trimmed);
+    else url.searchParams.delete(input.name || 'q');
+    url.searchParams.delete('p');
+    return `${url.pathname}${url.search}`;
+  };
+
+  const swapRegions = (doc) => {
+    for (const attr of [
+      'data-orders-live-tabs',
+      'data-orders-live-meta',
+      'data-orders-live-results',
+      'data-orders-live-pagination',
+    ]) {
+      const current = document.querySelector(`[${attr}]`);
+      const fresh = doc.querySelector(`[${attr}]`);
+      if (current && fresh) {
+        current.replaceWith(fresh);
+      }
+    }
+    labelResultTables(document);
+  };
+
+  const fetchAndSwap = async (targetUrl, { pushHistory = false } = {}) => {
+    const seq = ++requestSeq;
+    if (controller) controller.abort();
+    controller = typeof AbortController === 'function' ? new AbortController() : null;
+    form.setAttribute('aria-busy', 'true');
+    try {
+      const resp = await fetch(targetUrl, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        signal: controller ? controller.signal : undefined,
+      });
+      if (seq !== requestSeq) return;
+      if (!resp.ok) {
+        showLiveError();
+        return;
+      }
+      const html = await resp.text();
+      if (seq !== requestSeq) return;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      if (!doc.querySelector('[data-orders-live-results]')) {
+        showLiveError();
+        return;
+      }
+      hideLiveError();
+      swapRegions(doc);
+      try {
+        if (pushHistory) window.history.pushState(null, '', targetUrl);
+        else window.history.replaceState(null, '', targetUrl);
+      } catch {
+        // Ignore history restrictions.
+      }
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      if (err && err.name === 'AbortError') return;
+      showLiveError();
+    } finally {
+      if (seq === requestSeq) form.removeAttribute('aria-busy');
+    }
+  };
+
+  const scheduleSearch = (delayMs = 250) => {
+    syncClear();
+    if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+    debounceTimer = window.setTimeout(() => {
+      debounceTimer = null;
+      fetchAndSwap(buildUrl(input.value), { pushHistory: false });
+    }, delayMs);
+  };
+
+  input.addEventListener('input', () => scheduleSearch(250));
+  // Let Enter fall back to normal form submission after cancelling any pending live fetch.
+  form.addEventListener('submit', () => {
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (controller) {
+      controller.abort();
+      controller = null;
+    }
+    hideLiveError();
+  });
+  clearBtn.addEventListener('click', () => {
+    input.value = '';
+    syncClear();
+    input.focus();
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    fetchAndSwap(buildUrl(''), { pushHistory: false });
+  });
+  document.addEventListener('click', (event) => {
+    const clearLink = event.target.closest('[data-orders-clear-search]');
+    if (!clearLink) return;
+    event.preventDefault();
+    input.value = '';
+    syncClear();
+    input.focus();
+    fetchAndSwap(buildUrl(''), { pushHistory: false });
+  });
+  window.addEventListener('popstate', () => {
+    const params = new URLSearchParams(window.location.search);
+    input.value = params.get(input.name || 'q') || '';
+    syncClear();
+    fetchAndSwap(`${window.location.pathname}${window.location.search}`, { pushHistory: false });
+  });
 });
 
 // An icon-only link (the «+» beside a list's title) said only «add» to a screen reader; its

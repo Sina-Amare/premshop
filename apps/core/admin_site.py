@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from django.contrib import admin
 from django.contrib.admin import sites
 from django.contrib.auth import BACKEND_SESSION_KEY, REDIRECT_FIELD_NAME
-from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import models
 from django.http import HttpRequest, HttpResponse
 from django.template.response import TemplateResponse
 from django.urls import reverse
-from django.utils import translation
-from django.utils.encoding import force_bytes
 from django.utils.http import url_has_allowed_host_and_scheme
 from unfold.apps import DefaultAppConfig
 from unfold.dataclasses import SearchResult
@@ -27,6 +24,12 @@ from unfold.widgets import UnfoldAdminTextInputWidget
 from apps.core.sessions import login_session
 
 PASSWORD_BACKEND = "django.contrib.auth.backends.ModelBackend"  # noqa: S105  # nosec B105
+PALETTE_MODEL_LIMIT = 6
+
+
+@dataclass
+class PanelSearchResult(SearchResult):
+    is_private: bool = False
 
 
 class PanelSite(UnfoldAdminSite):
@@ -117,29 +120,21 @@ class PanelSite(UnfoldAdminSite):
     def search(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> TemplateResponse | HttpResponse:
-        """Unfold's palette search, its cache keyed by language as well. Unfold keys the
-        five-minute cache by user and term alone, so a term searched in Persian answered
-        in Persian after the switch to English, and the other way round."""
+        """Uncached, permission-checked palette search with SQL-level per-model limits."""
         started = time.time()
-        term = request.GET.get("s", "").lower()
-        if not term:
+        raw_term = request.GET.get("s", "").strip()[:120]
+        if not raw_term:
             return HttpResponse()
-        digest = hashlib.sha256(
-            force_bytes(f"{request.user.pk}_{translation.get_language()}_{term}")
-        ).hexdigest()
-        key = f"panel_search_{digest}"
-        results = cache.get(key)
-        if not results:
-            app_list = admin.AdminSite.get_app_list(self, request)
-            config = self._get_config("COMMAND", request)
-            results = self._search_apps(app_list, term)
-            if callback := config.get("search_callback"):
-                results.extend(self._get_value(callback, request, term))
-            search_models = self._get_value(config.get("search_models"), request)
-            if search_models is True or isinstance(search_models, list | tuple):
-                allowed = list(search_models) if isinstance(search_models, list | tuple) else None
-                results.extend(self._search_models(request, app_list, term, allowed))
-            cache.set(key, results, timeout=5 * 60)
+        term_lower = raw_term.lower()
+        app_list = admin.AdminSite.get_app_list(self, request)
+        config = self._get_config("COMMAND", request)
+        results: list[SearchResult] = list(self._search_apps(app_list, term_lower))
+        if callback := config.get("search_callback"):
+            results.extend(self._get_value(callback, request, raw_term))
+        search_models = self._get_value(config.get("search_models"), request)
+        if search_models is True or isinstance(search_models, list | tuple):
+            allowed = list(search_models) if isinstance(search_models, list | tuple) else None
+            results.extend(self._search_models(request, app_list, raw_term, allowed))
         per_page = 100
         paginator = Paginator(results, per_page)
         results_page = paginator.get_page(request.GET.get("page"))
@@ -147,7 +142,7 @@ class PanelSite(UnfoldAdminSite):
             request,
             template="unfold/helpers/command_results.html",
             context={
-                "search_term": term,
+                "search_term": raw_term,
                 "page_obj": paginator,
                 "results": results_page,
                 "page_counter": (results_page.number - 1) * per_page,
@@ -166,14 +161,49 @@ class PanelSite(UnfoldAdminSite):
         search_term: str,
         allowed_models: list[str] | None = None,
     ) -> list[SearchResult]:
-        """Unfold describes a found item as «<app label> - <model>», and the label
-        is the app's code name, so every product in the Persian palette was
-        «Catalog - محصول». The app's own name takes its place."""
-        found = super()._search_models(request, app_list, search_term, allowed_models)
-        names = {app["app_label"].capitalize(): str(app["name"]) for app in app_list}
-        for result in found:
-            label, _, model = result.description.partition(" - ")
-            result.description = f"{names.get(label, label)} - {model}"
+        """Search registered models with SQL-level limits, per-object permissions, and privacy flags."""
+        app_names = {app["app_label"]: str(app["name"]) for app in app_list}
+        allowed_set = {m.lower() for m in allowed_models} if allowed_models is not None else None
+        found: list[SearchResult] = []
+        for model, model_admin in self._registry.items():
+            opts = model._meta
+            model_key = f"{opts.app_label}.{opts.model_name}"
+            if allowed_set is not None and model_key not in allowed_set:
+                continue
+            if not getattr(model_admin, "search_fields", None):
+                continue
+            if not model_admin.has_view_or_change_permission(request):
+                continue
+            queryset = model_admin.get_queryset(request)
+            queryset, use_distinct = model_admin.get_search_results(request, queryset, search_term)
+            if use_distinct:
+                queryset = queryset.distinct()
+            app_label = app_names.get(opts.app_label, opts.app_label.capitalize())
+            model_label = str(opts.verbose_name)
+            default_desc = f"{app_label} - {model_label}"
+            is_private = bool(getattr(model_admin, "palette_private", False))
+            builder = getattr(model_admin, "palette_search_result", None)
+            for obj in queryset[:PALETTE_MODEL_LIMIT]:
+                if not model_admin.has_view_or_change_permission(request, obj):
+                    continue
+                if callable(builder):
+                    custom = builder(request, obj, default_desc)
+                    if custom is not None:
+                        found.append(custom)
+                    continue
+                link = reverse(
+                    f"{self.name}:{opts.app_label}_{opts.model_name}_change",
+                    args=[obj.pk],
+                )
+                found.append(
+                    PanelSearchResult(
+                        title=str(obj),
+                        description=default_desc,
+                        link=link,
+                        icon=None,
+                        is_private=is_private,
+                    )
+                )
         return found
 
 

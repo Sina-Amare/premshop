@@ -204,6 +204,108 @@
     });
   };
 
+  // Keep private customer/order/payment records out of browser-stored palette history.
+  const PRIVATE_HISTORY_PATH =
+    /\/(?:accounts\/user|orders\/order|payments\/payment|notifications\/notification|core\/mailattempt|core\/smsattempt)\//;
+  const scrubPrivateCommandHistory = () => {
+    try {
+      const raw = localStorage.getItem("commandHistory");
+      if (!raw) return;
+      const items = JSON.parse(raw);
+      if (!Array.isArray(items)) return;
+      const filtered = items.filter((item) => {
+        const link = typeof item?.link === "string" ? item.link : "";
+        return !PRIVATE_HISTORY_PATH.test(link);
+      });
+      if (filtered.length !== items.length) {
+        localStorage.setItem("commandHistory", JSON.stringify(filtered));
+      }
+    } catch {
+      // Ignore storage restrictions or malformed JSON.
+    }
+  };
+  scrubPrivateCommandHistory();
+
+  // Command palette (Ctrl+K) clear and stale-response guards: clearing the field must reset
+  // results and keyboard selection immediately and discard any pending response for old text.
+  let commandSearchGen = 0;
+  const resetCommandPaletteState = (scope) => {
+    commandSearchGen += 1;
+    const input = scope?.$refs?.searchInputCommand || document.getElementById("search-input-command");
+    if (input && window.htmx) {
+      window.htmx.trigger(input, "htmx:abort");
+    }
+    const results = scope?.el || document.getElementById("command-results");
+    if (results) results.innerHTML = "";
+    const note = document.getElementById("command-results-note");
+    if (note) note.innerHTML = "";
+    if (!scope) return;
+    scope.searchTerm = "";
+    scope.hasResponse = false;
+    scope.currentIndex = 0;
+    const historyItems = document.querySelectorAll("#command-history li");
+    scope.items = historyItems.length > 0 ? historyItems : undefined;
+    scope.totalItems = historyItems.length;
+  };
+  window.panelCommandInput = (scope) => {
+    commandSearchGen += 1;
+    const input = scope?.$refs?.searchInputCommand || document.getElementById("search-input-command");
+    if (!input || !input.value.trim()) {
+      resetCommandPaletteState(scope);
+    }
+  };
+  window.panelCommandClear = (scope) => {
+    const input = scope?.$refs?.searchInputCommand || document.getElementById("search-input-command");
+    if (!input || input.value === "") {
+      resetCommandPaletteState(scope);
+      if (scope) scope.openCommandResults = false;
+      return;
+    }
+    input.value = "";
+    resetCommandPaletteState(scope);
+    // Notify HTMX's `changed` tracker so re-entering the same query after clear still searches.
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+  };
+  const isStaleCommandResponse = (xhr) => {
+    const input = document.getElementById("search-input-command");
+    const current = input ? input.value.trim() : "";
+    if (!current) return true;
+    if (!xhr) return false;
+    if (xhr._panelCommandGen !== undefined && xhr._panelCommandGen !== commandSearchGen) return true;
+    if (xhr._panelCommandQuery !== undefined && xhr._panelCommandQuery !== current) return true;
+    return false;
+  };
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const elt = event.detail?.elt;
+    if (!elt || elt.id !== "search-input-command") return;
+    const query = elt.value.trim();
+    if (!query) {
+      event.preventDefault();
+      return;
+    }
+    if (event.detail.xhr) {
+      event.detail.xhr._panelCommandQuery = query;
+      event.detail.xhr._panelCommandGen = commandSearchGen;
+    }
+  });
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const target = event.detail?.target;
+    if (!target || (target.id !== "command-results" && target.id !== "command-results-note")) return;
+    if (isStaleCommandResponse(event.detail?.xhr)) {
+      event.detail.shouldSwap = false;
+      event.preventDefault();
+    }
+  });
+  document.addEventListener("htmx:oobBeforeSwap", (event) => {
+    const target = event.detail?.target;
+    if (!target || target.id !== "command-results-note") return;
+    if (isStaleCommandResponse(event.detail?.xhr)) {
+      event.detail.shouldSwap = false;
+      event.preventDefault();
+    }
+  });
+
   // `change` too: the date picker's «امروز» sets the value without an input event.
   document.addEventListener("input", refresh);
   document.addEventListener("change", refresh);

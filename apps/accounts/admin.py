@@ -13,8 +13,9 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
 
@@ -24,7 +25,7 @@ from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.core import ratelimit
 from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_site import PASSWORD_BACKEND
-from apps.core.formatting import to_panel_digits
+from apps.core.formatting import to_latin_digits, to_panel_digits
 from apps.core.templatetags.fa import panel_date, panel_when
 
 
@@ -95,14 +96,39 @@ class UserForm(forms.ModelForm):
         return normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
 
 
+class TelegramLinkedFilter(admin.SimpleListFilter):
+    title = _("اتصال تلگرام")
+    parameter_name = "telegram"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
+        return [("yes", _("متصل")), ("no", _("متصل نیست"))]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[User]) -> QuerySet[User]:
+        if self.value() == "yes":
+            return queryset.filter(telegram_id__isnull=False)
+        if self.value() == "no":
+            return queryset.filter(telegram_id__isnull=True)
+        return queryset
+
+
 @admin.register(User)
 class UserAdmin(HideLinkRows):
     form = UserForm
-    list_display = ["number", "email", "is_verified", "joined", "is_active", "is_staff"]
+    list_display = [
+        "number",
+        "email",
+        "telegram_shown",
+        "is_verified",
+        "joined",
+        "is_active",
+        "is_staff",
+    ]
     # An account with no number would open only from a dash; its address opens it too.
     list_display_links = ["number", "email"]
-    list_filter = ["is_verified", "is_active", "is_staff"]
+    list_filter = ["is_verified", TelegramLinkedFilter, "is_active", "is_staff"]
     search_fields = ["phone", "email"]
+    search_help_text = _("شماره‌ی موبایل، ایمیل یا نام کاربری و شناسه‌ی تلگرام")
+    palette_private = True
     ordering = ["-date_joined"]
     readonly_fields = ["email", "joined", "last_seen", "is_verified"]
     fieldsets = (
@@ -129,6 +155,14 @@ class UserAdmin(HideLinkRows):
         if obj.phone:
             return to_panel_digits(obj.phone)
         return "—" if obj.email else str(obj)
+
+    @admin.display(description=_("تلگرام"), ordering="telegram_username")
+    def telegram_shown(self, obj: User) -> str:
+        if obj.telegram_username:
+            return format_html('<bdi dir="ltr">@{}</bdi>', obj.telegram_username)
+        if obj.telegram_id is not None:
+            return format_html('<bdi dir="ltr">{}</bdi>', to_panel_digits(obj.telegram_id))
+        return "—"
 
     @admin.display(description=_("تاریخ عضویت"), ordering="date_joined")
     def joined(self, obj: User) -> str:
@@ -161,7 +195,20 @@ class UserAdmin(HideLinkRows):
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[User], search_term: str
     ) -> tuple[QuerySet[User], bool]:
-        return super().get_search_results(request, queryset, phone_search_term(search_term))
+        raw = (search_term or "").strip()[:120]
+        if not raw:
+            return queryset, False
+        latin = to_latin_digits(raw)
+        phone_term = phone_search_term(latin)
+        cond = Q(email__icontains=raw)
+        if phone_term:
+            cond |= Q(phone__icontains=phone_term)
+        handle = raw.lstrip("@").strip()
+        if handle:
+            cond |= Q(telegram_username__icontains=handle)
+        if latin.isascii() and latin.isdigit() and len(latin) <= 18:
+            cond |= Q(telegram_id=int(latin))
+        return queryset.filter(cond), False
 
     def has_add_permission(self, request: HttpRequest, obj: User | None = None) -> bool:
         # Accounts are created by the customer's first code, never by hand:

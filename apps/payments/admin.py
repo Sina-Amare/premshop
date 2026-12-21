@@ -1,23 +1,35 @@
+import re
+from decimal import Decimal
 from typing import Any, cast
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import path
+from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
-from apps.core.formatting import panel_jalali
+from apps.accounts.validators import phone_search_term
+from apps.core.admin_site import PanelSearchResult
+from apps.core.formatting import (
+    panel_jalali,
+    panel_moment,
+    panel_toman,
+    to_latin_digits,
+    to_panel_digits,
+)
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order
 from apps.orders.services import can_pay_order
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
-from apps.payments.models import Refund
+from apps.payments.models import Payment, Refund
 from apps.payments.selectors import reconciliation, reference_matches
 from apps.payments.services import execute_refunds, record_manual_payment
 
@@ -232,3 +244,173 @@ class PaymentOrderAdmin(OrderAdmin):
             if request.user.has_perm("payments.view_payment"):
                 context["payment_history"] = obj.payments.select_related("matched_by")
         return super().render_change_form(request, context, add, change, form_url, obj)
+
+
+_PAYMENT_TONES: dict[str, str] = {
+    Payment.Status.VERIFIED.value: "done",
+    Payment.Status.INITIATED.value: "progress",
+    Payment.Status.CREATED.value: "attention",
+    Payment.Status.FAILED.value: "problem",
+    Payment.Status.ABANDONED.value: "closed",
+}
+
+
+def _can_open_orders(user: Any) -> bool:
+    return bool(user.has_perm("orders.view_order") or user.has_perm("orders.change_order"))
+
+
+@admin.register(Payment)
+class PaymentAdmin(ModelAdmin):
+    """Read-only, permission-scoped lookup of recorded payments."""
+
+    list_filter = ("status", "method")
+    search_fields = ("bank_ref",)
+    search_help_text = _("شماره‌ی پیگیری بانک، شماره‌ی سفارش یا مبلغ به تومان")
+    list_select_related = ("order", "order__user", "matched_by")
+    ordering = ("-created_at", "-pk")
+    list_per_page = 30
+    list_fullwidth = True
+    actions = None
+    palette_private = True
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Payment | None = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Payment | None = None) -> bool:
+        return False
+
+    def get_list_display(self, request: HttpRequest) -> tuple[str, ...]:
+        columns: list[str] = [
+            "order_linked" if _can_open_orders(request.user) else "order_plain",
+        ]
+        if request.user.has_perm("accounts.view_user"):
+            columns.append("customer_linked")
+        columns.extend(["amount_shown", "method", "status_pill", "bank_ref_shown", "recorded_at"])
+        return tuple(columns)
+
+    def get_list_display_links(self, request: HttpRequest, list_display: Any) -> list[str] | None:
+        return None
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: Payment | None = None
+    ) -> tuple[str, ...]:
+        fields = [
+            "order_linked" if _can_open_orders(request.user) else "order_plain",
+            "amount_shown",
+            "method",
+            "status_pill",
+            "bank_ref_shown",
+            "recorded_at",
+            "verified_shown",
+        ]
+        if request.user.has_perm("accounts.view_user"):
+            fields.insert(1, "customer_linked")
+        return tuple(fields)
+
+    def get_fields(self, request: HttpRequest, obj: Payment | None = None) -> tuple[str, ...]:
+        return self.get_readonly_fields(request, obj)
+
+    @admin.display(description=_("سفارش"), ordering="order__order_number")
+    def order_linked(self, obj: Payment) -> str:
+        url = reverse("admin:orders_order_change", args=[obj.order_id])
+        return format_html(
+            '<a class="order-number" href="{}">#{}</a>',
+            url,
+            to_panel_digits(obj.order.order_number),
+        )
+
+    @admin.display(description=_("سفارش"), ordering="order__order_number")
+    def order_plain(self, obj: Payment) -> str:
+        return format_html(
+            '<span class="order-number">#{}</span>',
+            to_panel_digits(obj.order.order_number),
+        )
+
+    @admin.display(description=_("مشتری"), ordering="order__user__phone")
+    def customer_linked(self, obj: Payment) -> str:
+        who = str(obj.order.user)
+        url = reverse("admin:accounts_user_change", args=[obj.order.user_id])
+        return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', url, who)
+
+    @admin.display(description=_("مبلغ"), ordering="amount")
+    def amount_shown(self, obj: Payment) -> str:
+        return panel_toman(obj.amount)
+
+    @admin.display(description=_("وضعیت"), ordering="status")
+    def status_pill(self, obj: Payment) -> str:
+        tone = _PAYMENT_TONES.get(obj.status, "closed")
+        return format_html(
+            '<span class="panel-pill" data-tone="{}">{}</span>',
+            tone,
+            obj.get_status_display(),
+        )
+
+    @admin.display(description=_("شماره‌ی پیگیری بانک"), ordering="bank_ref")
+    def bank_ref_shown(self, obj: Payment) -> str:
+        if not obj.bank_ref:
+            return "—"
+        return format_html('<bdi class="order-bank-reference" dir="ltr">{}</bdi>', obj.bank_ref)
+
+    @admin.display(description=_("زمان ثبت"), ordering="created_at")
+    def recorded_at(self, obj: Payment) -> str:
+        return panel_moment(obj.created_at)
+
+    @admin.display(description=_("زمان تأیید"), ordering="verified_at")
+    def verified_shown(self, obj: Payment) -> str:
+        return panel_moment(obj.verified_at) if obj.verified_at else "—"
+
+    def get_search_results(
+        self, request: HttpRequest, queryset: QuerySet[Payment], search_term: str
+    ) -> tuple[QuerySet[Payment], bool]:
+        raw = (search_term or "").strip()[:120]
+        if not raw:
+            return queryset, False
+        latin = to_latin_digits(raw)
+        cond = Q(bank_ref__icontains=latin)
+        if raw != latin:
+            cond |= Q(bank_ref__icontains=raw)
+
+        order_digits = re.sub(r"^(?:#|سفارش\s*)+", "", latin).strip()
+        if order_digits.isascii() and order_digits.isdigit() and len(order_digits) <= 18:
+            number = int(order_digits)
+            if number <= 9_223_372_036_854_775_807:
+                cond |= Q(order__order_number=number)
+
+        amount_digits = re.sub(r"[,٬\s]", "", latin)
+        if amount_digits.isascii() and amount_digits.isdigit() and 1 <= len(amount_digits) <= 12:
+            amount_val = Decimal(amount_digits)
+            if amount_val > 0:
+                cond |= Q(amount=amount_val)
+
+        if request.user.has_perm("accounts.view_user"):
+            phone_term = phone_search_term(latin)
+            if phone_term:
+                cond |= Q(order__user__phone__icontains=phone_term)
+            cond |= Q(order__user__email__icontains=raw) | Q(order__placement_email__icontains=raw)
+            handle = raw.lstrip("@").strip()
+            if handle:
+                cond |= Q(order__user__telegram_username__icontains=handle)
+            if latin.isascii() and latin.isdigit() and len(latin) <= 18:
+                cond |= Q(order__user__telegram_id=int(latin))
+
+        return queryset.filter(cond), False
+
+    def palette_search_result(
+        self, request: HttpRequest, obj: Payment, default_description: str
+    ) -> PanelSearchResult:
+        ref = obj.bank_ref or f"#{to_panel_digits(obj.order.order_number)}"
+        title = f"{ref} · {panel_toman(obj.amount)}"
+        if _can_open_orders(request.user):
+            link = reverse("admin:orders_order_change", args=[obj.order_id])
+        else:
+            link = reverse("admin:payments_payment_change", args=[obj.pk])
+        return PanelSearchResult(
+            title=title,
+            description=default_description,
+            link=link,
+            icon="payments",
+            is_private=True,
+        )

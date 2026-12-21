@@ -4656,3 +4656,66 @@ msgstr "Copy summary"
 
 msgid "بخش قبلی"
 msgstr "Previous section"
+
+msgid "اتصال تلگرام"
+msgstr "Telegram link"
+
+msgid "ارتباط با سرور برای شروع بروزرسانی برقرار نشد."
+msgstr "Could not reach the server to start the refresh."
+
+msgid "امکان تلاش مجدد از %(when)s"
+msgstr "Retry available from %(when)s"
+
+msgid "امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر."
+msgstr "Retry available in %(seconds)s seconds."
+
+msgid "باز کردن فرم امن بررسی شناسه‌ی پشتیبانی"
+msgstr "Open the secure support-identifier lookup form"
+
+msgid "بررسی و تأیید کاهش"
+msgstr "Review and confirm drop"
+
+msgid "بروزرسانی انجام شد."
+msgstr "Refresh completed."
+
+msgid "تلاش مجدد"
+msgstr "Retry"
+
+msgid "تلاش مجدد ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شوند."
+msgstr "Retry failed. Previous offers are still shown."
+
+msgid "شماره‌ی سفارش، نام محصول، مشتری یا پیگیری پرداخت"
+msgstr "Order number, product name, customer, or payment reference"
+
+msgid "شماره‌ی موبایل، ایمیل یا نام کاربری و شناسه‌ی تلگرام"
+msgstr "Mobile number, email, or Telegram username and ID"
+
+msgid "شماره‌ی پیگیری بانک، شماره‌ی سفارش یا مبلغ به تومان"
+msgstr "Bank reference, order number, or amount in toman"
+
+msgid "فهرست قبلی همچنان فعال است. کاهش محصول‌ها را بررسی و در صورت صحت تأیید کنید."
+msgstr "The previous list is still active. Review the drop and confirm if it is accurate."
+
+msgid "مبلغ"
+msgstr "Amount"
+
+msgid "متصل"
+msgstr "Linked"
+
+msgid "متصل نیست"
+msgstr "Not linked"
+
+msgid "محدودیت نرخ تأمین‌کننده؛ امکان تلاش مجدد در %(when)s."
+msgstr "Supplier rate limit active; retry available at %(when)s."
+
+msgid "مشاهده‌ی خطاها"
+msgstr "View failures"
+
+msgid "هنوز فهرستی دریافت نشده؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
+msgstr "No list has been fetched yet; you can retry this supplier."
+
+msgid "پیشنهادهای فعلی از"
+msgstr "Current offers from"
+
+msgid "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
+msgstr "Previous offers are still active; you can retry this supplier."

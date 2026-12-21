@@ -22,6 +22,7 @@ from apps.notifications.models import ConfirmationSweep, Notification
 @admin.register(Notification)
 class NotificationAdmin(ModelAdmin):
     search_fields = ("=order__order_number", "recipient")
+    palette_private = True
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Notification], search_term: str

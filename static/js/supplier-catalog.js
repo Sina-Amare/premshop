@@ -151,30 +151,71 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Auto-unlock temporary refresh / drop-confirm cooldown buttons once wall-clock wait elapses.
-  const waitButtons = [...document.querySelectorAll('[data-supplier-wait-btn][data-wait-seconds]')];
+  // Auto-unlock temporary refresh / drop-confirm cooldown buttons per button once its wait elapses.
   const waitNote = document.querySelector('[data-supplier-wait-note]');
-  if (waitButtons.length > 0) {
-    const initialSeconds = Math.max(
-      ...waitButtons.map((btn) => Number.parseInt(btn.dataset.waitSeconds || '0', 10) || 0),
-    );
-    if (initialSeconds > 0) {
-      const deadline = Date.now() + initialSeconds * 1000;
-      for (const btn of waitButtons) {
-        btn.disabled = true;
-      }
-      const tick = () => {
-        if (Date.now() >= deadline) {
-          window.clearInterval(timer);
-          for (const btn of waitButtons) {
-            btn.disabled = false;
-            delete btn.dataset.waitSeconds;
-          }
-          if (waitNote) waitNote.hidden = true;
-        }
-      };
-      const timer = window.setInterval(tick, 250);
+  const waitTimers = new WeakMap();
+  const clearWaitMessaging = (btn, prevReason) => {
+    const scope = btn.closest('[data-dir-item], [data-dir-row]');
+    if (!scope) return;
+    const feedback = scope.querySelector('[data-supplier-feedback]');
+    if (feedback) {
+      feedback.textContent = '';
+      feedback.hidden = true;
     }
+    const hint = scope.querySelector('[data-supplier-next-hint]');
+    const errNode = scope.querySelector('[data-supplier-error-text]');
+    if (prevReason === 'rate_limited') {
+      if (errNode) {
+        errNode.textContent = '';
+        errNode.hidden = true;
+      }
+      if (hint) {
+        if (i18n.retryReadyHint) {
+          hint.textContent = i18n.retryReadyHint;
+          hint.hidden = false;
+        } else {
+          hint.textContent = '';
+          hint.hidden = true;
+        }
+      }
+    } else if (hint) {
+      hint.textContent = '';
+      hint.hidden = true;
+    }
+  };
+  const armWaitButton = (btn, seconds, { reason = '' } = {}) => {
+    const secs = Number.parseInt(String(seconds || '0'), 10) || 0;
+    const prev = waitTimers.get(btn);
+    if (prev) window.clearInterval(prev);
+    if (secs <= 0) {
+      btn.disabled = false;
+      delete btn.dataset.waitSeconds;
+      delete btn.dataset.waitReason;
+      return;
+    }
+    const effectiveReason = reason || btn.dataset.waitReason || '';
+    btn.disabled = true;
+    btn.dataset.waitSeconds = String(secs);
+    if (effectiveReason) btn.dataset.waitReason = effectiveReason;
+    const deadline = Date.now() + secs * 1000;
+    const timer = window.setInterval(() => {
+      if (Date.now() >= deadline) {
+        window.clearInterval(timer);
+        waitTimers.delete(btn);
+        const expiredReason = btn.dataset.waitReason || effectiveReason;
+        btn.disabled = false;
+        delete btn.dataset.waitSeconds;
+        delete btn.dataset.waitReason;
+        clearWaitMessaging(btn, expiredReason);
+        if (waitNote && !document.querySelector('[data-supplier-wait-btn][data-wait-seconds]')) {
+          waitNote.hidden = true;
+        }
+      }
+    }, 250);
+    waitTimers.set(btn, timer);
+  };
+  for (const btn of document.querySelectorAll('[data-supplier-wait-btn][data-wait-seconds]')) {
+    armWaitButton(btn, btn.dataset.waitSeconds, { reason: btn.dataset.waitReason || '' });
   }
 
   for (const toggleBtn of document.querySelectorAll('[data-supplier-toggle-all]')) {
@@ -186,8 +227,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Bounded-cadence polling while a tracked batch or supplier refresh job is active.
-  const pollingRoot = document.querySelector('[data-supplier-active-jobs="true"][data-status-url]');
+  // Bounded-cadence polling on non-directory pages (Offers / Supplier detail) while jobs run.
+  const pollingRoot = document.querySelector(
+    '[data-supplier-active-jobs="true"][data-status-url]:not([data-supplier-directory])',
+  );
   if (pollingRoot) {
     const statusUrl = pollingRoot.dataset.statusUrl;
     const trackedBatch = pollingRoot.dataset.trackedBatch || '';
@@ -424,11 +467,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Instant client-side search, status filter, sort, and Cards/Table view toggle on Supplier Directory.
+  // Instant client-side search, status filter, sort, Cards/Table view toggle, and in-place retry on Directory.
   const dirRoot = document.querySelector('[data-supplier-directory]');
   if (dirRoot) {
     const dirTotal = Number.parseInt(dirRoot.dataset.dirTotal || '0', 10) || 0;
     const statusBtns = [...dirRoot.querySelectorAll('[data-dir-status]')];
+    const statusTriggers = [...dirRoot.querySelectorAll('[data-dir-status-trigger]')];
+    const attentionTile = dirRoot.querySelector('[data-attention-tile]');
     const dirSearch = dirRoot.querySelector('[data-dir-search]');
     const dirSort = dirRoot.querySelector('[data-dir-sort]');
     const viewBtns = [...dirRoot.querySelectorAll('[data-dir-view]')];
@@ -438,9 +483,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const dirCountNode = dirRoot.querySelector('[data-dir-results-count]');
     const dirEmptyNode = dirRoot.querySelector('[data-dir-empty]');
     const dirResetBtn = dirRoot.querySelector('[data-dir-reset]');
+    const dirToolbar = dirRoot.querySelector('.supplier-dir-toolbar');
+    let statusUrl = dirRoot.dataset.statusUrl || '';
 
     const extractEntry = (el) => ({
       el,
+      key: el.dataset.supplierKey || '',
       status: el.dataset.status || 'manual',
       blob: foldForMatch(el.dataset.search || el.textContent || ''),
       items: Number.parseInt(el.dataset.items || '0', 10) || 0,
@@ -452,12 +500,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const cardEntries = [...dirRoot.querySelectorAll('[data-dir-item]')].map(extractEntry);
     const rowEntries = [...dirRoot.querySelectorAll('[data-dir-row]')].map(extractEntry);
+    const entriesByKey = new Map();
+    for (const entry of [...cardEntries, ...rowEntries]) {
+      if (!entry.key) continue;
+      if (!entriesByKey.has(entry.key)) entriesByKey.set(entry.key, []);
+      entriesByKey.get(entry.key).push(entry);
+    }
 
     const VIEW_STORAGE_KEY = 'premshop_supplier_dir_view';
+    const ALLOWED_STATUSES = new Set(['all', 'fresh', 'attention', 'stale', 'manual']);
+    const ALLOWED_SORTS = new Set(['default', 'items_desc', 'recent', 'name', 'errors_first']);
+    const initialStatus = ALLOWED_STATUSES.has(dirRoot.dataset.initialStatus || '')
+      ? dirRoot.dataset.initialStatus
+      : 'all';
+    const initialSort = ALLOWED_SORTS.has(dirRoot.dataset.initialSort || '')
+      ? dirRoot.dataset.initialSort
+      : 'default';
     const dirState = {
-      status: 'all',
-      q: '',
-      sort: 'default',
+      status: initialStatus,
+      q: dirRoot.dataset.initialQ || (dirSearch ? dirSearch.value : ''),
+      sort: initialSort,
       view: 'cards',
     };
     try {
@@ -466,6 +528,35 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch {
       // Ignore storage restrictions.
     }
+    const pinnedVisibleKeys = new Set();
+
+    const syncDirUrlAndNextInputs = () => {
+      const url = new URL(window.location.href);
+      if (dirState.status && dirState.status !== 'all') {
+        url.searchParams.set('status', dirState.status);
+      } else {
+        url.searchParams.delete('status');
+      }
+      if (dirState.q.trim()) {
+        url.searchParams.set('q', dirState.q.trim());
+      } else {
+        url.searchParams.delete('q');
+      }
+      if (dirState.sort && dirState.sort !== 'default') {
+        url.searchParams.set('sort', dirState.sort);
+      } else {
+        url.searchParams.delete('sort');
+      }
+      const nextUrl = `${url.pathname}${url.search}`;
+      try {
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // Ignore history API restrictions.
+      }
+      for (const nextInput of dirRoot.querySelectorAll('form.supplier-refresh-form input[name="next"]')) {
+        nextInput.value = nextUrl;
+      }
+    };
 
     const compareDirEntries = (a, b, mode) => {
       if (mode === 'items_desc' && a.items !== b.items) return b.items - a.items;
@@ -492,13 +583,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let lastAppliedDirSort = 'default';
 
-    const applyDirFilters = () => {
+    const applyDirFilters = ({ syncUrl = true } = {}) => {
       const needle = foldForMatch(dirState.q.trim());
       const sortChanged = dirState.sort !== lastAppliedDirSort;
       const filterAndOrder = (entries, parent) => {
         const visible = [];
         for (const entry of entries) {
-          const okStatus = dirState.status === 'all' || entry.status === dirState.status;
+          const okStatus =
+            dirState.status === 'all' ||
+            entry.status === dirState.status ||
+            pinnedVisibleKeys.has(entry.key);
           const okSearch = !needle || entry.blob.includes(needle);
           const nextHidden = !(okStatus && okSearch);
           if (entry.el.hidden !== nextHidden) entry.el.hidden = nextHidden;
@@ -524,6 +618,12 @@ document.addEventListener('DOMContentLoaded', () => {
           btn.removeAttribute('aria-current');
         }
       }
+      for (const trigger of statusTriggers) {
+        trigger.setAttribute(
+          'aria-pressed',
+          String(trigger.dataset.dirStatusTrigger === dirState.status),
+        );
+      }
       if (dirCountNode && i18n.dirShowingPattern) {
         dirCountNode.textContent = i18n.dirShowingPattern
           .replace('%(shown)s', formatPanelNumber(BigInt(shown)))
@@ -531,16 +631,31 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (dirEmptyNode) dirEmptyNode.hidden = shown > 0;
       syncDirView();
+      if (syncUrl) syncDirUrlAndNextInputs();
+    };
+
+    const setDirStatus = (nextStatus, { scroll = false } = {}) => {
+      pinnedVisibleKeys.clear();
+      dirState.status = ALLOWED_STATUSES.has(nextStatus) ? nextStatus : 'all';
+      applyDirFilters();
+      if (scroll && dirToolbar) {
+        dirToolbar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     };
 
     for (const btn of statusBtns) {
       btn.addEventListener('click', () => {
-        dirState.status = btn.dataset.dirStatus || 'all';
-        applyDirFilters();
+        setDirStatus(btn.dataset.dirStatus || 'all');
+      });
+    }
+    for (const trigger of statusTriggers) {
+      trigger.addEventListener('click', () => {
+        setDirStatus(trigger.dataset.dirStatusTrigger || 'attention', { scroll: true });
       });
     }
     if (dirSearch) {
       dirSearch.addEventListener('input', () => {
+        pinnedVisibleKeys.clear();
         dirState.q = dirSearch.value;
         applyDirFilters();
       });
@@ -565,6 +680,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (dirResetBtn) {
       dirResetBtn.addEventListener('click', () => {
+        pinnedVisibleKeys.clear();
         dirState.status = 'all';
         dirState.q = '';
         dirState.sort = 'default';
@@ -573,7 +689,633 @@ document.addEventListener('DOMContentLoaded', () => {
         applyDirFilters();
       });
     }
-    applyDirFilters();
+    applyDirFilters({ syncUrl: false });
+
+    // In-place overview count updates & per-supplier DOM synchronization.
+    const updateOverviewCounts = (overview) => {
+      if (!overview || typeof overview !== 'object') return;
+      for (const node of dirRoot.querySelectorAll('[data-overview-count]')) {
+        const key = node.dataset.overviewCount;
+        if (!key || overview[key] === undefined || overview[key] === null) continue;
+        node.textContent = formatPanelNumber(BigInt(overview[key]));
+      }
+      if (attentionTile && overview.attention_count !== undefined) {
+        const hasAttention = Number(overview.attention_count) > 0;
+        attentionTile.classList.toggle('supplier-stat-card--out', hasAttention);
+        const val = attentionTile.querySelector('[data-overview-count="attention_count"]');
+        if (val) val.classList.toggle('supplier-stat--out', hasAttention);
+      }
+      const bulkForm = dirRoot.querySelector('[data-dir-bulk-retry-form]');
+      if (bulkForm && overview.failed_connected_count !== undefined) {
+        bulkForm.hidden = Number(overview.failed_connected_count) <= 0;
+      }
+      const walletCard = dirRoot.querySelector('[data-overview-wallet-card]');
+      const walletTotal = dirRoot.querySelector('[data-overview-wallet-total]');
+      if (walletCard && walletTotal && overview.wallet_totals_display !== undefined) {
+        const display = String(overview.wallet_totals_display || '');
+        walletTotal.textContent = display;
+        walletCard.hidden = !display;
+      }
+    };
+
+    const setSupplierRowPollRetryVisible = (supplierKey, visible) => {
+      const entries = entriesByKey.get(supplierKey) || [];
+      for (const entry of entries) {
+        const btn = entry.el.querySelector('[data-supplier-row-poll-retry]');
+        if (btn) btn.hidden = !visible;
+      }
+    };
+
+    const renderSupplierWallet = (entry, sup) => {
+      const balance = String(sup.wallet_balance_display || '');
+      const hasWalletErr = Boolean(sup.wallet_error_code);
+      const updated = String(sup.wallet_balance_updated_at_display || '');
+      const walletRow = entry.el.querySelector('[data-supplier-wallet-row]');
+      const walletCell = entry.el.querySelector('[data-supplier-wallet-cell]');
+      if (!walletCell) return;
+      walletCell.textContent = '';
+      if (entry.el.matches('[data-dir-row]')) {
+        if (balance) {
+          const val = document.createElement('span');
+          val.textContent = balance;
+          walletCell.append(val);
+          if (hasWalletErr) {
+            walletCell.append(document.createTextNode(' '));
+            const pill = document.createElement('span');
+            pill.className = 'panel-pill';
+            pill.dataset.tone = 'attention';
+            pill.dir = 'rtl';
+            pill.textContent = i18n.walletFailedLabel || '';
+            walletCell.append(pill);
+          }
+        } else if (hasWalletErr) {
+          const pill = document.createElement('span');
+          pill.className = 'panel-pill';
+          pill.dataset.tone = 'attention';
+          pill.dir = 'rtl';
+          pill.textContent = i18n.walletUnavailableLabel || '';
+          walletCell.append(pill);
+        } else {
+          walletCell.textContent = '-';
+        }
+        return;
+      }
+      if (walletRow) walletRow.hidden = !balance && !hasWalletErr;
+      if (balance) {
+        const val = document.createElement('span');
+        val.dir = 'ltr';
+        val.textContent = balance;
+        walletCell.append(val);
+        if (hasWalletErr) {
+          walletCell.append(document.createTextNode(' '));
+          const pill = document.createElement('span');
+          pill.className = 'panel-pill';
+          pill.dataset.tone = 'attention';
+          pill.textContent = i18n.walletFailedLabel || '';
+          walletCell.append(pill);
+        }
+        if (updated) {
+          walletCell.append(document.createTextNode(' '));
+          const when = document.createElement('span');
+          when.className = 'supplier-sold';
+          when.textContent = updated;
+          walletCell.append(when);
+        }
+      } else if (hasWalletErr) {
+        const pill = document.createElement('span');
+        pill.className = 'panel-pill';
+        pill.dataset.tone = 'attention';
+        pill.textContent = i18n.walletUnavailableLabel || '';
+        walletCell.append(pill);
+      }
+    };
+
+    const renderSupplierDiffChips = (entry, sup) => {
+      const wrap = entry.el.querySelector('[data-supplier-diff-chips]');
+      if (!wrap) return;
+      const chips = Array.isArray(sup.diff_chips) ? sup.diff_chips : [];
+      wrap.textContent = '';
+      for (const chip of chips) {
+        if (!chip || !chip.label) continue;
+        const pill = document.createElement('span');
+        pill.className = 'panel-pill';
+        pill.dataset.tone = chip.tone || 'neutral';
+        pill.textContent = chip.label;
+        wrap.append(pill);
+      }
+      wrap.hidden = chips.length === 0;
+    };
+
+    const setSupplierFeedback = (supplierKey, message, tone = 'neutral') => {
+      const entries = entriesByKey.get(supplierKey) || [];
+      for (const entry of entries) {
+        const node = entry.el.querySelector('[data-supplier-feedback]');
+        if (!node) continue;
+        node.textContent = message || '';
+        node.dataset.tone = tone;
+        node.hidden = !message;
+      }
+    };
+
+    const applySupplierState = (sup, { feedbackMessage = '', feedbackTone = '' } = {}) => {
+      if (!sup || !sup.key) return;
+      const entries = entriesByKey.get(sup.key) || [];
+      const jobStatus = sup.job ? sup.job.status : '';
+      const jobLabel = sup.job && sup.job.label ? sup.job.label : '';
+      const isJobActive = jobStatus === 'queued' || jobStatus === 'running';
+
+      for (const entry of entries) {
+        const prevStatus = entry.status;
+        entry.status = sup.status_bucket || entry.status;
+        entry.items = Number(sup.item_count || 0);
+        entry.fetched = Number(sup.fetched_ts || 0);
+        entry.hasError = sup.has_error ? 1 : 0;
+        entry.el.dataset.status = entry.status;
+        entry.el.dataset.items = String(entry.items);
+        entry.el.dataset.fetched = String(entry.fetched);
+        entry.el.dataset.error = entry.hasError ? '1' : '0';
+
+        if (dirState.status === 'attention' && prevStatus === 'attention' && entry.status !== 'attention') {
+          pinnedVisibleKeys.add(sup.key);
+        }
+
+        const freshPill = entry.el.querySelector('[data-supplier-freshness-pill]');
+        if (freshPill) {
+          freshPill.textContent = sup.freshness_label || '';
+          freshPill.dataset.tone = sup.freshness_tone || 'neutral';
+        }
+
+        const jobPill = entry.el.querySelector('[data-supplier-job-pill]');
+        if (jobPill) {
+          if (isJobActive) {
+            jobPill.textContent = jobLabel;
+            jobPill.dataset.tone = 'progress';
+            jobPill.hidden = false;
+          } else if (feedbackTone === 'done' && jobStatus === 'succeeded') {
+            jobPill.textContent = jobLabel || i18n.retryDoneMessage || '';
+            jobPill.dataset.tone = 'done';
+            jobPill.hidden = false;
+          } else {
+            jobPill.hidden = true;
+          }
+        }
+
+        const itemsCell = entry.el.querySelector('[data-supplier-items-cell]');
+        if (itemsCell) {
+          const itemStr = sup.item_count_display || formatPanelNumber(BigInt(entry.items));
+          const avail = Number(sup.available_count || 0);
+          const availStr = sup.available_count_display || formatPanelNumber(BigInt(avail));
+          if (entry.el.matches('[data-dir-row]')) {
+            itemsCell.textContent = '';
+            itemsCell.append(document.createTextNode(itemStr));
+            if (avail > 0) {
+              const span = document.createElement('span');
+              span.className = 'supplier-sold';
+              span.textContent = ` (${availStr})`;
+              itemsCell.append(span);
+            }
+          } else {
+            const availPart = avail > 0 ? ` (${availStr} ${i18n.availUnit || ''})` : '';
+            itemsCell.textContent = `${itemStr} ${i18n.itemUnit || ''}${availPart}`.trim();
+          }
+        }
+
+        const fetchedCell = entry.el.querySelector('[data-supplier-fetched-cell]');
+        if (fetchedCell && sup.fetched_at_display) {
+          fetchedCell.textContent = sup.fetched_at_display;
+        }
+        renderSupplierWallet(entry, sup);
+        renderSupplierDiffChips(entry, sup);
+
+        const recoveryBox = entry.el.querySelector('[data-supplier-recovery]');
+        if (recoveryBox) {
+          recoveryBox.hidden = !sup.needs_recovery_box;
+          const errNode = recoveryBox.querySelector('[data-supplier-error-text]');
+          if (errNode) {
+            errNode.textContent = sup.last_error_message || '';
+            errNode.hidden = !sup.last_error_message;
+          }
+          const attemptWrap = recoveryBox.querySelector('[data-supplier-last-attempt]');
+          const attemptVal = recoveryBox.querySelector('[data-supplier-last-attempt-val]');
+          if (attemptWrap && attemptVal) {
+            attemptVal.textContent = sup.last_attempted_display || '';
+            attemptWrap.hidden = !sup.last_attempted_display;
+          }
+          const successVal = recoveryBox.querySelector('[data-supplier-last-success-val]');
+          if (successVal && sup.fetched_at_display) {
+            successVal.textContent = sup.fetched_at_display;
+          }
+          const hintNode = recoveryBox.querySelector('[data-supplier-next-hint]');
+          if (hintNode) {
+            hintNode.textContent = sup.next_action_hint || '';
+            hintNode.hidden = !sup.next_action_hint;
+          }
+        }
+
+        const dropLink = entry.el.querySelector('[data-supplier-drop-link]');
+        const retryForm = entry.el.querySelector('[data-supplier-retry-form]');
+        const retryBtn = entry.el.querySelector('[data-supplier-retry-btn]');
+        const isDropReview = sup.next_action_kind === 'drop_review';
+        if (dropLink) {
+          dropLink.hidden = !isDropReview;
+          if (sup.drop_review_url) dropLink.href = sup.drop_review_url;
+        }
+        if (retryForm) {
+          retryForm.hidden = isDropReview;
+        }
+        if (retryBtn) {
+          retryBtn.textContent =
+            sup.next_action_label || (sup.has_error ? i18n.retryLabel : i18n.refreshLabel) || '';
+          if (isJobActive) {
+            retryBtn.disabled = true;
+            delete retryBtn.dataset.waitSeconds;
+            delete retryBtn.dataset.waitReason;
+          } else if (sup.wait_seconds && Number(sup.wait_seconds) > 0) {
+            armWaitButton(retryBtn, sup.wait_seconds, { reason: sup.wait_reason || '' });
+          } else {
+            armWaitButton(retryBtn, 0);
+          }
+        }
+      }
+
+      setSupplierRowPollRetryVisible(sup.key, false);
+      if (feedbackMessage) {
+        setSupplierFeedback(sup.key, feedbackMessage, feedbackTone || 'neutral');
+      } else if (!isJobActive) {
+        setSupplierFeedback(sup.key, '', 'neutral');
+      }
+      applyDirFilters({ syncUrl: false });
+    };
+
+    // Shared in-place directory poller for single-supplier retries (by exact job ID) and batch runs.
+    const trackedSuppliers = new Map();
+    let trackedBatch = dirRoot.dataset.trackedBatch || '';
+    const jobBanner = dirRoot.querySelector('[data-supplier-job-banner]');
+    const pollRetryBtn = dirRoot.querySelector('[data-supplier-poll-retry]');
+    const BASE_INTERVAL_MS = 2000;
+    const MAX_INTERVAL_MS = 5000;
+    const REQUEST_TIMEOUT_MS = 10000;
+    const ERROR_BACKOFF_MS = [5000, 10000];
+    let pollTimer = null;
+    let pollController = null;
+    let pollInFlight = false;
+    let pollErrors = 0;
+    let unchangedPolls = 0;
+    let lastProgressKey = '';
+
+    // Seed active suppliers already running on initial page load (when not owned by a batch).
+    if (!trackedBatch) {
+      for (const entry of cardEntries) {
+        const pill = entry.el.querySelector('[data-supplier-job-pill]');
+        if (pill && !pill.hidden && entry.key) {
+          const initialJobId = Number.parseInt(entry.el.dataset.activeJobId || '0', 10) || 0;
+          trackedSuppliers.set(entry.key, initialJobId);
+        }
+      }
+    }
+
+    const scheduleDirPoll = (delayMs) => {
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(pollDirOnce, delayMs);
+    };
+
+    const stripBatchFromUrls = () => {
+      const pageUrl = new URL(window.location.href);
+      if (pageUrl.searchParams.has('batch')) {
+        pageUrl.searchParams.delete('batch');
+        window.history.replaceState(null, '', `${pageUrl.pathname}${pageUrl.search}`);
+      }
+      if (statusUrl) {
+        const sUrl = new URL(statusUrl, window.location.origin);
+        if (sUrl.searchParams.has('batch')) {
+          sUrl.searchParams.delete('batch');
+          statusUrl = `${sUrl.pathname}${sUrl.search}`;
+        }
+      }
+    };
+
+    const stopDirPoll = () => {
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      if (pollController) {
+        pollController.abort();
+        pollController = null;
+      }
+      if (trackedBatch) {
+        trackedBatch = '';
+        stripBatchFromUrls();
+      }
+      if (jobBanner) jobBanner.hidden = true;
+      if (pollRetryBtn) pollRetryBtn.hidden = true;
+      for (const btn of dirRoot.querySelectorAll('[data-supplier-row-poll-retry]')) {
+        btn.hidden = true;
+      }
+    };
+
+    const fetchDirStatusWithTimeout = () => {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      pollController = controller;
+      const opts = {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      };
+      if (controller) opts.signal = controller.signal;
+      return new Promise((resolve, reject) => {
+        const timerId = window.setTimeout(() => {
+          if (controller) controller.abort();
+          reject(new Error('poll_timeout'));
+        }, REQUEST_TIMEOUT_MS);
+        fetch(statusUrl, opts)
+          .then((resp) => {
+            if (!resp.ok) throw new Error('poll_http_error');
+            return resp.json();
+          })
+          .then((data) => {
+            window.clearTimeout(timerId);
+            resolve(data);
+          })
+          .catch((err) => {
+            window.clearTimeout(timerId);
+            reject(err);
+          });
+      }).finally(() => {
+        if (pollController === controller) pollController = null;
+      });
+    };
+
+    const finishBatchTracking = () => {
+      stopDirPoll();
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('batch')) {
+        url.searchParams.delete('batch');
+        window.location.replace(url.toString());
+      } else {
+        window.location.reload();
+      }
+    };
+
+    const isStaleForTrackedJob = (supplierKey, sup) => {
+      if (!trackedSuppliers.has(supplierKey)) return false;
+      const expectedJobId = trackedSuppliers.get(supplierKey) || 0;
+      if (expectedJobId <= 0) return false;
+      const reportedJobId = sup && sup.job ? Number(sup.job.id || 0) : 0;
+      return reportedJobId < expectedJobId;
+    };
+
+    const pollDirOnce = async () => {
+      if (!statusUrl || pollInFlight) return;
+      if (!trackedBatch && trackedSuppliers.size === 0) {
+        stopDirPoll();
+        return;
+      }
+      pollInFlight = true;
+      const hadBatch = Boolean(trackedBatch);
+      try {
+        const data = await fetchDirStatusWithTimeout();
+        const hadTrackedSuppliers = trackedSuppliers.size > 0;
+        pollErrors = 0;
+        if (pollRetryBtn) pollRetryBtn.hidden = true;
+        for (const btn of dirRoot.querySelectorAll('[data-supplier-row-poll-retry]')) {
+          btn.hidden = true;
+        }
+        if (data && data.overview) updateOverviewCounts(data.overview);
+
+        const byKey = new Map();
+        for (const sup of data && Array.isArray(data.suppliers) ? data.suppliers : []) {
+          if (sup && sup.key) byKey.set(sup.key, sup);
+        }
+
+        const progressParts = [];
+        if (trackedBatch && data && data.batch) {
+          const b = data.batch;
+          if (jobBanner && i18n.batchProgressPattern) {
+            jobBanner.hidden = false;
+            jobBanner.dataset.tone = 'progress';
+            jobBanner.textContent = i18n.batchProgressPattern
+              .replace('%(done)s', formatPanelNumber(BigInt(b.done || 0)))
+              .replace('%(total)s', formatPanelNumber(BigInt(b.total || 0)));
+          }
+          progressParts.push(`b:${b.done || 0}/${b.total || 0}/${b.running || 0}`);
+          for (const sup of byKey.values()) {
+            if (isStaleForTrackedJob(sup.key, sup)) continue;
+            applySupplierState(sup);
+          }
+          if (Number(b.queued || 0) + Number(b.running || 0) === 0) {
+            trackedBatch = '';
+          }
+        } else if (trackedBatch) {
+          trackedBatch = '';
+        }
+
+        for (const [key, expectedJobId] of [...trackedSuppliers.entries()]) {
+          const sup = byKey.get(key);
+          if (!sup) {
+            trackedSuppliers.delete(key);
+            continue;
+          }
+          const reportedJobId = sup.job ? Number(sup.job.id || 0) : 0;
+          if (expectedJobId > 0 && reportedJobId < expectedJobId) {
+            // Older status response arrived after this retry POST created a newer job; keep polling.
+            progressParts.push(`${key}:waiting:${expectedJobId}`);
+            continue;
+          }
+          if (reportedJobId > expectedJobId) {
+            trackedSuppliers.set(key, reportedJobId);
+          }
+          const st = sup.job ? sup.job.status : '';
+          progressParts.push(`${key}:${reportedJobId}:${st}:${sup.last_error_code || ''}`);
+          if (st === 'queued' || st === 'running') {
+            applySupplierState(sup);
+          } else {
+            trackedSuppliers.delete(key);
+            if (st === 'succeeded' && !sup.has_error) {
+              applySupplierState(sup, {
+                feedbackMessage: i18n.retryDoneMessage || '',
+                feedbackTone: 'done',
+              });
+            } else {
+              const failMsg =
+                (sup.job && sup.job.error_message) ||
+                sup.last_error_message ||
+                i18n.retryFailedMessage ||
+                '';
+              applySupplierState(sup, {
+                feedbackMessage: failMsg,
+                feedbackTone: 'problem',
+              });
+            }
+          }
+        }
+
+        pollInFlight = false;
+        if (hadBatch && !trackedBatch) {
+          if (!hadTrackedSuppliers && trackedSuppliers.size === 0) {
+            finishBatchTracking();
+            return;
+          }
+          // Bulk batch finished while an individual retry was tracked: preserve in-place result/polling.
+          stripBatchFromUrls();
+          if (jobBanner) jobBanner.hidden = true;
+        }
+        if (!trackedBatch && trackedSuppliers.size === 0) {
+          stopDirPoll();
+          return;
+        }
+        const progressKey = progressParts.join('|');
+        if (progressKey !== lastProgressKey) {
+          lastProgressKey = progressKey;
+          unchangedPolls = 0;
+        } else {
+          unchangedPolls += 1;
+        }
+        scheduleDirPoll(unchangedPolls >= 12 ? MAX_INTERVAL_MS : BASE_INTERVAL_MS);
+      } catch {
+        pollInFlight = false;
+        pollErrors += 1;
+        if (pollErrors >= 3) {
+          if (jobBanner) {
+            jobBanner.hidden = false;
+            jobBanner.dataset.tone = 'attention';
+            if (i18n.pollErrorText) jobBanner.textContent = i18n.pollErrorText;
+          }
+          if (pollRetryBtn) pollRetryBtn.hidden = false;
+          for (const key of trackedSuppliers.keys()) {
+            setSupplierFeedback(key, i18n.pollErrorText || '', 'attention');
+            setSupplierRowPollRetryVisible(key, true);
+          }
+          return;
+        }
+        const backoff = ERROR_BACKOFF_MS[Math.min(pollErrors - 1, ERROR_BACKOFF_MS.length - 1)];
+        scheduleDirPoll(backoff);
+      }
+    };
+
+    const resumeStatusPoll = () => {
+      pollErrors = 0;
+      unchangedPolls = 0;
+      if (pollRetryBtn) pollRetryBtn.hidden = true;
+      for (const btn of dirRoot.querySelectorAll('[data-supplier-row-poll-retry]')) {
+        btn.hidden = true;
+      }
+      for (const key of trackedSuppliers.keys()) {
+        setSupplierFeedback(key, '', 'neutral');
+      }
+      if (jobBanner && !trackedBatch) {
+        jobBanner.hidden = true;
+      }
+      pollDirOnce();
+    };
+
+    if (pollRetryBtn) {
+      pollRetryBtn.addEventListener('click', resumeStatusPoll);
+    }
+    for (const rowPollBtn of dirRoot.querySelectorAll('[data-supplier-row-poll-retry]')) {
+      rowPollBtn.addEventListener('click', resumeStatusPoll);
+    }
+
+    if (trackedBatch || trackedSuppliers.size > 0) {
+      scheduleDirPoll(BASE_INTERVAL_MS);
+    }
+
+    // Intercept single-supplier retry/refresh forms for in-place execution.
+    for (const form of dirRoot.querySelectorAll('[data-supplier-retry-form]')) {
+      form.addEventListener('submit', async (event) => {
+        const supplierKey = form.dataset.supplierKey || '';
+        if (!supplierKey || !window.fetch) return;
+        event.preventDefault();
+
+        const entries = entriesByKey.get(supplierKey) || [];
+        const buttons = entries
+          .map((e) => e.el.querySelector('[data-supplier-retry-btn]'))
+          .filter(Boolean);
+        if (buttons.some((b) => b.disabled)) return;
+        for (const btn of buttons) btn.disabled = true;
+
+        const csrfInput = form.querySelector('input[name="csrfmiddlewaretoken"]');
+        const body = new FormData(form);
+        try {
+          const resp = await fetch(form.action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              Accept: 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              ...(csrfInput ? { 'X-CSRFToken': csrfInput.value } : {}),
+            },
+            body,
+          });
+          const data = await resp.json().catch(() => null);
+          if (resp.ok && data && data.ok) {
+            if (data.supplier) {
+              const st = data.job ? data.job.status : '';
+              const acceptedJobId = Number(data.job && data.job.id ? data.job.id : 0);
+              if (st === 'queued' || st === 'running') {
+                trackedSuppliers.set(supplierKey, acceptedJobId);
+                applySupplierState(data.supplier);
+                pollErrors = 0;
+                unchangedPolls = 0;
+                if (pollRetryBtn) pollRetryBtn.hidden = true;
+                scheduleDirPoll(1200);
+              } else if (st === 'succeeded' && !data.supplier.has_error) {
+                trackedSuppliers.delete(supplierKey);
+                applySupplierState(data.supplier, {
+                  feedbackMessage: i18n.retryDoneMessage || '',
+                  feedbackTone: 'done',
+                });
+                // Refresh overview counts once after synchronous completion.
+                if (statusUrl) {
+                  fetch(statusUrl, {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                  })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((payload) => {
+                      if (payload && payload.overview) updateOverviewCounts(payload.overview);
+                    })
+                    .catch(() => {});
+                }
+              } else {
+                trackedSuppliers.delete(supplierKey);
+                const failMsg =
+                  (data.job && data.job.error_message) ||
+                  data.supplier.last_error_message ||
+                  i18n.retryFailedMessage ||
+                  '';
+                applySupplierState(data.supplier, {
+                  feedbackMessage: failMsg,
+                  feedbackTone: 'problem',
+                });
+              }
+            }
+          } else {
+            const msg = (data && data.message) || i18n.retryNetworkError || '';
+            const code = (data && data.code) || '';
+            const waitSecs = data && data.wait_seconds ? Number(data.wait_seconds) : 0;
+            setSupplierFeedback(
+              supplierKey,
+              msg,
+              code === 'rate_limited' || code === 'cooldown' ? 'attention' : 'problem',
+            );
+            if (code === 'refresh_in_progress') {
+              const existingJobId = trackedSuppliers.get(supplierKey) || 0;
+              trackedSuppliers.set(supplierKey, existingJobId);
+              scheduleDirPoll(1200);
+            } else if (waitSecs > 0) {
+              for (const btn of buttons) {
+                armWaitButton(btn, waitSecs, { reason: code || '' });
+              }
+            } else {
+              for (const btn of buttons) btn.disabled = false;
+            }
+          }
+        } catch {
+          setSupplierFeedback(supplierKey, i18n.retryNetworkError || '', 'problem');
+          for (const btn of buttons) btn.disabled = false;
+        }
+      });
+    }
   }
 
   // Instant client-side filtering, section switching, and sorting when the full snapshot is loaded.

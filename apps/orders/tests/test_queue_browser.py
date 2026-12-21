@@ -80,9 +80,9 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         check("unpaid", "مانده")
         page.locator("#searchbar").fill("پیدانمی‌شود")
         page.locator("#searchbar").press("Enter")
+        expect(page.locator("#result_list tbody tr")).to_have_count(0)
         check("no-results", "منتظر پرداخت")
         assert "tab=unpaid" in page.url
-        assert page.locator("#result_list tbody tr").count() == 0
         page.get_by_role("link", name="پاک کردن جستجو", exact=True).focus()
         page.keyboard.press("Enter")
         expect(page.locator("#result_list tbody tr")).to_have_count(1)
@@ -110,5 +110,106 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         expect(page.locator('.order-queue-pagination [aria-current="page"]')).to_have_text("۲")
         check("pagination", "در صف تحویل")
         assert not errors
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_orders_live_search_updates_whole_queue_without_reload_or_losing_focus(
+    browser, live_server, buyer, plan, width
+):
+    operator = User.objects.create_superuser("queue-live@example.test")
+    other = User.objects.create_user("other-live@example.test", phone="09124445566")
+    now = timezone.now()
+    first = make_order(buyer, plan, due_at=now + timedelta(hours=2))
+    make_order(other, plan, due_at=now + timedelta(hours=3))
+    make_order(other, plan, "PENDING_PAYMENT")
+
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": width, "height": 1000})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    listing = reverse("admin:orders_order_changelist")
+    try:
+        page.goto(live_server.url + listing)
+        expect(page.locator("#result_list tbody tr")).to_have_count(2)
+        page.evaluate("window.__queueStayed = true")
+
+        search = page.locator("#searchbar")
+        search.click()
+        search.fill(str(first.order_number))
+
+        expect(page.locator("#result_list tbody tr")).to_have_count(1)
+        expect(search).to_be_focused()
+        # Tabs, counts, freshness link, pagination, and URL update together without reloading.
+        expect(page.locator('.order-queue-tabs a[href*="tab=queued"] span')).to_have_text("۱")
+        expect(page.locator('.order-queue-tabs a[href*="tab=unpaid"] span')).to_have_text("۰")
+        expect(page.locator(".order-queue-pagination")).to_contain_text("۱ سفارش")
+        expect(page.locator(".order-queue-as-of a")).to_have_attribute(
+            "href", f"{listing}?q={first.order_number}"
+        )
+        assert f"q={first.order_number}" in page.url
+        assert page.evaluate("window.__queueStayed === true")
+
+        # Clear button restores the full queue in place while keeping focus.
+        page.locator(".order-search-clear").click()
+        expect(page.locator("#result_list tbody tr")).to_have_count(2)
+        expect(search).to_be_focused()
+        expect(page.locator('.order-queue-tabs a[href*="tab=unpaid"] span')).to_have_text("۱")
+        assert page.evaluate("window.__queueStayed === true")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_orders_live_search_shows_failure_and_enter_falls_back_to_form_submit(
+    browser, live_server, buyer, plan
+):
+    """If the background live-search request fails, Orders shows an inline error and pressing
+    Enter falls back cleanly to normal form submission."""
+    operator = User.objects.create_superuser("queue-fallback@example.test")
+    other = User.objects.create_user("other-fallback@example.test", phone="09127776655")
+    now = timezone.now()
+    target = make_order(buyer, plan, due_at=now + timedelta(hours=2))
+    make_order(other, plan, due_at=now + timedelta(hours=3))
+
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    listing = reverse("admin:orders_order_changelist")
+    try:
+
+        def fail_xhr(route):
+            if route.request.headers.get("x-requested-with") == "XMLHttpRequest":
+                route.fulfill(status=503, body="unavailable")
+                return
+            route.continue_()
+
+        page.route(f"**{listing}*", fail_xhr)
+        page.goto(live_server.url + listing)
+        expect(page.locator("#result_list tbody tr")).to_have_count(2)
+
+        search = page.locator("#searchbar")
+        search.click()
+        search.fill(str(target.order_number))
+
+        error_notice = page.locator("[data-orders-live-error]")
+        expect(error_notice).to_be_visible()
+        expect(error_notice).to_contain_text("جستجوی زنده انجام نشد")
+
+        # Pressing Enter falls back to normal GET form submission and loads the matching row.
+        with page.expect_navigation(wait_until="load"):
+            search.press("Enter")
+        assert f"q={target.order_number}" in page.url
+        expect(page.locator("#result_list tbody tr")).to_have_count(1)
+        assert not errors, errors
     finally:
         context.close()
