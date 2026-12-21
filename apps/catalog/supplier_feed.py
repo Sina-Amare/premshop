@@ -1150,11 +1150,11 @@ def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     and initializes `usdt_rate_toman` + `rate_mirrored` from the live shared rate so
     an implicit first fetch never looks like an old-image rate clear.
     """
-    row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
+    row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
     if row is not None:
         return row
     settings_row = _get_or_create_locked_settings()
-    row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
+    row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
     if row is not None:
         return row
     try:
@@ -1166,7 +1166,7 @@ def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
             )
     except IntegrityError:
         pass
-    return SupplierSnapshot.objects.select_for_update().get(key=key)
+    return SupplierSnapshot.objects.select_for_update(no_key=True).get(key=key)
 
 
 def list_suppliers() -> list[SupplierSnapshot]:
@@ -1525,7 +1525,9 @@ def reconcile_legacy_rate_if_needed() -> SupplierSettings:
     with transaction.atomic():
         locked = _get_or_create_locked_settings()
         list(
-            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+            SupplierSnapshot.objects.select_for_update(no_key=True)
+            .order_by("id")
+            .values_list("pk", flat=True)
         )
         if locked.mirrored_rate_synced:
             mirrored = locked.mirrored_usdt_rate_toman
@@ -1610,7 +1612,9 @@ def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
     with transaction.atomic():
         row = _get_or_create_locked_settings()
         list(
-            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+            SupplierSnapshot.objects.select_for_update(no_key=True)
+            .order_by("id")
+            .values_list("pk", flat=True)
         )
         row.usdt_rate_toman = value
         row.mirrored_usdt_rate_toman = value
@@ -1644,7 +1648,9 @@ def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> Suppli
             except IntegrityError:
                 pass
         list(
-            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+            SupplierSnapshot.objects.select_for_update(no_key=True)
+            .order_by("id")
+            .values_list("pk", flat=True)
         )
         settings_row.usdt_rate_toman = value
         settings_row.mirrored_usdt_rate_toman = value
@@ -1760,7 +1766,7 @@ def reconcile_legacy_snapshots_if_needed() -> int:
     synced = 0
     for snap_id in stale_ids:
         with transaction.atomic():
-            row = SupplierSnapshot.objects.select_for_update().filter(pk=snap_id).first()
+            row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(pk=snap_id).first()
             if (
                 row is None
                 or row.fetched_at is None
@@ -2663,7 +2669,9 @@ def enqueue_supplier_refresh(
         failed_at = timezone.now()
         observed_job: SupplierRefreshJob | None = None
         with transaction.atomic():
-            locked_row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
+            locked_row = (
+                SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
+            )
             locked_job = SupplierRefreshJob.objects.select_for_update().filter(pk=job.pk).first()
             if locked_job is not None and locked_job.status != SupplierRefreshJob.Status.QUEUED:
                 # Worker already started or finished this job despite the enqueue exception:
@@ -2798,7 +2806,7 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
         return None
 
     with transaction.atomic():
-        row = SupplierSnapshot.objects.select_for_update().filter(pk=supplier_id).first()
+        row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(pk=supplier_id).first()
         job = SupplierRefreshJob.objects.select_for_update().filter(pk=job_id).first()
         if row is None or job is None or job.status != SupplierRefreshJob.Status.QUEUED:
             return None
@@ -2918,7 +2926,11 @@ def reconcile_stalled_jobs() -> int:
     for job_id, supplier_id in active_pairs:
         reenqueue_id: int | None = None
         with transaction.atomic():
-            row = SupplierSnapshot.objects.select_for_update().filter(pk=supplier_id).first()
+            row = (
+                SupplierSnapshot.objects.select_for_update(no_key=True)
+                .filter(pk=supplier_id)
+                .first()
+            )
             job = SupplierRefreshJob.objects.select_for_update().filter(pk=job_id).first()
             if (
                 row is None
@@ -3003,7 +3015,7 @@ def reconcile_stalled_jobs() -> int:
     )
     for snap_id in orphan_ids:
         with transaction.atomic():
-            row = SupplierSnapshot.objects.select_for_update().filter(pk=snap_id).first()
+            row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(pk=snap_id).first()
             now = timezone.now()
             if (
                 row is None

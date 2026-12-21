@@ -2,7 +2,7 @@
 
 Global lock order across all catalog and supplier services:
   1. SupplierSettings (id=1)
-  2. SupplierSnapshot (pk asc)
+  2. SupplierSnapshot (pk asc, FOR NO KEY UPDATE so alert FK key-share locks never deadlock)
   3. SupplierRefreshJob (pk asc)
   4. Product (pk asc)
   5. Plan (pk asc)
@@ -1428,7 +1428,7 @@ def evaluate_product_promise_change(product_id: int, *, now: datetime | None = N
         )
         if supplier_ids:
             list(
-                SupplierSnapshot.objects.select_for_update()
+                SupplierSnapshot.objects.select_for_update(no_key=True)
                 .filter(pk__in=supplier_ids)
                 .order_by("pk")
             )
@@ -1463,7 +1463,9 @@ def save_watch_settings(
     with transaction.atomic():
         row = supplier_feed._get_or_create_locked_settings()
         list(
-            SupplierSnapshot.objects.select_for_update().order_by("id").values_list("pk", flat=True)
+            SupplierSnapshot.objects.select_for_update(no_key=True)
+            .order_by("id")
+            .values_list("pk", flat=True)
         )
         row.watch_enabled = watch_enabled
         row.watch_interval_minutes = watch_interval_minutes
@@ -1500,7 +1502,7 @@ def add_plan_link(
     now = timezone.now()
     with transaction.atomic():
         # Strict global order: 2 -> 4 -> 5 -> 6 -> 7
-        SupplierSnapshot.objects.select_for_update().get(pk=item_meta["supplier_id"])
+        SupplierSnapshot.objects.select_for_update(no_key=True).get(pk=item_meta["supplier_id"])
         item = SupplierItem.objects.select_related("supplier").get(pk=supplier_item_id)
         if item.supplier_id != item_meta["supplier_id"]:
             raise WatchServiceError("item_changed", gettext("اطلاعات پیشنهاد تغییر کرده است."))
@@ -1567,7 +1569,9 @@ def verify_plan_link(
     now = timezone.now()
     with transaction.atomic():
         # Strict global order: 2 -> 4 -> 5 -> 6 -> 7
-        SupplierSnapshot.objects.select_for_update().get(pk=meta["supplier_item__supplier_id"])
+        SupplierSnapshot.objects.select_for_update(no_key=True).get(
+            pk=meta["supplier_item__supplier_id"]
+        )
         Product.objects.select_for_update().get(pk=meta["plan__product_id"])
         plan = (
             Plan.objects.select_for_update(of=("self",))
@@ -1955,7 +1959,9 @@ def apply_supplier_price_approval(
         # Strict global lock order: 1 -> 2 -> 4 -> 5 -> 6 -> 7
         settings_row = supplier_feed._get_or_create_locked_settings()
         supplier = (
-            SupplierSnapshot.objects.select_for_update().filter(pk=snap["supplier_id"]).first()
+            SupplierSnapshot.objects.select_for_update(no_key=True)
+            .filter(pk=snap["supplier_id"])
+            .first()
         )
         product = Product.objects.select_for_update().filter(pk=snap["product_id"]).first()
         plan = (
@@ -2299,7 +2305,9 @@ def evaluate_periodic_watch_conditions(*, now: datetime | None = None) -> int:
             )
         )
         locked_suppliers = list(
-            SupplierSnapshot.objects.select_for_update().filter(pk__in=supplier_ids).order_by("pk")
+            SupplierSnapshot.objects.select_for_update(no_key=True)
+            .filter(pk__in=supplier_ids)
+            .order_by("pk")
         )
         stale_window = watch_stale_after(settings_row.watch_interval_minutes)
 

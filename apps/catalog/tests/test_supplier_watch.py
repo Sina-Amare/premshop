@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -19,6 +20,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog import supplier_feed, supplier_watch
+from apps.catalog.supplier_adapters import AdapterCatalogResult, NormalizedSupplierItem
 from apps.catalog.models import (
     Category,
     Plan,
@@ -1088,6 +1090,147 @@ def test_concurrent_approval_refresh_fx_and_checkout_deadlock_free(
         t.join(timeout=15)
 
     assert errors == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_two_supplier_refreshes_same_plan_deadlock_free(
+    owner_user: User, monkeypatch: Any
+) -> None:
+    """Concurrent refreshes of Primary B and Backup A for the same Plan never deadlock on alert FK."""
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(slug="two-sup-dl-plan", cost_price=2_000_000, sale_price=3_800_000)
+    sup_b, item_b = _make_supplier_and_item(
+        key="sup_dl2_b",
+        product_id="ob2",
+        price="8.0000",
+        usd_price="8.0000",
+        stock_status="out_of_stock",
+        available=0,
+        fetched_at=now,
+    )
+    sup_a, item_a = _make_supplier_and_item(
+        key="sup_dl2_a",
+        product_id="oa2",
+        price="8.5000",
+        usd_price="8.5000",
+        stock_status="in_stock",
+        available=3,
+        fetched_at=now,
+    )
+    lnk_b = supplier_watch.add_plan_link(plan.pk, item_b.pk)
+    lnk_a = supplier_watch.add_plan_link(plan.pk, item_a.pk)
+    supplier_watch.verify_plan_link(lnk_b.pk, user=owner_user)
+    supplier_watch.verify_plan_link(lnk_a.pk, user=owner_user)
+    SupplierAlert.objects.all().delete()
+
+    tok_a, tok_b = uuid.uuid4().hex, uuid.uuid4().hex
+    SupplierSnapshot.objects.filter(pk=sup_a.pk).update(
+        refresh_token=tok_a, refresh_expires_at=now + timedelta(seconds=120)
+    )
+    SupplierSnapshot.objects.filter(pk=sup_b.pk).update(
+        refresh_token=tok_b, refresh_expires_at=now + timedelta(seconds=120)
+    )
+
+    cat_a = AdapterCatalogResult(
+        items=[
+            NormalizedSupplierItem(
+                product_id="oa2",
+                source_index=0,
+                name=item_a.name,
+                description=item_a.description,
+                product_type="account",
+                price_amount="8.5000",
+                price_currency="USD",
+                usd_equivalent_price="8.5000",
+                stock_status="out_of_stock",
+                available=0,
+                sold=10,
+            )
+        ],
+        currency="USD",
+        source_lang="en",
+        catalog_mode="full",
+        is_complete=True,
+    )
+    cat_b = AdapterCatalogResult(
+        items=[
+            NormalizedSupplierItem(
+                product_id="ob2",
+                source_index=0,
+                name=item_b.name,
+                description=item_b.description,
+                product_type="account",
+                price_amount="8.0000",
+                price_currency="USD",
+                usd_equivalent_price="8.0000",
+                stock_status="out_of_stock",
+                available=0,
+                sold=10,
+            )
+        ],
+        currency="USD",
+        source_lang="en",
+        catalog_mode="full",
+        is_complete=True,
+    )
+
+    orig_record_alert = supplier_watch._record_alert
+    orig_eval_after = supplier_watch.evaluate_supplier_after_refresh
+    b_locked_snap = threading.Event()
+    a_locked_product = threading.Event()
+
+    def wrapped_eval_after(supplier: SupplierSnapshot, **kwargs: Any) -> int:
+        if supplier.pk == sup_b.pk:
+            b_locked_snap.set()
+            assert a_locked_product.wait(timeout=5)
+        return orig_eval_after(supplier, **kwargs)
+
+    def wrapped_record_alert(**kwargs: Any) -> Any:
+        a_locked_product.set()
+        assert b_locked_snap.wait(timeout=5)
+        return orig_record_alert(**kwargs)
+
+    monkeypatch.setattr(supplier_watch, "evaluate_supplier_after_refresh", wrapped_eval_after)
+    monkeypatch.setattr(supplier_watch, "_record_alert", wrapped_record_alert)
+
+    errors: list[BaseException] = []
+    err_lock = threading.Lock()
+
+    def run_pub(key: str, token: str, cat: AdapterCatalogResult) -> None:
+        close_old_connections()
+        try:
+            supplier_feed._publish_refresh_result_under_lock(
+                key=key,
+                claim_token=token,
+                catalog_result=cat,
+                balance_result=None,
+                err_code="",
+                retry_wait=None,
+                wallet_error_code="",
+                allow_drop=True,
+                confirm_drop_token=None,
+                job_id=None,
+            )
+        except BaseException as exc:  # noqa: BLE001
+            with err_lock:
+                errors.append(exc)
+        finally:
+            connections.close_all()
+
+    t_a = threading.Thread(target=run_pub, args=(sup_a.key, tok_a, cat_a))
+    t_b = threading.Thread(target=run_pub, args=(sup_b.key, tok_b, cat_b))
+    t_a.start()
+    t_b.start()
+    t_a.join(timeout=15)
+    t_b.join(timeout=15)
+
+    assert errors == []
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.ALL_SUPPLY_OOS).count() == 1
+    assert (
+        PlanWatchState.objects.get(plan=plan).supply_state
+        == PlanWatchState.SupplyState.ALL_SUPPLY_OOS
+    )
 
 
 @pytest.mark.django_db(transaction=True)
