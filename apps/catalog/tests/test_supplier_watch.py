@@ -1492,6 +1492,108 @@ def test_ready_account_offer_refused_for_personal_activation_while_valid_cases_p
     )
 
 
+@pytest.mark.django_db
+def test_pause_suppresses_aging_only_supply_alerts_while_keeping_promo_panel_and_manual_refresh(
+    owner_user: User, settings: Any
+) -> None:
+    """Paused watch suppresses aging-only supply alerts while keeping panel, promos, and manual refreshes."""
+    settings.TELEGRAM_BOT_TOKEN = "123456:AAEtesttoken1234567890"  # noqa: S105
+    settings.OPERATOR_TELEGRAM_CHAT_ID = -1001234567890
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+
+    # Plan 1: fresh verified primary; watch stays paused and quote ages past 45m cutoff.
+    plan_age = _make_plan(slug="pause-age-plan", cost_price=2_000_000, sale_price=3_800_000)
+    sup_age, item_age = _make_supplier_and_item(
+        key="sup_p5_age", product_id="op5_age", price="8.0000", usd_price="8.0000", fetched_at=now
+    )
+    lnk_age = supplier_watch.add_plan_link(plan_age.pk, item_age.pk)
+    supplier_watch.verify_plan_link(lnk_age.pk, user=owner_user)
+
+    # Plan 2: fresh verified primary with a scheduled promo crossing below cost while paused.
+    plan_promo = _make_plan(
+        slug="pause-promo-plan",
+        cost_price=2_000_000,
+        sale_price=3_800_000,
+        promo_price=2_100_000,
+        promo_starts_at=now + timedelta(minutes=10),
+    )
+    sup_promo, item_promo = _make_supplier_and_item(
+        key="sup_p5_promo",
+        product_id="op5_promo",
+        price="8.0000",
+        usd_price="8.0000",
+        fetched_at=now + timedelta(minutes=45),
+    )
+    lnk_promo = supplier_watch.add_plan_link(plan_promo.pk, item_promo.pk)
+    supplier_watch.verify_plan_link(lnk_promo.pk, user=owner_user)
+    SupplierAlert.objects.all().delete()
+
+    assert supplier_watch.get_watch_settings().watch_enabled is False
+
+    # At +50m: plan_age is stale (age 50m > 45m), plan_promo is fresh (age 5m) and its promo is live!
+    later = now + timedelta(minutes=50)
+    created = supplier_watch.evaluate_periodic_watch_conditions(now=later)
+    assert created == 1
+    assert list(SupplierAlert.objects.values_list("kind", flat=True)) == [
+        SupplierAlert.Kind.BELOW_COST
+    ]
+    assert (
+        PlanWatchState.objects.get(plan=plan_age).supply_state
+        == PlanWatchState.SupplyState.PRIMARY_USABLE
+    )
+
+    # Panel reading still honestly shows stale / unknown on plan_age while paused.
+    lnk_age = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=lnk_age.pk)
+    panel_supply = supplier_watch.evaluate_plan_supply(
+        plan_age, [lnk_age], watch_interval_minutes=15, now=later
+    )
+    assert panel_supply.primary_eval is not None
+    assert panel_supply.primary_eval.reading.freshness == "stale"
+    assert (
+        panel_supply.supply_state == PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+    )
+
+    # Manual refresh reporting confirmed OOS while paused STILL alerts immediately!
+    item_promo.stock_status = "out_of_stock"
+    item_promo.available = 0
+    item_promo.save(update_fields=["stock_status", "available"])
+    assert (
+        supplier_watch.evaluate_supplier_after_refresh(
+            sup_promo, catalog_succeeded=True, error_code="", refresh_job=None, finished=later
+        )
+        == 1
+    )
+    assert (
+        SupplierAlert.objects.filter(
+            kind=SupplierAlert.Kind.ALL_SUPPLY_OOS, plan=plan_promo
+        ).count()
+        == 1
+    )
+
+    # Once watch resumes, stale feed and stale-supply transition fire normally.
+    supplier_watch.save_watch_settings(
+        watch_enabled=True,
+        watch_interval_minutes=15,
+        hike_threshold_percent=3,
+        drop_threshold_percent=5,
+    )
+    resumed_created = supplier_watch.evaluate_periodic_watch_conditions(now=later)
+    assert resumed_created == 2
+    assert (
+        SupplierAlert.objects.filter(
+            kind=SupplierAlert.Kind.SUPPLIER_STALE, supplier=sup_age
+        ).count()
+        == 1
+    )
+    assert (
+        SupplierAlert.objects.filter(
+            kind=SupplierAlert.Kind.NO_CONFIRMED_BACKUP, plan=plan_age
+        ).count()
+        == 1
+    )
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_0060_reversible_round_trip() -> None:
     executor = MigrationExecutor(connection)

@@ -471,6 +471,7 @@ def classify_offer_reading(
     *,
     watch_interval_minutes: int,
     now: datetime | None = None,
+    ignore_staleness: bool = False,
 ) -> OfferReading:
     """Classify one linked offer into five distinct reading states.
 
@@ -507,7 +508,7 @@ def classify_offer_reading(
             has_wallet_warning=has_wallet_warning,
             wallet_error_code=supplier.wallet_error_code,
         )
-    if (ref - supplier.fetched_at) > stale_window:
+    if not ignore_staleness and (ref - supplier.fetched_at) > stale_window:
         return OfferReading(
             state="unknown",
             freshness="stale",
@@ -553,13 +554,18 @@ def evaluate_link_usability(
     *,
     watch_interval_minutes: int,
     now: datetime | None = None,
+    ignore_staleness: bool = False,
 ) -> LinkUsability:
     """Apply one uniform usability rule to both primary and backup links."""
     ref = now or timezone.now()
     item = link.supplier_item
     supplier = item.supplier
     reading = classify_offer_reading(
-        item, supplier, watch_interval_minutes=watch_interval_minutes, now=ref
+        item,
+        supplier,
+        watch_interval_minutes=watch_interval_minutes,
+        now=ref,
+        ignore_staleness=ignore_staleness,
     )
     comparison = compare_plan_and_offer(plan, item)
     current_offer_fp = compute_offer_fingerprint(item)
@@ -622,11 +628,18 @@ def evaluate_plan_supply(
     *,
     watch_interval_minutes: int,
     now: datetime | None = None,
+    ignore_staleness: bool = False,
 ) -> PlanSupplySummary:
     ref = now or timezone.now()
     ordered = sorted(links, key=lambda lnk: (lnk.priority, lnk.pk or 0))
     evals = tuple(
-        evaluate_link_usability(lnk, plan, watch_interval_minutes=watch_interval_minutes, now=ref)
+        evaluate_link_usability(
+            lnk,
+            plan,
+            watch_interval_minutes=watch_interval_minutes,
+            now=ref,
+            ignore_staleness=ignore_staleness,
+        )
         for lnk in ordered
     )
     primary_eval = evals[0] if evals else None
@@ -938,6 +951,7 @@ def _evaluate_plan_state_locked(
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
+    suppress_stale_transitions: bool = False,
 ) -> int:
     """Evaluate Plan supply, margin, price moves, and drift under active locks."""
     supply = evaluate_plan_supply(
@@ -956,7 +970,23 @@ def _evaluate_plan_state_locked(
     plan_label = f"{plan.product.name} · {plan.title}"
 
     # 1. Plan-level supply episode transitions (deduplicated across multiple suppliers).
-    if supply.supply_state != watch_state.supply_state:
+    # While scheduled watch is paused, suppress transitions caused solely by quote aging.
+    aging_only_supply = False
+    if (
+        suppress_stale_transitions
+        and supply.supply_state != watch_state.supply_state
+        and any(ev.reading.freshness == "stale" for ev in supply.link_evals)
+    ):
+        non_stale_supply = evaluate_plan_supply(
+            plan,
+            links,
+            watch_interval_minutes=settings_row.watch_interval_minutes,
+            now=now,
+            ignore_staleness=True,
+        )
+        aging_only_supply = non_stale_supply.supply_state == watch_state.supply_state
+
+    if supply.supply_state != watch_state.supply_state and not aging_only_supply:
         prev_supply = watch_state.supply_state
         watch_state.supply_state = supply.supply_state
         watch_state.supply_episode_seq += 1
@@ -1223,6 +1253,7 @@ def _lock_and_evaluate_plans(
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
+    suppress_stale_transitions: bool = False,
 ) -> int:
     """Acquire locks 4 -> 5 -> 6 -> 7 in ascending pk order and evaluate each Plan."""
     unique_ids = sorted(set(plan_ids))
@@ -1268,6 +1299,7 @@ def _lock_and_evaluate_plans(
             now=now,
             refresh_job=refresh_job,
             emit_alerts=emit_alerts,
+            suppress_stale_transitions=suppress_stale_transitions,
         )
     return created
 
@@ -2373,12 +2405,13 @@ def evaluate_periodic_watch_conditions(*, now: datetime | None = None) -> int:
                         is not None
                     )
 
-        # Always evaluate promo boundary crossings and Plan supply/margin state.
+        # Evaluate promo boundaries and non-aging plan state; suppress aging-only supply alerts while paused.
         created += _lock_and_evaluate_plans(
             monitored_plan_ids,
             settings_row=settings_row,
             now=ref,
             emit_alerts=True,
+            suppress_stale_transitions=not settings_row.watch_enabled,
         )
 
     return created
