@@ -15,6 +15,7 @@ from django.http import (
     HttpRequest,
     HttpResponse,
     HttpResponseBase,
+    HttpResponseNotModified,
     StreamingHttpResponse,
 )
 from django.shortcuts import redirect
@@ -23,6 +24,7 @@ from django.urls import include, path
 from django.utils._os import safe_join
 from django.utils.http import http_date
 from django.views.static import serve as static_serve
+from django.views.static import was_modified_since
 
 from apps.core import views as core_views
 from config import seo
@@ -91,8 +93,8 @@ def _iter_file_range(path: Path, start: int, length: int) -> Iterator[bytes]:
 
 
 def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase | None:
-    """Serve a single HTTP byte range (206/416), or None to fall back to a full 200."""
-    if request.method not in ("GET", "HEAD"):
+    """Serve a single GET HTTP byte range (206/416), or None to fall back to a full response."""
+    if request.method != "GET":
         return None
     range_header = request.headers.get("Range")
     if not range_header:
@@ -105,6 +107,8 @@ def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase
         return None
 
     statobj = candidate.stat()
+    if not was_modified_since(request.META.get("HTTP_IF_MODIFIED_SINCE"), statobj.st_mtime):
+        return HttpResponseNotModified()
     file_size = statobj.st_size
     last_modified = http_date(statobj.st_mtime)
     if_range = request.headers.get("If-Range")
@@ -139,15 +143,11 @@ def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase
     length = end - start + 1
     content_type, encoding = mimetypes.guess_type(str(candidate))
     content_type = content_type or "application/octet-stream"
-    partial: HttpResponseBase
-    if request.method == "HEAD":
-        partial = HttpResponse(status=206, content_type=content_type)
-    else:
-        partial = StreamingHttpResponse(
-            _iter_file_range(candidate, start, length),
-            status=206,
-            content_type=content_type,
-        )
+    partial = StreamingHttpResponse(
+        _iter_file_range(candidate, start, length),
+        status=206,
+        content_type=content_type,
+    )
     partial["Content-Range"] = f"bytes {start}-{end}/{file_size}"
     partial["Content-Length"] = str(length)
     partial["Accept-Ranges"] = "bytes"

@@ -438,16 +438,39 @@ def test_serve_public_media_supports_byte_ranges_and_keeps_suppliers_blocked(tmp
     assert clamped["Content-Range"] == f"bytes 14-15/{len(payload)}"
     assert b"".join(clamped.streaming_content) == b"ef"
 
-    # HEAD with Range returns 206 metadata with an empty body.
+    # HEAD ignores Range per RFC 9110 §14.2 and returns 200 with full length.
     head = serve_public_media(
         rf.head("/media/videos/clip.mp4", HTTP_RANGE="bytes=0-3"),
         "videos/clip.mp4",
         tmp_path,
     )
-    assert head.status_code == 206
-    assert head["Content-Range"] == f"bytes 0-3/{len(payload)}"
-    assert head["Content-Length"] == "4"
-    assert head.content == b""
+    assert head.status_code == 200
+    assert head["Accept-Ranges"] == "bytes"
+    assert head["Content-Length"] == str(len(payload))
+    assert "Content-Range" not in head
+
+    # Conditional GET preconditions run before Range (RFC 9110 §13.2.2).
+    unmodified = serve_public_media(
+        rf.get(
+            "/media/videos/clip.mp4",
+            HTTP_RANGE="bytes=0-3",
+            HTTP_IF_MODIFIED_SINCE=part["Last-Modified"],
+        ),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert unmodified.status_code == 304
+    modified_since = serve_public_media(
+        rf.get(
+            "/media/videos/clip.mp4",
+            HTTP_RANGE="bytes=0-3",
+            HTTP_IF_MODIFIED_SINCE="Wed, 21 Oct 2015 07:28:00 GMT",
+        ),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert modified_since.status_code == 206
+    assert b"".join(modified_since.streaming_content) == b"0123"
 
     # If-Range matches Last-Modified for 206 and falls back to 200 on mismatch.
     matching = serve_public_media(
@@ -538,5 +561,21 @@ def test_public_media_range_keeps_identity_encoding_through_gzip_middleware(clie
                 assert part["Content-Range"] == f"bytes 0-63/{len(clip)}"
                 assert part["Content-Length"] == "64"
                 assert b"".join(part.streaming_content) == clip[:64]
+
+                not_mod = client.get(
+                    "/media/videos/demo.mp4",
+                    HTTP_IF_MODIFIED_SINCE=full["Last-Modified"],
+                    HTTP_RANGE="bytes=0-63",
+                )
+                assert not_mod.status_code == 304
+
+                head_resp = client.head(
+                    "/media/videos/demo.mp4",
+                    HTTP_RANGE="bytes=0-63",
+                )
+                assert head_resp.status_code == 200
+                assert head_resp["Accept-Ranges"] == "bytes"
+                assert head_resp["Content-Length"] == str(len(clip))
+                assert "Content-Range" not in head_resp
     finally:
         importlib.reload(root_urls)
