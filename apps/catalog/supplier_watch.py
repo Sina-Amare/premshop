@@ -214,7 +214,8 @@ class CartDependentCodeWarning:
     kind: str
     value: Decimal
     scope: str
-    min_order_amount: Decimal
+    min_order_amount: Decimal | None = None
+    reason: str = "min_order_amount"
 
 
 @dataclass(frozen=True)
@@ -786,6 +787,24 @@ def evaluate_discount_risks(
                 loss_amount=loss,
             )
         )
+        # A code that zeroes out a 1-unit order is refused standalone (total == 0), but in
+        # a mixed cart with another item whose total > 0 checkout accepts it and this line's
+        # payable share can drop to 0 (or below cost), except for a 100% ALL-products code.
+        if zero_refused and not (
+            code.scope == DiscountCode.Scope.ALL
+            and code.kind == DiscountCode.Kind.PERCENT
+            and code.value >= Decimal(100)
+        ):
+            cart_dependent.append(
+                CartDependentCodeWarning(
+                    code=code.code,
+                    kind=code.kind,
+                    value=code.value,
+                    scope=code.scope,
+                    min_order_amount=code.min_order_amount,
+                    reason="zero_line_in_mixed_cart",
+                )
+            )
 
     return tuple(single_unit), tuple(cart_dependent)
 

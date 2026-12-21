@@ -5463,3 +5463,9 @@ msgstr "Supplier offer terms changed since the page was opened. Reload the page.
 
 msgid "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
 msgstr "Product or plan terms changed since the page was opened. Reload the page."
+
+msgid "مبالغ سبد ۱ عددی مشروط به واجد شرایط بودن خریدار (محدودیت هر حساب، شرط اولین خرید و ظرفیت باقی‌مانده) است."
+msgstr "Single-unit cart figures assume the buyer is eligible (per-account limit, first-order rule, and remaining capacity)."
+
+msgid "سفارش تکی با این کد صفر و رد می‌شود، ولی در سبد چندقلمی با جمع نهایی مثبت، سهم این پلن می‌تواند تا ۰ تومان پایین بیاید و فروش زیر هزینه شود."
+msgstr "A standalone order is rejected at zero total, but in a positive mixed cart this plan's payable share can drop to 0 toman and sell below cost."

@@ -1662,6 +1662,72 @@ def test_relinking_after_removing_last_link_preserves_monotonic_episode_sequence
     assert PlanWatchState.objects.get(plan=plan).supply_episode_seq > seq_after_first
 
 
+@pytest.mark.django_db
+def test_zero_total_code_warns_of_mixed_cart_loss_and_panel_notes_eligibility(
+    client: Any, owner_user: User
+) -> None:
+    """A 100% scoped code zeroing a 1-unit cart warns about positive mixed-cart loss."""
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan_a = _make_plan(slug="free100-a", cost_price=700_000, sale_price=1_000_000)
+    plan_b = _make_plan(slug="free100-b", cost_price=700_000, sale_price=1_000_000)
+    _, item = _make_supplier_and_item(
+        key="sup_f7", product_id="of7", price="2.5000", usd_price="2.5000", fetched_at=now
+    )
+    lnk = supplier_watch.add_plan_link(plan_a.pk, item.pk)
+    supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
+
+    code_free = DiscountCode.objects.create(
+        code="FREE100",
+        kind=DiscountCode.Kind.PERCENT,
+        value=Decimal(100),
+        scope=DiscountCode.Scope.SELECTED,
+        is_active=True,
+    )
+    code_free.products.add(plan_a.product)
+    # Nearby valid case: a 10% code still covers cost (900,000 >= 725,000) and adds no mixed-cart warning.
+    DiscountCode.objects.create(
+        code="SAFE10",
+        kind=DiscountCode.Kind.PERCENT,
+        value=Decimal(10),
+        scope=DiscountCode.Scope.ALL,
+        is_active=True,
+    )
+
+    # Confirm checkout accepts the mixed cart with total 1,000,000 and 0 revenue on plan_a.
+    buyer = User.objects.create_user(phone="+989120000177")
+    quote = order_services.quote_order(
+        user=buyer,
+        lines=[OrderLine(plan=plan_a, quantity=1), OrderLine(plan=plan_b, quantity=1)],
+        discount_code="FREE100",
+    )
+    assert quote.subtotal == Decimal(2_000_000)
+    assert quote.discount == Decimal(1_000_000)
+    assert quote.total == Decimal(1_000_000)
+
+    links = [PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=lnk.pk)]
+    supply = supplier_watch.evaluate_plan_supply(plan_a, links, watch_interval_minutes=15, now=now)
+    margin = supplier_watch.evaluate_plan_margin(
+        plan_a, supply.margin_driving_eval, usdt_rate_toman=290_000, at=now
+    )
+    by_code = {c.code: c for c in margin.single_unit_codes}
+    assert by_code["FREE100"].zero_total_refused is True
+    assert by_code["SAFE10"].below_cost is False
+    assert [(w.code, w.reason) for w in margin.cart_dependent_warnings] == [
+        ("FREE100", "zero_line_in_mixed_cart")
+    ]
+
+    # Plan Review renders both the mixed-cart zero-line warning and the buyer-eligibility caption.
+    client.force_login(owner_user)
+    resp = client.get(
+        reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_a.pk})
+    )
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    assert "سهم این پلن می‌تواند تا ۰ تومان پایین بیاید" in body
+    assert "مشروط به واجد شرایط بودن خریدار" in body
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_0060_reversible_round_trip() -> None:
     executor = MigrationExecutor(connection)
