@@ -498,3 +498,45 @@ def test_serve_public_media_supports_byte_ranges_and_keeps_suppliers_blocked(tmp
             "suppliers/secret.png",
             tmp_path,
         )
+
+
+def test_public_media_range_keeps_identity_encoding_through_gzip_middleware(client, tmp_path):
+    import importlib
+    from pathlib import Path
+
+    from django.test import override_settings
+
+    import config.urls as root_urls
+
+    clip = (Path(__file__).with_name("fixtures") / "product-demo.mp4").read_bytes()
+    video = tmp_path / "videos" / "demo.mp4"
+    video.parent.mkdir(parents=True, exist_ok=True)
+    video.write_bytes(clip)
+
+    try:
+        with override_settings(DEBUG=True, MEDIA_ROOT=str(tmp_path)):
+            importlib.reload(root_urls)
+            with override_settings(ROOT_URLCONF=root_urls):
+                full = client.get(
+                    "/media/videos/demo.mp4",
+                    HTTP_ACCEPT_ENCODING="gzip",
+                )
+                assert full.status_code == 200
+                assert full["Accept-Ranges"] == "bytes"
+                assert full.get("Content-Encoding") == "identity"
+                assert full["Content-Length"] == str(len(clip))
+                assert b"".join(full.streaming_content) == clip
+
+                part = client.get(
+                    "/media/videos/demo.mp4",
+                    HTTP_ACCEPT_ENCODING="gzip",
+                    HTTP_RANGE="bytes=0-63",
+                )
+                assert part.status_code == 206
+                assert part["Accept-Ranges"] == "bytes"
+                assert part.get("Content-Encoding") == "identity"
+                assert part["Content-Range"] == f"bytes 0-63/{len(clip)}"
+                assert part["Content-Length"] == "64"
+                assert b"".join(part.streaming_content) == clip[:64]
+    finally:
+        importlib.reload(root_urls)

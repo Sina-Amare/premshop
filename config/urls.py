@@ -152,8 +152,7 @@ def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase
     partial["Content-Length"] = str(length)
     partial["Accept-Ranges"] = "bytes"
     partial["Last-Modified"] = last_modified
-    if encoding:
-        partial["Content-Encoding"] = encoding
+    partial["Content-Encoding"] = encoding or "identity"
     return partial
 
 
@@ -197,8 +196,9 @@ def serve_public_media(
         document_root=str(root),
         show_indexes=show_indexes,
     )
-    if candidate.is_file():
+    if candidate.is_file() and response.status_code == 200:
         response.setdefault("Accept-Ranges", "bytes")
+        response.setdefault("Content-Encoding", "identity")
     return response
 
 
