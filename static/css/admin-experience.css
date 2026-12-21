@@ -805,6 +805,7 @@ html.dark .supplier-picker__search{border-color:#475366}
 .watch-plan-card__main{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.3fr) auto;gap:14px;align-items:center}
 .watch-plan-card__id,.watch-link-card__info,.watch-alert-row__meta{display:grid;gap:8px;min-inline-size:0}
 .watch-plan-card__title-row,.watch-badge-row,.watch-action-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.watch-badge-row .panel-pill,.watch-badge-row .supplier-chip{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
 .watch-plan-card__title-row h4,.watch-alert-row__title{margin:0;font-size:15px;font-weight:600;color:var(--panel-ink)}
 .watch-plan-card__prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-inline-size:0}
 .watch-price-kv{display:grid;gap:4px;min-inline-size:0}

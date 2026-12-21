@@ -412,9 +412,10 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     offer_type_label = str(
         supplier_feed.PRODUCT_TYPE_LABELS.get(item.product_type, item.product_type or "—")
     )
-    if item.access_type:
-        access_label = str(supplier_feed.ACCESS_TYPE_LABELS.get(item.access_type, item.access_type))
-        offer_type_label = f"{offer_type_label} · {access_label}"
+    if item.access_type and item.access_type in supplier_feed.ACCESS_TYPE_LABELS:
+        access_label = str(supplier_feed.ACCESS_TYPE_LABELS[item.access_type])
+        if access_label != offer_type_label:
+            offer_type_label = f"{offer_type_label} · {access_label}"
     plan_duration = (
         f"{formatting.to_panel_digits(plan.duration_days)} {gettext('روز')}"
         if plan.duration_days
@@ -427,7 +428,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         supplier_feed.WARRANTY_LABELS.get(item.warranty_bucket, item.warranty_bucket)
     )
     if item.warranty_summary:
-        offer_warranty = f"{offer_warranty} — {item.warranty_summary}"
+        offer_warranty = f"{offer_warranty} · {item.warranty_summary}"
     offer_qty_text = f"{gettext('حداقل')} {formatting.to_panel_digits(item.min_quantity)}"
     if item.max_quantity is not None:
         offer_qty_text = f"{offer_qty_text} · {gettext('حداکثر')} {formatting.to_panel_digits(item.max_quantity)}"

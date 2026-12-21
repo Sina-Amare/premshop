@@ -164,7 +164,7 @@
             <div class="watch-plan-card__main">
               <div class="watch-plan-card__id">
                 <div class="watch-plan-card__title-row">
-                  <h4>{{ row.product.name }} · {{ row.plan.title }}</h4>
+                  <h4><bdi>{{ row.product.name }}</bdi> · <bdi>{{ row.plan.title }}</bdi></h4>
                   <span class="supplier-chip">{{ row.product.get_status_display }}</span>
                   {% if not row.plan.is_available %}
                     <span class="panel-pill" data-tone="neutral">{% translate "فروش متوقف" %}</span>
@@ -173,7 +173,7 @@
                 <div class="watch-badge-row">
                   <span class="panel-pill" data-tone="{{ row.supply_tone }}">{{ row.supply_label }}</span>
                   <span class="panel-pill" data-tone="{{ row.primary_reading_tone }}">
-                    {% translate "اصلی" %}: {{ row.primary_supplier_label }} · {{ row.primary_reading_label }}
+                    {% translate "اصلی" %}: <bdi>{{ row.primary_supplier_label }}</bdi> · {{ row.primary_reading_label }}
                   </span>
                   {% if row.primary_wallet_warning %}
                     <span class="panel-pill" data-tone="attention">{% translate "خطای بررسی کیف پول" %}</span>
@@ -246,7 +246,7 @@
             <a
               href="{% url 'admin:catalog_product_supplier_watch_plan' plan_id=p.pk %}"
               class="supplier-chip watch-plan-link"
-            >{{ p.product.name }} · {{ p.title }}</a>
+            ><bdi>{{ p.product.name }}</bdi> · <bdi>{{ p.title }}</bdi></a>
           {% endfor %}
         </div>
       </details>
