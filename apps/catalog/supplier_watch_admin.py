@@ -420,7 +420,7 @@ def _build_plan_review_context(
         else:
             chosen_eval = eligible_links[0]
 
-    approval_token = ""
+    approval_token: str | None = None
     approval_estimate: int | None = None
     approval_quote_display = ""
     if (

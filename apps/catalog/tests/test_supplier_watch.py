@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from cryptography.fernet import Fernet
 from django.contrib.admin.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db import close_old_connections, connection, connections, transaction
@@ -976,7 +977,11 @@ def test_permissions_privacy_headers_and_constant_query_count(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_concurrent_approval_refresh_fx_and_checkout_deadlock_free(owner_user: User) -> None:
+def test_concurrent_approval_refresh_fx_and_checkout_deadlock_free(
+    owner_user: User, settings: Any
+) -> None:
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
     now = timezone.now()
     supplier_feed.save_shared_usdt_rate(290_000)
     buyers = [User.objects.create_user(email=f"buyer-watch-{i}@gmail.com") for i in range(4)]

@@ -64,6 +64,7 @@ MAX_WATCH_INTERVAL_MINUTES = 120
 MIN_ALERT_THRESHOLD_PERCENT = 1
 MAX_ALERT_THRESHOLD_PERCENT = 50
 RESEND_PREFIX_HTML = "<b>ارسال مجدد (تأیید ارسال قبلی دریافت نشد)</b>"
+_EMPTY_ATTEMPT = ""
 
 CATALOG_FAILURE_CODES = frozenset(
     {
@@ -2370,7 +2371,7 @@ def reconcile_stalled_alerts(*, now: datetime | None = None) -> int:
             if row is None:
                 continue
             row.delivery_uncertain = True
-            row.attempt_token = ""
+            row.attempt_token = _EMPTY_ATTEMPT
             row.lease_until = None
             row.last_error = "lease_expired"
             if row.retry_attempts >= ALERT_MAX_AUTO_ATTEMPTS:
@@ -2488,7 +2489,7 @@ def deliver_due_supplier_alerts(
                 # Reclaimed by another worker after lease expiry; discard late outcome.
                 continue
 
-            locked.attempt_token = ""
+            locked.attempt_token = _EMPTY_ATTEMPT
             locked.lease_until = None
             if send_error is None:
                 locked.status = SupplierAlert.Status.SENT
@@ -2561,7 +2562,7 @@ def manual_retry_alert(alert_id: int) -> SupplierAlert:
             )
         row.status = SupplierAlert.Status.PENDING
         row.retry_attempts = 0
-        row.attempt_token = ""
+        row.attempt_token = _EMPTY_ATTEMPT
         row.lease_until = None
         row.next_attempt_at = now
         row.last_error = ""
