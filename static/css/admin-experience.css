@@ -829,6 +829,8 @@ html.dark .supplier-picker__search{border-color:#475366}
 .watch-table th,.watch-table td{padding:8px 10px;border-bottom:1px solid var(--panel-line);text-align:start;vertical-align:top}
 .watch-table th{font-weight:600;color:var(--panel-text);background:var(--panel-soft)}
 .watch-search-form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.watch-inline-link-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.watch-inline-select{flex:1 1 12rem;min-inline-size:0;max-inline-size:100%;min-block-size:40px;padding:6px 10px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px}
 .watch-candidate-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--panel-line);border-radius:8px}
 .watch-candidate-row__meta{display:grid;gap:4px;min-inline-size:0}
 @media(max-width:1100px){

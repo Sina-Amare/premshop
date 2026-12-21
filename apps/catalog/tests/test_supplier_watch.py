@@ -21,7 +21,6 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog import supplier_feed, supplier_watch
-from apps.catalog.supplier_adapters import AdapterCatalogResult, NormalizedSupplierItem
 from apps.catalog.models import (
     Category,
     Plan,
@@ -34,6 +33,7 @@ from apps.catalog.models import (
     SupplierRefreshJob,
     SupplierSnapshot,
 )
+from apps.catalog.supplier_adapters import AdapterCatalogResult, NormalizedSupplierItem
 from apps.core import telegram
 from apps.orders import services as order_services
 from apps.orders.models import DiscountCode
@@ -1726,6 +1726,49 @@ def test_zero_total_code_warns_of_mixed_cart_loss_and_panel_notes_eligibility(
     body = resp.content.decode()
     assert "سهم این پلن می‌تواند تا ۰ تومان پایین بیاید" in body
     assert "مشروط به واجد شرایط بودن خریدار" in body
+
+
+@pytest.mark.django_db
+def test_offer_rows_expose_owner_only_link_to_plan_shortcut(
+    client: Any, owner_user: User, staff_user: User
+) -> None:
+    """Supplier detail and all-offers rows expose an owner-only link-to-Plan shortcut."""
+    plan = _make_plan(slug="shortcut-plan")
+    sup, item = _make_supplier_and_item(key="sup_sc8", product_id="osc8")
+    detail_url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": sup.key})
+    offers_url = reverse("admin:catalog_product_supplier_offers")
+    link_url = reverse("admin:catalog_product_supplier_watch_link_create")
+    plan_watch_url = reverse(
+        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
+    )
+
+    # Non-superuser staff remains refused on both pages and the link endpoint.
+    client.force_login(staff_user)
+    assert client.get(detail_url).status_code == 403
+    assert client.get(offers_url).status_code == 403
+    assert (
+        client.post(link_url, {"plan_id": plan.pk, "supplier_item_id": item.pk}).status_code == 403
+    )
+
+    # Owner sees the shortcut on both views and submitting links into Plan Review.
+    client.force_login(owner_user)
+    for url in (detail_url, offers_url):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert link_url in body
+        assert f'value="{item.pk}"' in body
+        assert f'value="{plan.pk}"' in body
+
+    post_resp = client.post(link_url, {"plan_id": plan.pk, "supplier_item_id": item.pk})
+    assert post_resp.status_code == 302
+    assert post_resp["Location"] == plan_watch_url
+    assert PlanSupplierLink.objects.filter(plan=plan, supplier_item=item).exists()
+
+    # Once linked, both offer views display a direct link to the Plan Review screen.
+    for url in (detail_url, offers_url):
+        body = client.get(url).content.decode()
+        assert plan_watch_url in body
 
 
 @pytest.mark.django_db(transaction=True)

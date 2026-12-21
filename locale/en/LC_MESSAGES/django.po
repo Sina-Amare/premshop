@@ -5469,3 +5469,12 @@ msgstr "Single-unit cart figures assume the buyer is eligible (per-account limit
 
 msgid "سفارش تکی با این کد صفر و رد می‌شود، ولی در سبد چندقلمی با جمع نهایی مثبت، سهم این پلن می‌تواند تا ۰ تومان پایین بیاید و فروش زیر هزینه شود."
 msgstr "A standalone order is rejected at zero total, but in a positive mixed cart this plan's payable share can drop to 0 toman and sell below cost."
+
+msgid "پایش و اتصال به پلن"
+msgstr "Watch & link to plan"
+
+msgid "انتخاب پلن"
+msgstr "Select plan"
+
+msgid "اتصال به پلن"
+msgstr "Link to plan"

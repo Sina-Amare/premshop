@@ -30,6 +30,9 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import supplier_feed
 from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    Product,
     SupplierItem,
     SupplierRefreshJob,
     SupplierSnapshot,
@@ -474,6 +477,52 @@ def _build_groups(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             }
         )
     return groups
+
+
+def _watch_link_context_for_items(
+    item_ids: Sequence[int],
+) -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+    """Fetch bounded Plan choices and existing links for visible offer rows in O(1) queries."""
+    plans = list(
+        Plan.objects.select_related("product")
+        .filter(product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE])
+        .only("id", "title", "sort_order", "product__name")
+        .order_by("product__name", "sort_order", "id")[:200]
+    )
+    if not plans:
+        plans = list(
+            Plan.objects.select_related("product")
+            .only("id", "title", "sort_order", "product__name")
+            .order_by("product__name", "sort_order", "id")[:50]
+        )
+    plan_choices = [{"id": p.pk, "label": f"{p.product.name} · {p.title}"} for p in plans]
+    linked_by_item: dict[int, list[dict[str, Any]]] = {}
+    if item_ids:
+        links = (
+            PlanSupplierLink.objects.filter(supplier_item_id__in=item_ids)
+            .select_related("plan", "plan__product")
+            .only(
+                "id",
+                "priority",
+                "supplier_item_id",
+                "plan_id",
+                "plan__title",
+                "plan__product__name",
+            )
+            .order_by("priority", "id")
+        )
+        for lnk in links:
+            linked_by_item.setdefault(lnk.supplier_item_id, []).append(
+                {
+                    "plan_id": lnk.plan_id,
+                    "product_name": lnk.plan.product.name,
+                    "plan_title": lnk.plan.title,
+                    "plan_url": reverse(
+                        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": lnk.plan_id}
+                    ),
+                }
+            )
+    return plan_choices, linked_by_item
 
 
 def _active_jobs_by_supplier() -> dict[int, SupplierRefreshJob]:
@@ -1468,10 +1517,14 @@ def supplier_catalog_view(
         raw_objs = list(page_obj.object_list)
         matched_count = paginator.count
 
-    filtered_items = [
-        _decorate_item(supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now))
-        for obj in raw_objs
-    ]
+    watch_plan_choices, linked_by_item = _watch_link_context_for_items([obj.pk for obj in raw_objs])
+    filtered_items = []
+    for obj in raw_objs:
+        decorated = _decorate_item(
+            supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now)
+        )
+        decorated["linked_plans"] = linked_by_item.get(obj.pk, [])
+        filtered_items.append(decorated)
 
     base_params = {
         k: v
@@ -1650,6 +1703,8 @@ def supplier_catalog_view(
         "rate_input_value": rate_input_value,
         "rate_error": rate_error,
         "saved_rate": saved_rate,
+        "watch_plan_choices": watch_plan_choices,
+        "watch_link_create_url": reverse("admin:catalog_product_supplier_watch_link_create"),
         "supplier_i18n": _rate_i18n_payload(),
     }
     return _private(render(request, "admin/catalog/supplier_catalog.html", context))
@@ -1766,10 +1821,17 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     paginator = Paginator(qs, PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
     saved_rate = supplier_feed.get_shared_usdt_rate()
-    offers = [
-        _decorate_item(supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now))
-        for obj in page_obj.object_list
-    ]
+    page_objs = list(page_obj.object_list)
+    watch_plan_choices, linked_by_item = _watch_link_context_for_items(
+        [obj.pk for obj in page_objs]
+    )
+    offers = []
+    for obj in page_objs:
+        decorated = _decorate_item(
+            supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now)
+        )
+        decorated["linked_plans"] = linked_by_item.get(obj.pk, [])
+        offers.append(decorated)
 
     base_url = reverse("admin:catalog_product_supplier_offers")
     base_params_list: list[tuple[str, str]] = [("supplier", key) for key in selected_suppliers]
@@ -1899,6 +1961,8 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         "type_options": type_options,
         "rate_input_value": rate_input_value,
         "saved_rate": saved_rate,
+        "watch_plan_choices": watch_plan_choices,
+        "watch_link_create_url": reverse("admin:catalog_product_supplier_watch_link_create"),
         "supplier_i18n": _rate_i18n_payload(),
     }
     return _private(render(request, "admin/catalog/supplier_offers.html", context))
