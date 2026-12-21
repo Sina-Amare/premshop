@@ -514,6 +514,50 @@ def test_serve_public_media_supports_byte_ranges_and_keeps_suppliers_blocked(tmp
         assert fallback.status_code == 200, ignored
         assert fallback["Accept-Ranges"] == "bytes"
 
+    # Huge offsets beyond Python's int-string digit limit return defined HTTP statuses, not 500.
+    huge = "9" * 5000
+    zeros = "0" * 5000
+    huge_start = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes={huge}-"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert huge_start.status_code == 416
+    assert huge_start["Content-Range"] == f"bytes */{len(payload)}"
+
+    huge_end = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes=0-{huge}"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert huge_end.status_code == 206
+    assert huge_end["Content-Range"] == f"bytes 0-{len(payload) - 1}/{len(payload)}"
+    assert b"".join(huge_end.streaming_content) == payload
+
+    huge_suffix = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes=-{huge}"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert huge_suffix.status_code == 206
+    assert huge_suffix["Content-Range"] == f"bytes 0-{len(payload) - 1}/{len(payload)}"
+    assert b"".join(huge_suffix.streaming_content) == payload
+
+    zero_suffix = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes=-{zeros}"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert zero_suffix.status_code == 416
+
+    zero_start = serve_public_media(
+        rf.get("/media/videos/clip.mp4", HTTP_RANGE=f"bytes={zeros}-3"),
+        "videos/clip.mp4",
+        tmp_path,
+    )
+    assert zero_start.status_code == 206
+    assert b"".join(zero_start.streaming_content) == b"0123"
+
     # Range requests never bypass the legacy suppliers/ block.
     with pytest.raises(Http404):
         serve_public_media(

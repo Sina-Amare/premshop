@@ -80,6 +80,16 @@ _BYTE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _RANGE_CHUNK_SIZE = 64 * 1024
 
 
+def _parse_range_int(digits: str, cap: int) -> int:
+    """Parse a non-negative byte offset, clamping huge values below Python's digit limit."""
+    trimmed = digits.lstrip("0")
+    if not trimmed:
+        return 0
+    if len(trimmed) > len(str(cap)):
+        return cap
+    return min(int(trimmed), cap)
+
+
 def _iter_file_range(path: Path, start: int, length: int) -> Iterator[bytes]:
     with path.open("rb") as handle:
         handle.seek(start)
@@ -122,7 +132,7 @@ def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase
         return response
 
     if not start_s:
-        suffix = int(end_s)
+        suffix = _parse_range_int(end_s, file_size)
         if suffix == 0:
             response = HttpResponse(status=416)
             response["Content-Range"] = f"bytes */{file_size}"
@@ -131,14 +141,13 @@ def _serve_byte_range(request: HttpRequest, candidate: Path) -> HttpResponseBase
         start = max(file_size - suffix, 0)
         end = file_size - 1
     else:
-        start = int(start_s)
-        end = int(end_s) if end_s else file_size - 1
+        start = _parse_range_int(start_s, file_size)
+        end = _parse_range_int(end_s, file_size - 1) if end_s else file_size - 1
         if start >= file_size or end < start:
             response = HttpResponse(status=416)
             response["Content-Range"] = f"bytes */{file_size}"
             response["Accept-Ranges"] = "bytes"
             return response
-        end = min(end, file_size - 1)
 
     length = end - start + 1
     content_type, encoding = mimetypes.guess_type(str(candidate))
