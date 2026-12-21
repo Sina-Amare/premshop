@@ -1,0 +1,312 @@
+{% extends "admin/base_site.html" %}
+{% load i18n fa static %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
+{% block content %}
+{{ supplier_i18n|json_script:"supplier-i18n" }}
+<div class="supplier-page watch-page">
+  {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
+
+  <section class="supplier-head-card" aria-labelledby="watch-overview-title">
+    <div class="supplier-head-top">
+      <div class="supplier-head-meta">
+        <div class="supplier-title-row">
+          <h2 id="watch-overview-title">{% translate "پایش تأمین و قیمت‌گذاری پلن‌ها" %}</h2>
+          {% if settings_row.watch_enabled %}
+            <span class="panel-pill" data-tone="done">{% translate "پایش زمان‌بندی‌شده فعال" %}</span>
+          {% else %}
+            <span class="panel-pill" data-tone="neutral">{% translate "پایش زمان‌بندی‌شده متوقف" %}</span>
+          {% endif %}
+          {% if telegram_configured %}
+            <span class="panel-pill" data-tone="done">{% translate "کانال تلگرام اپراتور متصل" %}</span>
+          {% else %}
+            <span class="panel-pill" data-tone="attention">{% translate "تلگرام اپراتور تنظیم نشده" %}</span>
+          {% endif %}
+        </div>
+        <p class="supplier-disclosure">
+          {% translate "پایش فقط وضعیت تأمین‌کننده‌های متصل را می‌خواند و هشدار می‌دهد. هیچ قیمت، موجودی یا وضعیت فروشی بدون تأیید شما در پنل تغییر نمی‌کند." %}
+        </p>
+      </div>
+      <div class="supplier-head-actions">
+        <form method="post" action="{{ watch_settings_url }}" class="supplier-refresh-form">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ return_url }}">
+          {% if settings_row.watch_enabled %}
+            <input type="hidden" name="watch_action" value="pause">
+            <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "توقف پایش زمان‌بندی‌شده" %}</button>
+          {% else %}
+            <input type="hidden" name="watch_action" value="resume">
+            <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "فعال‌کردن پایش زمان‌بندی‌شده" %}</button>
+          {% endif %}
+        </form>
+      </div>
+    </div>
+
+    <dl class="supplier-stats">
+      <div class="supplier-stat-card">
+        <dt>{% translate "پلن‌های متصل" %}</dt>
+        <dd>{{ total_linked_plans|panel_digits }}</dd>
+      </div>
+      <div class="supplier-stat-card supplier-stat-card--info">
+        <dt>{% translate "نیازمند بررسی" %}</dt>
+        <dd class="supplier-stat--info">{{ attention_count|panel_digits }}</dd>
+      </div>
+      <div class="supplier-stat-card supplier-stat-card--out">
+        <dt>{% translate "زیان پیش از کد تخفیف" %}</dt>
+        <dd class="supplier-stat--out">{{ below_cost_count|panel_digits }}</dd>
+      </div>
+      <div class="supplier-stat-card">
+        <dt>{% translate "هشدارهای بررسی‌نشده" %}</dt>
+        <dd>{{ unread_alerts|panel_digits }}</dd>
+      </div>
+    </dl>
+
+    <div class="watch-settings-grid">
+      <form method="post" action="{{ watch_settings_url }}" class="watch-settings-form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ return_url }}">
+        <input type="hidden" name="watch_action" value="save">
+        <div class="watch-settings-fields">
+          <div class="supplier-filter-field">
+            <label for="watch-interval">{% translate "بازه‌ی پایش (دقیقه)" %}</label>
+            <input
+              id="watch-interval"
+              name="watch_interval_minutes"
+              type="text"
+              dir="ltr"
+              inputmode="numeric"
+              value="{{ settings_row.watch_interval_minutes }}"
+            >
+          </div>
+          <div class="supplier-filter-field">
+            <label for="watch-hike-pct">{% translate "هشدار افزایش قیمت (درصد)" %}</label>
+            <input
+              id="watch-hike-pct"
+              name="price_alert_threshold_percent"
+              type="text"
+              dir="ltr"
+              inputmode="numeric"
+              value="{{ settings_row.price_alert_threshold_percent }}"
+            >
+          </div>
+          <div class="supplier-filter-field">
+            <label for="watch-drop-pct">{% translate "هشدار کاهش قیمت (درصد)" %}</label>
+            <input
+              id="watch-drop-pct"
+              name="price_drop_alert_threshold_percent"
+              type="text"
+              dir="ltr"
+              inputmode="numeric"
+              value="{{ settings_row.price_drop_alert_threshold_percent }}"
+            >
+          </div>
+          <div class="watch-checkbox-field">
+            <label class="watch-check-label" for="watch-enabled-box">
+              <input
+                id="watch-enabled-box"
+                type="checkbox"
+                name="watch_enabled"
+                {% if settings_row.watch_enabled %}checked{% endif %}
+              >
+              <span>{% translate "پایش زمان‌بندی‌شده روشن باشد" %}</span>
+            </label>
+          </div>
+          <div class="watch-settings-submit">
+            <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره‌ی تنظیمات پایش" %}</button>
+          </div>
+        </div>
+      </form>
+
+      <form method="post" action="{{ rate_url }}" class="supplier-rate-bar" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ return_url }}">
+        <div class="supplier-rate-field">
+          <label for="supplier-usdt-rate">{% translate "نرخ مشترک تتر (تومان)" %}</label>
+          <div class="supplier-rate-controls">
+            <input
+              id="supplier-usdt-rate"
+              name="usdt_rate"
+              type="text"
+              dir="ltr"
+              inputmode="numeric"
+              autocomplete="off"
+              value="{{ rate_input_value }}"
+              placeholder="95,000"
+              aria-describedby="supplier-rate-hint"
+            >
+            <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "ذخیره‌ی نرخ مشترک" %}</button>
+          </div>
+          <p id="supplier-rate-hint" class="supplier-rate-hint" data-rate-status aria-live="polite">
+            {% translate "تغییر نرخ تتر تخمین هزینه‌ها را همان لحظه به‌روز می‌کند ولی قیمت تأییدشده‌ی پلن‌ها را تغییر نمی‌دهد." %}
+          </p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="supplier-controls" aria-labelledby="watch-plans-heading">
+    <div class="watch-section-head">
+      <h3 id="watch-plans-heading">{% translate "پلن‌های متصل به تأمین‌کننده" %}</h3>
+      <nav class="supplier-sections" aria-label='{% translate "فیلتر پلن‌های متصل" %}'>
+        {% for tab in filter_tabs %}
+          <a
+            href="{{ tab.href }}"
+            class="supplier-section-pill"
+            {% if tab.active %}aria-current="true"{% endif %}
+          >{{ tab.label }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+
+    {% if plan_rows %}
+      <div class="watch-plan-list">
+        {% for row in plan_rows %}
+          <article class="supplier-item watch-plan-card">
+            <div class="watch-plan-card__main">
+              <div class="watch-plan-card__id">
+                <div class="watch-plan-card__title-row">
+                  <h4>{{ row.product.name }} · {{ row.plan.title }}</h4>
+                  <span class="supplier-chip">{{ row.product.get_status_display }}</span>
+                  {% if not row.plan.is_available %}
+                    <span class="panel-pill" data-tone="neutral">{% translate "فروش متوقف" %}</span>
+                  {% endif %}
+                </div>
+                <div class="watch-badge-row">
+                  <span class="panel-pill" data-tone="{{ row.supply_tone }}">{{ row.supply_label }}</span>
+                  <span class="panel-pill" data-tone="{{ row.primary_reading_tone }}">
+                    {% translate "اصلی" %}: {{ row.primary_supplier_label }} · {{ row.primary_reading_label }}
+                  </span>
+                  {% if row.primary_wallet_warning %}
+                    <span class="panel-pill" data-tone="attention">{% translate "خطای بررسی کیف پول" %}</span>
+                  {% endif %}
+                  {% if row.backup_total %}
+                    <span class="supplier-chip">
+                      {% blocktranslate with ready=row.ready_backup_count|panel_digits total=row.backup_total|panel_digits %}جایگزین آماده: {{ ready }} از {{ total }}{% endblocktranslate %}
+                    </span>
+                  {% endif %}
+                </div>
+                {% if row.supply.blocking_summary %}
+                  <p class="watch-blocker-text">{{ row.supply.blocking_summary }}</p>
+                {% endif %}
+              </div>
+
+              <div class="watch-plan-card__prices">
+                <div class="watch-price-kv">
+                  <span class="supplier-toman-label">{% translate "قیمت فعلی (پیش از کد تخفیف)" %}</span>
+                  <strong class="supplier-toman">{{ row.pre_code_display }}</strong>
+                  {% if row.margin.promo_active %}
+                    <span class="supplier-sold">{% translate "لیست" %}: {{ row.sale_price_display }}</span>
+                  {% endif %}
+                </div>
+                <div class="watch-price-kv">
+                  <span class="supplier-toman-label">{% translate "هزینه‌ی تخمینی تأمین" %}</span>
+                  <strong class="supplier-toman">{{ row.estimated_cost_display }}</strong>
+                  {% if row.driving_quote_display %}
+                    <span class="supplier-sold" dir="ltr">{{ row.driving_quote_display }} · {{ row.driving_supplier_label }}</span>
+                  {% else %}
+                    <span class="supplier-sold">{% translate "تأییدشده" %}: {{ row.cost_price_display }}</span>
+                  {% endif %}
+                </div>
+                <div class="watch-price-kv">
+                  <span class="supplier-toman-label">{% translate "سود پیش از کد تخفیف" %}</span>
+                  <span class="panel-pill" data-tone="{{ row.margin_tone }}">
+                    {% if row.margin.margin_toman is not None %}
+                      {% if row.margin_is_loss %}
+                        {% translate "زیان" %} {{ row.margin_toman_display }}
+                      {% else %}
+                        {{ row.margin_toman_display }}
+                      {% endif %}
+                    {% else %}
+                      {{ row.margin_label }}
+                    {% endif %}
+                  </span>
+                  {% if row.has_discount_risk %}
+                    <span class="panel-pill" data-tone="attention">{% translate "هشدار کد تخفیف" %}</span>
+                  {% endif %}
+                </div>
+              </div>
+
+              <div class="watch-plan-card__actions">
+                <a href="{{ row.plan_url }}" class="supplier-btn supplier-btn--primary">{% translate "بررسی و قیمت‌گذاری" %}</a>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="supplier-empty">
+        <p>{% translate "در این فیلتر پلن متصلی وجود ندارد. یکی از پلن‌های فروشگاه را زیر همین بخش باز کنید تا تأمین‌کننده‌ی اصلی و جایگزین به آن وصل کنید." %}</p>
+      </div>
+    {% endif %}
+
+    {% if available_plans %}
+      <details class="supplier-details watch-quick-open">
+        <summary>{% translate "باز کردن پلن دیگر برای اتصال تأمین‌کننده" %}</summary>
+        <div class="watch-quick-open__list">
+          {% for p in available_plans %}
+            <a
+              href="{% url 'admin:catalog_product_supplier_watch_plan' plan_id=p.pk %}"
+              class="supplier-chip watch-plan-link"
+            >{{ p.product.name }} · {{ p.title }}</a>
+          {% endfor %}
+        </div>
+      </details>
+    {% endif %}
+  </section>
+
+  <section class="supplier-controls" aria-labelledby="watch-alerts-heading">
+    <div class="watch-section-head">
+      <h3 id="watch-alerts-heading">{% translate "هشدارهای اخیر اپراتور" %}</h3>
+    </div>
+
+    {% if recent_alerts %}
+      <div class="watch-alert-list">
+        {% for entry in recent_alerts %}
+          <article class="supplier-change-row watch-alert-row">
+            <div class="watch-alert-row__meta">
+              <div class="watch-badge-row">
+                <span class="panel-pill" data-tone="{{ entry.severity_tone }}">{{ entry.severity_label }}</span>
+                <span class="panel-pill" data-tone="{{ entry.status_tone }}">{{ entry.status_label }}</span>
+                {% if entry.alert.delivery_uncertain %}
+                  <span class="panel-pill" data-tone="attention">{% translate "تأیید ارسال قبلی نامطمئن" %}</span>
+                {% endif %}
+                {% if entry.alert.acknowledged_at %}
+                  <span class="supplier-chip">{% translate "بررسی‌شده" %}</span>
+                {% endif %}
+              </div>
+              <h4 class="watch-alert-row__title">{{ entry.alert.title }}</h4>
+              <p class="supplier-sold">
+                {{ entry.created_display }}
+                · {% translate "تلاش ارسال" %}: {{ entry.alert.total_attempts|panel_digits }}
+                {% if entry.alert.last_error %} · <span dir="ltr">{{ entry.alert.last_error }}</span>{% endif %}
+              </p>
+            </div>
+            <div class="watch-alert-row__actions">
+              {% if entry.plan_url %}
+                <a href="{{ entry.plan_url }}" class="supplier-btn supplier-btn--secondary">{% translate "صفحه‌ی پلن" %}</a>
+              {% endif %}
+              {% if entry.can_retry %}
+                <form method="post" action="{{ entry.retry_url }}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ return_url }}">
+                  <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "ارسال مجدد" %}</button>
+                </form>
+              {% endif %}
+              {% if not entry.alert.acknowledged_at %}
+                <form method="post" action="{{ entry.ack_url }}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ return_url }}">
+                  <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "تأیید مشاهده" %}</button>
+                </form>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="supplier-empty">
+        <p>{% translate "هنوز هشداری ثبت نشده است." %}</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

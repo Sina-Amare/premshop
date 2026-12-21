@@ -280,6 +280,12 @@ def _supplier_nav_tabs(active: str) -> list[dict[str, Any]]:
             "href": reverse("admin:catalog_product_supplier_changes"),
             "active": active == "changes",
         },
+        {
+            "key": "watch",
+            "label": _("پایش و قیمت‌گذاری"),
+            "href": reverse("admin:catalog_product_supplier_watch"),
+            "active": active == "watch",
+        },
     ]
 
 

@@ -1,0 +1,1096 @@
+"""Acceptance, concurrency, security, discount, and migration tests for supplier watch."""
+
+from __future__ import annotations
+
+import threading
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from django.contrib.admin.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.db import close_old_connections, connection, connections, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.catalog import supplier_feed, supplier_watch
+from apps.catalog.models import (
+    Category,
+    Plan,
+    PlanSupplierLink,
+    PlanWatchState,
+    Product,
+    ProductSection,
+    SupplierAlert,
+    SupplierItem,
+    SupplierRefreshJob,
+    SupplierSnapshot,
+)
+from apps.core import telegram
+from apps.orders import services as order_services
+from apps.orders.models import DiscountCode
+from apps.orders.services import OrderLine
+
+
+@pytest.fixture
+def owner_user(db: Any) -> User:
+    return User.objects.create_superuser(phone="+989120000001")
+
+
+@pytest.fixture
+def staff_user(db: Any) -> User:
+    return User.objects.create_user(phone="+989120000002", is_staff=True)
+
+
+def _make_plan(
+    *,
+    slug: str = "chatgpt-plus-watch",
+    status: str = Product.Status.ACTIVE,
+    delivery_type: str = Product.DeliveryType.READY_ACCOUNT,
+    warranty: str = Product.Warranty.DAYS_28,
+    max_quantity: int = 1,
+    cost_price: int = 2_000_000,
+    sale_price: int = 3_800_000,
+    promo_price: int | None = None,
+    promo_starts_at: Any = None,
+    promo_ends_at: Any = None,
+    input_type: str = Plan.InputType.NONE,
+    telegram_required: bool = False,
+) -> Plan:
+    category, _ = Category.objects.get_or_create(slug="ai-watch", defaults={"name": "هوش مصنوعی"})
+    product = Product.objects.create(
+        category=category,
+        name="ChatGPT Plus",
+        slug=slug,
+        short_description="دسترسی به مدل‌های پیشرفته و کدنویسی با Codex.",
+        usage_notes="- این پلن اکانت آماده است.",
+        refund_note="در صورت از دسترس خارج شدن، روزهای باقی‌مانده برگردانده می‌شود.",
+        delivery_type=delivery_type,
+        warranty=warranty,
+        status=status,
+    )
+    ProductSection.objects.create(
+        product=product,
+        kind=ProductSection.Kind.INCLUDES,
+        title="کدنویسی با Codex",
+        body="سهمیه‌ی استفاده از Codex فعال است.",
+        sort_order=1,
+    )
+    return Plan.objects.create(
+        product=product,
+        title="۱ ماهه",
+        duration_days=30,
+        cost_price=Decimal(cost_price),
+        sale_price=Decimal(sale_price),
+        promo_price=Decimal(promo_price) if promo_price is not None else None,
+        promo_starts_at=promo_starts_at,
+        promo_ends_at=promo_ends_at,
+        max_quantity=max_quantity,
+        input_type=input_type,
+        telegram_required=telegram_required,
+        requires_customer_input=input_type != Plan.InputType.NONE,
+    )
+
+
+def _make_supplier_and_item(
+    *,
+    key: str = "sup_a",
+    product_id: str = "offer-1",
+    name: str = "ChatGPT Plus 1M (28D warranty)",
+    description: str = "Full 28D warranty. Use Codex freely.",
+    price: str = "6.8200",
+    currency: str = "USD",
+    usd_price: str | None = "6.8200",
+    stock_status: str = "in_stock",
+    available: int | None = 10,
+    min_quantity: int = 1,
+    max_quantity: int | None = None,
+    product_type: str = "account",
+    warranty_bucket: str = "days_28_plus",
+    warranty_min_days: int | None = 28,
+    catalog_mode: str = SupplierSnapshot.CatalogMode.FULL,
+    fetched_at: Any = "now",
+    last_error_code: str = "",
+    wallet_error_code: str = "",
+    stock_inferred_oos: bool = False,
+    is_active: bool = True,
+    purchase_requirements: dict[str, Any] | None = None,
+) -> tuple[SupplierSnapshot, SupplierItem]:
+    ts = timezone.now() if fetched_at == "now" else fetched_at
+    snap, _ = SupplierSnapshot.objects.update_or_create(
+        key=key,
+        defaults={
+            "display_name": f"Supplier {key}",
+            "catalog_mode": catalog_mode,
+            "currency": currency,
+            "fetched_at": ts,
+            "last_error_code": last_error_code,
+            "wallet_error_code": wallet_error_code,
+            "item_count": 10,
+        },
+    )
+    item = SupplierItem.objects.create(
+        supplier=snap,
+        product_id=product_id,
+        is_active=is_active,
+        name=name,
+        description=description,
+        price_amount=Decimal(price),
+        price_currency=currency,
+        usd_equivalent_price=Decimal(usd_price) if usd_price is not None else None,
+        stock_status=stock_status,
+        available=available,
+        stock_inferred_oos=stock_inferred_oos,
+        min_quantity=min_quantity,
+        max_quantity=max_quantity,
+        product_type=product_type,
+        warranty_bucket=warranty_bucket,
+        warranty_min_days=warranty_min_days,
+        purchase_requirements=purchase_requirements or {},
+    )
+    return snap, item
+
+
+@pytest.mark.django_db
+def test_five_distinct_offer_readings_and_kali_wallet_timeout_parity() -> None:
+    now = timezone.now()
+    _, in_stock = _make_supplier_and_item(key="s1", product_id="p1", available=87)
+    r1 = supplier_watch.classify_offer_reading(
+        in_stock, in_stock.supplier, watch_interval_minutes=15, now=now
+    )
+    assert r1.state == "fresh_in_stock" and not r1.has_wallet_warning
+
+    # Kali job 252 scenario: catalog succeeded, wallet balance timed out.
+    _, kali = _make_supplier_and_item(
+        key="kali", product_id="p2", available=368, wallet_error_code="timeout"
+    )
+    r_kali = supplier_watch.classify_offer_reading(
+        kali, kali.supplier, watch_interval_minutes=15, now=now
+    )
+    assert r_kali.state == "fresh_in_stock"
+    assert r_kali.has_wallet_warning is True
+    assert r_kali.wallet_error_code == "timeout"
+
+    _, manual = _make_supplier_and_item(
+        key="s_man", product_id="p3", stock_status="manual", available=None
+    )
+    assert (
+        supplier_watch.classify_offer_reading(
+            manual, manual.supplier, watch_interval_minutes=15, now=now
+        ).state
+        == "fresh_manual"
+    )
+
+    _, oos = _make_supplier_and_item(
+        key="s_oos", product_id="p4", stock_status="out_of_stock", available=0
+    )
+    assert (
+        supplier_watch.classify_offer_reading(
+            oos, oos.supplier, watch_interval_minutes=15, now=now
+        ).state
+        == "confirmed_oos"
+    )
+
+    _, inferred = _make_supplier_and_item(
+        key="s_inf",
+        product_id="p5",
+        catalog_mode=SupplierSnapshot.CatalogMode.IN_STOCK_ONLY,
+        stock_status="out_of_stock",
+        available=0,
+        stock_inferred_oos=True,
+    )
+    assert (
+        supplier_watch.classify_offer_reading(
+            inferred, inferred.supplier, watch_interval_minutes=15, now=now
+        ).state
+        == "inferred_oos"
+    )
+
+    _, cat_timeout = _make_supplier_and_item(
+        key="s_err", product_id="p6", available=40, last_error_code="timeout"
+    )
+    r_err = supplier_watch.classify_offer_reading(
+        cat_timeout, cat_timeout.supplier, watch_interval_minutes=15, now=now
+    )
+    assert r_err.state == "unknown" and r_err.freshness == "unverified"
+
+    _, stale = _make_supplier_and_item(
+        key="s_stale", product_id="p7", available=40, fetched_at=now - timedelta(minutes=46)
+    )
+    r_stale = supplier_watch.classify_offer_reading(
+        stale, stale.supplier, watch_interval_minutes=15, now=now
+    )
+    assert r_stale.state == "unknown" and r_stale.freshness == "stale"
+
+
+@pytest.mark.django_db
+def test_uniform_usability_rule_margin_driving_and_bidirectional_invalidation(
+    owner_user: User,
+) -> None:
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(max_quantity=3, sale_price=3_800_000)
+    _, primary_item = _make_supplier_and_item(key="sup_p", product_id="o_p", available=5)
+    link_p = supplier_watch.add_plan_link(plan.pk, primary_item.pk)
+
+    # 1. Unverified primary with fresh stock -> unusable, margin unknown!
+    links = [PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link_p.pk)]
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.supply_state == PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+    assert supply.margin_driving_eval is None
+    margin = supplier_watch.evaluate_plan_margin(
+        plan, supply.margin_driving_eval, usdt_rate_toman=290_000
+    )
+    assert margin.margin_state == PlanWatchState.MarginState.UNKNOWN
+    assert margin.estimated_cost is None
+
+    # Verify primary -> now usable and drives margin.
+    supplier_watch.verify_plan_link(link_p.pk, user=owner_user, note="Verified")
+    links = [PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link_p.pk)]
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.supply_state == PlanWatchState.SupplyState.PRIMARY_USABLE
+    assert supply.margin_driving_eval is not None
+
+    # 2. Insufficient quantity (available=2 < plan.max_quantity=3) with no ready backup.
+    primary_item.available = 2
+    primary_item.save(update_fields=["available"])
+    links = [PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link_p.pk)]
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.supply_state == PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+    assert "insufficient_quantity" in supply.primary_eval.reasons  # type: ignore[union-attr]
+    assert supply.margin_driving_eval is None
+
+    # 3. Supplier offer with min_quantity=2 (when customer can buy 1) -> refused & unusable.
+    _, min2_item = _make_supplier_and_item(
+        key="sup_min2", product_id="o_min2", available=20, min_quantity=2
+    )
+    link_min2 = supplier_watch.add_plan_link(plan.pk, min2_item.pk)
+    with pytest.raises(supplier_watch.WatchServiceError) as exc_info:
+        supplier_watch.verify_plan_link(link_min2.pk, user=owner_user)
+    assert exc_info.value.code == "incompatible_min_quantity"
+    supplier_watch.remove_plan_link(link_min2.pk)
+
+    # 4. Primary OOS + Backup unknown (catalog timeout) -> no_confirmed_backup, NOT all_supply_oos!
+    primary_item.stock_status = "out_of_stock"
+    primary_item.available = 0
+    primary_item.save(update_fields=["stock_status", "available"])
+    sup_b, backup_item = _make_supplier_and_item(
+        key="sup_b", product_id="o_b", price="11.5000", usd_price="11.5000", available=10
+    )
+    link_b = supplier_watch.add_plan_link(plan.pk, backup_item.pk)
+    supplier_watch.verify_plan_link(link_b.pk, user=owner_user)
+    sup_b.last_error_code = "timeout"
+    sup_b.save(update_fields=["last_error_code"])
+
+    links = list(
+        PlanSupplierLink.objects.select_related("supplier_item__supplier")
+        .filter(plan=plan)
+        .order_by("priority")
+    )
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.supply_state == PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+    assert supply.supply_state != PlanWatchState.SupplyState.ALL_SUPPLY_OOS
+
+    # 5. Controlled ready-backup failover: backup clears timeout -> backup ready & drives margin!
+    sup_b.last_error_code = ""
+    sup_b.fetched_at = timezone.now()
+    sup_b.save(update_fields=["last_error_code", "fetched_at"])
+    links = list(
+        PlanSupplierLink.objects.select_related("supplier_item__supplier")
+        .filter(plan=plan)
+        .order_by("priority")
+    )
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.supply_state == PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY
+    assert supply.margin_driving_eval is not None
+    assert supply.margin_driving_eval.link.pk == link_b.pk
+    margin = supplier_watch.evaluate_plan_margin(
+        plan, supply.margin_driving_eval, usdt_rate_toman=290_000
+    )
+    assert margin.estimated_cost == 3_335_000
+    assert margin.driving_role == "backup"
+
+    # 6. Bidirectional invalidation: supplier description change AND shop promise change.
+    backup_item.description = "Changed to 24H warranty only"
+    backup_item.save(update_fields=["description"])
+    links = list(
+        PlanSupplierLink.objects.select_related("supplier_item__supplier")
+        .filter(plan=plan)
+        .order_by("priority")
+    )
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.link_evals[1].verification_status == "offer_drifted"
+    assert not supply.link_evals[1].usable
+
+    # Re-verify backup, then edit shop Product warranty -> promise_drifted!
+    supplier_watch.verify_plan_link(link_b.pk, user=owner_user)
+    plan.product.warranty = Product.Warranty.FULL_PERIOD
+    plan.product.save(update_fields=["warranty"])
+    plan.refresh_from_db()
+    links = list(
+        PlanSupplierLink.objects.select_related("supplier_item__supplier")
+        .filter(plan=plan)
+        .order_by("priority")
+    )
+    supply = supplier_watch.evaluate_plan_supply(plan, links, watch_interval_minutes=15)
+    assert supply.link_evals[1].verification_status == "promise_drifted"
+    assert not supply.link_evals[1].usable
+
+
+@pytest.mark.django_db
+def test_checkout_exact_discount_analysis_and_cart_dependent_warning(owner_user: User) -> None:
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan_a = _make_plan(slug="item-a", cost_price=800_000, sale_price=1_000_000)
+    plan_b = _make_plan(slug="item-b", cost_price=500_000, sale_price=1_000_000)
+    _, item_a = _make_supplier_and_item(
+        key="sup_da", product_id="oa", price="3.0000", usd_price="3.0000"
+    )
+    lnk = supplier_watch.add_plan_link(plan_a.pk, item_a.pk)
+    supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
+
+    # 900,000 fixed code scoped ONLY to plan_a's product with min_order_amount=2,000,000.
+    scoped_code = DiscountCode.objects.create(
+        code="FIX900K",
+        kind=DiscountCode.Kind.FIXED,
+        value=Decimal(900_000),
+        scope=DiscountCode.Scope.SELECTED,
+        min_order_amount=Decimal(2_000_000),
+        is_active=True,
+    )
+    scoped_code.products.add(plan_a.product)
+
+    # Also a 20% global code with no minimum -> applies to concrete 1-unit cart (800,000 < 870,000 cost).
+    DiscountCode.objects.create(
+        code="ALL20",
+        kind=DiscountCode.Kind.PERCENT,
+        value=Decimal(20),
+        scope=DiscountCode.Scope.ALL,
+        is_active=True,
+    )
+
+    # Verify checkout allocates ALL 900,000 to item_a in a 2-item cart -> 100,000 payable for item_a!
+    buyer = User.objects.create_user(phone="+989120000099")
+    quote = order_services.quote_order(
+        user=buyer,
+        lines=[OrderLine(plan=plan_a, quantity=1), OrderLine(plan=plan_b, quantity=1)],
+        discount_code="FIX900K",
+    )
+    assert quote.subtotal == Decimal(2_000_000)
+    assert quote.discount == Decimal(900_000)
+    shares = order_services.discount_shares({1: Decimal(1_000_000)}, quote.discount)
+    assert Decimal(1_000_000) - shares[1] == Decimal(100_000)
+
+    # Margin evaluation reports exact 800,000 net price for ALL20 (1-unit cart) and panel warning ONLY for FIX900K.
+    links = [PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=lnk.pk)]
+    supply = supplier_watch.evaluate_plan_supply(plan_a, links, watch_interval_minutes=15, now=now)
+    margin = supplier_watch.evaluate_plan_margin(
+        plan_a, supply.margin_driving_eval, usdt_rate_toman=290_000, at=now
+    )
+    assert margin.estimated_cost == 870_000
+    assert (
+        margin.margin_state == PlanWatchState.MarginState.HEALTHY
+    )  # pre-code 1,000,000 >= 870,000
+    assert [c.code for c in margin.single_unit_codes] == ["ALL20"]
+    assert margin.single_unit_codes[0].net_price == Decimal(800_000)
+    assert margin.single_unit_codes[0].below_cost is True
+    assert margin.single_unit_codes[0].loss_amount == Decimal(70_000)
+    assert [w.code for w in margin.cart_dependent_warnings] == ["FIX900K"]
+
+
+@pytest.mark.django_db
+def test_price_approval_staleness_freshness_cutoff_demotion_and_audit(owner_user: User) -> None:
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(
+        slug="approve-plan",
+        cost_price=2_000_000,
+        sale_price=3_800_000,
+        promo_price=2_500_000,
+    )
+    sup, item = _make_supplier_and_item(
+        key="sup_ap",
+        product_id="o_ap",
+        price="9.0000",
+        usd_price="9.0000",
+        fetched_at=now - timedelta(minutes=44),
+    )
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    link = supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+
+    # 1. Quote aged past 45m freshness cutoff after form open -> rejected with quote_stale!
+    token_44m = supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now)
+    with pytest.raises(supplier_watch.StaleApprovalError) as stale_exc:
+        supplier_watch.apply_supplier_price_approval(
+            token=token_44m,
+            user=owner_user,
+            new_cost_price=Decimal(2_610_000),
+            new_sale_price=Decimal(3_900_000),
+            promo_action="clear",
+            now=now + timedelta(minutes=2),
+        )
+    assert stale_exc.value.code == "quote_stale"
+    plan.refresh_from_db()
+    assert plan.sale_price == Decimal(3_800_000)
+
+    # Refresh timestamp to `now` for remaining checks.
+    sup.fetched_at = now
+    sup.save(update_fields=["fetched_at"])
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+    token = supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now)
+
+    # 2. Keeping an active promo_price (2,500,000) below new_cost_price (2,610,000) refused without confirm_loss!
+    with pytest.raises(supplier_watch.ApprovalValidationError) as loss_exc:
+        supplier_watch.apply_supplier_price_approval(
+            token=token,
+            user=owner_user,
+            new_cost_price=Decimal(2_610_000),
+            new_sale_price=Decimal(3_900_000),
+            promo_action="keep",
+            confirm_loss=False,
+            now=now,
+        )
+    assert loss_exc.value.code == "loss_confirmation_required"
+
+    # 3. Link demoted after form open -> rejected with link_demoted!
+    _, item2 = _make_supplier_and_item(
+        key="sup_ap2", product_id="o_ap2", price="8.5000", usd_price="8.5000"
+    )
+    link2 = supplier_watch.add_plan_link(plan.pk, item2.pk)
+    supplier_watch.verify_plan_link(link2.pk, user=owner_user)
+    supplier_watch.set_primary_link(link2.pk)  # link is now priority=2!
+    with pytest.raises(supplier_watch.StaleApprovalError) as demote_exc:
+        supplier_watch.apply_supplier_price_approval(
+            token=token,
+            user=owner_user,
+            new_cost_price=Decimal(2_610_000),
+            new_sale_price=Decimal(3_900_000),
+            promo_action="clear",
+            now=now,
+        )
+    assert demote_exc.value.code == "link_demoted"
+
+    # Restore link as primary, test promise invalidation after form open -> rejected!
+    supplier_watch.set_primary_link(link.pk)
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+    token_fresh = supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now)
+    plan.product.usage_notes = "- شرط جدید اضافه شد."
+    plan.product.save(update_fields=["usage_notes"])
+    with pytest.raises(supplier_watch.StaleApprovalError) as inv_exc:
+        supplier_watch.apply_supplier_price_approval(
+            token=token_fresh,
+            user=owner_user,
+            new_cost_price=Decimal(2_610_000),
+            new_sale_price=Decimal(3_900_000),
+            promo_action="clear",
+            now=now,
+        )
+    assert inv_exc.value.code == "link_verification_invalidated"
+
+    # Re-verify and approve cleanly -> updates Plan and writes LogEntry on BOTH Plan and Product!
+    plan.refresh_from_db()
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+    valid_token = supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now)
+    res = supplier_watch.apply_supplier_price_approval(
+        token=valid_token,
+        user=owner_user,
+        new_cost_price=Decimal(2_610_000),
+        new_sale_price=Decimal(3_950_000),
+        promo_action="clear",
+        now=now,
+    )
+    assert res.plan.cost_price == Decimal(2_610_000)
+    assert res.plan.sale_price == Decimal(3_950_000)
+    assert res.plan.promo_price is None
+    assert res.plan.price_confirmed_at == now
+
+    plan_logs = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Plan), object_id=str(plan.pk)
+    )
+    prod_logs = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Product), object_id=str(plan.product_id)
+    )
+    assert plan_logs.count() == 1 and prod_logs.count() == 1
+    msg = plan_logs.first().change_message  # type: ignore[union-attr]
+    assert "sup_ap" in msg and "o_ap" in msg and "$9.00" in msg and "۲۹۰,۰۰۰" in msg
+
+
+@pytest.mark.django_db(transaction=True)
+def test_price_approval_locks_block_concurrent_rate_and_quote_updates(owner_user: User) -> None:
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(slug="race-plan", cost_price=2_000_000, sale_price=3_800_000)
+    _, item = _make_supplier_and_item(
+        key="sup_race", product_id="o_race", price="8.0000", usd_price="8.0000", fetched_at=now
+    )
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+    token = supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now)
+
+    in_before_save = threading.Event()
+    allow_commit = threading.Event()
+    rate_finished = threading.Event()
+
+    def pause_hook() -> None:
+        in_before_save.set()
+        assert allow_commit.wait(timeout=5)
+
+    def concurrent_rate_writer() -> None:
+        close_old_connections()
+        try:
+            assert in_before_save.wait(timeout=5)
+            supplier_feed.save_shared_usdt_rate(310_000)
+            rate_finished.set()
+        finally:
+            connections.close_all()
+
+    writer = threading.Thread(target=concurrent_rate_writer)
+    writer.start()
+    try:
+        # While approval holds locks 1 -> 2 -> 4 -> 5 -> 6 -> 7 before save, rate edit MUST block.
+        def release_soon() -> None:
+            assert in_before_save.wait(timeout=5)
+            # Confirm rate writer is blocked while approval holds locks.
+            assert not rate_finished.wait(timeout=0.25)
+            allow_commit.set()
+
+        releaser = threading.Thread(target=release_soon)
+        releaser.start()
+        res = supplier_watch.apply_supplier_price_approval(
+            token=token,
+            user=owner_user,
+            new_cost_price=Decimal(2_320_000),
+            new_sale_price=Decimal(3_900_000),
+            now=now,
+            before_save_hook=pause_hook,
+        )
+        releaser.join(timeout=5)
+    finally:
+        allow_commit.set()
+        writer.join(timeout=5)
+
+    assert res.estimated_cost == 2_320_000  # Approved against locked 290,000 rate
+    assert rate_finished.is_set()
+    assert supplier_feed.get_shared_usdt_rate() == 310_000
+
+
+@pytest.mark.django_db
+def test_alert_transitions_multi_supplier_dedupe_and_non_refresh_triggers(
+    owner_user: User, settings: Any
+) -> None:
+    settings.TELEGRAM_BOT_TOKEN = "123456:AAEtesttoken1234567890"  # noqa: S105
+    settings.OPERATOR_TELEGRAM_CHAT_ID = -1001234567890
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    supplier_watch.save_watch_settings(
+        watch_enabled=True,
+        watch_interval_minutes=15,
+        hike_threshold_percent=3,
+        drop_threshold_percent=5,
+    )
+
+    plan = _make_plan(
+        slug="alert-plan",
+        cost_price=2_000_000,
+        sale_price=3_500_000,
+        promo_price=2_950_000,
+        promo_starts_at=now + timedelta(minutes=10),
+    )
+    sup_a, item_a = _make_supplier_and_item(
+        key="sup_al_a", product_id="oa1", price="10.0000", usd_price="10.0000", fetched_at=now
+    )
+    sup_b, item_b = _make_supplier_and_item(
+        key="sup_al_b", product_id="ob1", price="10.0000", usd_price="10.0000", fetched_at=now
+    )
+    lnk_a = supplier_watch.add_plan_link(plan.pk, item_a.pk)
+    lnk_b = supplier_watch.add_plan_link(plan.pk, item_b.pk)
+    supplier_watch.verify_plan_link(lnk_a.pk, user=owner_user)
+    supplier_watch.verify_plan_link(lnk_b.pk, user=owner_user)
+    SupplierAlert.objects.all().delete()
+
+    # 1. Cumulative price move: +2% (no alert), then another +2% (= +4% >= 3%) -> ONE ringing hike!
+    item_a.price_amount = Decimal("10.2000")
+    item_a.usd_equivalent_price = Decimal("10.2000")
+    item_a.save(update_fields=["price_amount", "usd_equivalent_price"])
+    assert (
+        supplier_watch.evaluate_supplier_after_refresh(
+            sup_a, catalog_succeeded=True, error_code="", refresh_job=None, finished=now
+        )
+        == 0
+    )
+    item_a.price_amount = Decimal("10.4000")
+    item_a.usd_equivalent_price = Decimal("10.4000")
+    item_a.save(update_fields=["price_amount", "usd_equivalent_price"])
+    assert (
+        supplier_watch.evaluate_supplier_after_refresh(
+            sup_a, catalog_succeeded=True, error_code="", refresh_job=None, finished=now
+        )
+        == 1
+    )
+    hike_alert = SupplierAlert.objects.get(kind=SupplierAlert.Kind.PRICE_HIKE)
+    assert hike_alert.silent is False
+
+    # 2. Scheduled promo crosses promo_starts_at (2,950,000 < 10.40 * 290,000 = 3,016,000) WITH ZERO REFRESH!
+    created = supplier_watch.evaluate_periodic_watch_conditions(now=now + timedelta(minutes=11))
+    assert created == 1
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.BELOW_COST).count() == 1
+
+    # 3. FX edit pushes even sale_price below cost after promo cleared -> triggers immediately!
+    plan.promo_price = None
+    plan.promo_starts_at = None
+    plan.save(update_fields=["promo_price", "promo_starts_at"])
+    supplier_watch.evaluate_periodic_watch_conditions(
+        now=now + timedelta(minutes=12)
+    )  # back to healthy
+    SupplierAlert.objects.filter(kind=SupplierAlert.Kind.BELOW_COST).delete()
+    supplier_feed.save_shared_usdt_rate(360_000)  # 10.40 * 360,000 = 3,744,000 > 3,500,000
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.BELOW_COST).count() == 1
+
+    # 4. Two suppliers refreshing the SAME Plan in primary-OOS + backup-ready emit ONE supply episode alert!
+    SupplierAlert.objects.all().delete()
+    item_a.stock_status = "out_of_stock"
+    item_a.available = 0
+    item_a.save(update_fields=["stock_status", "available"])
+    c1 = supplier_watch.evaluate_supplier_after_refresh(
+        sup_a,
+        catalog_succeeded=True,
+        error_code="",
+        refresh_job=None,
+        finished=now + timedelta(minutes=13),
+    )
+    c2 = supplier_watch.evaluate_supplier_after_refresh(
+        sup_b,
+        catalog_succeeded=True,
+        error_code="",
+        refresh_job=None,
+        finished=now + timedelta(minutes=14),
+    )
+    assert c1 == 1 and c2 == 0
+    assert (
+        SupplierAlert.objects.filter(kind=SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY).count()
+        == 1
+    )
+
+    # 5. Stale feed (>45m) triggers supplier_stale without any refresh!
+    SupplierAlert.objects.all().delete()
+    sup_b.fetched_at = now - timedelta(minutes=50)
+    sup_b.save(update_fields=["fetched_at"])
+    supplier_watch.evaluate_periodic_watch_conditions(now=now)
+    assert (
+        SupplierAlert.objects.filter(kind=SupplierAlert.Kind.SUPPLIER_STALE, supplier=sup_b).count()
+        == 1
+    )
+
+    # 6. Two consecutive catalog failures emit ONE supplier_unverified; recovery emits silent supplier_recovered.
+    SupplierAlert.objects.all().delete()
+    sup_a.last_error_code = "timeout"
+    sup_a.save(update_fields=["last_error_code"])
+    supplier_watch.evaluate_supplier_after_refresh(
+        sup_a, catalog_succeeded=False, error_code="timeout", refresh_job=None, finished=now
+    )
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.SUPPLIER_UNVERIFIED).count() == 0
+    supplier_watch.evaluate_supplier_after_refresh(
+        sup_a,
+        catalog_succeeded=False,
+        error_code="timeout",
+        refresh_job=None,
+        finished=now + timedelta(minutes=15),
+    )
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.SUPPLIER_UNVERIFIED).count() == 1
+    # 3rd consecutive failure does NOT re-alert.
+    supplier_watch.evaluate_supplier_after_refresh(
+        sup_a,
+        catalog_succeeded=False,
+        error_code="timeout",
+        refresh_job=None,
+        finished=now + timedelta(minutes=30),
+    )
+    assert SupplierAlert.objects.filter(kind=SupplierAlert.Kind.SUPPLIER_UNVERIFIED).count() == 1
+    # Next catalog success emits one silent recovery.
+    sup_a.last_error_code = ""
+    sup_a.fetched_at = now + timedelta(minutes=45)
+    sup_a.save(update_fields=["last_error_code", "fetched_at"])
+    supplier_watch.evaluate_supplier_after_refresh(
+        sup_a,
+        catalog_succeeded=True,
+        error_code="",
+        refresh_job=None,
+        finished=now + timedelta(minutes=45),
+    )
+    rec = SupplierAlert.objects.get(kind=SupplierAlert.Kind.SUPPLIER_RECOVERED)
+    assert rec.silent is True
+
+
+@pytest.mark.django_db(transaction=True)
+def test_telegram_delivery_concurrency_attempt_token_fencing_and_ambiguous_retry(
+    monkeypatch: Any, settings: Any
+) -> None:
+    settings.TELEGRAM_BOT_TOKEN = "123456:AAEtesttoken1234567890"  # noqa: S105
+    settings.OPERATOR_TELEGRAM_CHAT_ID = -100999888777
+    now = timezone.now()
+    sup, _ = _make_supplier_and_item(key="sup_tg", product_id="otg")
+
+    # 1. Concurrent workers cannot claim the same due PENDING alert.
+    alert = SupplierAlert.objects.create(
+        dedupe_key="tg-concurrent-1",
+        kind=SupplierAlert.Kind.ALL_SUPPLY_OOS,
+        severity=SupplierAlert.Severity.URGENT,
+        silent=False,
+        supplier=sup,
+        title="همه‌ی تأمین‌کننده‌ها ناموجود",
+        body_html="<b>تست هم‌زمانی</b>",
+        status=SupplierAlert.Status.PENDING,
+        next_attempt_at=now,
+    )
+    calls: list[tuple[int, str, bool]] = []
+    call_lock = threading.Lock()
+    barrier = threading.Barrier(2)
+
+    def fake_send(chat_id: int, text: str, **kwargs: Any) -> dict[str, Any]:
+        with call_lock:
+            calls.append((chat_id, text, bool(kwargs.get("disable_notification"))))
+        return {"message_id": 101}
+
+    monkeypatch.setattr(telegram, "send_message", fake_send)
+
+    def worker_run() -> None:
+        close_old_connections()
+        try:
+            barrier.wait(timeout=5)
+            supplier_watch.deliver_due_supplier_alerts(now=now)
+        finally:
+            connections.close_all()
+
+    t1 = threading.Thread(target=worker_run)
+    t2 = threading.Thread(target=worker_run)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    alert.refresh_from_db()
+    assert len(calls) == 1
+    assert alert.status == SupplierAlert.Status.SENT
+    assert alert.telegram_message_id == 101
+
+    # 2. Reclaimed lease cannot be overwritten by a late worker, and retry includes resend prefix!
+    alert2 = SupplierAlert.objects.create(
+        dedupe_key="tg-reclaim-2",
+        kind=SupplierAlert.Kind.BELOW_COST,
+        severity=SupplierAlert.Severity.URGENT,
+        silent=False,
+        supplier=sup,
+        title="فروش زیر هزینه",
+        body_html="<b>متن اصلی هشدار</b>",
+        status=SupplierAlert.Status.PENDING,
+        next_attempt_at=now,
+    )
+    sent_texts: list[str] = []
+
+    def reclaim_during_worker_a(claimed_id: int, token_a: str) -> None:
+        # Simulate Worker A stalling past its 30s lease, reconcile reclaiming it, and Worker B completing SENT.
+        SupplierAlert.objects.filter(pk=claimed_id).update(lease_until=now - timedelta(seconds=1))
+        recovered = supplier_watch.reconcile_stalled_alerts(now=now)
+        assert recovered == 1
+        reclaimed = SupplierAlert.objects.get(pk=claimed_id)
+        assert reclaimed.delivery_uncertain is True
+        assert reclaimed.status == SupplierAlert.Status.PENDING
+
+        # Fast-forward next_attempt_at so Worker B claims T2 and delivers with resend prefix!
+        SupplierAlert.objects.filter(pk=claimed_id).update(next_attempt_at=now)
+        monkeypatch.setattr(
+            telegram,
+            "send_message",
+            lambda _cid, txt, **_kw: (sent_texts.append(txt), {"message_id": 202})[1],
+        )
+        assert supplier_watch.deliver_due_supplier_alerts(now=now) == 1
+
+        # Now restore a failing fake_send for late Worker A's Phase 2 completion.
+        def fail_send(*_a: Any, **_k: Any) -> Any:
+            raise telegram.TelegramError(502, uncertain=True)
+
+        monkeypatch.setattr(telegram, "send_message", fail_send)
+
+    supplier_watch.deliver_due_supplier_alerts(now=now, after_claim_hook=reclaim_during_worker_a)
+    alert2.refresh_from_db()
+    assert alert2.status == SupplierAlert.Status.SENT
+    assert alert2.telegram_message_id == 202
+    assert len(sent_texts) == 1
+    assert supplier_watch.RESEND_PREFIX_HTML in sent_texts[0]
+
+    # 3. Permanent 403 fast-fails; manual retry resets retry_attempts while preserving total_attempts.
+    alert3 = SupplierAlert.objects.create(
+        dedupe_key="tg-403-3",
+        kind=SupplierAlert.Kind.PRICE_HIKE,
+        severity=SupplierAlert.Severity.URGENT,
+        silent=False,
+        supplier=sup,
+        title="افزایش قیمت",
+        body_html="<b>تست ۴۰۳</b>",
+        status=SupplierAlert.Status.PENDING,
+        next_attempt_at=now,
+    )
+
+    def reject_403(*_a: Any, **_k: Any) -> Any:
+        raise telegram.TelegramError(403, uncertain=False)
+
+    monkeypatch.setattr(telegram, "send_message", reject_403)
+    supplier_watch.deliver_due_supplier_alerts(now=now)
+    alert3.refresh_from_db()
+    assert alert3.status == SupplierAlert.Status.FAILED
+    assert alert3.retry_attempts == 1 and alert3.total_attempts == 1
+
+    monkeypatch.setattr(telegram, "send_message", lambda *_a, **_k: {"message_id": 303})
+    supplier_watch.manual_retry_alert(alert3.pk)
+    alert3.refresh_from_db()
+    assert alert3.retry_attempts == 0 and alert3.total_attempts == 1
+    supplier_watch.deliver_due_supplier_alerts(now=timezone.now())
+    alert3.refresh_from_db()
+    assert alert3.status == SupplierAlert.Status.SENT
+    assert alert3.total_attempts == 2 and alert3.telegram_message_id == 303
+
+
+@pytest.mark.django_db
+def test_pause_cancels_queued_scheduled_jobs_and_keeps_draining_pending_alerts(
+    monkeypatch: Any, settings: Any
+) -> None:
+    settings.TELEGRAM_BOT_TOKEN = "123456:AAEtesttoken1234567890"  # noqa: S105
+    settings.OPERATOR_TELEGRAM_CHAT_ID = -100999888777
+    settings.SUPPLIER_PRODUCTS_URL = "https://supplier.example/v1/products"
+    settings.SUPPLIER_API_KEY = "secret-test-key"
+    settings.SUPPLIER_CONNECTIONS = {}
+    monkeypatch.setattr(
+        "apps.catalog.supplier_queue.execute_supplier_refresh_job", lambda _jid: None
+    )
+
+    plan = _make_plan(slug="pause-plan")
+    sup, item = _make_supplier_and_item(
+        key="primary",
+        product_id="op1",
+        fetched_at=timezone.now() - timedelta(minutes=20),
+    )
+    sup.last_attempted_at = timezone.now() - timedelta(minutes=20)
+    sup.save(update_fields=["last_attempted_at"])
+    supplier_watch.add_plan_link(plan.pk, item.pk)
+
+    # Default watch_enabled is False -> scheduler enqueues nothing!
+    assert supplier_watch.get_watch_settings().watch_enabled is False
+    assert supplier_watch.enqueue_due_linked_refreshes() == []
+
+    # Turn watch on -> scheduler queues one scheduled job.
+    supplier_watch.save_watch_settings(
+        watch_enabled=True,
+        watch_interval_minutes=15,
+        hike_threshold_percent=3,
+        drop_threshold_percent=5,
+    )
+    queued = supplier_watch.enqueue_due_linked_refreshes()
+    assert len(queued) == 1
+    job = queued[0]
+    assert job.trigger == SupplierRefreshJob.Trigger.SCHEDULED
+
+    # Now operator pauses watch BEFORE worker claims the queued job -> cancelled with zero HTTP calls!
+    supplier_watch.save_watch_settings(
+        watch_enabled=False,
+        watch_interval_minutes=15,
+        hike_threshold_percent=3,
+        drop_threshold_percent=5,
+    )
+    fetch_called = False
+
+    def forbidden_fetch(*_a: Any, **_k: Any) -> Any:
+        nonlocal fetch_called
+        fetch_called = True
+        raise AssertionError("Paused scheduled job must not fetch upstream")
+
+    monkeypatch.setattr(supplier_feed, "_fetch_catalog_and_balance", forbidden_fetch)
+    assert supplier_feed.run_supplier_refresh_job(job.pk) is None
+    assert fetch_called is False
+    job.refresh_from_db()
+    sup.refresh_from_db()
+    assert job.status == SupplierRefreshJob.Status.FAILED
+    assert job.error_code == "watch_paused"
+    assert sup.last_error_code == ""
+    assert sup.consecutive_failures == 0
+    assert sup.refresh_token == ""
+
+    # Meanwhile, an already-pending SupplierAlert still delivers while paused!
+    pending_alert = SupplierAlert.objects.create(
+        dedupe_key="drain-while-paused",
+        kind=SupplierAlert.Kind.ALL_SUPPLY_OOS,
+        severity=SupplierAlert.Severity.URGENT,
+        silent=False,
+        supplier=sup,
+        title="تست ارسال در زمان توقف پایش",
+        body_html="<b>هشدار قبلی</b>",
+        status=SupplierAlert.Status.PENDING,
+        next_attempt_at=timezone.now(),
+    )
+    monkeypatch.setattr(telegram, "send_message", lambda *_a, **_k: {"message_id": 404})
+    assert supplier_watch.deliver_due_supplier_alerts() == 1
+    pending_alert.refresh_from_db()
+    assert pending_alert.status == SupplierAlert.Status.SENT
+
+
+@pytest.mark.django_db
+def test_permissions_privacy_headers_and_constant_query_count(
+    client: Any, owner_user: User, staff_user: User
+) -> None:
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plans = [_make_plan(slug=f"q-plan-{i}") for i in range(5)]
+    for idx, p in enumerate(plans):
+        _, it = _make_supplier_and_item(key=f"q_sup_{idx}", product_id=f"qo_{idx}")
+        lnk = supplier_watch.add_plan_link(p.pk, it.pk)
+        supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
+
+    watch_url = reverse("admin:catalog_product_supplier_watch")
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plans[0].pk})
+
+    # Non-superuser staff gets 403 on both screens and POST endpoints.
+    client.force_login(staff_user)
+    assert client.get(watch_url).status_code == 403
+    assert client.get(plan_url).status_code == 403
+    assert client.post(reverse("admin:catalog_product_supplier_watch_settings")).status_code == 403
+
+    # Owner gets 200 + private, no-store, and query count stays constant between 1 and 5 linked plans!
+    client.force_login(owner_user)
+    resp = client.get(watch_url)
+    assert resp.status_code == 200
+    assert "no-store" in resp["Cache-Control"] and "private" in resp["Cache-Control"]
+
+    with CaptureQueriesContext(connection) as five_plan_queries:
+        assert client.get(watch_url).status_code == 200
+    p6 = _make_plan(slug="q-plan-extra")
+    _, it6 = _make_supplier_and_item(key="q_sup_extra", product_id="qo_extra")
+    lnk6 = supplier_watch.add_plan_link(p6.pk, it6.pk)
+    supplier_watch.verify_plan_link(lnk6.pk, user=owner_user)
+    with CaptureQueriesContext(connection) as six_plan_queries:
+        assert client.get(watch_url).status_code == 200
+    assert len(six_plan_queries) == len(five_plan_queries)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_approval_refresh_fx_and_checkout_deadlock_free(owner_user: User) -> None:
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    buyers = [User.objects.create_user(email=f"buyer-watch-{i}@gmail.com") for i in range(4)]
+    plan = _make_plan(slug="deadlock-plan", cost_price=2_000_000, sale_price=4_200_000)
+    sup, item = _make_supplier_and_item(
+        key="sup_dl", product_id="o_dl", price="7.0000", usd_price="7.0000", fetched_at=now
+    )
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+
+    errors: list[BaseException] = []
+    err_lock = threading.Lock()
+    barrier = threading.Barrier(4)
+
+    def record_exc(exc: BaseException) -> None:
+        if isinstance(exc, supplier_watch.WatchServiceError):
+            return
+        with err_lock:
+            errors.append(exc)
+
+    def worker_approval() -> None:
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            for step in range(4):
+                cur_plan = Plan.objects.select_related("product").get(pk=plan.pk)
+                cur_link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(
+                    pk=link.pk
+                )
+                rate = supplier_feed.get_shared_usdt_rate() or 290_000
+                tok = supplier_watch.build_approval_token(
+                    cur_plan, cur_link, usdt_rate_toman=rate, at=timezone.now()
+                )
+                try:
+                    supplier_watch.apply_supplier_price_approval(
+                        token=tok,
+                        user=owner_user,
+                        new_cost_price=Decimal(2_100_000 + step * 10_000),
+                        new_sale_price=Decimal(4_200_000 + step * 10_000),
+                    )
+                except BaseException as exc:  # noqa: BLE001
+                    record_exc(exc)
+        finally:
+            connections.close_all()
+
+    def worker_fx() -> None:
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            for rate in (292_000, 295_000, 291_000, 290_000):
+                try:
+                    supplier_feed.save_shared_usdt_rate(rate)
+                except BaseException as exc:  # noqa: BLE001
+                    record_exc(exc)
+        finally:
+            connections.close_all()
+
+    def worker_refresh_eval() -> None:
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            for _ in range(4):
+                try:
+                    with transaction.atomic():
+                        locked_sup = SupplierSnapshot.objects.select_for_update().get(pk=sup.pk)
+                        supplier_watch.evaluate_supplier_after_refresh(
+                            locked_sup,
+                            catalog_succeeded=True,
+                            error_code="",
+                            refresh_job=None,
+                            finished=timezone.now(),
+                        )
+                except BaseException as exc:  # noqa: BLE001
+                    record_exc(exc)
+        finally:
+            connections.close_all()
+
+    def worker_checkout() -> None:
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            for idx, buyer in enumerate(buyers):
+                try:
+                    cur_plan = Plan.objects.get(pk=plan.pk)
+                    order_services.place_order(
+                        user=buyer,
+                        lines=[OrderLine(plan=cur_plan, quantity=1)],
+                        email=f"buyer-watch-{idx}@gmail.com",
+                    )
+                except BaseException as exc:  # noqa: BLE001
+                    record_exc(exc)
+        finally:
+            connections.close_all()
+
+    threads = [
+        threading.Thread(target=worker_approval),
+        threading.Thread(target=worker_fx),
+        threading.Thread(target=worker_refresh_eval),
+        threading.Thread(target=worker_checkout),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+
+    assert errors == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0060_reversible_round_trip() -> None:
+    executor = MigrationExecutor(connection)
+    executor.migrate([("catalog", "0059_reclassify_supplier_sections")])
+    executor = MigrationExecutor(connection)
+    executor.migrate([("catalog", "0060_supplier_watch")])
+    settings_row = supplier_watch.get_watch_settings()
+    assert settings_row.watch_enabled is False
+    assert settings_row.watch_interval_minutes == 15
