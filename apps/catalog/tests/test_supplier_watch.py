@@ -970,13 +970,18 @@ def test_permissions_privacy_headers_and_constant_query_count(
 
     with CaptureQueriesContext(connection) as five_plan_queries:
         assert client.get(watch_url).status_code == 200
+    with CaptureQueriesContext(connection) as five_home_queries:
+        assert client.get(reverse("admin:index")).status_code == 200
     p6 = _make_plan(slug="q-plan-extra")
     _, it6 = _make_supplier_and_item(key="q_sup_extra", product_id="qo_extra")
     lnk6 = supplier_watch.add_plan_link(p6.pk, it6.pk)
     supplier_watch.verify_plan_link(lnk6.pk, user=owner_user)
     with CaptureQueriesContext(connection) as six_plan_queries:
         assert client.get(watch_url).status_code == 200
+    with CaptureQueriesContext(connection) as six_home_queries:
+        assert client.get(reverse("admin:index")).status_code == 200
     assert len(six_plan_queries) == len(five_plan_queries)
+    assert len(six_home_queries) == len(five_home_queries)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1956,6 +1961,13 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     # Owner sees the supply watch summary strip on Home.
     assert 'id="panel-supply-watch-title"' in body
     assert watch_url in body
+    home_response = client.get(reverse("admin:index"))
+    watch_response = client.get(watch_url)
+    summary = home_response.context["supply_watch"]
+    assert summary["linked"] == watch_response.context["total_linked_plans"] == 1
+    assert summary["attention"] == watch_response.context["attention_count"] == 1
+    assert summary["below_cost"] == watch_response.context["below_cost_count"]
+    assert summary["unread_alerts"] == watch_response.context["unread_alerts"]
 
     # Non-superuser staff with catalog permissions never sees the owner-only supply watch strip.
     perms = Permission.objects.filter(
@@ -1967,6 +1979,70 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     staff_body = client.get(reverse("admin:index")).content.decode()
     assert 'id="panel-supply-watch-title"' not in staff_body
     assert watch_url not in staff_body
+
+
+def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_user):
+    supplier, _ = _make_supplier_and_item()
+    now = timezone.now()
+    SupplierAlert.objects.bulk_create(
+        [
+            SupplierAlert(
+                supplier=supplier,
+                dedupe_key=f"alert-page-{idx}",
+                kind=SupplierAlert.Kind.PRICE_HIKE,
+                title=f"Alert {idx}",
+                status=SupplierAlert.Status.SENT,
+                created_at=now - timedelta(minutes=idx),
+                acknowledged_at=now if idx < 50 else None,
+            )
+            for idx in range(101)
+        ]
+    )
+    client.force_login(owner_user)
+    watch_url = reverse("admin:catalog_product_supplier_watch")
+    home = client.get(reverse("admin:index"))
+    assert home.context["supply_watch"]["unread_alerts"] == 51
+    assert f"{watch_url}?alerts=unread#watch-alerts-heading" in home.content.decode()
+    recent = client.get(watch_url)
+    assert recent.context["unread_alerts"] == 51
+    assert all(entry["alert"].acknowledged_at for entry in recent.context["recent_alerts"])
+    unread = client.get(watch_url, {"alerts": "unread"})
+    assert len(unread.context["recent_alerts"]) == 50
+    assert all(not entry["alert"].acknowledged_at for entry in unread.context["recent_alerts"])
+    assert unread.context["alerts_page"].has_next()
+    next_page = client.get(watch_url, {"alerts": "unread", "alerts_page": 2})
+    assert [entry["alert"].title for entry in next_page.context["recent_alerts"]] == ["Alert 100"]
+
+
+def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(client, owner_user):
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan()
+    supplier, primary = _make_supplier_and_item()
+    link = supplier_watch.add_plan_link(plan.pk, primary.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    client.force_login(owner_user)
+    home_url = reverse("admin:index")
+    watch_url = reverse("admin:catalog_product_supplier_watch")
+    assert client.get(watch_url).context["attention_count"] == 0
+    assert client.get(home_url).context["supply_watch"]["attention"] == 0
+    supplier.fetched_at = timezone.now() - timedelta(hours=2)
+    supplier.save(update_fields=["fetched_at"])
+    assert client.get(watch_url).context["attention_count"] == 1
+    assert client.get(home_url).context["supply_watch"]["attention"] == 1
+    supplier.fetched_at = timezone.now()
+    supplier.save(update_fields=["fetched_at"])
+    _, backup = _make_supplier_and_item(key="backup", product_id="backup")
+    supplier_watch.add_plan_link(plan.pk, backup.pk)
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
+    plan_review = client.get(plan_url).content.decode()
+    assert 'class="watch-banner watch-banner--neutral"' in plan_review
+    assert client.get(watch_url).context["attention_count"] == 1
+    assert client.get(home_url).context["supply_watch"]["attention"] == 1
+    supplier.fetched_at = timezone.now() - timedelta(hours=2)
+    supplier.save(update_fields=["fetched_at"])
+    assert client.get(watch_url).context["attention_count"] == 1
+    assert client.get(home_url).context["supply_watch"]["attention"] == 1
+    assert 'class="watch-banner watch-banner--attention"' in client.get(plan_url).content.decode()
 
 
 @pytest.mark.django_db(transaction=True)

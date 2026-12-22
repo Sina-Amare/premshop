@@ -55,6 +55,7 @@ def test_review_permission_covers_sidebar_home_detail_history_and_post(
     status = 200 if "view_review" in permissions else 403
     assert (HOME_LABEL in home) == (status == 200)
     assert (panel_url() in home) == (status == 200)
+    assert f'href="{reverse("admin:orders_order_changelist")}"' not in home
     for path in [panel_url(), panel_url("change", review), panel_url("history", review)]:
         result = client.get(path)
         assert result.status_code == status

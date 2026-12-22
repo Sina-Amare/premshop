@@ -6,13 +6,14 @@ from datetime import timedelta
 from typing import Any
 
 from django.contrib import admin
-from django.db.models import Count, Exists, Model, OuterRef, Q
+from django.db.models import Model
 from django.http import HttpRequest
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog.models import Plan, PlanSupplierLink, PlanWatchState, Product, SupplierAlert
+from apps.catalog.models import Plan, PlanWatchState, Product, SupplierAlert, SupplierSettings
+from apps.catalog.supplier_watch_admin import linked_plan_rows
 from apps.orders.admin import queue_overview
 from apps.orders.models import Order, Review
 
@@ -25,38 +26,22 @@ DASHBOARD_LIST_LIMIT = 8
 def _owner_supply_overview(request: HttpRequest) -> dict[str, Any] | None:
     if not (request.user.is_active and request.user.is_superuser):
         return None
-    has_links = Exists(PlanSupplierLink.objects.filter(plan_id=OuterRef("plan_id")))
-    has_unverified = Exists(
-        PlanSupplierLink.objects.filter(plan_id=OuterRef("plan_id"), verified_at__isnull=True)
-    )
-    stats = (
-        PlanWatchState.objects.annotate(has_links=has_links, has_unverified=has_unverified)
-        .filter(has_links=True)
-        .aggregate(
-            linked=Count("plan_id"),
-            attention=Count(
-                "plan_id",
-                filter=~Q(supply_state=PlanWatchState.SupplyState.PRIMARY_USABLE)
-                | Q(margin_state=PlanWatchState.MarginState.BELOW_COST_PRE_CODE)
-                | Q(has_unverified=True),
-            ),
-            below_cost=Count(
-                "plan_id",
-                filter=Q(margin_state=PlanWatchState.MarginState.BELOW_COST_PRE_CODE),
-            ),
-        )
-    )
+    settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
+    rows = linked_plan_rows(settings_row, timezone.now())
     unread_alerts = SupplierAlert.objects.filter(acknowledged_at__isnull=True).count()
-    linked = int(stats["linked"] or 0)
+    linked = len(rows)
     if linked == 0 and unread_alerts == 0:
         return None
     watch_url = reverse("admin:catalog_product_supplier_watch")
     return {
         "watch_url": watch_url,
-        "directory_url": reverse("admin:catalog_product_supplier"),
         "linked": linked,
-        "attention": int(stats["attention"] or 0),
-        "below_cost": int(stats["below_cost"] or 0),
+        "attention": sum(1 for row in rows if row["needs_attention"]),
+        "below_cost": sum(
+            1
+            for row in rows
+            if row["margin"].margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE
+        ),
         "unread_alerts": unread_alerts,
     }
 
@@ -67,7 +52,8 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
     def opens(model: type[Model]) -> bool:
         return bool(admin.site.get_model_admin(model).has_view_permission(request))
 
-    context["work"] = queue_overview(request.user) if opens(Order) else []
+    context["can_open_orders"] = opens(Order)
+    context["work"] = queue_overview(request.user) if context["can_open_orders"] else []
     if opens(Review):
         pending = Review.objects.filter(status=Review.Status.PENDING).count()
         # Last of the work tiles: a review can wait, a late order cannot. Unlike the

@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.db.models import F, Q, Subquery
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
@@ -385,18 +386,11 @@ def _decorate_alert(alert: SupplierAlert) -> dict[str, Any]:
     }
 
 
-def supplier_watch_overview_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
-    supplier_admin._require_owner(request)
-    now = timezone.now()
-    settings_row = supplier_watch.get_watch_settings()
+def linked_plan_rows(settings_row: SupplierSettings, now: Any) -> list[dict[str, Any]]:
+    """Use live supply and margin rules in both the Watch list and its Home summary."""
     usdt_rate = (
         int(settings_row.usdt_rate_toman) if settings_row.usdt_rate_toman is not None else None
     )
-
-    filter_key = request.GET.get("filter", "all").strip()
-    if filter_key not in WATCH_FILTER_KEYS:
-        filter_key = "all"
-
     all_links = list(
         PlanSupplierLink.objects.select_related(
             "plan", "plan__product", "supplier_item", "supplier_item__supplier"
@@ -410,8 +404,8 @@ def supplier_watch_overview_view(admin_instance: Any, request: HttpRequest) -> H
         links_by_plan.setdefault(lnk.plan_id, []).append(lnk)
         plans_by_id[lnk.plan_id] = lnk.plan
 
-    active_codes = _live_discount_codes(now)
-    rows = [
+    active_codes = _live_discount_codes(now) if links_by_plan else []
+    return [
         _format_plan_row(
             plans_by_id[pid],
             plan_links,
@@ -422,6 +416,19 @@ def supplier_watch_overview_view(admin_instance: Any, request: HttpRequest) -> H
         )
         for pid, plan_links in links_by_plan.items()
     ]
+
+
+def supplier_watch_overview_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
+    supplier_admin._require_owner(request)
+    now = timezone.now()
+    settings_row = supplier_watch.get_watch_settings()
+    usdt_rate = (
+        int(settings_row.usdt_rate_toman) if settings_row.usdt_rate_toman is not None else None
+    )
+    filter_key = request.GET.get("filter", "all").strip()
+    if filter_key not in WATCH_FILTER_KEYS:
+        filter_key = "all"
+    rows = linked_plan_rows(settings_row, now)
 
     attention_count = sum(1 for r in rows if r["needs_attention"])
     below_cost_count = sum(
@@ -448,11 +455,14 @@ def supplier_watch_overview_view(admin_instance: Any, request: HttpRequest) -> H
     else:
         visible_rows = rows
 
-    recent_alerts = [
-        _decorate_alert(a)
-        for a in SupplierAlert.objects.select_related("plan", "plan__product", "supplier")[:50]
-    ]
-    unread_alerts = sum(1 for item in recent_alerts if item["alert"].acknowledged_at is None)
+    alerts = SupplierAlert.objects.select_related("plan", "plan__product", "supplier")
+    unread = alerts.filter(acknowledged_at__isnull=True)
+    unread_alerts = unread.count()
+    unread_only = request.GET.get("alerts") == "unread"
+    alerts_page = Paginator(unread if unread_only else alerts, 50).get_page(
+        request.GET.get("alerts_page")
+    )
+    recent_alerts = [_decorate_alert(a) for a in alerts_page]
 
     available_plans = list(
         Plan.objects.select_related("product")
@@ -493,6 +503,8 @@ def supplier_watch_overview_view(admin_instance: Any, request: HttpRequest) -> H
         "below_cost_count": below_cost_count,
         "supply_issue_count": supply_issue_count,
         "unread_alerts": unread_alerts,
+        "unread_only": unread_only,
+        "alerts_page": alerts_page,
         "filter_tabs": filter_tabs,
         "plan_rows": visible_rows,
         "recent_alerts": recent_alerts,

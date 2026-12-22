@@ -63,7 +63,8 @@
     <div class="watch-settings-grid">
       <details class="supplier-details watch-settings-disclosure">
         <summary>
-          {% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}تنظیمات پایش خودکار · هر {{ interval }} دقیقه · افزایش {{ hike }}٪ · کاهش {{ drop }}٪{% endblocktranslate %}
+          <span>{% translate "تنظیمات پایش خودکار" %}</span>
+          <span class="watch-settings-summary">{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هر {{ interval }} دقیقه · هشدار افزایش {{ hike }}٪ · هشدار کاهش {{ drop }}٪{% endblocktranslate %}</span>
         </summary>
         <form method="post" action="{{ watch_settings_url }}" class="watch-settings-form" novalidate>
           {% csrf_token %}
@@ -261,11 +262,10 @@
   <section class="supplier-controls" aria-labelledby="watch-alerts-heading">
     <div class="watch-section-head">
       <h3 id="watch-alerts-heading">{% translate "هشدارهای اخیر اپراتور" %}</h3>
-      {% if unread_alerts %}
-        <span class="panel-pill" data-tone="attention">
-          {% blocktranslate with count=unread_alerts|panel_digits %}{{ count }} بررسی‌نشده{% endblocktranslate %}
-        </span>
-      {% endif %}
+      <nav class="supplier-sections" aria-label="{% translate 'هشدارهای اخیر اپراتور' %}">
+        <a class="supplier-section-pill" href="{% querystring alerts='all' alerts_page=None %}#watch-alerts-heading"{% if not unread_only %} aria-current="true"{% endif %}>{% translate "همه" %}</a>
+        <a class="supplier-section-pill" href="{% querystring alerts='unread' alerts_page=None %}#watch-alerts-heading"{% if unread_only %} aria-current="true"{% endif %}>{% blocktranslate with count=unread_alerts|panel_digits %}{{ count }} بررسی‌نشده{% endblocktranslate %}</a>
+      </nav>
     </div>
 
     {% if recent_alerts %}
@@ -314,8 +314,15 @@
       </div>
     {% else %}
       <div class="supplier-empty">
-        <p>{% translate "هنوز هشداری ثبت نشده است." %}</p>
+        <p>{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است." %}{% endif %}</p>
       </div>
+    {% endif %}
+    {% if alerts_page.has_other_pages %}
+      <div class="order-queue-pagination"><nav aria-label="{% translate 'هشدارهای اخیر اپراتور' %}">
+        {% if alerts_page.has_previous %}<a href="{% querystring alerts_page=alerts_page.previous_page_number %}#watch-alerts-heading">{% translate "قبلی" %}</a>{% endif %}
+        <span>{{ alerts_page.number|panel_digits }} / {{ alerts_page.paginator.num_pages|panel_digits }}</span>
+        {% if alerts_page.has_next %}<a href="{% querystring alerts_page=alerts_page.next_page_number %}#watch-alerts-heading">{% translate "بعدی" %}</a>{% endif %}
+      </nav></div>
     {% endif %}
   </section>
 </div>
