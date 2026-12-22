@@ -1239,9 +1239,17 @@ def _plan_history(plan: Plan) -> list[dict[str, Any]]:
 
 
 def _price_form(
-    plan: Plan, estimate: int | None, submitted: dict[str, str] | None
+    plan: Plan,
+    estimate: int | None,
+    submitted: dict[str, str] | None,
+    *,
+    counted_cost: int | None,
 ) -> dict[str, Any]:
-    """What the price form shows: what was just sent, else today's cost and the current prices."""
+    """What the price form shows: what was just sent, else today's cost and the current prices.
+
+    ``counted_cost`` is the one the approval weighs a price against. It can be higher than
+    ``estimate``, the cost of the supplier the form is based on.
+    """
     promo = str(int(plan.promo_price)) if plan.promo_price is not None else ""
     if submitted is None:
         return {
@@ -1251,7 +1259,14 @@ def _price_form(
             "promo": promo,
             "shown_promo": promo,
             "confirm_loss": False,
+            "cost_is_below_estimate": (
+                estimate is not None and counted_cost is not None and estimate < counted_cost
+            ),
         }
+    try:
+        typed_cost = supplier_watch.parse_toman_amount(submitted["new_cost_price"])
+    except supplier_watch.ApprovalValidationError:
+        typed_cost = None
     return {
         "cost": submitted["new_cost_price"],
         "sale": submitted["new_sale_price"],
@@ -1259,6 +1274,10 @@ def _price_form(
         "promo": submitted["new_promo_price"],
         "shown_promo": promo,
         "confirm_loss": submitted["confirm_loss"] == "on",
+        # A price under the estimate is no loss to somebody who buys for less than it.
+        "cost_is_below_estimate": (
+            typed_cost is not None and counted_cost is not None and typed_cost < counted_cost
+        ),
     }
 
 
@@ -1266,11 +1285,15 @@ def _price_wait(
     cards: Sequence[dict[str, Any]],
     strict: supplier_watch.PlanSupplySummary,
     settings_row: SupplierSettings,
+    *,
+    has_form: bool,
 ) -> dict[str, Any] | None:
     """Why no price can be saved from a supplier that is ready in every other way.
 
     Its list passes for up to date on every page, but a price is money: that needs a list
-    younger than the approval's own limit, which this says together with the refresh.
+    younger than the approval's own limit, which this says together with the refresh. Where a
+    backup's form stands under it, only the main supplier's wait is worth a word: it is why
+    the form counts with the backup.
     """
     waiting = next(
         (
@@ -1282,13 +1305,22 @@ def _price_wait(
     )
     if waiting is None or (strict.primary_eval is not None and strict.primary_eval.usable):
         return None
+    if has_form and not waiting["is_primary"]:
+        return None
     limit = supplier_watch.watch_stale_after(settings_row.watch_interval_minutes)
     minutes = formatting.to_panel_digits(int(limit.total_seconds() // 60))
-    wait: dict[str, Any] = {
-        "text": gettext(
+    text = (
+        gettext(
+            "فهرست تأمین‌کننده‌ی اصلی بیش از %(minutes)s دقیقه پیش گرفته شده است، پس قیمت تأمین "
+            "زیر از تأمین‌کننده‌ی جایگزین است."
+        )
+        if has_form
+        else gettext(
             "برای ثبت قیمت، فهرست تأمین‌کننده باید کمتر از %(minutes)s دقیقه پیش گرفته شده باشد."
         )
-        % {"minutes": minutes},
+    )
+    wait: dict[str, Any] = {
+        "text": text % {"minutes": minutes},
         "fetched_at": waiting["eval"].reading.fetched_at,
         "supplier": waiting["supplier"],
     }
@@ -1356,6 +1388,9 @@ def _build_plan_review_context(
         approval_token = supplier_watch.build_approval_token(
             plan, chosen_eval.link, usdt_rate_toman=usdt_rate, at=now
         )
+    counted = supplier_watch.highest_counted_cost(
+        chosen_eval, strict, supply, usdt_rate_toman=usdt_rate
+    )
 
     base_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
     # One step back is enough: an address inside an address inside an address grows unreadable.
@@ -1393,7 +1428,7 @@ def _build_plan_review_context(
         offers_url=offers_url,
     )
     # After the decisions: a refresh button that stands there is not offered a second time.
-    price_wait = _price_wait(link_cards, strict, settings_row)
+    price_wait = _price_wait(link_cards, strict, settings_row, has_form=approval_token is not None)
     state = supplier_watch.plan_state(supply)
     return {
         **admin_instance.admin_site.each_context(request),
@@ -1458,7 +1493,12 @@ def _build_plan_review_context(
             "admin:catalog_product_supplier_watch_plan_approve", kwargs={"plan_id": plan.pk}
         ),
         "approval_error": approval_error,
-        "price_form": _price_form(plan, approval_estimate, submitted_form),
+        "price_form": _price_form(
+            plan,
+            approval_estimate,
+            submitted_form,
+            counted_cost=counted[1] if counted is not None else None,
+        ),
         # A loss is confirmed only where one is possible: today, or in what was just sent.
         "asks_loss": submitted_form is not None
         or margin.margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE,

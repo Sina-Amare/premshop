@@ -693,6 +693,86 @@ def test_a_session_that_ended_leads_to_the_login_page_and_back(open_panel: OpenP
     expect(page.locator("[data-offer]")).to_have_count(0)
 
 
+@pytest.mark.parametrize("how", ["the connection drops", "the server is busy"])
+def test_a_failed_search_keeps_the_work_and_says_so(open_panel: OpenPanel, how: str) -> None:
+    """The page loaded the address in the browser instead: a rate typed but not saved was gone,
+    and with the connection down so was the page."""
+    supplier_feed.save_shared_usdt_rate(100_000)
+    offer, *_rest = _offers(3)
+    _offers(1, key="other", name="Spotify 1M")
+    page = open_panel(offers_url())
+    row(page, offer).locator(".offer__connect").click()
+    expect(panel_of(page, offer)).to_be_visible()
+    page.locator(".supply-rate summary").click()
+    page.locator("#supplier-usdt-rate").fill("300000")
+    stay_here(page)
+
+    lists = re.compile(r"/offers/\?")
+    page.route(
+        lists,
+        lambda route: (
+            route.abort() if how == "the connection drops" else route.fulfill(status=503)
+        ),
+    )
+    search, failure = page.locator("#supplier-q"), page.locator("[data-offer-list-failure]")
+    search.fill("spotify")
+    expect(failure).to_have_attribute("role", "alert")
+    expect(failure).to_contain_text("فهرست زیر تغییر نکرده است")
+    assert still_here(page) and address(page) == offers_url()
+    expect(page.locator("#supplier-usdt-rate")).to_have_value("300000")
+    expect(panel_of(page, offer)).to_be_visible()
+    expect(search).to_have_value("spotify")
+    expect(page.locator("[data-offer-results]")).not_to_have_attribute("aria-busy", "true")
+
+    # Refused once more, there is still one sentence and the keyboard is still on its button.
+    retry = failure.get_by_role("link", name="تلاش دوباره")
+    with page.expect_event("requestfinished" if how == "the server is busy" else "requestfailed"):
+        retry.press("Enter")
+    expect(retry).to_be_focused()
+    expect(failure).to_have_count(1)
+
+    page.unroute(lists)
+    retry.press("Enter")
+    expect(page.locator("[data-offer]")).to_have_count(1)
+    expect(failure).to_have_count(0)
+    assert still_here(page) and address(page) == offers_url(q="spotify")
+    expect(page.locator("#supplier-usdt-rate")).to_have_value("300000")
+
+
+def test_another_page_of_the_list_tried_again_keeps_the_way_back(
+    open_panel: OpenPanel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The retry put page 2 in the place of page 1, so the browser's Back left the list."""
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 2)
+    _offers(5)
+    page = open_panel(offers_url(q="chatgpt"))
+    lists = re.compile(r"/offers/\?")
+    page.route(lists, lambda route: route.abort())
+    retry = page.locator("[data-offer-list-failure]").get_by_role("link", name="تلاش دوباره")
+    page.get_by_role("link", name="صفحه‌ی بعدی").press("Enter")
+    # Refused twice, the second link still knows it leads to another page.
+    with page.expect_event("requestfailed"):
+        retry.press("Enter")
+    expect(retry).to_be_focused()
+    page.unroute(lists)
+    retry.press("Enter")
+    expect(page.locator(".supplier-page-indicator")).to_contain_text("صفحه‌ی ۲")
+    assert address(page) == offers_url(q="chatgpt", page=2)
+
+    page.go_back()
+    expect(page.locator(".supplier-page-indicator")).to_contain_text("صفحه‌ی ۱")
+    assert address(page) == offers_url(q="chatgpt")
+
+
+def test_a_search_after_the_session_ended_leads_to_the_login_page(open_panel: OpenPanel) -> None:
+    _offers(2)
+    page = open_panel(offers_url())
+    Session.objects.all().delete()
+    page.locator("#supplier-q").fill("chatgpt")
+    page.wait_for_url(f"**{reverse('admin:login')}**")
+    assert parse_qs(urlsplit(page.url).query)["next"] == [offers_url(q="chatgpt")]
+
+
 def test_a_form_sent_after_the_session_ended_links_nothing(open_panel: OpenPanel) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     [offer] = _offers()

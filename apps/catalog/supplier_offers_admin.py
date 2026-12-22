@@ -37,9 +37,6 @@ LINK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("unlinked", _("بدون اتصال به پلن")),
     ("linked", _("متصل به پلن")),
 )
-# The states of a link (supplier_watch.link_state) whose profit is not one to count on.
-NO_PROFIT = frozenset({"mismatch", "removed"})
-ESTIMATED_PROFIT = frozenset({"unverified", "drifted", "old_list"})
 
 # The filters behind «فیلترهای بیشتر», in the order they are shown.
 EXTRA_FILTERS = ("stock", "warranty", "type", "linked", "currency", "min_usd", "max_usd", "fresh")
@@ -308,15 +305,14 @@ def links_by_offer(offer_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
         .order_by("plan__product__name", "plan__sort_order", "id")
     )
     for link in links:
-        state = supplier_watch.link_state(
-            supplier_watch.evaluate_link_usability(link, link.plan, now=now)
-        )
+        usability = supplier_watch.evaluate_link_usability(link, link.plan, now=now)
+        state = supplier_watch.link_state(usability)
         found.setdefault(link.supplier_item_id, []).append(
             {
                 "plan_id": link.plan_id,
                 "product_name": link.plan.product.name,
                 "plan_title": link.plan.title,
-                "state_key": state.key,
+                "profit_basis": supplier_watch.profit_basis(usability),
                 "state_label": str(state.label),
                 "tone": state.tone,
                 "needs_review": state.key != "ready",
@@ -527,11 +523,11 @@ def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
 
 def row_margin(plan: Plan, cost_toman: int | None, links: list[dict[str, Any]]) -> dict[str, Any]:
     """The profit a row shows for the plan in hand. An offer already linked to it says what the
-    plan's own page says: none for one that does not fit, an estimate for one not confirmed."""
-    state = next((link["state_key"] for link in links if link["plan_id"] == plan.pk), "")
-    if state in NO_PROFIT:
+    plan's own page says: none for one that cannot supply it, an estimate for one not confirmed."""
+    basis = next((link["profit_basis"] for link in links if link["plan_id"] == plan.pk), "")
+    if basis == "none":
         return {"has_no_profit": True}
-    return {**plan_margin(plan, cost_toman), "margin_is_estimate": state in ESTIMATED_PROFIT}
+    return {**plan_margin(plan, cost_toman), "margin_is_estimate": basis == "estimate"}
 
 
 def missing_cost_note(offer: dict[str, Any]) -> str:
@@ -586,7 +582,9 @@ def plan_bar(plan: Plan | None, *, list_url: str = "") -> dict[str, Any] | None:
     unsupplied = plan_matching.unsupplied_after(plan)
     following = unsupplied.following
     links = list(
-        plan.supplier_links.select_related("supplier_item__supplier").order_by("priority", "id")
+        plan.supplier_links.select_related("supplier_item__supplier")
+        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
+        .order_by("priority", "id")
     )
     return {
         "plan": plan,
@@ -751,6 +749,7 @@ def _link_cards(
     cards: list[dict[str, Any]] = []
     for link, usability in checked:
         state = supplier_watch.link_state(usability)
+        basis = supplier_watch.profit_basis(usability)
         comparison = usability.comparison
         product_url = reverse("admin:catalog_product_change", args=[link.plan.product_id])
         review_url = reverse(
@@ -771,9 +770,9 @@ def _link_cards(
                 "price": link.plan.effective_price,
                 # As on the plan's own page: an offer that cannot supply the plan has no
                 # profit, and one that is not confirmed for it only an estimate.
-                **({} if state.key in NO_PROFIT else plan_margin(link.plan, cost_toman)),
-                "has_no_profit": state.key in NO_PROFIT,
-                "margin_is_estimate": state.key in ESTIMATED_PROFIT,
+                **({} if basis == "none" else plan_margin(link.plan, cost_toman)),
+                "has_no_profit": basis == "none",
+                "margin_is_estimate": basis == "estimate",
                 "state_label": str(state.label),
                 "tone": state.tone,
                 "rows": comparison.rows,

@@ -40,7 +40,7 @@
     <input type="hidden" name="promo_action" value="keep">
   {% endif %}
   {% if asks_loss %}
-    <label class="offer-check"><input type="checkbox" name="confirm_loss"{% if price_form.confirm_loss %} checked{% endif %}> <span>{% translate "می‌دانم که این قیمت کمتر از قیمت تأمین است و با ضرر می‌فروشم." %}</span></label>
+    <label class="offer-check"><input type="checkbox" name="confirm_loss"{% if price_form.confirm_loss %} checked{% endif %}> <span>{% if price_form.cost_is_below_estimate %}{% translate "می‌دانم که این قیمت کمتر از قیمت تأمین امروز است." %}{% else %}{% translate "می‌دانم که این قیمت کمتر از قیمت تأمین است و با ضرر می‌فروشم." %}{% endif %}</span></label>
   {% endif %}
   <div><button type="submit" class="supplier-btn supplier-btn--primary">{% translate "ثبت قیمت" %}</button></div>
 </form>

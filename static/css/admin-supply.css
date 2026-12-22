@@ -145,6 +145,7 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 .offer-panel__notice{color:var(--panel-done-text)}
 .offer-panel__notice .material-symbols-outlined{font-size:20px}
 .offer-panel__error{color:var(--panel-problem-text)}
+.offer-panel__error>a{flex:none}
 .offer__panel>.offer-panel__error{padding:16px 16px 0}
 .offer-panel__columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,20rem);gap:24px;align-items:start}
 .offer-panel__plans{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-inline-size:0}
@@ -623,9 +624,6 @@ html.dark .supplier-check-pill:hover{border-color:#64748b;background:#2a3444}
 [data-supplier-job-banner][hidden]{display:none}
 .supplier-inline-feedback-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .supplier-inline-feedback-row:has(> [hidden]:first-child):has(> [hidden]:last-child){display:none}
-.order-live-search-error{margin:8px 0 0;padding:8px 12px;border-radius:8px;border:1px solid #d98282;background:#fef2f2;color:#991b1b;font-size:13px;font-weight:500}
-html.dark .order-live-search-error{border-color:#7f2a2a;background:#2a1719;color:#fca5a5}
-.order-live-search-error[hidden]{display:none}
 
 .supplier-picker__body{display:grid;gap:12px;padding-block:4px 12px}
 .supplier-picker__badge{font-weight:400;color:var(--panel-text)}

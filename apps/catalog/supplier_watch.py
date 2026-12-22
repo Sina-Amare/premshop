@@ -720,6 +720,20 @@ def link_state(ev: LinkUsability) -> LinkState:
     return LinkState("ready", _("آماده"), "done")
 
 
+def profit_basis(ev: LinkUsability) -> str:
+    """What a profit over this offer's price is worth, for every page that shows one: "counted",
+    an "estimate" while only a confirmation or a refresh is missing, or "none" where the offer
+    cannot supply the plan."""
+    key = link_state(ev).key
+    if key == "ready":
+        return "counted"
+    # An unconfirmed offer keeps the state «در انتظار تأیید» even when it is out of stock.
+    is_out_of_stock = {"confirmed_oos", "inferred_oos"}.intersection(ev.reasons)
+    if key in {"unverified", "drifted", "old_list"} and not is_out_of_stock:
+        return "estimate"
+    return "none"
+
+
 def plan_state(supply: PlanSupplySummary) -> LinkState:
     """The state of a plan's supply: its main supplier's, unless a backup can step in."""
     if supply.primary_eval is None:
@@ -998,10 +1012,7 @@ def estimate_before_ready(
     ev = supply.primary_eval
     if ev is None or usdt_rate_toman is None or supply.margin_driving_eval is not None:
         return None
-    if link_state(ev).key not in {"unverified", "drifted", "old_list"}:
-        return None
-    out_of_stock = {"confirmed_oos", "inferred_oos"}
-    if ev.item.usd_equivalent_price is None or out_of_stock.intersection(ev.reasons):
+    if ev.item.usd_equivalent_price is None or profit_basis(ev) != "estimate":
         return None
     cost = supplier_feed.estimate_toman(str(ev.item.usd_equivalent_price), usdt_rate_toman)
     if cost is None:
@@ -1010,6 +1021,26 @@ def estimate_before_ready(
     return CostEstimate(
         cost=cost, margin=int(price) - cost, is_current=ev.reading.freshness == "fresh"
     )
+
+
+def highest_counted_cost(
+    chosen: LinkUsability | None,
+    *summaries: PlanSupplySummary,
+    usdt_rate_toman: int | None,
+) -> tuple[LinkUsability, int] | None:
+    """The highest cost a price based on ``chosen`` is weighed against, and whose cost it is.
+
+    A price form may stand on a backup while a page or an alert counts with another supplier:
+    the main one, whose list is too old only for the approval, or the first ready backup.
+    """
+    found: list[tuple[LinkUsability, int]] = []
+    for ev in (chosen, *(summary.margin_driving_eval for summary in summaries)):
+        if ev is None or ev.item.usd_equivalent_price is None or usdt_rate_toman is None:
+            continue
+        cost = supplier_feed.estimate_toman(str(ev.item.usd_equivalent_price), usdt_rate_toman)
+        if cost is not None:
+            found.append((ev, cost))
+    return max(found, key=lambda pair: pair[1], default=None)
 
 
 def _plan_review_url(plan_id: int) -> str:
@@ -2112,15 +2143,15 @@ def _log_price_approval_audit(
         quote_disp = supplier_feed.format_currency_amount(
             str(item.price_amount), item.price_currency
         )
-        old_promo_disp = "خالی" if old_promo is None else formatting.format_toman(old_promo)
+        old_promo_disp = "خالی" if old_promo is None else formatting.panel_toman(old_promo)
         new_promo_disp = (
-            "خالی" if plan.promo_price is None else formatting.format_toman(plan.promo_price)
+            "خالی" if plan.promo_price is None else formatting.panel_toman(plan.promo_price)
         )
         fields: list[str] = [
             f"{APPROVED_OFFER} {supplier.key} ({supplier.label}) · {item.product_id} — {item.name[:80]}",
-            f"{APPROVED_QUOTE} {quote_disp} · نرخ تتر: {formatting.format_toman(usdt_rate_toman)} · تخمین: {formatting.format_toman(estimated_cost)}",
-            f"{APPROVED_COST} از {formatting.format_toman(old_cost)} به {formatting.format_toman(plan.cost_price)}",
-            f"قیمت فروش از {formatting.format_toman(old_sale)} به {formatting.format_toman(plan.sale_price)}",
+            f"{APPROVED_QUOTE} {quote_disp} · نرخ تتر: {formatting.panel_toman(usdt_rate_toman)} · برآورد: {formatting.panel_toman(estimated_cost)}",
+            f"{APPROVED_COST} از {formatting.panel_toman(old_cost)} به {formatting.panel_toman(plan.cost_price)}",
+            f"قیمت فروش از {formatting.panel_toman(old_sale)} به {formatting.panel_toman(plan.sale_price)}",
         ]
         if old_promo != plan.promo_price or promo_action != "keep":
             fields.append(f"قیمت تخفیفی از {old_promo_disp} به {new_promo_disp}")
@@ -2365,6 +2396,13 @@ def apply_supplier_price_approval(
             raise ApprovalValidationError(
                 "no_estimate", gettext("قیمت تأمین به تومان حساب نشد. نرخ تتر را بررسی کنید.")
             )
+        # Without the interval, as the pages count: their list may be six hours old.
+        costliest, counted_cost = highest_counted_cost(
+            link_eval,
+            supply,
+            evaluate_plan_supply(plan, links, now=ref),
+            usdt_rate_toman=current_rate,
+        ) or (link_eval, estimated_cost)
 
         # 6. Validate submitted prices and promo resolution.
         if new_cost_price < 0:
@@ -2433,6 +2471,49 @@ def apply_supplier_price_approval(
                         "تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر قیمت تأمین را بزنید."
                     )
                 ),
+            )
+        # The pages and the alerts count with a supplier's estimate, and this save marks the open
+        # alerts as seen: neither a lower cost written here nor a cheaper backup may hide a loss.
+        counted_display = supplier_feed.format_estimate_toman(counted_cost)
+        is_of_another = costliest.link.pk != link.pk
+        if is_of_another:
+            counted_display = formatting.panel_join(
+                (f"\u2068{costliest.supplier.label}\u2069", counted_display)
+            )
+        if new_effective < counted_cost and not confirm_loss:
+            raise ApprovalValidationError(
+                "loss_confirmation_required",
+                (
+                    gettext(
+                        "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت را بیشتر کنید، یا"
+                        " اگر با همین قیمت می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+                    )
+                    if is_of_another
+                    else gettext(
+                        "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت تأمینی را که نوشته‌اید"
+                        " دوباره ببینید و اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+                    )
+                )
+                % {"cost": counted_display},
+            )
+        # A discount that starts later is not in the price of this moment.
+        if new_cost_price > counted_cost:
+            counted_display = supplier_feed.format_estimate_toman(int(new_cost_price))
+        if (
+            promo_action == "update"
+            and target_promo is not None
+            and target_promo < max(new_cost_price, counted_cost)
+            and target_promo_starts is not None
+            and target_promo_starts > ref
+            and not confirm_loss
+        ):
+            raise ApprovalValidationError(
+                "loss_confirmation_required",
+                gettext(
+                    "قیمت تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (%(cost)s) است. آن را بیشتر کنید، یا"
+                    " اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+                )
+                % {"cost": counted_display},
             )
 
         plan.price_confirmed_at = ref

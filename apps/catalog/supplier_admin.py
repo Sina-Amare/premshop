@@ -279,6 +279,7 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "linkFailed": gettext(
             "پاسخ درستی از سرور نرسید. صفحه را دوباره باز کنید و ببینید تغییر ثبت شده است یا نه."
         ),
+        "listFailed": gettext("پاسخ درستی از سرور نرسید و فهرست زیر تغییر نکرده است."),
         "profit": gettext("سود"),
         "loss": gettext("ضرر"),
         "copied": gettext("کپی شد"),

@@ -31,6 +31,7 @@ from apps.catalog.models import (
     SupplierAlert,
     SupplierItem,
     SupplierItemChange,
+    SupplierSettings,
     SupplierSnapshot,
 )
 from apps.catalog.promise_history import promise_changes
@@ -1097,3 +1098,251 @@ def test_a_loss_without_a_discount_speaks_of_no_discount(owner: User) -> None:
         messages.append(str(refused.value))
     assert "تخفیف" not in messages[0] and "قیمت فروش را بیشتر کنید" in messages[0]
     assert "تخفیف" in messages[1]
+
+
+def _send_price(
+    panel: Client, plan: Plan, based_on: PlanSupplierLink | None = None, **sent: str
+) -> Any:
+    """The price form as the page prints it, with these boxes written over."""
+    page = panel.get(_plan_url(plan), {"ref_link": based_on.pk} if based_on else {})
+    form = page.context["price_form"]
+    return panel.post(
+        page.context["approve_url"],
+        {
+            "approval_token": page.context["approval_token"],
+            "ref_link_id": page.context["chosen_eval"].link.pk,
+            "new_cost_price": form["cost"],
+            "new_sale_price": form["sale"],
+            "promo_action": "keep",
+            "promo_shown": form["shown_promo"],
+            "new_promo_price": form["promo"],
+            **sent,
+        },
+    )
+
+
+LOSS_TICK = 'name="confirm_loss"'
+SELLS_AT_A_LOSS = "کمتر از قیمت تأمین است و با ضرر می‌فروشم."
+
+
+@pytest.mark.django_db
+def test_a_cost_written_too_low_never_hides_a_loss(panel: Client, owner: User) -> None:
+    """One digit short in the cost box saved a losing price without a question, and marked the
+    open alert about it as seen."""
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _make_plan(sale_price=700_000)
+    _, item = _make_supplier_and_item()
+    supplier_watch.verify_plan_link(supplier_watch.add_plan_link(plan.pk, item.pk).pk, user=owner)
+    supplier_feed.save_shared_usdt_rate(110_000)
+    alert = SupplierAlert.objects.get(kind=SupplierAlert.Kind.BELOW_COST)
+
+    refused = _send_price(panel, plan, new_cost_price="75020", new_sale_price="720000")
+    assert refused.status_code == 400
+    assert "قیمت تأمین امروز (۷۵۰,۲۰۰ تومان)" in refused.context["approval_error"]
+    body = refused.content.decode()
+    # Whoever does buy for less than the estimate loses nothing, so the box does not say so.
+    assert LOSS_TICK in body and SELLS_AT_A_LOSS not in body
+    assert "کمتر از قیمت تأمین امروز است." in body
+    plan.refresh_from_db()
+    alert.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (2_000_000, 700_000)
+    assert alert.acknowledged_at is None
+
+    # The real cost below the sale price is a loss like any other.
+    plain = _send_price(panel, plan, new_sale_price="720000")
+    assert plain.status_code == 400 and SELLS_AT_A_LOSS in plain.content.decode()
+
+    meant = _send_price(
+        panel, plan, new_cost_price="700000", new_sale_price="720000", confirm_loss="on"
+    )
+    assert meant.status_code == 302
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (700_000, 720_000)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("cost", "sale"),
+    [("900000", "950000"), ("600000", "700000"), ("682000", "682000")],
+    ids=["a cost above the estimate", "a lower cost", "sold at cost"],
+)
+def test_a_price_that_covers_todays_cost_asks_nothing(
+    panel: Client, owner: User, cost: str, sale: str
+) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _linked_plan(1, owner).plan
+    assert LOSS_TICK not in panel.get(_plan_url(plan)).content.decode()
+    saved = _send_price(panel, plan, new_cost_price=cost, new_sale_price=sale)
+    assert saved.status_code == 302
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (int(cost), int(sale))
+
+
+@pytest.mark.django_db
+def test_a_discount_that_starts_later_is_weighed_against_the_cost_too(
+    panel: Client, owner: User
+) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _linked_plan(1, owner).plan
+    plan.promo_price = Decimal(3_000_000)
+    plan.promo_starts_at = timezone.now() + timedelta(hours=1)
+    plan.promo_ends_at = timezone.now() + timedelta(days=2)
+    plan.save()
+
+    # Under the supplier's price of today, then under a higher cost that was written.
+    for cost, promo, said in (("682000", "600000", "۶۸۲,۰۰۰"), ("900000", "800000", "۹۰۰,۰۰۰")):
+        sent = {"new_cost_price": cost, "promo_action": "update", "new_promo_price": promo}
+        refused = _send_price(panel, plan, **sent)
+        assert refused.status_code == 400
+        assert (
+            f"تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین ({said} تومان)"
+            in refused.context["approval_error"]
+        )
+        assert LOSS_TICK in refused.content.decode()
+        plan.refresh_from_db()
+        assert plan.promo_price == 3_000_000
+
+    covered = {"promo_action": "update", "new_promo_price": "700000"}
+    assert _send_price(panel, plan, **covered).status_code == 302
+    meant = {"promo_action": "update", "new_promo_price": "600000", "confirm_loss": "on"}
+    assert _send_price(panel, plan, **meant).status_code == 302
+    plan.refresh_from_db()
+    assert plan.promo_price == 600_000
+
+
+def _supplied_by(plan: Plan, owner: User, **usd: str) -> dict[str, PlanSupplierLink]:
+    """The plan with these confirmed suppliers, the main one first."""
+    links = {}
+    for key, price in usd.items():
+        _, item = _make_supplier_and_item(key=key, product_id=key, price=price, usd_price=price)
+        link = supplier_watch.add_plan_link(plan.pk, item.pk)
+        supplier_watch.verify_plan_link(link.pk, user=owner)
+        links[key] = link
+    return links
+
+
+def _an_hour_old(link: PlanSupplierLink) -> None:
+    """Up to date on every page, too old for a price."""
+    SupplierSnapshot.objects.filter(pk=link.supplier_item.supplier_id).update(
+        fetched_at=timezone.now() - timedelta(minutes=60)
+    )
+
+
+def _out_of_stock(link: PlanSupplierLink) -> None:
+    SupplierItem.objects.filter(pk=link.supplier_item_id).update(
+        stock_status="out_of_stock", available=0
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("usd", "main_is", "watch_enabled", "counted", "cost"),
+    [
+        ({"main": "10", "spare": "8"}, _an_hour_old, False, "main", "۱,۰۰۰,۰۰۰"),
+        ({"main": "10", "first": "12", "spare": "8"}, _out_of_stock, False, "first", "۱,۲۰۰,۰۰۰"),
+        ({"main": "7", "first": "12", "spare": "8"}, _an_hour_old, True, "first", "۱,۲۰۰,۰۰۰"),
+    ],
+    ids=[
+        "the page counts with the main supplier",
+        "the page counts with another backup",
+        "only the alerts count with another backup",
+    ],
+)
+def test_a_cheaper_backup_in_the_form_never_hides_a_loss(
+    panel: Client,
+    owner: User,
+    usd: dict[str, str],
+    main_is: Callable[[PlanSupplierLink], None],
+    watch_enabled: bool,
+    counted: str,
+    cost: str,
+) -> None:
+    """The form as the page printed it saved a losing price without a question, and marked the
+    open alert about it as seen: it weighed the price against its own supplier alone."""
+    supplier_feed.save_shared_usdt_rate(70_000)
+    SupplierSettings.objects.update(watch_enabled=watch_enabled)
+    plan = _make_plan(sale_price=950_000)
+    links = _supplied_by(plan, owner, **usd)
+    main_is(links["main"])
+    supplier_feed.save_shared_usdt_rate(100_000)
+    alert = SupplierAlert.objects.get(kind=SupplierAlert.Kind.BELOW_COST)
+
+    # Whoever buys from the backup may lose nothing, so the box to tick does not say so.
+    form = panel.get(_plan_url(plan), {"ref_link": links["spare"].pk})
+    assert form.context["price_form"]["cost"] == "800000"
+    assert SELLS_AT_A_LOSS not in form.content.decode()
+    refused = _send_price(panel, plan, links["spare"])
+    assert refused.status_code == 400
+    error = refused.context["approval_error"]
+    assert f"قیمت تأمین امروز (\u2068Supplier {counted}\u2069، {cost} تومان)" in error
+    # The cost in the box is right, so nothing asks to look at it again.
+    assert "قیمت تأمینی را که نوشته‌اید" not in error
+    body = refused.content.decode()
+    assert LOSS_TICK in body and SELLS_AT_A_LOSS not in body
+    plan.refresh_from_db()
+    alert.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (2_000_000, 950_000)
+    assert alert.acknowledged_at is None
+
+    assert _send_price(panel, plan, links["spare"], confirm_loss="on").status_code == 302
+    covered = _send_price(panel, plan, links["spare"], new_sale_price="1200000")
+    assert covered.status_code == 302
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (800_000, 1_200_000)
+
+
+@pytest.mark.django_db
+def test_a_later_discount_on_a_backups_form_names_the_supplier_it_loses_with(
+    panel: Client, owner: User
+) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _make_plan(
+        promo_price=3_000_000,
+        promo_starts_at=timezone.now() + timedelta(hours=1),
+        promo_ends_at=timezone.now() + timedelta(days=2),
+    )
+    _an_hour_old(_supplied_by(plan, owner, main="10", spare="8")["main"])
+    for cost, promo, said in (
+        ("800000", "900000", "(\u2068Supplier main\u2069، ۱,۰۰۰,۰۰۰ تومان)"),
+        ("1100000", "1050000", "(۱,۱۰۰,۰۰۰ تومان)"),
+    ):
+        sent = {"new_cost_price": cost, "promo_action": "update", "new_promo_price": promo}
+        refused = _send_price(panel, plan, **sent)
+        assert refused.status_code == 400
+        assert f"تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین {said}" in refused.context["approval_error"]
+
+
+@pytest.mark.django_db
+def test_a_cost_or_a_profit_of_nothing_is_a_figure(panel: Client, owner: User) -> None:
+    """A plan whose cost was never written down read «قیمت تأمین: رایگان»."""
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _make_plan(cost_price=0, sale_price=682_000)
+    bare = panel.get(_plan_url(plan))
+    assert bare.context["cost_display"] == "۰ تومان"
+    _, item = _make_supplier_and_item()
+    supplier_watch.verify_plan_link(supplier_watch.add_plan_link(plan.pk, item.pk).pk, user=owner)
+    page = panel.get(_plan_url(plan))
+    assert page.context["recorded_cost_display"] == page.context["margin_display"] == "۰ تومان"
+    offer = panel.get(
+        reverse("admin:catalog_product_supplier_offer", kwargs={"item_id": item.pk})
+    ).content.decode()
+    assert "سود ۰ تومان" in offer
+
+    assert _send_price(panel, plan, new_sale_price="900000").status_code == 302
+    history = panel.get(_plan_url(plan)).content.decode()
+    assert "قیمت تأمین از ۰ تومان به ۶۸۲,۰۰۰ تومان" in history
+    assert "برآورد: ۶۸۲,۰۰۰ تومان" in history and "تخمین" not in history
+    for html in (bare.content.decode(), page.content.decode(), offer, history):
+        assert "رایگان" not in html
+
+
+@pytest.mark.django_db
+def test_a_removed_offer_never_reads_as_in_stock(panel: Client, owner: User) -> None:
+    link = _linked_plan(1, owner)
+    assert "موجودی: ۱۰" in panel.get(_plan_url(link.plan)).content.decode()
+    # The feed leaves the last stock on an offer that left the list.
+    SupplierItem.objects.filter(pk=link.supplier_item_id).update(
+        is_active=False, removed_at=timezone.now()
+    )
+    body = panel.get(_plan_url(link.plan)).content.decode()
+    assert "حذف‌شده از تأمین‌کننده" in body and "موجودی: ۱۰" not in body

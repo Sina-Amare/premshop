@@ -77,7 +77,7 @@ Estedad (`size-adjust: 82%`) sets headings and price figures; Vazirmatn sets bod
 ## Numbers, currency and right-to-left text
 
 - **Digits and figures:** Persian digits with ASCII thousands commas in all output (U+066C renders faintly); `direction: ltr` and Latin digits inside numeric inputs (accepting and normalising typed Persian digits). Tabular figures align codes and clocks, never the panel's Persian figures; Estedad prices stay proportional.
-- **Money, promotions, `<bdi>` and dates:** Whole «تومان» everywhere (zero renders as «رایگان»; rial never appears). Timed promotions strike the original price in neutral grey and show a live amber countdown (`تا پایان تخفیف ۶ روز و ۰۵:۰۸:۴۴`, computed from server-sent remaining seconds); open-ended discounts show no clock. Dynamic Latin strings (`Product.name`, plans, specs, emails) wrap in `<bdi>` (or U+2068/U+2069 in Python strings). Dates render in Jalali with Tehran timestamps on history and security notices.
+- **Money, promotions, `<bdi>` and dates:** Whole «تومان» everywhere, never rial (zero is «رایگان», in the panel «۰ تومان»). Timed promotions strike the original price in neutral grey and show a live amber countdown (`تا پایان تخفیف ۶ روز و ۰۵:۰۸:۴۴`, from server-sent remaining seconds); open-ended discounts show no clock. Dynamic Latin strings (`Product.name`, plans, specs, emails) wrap in `<bdi>` (or U+2068/U+2069 in Python). Dates are Jalali with Tehran timestamps on history and security notices.
 
 ## Components
 

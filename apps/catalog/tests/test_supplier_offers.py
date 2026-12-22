@@ -998,6 +998,21 @@ def test_the_list_reads_the_rate_once_and_costs_the_same_for_more_offers(
     assert "1,364,000" in _latin(client.get(offers_url(q="first")), linked)
 
 
+def test_a_plan_in_hand_never_loads_its_suppliers_whole_lists(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    supplier_watch.add_plan_link(plan.pk, offer.pk)
+    for url in (offers_url(plan=plan.pk), offer_url(offer, plan=plan.pk)):
+        client.get(url)
+        heavy = [
+            sql
+            for sql in _queries(client, url)
+            if '"catalog_suppliersnapshot"."items"' in sql
+            or '"catalog_suppliersnapshot"."avatar_data"' in sql
+        ]
+        assert heavy == [], url
+
+
 def _queries(client: Client, url: str) -> list[str]:
     with CaptureQueriesContext(connection) as asked:
         client.get(url)

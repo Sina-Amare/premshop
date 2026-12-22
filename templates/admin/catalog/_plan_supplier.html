@@ -11,7 +11,7 @@
     <li><a href="{{ card.supplier_url }}" class="offer__supplier"><bdi>{{ card.supplier.label }}</bdi></a></li>
     <li><bdi dir="ltr">{{ card.price_display }}</bdi></li>
     {% if card.estimate_display %}<li>{{ card.estimate_display }}</li>{% endif %}
-    {% if card.eval.reading.available is not None %}<li>{% translate "موجودی" %}: {{ card.eval.reading.available|panel_count }}</li>{% endif %}
+    {% if card.item.is_active and card.eval.reading.available is not None %}<li>{% translate "موجودی" %}: {{ card.eval.reading.available|panel_count }}</li>{% endif %}
     <li>{% translate "آخرین دریافت" %}: {% if card.eval.reading.fetched_at %}{{ card.eval.reading.fetched_at|panel_when }}{% else %}{% translate "دریافت‌نشده" %}{% endif %}</li>
   </ul>
   {% if card.blockers %}

@@ -118,12 +118,12 @@ def format_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
 
 
 def panel_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
-    """format_toman for the operator panel: its English side writes «200,000 toman»."""
-    if not panel_is_english():
-        return format_toman(amount, with_unit=with_unit)
-    if with_unit and int(amount) == 0:
-        return gettext("رایگان")
-    rendered = f"{int(amount):,}"
+    """A toman amount in the operator panel: «۲۰۰,۰۰۰ تومان», on its English side «200,000 toman».
+
+    Zero stays a figure: a profit or a cost of nothing is not «رایگان», the shop's word for
+    a price.
+    """
+    rendered = to_panel_digits(f"{int(amount):,}")
     return f"{rendered} {gettext('تومان')}" if with_unit else rendered
 
 

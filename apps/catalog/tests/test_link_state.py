@@ -20,6 +20,7 @@ from apps.catalog.models import (
     Product,
     SupplierItem,
     SupplierRefreshJob,
+    SupplierSettings,
     SupplierSnapshot,
 )
 from apps.catalog.supplier_watch_admin import build_plan_sourcing_panel, summarize_plan_links_light
@@ -259,3 +260,111 @@ def test_the_price_approval_keeps_its_own_stricter_limit(panel: Client, owner: U
 
     _list_from(link, minutes=1)
     assert panel.get(url).context["approval_token"]
+
+
+@pytest.mark.django_db
+def test_a_backups_price_form_says_why_it_is_not_the_main_suppliers(
+    panel: Client, owner: User
+) -> None:
+    """Over a working form stood that a price needs a list younger than 45 minutes."""
+    link = _confirmed(owner)
+    _list_from(link, minutes=60)
+    spares = []
+    for key in ("sup_b", "sup_c"):
+        _supplier, item = _make_supplier_and_item(key=key, product_id=key)
+        spare = supplier_watch.add_plan_link(link.plan_id, item.pk)
+        supplier_watch.verify_plan_link(spare.pk, user=owner)
+        spares.append(PlanSupplierLink.objects.get(pk=spare.pk))
+    url = reverse("admin:catalog_product_supplier_watch_plan", args=[link.plan_id])
+
+    page = panel.get(url)
+    assert page.context["chosen_eval"].link == spares[0]
+    text = page.content.decode()
+    assert "فهرست تأمین‌کننده‌ی اصلی بیش از ۴۵ دقیقه پیش گرفته شده است" in text
+    assert "برای ثبت قیمت، فهرست تأمین‌کننده باید" not in text
+    # The way to the main supplier's price stays beside the sentence.
+    refresh = reverse(
+        "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "sup_a"}
+    )
+    assert text.count(f'action="{refresh}"') == 1
+    assert text.index(f'action="{refresh}"') > text.index('id="watch-approval-heading"')
+
+    # The main one is out of stock: a backup with an older list is no reason for anything.
+    _offer(link, stock_status="out_of_stock", available=0)
+    _list_from(link, minutes=1)
+    _list_from(spares[0], minutes=60)
+    page = panel.get(url)
+    assert page.context["chosen_eval"].link == spares[1]
+    assert page.context["price_wait"] is None
+
+    # Without a rate there is no form, so nothing speaks of the price under it.
+    _list_from(link, minutes=60)
+    _offer(link, stock_status="in_stock", available=10)
+    SupplierSettings.objects.update(usdt_rate_toman=None)
+    text = panel.get(url).content.decode()
+    assert (
+        "برای ثبت قیمت، فهرست تأمین‌کننده باید" in text and "تأمین‌کننده‌ی جایگزین است" not in text
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("change", "basis"),
+    [
+        (lambda link: None, "counted"),
+        (_unverify, "estimate"),
+        (_unverified_on_an_old_list, "estimate"),
+        (lambda link: _offer(link, description="Shared account."), "estimate"),
+        (lambda link: _list_from(link, hours=7), "estimate"),
+        (_unverified_out_of_stock, "none"),
+        (_mismatch, "none"),
+        (lambda link: _offer(link, is_active=False), "none"),
+        (lambda link: _offer(link, stock_status="out_of_stock", available=0), "none"),
+        (
+            lambda link: _offer(
+                link, stock_status="out_of_stock", available=0, stock_inferred_oos=True
+            ),
+            "none",
+        ),
+        (lambda link: _offer(link, stock_status="unknown", available=None), "none"),
+        (lambda link: _offer(link, stock_status="manual", available=None), "none"),
+    ],
+)
+def test_every_page_gives_a_link_the_same_profit(
+    panel: Client, owner: User, change: Callable[[PlanSupplierLink], None], basis: str
+) -> None:
+    """The plan's page counted nothing for an offer that went out of stock, while the offer's own
+    page and its row still called it a profit."""
+    link = _confirmed(owner)
+    change(link)
+    plan_page = panel.get(
+        reverse("admin:catalog_product_supplier_watch_plan", args=[link.plan_id])
+    ).context
+    offer_page = panel.get(
+        reverse("admin:catalog_product_supplier_offer", args=[link.supplier_item_id])
+    )
+    (card,) = offer_page.context["cards"]
+    listed = panel.get(
+        reverse("admin:catalog_product_supplier_offers"), {"plan": link.plan_id, "q": ""}
+    )
+    # An offer that left its supplier's list has no row.
+    rows = [("the offers list", row) for row in listed.context["offers"]]
+
+    # The plan's page keeps the figure of an old list for the note.
+    is_estimate = plan_page["margin_is_estimate"] or "برآورد" in plan_page["margin_note"]
+    said = {
+        "the plan page": (
+            "estimate" if is_estimate else "counted" if plan_page["margin_display"] else "none"
+        ),
+        **{
+            place: (
+                "none"
+                if shown.get("has_no_profit")
+                else "estimate" if shown["margin_is_estimate"] else "counted"
+            )
+            for place, shown in (("the offer page", card), *rows)
+        },
+    }
+    assert said == dict.fromkeys(said, basis)
+    for response in (offer_page, listed):
+        assert ("data-supplier-margin" in response.content.decode()) is (basis != "none")

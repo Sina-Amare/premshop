@@ -112,6 +112,30 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  // Loading the address in the browser instead would drop a rate typed but not saved, and with
+  // the connection down the whole page. The way to try again is an ordinary link of the list.
+  const listFailure = (results, url, push) => {
+    const before = results.querySelector('[data-offer-list-failure]');
+    const held = before?.contains(document.activeElement);
+    before?.remove();
+    const note = document.createElement('p');
+    note.className = 'offer-panel__error';
+    note.dataset.offerListFailure = '';
+    note.setAttribute('role', 'alert');
+    const retry = document.createElement('a');
+    retry.className = 'supplier-link-btn';
+    retry.dataset.offerNav = '';
+    retry.href = url;
+    // The rel is what gives another page of the list its own step in the browser's history.
+    if (push) retry.rel = 'next';
+    retry.textContent = text.retryLabel;
+    note.append(text.listFailed, ' ', retry);
+    results.prepend(note);
+    if (held) retry.focus({ preventScroll: true });
+    // «The next page» is pressed far below the top of the list.
+    if (note.getBoundingClientRect().top < coveredTop()) note.scrollIntoView({ block: 'center' });
+  };
+
   const loadResults = async (url, { push = false } = {}) => {
     window.clearTimeout(searchTimer);
     if (listRequest) listRequest.abort();
@@ -149,7 +173,8 @@ document.addEventListener('DOMContentLoaded', () => {
       announceSwap(next);
       return next;
     } catch (error) {
-      if (error.name !== 'AbortError') window.location.assign(url);
+      if (error.movedOn) window.location.assign(url);
+      else if (error.name !== 'AbortError') listFailure(current, url, push);
       return null;
     } finally {
       if (listRequest === request) {
