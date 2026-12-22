@@ -1,8 +1,10 @@
 """A discount code says in words what it does, in the list, on its page and while it is typed."""
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from threading import Event
 
 import pytest
 from django.contrib.auth.models import Permission
@@ -241,3 +243,74 @@ def test_more_codes_cost_no_more_queries(client, owner):
             client.get(reverse("admin:orders_discountcode_changelist"))
         counts.append(len(queries))
     assert counts[0] == counts[1]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_saving_an_old_page_and_a_checkout_do_not_wait_for_each_other(client, owner, buyer, plan):
+    """Checkout takes the products and then the code. The save of a page opened before a product
+    was added to the code came back for that product with the code already in hand."""
+    added = Product.objects.create(
+        category=plan.product.category,
+        name="سرویس دوم",
+        slug="second",
+        status=Product.Status.ACTIVE,
+    )
+    bought = Plan.objects.create(
+        product=added,
+        title="۱ ماهه",
+        cost_price=Decimal(100),
+        sale_price=Decimal(200000),
+        input_type="none",
+        telegram_required=False,
+    )
+    saved = code(scope="selected")
+    saved.save()
+    saved.products.set([plan.product])
+    url = reverse("admin:orders_discountcode_change", args=[saved.pk])
+    old_page = form_of(client, url, "discountcode_form")
+    newer_page = form_of(client, url, "discountcode_form")
+    newer_page["products"] = [str(plan.product_id), str(added.pk)]
+    assert client.post(url, newer_page).status_code == 302
+    old_page["max_uses"] = ["50"]
+    panel_has_the_code, checkout_has_the_product = Event(), Event()
+
+    def locks(sql, model):
+        return "FOR UPDATE" in sql and f'FROM "{model._meta.db_table}"' in sql
+
+    def in_the_panel(execute, sql, params, many, context):
+        result = execute(sql, params, many, context)
+        if locks(sql, DiscountCode) and not panel_has_the_code.is_set():
+            # Sooner than PostgreSQL looks for a deadlock, which ends either side.
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL lock_timeout = '500ms'")
+            panel_has_the_code.set()
+            assert checkout_has_the_product.wait(10)
+        return result
+
+    def in_the_checkout(execute, sql, params, many, context):
+        result = execute(sql, params, many, context)
+        if locks(sql, Product):
+            checkout_has_the_product.set()
+        return result
+
+    def buy():
+        try:
+            assert panel_has_the_code.wait(10)
+            with connection.execute_wrapper(in_the_checkout):
+                return place_order(
+                    user=buyer, lines=[OrderLine(bought, 1)], discount_code=saved.code
+                )
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        checkout = pool.submit(buy)
+        with connection.execute_wrapper(in_the_panel):
+            response = client.post(url, old_page)
+        order = checkout.result(timeout=20)
+
+    assert response.status_code == 302
+    assert order.discount_amount == Decimal(20000)
+    saved.refresh_from_db()
+    assert (saved.max_uses, saved.used_count) == (50, 1)
+    assert set(saved.products.all()) == {plan.product, added}

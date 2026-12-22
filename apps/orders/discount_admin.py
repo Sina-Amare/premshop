@@ -327,14 +327,17 @@ class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
         return panel_jalali(obj.created_at)
 
     def save_model(self, request: HttpRequest, obj: DiscountCode, form: Any, change: bool) -> None:
-        # M2M inserts check product foreign keys after saving the code.
-        list(
-            Product.objects.select_for_update()
-            .filter(pk__in=form.cleaned_data["products"])
-            .order_by("pk")
-        )
         if change:
+            # No product is locked here: checkout locks them before the code, and this save already
+            # has the code. A product it adds was sent with the form, which locked it (locked_row).
             obj.used_count = DiscountCode.objects.select_for_update().get(pk=obj.pk).used_count
+        else:
+            # M2M inserts check product foreign keys after saving the code.
+            list(
+                Product.objects.select_for_update()
+                .filter(pk__in=form.cleaned_data["products"])
+                .order_by("pk")
+            )
         super().save_model(request, obj, form, change)
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:

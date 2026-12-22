@@ -10,10 +10,10 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlencode
 
-from django import forms
 from django.contrib import admin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.db import models
 from django.db.models import Count, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
@@ -32,6 +32,7 @@ from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PASSWORD_BACKEND
+from apps.core.form_snapshot import KeepsNewerValues
 from apps.core.formatting import panel_join, to_latin_digits, to_panel_digits
 from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_count, panel_date, panel_name, panel_when
@@ -87,7 +88,7 @@ class PanelLoginForm(AuthenticationForm):
 admin.site.login_form = PanelLoginForm
 
 
-class UserForm(forms.ModelForm):
+class UserForm(KeepsNewerValues):
     class Meta:
         # A switch, which the model's words call a box to tick. Said here and not on the field,
         # so that it also stands under a value that can only be read.
@@ -111,6 +112,14 @@ class UserForm(forms.ModelForm):
     def clean_phone(self) -> str | None:
         # One normal form, as the database insists; blank is no number at all.
         return normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
+
+    def locked_row(self) -> User:
+        # As checkout and sign-in lock an account. A full lock also stops rows that only point at it.
+        return User.objects.select_for_update(no_key=True).get(pk=self.instance.pk)
+
+    def shown_value(self, row: models.Model, name: str) -> str:
+        # A number is text to the database, and the panel writes it in its own digits.
+        return to_panel_digits(super().shown_value(row, name))
 
 
 class TelegramLinkedFilter(admin.SimpleListFilter):

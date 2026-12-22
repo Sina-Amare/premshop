@@ -14,10 +14,14 @@ from typing import Any
 
 import pytest
 from django.contrib.admin.models import LogEntry
+from django.contrib.auth.models import Permission
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.catalog.models import Banner, Plan, Product, ProductSection
+from apps.accounts.backends import CODE_SIGN_IN
+from apps.accounts.models import User
+from apps.catalog.models import Banner, Plan, Product, ProductSection, ProductSpec
 from apps.catalog.tests.test_admin import (  # noqa: F401
     FormFields,
     catalogue,
@@ -446,3 +450,236 @@ def test_two_people_making_the_same_change_are_not_asked(client, operator):  # n
     assert client.post(url, data).status_code == 302
     code.refresh_from_db()
     assert (code.kind, code.value) == ("percent", 60)
+
+
+# --- A box the page was opened without, and a row without its mark ---------------------------
+
+
+@pytest.fixture(params=["Adobe Creative Cloud", "ادوبی"])
+def page_of_a_product_unpublished_since(request, client, operator, catalogue):  # noqa: F811
+    """(product, posted data) of a page without the box of the address: it was opened while the
+    product was published. The first name gives another address, the second gives none."""
+    product = catalogue["live"]
+    Product.objects.filter(pk=product.pk).update(name=request.param, slug="adobe-cc")
+    data = form_of(client, change_url(product))
+    assert "slug" not in data
+    client.post(
+        reverse("admin:catalog_product_changelist"),
+        {"action": "unpublish", "_selected_action": [str(product.pk)]},
+    )
+    product.refresh_from_db()
+    assert product.status == Product.Status.DRAFT
+    return product, data
+
+
+def test_a_product_unpublished_meanwhile_keeps_its_address(
+    client, page_of_a_product_unpublished_since
+):
+    product, data = page_of_a_product_unpublished_since
+    data["usage_notes"] = ["متن تازه"]
+
+    response = client.post(change_url(product), data)
+
+    assert response.status_code == 302, text_of(response)
+    product.refresh_from_db()
+    assert (product.slug, product.usage_notes) == ("adobe-cc", "متن تازه")
+    assert product.status == Product.Status.DRAFT
+
+
+def refused_for_its_quantity(client: Client, product: Product, data: dict[str, Any]) -> Any:
+    """The boxes of the page that comes back, with the quantity put right."""
+    box = f"{plan_prefix(data, product.plans.get())}-max_quantity"
+    refused = client.post(change_url(product), data | {box: ["abc"]})
+    assert refused.status_code == 200
+    return form_of_response(refused, "") | {box: ["4"]}
+
+
+@pytest.mark.parametrize("typed", [None, "adobe-all"])
+def test_a_refused_page_shows_the_address_it_was_opened_without(
+    client, page_of_a_product_unpublished_since, typed
+):
+    product, data = page_of_a_product_unpublished_since
+    second = refused_for_its_quantity(client, product, data)
+    assert second["slug"] == ["adobe-cc"], "an empty box reads as a product without an address"
+    if typed:
+        second["slug"] = [typed]
+
+    response = client.post(change_url(product), second)
+
+    assert response.status_code == 302, text_of(response)
+    product.refresh_from_db()
+    assert product.slug == (typed or "adobe-cc")
+
+
+def test_an_address_cleared_on_a_refused_page_is_made_from_the_name(
+    client, page_of_a_product_unpublished_since
+):
+    """As the words under the box say, and only a Latin name gives one."""
+    product, data = page_of_a_product_unpublished_since
+    second = refused_for_its_quantity(client, product, data) | {"slug": [""]}
+
+    response = client.post(change_url(product), second)
+
+    product.refresh_from_db()
+    if product.name == "Adobe Creative Cloud":
+        assert (response.status_code, product.slug) == (302, "adobe-creative-cloud")
+    else:
+        assert (response.status_code, product.slug) == (200, "adobe-cc")
+        assert "slug" in response.context["adminform"].form.errors
+
+
+def test_the_address_a_refused_page_shows_is_guarded_like_the_other_boxes(
+    client, page_of_a_product_unpublished_since
+):
+    product, data = page_of_a_product_unpublished_since
+    second = refused_for_its_quantity(client, product, data)
+    Product.objects.filter(pk=product.pk).update(slug="adobe-now")
+
+    refused = client.post(change_url(product), second | {"slug": ["adobe-all"]})
+
+    assert refused.status_code == 200
+    assert f"{CHANGED} مقدار فعلی: adobe-now." in text_of(refused)
+    assert client.post(change_url(product), second).status_code == 302
+    product.refresh_from_db()
+    assert product.slug == "adobe-now"
+
+
+def test_a_refused_page_without_the_address_does_not_answer_for_it(
+    client, operator, catalogue  # noqa: F811
+):
+    """Opened with the box, refused while the product is published, saved once it is a draft."""
+    product = catalogue["draft"]
+    Product.objects.filter(pk=product.pk).update(name="Adobe Creative Cloud", slug="adobe-cc")
+    data = form_of(client, change_url(product))
+    assert data["slug"] == ["adobe-cc"]
+    Product.objects.filter(pk=product.pk).update(status=Product.Status.ACTIVE)
+    second = refused_for_its_quantity(client, product, data)
+    assert "slug" not in second
+    Product.objects.filter(pk=product.pk).update(status=Product.Status.DRAFT)
+
+    response = client.post(change_url(product), second)
+
+    assert response.status_code == 302, text_of(response)
+    product.refresh_from_db()
+    assert product.slug == "adobe-cc"
+
+
+@pytest.mark.parametrize("published", [True, False])
+def test_a_refused_page_shows_the_switch_it_was_opened_without(client, published):
+    editor = User.objects.create_user("editor@example.test", "x", is_staff=True)
+    allowed = Permission.objects.filter(content_type__app_label="cms")
+    editor.user_permissions.set(allowed.filter(codename__in=("view_page", "change_page")))
+    client.force_login(editor)
+    page = Page.objects.first() or Page.objects.create(slug="terms", title="قوانین")
+    Page.objects.filter(pk=page.pk).update(is_published=False, body="متن", description="خلاصه")
+    url = reverse("admin:cms_page_change", args=[page.pk])
+    data = form_of(client, url, "page_form")
+    editor.user_permissions.add(allowed.get(codename="publish_page"))
+    Page.objects.filter(pk=page.pk).update(is_published=True)
+
+    refused = client.post(url, data | {"title": [""]})
+
+    assert refused.status_code == 200
+    second = FormFields.read(refused.content.decode(), "page_form") | {"title": ["قوانین تازه"]}
+    assert second["is_published"] == ["on"], "the page is on the shop, and its switch was off"
+    if not published:
+        del second["is_published"]
+    response = client.post(url, second)
+    assert response.status_code == 302, text_of(response)
+    page.refresh_from_db()
+    assert (page.title, page.is_published) == ("قوانین تازه", published)
+
+
+def test_a_row_sent_without_its_mark_keeps_the_place_it_was_sent_with(
+    client, operator, catalogue  # noqa: F811
+):
+    product = catalogue["live"]
+    for place, title in enumerate(("یک", "دو", "سه")):
+        ProductSpec.objects.create(product=product, title=title, value="۱", sort_order=place)
+    data = form_of(client, change_url(product))
+    assert data["specs-2-form_mark"] != [""]
+    data |= {"specs-0-sort_order": ["1"], "specs-1-sort_order": ["0"], "specs-2-form_mark": [""]}
+
+    response = client.post(change_url(product), data)
+
+    assert response.status_code == 302, text_of(response)
+    order = product.specs.order_by("sort_order").values_list("title", "sort_order")
+    assert list(order) == [("دو", 0), ("یک", 1), ("سه", 2)]
+
+
+# --- A customer's account -------------------------------------------------------------------
+
+
+def account(**changes: Any) -> tuple[User, str]:
+    user = User.objects.create_user(phone="09121112233", is_verified=True, **changes)
+    return user, reverse("admin:accounts_user_change", args=[user.pk])
+
+
+def test_an_account_turned_off_meanwhile_stays_off(client, operator):  # noqa: F811
+    user, url = account(is_staff=True)
+    old_page, newer_page = (form_of(client, url, "user_form") for _ in range(2))
+    del newer_page["is_active"], newer_page["is_staff"]
+    assert client.post(url, newer_page).status_code == 302
+    old_page["phone"] = ["09124445566"]
+
+    response = client.post(url, old_page)
+
+    assert response.status_code == 302, text_of(response)
+    user.refresh_from_db()
+    assert not user.is_active and not user.is_staff, "the old page let the person back in"
+    assert (user.phone, user.is_verified) == ("09124445566", False)
+
+
+def test_a_number_moved_meanwhile_does_not_go_back_to_the_lost_one(client, operator):  # noqa: F811
+    user, url = account()
+    old_page, newer_page = (form_of(client, url, "user_form") for _ in range(2))
+    newer_page["phone"] = ["09124445566"]
+    assert client.post(url, newer_page).status_code == 302
+    User.objects.filter(pk=user.pk).update(is_verified=True)
+    del old_page["is_active"]
+
+    response = client.post(url, old_page)
+
+    assert response.status_code == 302, text_of(response)
+    user.refresh_from_db()
+    assert (user.phone, user.is_verified) == ("09124445566", True)
+    assert not user.is_active, "what was asked for is still saved"
+
+
+@pytest.mark.parametrize(("meanwhile", "words"), [("09129998877", "۰۹۱۲۹۹۹۸۸۷۷"), (None, "خالی")])
+def test_two_people_moving_one_account_are_told(client, operator, meanwhile, words):  # noqa: F811
+    user, url = account()
+    data = form_of(client, url, "user_form")
+    User.objects.filter(pk=user.pk).update(phone=meanwhile)
+    data["phone"] = ["09124445566"]
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200
+    assert f"{CHANGED} مقدار فعلی: {words}." in text_of(refused)
+    user.refresh_from_db()
+    assert user.phone == meanwhile
+    second = FormFields.read(refused.content.decode(), "user_form")
+    assert client.post(url, second).status_code == 302
+    user.refresh_from_db()
+    assert user.phone == "09124445566"
+
+
+@pytest.mark.parametrize("change", ["turned off", "moved to a new number"])
+def test_a_change_on_an_opened_page_still_signs_the_person_out(
+    client, operator, change  # noqa: F811
+):
+    user, url = account()
+    person = Client()
+    person.force_login(user, backend=CODE_SIGN_IN)
+    assert person.get(reverse("account")).status_code == 200
+    data = form_of(client, url, "user_form")
+    assert data["form_mark"] != [""]
+    if change == "turned off":
+        del data["is_active"]
+    else:
+        data["phone"] = ["09124445566"]
+
+    assert client.post(url, data).status_code == 302
+
+    assert person.get(reverse("account")).status_code == 302

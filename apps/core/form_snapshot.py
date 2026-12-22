@@ -11,6 +11,10 @@ and the row keeps what it has now; a new one, on a value that has stayed the sam
 saved; or a new one on a value that changed meanwhile, which is refused under its own field with
 the value it has now. Saving again after that keeps what was typed.
 
+A box the form was opened without, because of the state of the row or of who was looking, has no
+such mark. Empty, it is nobody's answer and the row keeps what it has. A page refused then does show
+the box, so it shows that value and marks it like the others: from there on, empty is an answer.
+
 `NewerRowsFormSet` does the same for the rows under a record: one that was deleted meanwhile leaves
 the form with a sentence, and the order of the rows is one arrangement, the last one somebody made.
 """
@@ -133,6 +137,7 @@ class KeepsNewerValues(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         # The place this form was sent with, and whether somebody moved it (NewerRowsFormSet).
+        # Neither is known of a row without its mark, which is saved as it was sent.
         self.moved = False
         self.sent_place: Any = None
         # What was typed over a newer value: no error of the operator's, only not saved yet.
@@ -207,13 +212,21 @@ class KeepsNewerValues(forms.ModelForm):
     def _keep_newer(
         self, cleaned: dict[str, Any], opened: dict[str, str], now: models.Model
     ) -> None:
-        answered, sent = dict(opened), dict(cleaned)
-        for name in self._guarded():
-            if name not in cleaned or name not in opened:
+        guarded, sent = self._guarded(), dict(cleaned)
+        # A mark for a box the refused page does not show would have that box read as cleared, once
+        # the state of the row brings it back.
+        answered = {name: opened[name] for name in guarded if name in opened}
+        for name in guarded:
+            if name not in cleaned:
                 continue
-            posted, was = _mark(cleaned[name]), opened[name]
             stored = self._value(name, now)
-            current = _mark(stored)
+            if name not in opened:
+                if not cleaned[name]:
+                    self._leave(cleaned, name, stored)
+                    self._show(name, stored)
+                    answered[name] = _mark(stored)
+                continue
+            posted, was, current = _mark(cleaned[name]), opened[name], _mark(stored)
             if name in self.last_one_wins:
                 self.sent_place, self.moved = cleaned[name], posted != was
                 if self.moved:
@@ -224,8 +237,7 @@ class KeepsNewerValues(forms.ModelForm):
             unit_sent = _mark(sent[unit]) if unit in opened and unit in sent else unit_was
             # A number left alone under a new unit is a new amount all the same.
             if posted == was and unit_sent == unit_was:
-                cleaned[name] = stored
-                self.changed_data[:] = [other for other in self.changed_data if other != name]
+                self._leave(cleaned, name, stored)
             elif (current, unit_is) not in ((was, unit_was), (posted, unit_sent)):
                 self.add_error(name, ValidationError(self._changed_meanwhile(name, now), "changed"))
                 answered[name], self.typed_over[name] = current, sent[name]
@@ -233,6 +245,15 @@ class KeepsNewerValues(forms.ModelForm):
                     answered[unit], self.typed_over[unit] = unit_is, sent.get(unit)
         if answered != opened:
             self._answer(answered)
+
+    def _leave(self, cleaned: dict[str, Any], name: str, stored: Any) -> None:
+        """Nobody answered `name` on this form, so the row keeps the value it has."""
+        cleaned[name] = stored
+        self.changed_data[:] = [other for other in self.changed_data if other != name]
+
+    def _show(self, name: str, value: Any) -> None:
+        """Print `value` in the box of `name` on a refused page, whatever was posted for it."""
+        self.fields[name].bound_data = lambda data, initial: value  # type: ignore[method-assign]
 
     def _changed_meanwhile(self, name: str, now: models.Model) -> str:
         return str(self.changed_words.get(name, CHANGED)) % {"value": self.shown_value(now, name)}
@@ -243,6 +264,8 @@ class KeepsNewerValues(forms.ModelForm):
 
     def take_the_sent_place(self, name: str) -> None:
         """Keep the place this row was sent with, also where nobody moved this one row."""
+        if self.sent_place is None:
+            return
         if name not in self.cleaned_data or self.cleaned_data[name] == self.sent_place:
             return
         self.cleaned_data[name] = self.sent_place
