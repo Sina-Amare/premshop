@@ -17,6 +17,7 @@ from playwright.sync_api import expect
 
 from apps.catalog.tests.test_admin import catalogue as catalogue
 from apps.catalog.tests.test_admin import change_url, form_of, plan_prefix
+from apps.core.panel_links import with_return_to
 from apps.core.tests.test_accessibility_browser import contrast
 from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import UnpaidExpirySweep
@@ -298,8 +299,11 @@ def test_reconciliation_and_a_stale_worker_draw_their_own_tones(
         expect(notice).to_have_count(1)
         assert_panel_notice(notice, "warning")
         links = notice.locator("a").evaluate_all("els => els.map(el => el.getAttribute('href'))")
+        # Each order opened from here leads back to this day.
+        day = reverse("admin:orders_order_reconciliation")
         assert sorted(links) == sorted(
-            reverse("admin:orders_order_change", args=[order.pk]) for order in (first, second)
+            with_return_to(reverse("admin:orders_order_change", args=[order.pk]), day)
+            for order in (first, second)
         )
         expect(page.locator(".reconciliation-table .panel-pill", has_text="تکراری")).to_have_count(
             2
