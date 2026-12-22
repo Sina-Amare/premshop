@@ -158,7 +158,7 @@ def test_a_page_past_the_end_keeps_the_filter(client, owner, monkeypatch, name):
         query = {"status__exact": "draft"}
         first, last = 50, 10
     else:
-        monkeypatch.setattr(admin.site._registry[User], "list_per_page", 3)
+        monkeypatch.setattr(type(admin.site._registry[User]), "list_per_page", 3)
         for number in range(5):
             User.objects.create_user(f"past{number}@example.test")
         query = {"is_active__exact": "1"}
