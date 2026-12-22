@@ -240,6 +240,57 @@ def test_no_key_page_has_a_serious_accessibility_violation(browser, live_server,
     )
 
 
+def broken(page: Page) -> list[tuple[str, str, str]]:
+    return [
+        (violation["id"], str(node["target"]), node["failureSummary"])
+        for violation in page.evaluate(RUN_AXE)["violations"]
+        if violation["impact"] in SERIOUS
+        for node in violation["nodes"]
+    ]
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_the_search_and_the_account_menu_pass_while_they_are_open(browser, live_server, shop, dark):
+    owner = User.objects.create_superuser("owner@example.test")
+    context = context_for(browser, live_server, 1440, owner)
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server.url}/admin/catalog/product/")
+        page.evaluate("dark => document.documentElement.classList.toggle('dark', dark)", dark)
+        add_axe(page)
+
+        search = page.locator(".panel-search-trigger")
+        search.press("Enter")
+        box = page.locator("#search-input-command")
+        page.wait_for_function("() => document.activeElement.id === 'search-input-command'")
+        box.press_sequentially("chatgpt")
+        page.locator("#command-results a").first.wait_for()
+        assert page.get_by_role("dialog", name="جستجو").is_visible()
+        # A row under the pointer is painted as chosen, and its grey is another grey.
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(300)
+        assert broken(page) == []
+        # Escape empties the box and closes it, and the keyboard is where it was.
+        while box.is_visible():
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+        assert search.evaluate("node => node === document.activeElement")
+        # Opened again, it takes what is typed: «a» on the page itself opens an empty form.
+        page.keyboard.press("Control+k")
+        page.wait_for_timeout(200)
+        page.keyboard.type("a")
+        assert box.input_value() == "a"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+        page.locator(".panel-user-toggle").press("Enter")
+        page.locator("#user-links").wait_for()
+        page.wait_for_timeout(300)
+        assert broken(page) == []
+    finally:
+        context.close()
+
+
 def contrast(first: str, second: str) -> float:
     """WCAG's contrast ratio of two computed `rgb(...)` colours. A transparent
     edge (`rgba(0, 0, 0, 0)`) is no edge at all, not a black one."""

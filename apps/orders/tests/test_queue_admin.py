@@ -218,6 +218,26 @@ def test_five_and_fifteen_orders_cost_the_same_queries(
     assert few == many
 
 
+def test_a_tab_pressed_during_a_search_shows_what_it_counts(client, operator, buyer, plan):
+    """A search looks everywhere, so its tabs are the way to narrow it: each counted what the
+    search found there, and pressing it changed nothing."""
+    queued, waiting = (make_order(buyer, plan, status) for status in ("QUEUED", "AWAITING_INPUT"))
+    make_order(User.objects.create_user("other@example.test"), plan)
+    response = client.get(listing(), {"tab": "waiting", "q": buyer.email})
+    assert response.context["queue_tab"] == "all"
+    assert {*response.context["cl"].result_list} == {queued, waiting}
+    tabs = {tab["name"]: tab for tab in response.context["queue_tabs"]}
+    assert tabs["queued"]["count"] == 1
+    narrowed = client.get(listing() + tabs["queued"]["url"])
+    assert narrowed.context["queue_tab"] == "queued"
+    assert [*narrowed.context["cl"].result_list] == [queued]
+    tabs = {tab["name"]: tab for tab in narrowed.context["queue_tabs"]}
+    assert tabs["waiting"]["count"] == 1
+    everywhere = client.get(listing() + tabs["all"]["url"])
+    assert everywhere.context["queue_tab"] == "all"
+    assert everywhere.context["cl"].result_count == 2
+
+
 def test_pagination_preserves_search_and_tab(client, operator, buyer, plan):
     for _ in range(26):
         make_order(buyer, plan)

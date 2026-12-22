@@ -55,6 +55,27 @@ def test_a_decision_returns_to_the_same_filter_and_page(
     assert message in client.get(here).content.decode()
 
 
+def test_a_decision_halfway_down_the_list_returns_to_the_next_review(client, buyer, plan, operator):
+    client.force_login(operator)
+    first, second, third = (review_for(buyer, plan) for _ in range(3))
+    here = f"{panel_url()}?status=pending"
+    body = client.get(here).content.decode()
+
+    def returns_to(review):
+        row = body.split(f'<li id="review-{review.pk}">', 1)[1].split("</li>", 1)[0]
+        assert f"%23review-{review.pk}" in row  # opened and left again, it is still here
+        (back,) = set(re.findall(r'name="return_to" value="([^"]+)"', row))
+        return back
+
+    assert returns_to(first) == here
+    assert returns_to(second) == f"{here}#review-{third.pk}"
+    assert returns_to(third) == f"{here}#review-{second.pk}"
+    decision = {**PUBLISH, "return_to": returns_to(second)}
+    assert client.post(panel_url("moderate", second), decision).url == returns_to(second)
+    opened = {**PUBLISH, "return_to": f"{here}#review-{third.pk}"}
+    assert client.post(panel_url("moderate", third), opened).url == here
+
+
 def test_a_decision_never_redirects_out_of_the_panel(client, buyer, plan, operator):
     client.force_login(operator)
     review = review_for(buyer, plan)

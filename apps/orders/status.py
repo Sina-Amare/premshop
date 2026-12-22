@@ -91,11 +91,6 @@ def panel_tone(item: OrderItem, state: str) -> str:
     return STATES["cancelled" if item.status == S.CANCELLED else state][1]
 
 
-def item_tone(item: OrderItem) -> str:
-    refund = getattr(item, "refund", None)
-    return panel_tone(item, item_state(item, refund, item.order.unpaid_expires_at, timezone.now()))
-
-
 def lead_state(states: list[str]) -> str:
     return min(states, key=RANK.index) if states else "cancelled"
 

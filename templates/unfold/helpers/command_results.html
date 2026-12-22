@@ -1,4 +1,4 @@
-{% load i18n unfold %}
+{% load fa i18n unfold %}
 {% comment %}
 Unfold's palette results. Its arrow always pointed right, away from the next
 page's direction in RTL, so it follows the language, and the empty line is the
@@ -36,7 +36,7 @@ panel's «چیزی پیدا نکردیم» (locale/fa).
                         {% endif %}
 
                         <span>
-                            <span class="font-medium">{{ item.title }}</span>
+                            <span class="font-medium">{{ item.title|bdi }}</span>
                             <span class="mx-1 opacity-50 group-[.active]:text-white">•</span>
                             <span class="text-font-subtle-light dark:text-font-subtle-dark group-[.active]:text-white">{{ item.description|capfirst }}</span>
                         </span>

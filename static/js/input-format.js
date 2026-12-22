@@ -38,9 +38,17 @@
   );
   var SHAPE_PREFIX = /^(?:\+(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?|0(?:9\d{0,9}|0(?:9(?:8(?:0(?:9\d{0,9})?|9\d{0,9})?)?)?)?|9(?:8(?:09\d{0,9}|9\d{0,9})|\d{0,9}))?$/;
   var PHONE_SEPARATORS = /[\s()\-\p{Cf}]/gu;
-  var KEYBOARD_HINT = 'کیبورد را انگلیسی کنید.';
-  var PHONE_HINT = 'شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.';
-  var PHONE_PREFIX_HINT = 'پیش‌شماره‌ی موبایل درست نیست.';
+  // The shop is Persian; only the panel's language switch makes a page English.
+  var english = /^en\b/i.test(document.documentElement.lang || '');
+  var KEYBOARD_HINT = english ? 'Switch your keyboard to English.' : 'کیبورد را انگلیسی کنید.';
+  var PHONE_HINT = english
+    ? 'A mobile number has 11 digits and starts with 09.'
+    : 'شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.';
+  var PHONE_PREFIX_HINT = english
+    ? 'This mobile prefix does not exist.'
+    : 'پیش‌شماره‌ی موبایل درست نیست.';
+  var ERROR_CUE = english ? 'Error' : 'خطا';
+  var WARNING_CUE = english ? 'Warning' : 'هشدار';
   var lastPhone = new WeakMap();
 
   function latinDigits(s) {
@@ -127,7 +135,7 @@
     }
     note.setAttribute('data-keyboard-hint', kind);
     note.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    note.querySelector('[data-hint-cue]').textContent = kind === 'error' ? 'خطا' : 'هشدار';
+    note.querySelector('[data-hint-cue]').textContent = kind === 'error' ? ERROR_CUE : WARNING_CUE;
     if (text) {
       var target = note.querySelector('[data-hint-body]') || note;
       target.textContent = text;

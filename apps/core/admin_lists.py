@@ -95,7 +95,9 @@ class ListPageMixin(ModelAdmin):
         kept = [(key, value) for key, value in params if value.strip()]
         if request.method == "GET" and len(kept) != len(params):
             return HttpResponseRedirect(f"{request.path}?{urlencode(kept)}")
-        return super().changelist_view(request, extra_context)
+        # The browser tab names the section; Django's own title is «انتخاب سفارش برای مشاهده».
+        named = {"title": self.opts.verbose_name_plural, **(extra_context or {})}
+        return super().changelist_view(request, named)
 
 
 def yes_no_filter(title: Any, yes: Any, no: Any) -> type[admin.BooleanFieldListFilter]:

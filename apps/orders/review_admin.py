@@ -67,6 +67,14 @@ class ReviewAdmin(MissingRecordMixin, ModelAdmin):
         # The text is in the list, so most reviews are decided without opening them.
         queue = self.get_queryset(request).filter(status=status).order_by(*ordering)
         page = Paginator(queue, 25).get_page(request.GET.get("page"))
+        reviews = list(page.object_list)
+        # A decision takes the review off this list. The list then opens at the one after it (the
+        # one before it, for the last), so a reader halfway down is not sent to its top.
+        following = [*reviews[1:], *reviews[-2:-1], None]
+        rows = [
+            (review, page_address(request, anchor=f"review-{near.pk}" if index and near else ""))
+            for index, (review, near) in enumerate(zip(reviews, following, strict=False))
+        ]
         counts = dict(Review.objects.order_by().values_list("status").annotate(rows=Count("pk")))
         return render(
             request,
@@ -81,8 +89,9 @@ class ReviewAdmin(MissingRecordMixin, ModelAdmin):
                 ],
                 "status": status,
                 "page": page,
-                # A decision made here returns here, with the same filter and page.
-                "return_to": page_address(request),
+                # Each review with the address its decision returns to: the same filter and page.
+                "rows": rows,
+                "here": page_address(request),
                 "can_moderate": request.user.has_perm("orders.change_review"),
                 "hide_reasons": HideReason.choices,
             },
@@ -140,7 +149,7 @@ class ReviewAdmin(MissingRecordMixin, ModelAdmin):
         else:
             message = _("نظر منتشر شد.") if decision == "publish" else _("نظر پنهان شد.")
             self.message_user(request, str(message), level=messages.SUCCESS)
-        # From the list back to the list; from the review's own page back to that page.
-        return redirect(
-            read_return_to(request) or reverse("admin:orders_review_change", args=[review_id])
-        )
+        # From the list back to the list; from the review's own page back to that page. The list the
+        # page was opened from knows it by its own row, which this decision took away.
+        back = read_return_to(request).removesuffix(f"#review-{review_id}")
+        return redirect(back or reverse("admin:orders_review_change", args=[review_id]))

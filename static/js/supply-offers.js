@@ -192,6 +192,55 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pageAddress() !== shownAddress) window.location.reload();
   });
 
+  /* The way back to a row */
+
+  // An offer linked under «بدون اتصال به پلن» leaves that list, and the way back from its
+  // product still names its row. The order the list had is kept for this tab, so the page
+  // opens at the row that came after it instead of at the top.
+  const ORDER_KEY = 'supply-offers-order';
+  const readOrder = () => {
+    try {
+      return (window.sessionStorage.getItem(ORDER_KEY) || '').split(' ').filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  // A row that left keeps its place behind the one it followed, for as long as the list is the
+  // same: browser Back and Forward reload the list without it before its link is pressed.
+  const currentOrder = () => {
+    const order = [...root.querySelectorAll('[data-offer]')].map((offer) => offer.id);
+    const before = readOrder();
+    if (!before.some((id) => order.includes(id))) return order;
+    before.forEach((id, index) => {
+      if (order.includes(id)) return;
+      const behind = index ? order.indexOf(before[index - 1]) : -1;
+      if (!index || behind >= 0) order.splice(behind + 1, 0, id);
+    });
+    return order.slice(0, 400);
+  };
+  window.addEventListener('pagehide', () => {
+    try {
+      window.sessionStorage.setItem(ORDER_KEY, currentOrder().join(' '));
+    } catch {
+      // Without the storage the page opens at its top, as it does without this script.
+    }
+  });
+
+  const openNearMissingRow = () => {
+    const asked = window.location.hash.slice(1);
+    if (!/^offer-\d+$/.test(asked) || document.getElementById(asked)) return;
+    const order = readOrder();
+    const place = order.indexOf(asked);
+    if (place < 0) return;
+    const near = [...order.slice(place + 1), ...order.slice(0, place).reverse()]
+      .map((id) => document.getElementById(id))
+      .find(Boolean);
+    if (!near) return;
+    // The address names the row that is there, so a reload opens at it too.
+    window.location.replace(`#${near.id}`);
+    window.panelMessagesAt?.(near);
+  };
+
   /* One offer's panel */
 
   const openers = (offer) => offer.querySelectorAll('[data-offer-open]');
@@ -456,6 +505,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   markOpeners(root);
+  openNearMissingRow();
   const firstResults = root.querySelector('[data-offer-results]');
   if (firstResults) nameCount(firstResults);
   // «The next plan» loads this page again. The keyboard goes on from its offers instead of

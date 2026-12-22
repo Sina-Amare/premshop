@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from datetime import timedelta
@@ -10,12 +11,15 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.html import escape
 from playwright.sync_api import Browser, Page, expect
 
 from apps.accounts.models import User
@@ -29,6 +33,7 @@ from apps.catalog.models import (
     SupplierItemChange,
     SupplierSnapshot,
 )
+from apps.catalog.promise_history import promise_changes
 from apps.catalog.tests.test_admin import form_of
 from apps.catalog.tests.test_admin_browser import browser_cookies
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
@@ -512,6 +517,57 @@ def test_a_plan_review_keeps_the_way_back_through_its_actions(panel: Client, own
 
 
 @pytest.mark.django_db
+def test_an_action_on_a_supplier_of_the_plan_opens_the_plan_at_its_card(
+    panel: Client, owner: User
+) -> None:
+    first = _linked_plan(1, owner)
+    _, item = _make_supplier_and_item(key="second", product_id="second")
+    second = supplier_watch.add_plan_link(first.plan_id, item.pk)
+    cards = {
+        card["link"].pk: card for card in panel.get(_plan_url(first.plan)).context["link_cards"]
+    }
+    card = cards[second.pk]
+    for action, sent in (("primary_url", {}), ("move_url", {"direction": "down"})):
+        answer = panel.post(card[action], sent)
+        assert answer["Location"] == f"{_plan_url(first.plan)}#link-{second.pk}", action
+    removed = panel.post(card["remove_url"])
+    assert removed["Location"] == f"{_plan_url(first.plan)}#plan-suppliers"
+
+
+@pytest.mark.django_db
+def test_a_new_discount_price_is_never_left_out_without_a_word(panel: Client, owner: User) -> None:
+    supplier_feed.save_shared_usdt_rate(290_000)
+    link = _linked_plan(1, owner)
+    plan = link.plan
+    plan.promo_price = Decimal(3_000_000)
+    plan.promo_ends_at = timezone.now() - timedelta(days=1)
+    plan.save()
+    page = panel.get(_plan_url(plan))
+    assert "مشتری آن را نمی‌بیند" in page.content.decode()
+    sent = {
+        "approval_token": page.context["approval_token"],
+        "ref_link_id": link.pk,
+        "new_cost_price": "1977800",
+        "new_sale_price": "3850000",
+        "promo_action": "keep",
+        "promo_shown": page.context["price_form"]["shown_promo"],
+        "new_promo_price": "2900000",
+    }
+    refused = panel.post(page.context["approve_url"], sent)
+    assert refused.status_code == 400
+    assert "تغییر قیمت تخفیفی" in refused.context["approval_error"]
+    assert refused.context["price_form"]["promo"] == "2900000"
+    plan.refresh_from_db()
+    assert (plan.promo_price, plan.sale_price) == (3_000_000, 3_800_000)
+
+    # The box left as it was is no second answer.
+    kept = panel.post(page.context["approve_url"], {**sent, "new_promo_price": "3000000"})
+    assert kept.status_code == 302
+    plan.refresh_from_db()
+    assert (plan.promo_price, plan.sale_price) == (3_000_000, 3_850_000)
+
+
+@pytest.mark.django_db
 def test_a_refused_price_is_said_beside_its_form_on_an_address_that_opens(
     panel: Client, owner: User
 ) -> None:
@@ -593,6 +649,30 @@ def test_a_save_that_ends_a_confirmation_says_so_and_names_what_changed(
 
     (card,) = panel.get(_plan_url(plan)).context["link_cards"]
     assert card["changed_fields"] == [str(Plan._meta.get_field("duration_days").verbose_name)]
+
+
+@pytest.mark.django_db
+def test_a_change_written_down_under_the_plans_old_name_order_is_still_found(owner: User) -> None:
+    """History keeps a plan as it was then written, «۱ ماهه، ChatGPT Plus»: the plan first."""
+    # Read again: the confirmation was written after this link was made.
+    link = PlanSupplierLink.objects.get(pk=_linked_plan(1, owner).pk)
+    plan = Plan.objects.select_related("product").get(pk=link.plan_id)
+    duration = Plan._meta.get_field("duration_days").verbose_name
+    with translation.override(None):
+        written = str(duration)
+    for name in (f"{plan.title}، \u2068{plan.product}\u2069", str(plan)):
+        LogEntry.objects.all().delete()
+        LogEntry.objects.create(
+            user=owner,
+            content_type=ContentType.objects.get_for_model(Product),
+            object_id=str(plan.product_id),
+            object_repr=str(plan.product),
+            action_flag=CHANGE,
+            change_message=json.dumps(
+                [{"changed": {"name": "پلن", "object": name, "fields": [written]}}]
+            ),
+        )
+        assert promise_changes([link]) == {link.pk: [str(duration)]}, name
 
 
 @pytest.mark.django_db
@@ -780,7 +860,12 @@ def test_the_directory_filters_and_sorts_on_the_server(panel: Client, settings: 
         assert "q=shop" in tab["href"]
     body = page.content.decode()
     detail = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "failed"})
-    assert f'href="{detail}"' in body
+    # A supplier's page leads back to its row of the list as it is filtered here.
+    row = next(row for row in page.context["suppliers"] if row["key"] == "failed")
+    assert escape(row["detail_url"]) in body
+    assert urlsplit(row["detail_url"]).path == detail
+    back = parse_qs(urlsplit(row["detail_url"]).query)["return_to"][0]
+    assert back == f"{page.context['return_url']}#supplier-failed" and "q=shop" in back
     assert supplier_feed.error_message("timeout") in body
     assert "پاک کردن فیلترها" in panel.get(DIRECTORY, {"q": "nobody"}).content.decode()
 

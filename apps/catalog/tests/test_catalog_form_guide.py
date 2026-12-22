@@ -134,6 +134,19 @@ def test_a_refused_save_points_at_each_field_it_named(client, operator, catalogu
     ], "nothing was saved, so nothing is done"
 
 
+def test_enter_in_a_box_saves_and_opens_no_empty_form(client, operator, catalogue):  # noqa: F811
+    product = catalogue["live"]
+    for url in (
+        change_url(product),
+        reverse("admin:catalog_category_change", args=[product.category_id]),
+        reverse("admin:catalog_product_add"),
+    ):
+        body = client.get(url).content.decode()
+        # A browser presses the first of them for Enter, whether it is on the screen or not.
+        first = re.search(r'<button type="submit"[^>]*>', body)
+        assert first and "_addanother" not in first[0] and "_continue" not in first[0], url
+
+
 def test_a_row_that_is_being_deleted_has_nothing_to_put_right(
     client, operator, catalogue  # noqa: F811
 ):
@@ -252,6 +265,28 @@ def test_who_may_only_look_sees_no_cost_and_no_profit(client, catalogue):  # noq
     bodies = [client.get(url).content.decode() for url in pages]
     assert "123456" in bodies[0] and "123456" in bodies[1]
     assert "column-margin" in bodies[2], "positive control: the owner's list has the column"
+
+
+def test_the_plan_list_answers_no_question_about_what_is_hidden(
+    client, helper, catalogue  # noqa: F811
+):
+    """A filter typed into the address found the plan or did not, which gave a hidden cost or
+    a supplier's address away piece by piece."""
+    plan = catalogue["live"].plans.get()
+    Plan.objects.filter(pk=plan.pk).update(
+        cost_price=123456, supplier_url="https://t.example.test/private_shop"
+    )
+    url = reverse("admin:catalog_plan_changelist")
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    viewer.user_permissions.set(Permission.objects.filter(codename="view_plan"))
+    owner = User.objects.create_superuser("owner@example.test")
+    # An editor has the cost on the form; the supplier is the owner's alone (ADR-0014).
+    for account, cost, supplier in ((viewer, 400, 400), (helper, 200, 400), (owner, 200, 200)):
+        client.force_login(account)
+        assert client.get(url, {"cost_price__gte": "123456"}).status_code == cost, account
+        asked = {"supplier_url__startswith": "https://t."}
+        assert client.get(url, asked).status_code == supplier, account
+        assert client.get(url, {"is_available__exact": "1"}).status_code == 200, account
 
 
 def test_a_date_that_can_only_be_read_is_jalali(client, catalogue):  # noqa: F811

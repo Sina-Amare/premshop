@@ -257,7 +257,7 @@ html body #submit-row.save-bar { position: sticky; inset-block-end: 0; z-index: 
 html body .form-end__delete { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--panel-problem-text); font-size: 13px; }
 html body .form-end__delete:hover { text-decoration: underline; text-underline-offset: 4px; }
 /* A heading takes the focus so that reading goes on from there; it is nothing to press. */
-.form-section :is(h2, h3)[tabindex="-1"]:focus { outline: none; }
+#form-guide-title:focus, .form-section :is(h2, h3)[tabindex="-1"]:focus { outline: none; }
 html:has(.save-bar) { scroll-padding-block-end: 88px; }
 /* The bar itself is in that space on purpose. Without this, reaching one of its buttons with
    the keyboard moved the page by half a screen. */
@@ -269,7 +269,11 @@ html:has(.save-bar) { scroll-padding-block-end: 88px; }
 
 /* The spec table: the note above it says what the question mark beside the heading did. */
 .form-section[data-inline-type="tabular"] thead .cursor-help { display: none; }
+.form-section .row-refusal { margin-block-end: 12px; line-height: 1.8; }
+.form-section[data-inline-type="tabular"] .row-refusal { margin: 12px; }
 .form-section[data-inline-type="tabular"] .formset-wrapper { border-color: var(--panel-line); border-radius: 10px; }
+/* Unfold gives the line between two rows of a phone no dark colour. */
+html body .form-section[data-inline-type="tabular"] tbody.form-group { border-color: var(--panel-line); }
 .form-section[data-inline-type="tabular"] td .row-delete { margin-inline-start: auto; }
 @media (max-width: 63.99rem) {
   html body .form-section[data-inline-type="tabular"] tr.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 8px 12px 12px; }
@@ -294,4 +298,4 @@ html body .order-input-action.delete-page__confirm:hover { border-color: #92191f
 .delete-page__all summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 .delete-page__list { margin: 0; padding-inline-start: 20px; color: var(--panel-text); font-size: 13px; list-style: disc; overflow-wrap: anywhere; }
 .delete-page__list ul { padding-inline-start: 20px; list-style: circle; }
-.delete-page__list a { color: var(--panel-accent); }
+.delete-page__list a { color: var(--panel-accent); text-decoration: underline; text-underline-offset: 3px; }

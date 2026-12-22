@@ -4,11 +4,11 @@ The product form's steps, in the order the work is done (apps/catalog/admin_guid
 says whether it is done and links to the field that is still missing; for the owner, one step
 says which plans have a supplier and leads to choosing one. Beside the form while there is
 room, above it otherwise. The links work without a script; admin-catalog.js also puts the
-keyboard in the field.
+keyboard in the field. After a refused save the page starts here, one Tab before the links.
 {% endcomment %}
 <div class="panel-readiness form-guide" id="form-guide" data-tone="{{ guide.tone }}">
   <section aria-labelledby="form-guide-title">
-    <h2 id="form-guide-title">{{ guide.heading }}</h2>
+    <h2 id="form-guide-title"{% if guide.tone == "problem" %} tabindex="-1" data-focus-on-load{% endif %}>{{ guide.heading }}</h2>
     {% if guide.lead %}<p class="form-guide__lead">{{ guide.lead }}</p>{% endif %}
     {% if guide.tone != "problem" %}{% if has_change_permission or has_add_permission %}<p class="form-guide__lead">{% translate "این راهنما پس از هر ذخیره به‌روز می‌شود." %}</p>{% endif %}{% endif %}
     <ol class="form-guide__steps">

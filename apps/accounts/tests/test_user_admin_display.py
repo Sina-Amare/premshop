@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.core.formatting import to_persian_digits
 
 pytestmark = pytest.mark.django_db
 
@@ -60,7 +61,9 @@ def test_a_refused_save_keeps_the_page_named_for_the_saved_account(client, opera
     assert response.status_code == 200 and "errorlist" in body, "positive control: it was refused"
     # The title and the crumb come before the form, whose field keeps what was typed.
     header = body.split('name="phone"', 1)[0]
-    assert "09125556677" in header and "09128889900" not in header
+    other = "09128889900"
+    assert "۰۹۱۲۵۵۵۶۶۷۷" in header, "the tab and the crumb write the number in the panel's digits"
+    assert other not in header and to_persian_digits(other) not in header
 
 
 def test_deleting_an_account_lists_no_permission_link_rows(client, operator):

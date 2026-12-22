@@ -27,10 +27,18 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from unfold.widgets import INPUT_CLASSES
 
-from apps.core.formatting import input_jalali, panel_jalali, parse_panel_date, to_latin_digits
+from apps.core.formatting import (
+    NoSuchDay,
+    input_jalali,
+    panel_jalali,
+    parse_panel_date,
+    to_latin_digits,
+    to_panel_digits,
+)
 
 EXAMPLE = _("تاریخ شمسی، مثل ۱۴۰۵/۰۹/۱۵.")
 NOT_A_DATE = _("تاریخ را به شکل سال/ماه/روز بنویسید، مثل ۱۴۰۵/۰۹/۱۵.")
+NO_SUCH_DAY = _("این روز در تقویم نیست. آخرین روز این ماه %(last)s است.")
 NOT_A_TIME = _("ساعت را به شکل ساعت:دقیقه بنویسید، مثل ۲۳:۵۹.")
 
 BOX = {"class": " ".join(INPUT_CLASSES), "dir": "ltr", "autocomplete": "off"}
@@ -124,6 +132,12 @@ class PanelDateField(forms.DateField):
         text = to_latin_digits(str(value))
         try:
             day = parse_panel_date(text)
+        except NoSuchDay as refused:
+            # The date is written the right way, and an example of how to write it would send
+            # the eye to the wrong thing. 30 Esfand is the usual one.
+            raise ValidationError(
+                NO_SUCH_DAY, code="no_such_day", params={"last": to_panel_digits(refused.last)}
+            ) from None
         except ValueError:
             raise ValidationError(self.error_messages["invalid"], code="invalid") from None
         # Only a date typed as Gregorian holds the Gregorian year it was read as.

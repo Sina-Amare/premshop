@@ -23,7 +23,7 @@
       <span class="offer__minor" data-tone="{{ offer.warranty_tone }}">{{ offer.warranty_short }}</span>
     </div>
     <div class="offer__stock">
-      <span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{{ offer.available|panel_count }} {% translate "موجود" %}{% else %}{{ offer.stock_label }}{% endif %}</span>
+      <span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{% blocktranslate with count=offer.available|panel_count %}{{ count }} موجود{% endblocktranslate %}{% else %}{{ offer.stock_label }}{% endif %}</span>
       {% if offer.sold %}<span class="offer__minor">{{ offer.sold|panel_count }} {% translate "فروش" %}</span>{% endif %}
     </div>
     <div class="offer__price">
@@ -31,9 +31,7 @@
       {% if offer.usd_equivalent_price %}
         <span class="offer__minor" data-supplier-estimate data-usd-price="{{ offer.usd_equivalent_price }}"{% if not offer.estimated_toman_display %} hidden{% endif %}>{{ offer.estimated_toman_display }}</span>
       {% endif %}
-      {% if offer.margin is not None and plan %}
-        {% include "admin/catalog/_offer_margin.html" with margin=offer.margin loss=offer.loss usd=offer.usd_equivalent_price price=plan.effective_price only %}
-      {% elif offer.change_hint_label %}<span class="offer__change" data-tone="{{ offer.change_hint_tone }}">{{ offer.change_hint_label }}{% if offer.previous_price_display %} <s dir="ltr">{{ offer.previous_price_display }}</s>{% endif %}</span>{% endif %}
+      {% include "admin/catalog/_offer_row_margin.html" with offer_id=offer.id %}
     </div>
     {% include "admin/catalog/_offer_action.html" with offer_id=offer.id offer_name=offer.name action=offer.action plan=plan list_url=list_url %}
   </div>

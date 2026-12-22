@@ -30,7 +30,7 @@
       >
       <button type="submit"{% if rate_action %} name="action" value="{{ rate_action }}"{% endif %} class="supplier-btn supplier-btn--primary">{% translate "ذخیره‌ی نرخ" %}</button>
     </div>
-    <p id="supplier-rate-hint" class="supplier-rate-hint" data-rate-status aria-live="polite">{% translate "تخمین تومانی قیمت‌های دلاری و تتری همه‌ی تأمین‌کننده‌ها با این نرخ حساب می‌شود. ذخیره‌ی مقدار خالی، نرخ را پاک می‌کند." %}</p>
+    <p id="supplier-rate-hint" class="supplier-rate-hint" data-rate-status aria-live="polite">{% translate "قیمت‌های دلاری و تتری همه‌ی تأمین‌کننده‌ها با این نرخ به تومان حساب می‌شود. اگر خالی ذخیره کنید، نرخ پاک می‌شود." %}</p>
     {% if rate_error %}
       <p role="alert" class="supply-field-error" data-rate-server-error>{{ rate_error }}</p>
     {% endif %}

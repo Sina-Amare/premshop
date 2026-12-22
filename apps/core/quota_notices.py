@@ -203,12 +203,12 @@ def notices(mail: Mapping[str, Any] | None, sms: Mapping[str, Any] | None) -> li
     """The lines for the top of a panel page; a quota this account may not see is None."""
     found = [
         (
-            _notice("mail", mail, mail_lines(mail), _("ایمیل‌ها مثل همیشه فرستاده می‌شوند."))
+            _notice("mail", mail, mail_lines(mail), _("ایمیل‌ها مثل همیشه فرستاده می‌شود."))
             if mail
             else None
         ),
         (
-            _notice("sms", sms, sms_lines(sms), _("پیامک‌ها مثل همیشه فرستاده می‌شوند."))
+            _notice("sms", sms, sms_lines(sms), _("پیامک‌ها مثل همیشه فرستاده می‌شود."))
             if sms
             else None
         ),

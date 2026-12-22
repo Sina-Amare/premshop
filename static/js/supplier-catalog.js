@@ -117,6 +117,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // A new discount price typed under «نگه داشتن تخفیف فعلی» means the other choice.
+  document.getElementById('approve-promo')?.addEventListener('input', (event) => {
+    const change = event.target.form.querySelector('[name="promo_action"][value="update"]');
+    if (change) change.checked = true;
+  });
+
   // The rate opens over the list on a wide screen, so it goes away the ways a menu does.
   // A rate that was typed and not saved is never thrown away by a press beside the box.
   const rateBox = document.querySelector('details[data-supply-rate]');
@@ -686,6 +692,14 @@ document.addEventListener('DOMContentLoaded', () => {
       )) {
         nextInput.value = nextUrl;
       }
+      // And so does each supplier's own page, to that supplier's row.
+      for (const entry of rowEntries) {
+        for (const link of entry.el.querySelectorAll('a[href*="return_to="]')) {
+          const target = new URL(link.href);
+          target.searchParams.set('return_to', `${nextUrl}#${entry.el.id}`);
+          link.href = `${target.pathname}${target.search}${target.hash}`;
+        }
+      }
       for (const link of statusLinks) {
         const target = new URL(url);
         if (link.dataset.dirStatus === 'all') target.searchParams.delete('status');
@@ -959,7 +973,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const isDropReview = sup.next_action_kind === 'drop_review';
         if (dropLink) {
           dropLink.hidden = !isDropReview;
-          if (sup.drop_review_url) dropLink.href = sup.drop_review_url;
         }
         if (retryForm) {
           retryForm.hidden = isDropReview;

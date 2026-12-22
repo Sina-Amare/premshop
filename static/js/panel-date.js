@@ -61,7 +61,9 @@
 
   // What parse_panel_date reads: a year from 1300 to 1499 is Jalali, 1900 to 2199 Gregorian.
   const read = (text) => {
-    const found = toLatin(text).trim().match(/^([0-9]{4})([/.-])([0-9]{1,2})\2([0-9]{1,2})$/);
+    // Without what a paste brings along, as the server reads it.
+    const plain = toLatin(text).replace(/[\s\u200c-\u200f\u202a-\u202e\u2066-\u2069]+/g, "");
+    const found = plain.match(/^([0-9]{4})([/.-])([0-9]{1,2})\2([0-9]{1,2})$/);
     if (!found) return null;
     const [year, month, day] = [found[1], found[3], found[4]].map(Number);
     if (year >= 1300 && year < 1500) return timeOf(year, month, day);

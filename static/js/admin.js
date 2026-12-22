@@ -63,7 +63,7 @@
   // without a word.
   const holdUnsavedWork = () => {
     const form = document.querySelector("form.warn-unsaved-form");
-    if (!form || !form.querySelector(".errornote")) return;
+    if (!form || !(form.querySelector(".errornote") || form.hasAttribute("data-holds-typed"))) return;
     const hold = (event) => {
       event.preventDefault();
       event.returnValue = "";
@@ -117,7 +117,7 @@
   const ICON_NAMES = {
     search: ["جستجو", "Search"],
     download: ["دریافت تصویر", "Download the image"],
-    storefront: ["پیشخوان", "Dashboard"],
+    storefront: ["خانه", "Home"],
     more_horiz: ["گزینه‌های بیشتر", "More options"],
     light_mode: ["روشن", "Light"],
     dark_mode: ["تیره", "Dark"],
@@ -219,6 +219,27 @@
     // Notify HTMX's `changed` tracker so re-entering the same query after clear still searches.
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
+  };
+  // The search opened a second time is shown a moment after Unfold gives its box the focus, and
+  // a hidden box takes none: what was typed went to the page, where «a» opens an empty form.
+  // Closing it gives the keyboard back its place. Alpine's own return knows only the search box.
+  // A press on another field that closed the search keeps the focus it gave.
+  let commandOpener = null;
+  window.panelCommandFocus = (open) => {
+    const box = document.getElementById("search-input-command");
+    if (open) {
+      if (document.activeElement !== box) commandOpener = document.activeElement;
+      const focus = (tries) => {
+        if (box.getClientRects().length) box.focus();
+        else if (tries) requestAnimationFrame(() => focus(tries - 1));
+      };
+      focus(30);
+      return;
+    }
+    setTimeout(() => {
+      const free = [document.body, null, box];
+      if (free.includes(document.activeElement)) commandOpener?.focus({ preventScroll: true });
+    }, 30);
   };
   // Enter with nothing marked opens the first result, when the list answers what is typed now.
   window.panelCommandFirst = (scope) => {

@@ -237,7 +237,7 @@ def test_a_longer_list_costs_no_more_queries(client, page, owner, request):
 def test_an_empty_list_says_what_belongs_there(client, operator):  # noqa: F811
     for model, sentence in (
         ("product", "محصول"),
-        ("plan", "هر پلن در صفحه‌ی محصول خودش ساخته می‌شود"),
+        ("plan", "هر پلن در صفحه‌ی محصول خودش اضافه می‌شود"),
         ("category", "دسته‌بندی‌ها منوی فروشگاه را می‌سازد"),
         ("banner", "بنر پیامی کوتاه با تصویر و لینک است"),
     ):

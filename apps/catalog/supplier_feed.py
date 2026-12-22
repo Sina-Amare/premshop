@@ -9,6 +9,7 @@ PostgreSQL. Network calls run inside a short-lived stdlib subprocess
 from __future__ import annotations
 
 import base64
+import html
 import json
 import logging
 import os
@@ -126,9 +127,11 @@ ERROR_MESSAGES: dict[str, Any] = {
     "secret_echoed": _("پاسخ دریافتی کلید امنیتی را برگرداند و برای محافظت رد شد."),
     "invalid_payload": _("ساختار داده‌ی تأمین‌کننده معتبر نبود و نسخه‌ی قبلی نگه داشته شد."),
     "claim_expired": _("زمان به‌روزرسانی تمام شد و نتیجه ذخیره نشد. دوباره امتحان کنید."),
-    "refresh_in_progress": _("به‌روزرسانی دیگری در حال اجرا است. چند ثانیه دیگر صفحه را ببینید."),
+    "refresh_in_progress": _(
+        "به‌روزرسانی دیگری در حال اجرا است. چند ثانیه‌ی دیگر صفحه را دوباره باز کنید."
+    ),
     "cooldown": _("به‌تازگی درخواست به‌روزرسانی فرستاده شده است. چند ثانیه صبر کنید."),
-    "queue_unavailable": _("صف به‌روزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."),
+    "queue_unavailable": _("فعلاً به‌روزرسانی ممکن نیست. چند لحظه بعد دوباره امتحان کنید."),
     "worker_interrupted": _("پردازشگر به‌روزرسانی ناتمام متوقف شد. دوباره امتحان کنید."),
     "watch_paused": _("بررسی خودکار خاموش شده بود و این درخواست لغو شد."),
     "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
@@ -336,6 +339,29 @@ def product_type_label(product_type: str) -> str:
     if not product_type:
         return ""
     return str(PRODUCT_TYPE_LABELS.get(product_type, OTHER_PRODUCT_TYPE_LABEL))
+
+
+# The marks Telegram takes in a message. Suppliers send them inside an offer's description.
+_MESSAGE_MARKS = re.compile(
+    r"</?(?:a|b|blockquote|br|code|del|em|i|ins|pre|s|span|strike|strong|tg-emoji|tg-spoiler|u)"
+    r"(?:\s[^<>]*)?/?>",
+    re.IGNORECASE,
+)
+_MESSAGE_LINK = re.compile(
+    r"<a\s[^<>]*href=[\"']([^\"'<>]*)[\"'][^<>]*>(.*?)</a>", re.IGNORECASE | re.DOTALL
+)
+
+
+def readable_description(text: str) -> str:
+    """A supplier's description as text a person reads, with the address of every link kept.
+
+    The result is plain text, not safe markup: a template still escapes it."""
+
+    def link(match: re.Match[str]) -> str:
+        address, words = match[1], match[2]
+        return words if address in words else f"{words} ({address})"
+
+    return html.unescape(_MESSAGE_MARKS.sub("", _MESSAGE_LINK.sub(link, text)))
 
 
 def product_types_named_like(product_type: str) -> list[str]:
@@ -3785,7 +3811,7 @@ def parse_toman_rate(raw: str) -> int | None:
     if len(cleaned) > 32 or not (
         _PLAIN_RATE_RE.fullmatch(cleaned) or _GROUPED_RATE_RE.fullmatch(cleaned)
     ):
-        raise ValidationError(_("نرخ تتر را فقط با عدد صحیح وارد کنید، مانند ۹۵,۰۰۰ یا ۹۵۰۰۰."))
+        raise ValidationError(_("نرخ تتر را به تومان و بدون اعشار وارد کنید، مثل ۹۵,۰۰۰."))
     digits = cleaned.replace(",", "").replace("٬", "")
     value = int(digits)
     if value < 1 or value > SupplierSnapshot.MAX_USDT_RATE_TOMAN:

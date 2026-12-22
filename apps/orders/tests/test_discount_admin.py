@@ -34,6 +34,10 @@ def code(**changes):
     return DiscountCode(**{**facts, **changes})
 
 
+def html_words(response):
+    return " ".join(re.sub(r"<[^>]+>", " ", response.content.decode()).split())
+
+
 def words(**changes):
     with translation.override("fa"):
         return " ".join(discount_words.of_code(code(**changes)))
@@ -167,6 +171,17 @@ def test_an_end_in_the_past_is_refused_only_when_it_is_typed_now(client, owner):
     assert saved.status_code == 302, saved.context["adminform"].form.errors
     ended.refresh_from_db()
     assert ended.value == 20
+
+
+def test_a_day_the_month_does_not_have_is_named_with_its_field(client, owner):
+    url = reverse("admin:orders_discountcode_add")
+    data = form_of(client, url, "discountcode_form")
+    data |= {"code": "NOROOZ", "value": "10", "valid_until_0": "۱۴۰۴/۱۲/۳۰"}
+
+    refused = client.post(url, data)
+
+    said = html_words(refused)
+    assert "پایان اعتبار: این روز در تقویم نیست. آخرین روز این ماه ۱۴۰۴/۱۲/۲۹ است." in said
 
 
 def test_a_fixed_code_on_some_products_says_it_is_taken_off_once(buyer, plan):

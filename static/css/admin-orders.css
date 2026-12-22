@@ -114,6 +114,8 @@ html body :is(.order-facts,.order-records) a:hover{text-decoration:underline;tex
 .order-records li:last-child{border:0}
 .order-records p{margin:0;line-height:1.9}
 .order-records p+p{font-size:13px;color:var(--panel-text)}
+/* The pill's own baseline is its icon's, which lifted it above the words it follows. */
+.order-records .order-status{vertical-align:middle}
 
 .order-page .order-timeline{padding:0}
 .order-page .order-timeline li{padding:10px 0}
@@ -149,7 +151,7 @@ html body :is(.order-facts,.order-records) a:hover{text-decoration:underline;tex
   .order-now h2{font-size:18px}
   .order-product{grid-template-columns:minmax(0,1fr)}
   .order-product>.order-actions{justify-content:flex-start}
-  .order-actions>.order-input-action,.order-action-form>.order-input-action{flex:1 1 auto}
+  .order-actions>.order-input-action,.order-actions>.order-action-form>.order-input-action{flex:1 1 auto}
 }
 
 /* A page opened from an order: its name, then the work beside what the work needs. */
@@ -165,16 +167,23 @@ html body :is(.order-facts,.order-records) a:hover{text-decoration:underline;tex
 .order-work__main{grid-column:1;grid-row:1/3;min-inline-size:0}
 .delivery-lines .delivery-line label{display:block;min-block-size:0;margin-block-end:4px}
 .order-work h3{margin:0 0 8px;font-size:14px;font-weight:600;line-height:1.8}
+/* Where the page opens after a press: read from there, not pressed. */
+.order-page [tabindex="-1"]:focus{outline:none}
 .order-work__side>section{display:grid;gap:8px;padding-block-end:24px;border-block-end:1px solid var(--panel-line)}
 .order-work__side :is(h3,p){margin:0}
 html body .order-work p>a:not(.order-input-action){color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
 .order-work .order-payment-form{margin-block:0 24px;max-inline-size:44rem}
 .order-work .delivery-form label,.delivery-lines legend{font-size:13px;font-weight:500}
 .delivery-lines .delivery-help{margin:0 0 4px}
+/* admin.css draws a second arrow for a fold of a model form's fieldset; here it landed on the
+   page's header. */
+html[dir] .delivery-more>summary::after{content:none}
 .delivery-more>.delivery-line+.delivery-line,.delivery-more>summary+.delivery-line{margin-block-start:12px}
 .order-page .delivery-help{line-height:1.9;font-size:13px}
 .order-page .order-payment-form>.delivery-error{margin-block:0}
-.order-page .delivery-card{margin:0;border-radius:8px;background:var(--panel-surface)}
+.order-page .delivery-card{display:grid;gap:12px;margin:0;border-radius:8px;background:var(--panel-surface)}
+.order-page .delivery-card :is(h3,p){margin:0}
+.order-page .delivery-help+.delivery-card{margin-block-start:12px}
 .order-page .delivery-card+p{margin-block-start:16px}
 .order-page .order-now--plain .delivery-card+*{margin-block-start:20px}
 /* What stays inside the panel stands apart from the card the customer sees. */
@@ -206,7 +215,7 @@ html body .order-now__text a{color:var(--panel-accent);text-decoration:underline
 /* Reviews: the text first, the decision under it. */
 .review-lead{margin:0 0 8px;font-size:13px;line-height:1.9;color:var(--panel-text)}
 .review-queue{display:grid;margin:0 0 16px;padding:0;max-inline-size:56rem;list-style:none}
-.review-queue li{display:grid;gap:4px;padding-block:16px;border-block-end:1px solid var(--panel-line)}
+.review-queue>li{display:grid;gap:4px;padding-block:16px;border-block-end:1px solid var(--panel-line)}
 .review-queue__head{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;font-size:13px;color:var(--panel-text)}
 html body .review-queue__head a{display:inline-flex;align-items:center;min-block-size:44px;font-size:14px;font-weight:600;color:var(--panel-ink);overflow-wrap:anywhere}
 html body .review-queue__head a:hover{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}

@@ -14,6 +14,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import translation
 
 from apps.accounts.models import User
 from apps.catalog.models import Category, Product
@@ -74,6 +75,18 @@ def test_a_page_titled_like_its_model_does_not_repeat_the_crumb(client, operator
     crumb = re.compile(r'min-w-0 truncate tracking-tight">\s*(.*?)\s*</', re.S)
     crumbs = crumb.findall(client.get(reverse("admin:orders_review_changelist")).content.decode())
     assert len(crumbs) >= 2 and crumbs[-1] != crumbs[-2], crumbs
+
+
+@pytest.mark.parametrize("language", ["fa", "en"])
+def test_a_lists_tab_carries_the_sections_name(client, operator, language):
+    """With several panel tabs open, «سفارش» and «Select Order to view» told none apart."""
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+    for name in ("orders_order", "catalog_product", "accounts_user", "core_mailattempt"):
+        page = client.get(reverse(f"admin:{name}_changelist"))
+        with translation.override(language):
+            plural = str(page.context["cl"].opts.verbose_name_plural)
+        title = re.search(r"<title>\s*(.*?)\s*</title>", page.content.decode(), re.S)
+        assert title and title[1].startswith(f"{plural} |"), (name, title and title[1])
 
 
 def test_the_holiday_banner_does_not_link_to_the_page_it_is_on(client, operator):
@@ -310,6 +323,9 @@ def test_every_daily_page_has_one_main_and_a_link_to_it(client, operator):
     ):
         body = client.get(reverse(name)).content.decode()
         assert len(re.findall(r"<main\b", body)) == 1, name
+        # The path and the account stand above it, in a landmark of their own.
+        above = body[: body.index("<main")]
+        assert "</h1>" in above[above.index("<header>") : above.index("</header>")], name
         assert 'id="panel-main"' in body and 'href="#panel-main"' in body, name
     popup = client.get(reverse("admin:catalog_category_add"), {"_popup": "1"}).content.decode()
     assert 'href="#panel-main"' not in popup, "a small window has nothing to skip"

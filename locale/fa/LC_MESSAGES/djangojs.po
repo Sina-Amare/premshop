@@ -54,3 +54,8 @@ msgstr "%s قابل انتخاب"
 
 msgid "Chosen %s"
 msgstr "%s انتخاب‌شده"
+
+msgid "%(sel)s of %(cnt)s selected"
+msgid_plural "%(sel)s of %(cnt)s selected"
+msgstr[0] "%(sel)s از %(cnt)s انتخاب شده"
+msgstr[1] "%(sel)s از %(cnt)s انتخاب شده"

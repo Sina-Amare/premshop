@@ -37,7 +37,8 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.core import formatting
-from apps.core.panel_links import safe_panel_path, with_return_to
+from apps.core.admin_return import place_name
+from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
 
 PAGE_SIZE = 60
 # A rate that moves further than this in one save is more often a missing zero than a market.
@@ -244,9 +245,8 @@ def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpRe
         )
         if cleaned:
             params[key] = cleaned
-    if params:
-        return redirect(f"{base}?{urlencode(params)}")
-    return redirect(base)
+    address = f"{base}?{urlencode(params)}" if params else base
+    return redirect(with_return_to(address, read_return_to(request)))
 
 
 def _avatar_url(snapshot: SupplierSnapshot | None) -> str:
@@ -266,18 +266,18 @@ def _item_avatar_url(supplier_key: str, sha256: str) -> str:
 def _rate_i18n_payload() -> dict[str, Any]:
     return {
         "currency": gettext("تومان"),
-        "invalidRate": gettext("نرخ تتر را فقط با عدد صحیح وارد کنید، مانند ۹۵,۰۰۰ یا ۹۵۰۰۰."),
+        "invalidRate": gettext("نرخ تتر را به تومان و بدون اعشار وارد کنید، مثل ۹۵,۰۰۰."),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
         "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
         "refreshDoneMessage": gettext("به‌روزرسانی تمام شد."),
-        "pollErrorText": gettext("بررسی خودکار وضعیت متوقف شد."),
+        "pollErrorText": gettext("به‌روزرسانی خودکار این صفحه متوقف شد. صفحه را دوباره باز کنید."),
         "pickerAllLabel": gettext("همه"),
         "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
         "showOffersPattern": gettext("نمایش %(count)s پیشنهاد"),
         "offersPattern": gettext("%(available)s از %(total)s"),
         "noOffers": gettext("بدون پیشنهاد"),
         "linkFailed": gettext(
-            "پاسخ درستی از سرور نرسید. صفحه را دوباره بارگذاری کنید و ببینید تغییر ثبت شده است یا نه."
+            "پاسخ درستی از سرور نرسید. صفحه را دوباره باز کنید و ببینید تغییر ثبت شده است یا " "نه."
         ),
         "profit": gettext("سود"),
         "loss": gettext("ضرر"),
@@ -338,8 +338,7 @@ def _format_requirements(reqs: dict[str, Any]) -> list[str]:
         chips.append(f"{gettext('تعداد ثابت')}: {qty}")
     allowed = reqs.get("allowed_months")
     if isinstance(allowed, list) and allowed:
-        sep = "، " if not formatting.panel_is_english() else ", "
-        months = sep.join(formatting.to_panel_digits(m) for m in allowed)
+        months = formatting.panel_join(formatting.to_panel_digits(m) for m in allowed)
         chips.append(f"{gettext('ماه‌های مجاز')}: {months}")
     return chips
 
@@ -578,15 +577,19 @@ def _supplier_recovery_meta(
         next_action_kind = "drop_review"
         next_action_label = str(_("بررسی و تأیید کاهش"))
         next_action_hint = str(
-            _("فهرست قبلی همچنان فعال است. کاهش محصولات را بررسی و در صورت صحت تأیید کنید.")
+            _(
+                "فهرست قبلی همچنان فعال است. کاهش محصولات را بررسی کنید و اگر درست است، تأییدش "
+                "کنید."
+            )
         )
     elif wait_reason == "rate_limited" and wait_seconds is not None:
         recovery_kind = "rate_limited"
         next_action_kind = "wait"
         next_action_label = str(_("تلاش دوباره"))
-        next_action_hint = gettext("محدودیت نرخ تأمین‌کننده؛ امکان تلاش دوباره در %(when)s.") % {
-            "when": retry_after_display
-        }
+        next_action_hint = gettext(
+            "تأمین‌کننده تعداد درخواست‌ها را محدود کرده است. از %(when)s می‌توانید دوباره "
+            "امتحان کنید."
+        ) % {"when": retry_after_display}
     elif wait_reason == "cooldown" and wait_seconds is not None:
         recovery_kind = "cooldown"
         next_action_kind = "wait"
@@ -595,7 +598,7 @@ def _supplier_recovery_meta(
             if snapshot.last_error_code or snapshot.fetched_at is None
             else str(_("به‌روزرسانی"))
         )
-        next_action_hint = gettext("امکان تلاش دوباره تا %(seconds)s ثانیه‌ی دیگر.") % {
+        next_action_hint = gettext("%(seconds)s ثانیه‌ی دیگر دوباره امتحان کنید.") % {
             "seconds": formatting.to_panel_digits(wait_seconds)
         }
     elif snapshot.last_error_code or snapshot.fetched_at is None:
@@ -845,6 +848,11 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         batch_summary and (batch_summary["queued"] + batch_summary["running"] > 0)
     )
     shown_count = _directory_rows(cards, status=dir_status, query=dir_q, sort=dir_sort)
+    for card in cards:
+        # A supplier's page leads back to its row, in the list as it is filtered here.
+        row_url = f"{return_url}#supplier-{card['key']}"
+        for key in ("detail_url", "drop_review_url"):
+            card[key] = with_return_to(card[key], row_url)
 
     def tab_url(status: str) -> str:
         params = {key: value for key, value in dir_params.items() if key != "status"}
@@ -962,14 +970,18 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
     if queued:
         messages.success(
             request,
-            gettext("به‌روزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            gettext(
+                "درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
+                "می‌شود."
+            )
             % {"count": formatting.to_panel_digits(len(queued))},
         )
     if skipped:
         messages.warning(
             request,
             gettext(
-                "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+                "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
+                "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
             )
             % {"count": formatting.to_panel_digits(len(skipped))},
         )
@@ -990,14 +1002,18 @@ def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> Htt
     if queued:
         messages.success(
             request,
-            gettext("تلاش دوباره برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            gettext(
+                "تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
+                "می‌شود."
+            )
             % {"count": formatting.to_panel_digits(len(queued))},
         )
     if skipped:
         messages.warning(
             request,
             gettext(
-                "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+                "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
+                "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
             )
             % {"count": formatting.to_panel_digits(len(skipped))},
         )
@@ -1364,7 +1380,7 @@ def supplier_catalog_view(
                     messages.success(
                         request,
                         gettext("فهرست تأمین‌کننده با %(count)s پیشنهاد به‌روزرسانی شد.")
-                        % {"count": job.item_count},
+                        % {"count": formatting.to_panel_digits(job.item_count)},
                     )
                 elif job.status == SupplierRefreshJob.Status.FAILED:
                     messages.error(
@@ -1374,7 +1390,7 @@ def supplier_catalog_view(
                 else:
                     messages.success(
                         request,
-                        _("درخواست به‌روزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."),
+                        _("درخواست به‌روزرسانی ثبت شد و تا چند دقیقه‌ی دیگر انجام می‌شود."),
                     )
             return _redirect_with_filters(request, supplier_key=supplier_key)
         if action == "save_rate":
@@ -1495,6 +1511,8 @@ def supplier_catalog_view(
         }
 
     status_url, batch_summary = _status_url_and_batch(request)
+    # The list, the plan or the order this supplier was opened from, else the list of suppliers.
+    back_url = read_return_to(request) or reverse("admin:catalog_product_supplier")
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
@@ -1510,6 +1528,8 @@ def supplier_catalog_view(
         "supplier_avatar_url": _avatar_url(snapshot),
         "supplier_monogram": snapshot.monogram if snapshot is not None else "SP",
         "directory_url": reverse("admin:catalog_product_supplier"),
+        "back_url": back_url,
+        "back_label": gettext("بازگشت به %(place)s") % {"place": place_name(back_url)},
         "status_url": status_url,
         "batch_summary": batch_summary,
         "changes_url": f"{reverse('admin:catalog_product_supplier_changes')}?{urlencode({'supplier': supplier_key})}",
@@ -1709,6 +1729,8 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         params.append(("product_id", product_id))
     if linked_only:
         params.append(("linked", "1"))
+    # One offer's changes are opened from that offer, and lead back to it.
+    return_to = read_return_to(request)
     base_url = reverse("admin:catalog_product_supplier_changes")
     here = [*params, ("page", str(page_obj.number))] if page_obj.number > 1 else params
     list_url = f"{base_url}?{urlencode(here)}" if here else base_url
@@ -1736,9 +1758,12 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
             {
                 "id": row.pk,
                 "supplier_label": row.supplier.label,
-                "supplier_detail_url": reverse(
-                    "admin:catalog_product_supplier_detail",
-                    kwargs={"supplier_key": row.supplier.key},
+                "supplier_detail_url": with_return_to(
+                    reverse(
+                        "admin:catalog_product_supplier_detail",
+                        kwargs={"supplier_key": row.supplier.key},
+                    ),
+                    list_url,
                 ),
                 "product_id": row.product_id,
                 "item_name": row.item_name,
@@ -1815,8 +1840,14 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         ],
         "page_obj": page_obj,
         "matched_count": paginator.count,
-        "page_base": f"{base_url}?{urlencode([*params, ('page', '')])}",
+        "page_base": (
+            f"{with_return_to(f'{base_url}?{urlencode(params)}', return_to)}"
+            f"{'&' if params or return_to else '?'}page="
+        ),
         "base_url": base_url,
+        "clear_url": with_return_to(base_url, return_to),
+        "return_to": return_to,
+        "back_label": gettext("بازگشت به %(place)s") % {"place": place_name(return_to)},
         "suppliers_url": reverse("admin:catalog_product_supplier"),
         "supplier_choices": [
             {
@@ -1839,7 +1870,10 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
             "product_id": product_id,
             "linked": linked_only,
         },
-        "chips": _change_chips(params, base_url, chip_labels),
+        "chips": [
+            {**chip, "href": with_return_to(chip["href"], return_to)}
+            for chip in _change_chips(params, base_url, chip_labels)
+        ],
         "supplier_i18n": _rate_i18n_payload(),
     }
     return _private(render(request, "admin/catalog/supplier_changes.html", context))

@@ -54,6 +54,29 @@ def test_a_step_opens_the_part_it_names_and_puts_the_keyboard_there(
     page.wait_for_function(f"({ON_SCREEN})(document.querySelector('#id_aliases'))")
 
 
+@pytest.mark.parametrize("width", [1440, PHONE])
+def test_a_refused_save_starts_the_keyboard_at_the_reason_and_enter_saves(
+    open_panel: Open, product: Product, width: int  # noqa: F811
+):
+    page = open_panel(change_form(product), width)
+    name = page.locator("#id_name")
+    typed = name.input_value()
+    name.fill("")
+    name.press("Enter")
+    page.locator(".errornote").wait_for()
+    # The steps name the field and lead to it, so the page starts there and not under them.
+    title = page.locator("#form-guide-title")
+    expect(title).to_be_focused()
+    page.wait_for_function(f"({ON_SCREEN})(document.querySelector('.form-guide__gaps a'))")
+    page.locator(".form-guide__gaps a", has_text="نام").first.press("Enter")
+    expect(page.locator("#id_name")).to_be_focused()
+
+    page.locator("#id_name").fill(typed)
+    page.locator("#id_name").press("Enter")
+    page.wait_for_url(lambda url: "/change/" not in url)
+    assert "/add/" not in page.url
+
+
 def test_an_address_with_a_field_opens_its_fold(open_panel: Open, product: Product):  # noqa: F811
     """The list's «۲ کمبود» and the supply pages link to a place on the form."""
     page = open_panel(f"{change_form(product)}#id_plans-0-promo_price")
@@ -93,6 +116,8 @@ def test_a_filtered_list_is_there_again_after_a_save_on_a_phone(
     open_panel: Open, product: Product, live_server  # noqa: F811
 ):
     page = open_panel("/admin/catalog/product/", PHONE)
+    # A phone keeps the filters behind one press (apps/core/tests/test_lists_browser.py).
+    page.locator("[data-list-fold]").click()
     # A select applies as it is chosen; the button is for the search.
     with page.expect_navigation():
         page.select_option("select[name=status__exact]", "draft", no_wait_after=True)

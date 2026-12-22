@@ -1,6 +1,6 @@
 {% load i18n %}{# A customer with orders stays: the orders are the shop's purchase record. #}
 <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
-    <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">{% if one %}{% translate "این حساب کاربری حذف نمی‌شود، چون این موارد به آن وابسته است و باید در سابقه‌ی فروش بماند:" %}{% else %}{% translate "این حساب‌های کاربری حذف نمی‌شوند، چون این موارد به آن‌ها وابسته است و باید در سابقه‌ی فروش بماند:" %}{% endif %}</p>
+    <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">{% if one %}{% translate "این حساب کاربری حذف نمی‌شود، چون این موارد به آن وابسته است و باید در سابقه‌ی فروش بماند:" %}{% else %}{% translate "این حساب‌های کاربری حذف نمی‌شود، چون این موارد به آن‌ها وابسته است و باید در سابقه‌ی فروش بماند:" %}{% endif %}</p>
     <div class="border-base-200 border-t p-4 dark:border-base-800">
         <ul class="leading-relaxed">{% for obj in blockers %}<li>{{ obj }}</li>{% endfor %}</ul>
     </div>

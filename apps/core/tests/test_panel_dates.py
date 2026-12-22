@@ -51,9 +51,9 @@ def test_a_day_is_read_in_either_calendar_and_any_digits(typed):
 @pytest.mark.parametrize(
     "typed",
     [
-        "1405/12/30",  # 1405 is no leap year
         "1405/13/01",
-        "2027-02-30",
+        "1405/00/01",
+        "1405/01/00",
         "140/1/1",
         "784/08/08",
         "0784/08/08",
@@ -63,12 +63,33 @@ def test_a_day_is_read_in_either_calendar_and_any_digits(typed):
         "دیروز",
     ],
 )
-def test_a_day_that_does_not_exist_is_refused_with_an_example(typed):
+def test_what_is_no_date_is_refused_with_an_example(typed):
     """«1405-12-29» used to be stored as a day of the Gregorian year 1405, silently."""
     with pytest.raises(forms.ValidationError) as refused:
         PanelDateField().clean(typed)
 
     assert refused.value.messages == ["تاریخ را به شکل سال/ماه/روز بنویسید، مثل ۱۴۰۵/۰۹/۱۵."]
+
+
+@pytest.mark.parametrize(
+    "typed, last",
+    [
+        ("1405/12/30", "۱۴۰۵/۱۲/۲۹"),
+        ("۱۴۰۴-۱۲-۳۰", "۱۴۰۴/۱۲/۲۹"),
+        ("1403/12/31", "۱۴۰۳/۱۲/۳۰"),  # a leap year
+        ("1405/07/31", "۱۴۰۵/۰۷/۳۰"),
+        ("1405/01/32", "۱۴۰۵/۰۱/۳۱"),
+        ("2027-02-30", "۲۰۲۷/۰۲/۲۸"),
+    ],
+)
+def test_a_day_its_month_does_not_have_is_named_as_that(typed, last):
+    """A code meant to end with the year was typed as 30 Esfand, and the answer was an example
+    of how a date is written, which is how it had been written."""
+    with pytest.raises(forms.ValidationError) as refused:
+        PanelDateField().clean(typed)
+
+    assert refused.value.messages == [f"این روز در تقویم نیست. آخرین روز این ماه {last} است."]
+    assert PanelDateField().clean("1403/12/30") == date(2025, 3, 20)
 
 
 def test_every_day_of_twelve_years_comes_back_as_itself():
@@ -106,7 +127,7 @@ class Period(forms.Form):
     [
         ("1405/12/29", "", "ساعت را هم بنویسید، مثل ۲۳:۵۹."),
         ("", "23:59", "تاریخ را هم بنویسید، مثل ۱۴۰۵/۰۹/۱۵."),
-        ("1405/12/30", "23:59", "تاریخ را به شکل سال/ماه/روز بنویسید، مثل ۱۴۰۵/۰۹/۱۵."),
+        ("1405/12/30", "23:59", "این روز در تقویم نیست. آخرین روز این ماه ۱۴۰۵/۱۲/۲۹ است."),
         ("1405/12/29", "24:10", "ساعت را به شکل ساعت:دقیقه بنویسید، مثل ۲۳:۵۹."),
     ],
 )

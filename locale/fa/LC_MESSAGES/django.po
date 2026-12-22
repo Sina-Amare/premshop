@@ -495,7 +495,7 @@ msgid "The {name} “{obj}” was changed successfully."
 msgstr "تغییرات {name} «{obj}» ذخیره شد."
 
 msgid "The {name} “{obj}” was added successfully. You may edit it again below."
-msgstr "{name} «{obj}» افزوده شد."
+msgstr "{name} «{obj}» اضافه شد."
 
 msgid "The {name} “{obj}” was changed successfully. You may edit it again below."
 msgstr "تغییرات {name} «{obj}» ذخیره شد."
@@ -784,3 +784,11 @@ msgstr "منشأ به‌روزرسانی"
 
 msgid "نشانه‌ی بروزرسانی"
 msgstr "نشانه‌ی به‌روزرسانی"
+
+msgid "0 of %(cnt)s selected"
+msgstr "0 از %(cnt)s انتخاب شده"
+
+msgid "%(total_count)s selected"
+msgid_plural "All %(total_count)s selected"
+msgstr[0] "%(total_count)s انتخاب شده"
+msgstr[1] "هر %(total_count)s انتخاب شده"

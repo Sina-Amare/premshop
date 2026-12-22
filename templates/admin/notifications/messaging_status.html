@@ -9,7 +9,7 @@
       <form method="post" action="{{ request.path }}">
         {% csrf_token %}
         <input type="hidden" name="period" value="{{ period }}">
-        <button type="submit" class="order-input-action status-refresh-btn">{% translate "به‌روزرسانی اکنون" %}</button>
+        <button type="submit" class="order-input-action status-refresh-btn">{% translate "به‌روزرسانی وضعیت" %}</button>
       </form>
     </div>
   <p class="report-lead">{% blocktranslate with day=start|panel_jalali %}دوره‌ی گزارش از {{ day }} تا امروز است.{% endblocktranslate %}</p>

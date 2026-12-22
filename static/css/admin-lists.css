@@ -35,6 +35,8 @@ html[dir="ltr"] .list-tools__box kbd { left: auto; right: 12px; }
 
 /* A phone shows the rows without their heads, and the heads are where a list is sorted. */
 .list-tools__sort { display: none; }
+/* Its one way to them and to the filters, drawn like every other fold of the panel. */
+.list-tools__fold { display: none; }
 
 /* Two forms in one bar: a log is searched by an address the page must not keep, so its search is
    posted, and its filters are a form of their own. */
@@ -189,8 +191,18 @@ html body .list-pages a:hover { background: var(--panel-hover-bg); color: var(--
   .list-tools__main { gap: 8px; }
   .list-tools__field { flex: 1 1 calc(50% - 4px); }
   .list-tools__search { flex: 1 1 calc(100% - 96px); order: -2; max-inline-size: none; }
-  html body .list-tools__main > button { order: -1; padding-inline: 12px; }
+  html body .list-tools__main > button[type="submit"] { order: -1; padding-inline: 12px; }
   .list-tools-pair > .list-tools { flex: 1 1 100%; }
+  html body .list-tools__fold { display: flex; order: 0; flex: 0 0 100%; align-items: center; gap: 8px; min-block-size: 44px; padding: 0; border-radius: 6px; color: var(--panel-ink); font-size: 14px; font-weight: 500; line-height: 1.7; cursor: pointer; }
+  .list-tools__fold::before { content: "chevron_left" / ""; font: 400 20px/1 "Material Symbols Outlined"; font-feature-settings: "liga"; color: var(--panel-text); transition: transform 140ms; }
+  html[dir="ltr"] .list-tools__fold::before { content: "chevron_right" / ""; }
+  .list-tools__fold[aria-expanded="true"]::before { transform: rotate(-90deg); }
+  html[dir="ltr"] .list-tools__fold[aria-expanded="true"]::before { transform: rotate(90deg); }
+  .list-tools__fold:hover { color: var(--panel-accent); }
+  .list-tools__main > .list-tools__fold[aria-expanded="false"] ~ .list-tools__field, .list-tools__main:has(> .list-tools__fold[aria-expanded="false"]) ~ .list-tools__more { display: none; }
+  /* One press opens all of them: the second fold has no word of its own here. */
+  html body .list-tools__main:has(> .list-tools__fold) ~ .list-tools__more[open] > summary { display: none; }
+  .list-tools__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   /* The key is a keyboard's. */
   .list-tools__box kbd { display: none; }
   /* Nothing stands at the end of an empty box here, and what can be searched is written across it. */
@@ -206,7 +218,10 @@ html body .list-pages a:hover { background: var(--panel-hover-bg); color: var(--
 /* The smallest phones: a phone number or a tracking code is read whole while it is typed. */
 @media (max-width: 23.99rem) {
   .list-tools__search { flex-basis: 100%; }
-  html body .list-tools__main > button { order: 0; }
+  html body .list-tools__main > button[type="submit"] { order: 0; }
+  /* The search takes the whole first row, so its button ends the row of the fold. */
+  html body .list-tools__main > .list-tools__fold { order: -1; flex: 1 1 auto; }
+  html body .list-tools__main > .list-tools__fold ~ button[type="submit"] { order: -1; }
   .model-user #result_list :is(.field-number, .field-state) { grid-column: 1 / 3; }
   .model-user #result_list .field-joined { grid-area: 3 / 1; }
   .model-user #result_list .field-order_count { grid-area: 3 / 2; }

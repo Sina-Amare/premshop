@@ -9,7 +9,7 @@
           <li>
             <strong><bdi dir="ltr">{{ code.code }}</bdi></strong>
             <span>{% blocktranslate with discount=code.discount_amount|panel_toman paid=code.net_price|panel_toman %}تخفیف {{ discount }}، پرداختی مشتری {{ paid }}{% endblocktranslate %}</span>
-            {% if code.zero_total_refused %}<span class="offer__minor">{% translate "سفارش صفر در تسویه رد می‌شود" %}</span>
+            {% if code.zero_total_refused %}<span class="offer__minor">{% translate "سفارش با مبلغ صفر ثبت نمی‌شود" %}</span>
             {% elif code.below_cost %}<span class="panel-pill" data-tone="problem">{% translate "ضرر" %} {{ code.loss_amount|panel_toman }}</span>
             {% elif margin.estimated_cost is None %}<span class="offer__minor">{% translate "سود حساب نشده" %}</span>
             {% else %}<span class="panel-pill" data-tone="done">{% translate "بدون ضرر" %}</span>{% endif %}
@@ -26,9 +26,9 @@
             {% if warn.reason == "zero_line_in_mixed_cart" %}
               {% translate "این کد مبلغ خرید تکی این پلن را صفر می‌کند و سفارش ثبت نمی‌شود. کنار محصولات دیگر، ممکن است این پلن کمتر از قیمت تأمین یا حتی با ۰ تومان فروخته شود." %}
             {% elif warn.kind == "percent" %}
-              {% blocktranslate with val=warn.value|panel_digits min_amt=warn.min_order_amount|panel_toman %}{{ val }}٪ تخفیف با حداقل سبد {{ min_amt }} (در سبد چندقلمی می‌تواند قیمت نهایی این پلن را پایین بیاورد).{% endblocktranslate %}
+              {% blocktranslate with val=warn.value|panel_digits min_amt=warn.min_order_amount|panel_toman %}{{ val }}٪ تخفیف برای سبدهای از {{ min_amt }} به بالا. اگر این پلن کنار محصولات دیگر خریده شود، قیمت نهایی‌اش کمتر می‌شود.{% endblocktranslate %}
             {% else %}
-              {% blocktranslate with val=warn.value|panel_toman min_amt=warn.min_order_amount|panel_toman %}{{ val }} تخفیف ثابت با حداقل سبد {{ min_amt }} (در تسویه، تخفیف فقط میان کالاهای مشمول تقسیم می‌شود و می‌تواند سهم زیادی از این پلن کم کند).{% endblocktranslate %}
+              {% blocktranslate with val=warn.value|panel_toman min_amt=warn.min_order_amount|panel_toman %}{{ val }} تخفیف برای سبدهای از {{ min_amt }} به بالا. این مبلغ میان محصولات مشمول تقسیم می‌شود و ممکن است بخش زیادی از آن از قیمت این پلن کم شود.{% endblocktranslate %}
             {% endif %}
           </li>
         {% endfor %}

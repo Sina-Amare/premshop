@@ -175,7 +175,7 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     for bad_input in ("1,5", "1 5"):
         rate_input.fill(bad_input)
         expect(rate_input).to_have_attribute("aria-invalid", "true")
-        expect(page.locator("[data-rate-status]")).to_contain_text("فقط با عدد صحیح")
+        expect(page.locator("[data-rate-status]")).to_contain_text("به تومان و بدون اعشار")
         expect(est_29).to_be_hidden()
 
     # Submitting an invalid rate shows the server error beside the open field; correcting it
@@ -188,7 +188,7 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
     rate_input.fill("۵۰")
     expect(server_err).to_be_hidden()
-    expect(page.locator("[data-rate-status]")).not_to_contain_text("فقط با عدد صحیح")
+    expect(page.locator("[data-rate-status]")).not_to_contain_text("به تومان و بدون اعشار")
     expect(est_29).to_have_text("۱۵ تومان")
     page.locator('button[name="action"][value="save_rate"]').click()
     page.wait_for_load_state("load")
@@ -657,7 +657,7 @@ def test_multi_supplier_offers_and_changes_responsive(
         ]
         assert rows.nth(2).locator("[data-supplier-estimate]").count() == 0
         expected_unverified = (
-            "Unverified (last refresh failed)"
+            "Not confirmed (the last refresh failed)"
             if lang == "en"
             else "تأییدنشده (خطای آخرین به‌روزرسانی)"
         )
@@ -1150,7 +1150,7 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
 
         banner = page.locator("[data-supplier-job-banner]")
         expect(banner).to_have_attribute("data-tone", "attention")
-        expect(banner).to_contain_text("بررسی خودکار وضعیت متوقف شد")
+        expect(banner).to_contain_text("به‌روزرسانی خودکار این صفحه متوقف شد")
         expect(retry_btn).to_be_visible()
 
         SupplierRefreshJob.objects.filter(pk=job_b.pk).update(
@@ -1531,7 +1531,9 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
     # 2. Verify rate-limit disabled button and suspicious-drop review link.
     rl_card = page.locator('[data-dir-row][data-supplier-key="sup_rl"]')
     expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
-    expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text("محدودیت نرخ")
+    expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text(
+        "تعداد درخواست‌ها را محدود"
+    )
 
     drop_card = page.locator('[data-dir-row][data-supplier-key="sup_drop"]')
     drop_link = drop_card.locator("[data-supplier-drop-link]")
@@ -1999,10 +2001,14 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
         # 1. Rate-limited supplier unlocks after 2s and clears the stale rate-limit message.
         rl_card = page.locator('[data-dir-row][data-supplier-key="rl_shop"]')
         expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
-        expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text("محدودیت نرخ")
+        expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text(
+            "تعداد درخواست‌ها را محدود"
+        )
         page.clock.run_for(3_000)
         expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_enabled()
-        expect(rl_card.locator("[data-supplier-next-hint]")).not_to_contain_text("محدودیت نرخ")
+        expect(rl_card.locator("[data-supplier-next-hint]")).not_to_contain_text(
+            "تعداد درخواست‌ها را محدود"
+        )
         expect(rl_card.locator("[data-supplier-error-text]")).to_be_hidden()
 
         # 2. Idle page starts retry on wallet_shop, then 3 status polls fail -> recovery control appears.

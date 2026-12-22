@@ -43,6 +43,7 @@ from apps.catalog.promise_history import promise_changes
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, with_return_to
+from apps.core.templatetags.fa import panel_name
 
 
 def annotate_watch_settings(qs: Any) -> Any:
@@ -94,7 +95,7 @@ def _share_of_price(amount: int, price: Any) -> str:
     if int(price) <= 0:
         return ""
     share = round(abs(amount) * 100 / int(price))
-    return f"{formatting.to_panel_digits(share)}{'%' if formatting.panel_is_english() else '٪'}"
+    return formatting.panel_percent(share)
 
 
 def _no_profit_reason(supply: supplier_watch.PlanSupplySummary, usdt_rate: int | None) -> str:
@@ -355,7 +356,8 @@ WATCH_SETTING_FIELDS: tuple[tuple[str, Any, int, int], ...] = (
 
 def _bounded_int(raw: str, *, low: int, high: int) -> int | None:
     cleaned = str(raw or "").strip().translate(supplier_feed._ALL_DIGITS_TO_LATIN)
-    if not cleaned.isascii() or not cleaned.isdigit():
+    # Python refuses to read a number of thousands of digits, and none of these has more than six.
+    if not cleaned.isascii() or not cleaned.isdigit() or len(cleaned) > 12:
         return None
     value = int(cleaned)
     return value if low <= value <= high else None
@@ -503,8 +505,7 @@ def _alert_title(alert: SupplierAlert, plan: Plan | None) -> str:
     title = alert.title
     if plan is not None:
         product, name = plan.product.name, plan.title
-        comma = ", " if formatting.panel_is_english() else "، "
-        named = f"\u2068{product}\u2069{comma}\u2068{name}\u2069"
+        named = formatting.panel_join((f"\u2068{product}\u2069", f"\u2068{name}\u2069"))
         # Titles were once written with a dash, and those alerts are still in the list.
         for joined in (f"{product} · {name}", f"{product} — {name}"):
             if joined in title:
@@ -837,7 +838,8 @@ def _render_overview(
         "alerts_unread_url": _list_url([*here, ("alerts", "unread")]),
         "alerts_page_base": f"{alerts_url}&alerts_page=",
         "recent_alerts": [
-            _decorate_alert(alert, list_url=alerts_list_url) for alert in alerts_page
+            _decorate_alert(alert, list_url=f"{alerts_list_url}#watch-alerts-list")
+            for alert in alerts_page
         ],
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
     }
@@ -919,8 +921,11 @@ def _link_card(
     just_linked_id: int | None,
     active_job: SupplierRefreshJob | None,
     changed_fields: Sequence[str] = (),
+    plan_url: str = "",
 ) -> dict[str, Any]:
     item = ev.item
+    # The offer's and the supplier's pages lead back to this card.
+    here = f"{plan_url}#link-{ev.link.pk}" if plan_url else ""
     estimate = (
         supplier_feed.estimate_toman(str(item.usd_equivalent_price), usdt_rate)
         if item.usd_equivalent_price is not None and usdt_rate is not None
@@ -973,10 +978,14 @@ def _link_card(
         "changed_fields": list(changed_fields),
         "price_display": _quote_display(item),
         "estimate_display": _toman(estimate),
-        "offer_url": supplier_offers_admin.offer_url(item.pk),
-        "supplier_url": reverse(
-            "admin:catalog_product_supplier_detail", kwargs={"supplier_key": ev.supplier.key}
+        "offer_url": supplier_offers_admin.offer_url(item.pk, return_to=here),
+        "supplier_url": with_return_to(
+            reverse(
+                "admin:catalog_product_supplier_detail", kwargs={"supplier_key": ev.supplier.key}
+            ),
+            here,
         ),
+        "description": supplier_feed.readable_description(item.description),
         "verify_url": action("verify"),
         "primary_url": action("primary"),
         "move_url": action("move"),
@@ -1192,7 +1201,11 @@ def _plan_history(plan: Plan) -> list[dict[str, Any]]:
         .order_by("-created_at")[:HISTORY_ENTRIES]
     )
     events: list[dict[str, Any]] = [
-        {"at": entry.action_time, "who": str(entry.user), "lines": _audit_lines(entry)}
+        {
+            "at": entry.action_time,
+            "who": panel_name(entry.user),
+            "lines": _audit_lines(entry),
+        }
         for entry in entries
     ]
     events += [
@@ -1217,6 +1230,7 @@ def _price_form(
             "sale": str(int(plan.sale_price)),
             "promo_action": "keep",
             "promo": promo,
+            "shown_promo": promo,
             "confirm_loss": False,
         }
     return {
@@ -1224,6 +1238,7 @@ def _price_form(
         "sale": submitted["new_sale_price"],
         "promo_action": submitted["promo_action"],
         "promo": submitted["new_promo_price"],
+        "shown_promo": promo,
         "confirm_loss": submitted["confirm_loss"] == "on",
     }
 
@@ -1345,6 +1360,7 @@ def _build_plan_review_context(
             just_linked_id=just_linked_id,
             active_job=active_jobs.get(ev.supplier.pk),
             changed_fields=changes.get(ev.link.pk, ()),
+            plan_url=plan_url,
         )
         for position, ev in enumerate(supply.link_evals)
     ]
@@ -1362,7 +1378,8 @@ def _build_plan_review_context(
     state = supplier_watch.plan_state(supply)
     return {
         **admin_instance.admin_site.each_context(request),
-        "title": gettext("تأمین و سود پلن"),
+        # The last crumb: the ones before it already say «تأمین و سود پلن‌ها».
+        "title": supplier_offers_admin.plan_name(plan),
         "opts": Product._meta,
         "plan": plan,
         "product": plan.product,
@@ -1444,10 +1461,8 @@ def supplier_watch_plan_view(
     )
     if plan is None:
         raise Http404
-    raw_ref = request.GET.get("ref_link", "").strip()
-    selected_link_id = int(raw_ref) if raw_ref.isascii() and raw_ref.isdigit() else None
-    raw_linked = request.GET.get("linked", "").strip()
-    just_linked_id = int(raw_linked) if raw_linked.isascii() and raw_linked.isdigit() else None
+    selected_link_id = supplier_offers_admin.digits_id(request.GET.get("ref_link"))
+    just_linked_id = supplier_offers_admin.digits_id(request.GET.get("linked"))
     context = _build_plan_review_context(
         admin_instance,
         request,
@@ -1484,8 +1499,7 @@ def supplier_watch_plan_approve_view(
     raw_cost = request.POST.get("new_cost_price", "")
     raw_sale = request.POST.get("new_sale_price", "")
     raw_promo = request.POST.get("new_promo_price", "")
-    raw_ref = request.POST.get("ref_link_id", "").strip()
-    selected_link_id = int(raw_ref) if raw_ref.isascii() and raw_ref.isdigit() else None
+    selected_link_id = supplier_offers_admin.digits_id(request.POST.get("ref_link_id"))
     submitted = {
         "new_cost_price": raw_cost,
         "new_sale_price": raw_sale,
@@ -1499,7 +1513,17 @@ def supplier_watch_plan_approve_view(
         if new_cost is None or new_sale is None:
             raise supplier_watch.ApprovalValidationError(
                 "invalid_price",
-                gettext("مبلغ قیمت را به صورت عدد صحیح مثبت وارد کنید."),
+                gettext("قیمت را بدون اعشار و بزرگ‌تر از صفر وارد کنید."),
+            )
+        shown_promo = request.POST.get("promo_shown", "")
+        if promo_action == "keep" and shown_promo and raw_promo.strip() not in {"", shown_promo}:
+            # Saying «saved» here would leave the old discount on the site without a word.
+            raise supplier_watch.ApprovalValidationError(
+                "promo_not_chosen",
+                gettext(
+                    "برای ثبت قیمت تخفیفی جدید، گزینه‌ی «تغییر قیمت تخفیفی» را انتخاب کنید. "
+                    "هیچ قیمتی ثبت نشد."
+                ),
             )
         new_promo = (
             supplier_watch.parse_toman_amount(raw_promo) if promo_action == "update" else None
@@ -1555,8 +1579,12 @@ def _after_link_action(
     notice: str = "",
     error: str = "",
     linked: int | None = None,
+    link_id: int | None = None,
 ) -> HttpResponse:
     """Answer where the operator is: the offer they are linking, else the plan's page.
+
+    ``link_id`` is the supplier the action was about. The plan's page opens at its card, or at
+    the head of the suppliers when the action removed it.
 
     A form on an offer sends ``offer_page``. The script gets that offer's panel back in the
     same row; without it the offer's own page opens, which leads back to the filtered list.
@@ -1587,7 +1615,11 @@ def _after_link_action(
             )
         if item is not None:
             next_url = supplier_offers_admin.offer_url(
-                item.pk, list_url=next_url, plan=plan, linked=linked
+                item.pk,
+                list_url=next_url,
+                plan=plan,
+                linked=linked,
+                return_to="" if next_url else read_return_to(request),
             )
     if error:
         messages.error(request, error)
@@ -1597,6 +1629,13 @@ def _after_link_action(
         next_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
         if linked is not None:
             next_url = f"{next_url}?{urlencode({'linked': linked})}#link-{linked}"
+        elif (
+            link_id is not None
+            and PlanSupplierLink.objects.filter(pk=link_id, plan_id=plan_id).exists()
+        ):
+            next_url = f"{next_url}#link-{link_id}"
+        else:
+            next_url = f"{next_url}#plan-suppliers"
         next_url = with_return_to(next_url, read_return_to(request))
     return supplier_admin._private(
         redirect(next_url or reverse("admin:catalog_product_supplier_watch"))
@@ -1673,7 +1712,13 @@ def supplier_watch_link_verify_view(
     else:
         notice = gettext("هم‌خوانی مشخصات این پیشنهاد با پلن تأیید شد.")
     return _after_link_action(
-        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+        admin_instance,
+        request,
+        plan_id=plan_id,
+        item_id=item_id,
+        notice=notice,
+        error=error,
+        link_id=link_id,
     )
 
 
@@ -1692,7 +1737,13 @@ def supplier_watch_link_primary_view(
     else:
         notice = gettext("تأمین‌کننده‌ی اصلی این پلن تغییر کرد.")
     return _after_link_action(
-        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+        admin_instance,
+        request,
+        plan_id=plan_id,
+        item_id=item_id,
+        notice=notice,
+        error=error,
+        link_id=link_id,
     )
 
 
@@ -1711,7 +1762,13 @@ def supplier_watch_link_move_view(
     else:
         notice = gettext("ترتیب اولویت تأمین‌کننده‌ها به‌روز شد.")
     return _after_link_action(
-        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+        admin_instance,
+        request,
+        plan_id=plan_id,
+        item_id=item_id,
+        notice=notice,
+        error=error,
+        link_id=link_id,
     )
 
 
@@ -1730,7 +1787,13 @@ def supplier_watch_link_remove_view(
     else:
         notice = gettext("اتصال تأمین‌کننده حذف شد.")
     return _after_link_action(
-        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+        admin_instance,
+        request,
+        plan_id=plan_id,
+        item_id=item_id,
+        notice=notice,
+        error=error,
+        link_id=link_id,
     )
 
 
@@ -1760,5 +1823,5 @@ def supplier_watch_alert_retry_view(
     except supplier_watch.WatchServiceError as exc:
         messages.error(request, exc.message)
     else:
-        messages.success(request, gettext("هشدار دوباره در صف ارسال تلگرام قرار گرفت."))
+        messages.success(request, gettext("هشدار دوباره به تلگرام فرستاده می‌شود."))
     return supplier_admin._private(redirect(next_url))

@@ -172,6 +172,7 @@ NAMELESS = {
     "max_whole_digits",
     # This panel's own, which are read under the field for the same reason.
     "gregorian",
+    "no_such_day",
     "past",
     "not_positive",
     "changed",
@@ -351,7 +352,7 @@ def _heading(
         return gettext("ذخیره نشد"), "", "problem"
     if product is None:
         return (
-            gettext("مرحله‌های ساخت محصول"),
+            gettext("مراحل افزودن محصول"),
             gettext("هر وقت خواستید با وضعیت «پیش‌نویس» ذخیره کنید و بعد ادامه دهید."),
             "",
         )

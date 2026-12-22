@@ -32,9 +32,9 @@ from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PASSWORD_BACKEND
-from apps.core.formatting import to_latin_digits, to_panel_digits
+from apps.core.formatting import panel_join, to_latin_digits, to_panel_digits
 from apps.core.panel_links import page_address, with_return_to
-from apps.core.templatetags.fa import panel_count, panel_date, panel_when
+from apps.core.templatetags.fa import panel_count, panel_date, panel_name, panel_when
 
 RECENT_ORDERS = 5
 
@@ -104,8 +104,8 @@ class UserForm(forms.ModelForm):
         if "is_staff" in self.fields:
             # The switch alone opens nothing: the panel signs in by password only.
             self.fields["is_staff"].help_text = _(
-                "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی"
-                " سرور ساخته می‌شود، نه اینجا."
+                "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی "
+                "سرور تنظیم می‌شود، نه اینجا."
             )
 
     def clean_phone(self) -> str | None:
@@ -212,9 +212,9 @@ class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
             return format_html(
                 '<span class="panel-pill" data-tone="closed">{}</span> {}',
                 gettext("غیرفعال"),
-                "، ".join(notes),
+                panel_join(notes),
             )
-        return "، ".join([gettext("فعال"), *notes])
+        return panel_join([gettext("فعال"), *notes])
 
     @admin.display(description=_("سفارش‌ها"), ordering="orders_total")
     def order_count(self, obj: User) -> str:
@@ -253,8 +253,9 @@ class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
         # A refused save has already written the typed number onto the loaded object, and the
         # title and breadcrumb print that object: they would name another account's number.
         if obj is not None and request.method == "POST":
-            saved = User.objects.get(pk=obj.pk)
-            context.update(original=saved, subtitle=str(saved))
+            context["original"] = User.objects.get(pk=obj.pk)
+        if obj is not None:
+            context["subtitle"] = panel_name(context["original"])
         if obj is not None and request.user.has_perm("orders.view_order"):
             here = page_address(request)
             context["recent_orders"] = [

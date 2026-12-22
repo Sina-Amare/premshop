@@ -244,7 +244,7 @@ def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_sta
         pending = HUEY.pending()
         assert [task.name for task in pending] == ["read_sms_status"]
         sms_body = sms_resp.content.decode()
-        assert "در صف پس‌زمینه ثبت شد" in sms_body
+        assert "درخواست به‌روزرسانی ثبت شد." in sms_body
         assert "در انتظار به‌روزرسانی" in sms_body
 
         # Immediate second SMS refresh hits SMS cooldown and does not enqueue another task.
@@ -276,7 +276,7 @@ def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_sta
         partial = client.post(url, follow=True)
         assert sync_calls == []
         assert [task.name for task in HUEY.pending()] == ["read_sms_status"]
-        assert "فقط بخشی از درخواست‌های به‌روزرسانی در صف ثبت شد" in partial.content.decode()
+        assert "فقط بخشی از درخواست‌های به‌روزرسانی ثبت شد" in partial.content.decode()
 
 
 def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client, settings):
@@ -684,7 +684,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
             resp_post = client.post(url, follow=True)
     assert resp_post.status_code == 200
     assert enqueued == []
-    assert "ثبت درخواست به‌روزرسانی در صف ناموفق بود" in resp_post.content.decode()
+    assert "درخواست به‌روزرسانی ثبت نشد" in resp_post.content.decode()
 
     # 3. Enqueue fails AND cooldown cleanup cache.delete also fails: clean error, no 500/503.
     with monkeypatch.context() as mp:
@@ -694,7 +694,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
         with travel(NOW, tick=False):
             resp_del = client.post(url, follow=True)
     assert resp_del.status_code == 200
-    assert "ثبت درخواست به‌روزرسانی در صف ناموفق بود" in resp_del.content.decode()
+    assert "درخواست به‌روزرسانی ثبت نشد" in resp_del.content.decode()
 
     # 4. Enqueue succeeds, then pending-marker cache.set fails: still reports queued cleanly.
     with monkeypatch.context() as mp:
@@ -703,7 +703,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
             resp_set = client.post(url, follow=True)
     assert resp_set.status_code == 200
     assert enqueued == ["email", "sms"]
-    assert "در صف پس‌زمینه ثبت شد" in resp_set.content.decode()
+    assert "درخواست به‌روزرسانی ثبت شد." in resp_set.content.decode()
 
 
 @pytest.mark.django_db(transaction=True)

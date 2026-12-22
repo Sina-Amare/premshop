@@ -4,9 +4,11 @@
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page">
+  {% if return_to %}<p class="supply-back"><a href="{{ return_to }}">{{ back_label }}</a></p>{% endif %}
   <p class="supply-lead">{% translate "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌ماند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است." %}</p>
 
   <form method="get" action="{{ base_url }}" class="offer-toolbar" role="search" data-apply-on-change>
+    {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
     {% if filters.product_id %}<input type="hidden" name="product_id" value="{{ filters.product_id }}">{% endif %}
     <div class="offer-toolbar__main">
       <div class="offer-field offer-field--search">
@@ -33,7 +35,7 @@
     </div>
   </form>
 
-  <section class="supply-section" aria-label='{% translate "نتیجه‌ها" %}'>
+  <section class="supply-section" aria-label='{% translate "نتایج" %}'>
     <div class="offer-results__bar">
       <p class="offer-results__count" role="status">{{ matched_count|panel_count }} {% if chips %}{% translate "تغییر پیدا شد" %}{% else %}{% translate "تغییر" %}{% endif %}</p>
       {% if chips %}
@@ -41,7 +43,7 @@
           {% for chip in chips %}
             <li><a href="{{ chip.href }}" class="offer-chip"><span class="sr-only">{% translate "حذف فیلتر" %}</span> <span dir="auto">{{ chip.label }}</span> <span class="material-symbols-outlined" aria-hidden="true">close</span></a></li>
           {% endfor %}
-          {% if chips|length > 1 %}<li><a href="{{ base_url }}" class="offer-chip offer-chip--clear">{% translate "پاک کردن همه" %}</a></li>{% endif %}
+          {% if chips|length > 1 %}<li><a href="{{ clear_url }}" class="offer-chip offer-chip--clear">{% translate "پاک کردن همه" %}</a></li>{% endif %}
         </ul>
       {% endif %}
     </div>
@@ -89,7 +91,7 @@
         {% if chips %}
           <h2>{% translate "چیزی پیدا نکردیم" %}</h2>
           <p>{% translate "تغییری با این فیلترها ثبت نشده است." %}</p>
-          <a class="supplier-btn supplier-btn--secondary" href="{{ base_url }}">{% translate "پاک کردن فیلترها" %}</a>
+          <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن فیلترها" %}</a>
         {% else %}
           <h2>{% translate "هنوز تغییری ثبت نشده است" %}</h2>
           <p>{% translate "از دومین دریافت هر تأمین‌کننده، تغییر قیمت و موجودی اینجا ثبت می‌شود." %}</p>

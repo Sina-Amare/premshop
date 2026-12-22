@@ -164,6 +164,7 @@ def test_a_phone_sorts_from_the_bar_where_the_heads_are_not_shown(open_panel: Op
     names = page.locator("#result_list tbody th a[href*='/change/']")
     down = page.locator("select[name=o] option", has_text="محصول، نزولی").get_attribute("value")
     assert down
+    page.locator("[data-list-fold]").click()
 
     with page.expect_navigation():
         page.select_option("select[name=o]", down, no_wait_after=True)
@@ -173,6 +174,58 @@ def test_a_phone_sorts_from_the_bar_where_the_heads_are_not_shown(open_panel: Op
         "Product 2",
     ]
     assert open_panel(PRODUCTS).locator("select[name=o]").is_hidden(), "the heads are there"
+
+
+@pytest.mark.parametrize("width", [PHONE, 320])
+def test_a_phone_shows_the_rows_first_and_the_filters_when_asked(
+    open_panel: Open, shop: None, width: int
+):
+    """Search, four selects and a disclosure stood between the heading and the first product."""
+    page = open_panel(f"{PRODUCTS}?status__exact=draft", width)
+    fold = page.locator("[data-list-fold]")
+    status = page.locator("select[name=status__exact]")
+    more = page.locator(".list-tools__more")
+    row = page.locator("#result_list tbody tr").first.bounding_box()
+
+    assert row and row["y"] + 100 < page.evaluate("innerHeight"), row
+    expect(fold).to_have_attribute("aria-expanded", "false")
+    expect(fold).to_contain_text("فیلتر و مرتب‌سازی")
+    expect(status).to_be_hidden()
+    expect(page.get_by_role("link", name=re.compile("پیش‌نویس")).first).to_be_visible()
+
+    fold.click()
+
+    expect(fold).to_have_attribute("aria-expanded", "true")
+    expect(status).to_be_visible()
+    expect(page.locator("select[name=o]")).to_be_visible()
+    if more.count():
+        expect(more.locator("select").first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    fold.click()
+    expect(status).to_be_hidden()
+
+
+def test_a_wide_screen_has_its_filters_open_and_no_fold(open_panel: Open, shop: None):
+    page = open_panel(PRODUCTS)
+    expect(page.locator("[data-list-fold]")).to_be_hidden()
+    expect(page.locator("select[name=status__exact]")).to_be_visible()
+
+
+def test_without_a_script_the_filters_of_a_phone_are_open(open_panel: Open, shop: None):
+    page = open_panel(PRODUCTS, PHONE)
+    context = page.context.browser.new_context(
+        java_script_enabled=False,
+        viewport={"width": PHONE, "height": 844},
+        storage_state=page.context.storage_state(),
+    )
+    try:
+        plain = context.new_page()
+        plain.goto(page.url)
+        expect(plain.locator("[data-list-fold]")).to_be_hidden()
+        expect(plain.locator("select[name=status__exact]")).to_be_visible()
+        expect(plain.locator("select[name=o]")).to_be_visible()
+    finally:
+        context.close()
 
 
 # --- Pages --------------------------------------------------------------------------

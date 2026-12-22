@@ -3363,9 +3363,11 @@ class TestSupplierDirectoryRecovery:
         from decimal import Decimal
 
         from django.urls import reverse
+        from django.utils.html import escape
 
         from apps.accounts.models import User
         from apps.catalog.models import SupplierItem, SupplierRefreshJob, SupplierSnapshot
+        from apps.core.panel_links import with_return_to
 
         self._configure_two_suppliers(settings)
         owner = User.objects.create_superuser("recovery-states@example.test")
@@ -3445,7 +3447,10 @@ class TestSupplierDirectoryRecovery:
         # The directory has its own tab for what needs review, and a link to the drop review.
         body = client.get(reverse("admin:catalog_product_supplier")).content.decode()
         assert 'data-dir-status="attention"' in body
-        assert by_key["shop_b"]["drop_review_url"] in body
+        # That link knows the way back to the supplier's row in this list.
+        row_url = f"{reverse('admin:catalog_product_supplier')}#supplier-shop_b"
+        review_url = with_return_to(by_key["shop_b"]["drop_review_url"], row_url)
+        assert review_url.endswith("#supplier-drop-review") and escape(review_url) in body
         assert "بررسی و تأیید کاهش" in body
 
     def test_status_endpoint_reads_consistent_job_snapshot_wallet_and_diff_chips(

@@ -15,7 +15,7 @@
     {% endfor %}
   </ul>
   <p class="plan-supply__foot">
-    {% if summary.cost_is_known %}<span>{% translate "قیمت تأمین تخمینی" %}: <strong>{{ summary.cost_display }}</strong></span>{% endif %}
+    {% if summary.cost_is_known %}<span>{% translate "برآورد قیمت تأمین" %}: <strong>{{ summary.cost_display }}</strong></span>{% endif %}
     {% if summary.margin_display %}<span{% if summary.margin_is_loss %} class="panel-loss"{% endif %}>{% if summary.margin_is_loss %}{% translate "ضرر پیش از کد تخفیف" %}{% else %}{% translate "سود پیش از کد تخفیف" %}{% endif %}: <strong>{{ summary.margin_display }}</strong></span>
     {% else %}<span>{% translate "سود حساب نشده" %}</span>{% endif %}
     {% if summary.margin_note %}<span class="plan-supply__note">{{ summary.margin_note }}</span>{% endif %}

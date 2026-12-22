@@ -17,6 +17,7 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
+from apps.core.formatting import panel_noun
 from apps.core.panel_links import read_return_to, with_return_to
 
 # What each page is called in «بازگشت به …»: the word the operator knows it by.
@@ -61,7 +62,7 @@ class MissingRecordMixin(ModelAdmin):
         messages.warning(
             request,
             gettext("این %(name)s را پیدا نکردیم. شاید حذف شده باشد.")
-            % {"name": opts.verbose_name},
+            % {"name": panel_noun(opts.verbose_name)},
         )
         return HttpResponseRedirect(reverse(f"admin:{opts.app_label}_{opts.model_name}_changelist"))
 

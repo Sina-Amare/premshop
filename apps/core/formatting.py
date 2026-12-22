@@ -10,6 +10,8 @@ Jalali date — Jalali never enters the database.
 from __future__ import annotations
 
 import re
+from calendar import monthrange
+from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -70,6 +72,23 @@ def to_panel_digits(value: object) -> str:
     """Persian digits while the panel speaks Persian, the plain ones on its English side,
     where Django's own counts and page numbers are already Latin."""
     return str(value) if panel_is_english() else to_persian_digits(value)
+
+
+def panel_join(parts: Iterable[object]) -> str:
+    """Words in a row, with the comma of the panel's language between them."""
+    return (", " if panel_is_english() else "، ").join(str(part) for part in parts)
+
+
+def panel_noun(name: object) -> str:
+    """A model's name inside a sentence. An English label starts with a capital; the same name
+    in the middle of a line does not («Delete this product»)."""
+    text = str(name)
+    return text[0].lower() + text[1:] if panel_is_english() and text[1:2].islower() else text
+
+
+def panel_percent(value: object) -> str:
+    """A share with the percent sign of the panel's language: «۳۰٪» or «30%»."""
+    return f"{to_panel_digits(value)}{'%' if panel_is_english() else '٪'}"
 
 
 def to_latin_digits(value: str) -> str:
@@ -168,23 +187,41 @@ def is_jalali_year(year: int) -> bool:
     return 1300 <= year < 1500
 
 
+class NoSuchDay(ValueError):
+    """A date written the right way, of a day its month does not have. `last` is the one it has."""
+
+    def __init__(self, last: str) -> None:
+        super().__init__("no such day")
+        self.last = last
+
+
+def _last_day(year: int, month: int) -> int:
+    if not is_jalali_year(year):
+        return monthrange(year, month)[1]
+    if month < 7:
+        return 31
+    return 30 if month < 12 or jdatetime.date(year, 1, 1).isleap() else 29
+
+
 def parse_panel_date(text: str) -> date:
     """The day a date box of the panel holds, typed as 1405/10/30, 1405-10-30 or 2027-01-20.
 
     The year says which calendar was meant: the two never overlap. A year in neither range is a
-    typing mistake and raises ValueError, as an impossible day does. Read as Gregorian, «1405»
-    was stored as a day of the year 784 of the Jalali calendar, and a discount that was meant
-    to end in winter had already ended.
+    typing mistake and raises ValueError, as an impossible day does (NoSuchDay). Read as
+    Gregorian, «1405» was stored as a day of the year 784 of the Jalali calendar, and a
+    discount that was meant to end in winter had already ended.
     """
     found = _TYPED_DATE.fullmatch(_UNSEEN.sub("", to_latin_digits(text)))
     if found is None:
         raise ValueError("not a date")
     year, month, day = int(found[1]), int(found[3]), int(found[4])
+    if not is_jalali_year(year) and not 1900 <= year < 2200:
+        raise ValueError("a year of neither calendar")
+    if 1 <= month <= 12 and day > (last := _last_day(year, month)):
+        raise NoSuchDay(f"{year}/{month:02d}/{last:02d}")
     if is_jalali_year(year):
         return jdatetime.date(year, month, day).togregorian()
-    if 1900 <= year < 2200:
-        return date(year, month, day)
-    raise ValueError("a year of neither calendar")
+    return date(year, month, day)
 
 
 def input_jalali(value: datetime | date) -> str:
@@ -222,7 +259,7 @@ def panel_moment(value: datetime, *, seconds: bool = False) -> str:
     """A date and its Tehran time, «۱۵ آذر ۱۴۰۵، ۱۲:۱۱» or «15 Azar 1405, 12:11»."""
     local = timezone.localtime(value) if timezone.is_aware(value) else value
     clock = to_panel_digits(local.strftime("%H:%M:%S" if seconds else "%H:%M"))
-    return f"{panel_jalali(local)}{', ' if panel_is_english() else '، '}{clock}"
+    return panel_join((panel_jalali(local), clock))
 
 
 def panel_decimal(value: Decimal | int | float | None) -> str:

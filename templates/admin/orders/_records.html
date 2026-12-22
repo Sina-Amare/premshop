@@ -5,7 +5,7 @@
     <p>{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید تا با شناسه‌ی همین سفارش مقایسه شود. تصویر فاکتور مالکیت یا پرداخت را ثابت نمی‌کند." %}</p>
     <form method="post" action="{% url 'admin:orders_order_support_match' original.pk %}{% if return_to %}?return_to={{ return_to|urlencode:'' }}{% endif %}" class="order-payment-form order-inline-form">{% csrf_token %}
       <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی سفارش" %}</label>
-      <input id="support-token" name="support_token" type="text" dir="ltr" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <input id="support-token" name="support_token" type="text" dir="ltr" maxlength="2000" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
       <button type="submit" class="order-input-action">{% translate "بررسی شناسه" %}</button>
     </form>
   </details>

@@ -8,6 +8,7 @@
       <input type="hidden" name="supplier_item_id" value="{{ item.pk }}">
       <input type="hidden" name="offer_page" value="1">
       <input type="hidden" name="next" value="{{ list_url }}">
+      {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
       {% if plan_bar %}<input type="hidden" name="plan_mode" value="{{ plan_bar.plan.pk }}">{% endif %}
       <ul>
         {% for product in choices %}

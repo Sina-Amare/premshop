@@ -13,7 +13,7 @@ from typing import Any
 
 from django.utils.translation import gettext, ngettext
 
-from apps.core.formatting import panel_moment, panel_toman, to_panel_digits
+from apps.core.formatting import panel_join, panel_moment, panel_toman, to_panel_digits
 from apps.orders.models import DiscountCode
 
 _NAMED = 3
@@ -76,7 +76,7 @@ def of_form(cleaned: dict[str, Any], wrong: Collection[str] = ()) -> list[str]:
 
 
 def _products(names: Collection[str]) -> str:
-    shown = "، ".join(f"\u2068{name}\u2069" for name in list(names)[:_NAMED])
+    shown = panel_join(f"\u2068{name}\u2069" for name in list(names)[:_NAMED])
     if len(names) <= _NAMED:
         return shown
     return gettext("%(names)s و %(rest)s محصول دیگر") % {

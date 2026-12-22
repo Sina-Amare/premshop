@@ -364,7 +364,7 @@ def _frequent_tasks(request: HttpRequest) -> list[dict[str, Any]]:
         ),
         (
             bool(admin.site.get_model_admin(DiscountCode).has_add_permission(request)),
-            _("ساخت کد تخفیف"),
+            _("افزودن کد تخفیف"),
             reverse("admin:orders_discountcode_add"),
         ),
         (

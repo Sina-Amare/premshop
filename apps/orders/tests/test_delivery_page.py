@@ -117,8 +117,9 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
             "عددی از ۱ تا ۷۲",
             'value="90"',
         ),
-        ("cancel", {"reason": "supply_failure", "note": ""}, "یادداشت را بنویسید.", ""),
-        ("reject", {"note": ""}, "یادداشت را بنویسید.", ""),
+        ("cancel", {"reason": "supply_failure", "note": ""}, "توضیح لغو را بنویسید.", ""),
+        ("delay", {"hours": "5", "note": ""}, "دلیل تأخیر را بنویسید.", 'value="5"'),
+        ("reject", {"note": ""}, "دلیل رد درخواست را بنویسید.", ""),
         (
             "claim",
             {"reason": "", "note": "رمز کار نمی‌کند"},
@@ -158,6 +159,29 @@ def test_a_refused_action_returns_its_form_open_with_what_was_typed(
         assert body.count("<details open>") == 1
     # Coming back to it opens the page itself, not an address that takes no visit.
     assert f'data-posted="{delivery_url(item)}"' in body
+
+
+def test_every_mistake_of_a_delivery_is_told_at_once_at_its_own_box(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    half = {"title_0": "ایمیل", "value_0": "", "title_1": "", "value_1": "secret"}
+    data = form_data(item, step="preview", expires_on="2027/01/20", actual_cost="", **half)
+    response = client.post(delivery_url(item), data)
+    assert response.status_code == 400
+    line = "در هر سطر، عنوان و مقدار را وارد کنید."
+    errors = response.context["form"].errors
+    assert errors["value_0"] == errors["title_1"] == [line]
+    assert "title_0" not in errors and "value_1" not in errors and "__all__" not in errors
+    assert errors["expires_on"] and errors["actual_cost"]
+    # The first box to correct is the first in the page, whatever order the form checks them in.
+    marked = re.findall(r'name="(\w+)"[^>]*aria-invalid="true"', response.content.decode())
+    assert marked == ["value_0", "title_1", "expires_on", "actual_cost"]
+
+    lines = dict.fromkeys(["title_0", "value_0", "title_1", "value_1"], "")
+    empty = client.post(delivery_url(item), form_data(item, step="preview", **lines))
+    assert empty.context["form"].errors == {"title_0": ["دست‌کم یک سطر اطلاعات تحویل بنویسید."]}
+    past = client.post(delivery_url(item), form_data(item, step="preview", expires_on="1404/01/20"))
+    assert past.context["form"].errors == {"expires_on": ["تاریخ پایان اشتراک گذشته است."]}
 
 
 def test_a_refused_action_the_page_no_longer_offers_is_explained_at_its_top(

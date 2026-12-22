@@ -44,7 +44,6 @@ from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from unfold.decorators import display
-from unfold.forms import PaginationInlineFormSet
 from unfold.widgets import (
     UnfoldAdminCheckboxSelectMultipleWidget,
     UnfoldAdminSelectWidget,
@@ -101,11 +100,13 @@ from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_lists import ListPageMixin, PanelChangeList
 from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PanelSearchResult
-from apps.core.form_snapshot import KeepsNewerValues, MarkField
+from apps.core.form_snapshot import KeepsNewerValues, MarkField, NewerRowsFormSet
 from apps.core.formatting import (
     format_toman,
     panel_jalali,
+    panel_join,
     panel_moment,
+    panel_percent,
     panel_toman,
     to_panel_digits,
 )
@@ -198,7 +199,7 @@ class ProductSpecForm(DraggedRowForm):
         widgets = {"title": SuggestingTextInput}
 
 
-class ProductRowsFormSet(PaginationInlineFormSet):
+class ProductRowsFormSet(NewerRowsFormSet):
     """The rows under one product on its form, checked as the submitted whole.
 
     Each row checks itself, its placeholders included (models.PageRow). What
@@ -726,6 +727,7 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
 class CategoryAdmin(
     CategoryDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmFormMixin, PreviewAdminMixin
 ):
+    form = KeepsNewerValues
     list_display = ["name", "slug", "product_count"]
     list_before_template = "admin/list_note.html"
     list_note = _("ترتیب دسته‌بندی‌ها را با کشیدن ردیف‌ها عوض کنید و «ذخیره» را بزنید.")
@@ -802,7 +804,7 @@ class ProductAdmin(
     list_filter = ["status", "category", "warranty", "delivery_type", StaleFactsFilter]
     main_filters = ("status__exact", "category__id__exact", SupplierFilter.parameter_name)
     empty_text = _(
-        "محصول جدید با وضعیت «پیش‌نویس» ساخته می‌شود و تا منتشر نشود، روی سایت دیده نمی‌شود."
+        "محصول جدید با وضعیت «پیش‌نویس» اضافه می‌شود و تا منتشر نشود، روی سایت دیده نمی‌شود."
     )
     actions = ["publish", "unpublish", "copy_sections", "delete_selected"]
     form = ProductForm
@@ -1473,7 +1475,7 @@ class ProductAdmin(
         """The state tells a draft from the product of the same name that is on sale."""
         return PanelSearchResult(
             title=obj.name,
-            description=f"{kind}{_('، ')}{obj.get_status_display()}",
+            description=panel_join((kind, obj.get_status_display())),
             link=reverse("admin:catalog_product_change", args=[obj.pk]),
             icon="inventory_2",
         )
@@ -1547,7 +1549,7 @@ class ProductAdmin(
 TONE_GRAPHITE = _("زغالی")
 
 
-class BannerForm(forms.ModelForm):
+class BannerForm(KeepsNewerValues):
     class Meta:
         widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
 
@@ -1748,7 +1750,7 @@ class PlanAdmin(
         "is_available__exact",
         PlanSupplierFilter.parameter_name,
     )
-    empty_text = _("هر پلن در صفحه‌ی محصول خودش ساخته می‌شود و بعد اینجا دیده می‌شود.")
+    empty_text = _("هر پلن در صفحه‌ی محصول خودش اضافه می‌شود و بعد اینجا دیده می‌شود.")
     actions = ["confirm_prices"]
     search_fields = ["title"]
     search_help_text = _("نام محصول یا پلن")
@@ -1777,7 +1779,7 @@ class PlanAdmin(
         """The price tells two plans of one length apart in the panel's search."""
         return PanelSearchResult(
             title=str(obj),
-            description=f"{kind}{_('، ')}{panel_toman(obj.sale_price)}",
+            description=panel_join((kind, panel_toman(obj.sale_price))),
             link=reverse("admin:catalog_plan_change", args=[obj.pk]),
             icon="sell",
         )
@@ -1791,6 +1793,16 @@ class PlanAdmin(
             else self.has_change_permission(request, obj)
         )
         return readable_plan_fieldsets(fieldsets, request, may_edit=may_edit)
+
+    def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
+        # ?cost_price__gte= and ?supplier_url__startswith= answer with one row or none, so
+        # whoever may not read a value could narrow it down in the address of the list.
+        field = lookup.split("__", 1)[0]
+        if field == "supplier_url" and not request.user.is_superuser:
+            return False
+        if field == "cost_price" and not self.has_change_permission(request):
+            return False
+        return super().lookup_allowed(lookup, value, request)
 
     def get_list_display(self, request: HttpRequest) -> Any:
         columns = [*super().get_list_display(request)]
@@ -1891,13 +1903,13 @@ class PlanAdmin(
                 panel_toman(obj.cost_price),
             )
         profit = price - obj.cost_price
-        share = to_panel_digits(round(abs(profit) / price * 100))
+        share = panel_percent(round(abs(profit) / price * 100))
         figure = f"{panel_toman(abs(profit), with_unit=False)} {_('تومان')}"
         if profit < 0:
             return format_html(
-                '<span class="panel-loss">{} {} ({}٪)</span>', gettext("ضرر"), figure, share
+                '<span class="panel-loss">{} {} ({})</span>', gettext("ضرر"), figure, share
             )
-        return format_html('<span class="panel-amount">{}</span> ({}٪)', figure, share)
+        return format_html('<span class="panel-amount">{}</span> ({})', figure, share)
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Plan], search_term: str

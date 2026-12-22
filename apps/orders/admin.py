@@ -55,6 +55,7 @@ from apps.core.admin_return import MissingRecordMixin
 from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
     format_countdown,
+    panel_join,
     panel_moment,
     panel_toman,
     to_latin_digits,
@@ -197,6 +198,9 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
     ]
 
 
+_SEARCH_IN_TAB = "in_tab"
+
+
 def _known_tab(user: Any, value: str) -> str:
     tabs = {*_QUEUE_STATES, "renewals", "all"}
     # Refunds answer only an operator who may see refunds, whatever link was followed.
@@ -206,8 +210,9 @@ def _known_tab(user: Any, value: str) -> str:
 
 
 def queue_tab(request: HttpRequest) -> str:
-    # A search looks through every order: the one a customer asks about may sit in any tab.
-    if request.GET.get("q", "").strip():
+    # A search looks through every order: the one a customer asks about may sit in any tab. A tab
+    # pressed while the search is on narrows it, since the tab counts what the search found there.
+    if request.GET.get("q", "").strip() and not request.GET.get(_SEARCH_IN_TAB):
         return "all"
     return _known_tab(request.user, request.GET.get("tab", "queued"))
 
@@ -337,6 +342,7 @@ class OrderChangeList(PanelChangeList):
     def get_filters_params(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
         result = super().get_filters_params(params)
         result.pop("tab", None)
+        result.pop(_SEARCH_IN_TAB, None)
         return result
 
     def get_results(self, request: HttpRequest) -> None:
@@ -364,6 +370,15 @@ _LINE_TITLES = (
 )
 
 
+# Each form asks for its note under a name of its own, so its refusal uses that name.
+_NOTE_MISSING = {
+    "claim": _("یادداشت را بنویسید."),
+    "reject": _("دلیل رد درخواست را بنویسید."),
+    "delay": _("دلیل تأخیر را بنویسید."),
+    "cancel": _("توضیح لغو را بنویسید."),
+}
+
+
 def _unfilled(action: str, typed: dict[str, str]) -> dict[str, Any]:
     """What is missing or wrong in the form of an item's action, by box, in the order they
     stand. The services refuse the same, one thing at a time."""
@@ -376,7 +391,7 @@ def _unfilled(action: str, typed: dict[str, str]) -> dict[str, Any]:
     ):
         wrong["hours"] = _("برای تمدید مهلت، عددی از ۱ تا ۷۲ ساعت وارد کنید.")
     if not typed["note"].strip():
-        wrong["note"] = _("یادداشت را بنویسید.")
+        wrong["note"] = _NOTE_MISSING[action]
     return wrong
 
 
@@ -435,12 +450,33 @@ class DeliveryForm(forms.Form):
                     }
                 ),
             )
+        # As they stand on the page, so the first refused one is the first the operator meets.
+        lines = [f"{part}_{n}" for n in range(DELIVERY_LINES) for part in ("title", "value")]
+        self.order_fields(["expected_event_id", *lines, "note", "expires_on", "actual_cost"])
 
     def lines(self) -> list[tuple[forms.BoundField, forms.BoundField]]:
         return [(self[f"title_{n}"], self[f"value_{n}"]) for n in range(DELIVERY_LINES)]
 
+    def _check_lines(self) -> None:
+        """Every half-filled line at once, each in the box that is empty. The service refuses the
+        same, one thing at a time and for the form as a whole."""
+        empty = True
+        for n in range(DELIVERY_LINES):
+            names = (f"title_{n}", f"value_{n}")
+            missing = [
+                name
+                for name in names
+                if not self.cleaned_data.get(name) and name not in self.errors
+            ]
+            empty = empty and len(missing) == 2
+            if len(missing) == 1:
+                self.add_error(missing[0], _("در هر سطر، عنوان و مقدار را وارد کنید."))
+        if empty:
+            self.add_error("title_0", _("دست‌کم یک سطر اطلاعات تحویل بنویسید."))
+
     def clean(self) -> dict[str, Any]:
         data = self.cleaned_data
+        self._check_lines()
         if not self.errors:
             try:
                 data["content"] = delivery_content(
@@ -453,7 +489,7 @@ class DeliveryForm(forms.Form):
                     self.warranty,
                 )
             except ValidationError as error:
-                self.add_error(None, error)
+                self.add_error("expires_on" if error.code == "expires_on" else None, error)
         return data
 
 
@@ -1067,7 +1103,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             initial={
                 "expected_event_id": event_id,
                 "expires_on": expires,
-                "actual_cost": to_panel_digits(cost),
+                "actual_cost": str(cost),
             },
             warranty=item.product_snapshot.get("warranty"),
             replacement=mode == "replace",
@@ -1259,9 +1295,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         tabs = []
         for name, label in (*names, ("all", _("همه‌ی سفارش‌ها"))):
             params = request.GET.copy()
-            for key in ("p", "o", "all"):
+            for key in ("p", "o", "all", _SEARCH_IN_TAB):
                 params.pop(key, None)
             params["tab"] = name
+            if params.get("q", "").strip() and name != "all":
+                params[_SEARCH_IN_TAB] = "1"
             tabs.append(
                 {
                     "name": name,
@@ -1274,6 +1312,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         tab = queue_tab(request)
         context = {
             **(extra_context or {}),
+            "title": self.opts.verbose_name_plural,
             "queue_counts": counts,
             "queue_tabs": tabs,
             "queue_tab": tab,
@@ -1355,14 +1394,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     def palette_search_result(
         self, request: HttpRequest, obj: Order, default_description: str
     ) -> PanelSearchResult:
-        number_label = f"#{to_panel_digits(obj.order_number)}"
-        title = (
-            f"{number_label} · {obj.user}"
+        whose = (
+            panel_name(obj.user)
             if request.user.has_perm("accounts.view_user")
-            else f"{number_label} · {panel_toman(obj.total_amount)}"
+            else panel_toman(obj.total_amount)
         )
         return PanelSearchResult(
-            title=title,
+            title=panel_join((f"#{to_panel_digits(obj.order_number)}", whose)),
             description=default_description,
             link=reverse("admin:orders_order_change", args=[obj.pk]),
             icon="receipt_long",
@@ -1623,10 +1661,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     @admin.display(description=_("وضعیت محصولات"))
     def item_states(self, obj: Order) -> str:
-        states = dict.fromkeys(
-            (order_status.item_tone(item), item.status, item.get_status_display())
-            for item in obj.items.all()
-        )
+        # The list's own words: a late product is «دیر شده» there, so it is here too.
+        lines = self._order_view(obj).shown
+        states = dict.fromkeys((line.tone, line.item.status, line.label) for line in lines)
         return format_html_join(
             " ", '<span class="order-status" data-tone="{}" data-state="{}">{}</span>', states
         )
@@ -1758,7 +1795,7 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
             results.append(
                 PanelSearchResult(
                     title=item.name[:90],
-                    description=f"{desc_prefix} · {item.supplier.label}",
+                    description=panel_join((desc_prefix, item.supplier.label)),
                     link=f"{offers_base}?{query}",
                     icon="storefront",
                     is_private=False,

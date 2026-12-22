@@ -1,7 +1,8 @@
 {% load fa i18n panel_lists %}
 {% comment %}
 The search and the filters above a list, as one form. With JavaScript a filter applies as it is
-chosen (static/js/admin-lists.js); the button is for the search, and for a page without it. A list
+chosen (static/js/admin-lists.js); the button is for the search, and for a page without it. A phone
+keeps everything but the search behind one press, so the first row is on the first screen. A list
 whose search is a form of its own (the mail and SMS logs) includes this with `filters_only`.
 {% endcomment %}
 {% list_tools cl request as tools %}
@@ -17,6 +18,7 @@ whose search is a form of its own (the mail and SMS logs) includes this with `fi
         </span>
       </div>
     {% endif %}
+    {% if tools.main or tools.sort %}{% include "admin/includes/list_fold.html" with filters=tools.main sorts=tools.sort chosen=tools.chosen only %}{% endif %}
     {% for item in tools.main %}{% include "admin/includes/list_filter.html" %}{% endfor %}
     {% if tools.sort %}{% include "admin/includes/list_filter.html" with item=tools.sort only %}{% endif %}
     {% if cl.search_fields and not filters_only %}

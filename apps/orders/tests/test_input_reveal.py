@@ -517,7 +517,9 @@ def test_input_reveal_and_read_only_history_in_browser(
         assert sent.value.url.endswith(url)
         assert sent.value.headers["content-encoding"] == "identity"
         expect(page.locator("[data-revealed-input]")).to_have_text(long_value)
-        assert page.url.endswith(url)
+        # With a script the address becomes the order's own, so a reload never reveals it again.
+        shown_at = detail if javascript else url
+        assert page.url.endswith(shown_at)
         expect(page.locator("#reveal-title")).to_contain_text("اطلاعات فعال‌سازی")
         assert page.get_by_role("link", name="بازگشت به سفارش").bounding_box()["height"] >= 44
         assert page.locator("html").get_attribute("dir") == "rtl"
@@ -550,7 +552,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         expect(page.locator("body")).to_contain_text(
             "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است."
         )
-        assert page.url.endswith(url)
+        assert page.url.endswith(shown_at)
         page.screenshot(path=str(tmp_path / f"blank-{width}-{javascript}.png"), full_page=True)
         page.get_by_role("link", name="بازگشت به سفارش").click()
         settings.FIELD_ENCRYPTION_KEY = original_key

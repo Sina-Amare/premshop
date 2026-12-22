@@ -6,7 +6,7 @@
   <h2 id="support-lookup-title">{% translate "جستجوی شناسه‌ی پشتیبانی" %}</h2>
   <p class="order-now__text">{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود." %}</p>
   <form method="post" class="order-payment-form order-inline-form" novalidate>{% csrf_token %}
-    <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus data-focus-on-load{% if outcome == "invalid" or outcome == "missing" %} aria-describedby="support-outcome"{% endif %}></div>
+    <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="2000" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus data-focus-on-load{% if outcome == "invalid" or outcome == "missing" %} aria-describedby="support-outcome"{% endif %}></div>
     <button type="submit" class="order-input-action order-input-primary">{% translate "پیدا کردن سفارش" %}</button>
   </form>
   {% if outcome == "invalid" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>

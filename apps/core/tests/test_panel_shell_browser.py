@@ -237,6 +237,23 @@ def test_a_history_table_shows_its_fade_where_it_scrolls(open_panel, product):
     assert name == "panel-scroll-fade"
 
 
+@pytest.mark.parametrize("width", [390, 320])
+def test_a_history_is_read_whole_on_a_phone(open_panel, product, width):
+    """The table was cut off sideways, in the middle of what had been changed."""
+    LogEntry.objects.create(
+        user=User.objects.get(email="operator@example.test"),
+        content_type=ContentType.objects.get_for_model(Product),
+        object_id=product.pk,
+        object_repr=str(product),
+        action_flag=CHANGE,
+        change_message="قیمت فروش، قیمت تخفیفی و پایان تخفیف پلن یک‌ماهه تغییر کرد. " * 3,
+    )
+    page = open_panel(f"/admin/catalog/product/{product.pk}/history/", width)
+    assert page.locator(".panel-history-scroll").evaluate("e => e.scrollWidth <= e.clientWidth")
+    change = page.locator(".panel-history tbody td").last.bounding_box()
+    assert change and change["x"] >= 0 and change["x"] + change["width"] <= width, change
+
+
 def test_the_main_button_of_a_custom_page_is_filled_not_outlined(open_panel):
     """The lookup's «پیدا کردن سفارش» looked the same as the plain links beside it."""
     page = open_panel(reverse("admin:orders_order_support_lookup"))

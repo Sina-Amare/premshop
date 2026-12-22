@@ -32,6 +32,7 @@ from apps.core.panel_dates import (
     PanelSplitDateTimeWidget,
 )
 from apps.core.sessions import login_session
+from apps.core.templatetags.fa import panel_name
 
 PASSWORD_BACKEND = "django.contrib.auth.backends.ModelBackend"  # noqa: S105  # nosec B105
 PALETTE_MODEL_LIMIT = 6
@@ -182,16 +183,20 @@ class PanelSite(UnfoldAdminSite):
         extras: list[SearchResult] = []
         if callback := config.get("search_callback"):
             extras = list(self._get_value(callback, request, raw_term))
+        menu = self.get_sidebar_list(request)
         found: dict[str, list[SearchResult]] = {}
         search_models = self._get_value(config.get("search_models"), request)
         if search_models is True or isinstance(search_models, list | tuple):
             allowed = list(search_models) if isinstance(search_models, list | tuple) else None
-            found = self._found_by_model(request, raw_term, allowed)
+            icons = {
+                str(item["link"]): item.get("icon") for group in menu for item in group["items"]
+            }
+            found = self._found_by_model(request, raw_term, allowed, icons)
         results = [item for item in extras if getattr(item, "leads", False)]
         for key in ("", *PALETTE_FIRST):
             results.extend(found.pop(key, []))
         shown = {item.link for item in results}
-        sections = self._search_sections(request, app_list, raw_term)
+        sections = self._search_sections(menu, app_list, raw_term)
         results.extend(item for item in sections if item.link not in shown)
         for rest in found.values():
             results.extend(rest)
@@ -216,7 +221,7 @@ class PanelSite(UnfoldAdminSite):
         )
 
     def _search_sections(
-        self, request: HttpRequest, app_list: list[dict[str, Any]], search_term: str
+        self, menu: list[dict[str, Any]], app_list: list[dict[str, Any]], search_term: str
     ) -> list[SearchResult]:
         """The pages of the sidebar by name, or by the name of the records they list.
 
@@ -237,7 +242,7 @@ class PanelSite(UnfoldAdminSite):
                 link=str(item["link"]),
                 icon=item.get("icon"),
             )
-            for group in self.get_sidebar_list(request)
+            for group in menu
             for item in group["items"]
             if item["has_permission"]
             and term in _folded(f"{item['title']} | {records.get(str(item['link']), '')}")
@@ -247,7 +252,8 @@ class PanelSite(UnfoldAdminSite):
         self,
         request: HttpRequest,
         search_term: str,
-        allowed_models: list[str] | None = None,
+        allowed_models: list[str] | None,
+        icons: dict[str, Any],
     ) -> dict[str, list[SearchResult]]:
         """What each model's own search finds, by model, with SQL-level limits, per-object
         permissions and privacy flags. The empty key holds a record whose whole number was typed."""
@@ -270,6 +276,9 @@ class PanelSite(UnfoldAdminSite):
             found = by_model.setdefault(model_key, [])
             # What kind of record it is, and nothing more: the app's name told nobody anything.
             kind = capfirst(str(opts.verbose_name))
+            # The section's own icon, so the names of all rows start on one line.
+            listing = reverse(f"{self.name}:{opts.app_label}_{opts.model_name}_changelist")
+            icon = icons.get(listing) or "description"
             is_private = bool(getattr(model_admin, "palette_private", False))
             builder = getattr(model_admin, "palette_search_result", None)
             for obj in queryset[:PALETTE_MODEL_LIMIT]:
@@ -281,13 +290,13 @@ class PanelSite(UnfoldAdminSite):
                         continue
                 else:
                     result = PanelSearchResult(
-                        title=str(obj),
+                        title=panel_name(obj),
                         description=kind,
                         link=reverse(
                             f"{self.name}:{opts.app_label}_{opts.model_name}_change",
                             args=[obj.pk],
                         ),
-                        icon=None,
+                        icon=icon,
                         is_private=is_private,
                     )
                 is_exact = not getattr(obj, "palette_rank", 1) and model_key in PALETTE_NUMBERS

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from django import forms
 from django.conf import settings
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
@@ -19,10 +18,11 @@ from apps.cms.models import Page
 from apps.cms.views import page_response
 from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import MissingRecordMixin
+from apps.core.form_snapshot import KeepsNewerValues
 from apps.core.formatting import panel_jalali
 
 
-class PageForm(forms.ModelForm):
+class PageForm(KeepsNewerValues):
     class Meta:
         # Up to 300 characters do not fit a one-line box; a phone showed the middle of it.
         widgets = {"description": UnfoldAdminTextareaWidget(attrs={"rows": 2})}
@@ -62,7 +62,7 @@ class PageAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
     actions = None
     # The list has no add or delete: the shop's pages are a fixed set.
     list_before_template = "admin/list_note.html"
-    list_note = _("صفحه‌های فروشگاه ثابت‌اند و فقط متنشان اینجا ویرایش می‌شود.")
+    list_note = _("صفحه‌های فروشگاه ثابت است و فقط متنشان اینجا ویرایش می‌شود.")
     list_note_is_fact = True
 
     def has_add_permission(self, request: HttpRequest) -> bool:

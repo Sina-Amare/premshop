@@ -72,6 +72,12 @@ def _isolated(text: str) -> str:
     return format_html('<bdi dir="rtl">{}</bdi>', text)
 
 
+@register.filter
+def panel_noun(name: object) -> str:
+    """A model's name inside a sentence, without the capital its English label has."""
+    return formatting.panel_noun(name)
+
+
 @register.filter(name="panel_date")
 def panel_date(value: datetime | date | None) -> str:
     """A Jalali date as one right-to-left run: beside English words it is reordered

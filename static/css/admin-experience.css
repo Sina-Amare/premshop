@@ -5,12 +5,14 @@
 :root{--panel-accent:#2459d3;--panel-line:#dfe3e9;--panel-surface:#fff;--panel-soft:#f5f6f8;--panel-ink:#20252e;--panel-text:#566170;--panel-time:#92400e;--panel-danger:#bd2d35;--panel-hover-bg:#eef2f7;--panel-hover-ink:#1946b0;--panel-hover-accent:#1946b0;--panel-attention-bg:#fef6e7;--panel-attention-text:#92400e;--panel-attention-line:#f3d5a4;--panel-progress-bg:#e7f6fa;--panel-progress-text:#155e75;--panel-progress-line:#a5dceb;--panel-done-bg:#e9f7ee;--panel-done-text:#166534;--panel-done-line:#b1dfc0;--panel-closed-bg:#f5f6f8;--panel-closed-text:#566170;--panel-closed-line:#dfe3e9;--panel-problem-bg:#fdecec;--panel-problem-text:#991b1b;--panel-problem-line:#f3b9b9}
 html.dark{--panel-accent:#91aff1;--panel-line:#394354;--panel-surface:#181d26;--panel-soft:#202733;--panel-ink:#edf1f7;--panel-text:#bcc6d5;--panel-time:#fbbf24;--panel-danger:#ff939a;--panel-hover-bg:#263143;--panel-hover-ink:#edf1f7;--panel-hover-accent:#aec4f5;--panel-attention-bg:#3a2e14;--panel-attention-text:#fbbf24;--panel-attention-line:#6b5016;--panel-progress-bg:#0f3440;--panel-progress-text:#67e8f9;--panel-progress-line:#1d5a6b;--panel-done-bg:#12321f;--panel-done-text:#86efac;--panel-done-line:#22573a;--panel-closed-bg:#202733;--panel-closed-text:#bcc6d5;--panel-closed-line:#394354;--panel-problem-bg:#3d1c20;--panel-problem-text:#ff939a;--panel-problem-line:#6e2e35}
 html body :is(.errorlist,.errorlist *,.errornote){color:var(--panel-danger)}
+/* It takes the focus to be read out; its own frame shows where that is. */
+.errornote:focus{outline:none}
 body{background:var(--panel-soft);color:var(--panel-ink)}
 html body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select){border-color:#8490a0;transition:background-color 140ms}
 html.dark body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select){border-color:#69778d}
 html body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select):focus,html.dark body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select):focus{outline:none;--tw-ring-shadow:0 0 #0000;--tw-ring-offset-shadow:0 0 #0000;border-color:var(--panel-accent);box-shadow:0 0 0 1px var(--panel-accent)}
-html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html body .errors div:has(>div input[type=file]):has(>label),html body [aria-invalid=true],html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html.dark body [aria-invalid=true]{border-color:var(--panel-danger)}
-html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus,html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus{border-color:var(--panel-danger);box-shadow:0 0 0 1px var(--panel-danger)}
+html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html body .errors div:has(>div input[type=file]):has(>label),html body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select)[aria-invalid=true],html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html.dark body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select)[aria-invalid=true]{border-color:var(--panel-danger)}
+html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus,html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus,html body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select)[aria-invalid=true]:focus,html.dark body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select)[aria-invalid=true]:focus{border-color:var(--panel-danger);box-shadow:0 0 0 1px var(--panel-danger)}
 .field__format-hint:not([hidden]){display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:7px 11px;border:1px solid transparent;border-inline-start-width:3px;border-radius:6px;font-size:13px;font-weight:500;line-height:1.7;text-align:start;overflow-wrap:anywhere}
 .field__format-hint[data-keyboard-hint=error]{background:var(--panel-problem-bg);border-color:var(--panel-problem-line);border-inline-start-color:var(--panel-danger);color:var(--panel-problem-text)}
 .field__format-hint[data-keyboard-hint=warning]{background:var(--panel-attention-bg);border-color:var(--panel-attention-line);border-inline-start-color:var(--panel-time);color:var(--panel-attention-text)}
@@ -32,6 +34,12 @@ html.dark body #nav-sidebar a.active:hover{background:#2c3d5e;color:#dbeafe}
 html.dark body .panel-search-trigger:hover{background:var(--panel-hover-bg);border-color:#5a687e;color:var(--panel-hover-ink)}
 html body .panel-search-trigger:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
 html.dark body #result_list thead th a:hover{color:var(--panel-hover-accent)}
+/* The small greys of the search and the account, and the blue of the chosen language, stood
+   under 4.5 to 1 on their rows. */
+html body #command-results li:not(.active) a .text-font-subtle-light{color:var(--panel-text)}
+html.dark body #user-links .dark\:text-primary-500,html.dark body #user-links .dark\:text-primary-500:hover{color:var(--panel-accent)!important}
+html.dark body .panel-key-hint kbd span{color:var(--panel-text)}
+html body .panel-user-toggle .text-subtle{color:var(--panel-text)}
 html.dark body .panel-command-clear:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink);border-radius:6px}
 html body #result_list{background:var(--panel-surface)}
 html body #result_list th{font-weight:500;white-space:nowrap}
@@ -120,7 +128,9 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .order-payment-form label{display:block;margin-block-end:8px}
 .order-payment-form>.order-input-action{justify-self:start}
 .order-payment-form input:not([type=hidden]),.order-payment-form select{inline-size:100%;min-block-size:44px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-surface);color:var(--panel-ink);padding:8px 12px;line-height:1.8}
-.order-payment-form .errorlist{color:var(--panel-danger);margin-block:8px;line-height:1.9}
+.order-payment-form .errorlist{color:var(--panel-danger);margin-block:8px;font-size:13px;line-height:1.8}
+.order-payment-form .errorlist>*{display:flex;align-items:flex-start;gap:6px}
+html[dir] .order-payment-form .errorlist>*::before{flex:none;margin:0;line-height:1.3}
 .order-bank-reference{overflow-wrap:anywhere}
 .order-payment-form input[type=checkbox]{inline-size:20px;min-block-size:20px;block-size:20px;padding:0;margin-inline-end:8px;flex-shrink:0}
 .order-payment-form fieldset label{display:flex;align-items:center;min-block-size:44px;line-height:1.9;overflow-wrap:anywhere}
@@ -359,7 +369,8 @@ html body .quota-notice__link{display:inline-flex;flex:none;align-items:center;m
 .panel-notice__body{min-inline-size:0;overflow-wrap:anywhere;line-height:1.75}
 /* Inside a row that has a border of its own, or at the head of a section that has none. */
 .panel-messages-here>ul{margin:0;padding:12px 12px 4px}
-.form-section>.panel-messages-here>ul{padding:0 0 16px}
+.form-section>.panel-messages-here>ul,.review-queue .panel-messages-here>ul,#plan-suppliers>.panel-messages-here>ul{padding:0 0 16px}
+:is(.plan-supplier,#watch-alerts-list)>.panel-messages-here>ul{padding:0}
 /* The fields that were refused, each a link to its box. */
 .panel-notice__body>p{margin:0}
 .form-refusals{margin:4px 0 0;padding:0;list-style:none}
@@ -469,8 +480,9 @@ html body .panel-list-note>a:only-child{display:inline-flex;align-items:center;m
   .status-recent tr{display:flex;flex-wrap:wrap;gap:4px 12px}
   .status-recent td:first-child{flex:1 1 100%}
 }
-/* A read-only field's link (an order on a message page) was #3769dd on dark grey, 3.4:1. */
-html.dark .readonly a{color:var(--panel-accent)}
+/* A read-only field's link (the order and the customer of a payment) looks like a value unless it
+   has the colour of what can be pressed. In the dark Unfold's own blue was 3.4:1. */
+html body .readonly a{color:var(--panel-accent)}
 /* On a phone the header keeps only the page's own name; a history keeps whose it is. */
 @media(max-width:600px){
   .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined:not(.panel-crumb-kept){display:none}
@@ -592,5 +604,7 @@ html body .related-widget-wrapper [x-ref^=relatedWidgetWrapper]{inline-size:44px
 /* In a table of rows the first cell starts with the handle that moves it; its heading stands
    over the field, not over the handle. */
 html body [data-inline-type=tabular] thead th:first-child{padding-inline-start:44px}
-/* The dialog's edge cut the ring around the search box to two loose lines. */
-html body #search-input-command:focus-visible{outline:2px solid var(--panel-accent);outline-offset:-6px;border-radius:12px}
+/* The dialog's edge cut the ring around the search box to two loose lines, so it is drawn inside
+   the box, alone, with the words clear of it. */
+html body #search-input-command{padding-inline:16px}
+html body #search-input-command:focus-visible{outline:2px solid var(--panel-accent);outline-offset:-6px;border-radius:12px;box-shadow:none}

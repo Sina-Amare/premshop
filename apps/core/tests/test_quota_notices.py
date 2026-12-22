@@ -24,7 +24,7 @@ def drawn(mail=None, sms=None) -> list[str]:
 def test_healthy_sending_says_nothing_unless_the_page_asks():
     assert notices(MAIL, SMS) == []
     [notice] = notices({**MAIL, "show_reading": True}, None)
-    assert notice.tone == "info" and "ایمیل‌ها مثل همیشه فرستاده می‌شوند." in notice.lines[0].text
+    assert notice.tone == "info" and "ایمیل‌ها مثل همیشه فرستاده می‌شود." in notice.lines[0].text
     # An account that may not see a quota has none in its context.
     assert notices(None, None) == []
 

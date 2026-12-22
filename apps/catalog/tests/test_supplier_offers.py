@@ -374,13 +374,78 @@ def test_linking_as_a_page_leads_to_the_product_and_back_to_the_same_row(
 
     after = client.get(posted["Location"], follow=True)
     html = body(after)
-    assert "تأمین‌کننده‌ی اصلی" in html and list_url in hrefs(html)
+    assert "تأمین‌کننده‌ی اصلی" in html and f"{list_url}#offer-{offer.pk}" in hrefs(html)
     product_url = reverse("admin:catalog_product_change", args=[plan.product_id])
     details = next(h for h in hrefs(html) if h.startswith(product_url))
     back = parse_qs(urlsplit(details).query)["return_to"][0]
     assert back == f"{list_url}#offer-{offer.pk}"
     # The address the product page gets is one it accepts and shows.
     assert f'href="{list_url.replace("&", "&amp;")}#offer-{offer.pk}"' in body(client.get(details))
+
+
+def test_an_offer_opened_from_a_plan_leads_back_to_it_after_every_action(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    link = supplier_watch.add_plan_link(plan.pk, offer.pk)
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
+    review = client.get(plan_url)
+    card = review.context["link_cards"][0]
+    way_back = f"{plan_url}#link-{link.pk}"
+    for key in ("offer_url", "supplier_url"):
+        page = client.get(card[key])
+        assert way_back in hrefs(body(page)), key
+        assert page.context["back_url"] == way_back
+
+    page = body(client.get(card["offer_url"]))
+    verify = link_url("verify", link)
+    sent = {
+        name: field(page, name, within=verify)
+        for name in ("expected_offer_fingerprint", "expected_promise_fingerprint", "return_to")
+    }
+    answer = client.post(verify, {**sent, "offer_page": "1", "next": ""})
+    link.refresh_from_db()
+    assert link.verified_at is not None
+    assert client.get(answer["Location"]).context["back_url"] == way_back
+    # An address outside the panel is never taken for the way back.
+    for target in OTHER_HOSTS:
+        foreign = client.get(offer_url(offer), {"return_to": target})
+        assert foreign.context["back_url"] == offers_url()
+
+
+def test_a_supplier_opened_from_a_list_leads_back_to_its_row_and_keeps_that(
+    client: Client, owner: User, offer: SupplierItem
+) -> None:
+    list_url = client.get(offers_url(q="chatgpt")).context["list_url"]
+    row = client.get(list_url).context["offers"][0]
+    way_back = f"{list_url}#offer-{offer.pk}"
+    page = client.get(row["supplier_detail_url"])
+    assert page.context["back_url"] == way_back
+    # The filters of the supplier's own list, and taking them all off, leave it standing.
+    filtered = client.get(supplier_url(q="nothing", return_to=way_back))
+    assert filtered.context["back_url"] == way_back
+    assert parse_qs(urlsplit(filtered.context["clear_url"]).query)["return_to"] == [way_back]
+    assert client.get(supplier_url()).context["back_url"] == reverse(
+        "admin:catalog_product_supplier"
+    )
+
+
+def test_a_description_sent_with_message_marks_reads_as_text(
+    client: Client, owner: User, plan: Plan
+) -> None:
+    sent = (
+        '<b>Rules</b> &amp; <tg-emoji emoji-id="5">!</tg-emoji> a < b\n'
+        '<a href="https://pay.example/close">Close it</a> <a href="https://2fa.example">'
+        "https://2fa.example</a> &lt;script&gt;alert(1)&lt;/script&gt; <script>x</script>"
+    )
+    offer = _offer(description=sent)
+    html = body(client.get(offer_url(offer)))
+    shown = html[html.index("offer-panel__description") :]
+    shown = shown[: shown.index("</")]
+    assert unescape(shown.split(">", 1)[1]) == (
+        "Rules & ! a < b\nClose it (https://pay.example/close) https://2fa.example "
+        "<script>alert(1)</script> <script>x</script>"
+    )
+    assert "<script>alert(1)" not in html and "<script>x" not in html
 
 
 def test_linking_in_place_answers_with_the_panel_and_the_rows_new_button(
@@ -531,6 +596,31 @@ def test_a_profit_nobody_can_count_on_yet_is_not_shown_as_one(
     link.plan.product.save()
     mismatched = body(client.get(offer_url(offer)))
     assert "سود حساب نشده" in mismatched and "data-supplier-margin" not in mismatched
+
+
+def test_a_row_says_the_profit_of_the_plan_in_hand_as_its_card_does(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+
+    def row(which: Plan) -> str:
+        html = body(client.get(offers_url(plan=which.pk, q="")))
+        spot = html[html.index(f'id="offer-{offer.pk}-margin"') :]
+        return spot[: spot.index("</div>")]
+
+    # Nothing is linked yet: what the plan would earn is the reason to look at the row.
+    assert "data-supplier-margin" in row(plan) and "برآورد" not in row(plan)
+    supplier_watch.add_plan_link(plan.pk, offer.pk)
+    assert "data-supplier-margin" in row(plan) and "برآورد" in row(plan)
+
+    other = _make_plan(slug="on-account", delivery_type=Product.DeliveryType.ON_CUSTOMER_ACCOUNT)
+    supplier_watch.add_plan_link(other.pk, offer.pk)
+    assert "سود حساب نشده" in row(other) and "data-supplier-margin" not in row(other)
+    # The answer to an action renews the same spot of the row.
+    answer = client.get(
+        offer_url(offer, next=offers_url(plan=other.pk), plan=other.pk), headers=FRAGMENT
+    )
+    assert f'data-swap="offer-{offer.pk}-margin"' in body(answer)
 
 
 # ------------------------------------------------------------------- a plan in hand

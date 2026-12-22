@@ -41,6 +41,8 @@ from apps.payments.tests.test_refund_execution import execute
 pytestmark = pytest.mark.django_db
 
 PERSIAN_DIGIT = re.compile("[۰-۹]")
+# What the code writes around a number or between two names. A name the shop typed has none here.
+PERSIAN_SIGN = re.compile(r"[،٪]|سفارش [0-9۰-۹]|نظر [0-9۰-۹]")
 # What the operator typed (a page's text in its editor) is theirs, whatever digits it holds.
 NOT_FORMATTED = re.compile(r"<(script|style|textarea)\b.*?</\1>", re.S)
 
@@ -234,6 +236,19 @@ def test_no_english_panel_page_carries_a_persian_digit(client, shop):
         pytest.fail("Persian digits in the English panel:\n" + "\n".join(found), pytrace=False)
 
 
+def test_no_english_panel_page_carries_a_persian_comma_percent_or_record_name(client, shop):
+    """«Order 1002، product 1» and the crumb «سفارش 1002» stood on English pages."""
+    found = []
+    for url, query in every_page(shop):
+        # An example of the shop's own words is quoted in its own direction, and stays Persian.
+        body = re.sub("\u2068[^\u2069]*\u2069", "", shown(client, url, "en", **query))
+        for hit in PERSIAN_SIGN.finditer(body):
+            found.append(
+                f"{url} {query or ''}: {body[max(0, hit.start() - 50) : hit.end() + 20]!r}"
+            )
+    assert not found, "\n".join(found[:20])
+
+
 def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
     order_page = reverse("admin:orders_order_change", args=[shop.paid.pk])
     pages = {
@@ -297,7 +312,7 @@ def test_a_message_the_panel_shows_after_an_action_counts_in_latin_digits(client
         {"action": "confirm_prices", "_selected_action": [shop.plan.pk]},
         follow=True,
     ).content.decode()
-    assert "Prices of 1 plans confirmed." in NOT_FORMATTED.sub("", page)
+    assert "Plans with a confirmed price: 1." in NOT_FORMATTED.sub("", page)
     assert not persian_digits_in(NOT_FORMATTED.sub("", page))
 
 
@@ -315,6 +330,8 @@ def test_the_panel_helpers_follow_the_panel_language():
         assert formatting.format_countdown(3 * 86400 + 5 * 3600 + 59) == "۳ روز و ۵ ساعت"
         assert formatting.format_countdown(3 * 86400) == "۳ روز"
         assert formatting.format_countdown(3725) == "۰۱:۰۲:۰۵"
+        assert formatting.panel_join(["الف", "ب"]) == "الف، ب"
+        assert formatting.panel_percent(formatting.to_panel_digits(30)) == "۳۰٪"
     with translation.override("en"):
         assert formatting.panel_jalali(MOMENT) == "15 Azar 1405"
         assert formatting.panel_jalali(MOMENT, with_month_name=False) == "1405/09/15"
@@ -326,6 +343,10 @@ def test_the_panel_helpers_follow_the_panel_language():
         assert formatting.format_countdown(3 * 86400 + 5 * 3600 + 59) == "3 d 5 h"
         assert formatting.format_countdown(3 * 86400) == "3 d"
         assert formatting.format_countdown(3725) == "01:02:05"
+        assert formatting.panel_join(["a", "b"]) == "a, b"
+        assert formatting.panel_noun("Discount code") == "discount code"
+        assert formatting.panel_noun("SMS send record") == "SMS send record"
+        assert formatting.panel_percent(formatting.to_panel_digits(30)) == "30%"
         assert formatting.to_panel_digits("۱۲") == "۱۲", "text is passed through, never converted"
 
 

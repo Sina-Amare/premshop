@@ -26,7 +26,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.catalog.admin_guide import choose_supplier_url, manage_supply_url
 from apps.catalog.models import Plan, PlanSupplierLink, Product
 from apps.core.admin_lists import yes_no_filter
-from apps.core.formatting import format_countdown, panel_toman, to_panel_digits
+from apps.core.formatting import format_countdown, panel_join, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
 
 # Nothing to say in this cell. A phone leaves the cell out (admin-lists.css).
@@ -241,7 +241,7 @@ def plan_supply(plan: Plan, back: str) -> SafeString:
 
     summary = supplier_watch_admin.summarize_plan_links_light(plan, list(plan.supplier_links.all()))
     if not summary["has_links"]:
-        name = f"{plan.product.name}، {plan.title}"
+        name = panel_join((plan.product.name, plan.title))
         return _choose(choose_supplier_url(plan, back), gettext("انتخاب تأمین‌کننده"), name)
     extra = (
         _counted(gettext("+%(count)s جایگزین"), summary["backup_count"])

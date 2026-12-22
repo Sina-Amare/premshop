@@ -81,13 +81,14 @@ html body .supplier-page .supply-empty h2{margin:0;font-size:16px;font-weight:60
 .offer-list{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);overflow:clip}
 .offer-list__title{display:flex;align-items:baseline;gap:8px;margin:0;padding:12px 16px;border-block-end:1px solid var(--panel-line);background:var(--panel-soft);font-size:14px;font-weight:600;color:var(--panel-ink)}
 .offer-list__title span{font-size:13px;font-weight:400;color:var(--panel-text)}
-.offer{scroll-margin-block-start:88px;content-visibility:auto;contain-intrinsic-size:auto 76px}
+/* Every row is laid out at once: rows left at a guessed height until they come on screen made
+   the browser's Back and a reload land several offers away from the one that was left. */
+.offer{scroll-margin-block-start:88px}
 .offer+.offer{border-block-start:1px solid var(--panel-line)}
-.offer[data-open]{content-visibility:visible}
 /* A plan being supplied stays on top, so a row must stop below it. */
 .plan-bar~.offer-results .offer{scroll-margin-block-start:120px}
 .offer:target .offer__row{background:var(--panel-hover-bg)}
-.offer__row{display:grid;grid-template-columns:36px minmax(0,1fr) 9rem 7rem 8.5rem 12rem;gap:16px;align-items:center;min-block-size:76px;padding:12px 16px}
+.offer__row{display:grid;grid-template-columns:36px minmax(0,1fr) 9rem 7.75rem 8.5rem 12rem;gap:16px;align-items:center;min-block-size:76px;padding:12px 16px}
 .offer__logo{display:grid;place-items:center;inline-size:36px;block-size:36px;border:1px solid var(--panel-line);border-radius:8px;background:#fff}
 .offer__logo--mono{background:var(--panel-soft);color:var(--panel-text);font-size:12px;font-weight:600}
 .offer__about{min-inline-size:0}
@@ -255,8 +256,6 @@ html body .supplier-page .supplier-profile__more .supplier-profile-drawer>summar
 
 /* Lists of plans and suppliers: a table on a wide screen, one labelled block per row on a phone. */
 .supply-section{display:grid;gap:12px;min-inline-size:0}
-/* The open tab is in view when the row of tabs is wider than a phone. */
-.supplier-page .order-queue-tabs a[aria-current]{scroll-initial-target:nearest}
 .supplier-page .supply-fold__body .order-queue-tabs{margin-block:0 4px}
 .supply-lead{margin:0;max-inline-size:44rem;font-size:13px;line-height:1.9;color:var(--panel-text)}
 .supply-lead[data-tone="attention"]{color:var(--panel-attention-text)}
@@ -479,7 +478,6 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .offer__price{margin-block-start:8px}
   .offer__action{margin-block-start:10px}
   .offer__linked{padding-inline:0}
-  .offer{contain-intrinsic-size:auto 196px}
   .offer-panel__columns{grid-template-columns:minmax(0,1fr)}
   .offer-panel__columns--reading .offer-panel__text{grid-template:none}
   .offer-panel__columns--reading .offer-panel__text>*{grid-area:auto}

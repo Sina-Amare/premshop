@@ -3,9 +3,11 @@
 One sentence whatever the count. Unfold's is a plural string Django's Persian
 leaves empty, so the banner over every failed save was English. Under it, a link to each
 field that was refused (apps/catalog/admin_guide.py), where the page has not listed them itself.
+It takes the focus, so a keyboard starts at what went wrong and not at the top of the menu; on a
+product the steps above it take it first (readiness.html), since the links are there.
 {% endcomment %}
 {% if errors %}
-    <div class="errornote panel-flash{% if class %} {{ class }}{% endif %}" data-panel-notice="error">
+    <div class="errornote panel-flash{% if class %} {{ class }}{% endif %}" data-panel-notice="error" role="alert" tabindex="-1" data-focus-on-load>
         {% include "admin/notice_cue.html" with tone="error" only %}
         <div class="panel-notice__body">
             <p>{% translate "فرم ذخیره نشد. موارد مشخص‌شده را اصلاح کنید." %}</p>

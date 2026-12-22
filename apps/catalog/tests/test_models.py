@@ -375,11 +375,11 @@ def test_the_delivery_cap_is_reported_under_delivery_hours(product):
 
 
 def test_str(product):
-    """«۱ ماهه، Claude Pro»: the Latin name isolated, so the bidi algorithm
-    cannot carry the plan's words to the far side of it."""
+    """«Claude Pro، ۱ ماهه»: the product first, as in every list and notice, and its Latin name
+    isolated, so the bidi algorithm cannot carry the plan's words to the far side of it."""
     p = plan(product)
     assert str(product) == "Claude Pro"
-    assert str(p) == "۱ ماهه، \u2068Claude Pro\u2069"
+    assert str(p) == "\u2068Claude Pro\u2069، ۱ ماهه"
     assert str(product.category) == "هوش مصنوعی"
 
 

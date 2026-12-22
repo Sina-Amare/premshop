@@ -183,7 +183,10 @@ def test_the_copied_line_carries_the_order_number_and_the_panel_finds_its_identi
     last = "3" if grouped[-1] == "2" else "2"
     wrong = copied[:-1] + last
     assert not match(order_id=order.pk, actor=operator, support_token=wrong)
-    assert not match(order_id=order.pk, actor=operator, support_token=copied + " " * 30)
+    # Both forms ask for the customer's whole message, greeting and all; only its length is held.
+    message = f"سلام وقت بخیر، سفارش من هنوز نرسیده، لطفاً پیگیری کنید. {copied} ممنون از شما"
+    assert match(order_id=order.pk, actor=operator, support_token=message)
+    assert not match(order_id=order.pk, actor=operator, support_token=copied + " " * 2000)
     other = services.place_order(
         user=User.objects.create_user("other@example.test"),
         lines=[services.OrderLine(plan, 1)],

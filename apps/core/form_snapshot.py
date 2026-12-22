@@ -10,6 +10,9 @@ row, each posted value is one of three: the one the form was opened with, so nob
 and the row keeps what it has now; a new one, on a value that has stayed the same since, which is
 saved; or a new one on a value that changed meanwhile, which is refused under its own field with
 the value it has now. Saving again after that keeps what was typed.
+
+`NewerRowsFormSet` does the same for the rows under a record: one that was deleted meanwhile leaves
+the form with a sentence, and the order of the rows is one arrangement, the last one somebody made.
 """
 
 from __future__ import annotations
@@ -25,17 +28,29 @@ from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import connection, models
 from django.utils import timezone
+from django.utils.datastructures import MultiValueDict
 from django.utils.text import Truncator
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
+from unfold.forms import PaginationInlineFormSet
 
-from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_panel_digits
+from apps.core.formatting import (
+    panel_jalali,
+    panel_join,
+    panel_moment,
+    panel_toman,
+    to_panel_digits,
+)
 
 SALT = "panel.form"
 NO_LONGER_VALID = _("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید.")
 CHANGED = _(
     "این مقدار از زمان باز کردن فرم عوض شده است. مقدار فعلی: %(value)s. اگر دوباره ذخیره کنید، "
     "مقدار شما جای آن را می‌گیرد."
+)
+ROWS_GONE = _(
+    "%(rows)s ردیف این بخش از زمان باز کردن فرم حذف شده و دیگر در فرم نیست. بقیه‌ی فرم همان است که "
+    "نوشتید. برای ثبت آن، دوباره ذخیره کنید."
 )
 
 
@@ -79,7 +94,7 @@ def shown(row: models.Model, name: str) -> str:
     """The value `row` has now, as the panel writes it, for the sentence that refuses a save."""
     value = getattr(row, name)
     if isinstance(value, models.Manager):
-        value = "، ".join(str(item) for item in value.all())
+        value = panel_join(value.all())
     if value is None or value == "":
         return gettext("خالی")
     if words := getattr(row, f"get_{name}_display", None):
@@ -107,13 +122,21 @@ class KeepsNewerValues(forms.ModelForm):
 
     mark_name: ClassVar[str] = "form_mark"
     mark_required: ClassVar[bool] = False
-    # Written by dragging, on every row at once: the last arrangement simply stands.
+    # A place in an order says nothing to compare: a new one stands without a question.
     last_one_wins: ClassVar[frozenset[str]] = frozenset({"sort_order"})
+    # A number that is read by another box, as «۲۰» by «درصدی»: typed for the one, it is refused
+    # when the other changed meanwhile, or twenty toman would be saved as twenty percent.
+    read_with: ClassVar[dict[str, str]] = {}
     # What to say about a value that changed, where the general sentence is not the right one.
     changed_words: ClassVar[dict[str, Any]] = {}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        # The place this form was sent with, and whether somebody moved it (NewerRowsFormSet).
+        self.moved = False
+        self.sent_place: Any = None
+        # What was typed over a newer value: no error of the operator's, only not saved yet.
+        self.typed_over: dict[str, Any] = {}
         if self.instance.pk:
             self.initial[self.mark_name] = self._sign(
                 {name: _mark(self._value(name)) for name in self._guarded()}
@@ -127,9 +150,7 @@ class KeepsNewerValues(forms.ModelForm):
         return [
             field.name
             for field in held
-            if field.name in self.fields
-            and field.name not in self.last_one_wins
-            and not isinstance(field, models.FileField)
+            if field.name in self.fields and not isinstance(field, models.FileField)
         ]
 
     def _value(self, name: str, row: models.Model | None = None) -> Any:
@@ -186,24 +207,47 @@ class KeepsNewerValues(forms.ModelForm):
     def _keep_newer(
         self, cleaned: dict[str, Any], opened: dict[str, str], now: models.Model
     ) -> None:
-        answered = dict(opened)
+        answered, sent = dict(opened), dict(cleaned)
         for name in self._guarded():
             if name not in cleaned or name not in opened:
                 continue
             posted, was = _mark(cleaned[name]), opened[name]
             stored = self._value(name, now)
             current = _mark(stored)
-            if posted == was:
+            if name in self.last_one_wins:
+                self.sent_place, self.moved = cleaned[name], posted != was
+                if self.moved:
+                    continue
+            unit = self.read_with.get(name, "")
+            unit_is = _mark(self._value(unit, now)) if unit in opened else ""
+            unit_was = opened.get(unit, "")
+            unit_sent = _mark(sent[unit]) if unit in opened and unit in sent else unit_was
+            # A number left alone under a new unit is a new amount all the same.
+            if posted == was and unit_sent == unit_was:
                 cleaned[name] = stored
                 self.changed_data[:] = [other for other in self.changed_data if other != name]
-            elif current not in (was, posted):
+            elif (current, unit_is) not in ((was, unit_was), (posted, unit_sent)):
                 self.add_error(name, ValidationError(self._changed_meanwhile(name, now), "changed"))
-                answered[name] = current
+                answered[name], self.typed_over[name] = current, sent[name]
+                if unit in opened:
+                    answered[unit], self.typed_over[unit] = unit_is, sent.get(unit)
         if answered != opened:
             self._answer(answered)
 
     def _changed_meanwhile(self, name: str, now: models.Model) -> str:
-        return str(self.changed_words.get(name, CHANGED)) % {"value": shown(now, name)}
+        return str(self.changed_words.get(name, CHANGED)) % {"value": self.shown_value(now, name)}
+
+    def shown_value(self, row: models.Model, name: str) -> str:
+        """`shown`, for a form with a value that needs a unit of its own."""
+        return shown(row, name)
+
+    def take_the_sent_place(self, name: str) -> None:
+        """Keep the place this row was sent with, also where nobody moved this one row."""
+        if name not in self.cleaned_data or self.cleaned_data[name] == self.sent_place:
+            return
+        self.cleaned_data[name] = self.sent_place
+        setattr(self.instance, name, self.sent_place)
+        self.changed_data.append(name)
 
     def _answer(self, marks: dict[str, str]) -> None:
         """The refused page has told the operator about these values, so its next save may
@@ -211,3 +255,90 @@ class KeepsNewerValues(forms.ModelForm):
         data = cast(Any, self.data).copy()
         data[self.add_prefix(self.mark_name)] = self._sign(marks)
         self.data = data
+
+
+class NewerRowsFormSet(PaginationInlineFormSet):
+    """The rows under one record, where some were deleted or moved while the page stood open.
+
+    Django refuses a row whose record is gone with an error no box shows, on every save, and
+    pairs the others with the stored rows by their number, so each stood under another one's name.
+    """
+
+    data: Any
+    files: Any
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.rows_gone = 0
+        if self.is_bound and self.instance.pk is not None:
+            self._leave_out_deleted_rows()
+
+    def _record_key(self, number: int) -> str:
+        return f"{self.add_prefix(number)}-{self.model._meta.pk.name}"
+
+    def _leave_out_deleted_rows(self) -> None:
+        stored = {str(row.pk) for row in self.get_queryset()}
+        total = self.total_form_count()
+        count = min(self.initial_form_count(), total)
+        gone = {
+            number
+            for number in range(count)
+            if self.data.get(self._record_key(number))
+            and self.data[self._record_key(number)] not in stored
+        }
+        if not gone:
+            return
+        self.rows_gone = len(gone)
+        kept = [number for number in range(total) if number not in gone]
+        places = {str(old): str(new) for new, old in enumerate(kept)}
+        self.data = self._renumbered(self.data, places)
+        self.files = self._renumbered(self.files, places)
+        self.data[f"{self.prefix}-INITIAL_FORMS"] = str(count - len(gone))
+        self.data[f"{self.prefix}-TOTAL_FORMS"] = str(len(kept))
+        # Read from the data as it was.
+        self.__dict__.pop("management_form", None)
+
+    def _renumbered(self, sent: Any, places: dict[str, str]) -> Any:
+        """The posted boxes without those of the rows left out, the others counted again."""
+        data: MultiValueDict[str, Any] = MultiValueDict()
+        start = f"{self.prefix}-"
+        for name in sent:
+            number, dash, box = name.removeprefix(start).partition("-")
+            if name.startswith(start) and dash and number.isdigit():
+                if number not in places:
+                    continue
+                data.setlist(f"{start}{places[number]}-{box}", sent.getlist(name))
+            else:
+                data.setlist(name, sent.getlist(name))
+        return data
+
+    def get_queryset(self) -> Any:
+        """On a page that comes back, the stored rows in the order the form was sent with: the
+        admin takes the name above each row from here, by its number."""
+        rows = super().get_queryset()
+        if not self.is_bound:
+            return rows
+        if not hasattr(self, "_rows_as_sent"):
+            stored = {str(row.pk): row for row in rows}
+            sent = [
+                row
+                for number in range(min(self.initial_form_count(), self.total_form_count()))
+                if (row := stored.pop(self.data.get(self._record_key(number), ""), None))
+            ]
+            self._rows_as_sent = [*sent, *stored.values()]
+        return self._rows_as_sent
+
+    def clean(self) -> None:
+        super().clean()
+        self._keep_one_arrangement()
+        if self.rows_gone:
+            raise ValidationError(ROWS_GONE % {"rows": to_panel_digits(self.rows_gone)})
+
+    def _keep_one_arrangement(self) -> None:
+        """A drag numbers every row. The rows it left on their own number belong to it as much as
+        the ones it moved, and must not take the place somebody else gave them meanwhile."""
+        rows = [form for form in self.initial_forms if isinstance(form, KeepsNewerValues)]
+        if any(form.moved for form in rows):
+            for form in rows:
+                for name in form.last_one_wins:
+                    form.take_the_sent_place(name)

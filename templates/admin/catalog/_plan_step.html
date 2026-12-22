@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}The control that settles one task of a plan, or the state of a refresh already asked for.{% endcomment %}
 {% if step.waiting %}
-  <span class="supply-waiting">{{ step.waiting }} <a href="{{ plan_url }}">{% translate "بارگذاری دوباره‌ی صفحه" %}</a></span>
+  <span class="supply-waiting">{{ step.waiting }} <a href="{{ plan_url }}">{% translate "باز کردن دوباره‌ی صفحه" %}</a></span>
 {% elif step.action %}
   <form method="post" action="{{ step.action }}">
     {% csrf_token %}

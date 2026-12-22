@@ -544,6 +544,42 @@ html .timezonewarning::before {
 .panel-history td:last-child {
   min-inline-size: 14rem;
 }
+/* Narrower than that the table was cut in the middle of what was changed: when and who share a
+   line and the change is written under them in full. */
+@media (max-width: 37.5rem) {
+  .panel-history-scroll:not(.review-history) :is(.panel-history, tbody) {
+    display: block;
+  }
+  .panel-history-scroll:not(.review-history) thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .panel-history-scroll:not(.review-history) tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-block: 0.5rem;
+  }
+  .panel-history-scroll:not(.review-history) tbody tr + tr {
+    border-block-start: 1px solid var(--panel-line);
+  }
+  html body .panel-history-scroll:not(.review-history) tbody td {
+    block-size: auto;
+    min-inline-size: 0;
+    padding-block: 0.25rem;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .panel-history-scroll:not(.review-history) tbody td:nth-child(2) {
+    padding-inline-start: 0;
+    color: var(--panel-text);
+  }
+  .panel-history-scroll:not(.review-history) tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+}
 
 /* --- The product form's content guidance ----------------------------------- */
 /* The list of what a draft still needs (templates/admin/catalog/product/

@@ -1,8 +1,8 @@
 # Design language
 
-The visual system of the storefront, the operator panel and the emails. Its underlying decisions live in [ADR-0016](decisions/0016-brand-and-type.md), [ADR-0026](decisions/0026-storefront-composition.md) and [ADR-0023](decisions/0023-email-templates.md); Persian copy rules and the glossary live in [Persian voice](persian-voice.md). Tokens live in `static/css/input.css` and `static/css/storefront.css`.
+The visual system of the storefront, operator panel and emails, decided in [ADR-0016](decisions/0016-brand-and-type.md), [ADR-0026](decisions/0026-storefront-composition.md), [ADR-0023](decisions/0023-email-templates.md) and, for the panel, [ADR-0034](decisions/0034-panel-organised-by-task.md). Persian copy rules: [Persian voice](persian-voice.md). Tokens: `static/css/input.css` and `static/css/storefront.css`.
 
-Only two sections here are fixed locks: the quality floor under [Principles](#principles) and [Decided by the owner](#decided-by-the-owner). Palette, type scale, spacing and component details describe the current design: change tokens rather than one-off rules, and update descriptive visual tests in the same change.
+Only two sections here are fixed locks: the quality floor under [Principles](#principles) and [Decided by the owner](#decided-by-the-owner). The rest describes the current design: change tokens rather than one-off rules, and update visual tests in the same change.
 
 - [Principles](#principles)
 - [Colour](#colour)

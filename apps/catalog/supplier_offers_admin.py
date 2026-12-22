@@ -224,6 +224,7 @@ def read_offer_filters(
     values["linked"] = linked if linked in dict(LINK_FILTER_OPTIONS) else "all"
     filters = OfferFilters(values=values, defaults=defaults)
     if known_suppliers is None:
+        filters.return_to = read_return_to(request)
         return filters
 
     filters.suppliers = [
@@ -315,6 +316,7 @@ def links_by_offer(offer_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
                 "plan_id": link.plan_id,
                 "product_name": link.plan.product.name,
                 "plan_title": link.plan.title,
+                "state_key": state.key,
                 "state_label": str(state.label),
                 "tone": state.tone,
                 "needs_review": state.key != "ready",
@@ -324,8 +326,15 @@ def links_by_offer(offer_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
 
 
 def offer_url(
-    offer_id: int, *, list_url: str = "", plan: Plan | None = None, linked: int | None = None
+    offer_id: int,
+    *,
+    list_url: str = "",
+    plan: Plan | None = None,
+    linked: int | None = None,
+    return_to: str = "",
 ) -> str:
+    """One offer's page. It leads back to the list it stands in, or to `return_to`: a plan or
+    an order that named the offer."""
     base = reverse("admin:catalog_product_supplier_offer", kwargs={"item_id": offer_id})
     params = []
     if plan is not None:
@@ -334,7 +343,7 @@ def offer_url(
         params.append(("next", list_url))
     if linked is not None:
         params.append(("linked", str(linked)))
-    return _url(base, params)
+    return with_return_to(_url(base, params), return_to)
 
 
 def plan_offers_url(plan: Plan) -> str:
@@ -439,6 +448,10 @@ def build_offer_list(
     for row in rows:
         offer = decorate_offer(row, rate=rate, now=now, with_description=False)
         offer["row_url"] = f"{list_url}#offer-{row.pk}"
+        if not grouped:
+            offer["supplier_detail_url"] = with_return_to(
+                offer["supplier_detail_url"], offer["row_url"]
+            )
         offer["action"] = _action_context(
             row.pk,
             links.get(row.pk, []),
@@ -447,7 +460,7 @@ def build_offer_list(
             is_listed=row.is_active,
         )
         if filters.plan is not None:
-            offer.update(plan_margin(filters.plan, offer["estimated_toman"]))
+            offer.update(row_margin(filters.plan, offer["estimated_toman"], links.get(row.pk, [])))
             offer["length_differs"] = plan_matching.lengths_differ(filters.plan, row)
             offer["name_differs"] = plan_matching.names_differ(filters.plan, row)
         offers.append(offer)
@@ -485,7 +498,7 @@ def build_offer_list(
                 _url(base_url, [("plan", str(filters.plan.pk)), ("q", "")]), filters.return_to
             )
             if filters.plan is not None
-            else base_url
+            else with_return_to(base_url, filters.return_to)
         ),
         "filters": values,
         "options": options,
@@ -510,6 +523,15 @@ def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
         return {}
     margin = int(plan.effective_price) - int(cost_toman)
     return {"margin": margin, "loss": max(0, -margin)}
+
+
+def row_margin(plan: Plan, cost_toman: int | None, links: list[dict[str, Any]]) -> dict[str, Any]:
+    """The profit a row shows for the plan in hand. An offer already linked to it says what the
+    plan's own page says: none for one that does not fit, an estimate for one not confirmed."""
+    state = next((link["state_key"] for link in links if link["plan_id"] == plan.pk), "")
+    if state in NO_PROFIT:
+        return {"has_no_profit": True}
+    return {**plan_margin(plan, cost_toman), "margin_is_estimate": state in ESTIMATED_PROFIT}
 
 
 def missing_cost_note(offer: dict[str, Any]) -> str:
@@ -547,6 +569,7 @@ def decorate_offer(
         if fact
     ]
     offer["is_listed"] = item.is_active
+    offer["description"] = supplier_feed.readable_description(offer["description"])
     return offer
 
 
@@ -797,9 +820,15 @@ def render_offer(
 ) -> HttpResponse:
     """One offer with its plans: a row's panel for the script, or a page of its own."""
     now = timezone.now()
-    here_url = offer_url(item.pk, list_url=list_url, plan=plan)
+    # The list is the way back where there is one; a plan or an order that named this offer
+    # says so itself.
+    return_to = "" if list_url else read_return_to(request)
+    here_url = offer_url(item.pk, list_url=list_url, plan=plan, return_to=return_to)
     rate = supplier_feed.get_shared_usdt_rate()
     offer = decorate_offer(item, rate=rate, now=now, with_description=True)
+    offer["supplier_detail_url"] = with_return_to(offer["supplier_detail_url"], here_url)
+    row_url = f"{list_url}#offer-{item.pk}" if list_url else here_url
+    offer["history_url"] = with_return_to(offer["history_url"], row_url)
     cards = _link_cards(
         item,
         cost_toman=offer["estimated_toman"],
@@ -808,13 +837,10 @@ def render_offer(
         plan=plan,
         just_linked=just_linked,
     )
-    action = _action_context(
-        item.pk,
-        links_by_offer([item.pk]).get(item.pk, []),
-        list_url=list_url,
-        plan=plan,
-        is_listed=item.is_active,
-    )
+    links = links_by_offer([item.pk]).get(item.pk, [])
+    action = _action_context(item.pk, links, list_url=list_url, plan=plan, is_listed=item.is_active)
+    if plan is not None:
+        offer.update(row_margin(plan, offer["estimated_toman"], links))
     query = supplier_feed.clamp_search_query(request.GET.get("plan_q", ""))
     asked = request.GET.get("add") == "1" or bool(query)
     # With a plan in hand the answer is one button; the search stays one press away.
@@ -848,10 +874,11 @@ def render_offer(
         "here_url": here_url,
         "add_url": f"{here_url}{'&' if '?' in here_url else '?'}add=1",
         "list_url": list_url or base,
-        "add_product_url": with_return_to(
-            reverse("admin:catalog_product_add"),
-            f"{list_url}#offer-{item.pk}" if list_url else here_url,
-        ),
+        "return_to": return_to,
+        "back_url": row_url if list_url else return_to or base,
+        "back_label": gettext("بازگشت به %(place)s")
+        % {"place": place_name(list_url or return_to or base)},
+        "add_product_url": with_return_to(reverse("admin:catalog_product_add"), row_url),
         "link_create_url": reverse("admin:catalog_product_supplier_watch_link_create"),
         "action": action,
         "notice": notice,
@@ -866,8 +893,8 @@ def render_offer(
             {
                 **admin_instance.admin_site.each_context(request),
                 "opts": admin_instance.opts,
-                "title": _("پیشنهاد تأمین‌کننده"),
-                "subtitle": item.name,
+                # Isolated, so a Latin name keeps its own order in the Persian heading.
+                "title": f"\u2068{item.name}\u2069",
                 **context,
                 "supplier_i18n": supplier_admin._rate_i18n_payload(),
             },

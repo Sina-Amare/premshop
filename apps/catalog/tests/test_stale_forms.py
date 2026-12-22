@@ -17,14 +17,17 @@ from django.contrib.admin.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.catalog.models import Plan, Product, ProductSection
+from apps.catalog.models import Banner, Plan, Product, ProductSection
 from apps.catalog.tests.test_admin import (  # noqa: F401
+    FormFields,
     catalogue,
     change_url,
     form_of,
     operator,
     plan_prefix,
 )
+from apps.cms.models import Page
+from apps.orders.models import DiscountCode
 
 pytestmark = pytest.mark.django_db
 
@@ -122,8 +125,6 @@ def test_a_price_nobody_else_changed_saves_as_before(client, plan_form):
 
 
 def form_of_response(response: Any, url: str) -> dict[str, Any]:
-    from apps.catalog.tests.test_admin import FormFields
-
     form_id = "plan_form" if "/plan/" in url else "product_form"
     return FormFields.read(response.content.decode(), form_id)
 
@@ -190,3 +191,258 @@ def test_a_plan_already_priced_at_zero_reads_as_a_loss(client, operator, catalog
 
     loss = re.search(r'<span class="panel-loss">([^<]*)</span>', body)
     assert loss and loss[1] == "ضرر ۱۵۰,۰۰۰ تومان"
+
+
+# --- The other forms of the shop, and the rows around a change ------------------------------
+
+
+def discount(**changes: Any) -> DiscountCode:
+    facts = {"code": "YALDA", "kind": "percent", "value": 10, "is_active": True}
+    return DiscountCode.objects.create(**{**facts, **changes})
+
+
+def test_a_discount_code_switched_off_meanwhile_stays_off(client, operator):  # noqa: F811
+    code = discount(value=40)
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    end = timezone.now().replace(microsecond=0) + dt.timedelta(days=1)
+    DiscountCode.objects.filter(pk=code.pk).update(is_active=False, value=5, valid_until=end)
+    data["max_uses"] = ["50"]
+
+    response = client.post(url, data)
+
+    assert response.status_code == 302, text_of(response)
+    code.refresh_from_db()
+    assert (code.is_active, code.value, code.valid_until) == (False, 5, end)
+    assert code.max_uses == 50, "what was typed is still saved"
+
+
+def test_two_people_changing_one_discount_are_told(client, operator):  # noqa: F811
+    code = discount(value=10)
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    DiscountCode.objects.filter(pk=code.pk).update(value=20)
+    data["value"] = ["30"]
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200
+    assert CHANGED in text_of(refused) and "۲۰" in text_of(refused)
+    code.refresh_from_db()
+    assert code.value == 20
+    second = FormFields.read(refused.content.decode(), "discountcode_form")
+    assert client.post(url, second).status_code == 302
+    code.refresh_from_db()
+    assert code.value == 30
+
+
+def test_a_code_that_ended_while_its_form_stood_open_still_saves(client, operator):  # noqa: F811
+    """The end nobody touched is not «typed now», also where somebody else moved it."""
+    code = discount(valid_until=timezone.now() + dt.timedelta(days=3))
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    ended = timezone.now().replace(microsecond=0) - dt.timedelta(minutes=5)
+    DiscountCode.objects.filter(pk=code.pk).update(valid_until=ended)
+    data["max_uses"] = ["50"]
+
+    response = client.post(url, data)
+
+    assert response.status_code == 302, text_of(response)
+    code.refresh_from_db()
+    assert (code.valid_until, code.max_uses) == (ended, 50)
+
+
+def test_the_products_of_a_code_are_compared_with_the_day_it_was_opened(
+    client, operator, catalogue  # noqa: F811
+):
+    code = discount(scope="selected")
+    code.products.set([catalogue["live"]])
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    code.products.set([catalogue["draft"]])
+    data["max_uses"] = ["50"]
+
+    assert client.post(url, data).status_code == 302
+
+    assert list(code.products.all()) == [catalogue["draft"]]
+
+
+def test_a_banner_a_category_and_a_page_keep_what_was_saved_meanwhile(
+    client, operator, catalogue  # noqa: F811
+):
+    now = timezone.now().replace(microsecond=0)
+    banner = Banner.objects.create(
+        placement="home_primary",
+        tone="graphite",
+        label="یلدا",
+        action_label="خرید",
+        target="/",
+        image_alt="شب یلدا",
+        phone_image="banners/a.webp",
+        desktop_image="banners/b.webp",
+        starts_at=now,
+        ends_at=now + dt.timedelta(days=10),
+    )
+    category = catalogue["live"].category
+    text = Page.objects.first() or Page.objects.create(slug="terms", title="قوانین", body="متن")
+    sooner = now + dt.timedelta(days=1)
+    for record, changed, box, typed in (
+        (banner, {"ends_at": sooner}, "label", "شب یلدا"),
+        (category, {"name": "نام دوم", "sort_order": 9}, "seo_title", "عنوان"),
+        (text, {"body": "متن دوم"}, "title", "عنوان دیگر"),
+    ):
+        meta = record._meta
+        url = reverse(f"admin:{meta.app_label}_{meta.model_name}_change", args=[record.pk])
+        data = form_of(client, url, f"{meta.model_name}_form")
+        type(record).objects.filter(pk=record.pk).update(**changed)
+        data[box] = [typed]
+
+        response = client.post(url, data)
+
+        assert response.status_code == 302, text_of(response)
+        record.refresh_from_db()
+        assert {name: getattr(record, name) for name in changed} == changed, meta.model_name
+        assert getattr(record, box) == typed
+
+
+def three_plans(product: Product) -> list[Plan]:
+    first = product.plans.get()
+    Plan.objects.filter(pk=first.pk).update(sort_order=0)
+    return [
+        first,
+        *(
+            Plan.objects.create(
+                product=product,
+                title=title,
+                cost_price=Decimal("100000"),
+                sale_price=Decimal("150000"),
+                sort_order=place,
+            )
+            for place, title in enumerate(("سه ماهه", "شش ماهه"), 1)
+        ),
+    ]
+
+
+def order_of(product: Product) -> list[int]:
+    return list(product.plans.order_by("sort_order", "id").values_list("pk", flat=True))
+
+
+def test_a_page_whose_rows_nobody_dragged_leaves_the_newer_order(
+    client, operator, catalogue  # noqa: F811
+):
+    product = catalogue["live"]
+    one, two, three = three_plans(product)
+    data = form_of(client, change_url(product))
+    for place, plan in enumerate((three, one, two)):
+        Plan.objects.filter(pk=plan.pk).update(sort_order=place)
+    data["usage_notes"] = ["متن تازه"]
+
+    assert client.post(change_url(product), data).status_code == 302
+
+    assert order_of(product) == [three.pk, one.pk, two.pk]
+
+
+def test_the_last_arrangement_of_the_rows_stands_whole(client, operator, catalogue):  # noqa: F811
+    """A row that kept its own number in the drag still belongs to the new arrangement."""
+    product = catalogue["live"]
+    one, two, three = three_plans(product)
+    data = form_of(client, change_url(product))
+    for place, plan in enumerate((three, one, two)):
+        Plan.objects.filter(pk=plan.pk).update(sort_order=place)
+    for place, plan in enumerate((two, one, three)):
+        data[f"{plan_prefix(data, plan)}-sort_order"] = [str(place)]
+
+    assert client.post(change_url(product), data).status_code == 302
+
+    assert order_of(product) == [two.pk, one.pk, three.pk]
+
+
+def test_a_plan_added_meanwhile_stays_and_a_deleted_one_does_not_come_back(
+    client, operator, catalogue  # noqa: F811
+):
+    product = catalogue["live"]
+    one, two, three = three_plans(product)
+    data = form_of(client, change_url(product))
+    two.delete()
+    added = Plan.objects.create(
+        product=product, title="یک ساله", cost_price=1000, sale_price=2000, sort_order=5
+    )
+    data["usage_notes"] = ["متن تازه"]
+
+    refused = client.post(change_url(product), data)
+
+    assert refused.status_code == 200, "the page says a plan of it is gone"
+    said = text_of(refused)
+    assert "۱ ردیف این بخش از زمان باز کردن فرم حذف شده" in said
+    second = FormFields.read(refused.content.decode(), "product_form")
+    saved = client.post(change_url(product), second)
+    assert saved.status_code == 302, text_of(saved)
+    assert order_of(product) == [one.pk, three.pk, added.pk]
+
+
+def test_a_save_refused_for_another_reason_keeps_the_guard(client, plan_form):
+    plan, url, data, prefix = plan_form
+    data[f"{prefix}max_quantity"] = ["abc"]
+    refused = client.post(url, data)
+    assert refused.status_code == 200
+    Plan.objects.filter(pk=plan.pk).update(sale_price=Decimal("250000"))
+    second = form_of_response(refused, url)
+    second[f"{prefix}max_quantity"] = ["4"]
+
+    assert client.post(url, second).status_code == 302
+
+    plan.refresh_from_db()
+    assert (plan.sale_price, plan.max_quantity) == (Decimal("250000"), 4)
+
+
+def test_a_number_typed_for_toman_is_not_saved_as_a_percent(client, operator):  # noqa: F811
+    code = discount(kind="fixed", value=50)
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    DiscountCode.objects.filter(pk=code.pk).update(kind="percent")
+    data["value"] = ["80"]
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200
+    said = text_of(refused)
+    assert CHANGED in said and "۵۰ درصد" in said
+    assert "۸۰ تومان از جمع سفارش کم می‌کند." in said, "the summary reads what is on the screen"
+    code.refresh_from_db()
+    assert (code.kind, code.value) == ("percent", 50)
+    second = FormFields.read(refused.content.decode(), "discountcode_form")
+    assert client.post(url, second).status_code == 302
+    code.refresh_from_db()
+    assert (code.kind, code.value) == ("fixed", 80), "what the page showed is what was saved"
+
+
+def test_a_number_left_alone_under_a_new_kind_is_not_swapped_for_a_newer_one(
+    client,
+    operator,  # noqa: F811
+):
+    code = discount(kind="fixed", value=50)
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    DiscountCode.objects.filter(pk=code.pk).update(value=80)
+    data["kind"] = ["percent"]
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200, "fifty percent was on the screen, eighty was saved"
+    assert CHANGED in text_of(refused) and "۸۰ تومان" in text_of(refused)
+    second = FormFields.read(refused.content.decode(), "discountcode_form")
+    assert client.post(url, second).status_code == 302
+    code.refresh_from_db()
+    assert (code.kind, code.value) == ("percent", 50)
+
+
+def test_two_people_making_the_same_change_are_not_asked(client, operator):  # noqa: F811
+    code = discount(kind="fixed", value=50)
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    DiscountCode.objects.filter(pk=code.pk).update(kind="percent", value=60)
+    data |= {"kind": ["percent"], "value": ["60"]}
+
+    assert client.post(url, data).status_code == 302
+    code.refresh_from_db()
+    assert (code.kind, code.value) == ("percent", 60)

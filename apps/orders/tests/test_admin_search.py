@@ -348,6 +348,16 @@ def test_the_palette_puts_the_shops_own_things_before_the_suppliers_offers(
     assert reverse("admin:orders_order_support_lookup") not in links
 
 
+def test_the_palettes_rows_read_like_the_rest_of_the_panel(client, operator, plan):
+    """The panel's digits, its comma, and an icon on every row, so all names start on one line."""
+    buyer = User.objects.create_user("palette@example.test", phone="09123334455")
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    found = _palette(client, "0912333")
+    number = to_persian_digits(order.order_number)
+    assert [item.title for item in found[:2]] == [f"#{number}، ۰۹۱۲۳۳۳۴۴۵۵", "۰۹۱۲۳۳۳۴۴۵۵"]
+    assert all(item.icon for item in [*found, *_palette(client, plan.product.name)])
+
+
 def test_a_whole_order_number_opens_the_list_whatever_else_holds_those_digits(
     client, operator, buyer, plan
 ):

@@ -1,8 +1,8 @@
 {% load i18n fa %}
-<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" data-count-display="{{ matched_count|panel_count }}" aria-label='{% translate "نتیجه‌ها" %}'>
+<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" data-count-display="{{ matched_count|panel_count }}" aria-label='{% translate "نتایج" %}'>
   <div class="offer-results__bar">
     <p class="offer-results__count" data-offer-count>
-      {% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% else %}{{ matched_count|panel_count }} {% translate "پیشنهاد" %}{% endif %}
+      {% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% else %}{% blocktranslate count number=matched_count with shown=matched_count|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}{% endif %}
     </p>
     {% if chips %}
       <ul class="offer-chips" aria-label='{% translate "فیلترهای فعال" %}'>
@@ -28,7 +28,7 @@
         </section>
       {% endfor %}
     {% else %}
-      <h2 class="sr-only">{% translate "نتیجه‌ها" %}</h2>
+      <h2 class="sr-only">{% translate "نتایج" %}</h2>
       <div class="offer-list">
         {% for offer in offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
       </div>

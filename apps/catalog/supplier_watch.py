@@ -732,7 +732,7 @@ _BLOCKED_LABELS: dict[str, tuple[Any, str]] = {
     "inferred_oos": (_("احتمالاً ناموجود"), "problem"),
     "insufficient_quantity": (_("موجودی کمتر از سقف خرید پلن"), "problem"),
     "stock_unknown": (_("موجودی نامشخص"), "attention"),
-    "manual_not_opted_in": (_("موجودی دستی تأیید نشده"), "attention"),
+    "manual_not_opted_in": (_("تحویل دستی پذیرفته نشده"), "attention"),
 }
 
 
@@ -843,7 +843,7 @@ def evaluate_plan_supply(
             primary_eval=primary_eval,
             ready_backups=(),
             margin_driving_eval=None,
-            blocking_summary=gettext("تأمین‌کننده‌ی اصلی و همه‌ی جایگزین‌ها ناموجود هستند."),
+            blocking_summary=gettext("تأمین‌کننده‌ی اصلی و جایگزین‌ها موجودی ندارند."),
         )
 
     return PlanSupplySummary(
@@ -2093,13 +2093,13 @@ def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None
         raise ApprovalValidationError("missing_amount", gettext("مبلغ را وارد کنید."))
     if not cleaned.isascii() or not cleaned.isdigit() or len(cleaned) > 12:
         raise ApprovalValidationError(
-            "invalid_amount", gettext("مبلغ را فقط با عدد صحیح به تومان وارد کنید.")
+            "invalid_amount", gettext("مبلغ را به تومان و بدون اعشار وارد کنید.")
         )
     try:
         return Decimal(cleaned)
     except InvalidOperation:
         raise ApprovalValidationError(
-            "invalid_amount", gettext("مبلغ را فقط با عدد صحیح به تومان وارد کنید.")
+            "invalid_amount", gettext("مبلغ را به تومان و بدون اعشار وارد کنید.")
         ) from None
 
 
@@ -2220,12 +2220,12 @@ def apply_supplier_price_approval(
     except signing.SignatureExpired:
         raise StaleApprovalError(
             "token_expired",
-            gettext("زمان اعتبار فرم تأیید قیمت تمام شده است. صفحه را دوباره بارگذاری کنید."),
+            gettext("مهلت این فرم تمام شده است. صفحه را دوباره باز کنید."),
         ) from None
     except signing.BadSignature:
         raise StaleApprovalError(
             "invalid_token",
-            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره بارگذاری کنید."),
+            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
         ) from None
 
     if not isinstance(snap, dict) or not all(
@@ -2233,7 +2233,7 @@ def apply_supplier_price_approval(
     ):
         raise StaleApprovalError(
             "invalid_token",
-            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره بارگذاری کنید."),
+            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
         )
 
     if promo_action not in {"keep", "update", "clear"}:
@@ -2388,17 +2388,22 @@ def apply_supplier_price_approval(
             raise StaleApprovalError(
                 "link_not_eligible",
                 gettext(
-                    "تأمین‌کننده‌ی اصلی در حال حاضر آماده است؛ قیمت را بر اساس اصلی بررسی کنید."
+                    "تأمین‌کننده‌ی اصلی الان آماده است. قیمت را بر اساس تأمین‌کننده‌ی اصلی "
+                    "بررسی کنید."
                 ),
             )
         if item.usd_equivalent_price is None:
             raise ApprovalValidationError(
                 "no_usd_quote",
-                gettext("این پیشنهاد قیمت دلاری ندارد و تخمین تومانی برای آن محاسبه نمی‌شود."),
+                gettext(
+                    "این پیشنهاد قیمت دلاری ندارد، بنابراین قیمت تأمین آن به تومان حساب " "نمی‌شود."
+                ),
             )
         estimated_cost = supplier_feed.estimate_toman(str(item.usd_equivalent_price), current_rate)
         if estimated_cost is None:
-            raise ApprovalValidationError("no_estimate", gettext("تخمین تومانی در دسترس نیست."))
+            raise ApprovalValidationError(
+                "no_estimate", gettext("قیمت تأمین به تومان حساب نشد. نرخ تتر را بررسی کنید.")
+            )
 
         # 6. Validate submitted prices and promo resolution.
         if new_cost_price < 0:

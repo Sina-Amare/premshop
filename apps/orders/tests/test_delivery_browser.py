@@ -77,9 +77,6 @@ def test_back_and_reload_after_a_refused_form_open_the_page_not_a_resend_questio
         page.get_by_text("تأمین دیرتر از مهلت می‌رسد", exact=True).click()
         page.locator("#delay-hours").fill("۹۰")
         page.locator("#delay-note").fill("تأمین‌کننده جواب نداد")
-        # The browser itself says it first; the server's own answer is what is under test.
-        assert not page.locator("#delay-hours").evaluate("box => box.checkValidity()")
-        page.locator("#delay-hours").evaluate("box => { box.form.noValidate = true }")
         page.get_by_role("button", name="ثبت تأخیر تأمین", exact=True).click()
         expect(page.locator("#delay-refused")).to_be_visible()
         expect(page.locator("#delay-hours")).to_be_focused()
@@ -94,3 +91,51 @@ def test_back_and_reload_after_a_refused_form_open_the_page_not_a_resend_questio
         assert response.request.method == "GET"
     finally:
         context.close()
+
+
+def test_a_mistake_and_the_preview_are_in_sight_and_typed_details_are_not_lost_unasked(
+    browser, live_server, buyer, plan, operator
+):
+    """On a phone the form stands under the order's facts and the supply box: a refusal or a preview
+    left the page at its top, where nothing seemed to have happened."""
+    _, item = queued(buyer, plan, operator)
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": 390, "height": 560})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    deliver = live_server.url + reverse("admin:orders_order_deliver", args=[item.order_id, item.pk])
+    preview = page.get_by_role("button", name="پیش‌نمایش", exact=True)
+    asks = """() => {
+        const leaving = new Event('beforeunload', {cancelable: true});
+        window.dispatchEvent(leaving);
+        return leaving.defaultPrevented;
+    }"""
+    try:
+        page.goto(deliver)
+        assert not page.evaluate(asks)
+        page.get_by_label("عنوان ۱", exact=True).fill("ایمیل")
+        assert page.evaluate(asks)
+        preview.click()
+        value = page.get_by_label("مقدار ۱", exact=True)
+        expect(value).to_be_focused()
+        expect(value).to_be_in_viewport()
+        # The box the reason is about is the red one, not a grey one like the rest.
+        reason = page.locator("#id_value_0_error")
+        red = reason.evaluate("box => getComputedStyle(box).color")
+        expect(value).to_have_css("border-top-color", red)
+        assert page.evaluate(asks)
+        value.fill(VALUE)
+        preview.click()
+        expect(page.get_by_role("heading", name="پیش‌نمایش", exact=True)).to_be_focused()
+        expect(page.locator("[data-delivery-card]")).to_be_in_viewport()
+        assert page.evaluate(asks)
+        page.get_by_role("button", name="ویرایش", exact=True).click()
+        expect(page.get_by_label("مقدار ۱", exact=True)).to_have_value(VALUE)
+        assert page.evaluate(asks)
+        page.get_by_role("button", name="پیش‌نمایش", exact=True).click()
+        page.get_by_role("button", name="ثبت تحویل", exact=True).click()
+        page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[item.order_id])}**")
+    finally:
+        context.close()
+    assert Delivery.objects.get().order_item_id == item.pk

@@ -22,7 +22,7 @@
     </li>{% endfor %}
     {% for refund in refund_history %}<li>
       <p>{{ refund.amount|panel_toman }}{% translate "،" %} {% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }} <span class="order-status" data-tone="closed">{{ refund.get_status_display }}</span></p>
-      {% if refund.executed_at %}<p>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}{% translate "،" %} {{ refund.get_destination_kind_display }} <bdi dir="ltr">{{ refund.destination_last4 }}</bdi>{% translate "،" %} {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% translate "،" %} {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></p>{% endif %}
+      {% if refund.executed_at %}<p>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}{% translate "،" %} {{ refund.get_destination_kind_display }} <bdi dir="ltr">{{ refund.destination_last4|panel_digits }}</bdi>{% translate "،" %} {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% translate "،" %} {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></p>{% endif %}
     </li>{% endfor %}
   </ul>
   {% if owed_action %}<div class="order-actions">{% include "admin/orders/_action.html" with action=owed_action %}</div>{% endif %}{% endif %}

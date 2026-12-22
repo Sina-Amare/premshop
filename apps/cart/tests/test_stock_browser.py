@@ -218,6 +218,7 @@ def test_admin_stock_section_and_live_counts(open_panel, plan, width, tmp_path):
     stock.scroll_into_view_if_needed()
     expect(stock).to_have_value("3")
     expect(page.get_by_text("۳ تا مانده", exact=True)).to_be_visible()
-    expect(page.get_by_text("موجودی و تعداد", exact=True).first).to_be_visible()
+    # The plan's boxes sit under its own title and name themselves; no heading repeats them.
+    expect(page.get_by_label("حداکثر تعداد در هر سفارش").first).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=str(tmp_path / f"admin-stock-{width}.png"), full_page=True)

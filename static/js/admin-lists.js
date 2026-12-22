@@ -61,8 +61,22 @@
       const field = id && document.getElementById(id);
       if (!field) return;
       field.closest("details")?.setAttribute("open", "");
+      const fold = field.form?.querySelector("[data-list-fold]");
+      if (fold && !field.getClientRects().length) unfold(fold, true);
       field.focus({ preventScroll: true });
     } catch { /* as above */ }
+  });
+
+  // A phone keeps the filters and the order behind one press (list_fold.html). Without this file
+  // they stand open (no_script.html).
+  const unfold = (fold, open) => {
+    fold.setAttribute("aria-expanded", String(open));
+    const more = fold.form.querySelector(".list-tools__more");
+    if (more && open) more.open = true;
+  };
+  document.addEventListener("click", (event) => {
+    const fold = event.target.closest?.("[data-list-fold]");
+    if (fold) unfold(fold, fold.getAttribute("aria-expanded") !== "true");
   });
 
   // The way to empty the search, inside its box. The orders' own search (admin-experience.js)

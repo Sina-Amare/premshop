@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, ClassVar, cast
 
 from django import forms
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
+from django.db import models
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import render
@@ -22,6 +23,7 @@ from apps.catalog.admin_form import CalmFormMixin
 from apps.catalog.models import Product
 from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import MissingRecordMixin
+from apps.core.form_snapshot import KeepsNewerValues
 from apps.core.formatting import panel_jalali, panel_toman, to_panel_digits
 from apps.core.panel_dates import ends_the_day
 from apps.orders import discount_words
@@ -30,7 +32,15 @@ from apps.orders.models import DiscountCode, DiscountRedemption, Order
 WRONG_CODE = _("کد باید ۴ تا ۸ حرف لاتین یا رقم باشد.")
 
 
-class DiscountForm(forms.ModelForm):
+def reduction(code: DiscountCode) -> str:
+    if code.kind == DiscountCode.Kind.PERCENT:
+        return f"{to_panel_digits(code.value)} {gettext('درصد')}"
+    return panel_toman(code.value)
+
+
+class DiscountForm(KeepsNewerValues):
+    read_with: ClassVar[dict[str, str]] = {"value": "kind"}
+
     # In Meta, not __init__: a view-only operator's form has no fields, and the
     # read-only page takes its labels and help from here too.
     class Meta:
@@ -87,8 +97,22 @@ class DiscountForm(forms.ModelForm):
             raise forms.ValidationError(WRONG_CODE)
         return code
 
+    def locked_row(self) -> models.Model:
+        """Checkout locks the products before the code, so this does too."""
+        chosen = [product.pk for product in self.cleaned_data.get("products") or ()]
+        list(Product.objects.select_for_update().filter(pk__in=chosen).order_by("pk"))
+        return super().locked_row()
+
+    def shown_value(self, row: models.Model, name: str) -> str:
+        # «۲۰ تومان» would be wrong of a code that takes twenty percent off.
+        return (
+            reduction(cast(DiscountCode, row))
+            if name == "value"
+            else super().shown_value(row, name)
+        )
+
     def clean(self) -> dict[str, Any]:
-        cleaned = super().clean() or {}
+        cleaned = super().clean()
         for name in ("value", "max_uses", "per_user_limit"):
             if cleaned.get(name) is not None and cleaned[name] <= 0:
                 self.add_error(
@@ -257,7 +281,9 @@ class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
         form = context["adminform"].form
         if form.is_bound:
             # A refused save shows what was typed, and the sentences are about that too.
-            context["sentences"] = discount_words.of_form(form.cleaned_data, form.errors)
+            typed = {**form.cleaned_data, **form.typed_over}
+            wrong = form.errors.keys() - form.typed_over.keys()
+            context["sentences"] = discount_words.of_form(typed, wrong)
         return super().render_change_form(request, context, *args, **kwargs)
 
     # A code not yet saved has no uses, creation time or redemptions to show.
@@ -269,9 +295,7 @@ class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
 
     @admin.display(description=_("تخفیف"))
     def discount_value(self, obj: DiscountCode) -> str:
-        if obj.kind == DiscountCode.Kind.PERCENT:
-            return to_panel_digits(obj.value) + " " + _("درصد")
-        return panel_toman(obj.value)
+        return reduction(obj)
 
     @admin.display(description=_("وضعیت"), ordering="is_active")
     def state(self, obj: DiscountCode) -> str:

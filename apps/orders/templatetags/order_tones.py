@@ -16,9 +16,6 @@ PAYMENT_TONES: dict[str, str] = {
 }
 
 
-register.filter("item_tone", order_status.item_tone)
-
-
 @register.filter
 def item_place(numbers: dict[int, int], item_id: int) -> int:
     """`selectors.item_numbers` read in a template: an item's place in its order."""

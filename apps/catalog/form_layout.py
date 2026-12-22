@@ -18,7 +18,13 @@ from django.utils.text import Truncator
 from django.utils.translation import gettext
 
 from apps.catalog.models import Plan
-from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_panel_digits
+from apps.core.formatting import (
+    panel_jalali,
+    panel_join,
+    panel_moment,
+    panel_toman,
+    to_panel_digits,
+)
 
 SECTION_PREFIX = "section-"
 
@@ -80,8 +86,8 @@ def _promo_note(form: Any) -> str:
     note = panel_toman(plan.promo_price)
     if plan.promo_ends_at:
         until = gettext("تا %(when)s") % {"when": panel_moment(plan.promo_ends_at)}
-        return f"{note}، {until}"
-    return f"{note}، {gettext('بدون پایان')}"
+        return panel_join((note, until))
+    return panel_join((note, gettext("بدون پایان")))
 
 
 def _activation_note(form: Any) -> str:
@@ -89,7 +95,7 @@ def _activation_note(form: Any) -> str:
     if plan.input_type == Plan.InputType.UNREVIEWED:
         return gettext("هنوز مشخص نشده است")
     note = plan.get_input_type_display()
-    return f"{note}، {gettext('تلگرام لازم است')}" if plan.telegram_required else note
+    return panel_join((note, gettext("تلگرام لازم است"))) if plan.telegram_required else note
 
 
 def _terms_note(form: Any) -> str:
@@ -105,14 +111,14 @@ def _terms_note(form: Any) -> str:
         parts.append(
             gettext("آخرین بررسی %(date)s") % {"date": panel_jalali(product.facts_checked_on)}
         )
-    return "، ".join(parts)
+    return panel_join(parts)
 
 
 def _aliases_note(form: Any) -> str:
     aliases = [line.strip() for line in _filled(form, "aliases").splitlines() if line.strip()]
     if not aliases:
         return gettext("هنوز نامی ننوشته‌اید")
-    return Truncator("، ".join(aliases)).chars(70)
+    return Truncator(panel_join(aliases)).chars(70)
 
 
 def _seo_note(form: Any) -> str:

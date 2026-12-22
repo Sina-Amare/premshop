@@ -996,6 +996,26 @@ def test_pause_cancels_queued_scheduled_jobs_and_keeps_draining_pending_alerts(
 
 
 @pytest.mark.django_db
+def test_a_number_of_thousands_of_digits_is_refused_and_breaks_nothing(
+    client: Any, owner_user: User
+) -> None:
+    # Python raises on such a number, which used to reach the operator as a broken page.
+    endless = "9" * 5000
+    plan = _make_plan(slug="endless")
+    client.force_login(owner_user)
+    page = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
+    for name in ("ref_link", "linked"):
+        assert client.get(page, {name: endless}).status_code == 200
+    approve = reverse(
+        "admin:catalog_product_supplier_watch_plan_approve", kwargs={"plan_id": plan.pk}
+    )
+    assert client.post(approve, {"ref_link_id": endless}).status_code < 500
+    settings_url = reverse("admin:catalog_product_supplier_watch_settings")
+    answer = client.post(settings_url, {"watch_interval_minutes": endless})
+    assert answer.status_code < 500
+
+
+@pytest.mark.django_db
 def test_permissions_privacy_headers_and_constant_query_count(
     client: Any, owner_user: User, staff_user: User
 ) -> None:

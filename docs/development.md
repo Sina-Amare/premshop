@@ -58,10 +58,10 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 | Command | Purpose |
 |---|---|
 | `uv run python scripts/check.py` | Full local gate mirroring CI except Docker (`--no-audit` skips `pip-audit`; `--verbose` streams output). |
-| `uv run python scripts/check.py --docs` | Fast check when only `docs/` or `*.md` changed: runs the five pure-file doc guards, else falls back to the full gate. |
-| `uv run python -m pytest apps/orders -q -n auto` | Parallel tests for one app (drop `-n auto` for a single test or small `-k` filter). |
+| `uv run python scripts/check.py --docs` | When only `docs/` or `*.md` changed: the five doc guards, else the full gate. |
+| `uv run python -m pytest apps/orders -q -n auto` | Tests for one app (drop `-n auto` for a single test). |
 | `uv run python -m pytest -m "not browser" -q -n auto` | Full non-browser suite (`REQUIRE_BROWSER=1` turns skipped browser runs into failures). |
-| `uv run python scripts/ci.py` | Polls GitHub Actions for `HEAD` until settled and prints one verdict line per workflow. |
+| `uv run python scripts/ci.py` | Polls GitHub Actions for `HEAD`; one verdict line per workflow. |
 | `uv run python scripts/review_branch.py <branch>` | Flags migrations, money/auth edits, test assertion changes, query budgets and diff size thresholds. |
 | `npm run css` / `npm run css:watch` | Build `static/css/app.css` once or watch `templates/` and stylesheets. |
 | `uv run python scripts/compile_messages.py` | Compile `locale/{fa,en}/LC_MESSAGES/django.po` and reject malformed entries. |
@@ -81,7 +81,7 @@ CI and CodeQL run on pull requests and pushes to `main`. The complete pytest col
 
 ## Front-end assets
 
-- **CSS and fonts:** Tailwind v4 compiles git-ignored `static/css/app.css` from `static/css/input.css` (scanning `templates/` outside `admin/` and `unfold/`) alongside `storefront.css`, `orders.css`, `admin.css` and `admin-experience.css`. Self-hosted Estedad and Vazirmatn are subset to 129 KB (`scripts/subset_fonts.py`), keeping Latin glyphs and Arabic joining/`locl` features — always check `/styleguide/` after subsetting.
+- **CSS and fonts:** Tailwind v4 compiles git-ignored `static/css/app.css` from `static/css/input.css` (scanning `templates/` outside `admin/` and `unfold/`) alongside `storefront.css`, `orders.css`, `admin.css`, `admin-experience.css` and `admin-*.css` per panel area. Self-hosted Estedad and Vazirmatn are subset to 129 KB (`scripts/subset_fonts.py`), keeping Latin glyphs and Arabic joining/`locl` features — always check `/styleguide/` after subsetting.
 - **Marks, share art and compression:** Product SVG marks live in `apps/catalog/marks/` (`SOURCES.md`) so pages never depend on foreign CDNs; `GZipMiddleware` and nginx serve hashed static files immutable for one year while keeping secret-bearing responses uncompressed.
 
 ## Translations and documentation

@@ -13,7 +13,7 @@ from django.utils import timezone, translation
 from apps.accounts.models import User
 from apps.orders import panel_steps
 from apps.orders.models import OrderItem
-from apps.orders.services import OrderLine, cancel_unpaid_order, request_input
+from apps.orders.services import OrderLine, cancel_unpaid_order, request_input, resume_input
 from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import act, purchase
 from apps.orders.tests.test_input_clock import operator as operator
@@ -274,3 +274,22 @@ def test_the_waiting_step_names_the_way_the_customer_can_answer(client, operator
     order, _ = purchase(buyer, plan, operator, telegram=True, kind="email")
     text = first_section(client, order)
     assert "در صفحه‌ی سفارشش وارد کند" not in text and "تلگرام" in text
+
+
+def test_details_that_arrived_after_a_request_are_not_called_unneeded(
+    client, operator, buyer, plan
+):
+    """The operator asked for them on a product that needs none by itself; once they came, the page
+    said again that none are needed."""
+    client.force_login(operator)
+    order, item = queued(buyer, plan, operator)
+
+    def details():
+        body = client.get(order_page(order)).content.decode()
+        return re.search(r"<dt>اطلاعات مشتری</dt><dd>([^<]*)</dd>", body)[1]
+
+    assert details() == "لازم نیست"
+    act(request_input, item, operator)
+    assert details() == "هنوز نرسیده"
+    act(resume_input, item, operator)
+    assert details() == "رسیده"

@@ -1,0 +1,7 @@
+{% comment %}
+What is wrong with the rows of a section together, as the notice every other page of the panel has.
+Unfold drew a pink box with a hairline that ran into the first row.
+{% endcomment %}
+{% for error in inline_admin_formset.formset.non_form_errors %}
+<div class="panel-flash row-refusal" data-panel-notice="error">{% include "admin/notice_cue.html" with tone="error" only %}<span class="panel-notice__body">{{ error }}</span></div>
+{% endfor %}

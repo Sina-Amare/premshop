@@ -1,8 +1,8 @@
 # Persian voice
 
-PremShop’s voice across the shop, operator panel, email, Telegram and SMS. See [design language](design-language.md) for visual rules.
+PremShop’s voice across the shop, operator panel, email, Telegram and SMS. Visual rules: [design language](design-language.md).
 
-Use short, natural Persian. Say what happened, what to do next, and what affects the purchase, price, delivery or access. Let visible statuses speak for themselves. Keep it professional and reserve conversational Persian for the FAQ ([Register](#register)).
+Use short, natural Persian. Say what happened, what comes next, and what affects purchase, price, delivery or access. Let visible statuses speak for themselves. Keep it professional and reserve conversational Persian for the FAQ ([Register](#register)).
 
 - [How to write a line](#how-to-write-a-line)
 - [Lines the owner rewrote](#lines-the-owner-rewrote)
@@ -17,17 +17,17 @@ Use short, natural Persian. Say what happened, what to do next, and what affects
 The examples carry the judgment; the rules only name it. Take every new or changed line through six steps:
 
 1. **Situation, in Persian.** Who sees the line, what they know, what happened and what they do next. Buyers do not know internal counters or buckets; operators know the shop, not its code.
-2. **Whether it belongs.** Read it beside the heading, status pill, labels and buttons already on screen. Keeping, rewriting, shortening and deleting are equally valid ([Editorial review guide](#editorial-review-guide)).
+2. **Whether it belongs.** Read it beside the heading, status pill, labels and buttons already on screen. Keep, rewrite, shorten or delete ([Editorial review guide](#editorial-review-guide)).
 3. **Facts behind it.** Check the code branch's actual recipient, amount, limit, deadline and completed event.
 4. **Words.** Match [Register](#register), [Building a line](#building-a-line), [Glossary](#glossary) and [Lines the owner rewrote](#lines-the-owner-rewrote).
 5. **Rendered result.** Check 390 and 1440 widths across states, plain-text email beside HTML, and bot or SMS messages standalone.
-6. **Second reader.** Another reader checks it in rendered context.
+6. **Second reader,** in rendered context.
 
 Reuse the judgment, never stamp one sentence's shape onto unrelated copy.
 
 ### Written in Persian
 
-Think and write in Persian from the situation, said the way a Persian shopkeeper would say it to that reader. Never translate an English draft word by word: «درخواست کد ثبت شد» ("request submitted"), «بررسی کنید» ("check") and «در اختیار کسی نگذارید» ("do not share") are rewritten from scratch, not polished.
+Think and write in Persian from the situation, the way a Persian shopkeeper would say it to that reader. Never translate an English draft word by word: «درخواست کد ثبت شد» ("request submitted"), «بررسی کنید» ("check") and «در اختیار کسی نگذارید» ("do not share") are rewritten from scratch, not polished.
 
 ### How a translated line gives itself away
 
@@ -132,16 +132,20 @@ Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گ�
 | Off-sale product | «ناموجود» (public page stays while valid, buying off) | «ناموجود» meaning hidden draft |
 | Empty search / search label | «پیدا نکردیم» / «جستجو» | «پیدا نشد», «رو نداریم» |
 | Support hours | «هر روز، ساعت ۱۰ تا ۲۲» | «هر روز ۱۰ تا ۲۲», «بین ساعت ۱۰ تا ۲۲» |
-| Panel sections / row / new / add | «فروشگاه», «حساب‌ها» / «مورد» / «جدید» / «افزودن» | «کاتالوگ», «مشتریان» / «رکورد» / «تازه» / «اضافه کردن», «ایجاد» |
+| Panel sections / row / new / add | «فروشگاه», «کاربران» / «مورد» / «جدید» / «افزودن» | «کاتالوگ», «مشتریان» / «رکورد» / «تازه» / «اضافه کردن», «ایجاد» |
+| Panel: refresh, open, retry, past changes | «به‌روزرسانی», «مشاهده‌ی …», «تلاش دوباره», «تاریخچه» | «بروزرسانی», «دیدن …», «سوابق» |
+| Panel: cost, price paid, loss, estimate | «قیمت تأمین», «قیمت فعلی», «ضرر», «برآورد» | «هزینه‌ی تأمین», «زیان», «تخمین» |
+| Panel: supplier's product, tie to a plan | «پیشنهاد», «اتصال» | «لینک», «مپ» |
+| Panel: watch, unfinished fields, mail allowance | «بررسی خودکار», «مورد ناقص», «سهمیه» | «پایش», «کمبود», «ظرفیت» |
 | Ezafe after silent ه | «ـه‌ی» («مشاهده‌ی همه») | «مشاهده همه» |
 
-Automated checks live in `test_storefront_copy.py`, `test_persian_register.py`, `test_copy.py` and `test_owner_lines.py`.
+Checks: `test_storefront_copy.py`, `test_persian_register.py`, `test_copy.py` and `test_owner_lines.py`.
 
 ## Editorial review guide
 
 ### When text earns its place
 
-Read headings, badges, labels and buttons together. Drop repeats: in `supply_delayed` the heading and deadline already say delivery moved; an empty cart's «دیدن محصولات» button covers browsing, while signing in to recover a cart earns a line.
+Read headings, badges, labels and buttons together; drop repeats: in `supply_delayed` the heading and deadline already say delivery moved; an empty cart's «دیدن محصولات» button covers browsing, while signing in to recover a cart earns a line.
 
 Keep unshown consequences or irreversible rules: the refund form states the transfer happens outside the site and cannot be edited once saved; a disabled cart or checkout button keeps its reason.
 

@@ -50,7 +50,7 @@ from PIL import Image, ImageOps
 
 from apps.catalog.search import normalize_for_search
 from apps.core.content import PLACEHOLDER
-from apps.core.formatting import to_panel_digits, to_persian_digits
+from apps.core.formatting import panel_join, to_panel_digits, to_persian_digits
 
 # How close a misspelling has to be before the shop offers it as the answer.
 # Measured against every seeded product: real misspellings of a product name
@@ -1486,10 +1486,10 @@ class Plan(ChecksNameTheirField, PageRow):
         ]
 
     def __str__(self) -> str:
-        # «۱ ماهه، Claude Pro». The name is isolated: unisolated, a Latin name
-        # beside Persian is reordered by the bidi algorithm, and the em dash
-        # that used to stand between them read «۱ — Claude Pro ماهه».
-        return f"{self.title}، \u2068{self.product}\u2069"
+        # «Claude Pro، ۱ ماهه», the order every page of the panel names a plan in. The
+        # product's name is isolated: beside Persian the bidi algorithm moves a Latin name,
+        # and the two halves of the line change places.
+        return panel_join((f"\u2068{self.product}\u2069", self.title))
 
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:

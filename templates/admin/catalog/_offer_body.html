@@ -21,6 +21,7 @@
         <input type="hidden" name="plan_mode" value="{{ plan_bar.plan.pk }}">
         <input type="hidden" name="offer_page" value="1">
         <input type="hidden" name="next" value="{{ list_url }}">
+        {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
         <button type="submit" class="supplier-btn supplier-btn--primary"><span>{% translate "اتصال به" %} <bdi>{{ plan_bar.product.name }}</bdi>{% translate "،" %} <bdi>{{ plan_bar.plan.title }}</bdi></span></button>
         <a href="{{ add_url }}" class="offer-panel__add" data-offer-swap>{% translate "اتصال به پلن دیگر" %}</a>
       </form>
@@ -33,6 +34,7 @@
         <form method="get" action="{% url 'admin:catalog_product_supplier_offer' item_id=item.pk %}" class="plan-picker__search" data-plan-search>
           {% if plan_bar %}<input type="hidden" name="plan" value="{{ plan_bar.plan.pk }}">{% endif %}
           <input type="hidden" name="next" value="{{ list_url }}">
+          {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
           <input type="hidden" name="add" value="1">
           <label class="sr-only" for="plan-q-{{ item.pk }}">{% translate "جستجوی محصول فروشگاه" %}</label>
           <input id="plan-q-{{ item.pk }}" type="search" name="plan_q" value="{{ plan_q }}" dir="auto" autocomplete="off"{% if not choices and not plan_q %} aria-describedby="plan-none-{{ item.pk }}"{% endif %} placeholder='{% translate "جستجوی محصول فروشگاه" %}'>
@@ -53,12 +55,12 @@
     <dl class="offer-panel__facts">
       {% if offer.warranty_summary %}<div><dt>{% translate "متن گارانتی" %}</dt><dd><bdi>{{ offer.warranty_summary }}</bdi></dd></div>{% endif %}
       {% if offer.access_type %}<div><dt>{% translate "نوع دسترسی" %}</dt><dd><bdi>{{ offer.access_type_label }}</bdi></dd></div>{% endif %}
-      {% if offer.upstream_category %}<div><dt>{% translate "دسته در تأمین‌کننده" %}</dt><dd><bdi>{{ offer.upstream_category }}</bdi></dd></div>{% endif %}
+      {% if offer.upstream_category %}<div><dt>{% translate "دسته‌بندی تأمین‌کننده" %}</dt><dd><bdi>{{ offer.upstream_category }}</bdi></dd></div>{% endif %}
       {% if offer.requirement_chips %}<div><dt>{% translate "لازم برای سفارش" %}</dt><dd>{% for chip in offer.requirement_chips %}{{ chip }}{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}</dd></div>{% endif %}
       {% if offer.promotion_chips %}<div><dt>{% translate "شرایط خرید عمده" %}</dt><dd>{% for chip in offer.promotion_chips %}<bdi>{{ chip }}</bdi>{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}
       {% if offer.secondary_price_display %}<div><dt>{% translate "قیمت دوم" %}</dt><dd><bdi dir="ltr">{{ offer.secondary_price_display }}</bdi></dd></div>{% endif %}
       {% if offer.stock_inferred_oos %}<div><dt>{% translate "موجودی" %}</dt><dd>{% translate "در آخرین فهرست موجودی نبود" %}</dd></div>{% endif %}
-      <div><dt>{% translate "شناسه در تأمین‌کننده" %}</dt><dd><code class="supplier-id" dir="ltr">{{ offer.product_id }}</code></dd></div>
+      <div><dt>{% translate "شناسه نزد تأمین‌کننده" %}</dt><dd><code class="supplier-id" dir="ltr">{{ offer.product_id }}</code></dd></div>
     </dl>
     <div class="offer-panel__tools">
       <button type="button" class="supplier-copy-btn" data-supplier-copy="{{ offer.product_id }}" hidden>{% translate "کپی شناسه" %}</button>

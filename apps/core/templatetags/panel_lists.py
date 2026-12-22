@@ -23,7 +23,7 @@ from django.utils.text import capfirst
 from django.utils.translation import gettext
 from unfold.templatetags.unfold_list import result_headers
 
-from apps.core.formatting import panel_is_english
+from apps.core.formatting import panel_is_english, panel_noun
 from apps.core.templatetags.fa import panel_count
 
 register = template.Library()
@@ -144,6 +144,7 @@ def list_tools(changelist: Any, request: Any) -> dict[str, Any]:
         "main": main,
         "more": more,
         "more_chosen": sum(item.chosen is not None for item in more),
+        "chosen": sum(item.chosen is not None for item in [*fields, *([sort] if sort else [])]),
         "sort": sort,
         "kept": [(key, value) for key, value in request.GET.items() if key not in shown],
     }
@@ -211,8 +212,7 @@ def counted_name(changelist: Any, count: int) -> str:
         return str(noun)
     if not panel_is_english():
         return str(opts.verbose_name)
-    name = str(opts.verbose_name if count == 1 else opts.verbose_name_plural)
-    return name[:1].lower() + name[1:]
+    return panel_noun(opts.verbose_name if count == 1 else opts.verbose_name_plural)
 
 
 def _pager(paginator: Paginator[Any], now: int, address: Callable[[int], str]) -> dict[str, Any]:

@@ -19,8 +19,14 @@ html[data-panel-dates] .date-box__open {
   cursor: pointer;
 }
 /* The box is left to right in every language, so the room for the button is on a named side. */
-html[data-panel-dates][dir="rtl"] body .date-box > input { padding-left: 4rem; }
-html[data-panel-dates][dir="ltr"] body .date-box > input { padding-right: 5rem; }
+html[data-panel-dates][dir="rtl"] body .date-box > input { padding-left: 3.75rem; }
+html[data-panel-dates][dir="ltr"] body .date-box > input { padding-right: 4.5rem; }
+/* A whole date is read in its box at every width: at 390px the button lay over the last digit,
+   and 1405/09/07 looked like any of ten days. */
+html[data-panel-dates][dir="rtl"] body .date-box > input[data-panel-date] { padding-left: 3.25rem; }
+@media (max-width: 47.99rem) {
+  html[dir="ltr"] .datetime { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.75rem), 1fr)); }
+}
 .date-box__open:hover { text-decoration: underline; text-underline-offset: 4px; }
 .date-box > .date-preview { grid-column: 1 / -1; }
 

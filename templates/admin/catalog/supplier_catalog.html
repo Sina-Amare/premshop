@@ -4,13 +4,13 @@
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div
-  class="supplier-page"
+  class="supplier-page"{% if request.method == "POST" %} data-posted{% endif %}
   data-offers-page
   data-supplier-page
   data-supplier-key="{{ supplier_key }}"
   {% if active_job_status %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% endif %}
 >
-  <p class="supply-back"><a href="{{ directory_url }}">{% translate "بازگشت به تأمین‌کننده‌ها" %}</a></p>
+  <p class="supply-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
   <section class="supplier-profile" aria-labelledby="supplier-page-title">
     <div class="supplier-profile__identity">
       {% if supplier_avatar_url %}
@@ -33,7 +33,7 @@
           {% if snapshot and snapshot.handle %}<li><bdi dir="ltr">{{ snapshot.handle }}</bdi></li>{% endif %}
           {% if snapshot and snapshot.external_id %}<li><bdi dir="ltr">ID: {{ snapshot.external_id }}</bdi></li>{% endif %}
           {% if snapshot and snapshot.language %}<li><bdi dir="ltr">{{ snapshot.language }}</bdi></li>{% endif %}
-          <li>{{ stats.total|panel_count }} {% translate "پیشنهاد" %}: {{ stats.in_stock|panel_count }} {% translate "موجود" %}{% translate "،" %} {{ stats.manual|panel_count }} {% translate "تحویل دستی" %}{% translate "،" %} {{ stats.out_of_stock|panel_count }} {% translate "ناموجود" %}</li>
+          <li>{% blocktranslate count number=stats.total with shown=stats.total|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}: {% blocktranslate with count=stats.in_stock|panel_count %}{{ count }} موجود{% endblocktranslate %}{% translate "،" %} {{ stats.manual|panel_count }} {% translate "تحویل دستی" %}{% translate "،" %} {{ stats.out_of_stock|panel_count }} {% translate "ناموجود" %}</li>
           {% if wallet_balance_display %}<li>{% translate "کیف پول" %}: <bdi dir="ltr">{{ wallet_balance_display }}</bdi>{% if wallet_balance_updated_at %} ({{ wallet_balance_updated_at|panel_when }}){% endif %}</li>{% endif %}
         </ul>
         {% if wallet_error_code %}<p class="supplier-profile__warning">{% if wallet_balance_display %}{% translate "آخرین بررسی کیف پول ناموفق بود و موجودی قبلی دیده می‌شود." %}{% else %}{% translate "موجودی کیف پول در دسترس نیست." %}{% endif %}</p>{% endif %}

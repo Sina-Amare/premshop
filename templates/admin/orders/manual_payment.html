@@ -12,9 +12,9 @@
   {% endif %}
   {% if unpayable %}<p role="status" class="order-now__text">{{ unpayable }}</p>
   {% elif not refund_transfer or has_refunds or form.is_bound %}
-  <form method="post" class="order-payment-form" novalidate>
+  <form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
     {% csrf_token %}{% include "admin/orders/_back.html" %}
-    {% if form.errors %}<div role="alert" class="delivery-error">{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
+    {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
     {% for field in form %}
       {% if field.name == 'refund_ids' %}<fieldset><legend data-required>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
       {% else %}<div><label for="{{ field.id_for_label }}" data-required>{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endif %}

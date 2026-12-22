@@ -306,11 +306,11 @@ window.panelMessagesAt = (place) => {
 };
 document.addEventListener('DOMContentLoaded', () => {
   const place = document.getElementById(location.hash.slice(1));
-  if (place?.matches('[data-offer],.form-section')) window.panelMessagesAt(place);
+  if (place?.matches('[data-offer],.plan-supplier,#plan-suppliers,#watch-alerts-list,.form-section,.review-queue>li')) window.panelMessagesAt(place);
 });
 
 // On a phone the tabs of a list scroll sideways, and the open one could be out of sight.
-document.addEventListener('DOMContentLoaded', () => {
+const showOpenTab = () => {
   const tabs = document.querySelector('.order-queue-tabs');
   const open = tabs?.querySelector('[aria-current="page"]');
   if (!open) return;
@@ -318,7 +318,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (tab.left < frame.left || tab.right > frame.right) {
     tabs.scrollLeft += tab.left + tab.width / 2 - (frame.left + frame.width / 2);
   }
-});
+};
+document.addEventListener('DOMContentLoaded', showOpenTab);
 
 // Orders queue live search pilot: updates tabs, counts, freshness, results/empty state, and
 // pagination together while keeping #searchbar focused and URL state in sync.
@@ -381,6 +382,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (trimmed) url.searchParams.set(input.name || 'q', trimmed);
     else url.searchParams.delete(input.name || 'q');
     url.searchParams.delete('p');
+    // Words typed anew are looked for in every order again, not in the tab the last ones were
+    // narrowed to (queue_tab in apps/orders/admin.py).
+    url.searchParams.delete('in_tab');
+    form.querySelector('input[name="in_tab"]')?.remove();
     return `${url.pathname}${url.search}`;
   };
 
@@ -401,6 +406,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     labelResultTables(document);
+    showOpenTab();
     found.textContent = document.querySelector('.list-count, .order-queue-empty > p')?.textContent.trim() || '';
   };
 
@@ -514,9 +520,12 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // A refused form comes back as a whole page that starts at its top, with the reason far below. The
-// mark is on that reason, or on the first box it is about: the reader starts there.
+// mark is on that reason, or on the first box it is about: the reader starts there. In an order's own
+// forms Django marks each refused box itself, so the first of those is where the correcting starts.
 document.addEventListener('DOMContentLoaded', () => {
-  const target = document.querySelector('[data-focus-on-load]');
+  const target =
+    document.querySelector('[data-focus-on-load]') ||
+    document.querySelector('.order-payment-form [aria-invalid="true"]');
   if (!target) return;
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: 'center' });

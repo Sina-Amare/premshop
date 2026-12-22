@@ -1,4 +1,4 @@
-{% load admin_urls i18n panel_lists %}
+{% load admin_urls fa i18n panel_lists %}
 {% comment %}
 An empty list has two different reasons, and they need different next steps: nothing has been
 recorded yet, or a search or a filter hides what is there. Unfold says "no results, reset your
@@ -13,6 +13,6 @@ filters" for both. A list may explain what will appear in it with `empty_text`.
 {% else %}
 <h2>{% translate "هنوز موردی ثبت نشده است" %}</h2>
 {% if cl.model_admin.empty_text %}<p>{{ cl.model_admin.empty_text }}</p>{% endif %}
-{% if has_add_permission and add_url %}<p><a class="order-input-action order-input-primary" href="{% add_preserved_filters add_url is_popup to_field %}">{% blocktranslate with name=cl.opts.verbose_name %}Add {{ name }}{% endblocktranslate %}</a></p>{% endif %}
+{% if has_add_permission and add_url %}<p><a class="order-input-action order-input-primary" href="{% add_preserved_filters add_url is_popup to_field %}">{% blocktranslate with name=cl.opts.verbose_name|panel_noun %}Add {{ name }}{% endblocktranslate %}</a></p>{% endif %}
 {% endif %}
 </div>

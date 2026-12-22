@@ -173,6 +173,29 @@ def test_linking_keeps_the_place_and_leads_to_the_product_and_back(open_panel: O
     expect(page.locator("#supplier-q")).to_have_value("chatgpt")
 
 
+def test_the_way_back_finds_the_place_of_a_row_that_left_the_list(open_panel: OpenPanel) -> None:
+    [plan] = _product("ChatGPT Plus", "chatgpt-plus")
+    offers = _offers(20)
+    page = open_panel(offers_url(q="chatgpt", linked="unlinked", sort="price_asc"))
+    offer, following = offers[14], offers[15]
+    row(page, offer).locator(".offer__connect").click()
+    panel_of(page, offer).locator(f'button[name="plan_id"][value="{plan.pk}"]').click()
+    expect(panel_of(page, offer).locator(".offer-panel__notice")).to_be_visible()
+    product = f"**{reverse('admin:catalog_product_change', args=[plan.product_id])}**"
+    panel_of(page, offer).locator("a", has_text="جزئیات محصول").click()
+    page.wait_for_url(product)
+    # Browser Back reloads the list, and the linked offer is no longer among the unlinked.
+    page.go_back()
+    expect(row(page, offer)).to_have_count(0)
+    page.go_forward()
+    page.wait_for_url(product)
+    page.locator(f'a[href$="#offer-{offer.pk}"]:visible').first.click()
+    page.wait_for_url(f"**#offer-{following.pk}")
+    expect(row(page, following)).to_be_in_viewport()
+    page.reload()
+    expect(row(page, following)).to_be_in_viewport()
+
+
 def test_the_panel_is_worked_from_the_keyboard(open_panel: OpenPanel) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     [offer] = _offers()
@@ -359,6 +382,36 @@ def test_a_search_moves_everything_on_the_page_that_depends_on_it(open_panel: Op
     page.go_back()
     page.wait_for_url("**?q=claude")
     assert still_here(page)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_browsers_back_lands_on_the_offer_that_was_left(
+    open_panel: OpenPanel, width: int
+) -> None:
+    # Names of different length make rows of different height, so no guess of it fits them all.
+    for index, offer in enumerate(_offers(40)):
+        offer.name = "ChatGPT Plus " + "one month private account " * (index % 5)
+        offer.save(update_fields=["name"])
+    page = open_panel(offers_url(), width=width)
+    in_view = """() => {
+        const rows = [...document.querySelectorAll('[data-offer]')];
+        const row = rows.find((node) => node.getBoundingClientRect().bottom > 200);
+        return [row.id, Math.round(row.getBoundingClientRect().top)];
+    }"""
+    page.mouse.move(width / 2, 400)
+    for _ in range(30):
+        page.mouse.wheel(0, 100)
+        page.wait_for_timeout(20)
+    page.wait_for_timeout(300)
+    offer_left, top_left = page.evaluate(in_view)
+    assert page.evaluate("() => window.scrollY") > 1500
+
+    page.goto(page.url.split("/admin/")[0] + reverse("admin:catalog_plan_changelist"))
+    page.go_back(wait_until="load")
+    page.wait_for_timeout(300)
+    offer_found, top_found = page.evaluate(in_view)
+    assert offer_found == offer_left
+    assert abs(top_found - top_left) <= 2
 
 
 def test_the_word_all_is_searched_like_any_other(open_panel: OpenPanel) -> None:

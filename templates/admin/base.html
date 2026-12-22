@@ -1,8 +1,10 @@
 {% extends 'unfold/layouts/skeleton.html' %}
 {% comment %}
-A copy of Unfold's admin/base.html with two changes, since it has no block around the content:
-the wrapper of the page's content is the <main> landmark, and the first Tab lands on a link
-that skips the menu, thirty stops long. A test pins the original (test_panel_shell.py).
+A copy of Unfold's admin/base.html with four changes, since it has no block around the content:
+the wrapper of the page's content is the <main> landmark, the path and the account above it
+are in a <header> landmark, what the last press answered is a named section between them, and
+the first Tab lands on a link that skips the menu, thirty stops long. A test pins the original
+(test_panel_shell.py).
 {% endcomment %}
 
 {% load admin_list i18n unfold %}
@@ -18,16 +20,16 @@ that skips the menu, thirty stops long. A test pins the original (test_panel_she
 
         <div id="main" class="bg-white flex flex-col grow min-w-0 dark:bg-base-900 {% element_classes 'main' %}">
             {% block header %}
-                {% include "unfold/helpers/header.html" %}
+                <header>{% include "unfold/helpers/header.html" %}</header>
             {% endblock %}
 
             {% block messages %}
                 {% if messages %}
-                    <div class="px-4">
+                    <section class="px-4" aria-label="{% translate "پیام‌ها" %}">
                         <div class="{% if not cl.model_admin.list_fullwidth and is_fullwidth != "1" %}container{% endif %} mx-auto {% element_classes 'messages' %}">
                             {% include "unfold/helpers/messages.html" %}
                         </div>
-                    </div>
+                    </section>
                 {% endif %}
             {% endblock messages %}
 

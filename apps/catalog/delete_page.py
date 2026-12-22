@@ -13,7 +13,6 @@ from typing import Any
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 from django.utils.translation import gettext
-from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.catalog.models import (
@@ -24,7 +23,7 @@ from apps.catalog.models import (
     PlanWatchState,
     Product,
 )
-from apps.core.formatting import panel_toman, to_panel_digits
+from apps.core.formatting import panel_join, panel_toman, to_panel_digits
 
 
 @dataclass(frozen=True)
@@ -110,7 +109,7 @@ class ProductDeleteMixin(DeletePageMixin):
             if count
         ]
         losses.append(
-            gettext("متن‌های صفحه هم حذف می‌شود: %(texts)s.") % {"texts": str(_("، ")).join(texts)}
+            gettext("متن‌های صفحه هم حذف می‌شود: %(texts)s.") % {"texts": panel_join(texts)}
             if texts
             else gettext("متن‌ها و تصویر محصول هم حذف می‌شود.")
         )

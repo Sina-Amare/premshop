@@ -52,6 +52,8 @@ def _changed_labels(entry: LogEntry, *, plan: Plan, of_plan: bool) -> list[str]:
     found: list[str] = []
     # History is written in the source language, whatever the panel is read in.
     with translation.override(None):
+        # A plan was once written the other way round, and those lines are still in the history.
+        names = {str(plan), f"{plan.title}، \u2068{plan.product}\u2069"}
         whole = {str(model._meta.verbose_name) for model in (ProductSpec, ProductSection)}
         for part in parts if isinstance(parts, list) else []:
             for action, about in part.items() if isinstance(part, dict) else []:
@@ -60,7 +62,7 @@ def _changed_labels(entry: LogEntry, *, plan: Plan, of_plan: bool) -> list[str]:
                     # Specs and texts are promised as a list: a new or a removed one counts too.
                     found.append(name)
                     continue
-                if action != "changed" or (name and about.get("object") != str(plan)):
+                if action != "changed" or (name and about.get("object") not in names):
                     continue
                 promised = (
                     _labels(Plan, PLAN_FIELDS)

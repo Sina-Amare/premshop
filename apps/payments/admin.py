@@ -26,6 +26,7 @@ from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
     input_jalali,
     panel_jalali,
+    panel_join,
     panel_moment,
     panel_toman,
     panel_weekday,
@@ -437,7 +438,7 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
         self, request: HttpRequest, obj: Payment, default_description: str
     ) -> PanelSearchResult:
         ref = obj.bank_ref or f"#{to_panel_digits(obj.order.order_number)}"
-        title = f"{ref} · {panel_toman(obj.amount)}"
+        title = panel_join((ref, panel_toman(obj.amount)))
         if _can_open_orders(request.user):
             link = reverse("admin:orders_order_change", args=[obj.order_id])
         else:
