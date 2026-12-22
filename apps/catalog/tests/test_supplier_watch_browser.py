@@ -84,10 +84,9 @@ def test_watch_empty_error_long_content_and_approval_flow(
     # 1. Open supplier directory and navigate via the sidebar into the empty state.
     page = open_panel(directory_url, width=width, height=900)
     if width < 1280:
-        page.goto(page.url.replace(directory_url, watch_url))
-    else:
-        page.locator(f'a[href="{watch_url}"]').first.click()
-    page.wait_for_load_state("load")
+        page.get_by_role("button", name="منو", exact=True).click()
+    page.locator(f'#nav-sidebar a[href="{watch_url}"]').click()
+    page.wait_for_url(f"**{watch_url}")
     expect(page.locator("#watch-plans-heading")).to_be_attached()
     expect(page.locator(".supply-empty")).to_be_visible()
     assert (
@@ -146,7 +145,7 @@ def test_watch_empty_error_long_content_and_approval_flow(
         page.locator(f'a[href^="{product_url}"]').first.click(no_wait_after=True)
     page.wait_for_load_state("load")
     expect(page.locator(".form-guide__plan").first).to_be_visible()
-    expect(page.locator(".plan-supply__links").first).to_be_attached()
+    expect(page.locator(".plan-supply__links").first).to_be_visible()
     assert page.evaluate("window.__xss") is None
     assert (
         page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")

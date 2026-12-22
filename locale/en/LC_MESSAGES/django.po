@@ -2180,9 +2180,6 @@ msgstr "Delivery deadlines start after the holiday"
 msgid "نزدیک‌ترین مهلت"
 msgstr "Nearest deadline"
 
-msgid "نزدیک‌ترین مهلت پس از پایان (تخمینی)"
-msgstr "Nearest deadline after the end (estimate)"
-
 msgid "حداکثر حجم تصویر ۵ مگابایت است."
 msgstr "The maximum image size is 5 MB."
 
@@ -3130,9 +3127,6 @@ msgstr "Order item status change"
 
 msgid "تغییرهای وضعیت محصول سفارش"
 msgstr "Order item status changes"
-
-msgid "رایگان"
-msgstr "Free"
 
 msgid "%(days)s روز"
 msgstr "%(days)s d"
@@ -6597,12 +6591,6 @@ msgstr "Customer's request"
 msgid "هر بار دیدن این اطلاعات در سابقه‌ی سفارش ثبت می‌شود."
 msgstr "Every view of this information is recorded in the order's history."
 
-msgid "لینک تأمین‌کننده برای این پلن ثبت نشده است."
-msgstr "This plan has no supplier link."
-
-msgid "ثبت لینک در صفحه‌ی پلن"
-msgstr "Add the link on the plan page"
-
 msgid "مشتری پس از ثبت تعویض این را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است."
 msgstr "The customer sees this on their order page once the replacement is recorded. Nothing has been recorded yet."
 
@@ -7736,9 +7724,6 @@ msgstr "Select everything on this page"
 msgid "انتخاب همه‌ی %(count)s %(name)s"
 msgstr "Select all %(count)s %(name)s"
 
-msgid "هر %(count)s %(name)s انتخاب شد"
-msgstr "All %(count)s %(name)s are selected"
-
 msgid "ترتیب عوض شده و هنوز ذخیره نشده است."
 msgstr "The order has changed and is not saved yet."
 
@@ -8583,3 +8568,50 @@ msgstr "Saved discounted price: %(promo)s"
 
 msgid "این تخفیف شروع نشده یا تمام شده است و مشتری آن را نمی‌بیند. شروع و پایان آن را در «ویرایش پلن» تنظیم کنید."
 msgstr "This discount has not started or has ended, so customers do not see it. Set its start and end in “Edit plan”."
+
+msgid "%(rows)s ردیف ناقص از زمان باز کردن فرم در جای دیگری اضافه شده و اینجا نیست. محصول را با وضعیت «%(status)s» ذخیره کنید و صفحه‌اش را دوباره باز کنید تا موارد ناقص را کامل کنید."
+msgstr "Incomplete rows added elsewhere since you opened this form: %(rows)s. They are not shown here. Save the product as “%(status)s”, then open its page again to complete them."
+
+msgid "این محصول در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، وضعیت آن را «پیش‌نویس» کنید تا از سایت برداشته شود."
+msgstr "This product is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, set its status to “Draft” to take it off the site."
+
+msgid "این پلن در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، «موجود» را در صفحه‌ی پلن خاموش کنید."
+msgstr "This plan is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, switch “Available” off on the plan's page."
+
+msgid "همه‌ی %(count)s %(name)s انتخاب شد"
+msgstr "All %(count)s %(name)s are selected"
+
+msgctxt "one order"
+msgid "بازپرداخت در انتظار واریز"
+msgstr "Refund waiting for transfer"
+
+msgctxt "one order"
+msgid "واریز بازپرداخت"
+msgstr "Transfer the refund"
+
+msgid "محل خرید این محصول را از مدیر فروشگاه بپرسید."
+msgstr "Ask the shop's manager where to buy this product."
+
+msgid "خلاصه به‌روز نشد. اتصال اینترنت را بررسی کنید. اگر از پنل خارج شده‌اید، وارد شوید و این صفحه را دوباره باز کنید."
+msgstr "The summary could not be updated. Check your internet connection. If you have been signed out of the panel, sign in and open this page again."
+
+msgid "نزدیک‌ترین مهلت پس از پایان (برآورد)"
+msgstr "Nearest deadline after the end (estimate)"
+
+msgid "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت تأمینی را که نوشته‌اید دوباره ببینید و اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+msgstr "The customer pays less than today's supply price (%(cost)s). Look at the supply price you wrote again and, if it is right, tick the box under the prices."
+
+msgid "قیمت تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (%(cost)s) است. آن را بیشتر کنید، یا اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+msgstr "The price of the scheduled discount is below the supply price (%(cost)s). Raise it or, if it is right, tick the box under the prices."
+
+msgid "فهرست تأمین‌کننده‌ی اصلی بیش از %(minutes)s دقیقه پیش گرفته شده است، پس قیمت تأمین زیر از تأمین‌کننده‌ی جایگزین است."
+msgstr "The main supplier's list was fetched more than %(minutes)s minutes ago, so the supply price below is the backup supplier's."
+
+msgid "پاسخ درستی از سرور نرسید و فهرست زیر تغییر نکرده است."
+msgstr "The server did not answer properly, and the list below has not changed."
+
+msgid "می‌دانم که این قیمت کمتر از قیمت تأمین امروز است."
+msgstr "I know this price is below today's supply price."
+
+msgid "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت را بیشتر کنید، یا اگر با همین قیمت می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+msgstr "The customer pays less than today's supply price (%(cost)s). Raise the price or, if you do sell at this price, tick the box under the prices."

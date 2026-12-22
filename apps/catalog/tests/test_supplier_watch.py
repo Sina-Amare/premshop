@@ -1001,18 +1001,47 @@ def test_a_number_of_thousands_of_digits_is_refused_and_breaks_nothing(
 ) -> None:
     # Python raises on such a number, which used to reach the operator as a broken page.
     endless = "9" * 5000
+    supplier_feed.save_shared_usdt_rate(290_000)
     plan = _make_plan(slug="endless")
+    _, item = _make_supplier_and_item()
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
     client.force_login(owner_user)
-    page = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
     for name in ("ref_link", "linked"):
-        assert client.get(page, {name: endless}).status_code == 200
-    approve = reverse(
-        "admin:catalog_product_supplier_watch_plan_approve", kwargs={"plan_id": plan.pk}
-    )
-    assert client.post(approve, {"ref_link_id": endless}).status_code < 500
+        assert client.get(plan_url, {name: endless}).status_code == 200
+    page = client.get(plan_url)
+    # The supplier's id only chooses which one a refused page shows again, so an endless one
+    # does not stop a right price. The same form is refused when the price itself is endless.
+    form = {
+        "approval_token": page.context["approval_token"],
+        "ref_link_id": endless,
+        "new_cost_price": "1977800",
+        "new_sale_price": "3850000",
+        "promo_action": "keep",
+    }
+    approve = page.context["approve_url"]
+    refused = client.post(approve, {**form, "new_cost_price": endless})
+    assert refused.status_code == 400
+    assert refused.context["approval_error"] == "مبلغ را به تومان و بدون اعشار وارد کنید."
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (2_000_000, 3_800_000)
+    assert client.post(approve, form).status_code == 302
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (1_977_800, 3_850_000)
     settings_url = reverse("admin:catalog_product_supplier_watch_settings")
-    answer = client.post(settings_url, {"watch_interval_minutes": endless})
-    assert answer.status_code < 500
+    interval = supplier_watch.get_watch_settings().watch_interval_minutes
+    # The other two boxes are right, so the endless number is the only reason to refuse.
+    answer = client.post(
+        settings_url,
+        {
+            "watch_interval_minutes": endless,
+            "price_alert_threshold_percent": "10",
+            "price_drop_alert_threshold_percent": "10",
+        },
+    )
+    assert answer.status_code == 400
+    assert supplier_watch.get_watch_settings().watch_interval_minutes == interval
 
 
 @pytest.mark.django_db

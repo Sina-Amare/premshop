@@ -109,7 +109,6 @@ def test_the_payment_pages_name_a_staff_member_who_has_only_a_number(client, buy
     from django.urls import reverse
 
     from apps.accounts.models import User
-    from apps.core.formatting import to_latin_digits
 
     staff = User.objects.create_superuser(phone="09125550001")
     order, _ = paid_order(buyer, staff, [OrderLine(plan, 1)])
@@ -120,8 +119,7 @@ def test_the_payment_pages_name_a_staff_member_who_has_only_a_number(client, buy
         reverse("admin:orders_order_change", args=[order.pk]),
         reverse("admin:orders_order_reconciliation"),
     ):
-        # Whichever digits the page writes a number in.
-        assert "09125550001" in to_latin_digits(client.get(url).content.decode()), url
+        assert "۰۹۱۲۵۵۵۰۰۰۱" in client.get(url).content.decode(), url
 
 
 @pytest.mark.parametrize("name", ["report", "reconciliation"])
