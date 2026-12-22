@@ -595,7 +595,7 @@ def test_missing_offers_plans_and_links_are_answered_without_an_error_page(
 @pytest.mark.parametrize(
     ("state", "shown"),
     [
-        ({"last_error_code": "upstream_error"}, "تأییدنشده (خطای آخرین بروزرسانی)"),
+        ({"last_error_code": "upstream_error"}, "تأییدنشده (خطای آخرین به‌روزرسانی)"),
         ({"fetched_at": "old"}, "قدیمی"),
         ({}, ""),
     ],
@@ -756,7 +756,7 @@ def test_the_suppliers_own_text_never_becomes_markup(
     item = _offer(
         "<img src=x onerror=alert(1)>",
         name="<script>alert(1)</script> ChatGPT",
-        description="</div><script>alert(2)</script> Гарантия 28 дней 🎁",
+        description="</div><script>alert(2)</script> Гарантия 28 дней \N{WRAPPED PRESENT}",
     )
     SupplierSnapshot.objects.update(display_name="<b>Shop</b> & Co")
     supplier_watch.add_plan_link(plan.pk, item.pk)
@@ -770,7 +770,7 @@ def test_the_suppliers_own_text_never_becomes_markup(
         html = body(client.get(url, headers=headers))
         for payload in ("<script>alert", "<img src=x", "<b>Shop"):
             assert payload not in html, (url, payload)
-    assert "Гарантия 28 дней 🎁" in body(client.get(offer_url(item)))
+    assert "Гарантия 28 дней \N{WRAPPED PRESENT}" in body(client.get(offer_url(item)))
 
 
 def test_the_english_side_reads_left_to_right_with_latin_digits(

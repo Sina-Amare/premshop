@@ -2481,7 +2481,7 @@ class TestMultiSupplierPanelViews:
         ids_p2 = {it["product_id"] for it in p2.context["offers"]}
         assert ids_p1.isdisjoint(ids_p2)
         assert len(ids_p1 | ids_p2) == 65
-        assert "تأییدنشده (خطای آخرین بروزرسانی)" in p1.content.decode()
+        assert "تأییدنشده (خطای آخرین به‌روزرسانی)" in p1.content.decode()
 
 
 class TestExpandedCategoriesAndMigration:

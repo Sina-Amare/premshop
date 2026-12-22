@@ -4,7 +4,7 @@
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page">
-  <p class="supply-lead">{% translate "هر بروزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌مانند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است." %}</p>
+  <p class="supply-lead">{% translate "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌مانند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است." %}</p>
 
   <form method="get" action="{{ base_url }}" class="offer-toolbar" role="search">
     {% if filters.product_id %}<input type="hidden" name="product_id" value="{{ filters.product_id }}">{% endif %}

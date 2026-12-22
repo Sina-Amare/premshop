@@ -16,14 +16,14 @@
     </p>
     <div class="supply-head__actions">
       {% if has_active_jobs %}
-        <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">{% if batch_summary %}{% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}{% else %}{% translate "بروزرسانی در حال اجرا" %}{% endif %}</span>
+        <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">{% if batch_summary %}{% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال به‌روزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}{% else %}{% translate "به‌روزرسانی در حال اجرا" %}{% endif %}</span>
         <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
       {% endif %}
       {% include "admin/catalog/_supply_rate.html" %}
       <form method="post" action="{{ refresh_all_url }}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ list_url }}" data-list-url>
-        <button type="submit" class="supplier-btn supplier-btn--secondary"{% if not configured_count %} disabled{% endif %}>{% translate "بروزرسانی همه" %}</button>
+        <button type="submit" class="supplier-btn supplier-btn--secondary"{% if not configured_count %} disabled{% endif %}>{% translate "به‌روزرسانی همه" %}</button>
       </form>
     </div>
   </div>

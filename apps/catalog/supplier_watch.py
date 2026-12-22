@@ -101,7 +101,7 @@ READING_TONES: dict[str, str] = {
 }
 
 USABILITY_REASON_LABELS: dict[str, Any] = {
-    "catalog_unverified": _("آخرین بروزرسانی تأمین‌کننده ناموفق بوده است."),
+    "catalog_unverified": _("آخرین به‌روزرسانی تأمین‌کننده ناموفق بوده است."),
     "catalog_stale": _("فهرست تأمین‌کننده قدیمی شده است."),
     "catalog_never_fetched": _("فهرست این تأمین‌کننده هنوز دریافت نشده است."),
     "offer_inactive": _("این پیشنهاد از فهرست تأمین‌کننده حذف شده است."),
@@ -1369,11 +1369,11 @@ def evaluate_supplier_after_refresh(
             )
         if was_alerted and has_active_monitored_plan:
             ep = int((prev_failed_at or finished).timestamp())
-            title = f"رفع خطای بروزرسانی تأمین‌کننده: {supplier.label}"
+            title = f"رفع خطای به‌روزرسانی تأمین‌کننده: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
-                    f"فهرست با {formatting.to_persian_digits(supplier.item_count)} پیشنهاد بروزرسانی شد."
+                    f"فهرست با {formatting.to_persian_digits(supplier.item_count)} پیشنهاد به‌روزرسانی شد."
                 ],
                 panel_url=_watch_overview_url(),
             )
@@ -1411,7 +1411,7 @@ def evaluate_supplier_after_refresh(
         )
         if should_alert:
             ep = int(supplier.first_failed_at.timestamp())
-            title = f"خطای پیاپی بروزرسانی تأمین‌کننده: {supplier.label}"
+            title = f"خطای پیاپی به‌روزرسانی تأمین‌کننده: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
@@ -2149,7 +2149,7 @@ def apply_supplier_price_approval(
         if link_eval.reading.freshness == "stale":
             raise StaleApprovalError(
                 "quote_stale",
-                gettext("اطلاعات قیمت تأمین‌کننده قدیمی شده است. ابتدا فهرست را بروزرسانی کنید."),
+                gettext("اطلاعات قیمت تأمین‌کننده قدیمی شده است. ابتدا فهرست را به‌روزرسانی کنید."),
             )
         if link_eval.verification_status != "verified":
             raise StaleApprovalError(

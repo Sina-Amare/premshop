@@ -187,9 +187,10 @@ def test_every_persian_string_in_the_panel_has_its_english():
 
 def test_the_english_never_carries_a_persian_word_of_its_own():
     """Quoted Persian is allowed: the aliases hint shows what customers type,
-    and the delivery hints quote the sentence the shop prints."""
+    the delivery hints quote the sentence the shop prints, and the usage notes hint
+    quotes the words that leave the note out."""
     english = compile_messages().parse_po(ROOT / "locale" / "en" / "LC_MESSAGES" / "django.po")
-    quoted = ("چت جی‌پی‌تی", "را می‌پرسیم", "تا … ساعت")
+    quoted = ("چت جی‌پی‌تی", "را می‌پرسیم", "تا … ساعت", "موضوعیت ندارد")
 
     leaks = [
         f"{msgid} -> {msgstr}"

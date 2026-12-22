@@ -122,7 +122,7 @@ STOCK_TONES: dict[str, str] = {
 FRESHNESS_LABELS: dict[str, Any] = {
     "fresh": _("به‌روز"),
     "stale": _("قدیمی (بیش از ۶ ساعت)"),
-    "unverified": _("تأییدنشده (خطای آخرین بروزرسانی)"),
+    "unverified": _("تأییدنشده (خطای آخرین به‌روزرسانی)"),
     "never": _("دریافت‌نشده"),
 }
 FRESHNESS_TONES: dict[str, str] = {
@@ -145,10 +145,10 @@ CHANGE_TONES: dict[str, str] = {
 }
 
 JOB_STATUS_LABELS: dict[str, Any] = {
-    "queued": _("در صف بروزرسانی"),
+    "queued": _("در صف به‌روزرسانی"),
     "running": _("در حال دریافت فهرست"),
-    "succeeded": _("بروزرسانی انجام شد"),
-    "failed": _("بروزرسانی ناموفق"),
+    "succeeded": _("به‌روزرسانی انجام شد"),
+    "failed": _("به‌روزرسانی ناموفق"),
 }
 
 
@@ -263,7 +263,7 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "currency": gettext("تومان"),
         "invalidRate": gettext("نرخ تتر را فقط با عدد صحیح وارد کنید، مانند ۹۵,۰۰۰ یا ۹۵۰۰۰."),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
-        "batchProgressPattern": gettext("در حال بروزرسانی · %(done)s از %(total)s انجام شد"),
+        "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
         "pollErrorText": gettext("بررسی خودکار وضعیت متوقف شد."),
         "pickerAllLabel": gettext("همه"),
         "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
@@ -278,12 +278,12 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "copyLabel": gettext("کپی شناسه"),
         "copySummaryLabel": gettext("کپی خلاصه"),
         "retryLabel": gettext("تلاش مجدد"),
-        "refreshLabel": gettext("بروزرسانی"),
-        "retryDoneMessage": gettext("بروزرسانی انجام شد."),
+        "refreshLabel": gettext("به‌روزرسانی"),
+        "retryDoneMessage": gettext("به‌روزرسانی انجام شد."),
         "retryFailedMessage": gettext(
             "تلاش مجدد ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شوند."
         ),
-        "retryNetworkError": gettext("ارتباط با سرور برای شروع بروزرسانی برقرار نشد."),
+        "retryNetworkError": gettext("ارتباط با سرور برای شروع به‌روزرسانی برقرار نشد."),
         "retryReadyHint": gettext("پیشنهادهای قبلی همچنان نمایش داده می‌شوند."),
         "walletFailedLabel": gettext("آخرین بررسی ناموفق (موجودی قبلی)"),
         "walletUnavailableLabel": gettext("در دسترس نیست"),
@@ -443,7 +443,7 @@ DIRECTORY_SORTS: tuple[tuple[str, Any], ...] = (
     ("default", _("مشکل‌دارها اول")),
     ("name", _("نام")),
     ("items_desc", _("بیشترین پیشنهاد")),
-    ("recent", _("جدیدترین بروزرسانی")),
+    ("recent", _("جدیدترین به‌روزرسانی")),
 )
 _DIR_SORT_KEYS = {key for key, _label in DIRECTORY_SORTS}
 # The order of «مشکل‌دارها اول»; the script on the page reads the rank from each row.
@@ -586,7 +586,7 @@ def _supplier_recovery_meta(
         next_action_label = (
             str(_("تلاش مجدد"))
             if snapshot.last_error_code or snapshot.fetched_at is None
-            else str(_("بروزرسانی"))
+            else str(_("به‌روزرسانی"))
         )
         next_action_hint = gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر.") % {
             "seconds": formatting.to_panel_digits(wait_seconds)
@@ -605,7 +605,7 @@ def _supplier_recovery_meta(
     else:
         recovery_kind = "ok"
         next_action_kind = "refresh"
-        next_action_label = str(_("بروزرسانی"))
+        next_action_label = str(_("به‌روزرسانی"))
         next_action_hint = ""
 
     return {
@@ -930,7 +930,7 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
     if queued:
         messages.success(
             request,
-            gettext("بروزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            gettext("به‌روزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
             % {"count": formatting.to_panel_digits(len(queued))},
         )
     if skipped:
@@ -1179,7 +1179,7 @@ def supplier_refresh_one_view(
 
     messages.success(
         request,
-        gettext("بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+        gettext("به‌روزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
     )
     return redirect(target)
 
@@ -1324,7 +1324,7 @@ def supplier_catalog_view(
                 if job.status == SupplierRefreshJob.Status.SUCCEEDED:
                     messages.success(
                         request,
-                        gettext("فهرست تأمین‌کننده با %(count)s محصول بروزرسانی شد.")
+                        gettext("فهرست تأمین‌کننده با %(count)s محصول به‌روزرسانی شد.")
                         % {"count": job.item_count},
                     )
                 elif job.status == SupplierRefreshJob.Status.FAILED:
@@ -1335,7 +1335,7 @@ def supplier_catalog_view(
                 else:
                     messages.success(
                         request,
-                        _("درخواست بروزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."),
+                        _("درخواست به‌روزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."),
                     )
             return _redirect_with_filters(request, supplier_key=supplier_key)
         if action == "save_rate":

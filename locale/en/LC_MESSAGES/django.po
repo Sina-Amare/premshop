@@ -3219,7 +3219,7 @@ msgstr "Apply filters"
 msgid "انتخاب مدت اسلات"
 msgstr "Slot duration selection"
 
-msgid "انقضای نشانه‌ی بروزرسانی"
+msgid "انقضای نشانه‌ی به‌روزرسانی"
 msgstr "Refresh token expiry"
 
 msgid "ایمیل و شماره‌ی OTP"
@@ -3249,16 +3249,16 @@ msgstr "Configure the supplier URL and API key on the server to enable refreshes
 msgid "برنامه‌نویسی، آموزش و بهره‌وری"
 msgstr "Coding, study and productivity"
 
-msgid "بروزرسانی دیگری در حال اجرا است. چند ثانیه دیگر صفحه را ببینید."
+msgid "به‌روزرسانی دیگری در حال اجرا است. چند ثانیه دیگر صفحه را ببینید."
 msgstr "Another refresh is already running. Reload in a few seconds."
 
-msgid "بروزرسانی فهرست"
+msgid "به‌روزرسانی فهرست"
 msgstr "Refresh catalog"
 
 msgid "بستن همه‌ی بخش‌ها"
 msgstr "Collapse all sections"
 
-msgid "به‌تازگی درخواست بروزرسانی فرستاده شده است. چند ثانیه صبر کنید."
+msgid "به‌تازگی درخواست به‌روزرسانی فرستاده شده است. چند ثانیه صبر کنید."
 msgstr "A refresh ran just now. Wait a few seconds before trying again."
 
 msgid "بیشترین فروش"
@@ -3345,7 +3345,7 @@ msgstr "Last successful fetch time"
 msgid "زمان انتظار"
 msgstr "Wait"
 
-msgid "زمان بروزرسانی تمام شد و نتیجه ذخیره نشد. دوباره امتحان کنید."
+msgid "زمان به‌روزرسانی تمام شد و نتیجه ذخیره نشد. دوباره امتحان کنید."
 msgstr "The refresh claim expired before saving. Try again."
 
 msgid "ساختار داده‌ی تأمین‌کننده معتبر نبود و نسخه‌ی قبلی نگه داشته شد."
@@ -3373,7 +3373,7 @@ msgid "فهرست تأمین‌کننده"
 msgstr "Supplier catalog"
 
 #, python-format
-msgid "فهرست تأمین‌کننده با %(count)s محصول بروزرسانی شد."
+msgid "فهرست تأمین‌کننده با %(count)s محصول به‌روزرسانی شد."
 msgstr "Supplier catalog updated with %(count)s items."
 
 msgid "فهرست دریافتی خالی بود، بنابراین نسخه‌ی قبلی نگه داشته شد."
@@ -3455,7 +3455,7 @@ msgstr "Toman per USD rate for estimating supplier cost"
 msgid "نسخه‌ی قبلی همچنان نمایش داده می‌شود"
 msgstr "The previous snapshot is still shown"
 
-msgid "نشانه‌ی بروزرسانی"
+msgid "نشانه‌ی به‌روزرسانی"
 msgstr "Refresh token"
 
 #, python-format
@@ -3483,7 +3483,7 @@ msgstr "All warranty states"
 msgid "هنوز فهرستی دریافت نشده است"
 msgstr "No snapshot fetched yet"
 
-msgid "هنوز محصولی ذخیره نشده است. برای دریافت فهرست، دکمه‌ی بروزرسانی فهرست را بزنید."
+msgid "هنوز محصولی ذخیره نشده است. برای دریافت فهرست، دکمه‌ی به‌روزرسانی فهرست را بزنید."
 msgstr "No products are cached yet. Click Refresh catalog to fetch the list."
 
 msgid "هوش مصنوعی ویدیو، تصویر و صدا"
@@ -3650,7 +3650,7 @@ msgstr "%(field)s is too long."
 msgid "کلید تأمین‌کننده باید فقط شامل حروف انگلیسی و عدد باشد."
 msgstr "Supplier key must contain only Latin letters and digits."
 
-msgid "تأیید کاهش زیاد باطل شده است. اگر هنوز لازم است، دوباره بروزرسانی کنید."
+msgid "تأیید کاهش زیاد باطل شده است. اگر هنوز لازم است، دوباره به‌روزرسانی کنید."
 msgstr "That large-drop confirmation is no longer valid. Refresh again if you still need it."
 
 msgid "۲۸ روز و بیشتر"
@@ -4077,7 +4077,7 @@ msgstr "First seen"
 msgid "این اتصال‌ها در تنظیمات سرور ثبت شده‌اند و هنوز فهرست اولیه‌شان دریافت نشده است:"
 msgstr "These connections are configured on the server and have not fetched their initial catalog yet:"
 
-msgid "این فهرست همه‌ی پیشنهادهای تأمین‌کننده‌ها را بر اساس قیمت مرتب می‌کند (محصول‌های مشابه بین فروشگاه‌ها ادغام نشده‌اند). موجودی تأییدشده‌ی به‌روز (کمتر از ۶ ساعت و بدون خطای بروزرسانی) در بالاترین رده قرار می‌گیرد."
+msgid "این فهرست همه‌ی پیشنهادهای تأمین‌کننده‌ها را بر اساس قیمت مرتب می‌کند (محصول‌های مشابه بین فروشگاه‌ها ادغام نشده‌اند). موجودی تأییدشده‌ی به‌روز (کمتر از ۶ ساعت و بدون خطای به‌روزرسانی) در بالاترین رده قرار می‌گیرد."
 msgstr "This list sorts all supplier offers by price (similar products across shops are not merged). Fresh verified stock (under 6 hours old with no refresh error) ranks first."
 
 msgid "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود و با تایپ عدد تخمین دلاری/تتری در لحظه به‌روز می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
@@ -4107,28 +4107,25 @@ msgstr "Supplier sections"
 msgid "برای دریافت خودکار، تنظیمات تأمین‌کننده‌ها را در فایل محیطی سرور ثبت کنید."
 msgstr "Configure supplier credentials in the server environment file to enable refreshes."
 
-msgid "بروزرسانی"
-msgstr "Refresh"
-
-msgid "بروزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgid "به‌روزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد."
 msgstr "Queued background refresh for %(count)s suppliers."
 
-msgid "بروزرسانی انجام شد"
+msgid "به‌روزرسانی انجام شد"
 msgstr "Refresh completed"
 
-msgid "بروزرسانی در حال اجرا"
+msgid "به‌روزرسانی در حال اجرا"
 msgstr "Refresh in progress"
 
-msgid "بروزرسانی ناموفق"
+msgid "به‌روزرسانی ناموفق"
 msgstr "Refresh failed"
 
-msgid "بروزرسانی همه‌ی متصل‌ها"
+msgid "به‌روزرسانی همه‌ی متصل‌ها"
 msgstr "Refresh all connected"
 
 msgid "برچسب مدت"
 msgstr "Duration label"
 
-msgid "تأییدنشده (خطای آخرین بروزرسانی)"
+msgid "تأییدنشده (خطای آخرین به‌روزرسانی)"
 msgstr "Unverified (last refresh failed)"
 
 msgid "ترتیب تأمین‌کننده"
@@ -4149,7 +4146,7 @@ msgstr "Currency changed"
 msgid "تغییر پیشنهاد تأمین‌کننده"
 msgstr "Supplier offer change"
 
-msgid "تغییرات آخرین بروزرسانی"
+msgid "تغییرات آخرین به‌روزرسانی"
 msgstr "Changes from last refresh"
 
 msgid "تغییرات اخیر"
@@ -4200,16 +4197,16 @@ msgstr "Fetching catalog"
 msgid "در صف"
 msgstr "Queued"
 
-msgid "در صف بروزرسانی"
+msgid "در صف به‌روزرسانی"
 msgstr "Queued for refresh"
 
-msgid "درخواست بروزرسانی تأمین‌کننده"
+msgid "درخواست به‌روزرسانی تأمین‌کننده"
 msgstr "Supplier refresh job"
 
-msgid "درخواست بروزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."
+msgid "درخواست به‌روزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."
 msgstr "Refresh request queued in the background and will apply shortly."
 
-msgid "درخواست‌های بروزرسانی تأمین‌کننده"
+msgid "درخواست‌های به‌روزرسانی تأمین‌کننده"
 msgstr "Supplier refresh jobs"
 
 msgid "دریافت‌نشده"
@@ -4284,7 +4281,7 @@ msgstr "Category ID"
 msgid "شناسه‌ی محصول"
 msgstr "Product ID"
 
-msgid "صف بروزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."
+msgid "صف به‌روزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."
 msgstr "The refresh queue is unavailable. Try again in a moment."
 
 msgid "صفحه‌بندی نتایج"
@@ -4401,7 +4398,7 @@ msgstr "Change type"
 msgid "نوع دسترسی"
 msgstr "Access type"
 
-msgid "هر تأمین‌کننده را باز کنید تا فهرست محصول‌هایش را ببینید، یا از بخش همه‌ی پیشنهادها همه را کنار هم بررسی کنید. بروزرسانی‌ها در صف جداگانه‌ی پس‌زمینه اجرا می‌شوند."
+msgid "هر تأمین‌کننده را باز کنید تا فهرست محصول‌هایش را ببینید، یا از بخش همه‌ی پیشنهادها همه را کنار هم بررسی کنید. به‌روزرسانی‌ها در صف جداگانه‌ی پس‌زمینه اجرا می‌شوند."
 msgstr "Open any supplier to browse its catalog, or switch to All Offers to compare items side by side. Refreshes run on an isolated background queue."
 
 msgid "همه‌ی تغییرات"
@@ -4437,7 +4434,7 @@ msgstr "Wallet currency"
 msgid "واحد کیف پول دوم"
 msgstr "Secondary wallet currency"
 
-msgid "پردازشگر بروزرسانی ناتمام متوقف شد. دوباره امتحان کنید."
+msgid "پردازشگر به‌روزرسانی ناتمام متوقف شد. دوباره امتحان کنید."
 msgstr "The refresh worker stopped before finishing. Try again."
 
 msgid "پیشنهاد"
@@ -4482,7 +4479,7 @@ msgstr "Last check failed (cached balance)"
 msgid "آخرین بررسی کیف پول ناموفق"
 msgstr "Last wallet check failed"
 
-msgid "بروزرسانی کیف پول"
+msgid "به‌روزرسانی کیف پول"
 msgstr "Wallet updated"
 
 msgid "تنظیمات اتصال این تأمین‌کننده معتبر نیست."
@@ -4515,7 +4512,7 @@ msgstr "Gaming and gift cards"
 msgid "تأیید هویت و دانشجویی"
 msgstr "Verification and student"
 
-msgid "بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgid "به‌روزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."
 msgstr "Supplier refresh queued in the background."
 
 msgid "تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."
@@ -4529,7 +4526,7 @@ msgstr "Queued retries for %(count)s suppliers in the background."
 msgid "%(count)s انتخاب‌شده"
 msgstr "%(count)s selected"
 
-msgid "آخرین بروزرسانی"
+msgid "آخرین به‌روزرسانی"
 msgstr "Last updated"
 
 msgid "انتخاب همه‌ی نمایش‌داده‌شده‌ها"
@@ -4553,7 +4550,7 @@ msgstr "Retry failed"
 msgid "جدول تأمین‌کننده‌ها"
 msgstr "Suppliers table"
 
-msgid "جدیدترین بروزرسانی"
+msgid "جدیدترین به‌روزرسانی"
 msgstr "Most recently updated"
 
 msgid "جستجو و فیلتر تأمین‌کننده‌ها"
@@ -4581,7 +4578,7 @@ msgid "خلاصه‌ی وضعیت تأمین‌کننده‌ها"
 msgstr "Supplier status overview"
 
 #, python-format
-msgid "در حال بروزرسانی · %(done)s از %(total)s انجام شد"
+msgid "در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"
 msgstr "Refreshing · %(done)s of %(total)s done"
 
 msgid "بررسی خودکار وضعیت متوقف شد."
@@ -4660,7 +4657,7 @@ msgstr "Previous section"
 msgid "اتصال تلگرام"
 msgstr "Telegram link"
 
-msgid "ارتباط با سرور برای شروع بروزرسانی برقرار نشد."
+msgid "ارتباط با سرور برای شروع به‌روزرسانی برقرار نشد."
 msgstr "Could not reach the server to start the refresh."
 
 msgid "امکان تلاش مجدد از %(when)s"
@@ -4675,7 +4672,7 @@ msgstr "Open the secure support-identifier lookup form"
 msgid "بررسی و تأیید کاهش"
 msgstr "Review and confirm drop"
 
-msgid "بروزرسانی انجام شد."
+msgid "به‌روزرسانی انجام شد."
 msgstr "Refresh completed."
 
 msgid "تلاش مجدد"
@@ -4729,7 +4726,7 @@ msgstr "%(val)s%% off with %(min_amt)s minimum cart (a multi-item cart can reduc
 msgid "آخرین بررسی قیمت"
 msgstr "Last price review"
 
-msgid "آخرین بروزرسانی تأمین‌کننده ناموفق بوده است."
+msgid "آخرین به‌روزرسانی تأمین‌کننده ناموفق بوده است."
 msgstr "The latest supplier refresh failed."
 
 msgid "آخرین خطا"
@@ -4897,7 +4894,7 @@ msgstr "Review & pricing"
 msgid "بررسی‌شده"
 msgstr "Acknowledged"
 
-msgid "بروزرسانی تأمین‌کننده"
+msgid "به‌روزرسانی تأمین‌کننده"
 msgstr "Refresh supplier"
 
 msgid "بی‌صدا"
@@ -5029,7 +5026,7 @@ msgstr "Consecutive catalog failures"
 msgid "خطای بررسی کیف پول"
 msgstr "Wallet check failed"
 
-msgid "خطای پیاپی بروزرسانی تأمین‌کننده"
+msgid "خطای پیاپی به‌روزرسانی تأمین‌کننده"
 msgstr "Repeated supplier refresh failure"
 
 msgid "خطای کیف پول"
@@ -5044,7 +5041,7 @@ msgstr "Manual"
 msgid "ذخیره‌ی تنظیمات پایش"
 msgstr "Save watch settings"
 
-msgid "رفع خطای بروزرسانی تأمین‌کننده"
+msgid "رفع خطای به‌روزرسانی تأمین‌کننده"
 msgstr "Supplier refresh recovered"
 
 msgid "زمان اعتبار فرم تأیید قیمت تمام شده است. صفحه را دوباره بارگذاری کنید."
@@ -5227,7 +5224,7 @@ msgstr "\"%(field)s\" must be a number between %(low)s and %(high)s."
 msgid "مقدار تخفیف (سبد ۱ عددی)"
 msgstr "Discount amount (1-unit cart)"
 
-msgid "منشأ بروزرسانی"
+msgid "منشأ به‌روزرسانی"
 msgstr "Refresh trigger"
 
 msgid "موجود · تأییدشده"
@@ -5242,7 +5239,7 @@ msgstr "Confirmed out of stock"
 msgid "نرخ مشترک تتر از زمان باز کردن فرم تغییر کرده است. اعداد جدید را ببینید."
 msgstr "The shared USDT rate changed since the form was opened. Review the new figures."
 
-msgid "اطلاعات قیمت تأمین‌کننده قدیمی شده است. ابتدا فهرست را بروزرسانی کنید."
+msgid "اطلاعات قیمت تأمین‌کننده قدیمی شده است. ابتدا فهرست را به‌روزرسانی کنید."
 msgstr "The supplier price reading is stale. Refresh the catalog first."
 
 msgid "نوع تحویل و اطلاعات"
@@ -5377,7 +5374,7 @@ msgstr "Scheduled watch enabled."
 msgid "پایش زمان‌بندی‌شده متوقف"
 msgstr "Scheduled watch paused"
 
-msgid "پایش زمان‌بندی‌شده متوقف شد. بروزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شوند و هشدارهای ثبت‌شده همچنان ارسال می‌شوند."
+msgid "پایش زمان‌بندی‌شده متوقف شد. به‌روزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شوند و هشدارهای ثبت‌شده همچنان ارسال می‌شوند."
 msgstr "Scheduled watch paused. Queued scheduled refreshes will be cancelled while pending alerts continue delivering."
 
 msgid "پایش زمان‌بندی‌شده متوقف شده بود و این درخواست لغو شد."
@@ -5527,7 +5524,7 @@ msgstr "Review details and confirm this supplier"
 msgid "بررسی و مدیریت تأمین"
 msgstr "Review & manage supply"
 
-msgid "بروزرسانی و تأیید قیمت پلن"
+msgid "به‌روزرسانی و تأیید قیمت پلن"
 msgstr "Update and approve plan price"
 
 msgid "به‌تازگی اضافه شد"
@@ -5725,7 +5722,7 @@ msgstr "Which plan in the shop is this offer for?"
 msgid "بدون تأمین‌کننده"
 msgstr "No supplier"
 
-msgid "بروزرسانی همه"
+msgid "به‌روزرسانی همه"
 msgstr "Refresh all"
 
 msgid "برگشت به پیشنهادها"
@@ -5875,10 +5872,10 @@ msgstr "The match between this offer and the plan is approved."
 msgid "هم‌مدت با پیشنهاد"
 msgstr "Same length as the offer"
 
-msgid "هنوز پیشنهادی از این تأمین‌کننده دریافت نشده است. با «بروزرسانی فهرست»، پیشنهادها اینجا دیده می‌شوند."
+msgid "هنوز پیشنهادی از این تأمین‌کننده دریافت نشده است. با «به‌روزرسانی فهرست»، پیشنهادها اینجا دیده می‌شوند."
 msgstr "No offers have been fetched from this supplier yet. Refresh the list to see them here."
 
-msgid "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از بروزرسانی، پیشنهادها اینجا دیده می‌شوند."
+msgid "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از به‌روزرسانی، پیشنهادها اینجا دیده می‌شوند."
 msgstr "No offers have been fetched from the suppliers yet. They appear here after a refresh."
 
 msgid "و %(num)s پلن دیگر"
@@ -7141,7 +7138,7 @@ msgstr "View offers"
 msgid "%(available)s از %(total)s"
 msgstr "%(available)s of %(total)s"
 
-msgid "هر بروزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌مانند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است."
+msgid "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌مانند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است."
 msgstr "Each refresh is compared with the same supplier's previous list, and the differences stay here for 90 days. A supplier's first fetch is the starting point."
 
 msgid "جستجو در تغییرات"
@@ -7539,3 +7536,27 @@ msgstr "API key"
 
 msgid "%(suppliers)s تأمین‌کننده دارد"
 msgstr "Suppliers: %(suppliers)s"
+
+msgid "انقضای نشانه‌ی بروزرسانی"
+msgstr "Refresh token expiry"
+
+msgid "بروزرسانی"
+msgstr "Refresh"
+
+msgid "خطای پیاپی بروزرسانی تأمین‌کننده"
+msgstr "Repeated supplier refresh failure"
+
+msgid "درخواست بروزرسانی تأمین‌کننده"
+msgstr "Supplier refresh job"
+
+msgid "درخواست‌های بروزرسانی تأمین‌کننده"
+msgstr "Supplier refresh jobs"
+
+msgid "رفع خطای بروزرسانی تأمین‌کننده"
+msgstr "Supplier refresh recovered"
+
+msgid "منشأ بروزرسانی"
+msgstr "Refresh trigger"
+
+msgid "نشانه‌ی بروزرسانی"
+msgstr "Refresh token"

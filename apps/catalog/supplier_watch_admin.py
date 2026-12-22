@@ -730,7 +730,7 @@ def supplier_watch_settings_view(admin_instance: Any, request: HttpRequest) -> H
             messages.success(
                 request,
                 gettext(
-                    "پایش زمان‌بندی‌شده متوقف شد. بروزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شوند و هشدارهای ثبت‌شده همچنان ارسال می‌شوند."
+                    "پایش زمان‌بندی‌شده متوقف شد. به‌روزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شوند و هشدارهای ثبت‌شده همچنان ارسال می‌شوند."
                 ),
             )
         elif action == "resume":
@@ -911,7 +911,7 @@ def _plan_decisions(
         only_reading = all(code.startswith("catalog_") for code in primary["eval"].reasons)
         if only_reading and primary["refresh_url"]:
             blocked |= {
-                "label": gettext("بروزرسانی تأمین‌کننده"),
+                "label": gettext("به‌روزرسانی تأمین‌کننده"),
                 "action": primary["refresh_url"],
                 "sends_next": True,
             }

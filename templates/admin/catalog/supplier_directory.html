@@ -25,9 +25,9 @@
     <div class="supply-head__actions">
       <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite"{% if not has_active_jobs %} hidden{% endif %}>
         {% if batch_summary %}
-          {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال بروزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
+          {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال به‌روزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
         {% elif has_active_jobs %}
-          {% translate "بروزرسانی در حال اجرا" %}
+          {% translate "به‌روزرسانی در حال اجرا" %}
         {% endif %}
       </span>
       <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
@@ -43,7 +43,7 @@
         <form method="post" action="{{ refresh_all_url }}" class="supplier-refresh-form">
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ return_url }}">
-          <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "بروزرسانی همه" %}</button>
+          <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "به‌روزرسانی همه" %}</button>
         </form>
       {% endif %}
     </div>

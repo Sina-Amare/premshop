@@ -653,7 +653,7 @@ def test_multi_supplier_offers_and_changes_responsive(
         expected_unverified = (
             "Unverified (last refresh failed)"
             if lang == "en"
-            else "تأییدنشده (خطای آخرین بروزرسانی)"
+            else "تأییدنشده (خطای آخرین به‌روزرسانی)"
         )
         expect(rows.nth(1)).to_contain_text(expected_unverified)
         overflow_offers = page.evaluate(
@@ -1567,7 +1567,7 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
         ]
     )
 
-    expect(row_a.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+    expect(row_a.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
     # sup_b stays untouched in failure state with its original error visible.
     expect(row_b.locator("[data-supplier-error-text]")).to_be_visible()
     expect(row_b.locator("[data-supplier-job-pill]")).to_be_hidden()
@@ -1747,7 +1747,7 @@ def test_single_retry_tracks_exact_job_ignores_late_status_and_survives_bulk_fin
             ]
         )
 
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
         assert page.evaluate("window.__noReload === true")
     finally:
         context.close()
@@ -1873,14 +1873,14 @@ def test_simultaneous_bulk_and_single_retry_completion_preserves_feedback_withou
 
         # Next status response finishes both together: ?batch= is stripped in place with no reload
         # and the single retry's completion feedback remains visible.
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
         page.wait_for_function(
             "() => !window.location.search.includes('batch=')",
             timeout=6_000,
         )
         assert page.evaluate("window.__noReloadSamePoll === true")
         expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
     finally:
         context.close()
 
@@ -2028,7 +2028,7 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
 
         fail_status["enabled"] = False
         row_recheck.click()
-        expect(w_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(w_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
         # Must NOT have created a second refresh job.
         assert SupplierRefreshJob.objects.filter(supplier=snap_w).count() == 1
         # Wallet balance, cleared wallet error, wallet total KPI, and diff chips are all refreshed.

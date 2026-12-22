@@ -76,7 +76,7 @@
             data-supplier-retry-btn
             {% if sup.wait_reason %}data-wait-reason="{{ sup.wait_reason }}"{% endif %}
             {% if sup.wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ sup.wait_seconds }}" disabled{% elif sup.active_job_status %}disabled{% endif %}
-          >{{ sup.next_action_label|default:_("بروزرسانی") }}</button>
+          >{{ sup.next_action_label|default:_("به‌روزرسانی") }}</button>
         </form>
       {% endif %}
     </div>

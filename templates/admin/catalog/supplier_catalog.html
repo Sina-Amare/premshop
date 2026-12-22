@@ -43,7 +43,7 @@
       <a href="{{ changes_url }}" class="supplier-btn supplier-btn--secondary">{% translate "تاریخچه‌ی تغییرات" %}</a>
       <form method="post">
         {% csrf_token %}
-        <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary" {% if not configured %}disabled{% elif wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "بروزرسانی فهرست" %}</button>
+        <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary" {% if not configured %}disabled{% elif wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
       </form>
     </div>
     {% if not configured %}
@@ -75,7 +75,7 @@
     {% if diff_chips %}
       <details class="supplier-profile-drawer">
         <summary>
-          <span>{% translate "تغییرات آخرین بروزرسانی" %}</span>
+          <span>{% translate "تغییرات آخرین به‌روزرسانی" %}</span>
           {% for chip in diff_chips %}<span class="panel-pill" data-tone="{{ chip.tone }}">{{ chip.label }}</span>{% endfor %}
         </summary>
         <div class="supplier-profile-drawer__body">
@@ -161,7 +161,7 @@
     {% include "admin/catalog/_offer_results.html" %}
   {% else %}
     <div class="supply-empty">
-      <p>{% if configured %}{% translate "هنوز پیشنهادی از این تأمین‌کننده دریافت نشده است. با «بروزرسانی فهرست»، پیشنهادها اینجا دیده می‌شوند." %}{% else %}{% translate "این تأمین‌کننده پیشنهادی ندارد، چون هنوز به API آن وصل نشده‌ایم." %}{% endif %}</p>
+      <p>{% if configured %}{% translate "هنوز پیشنهادی از این تأمین‌کننده دریافت نشده است. با «به‌روزرسانی فهرست»، پیشنهادها اینجا دیده می‌شوند." %}{% else %}{% translate "این تأمین‌کننده پیشنهادی ندارد، چون هنوز به API آن وصل نشده‌ایم." %}{% endif %}</p>
     </div>
   {% endif %}
 </div>

@@ -64,7 +64,7 @@
       <form method="post" action="{{ card.refresh_url }}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ plan_url }}">
-        <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "بروزرسانی تأمین‌کننده" %}<span class="sr-only">: {{ card.supplier.label }}</span></button>
+        <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "به‌روزرسانی تأمین‌کننده" %}<span class="sr-only">: {{ card.supplier.label }}</span></button>
       </form>
     {% endif %}
     {% if not card.is_primary %}

@@ -36,7 +36,7 @@ LONG_NAME = (
     "ChatGPT Plus Team Business workspace invitation, 1 month, full warranty, instant "
     "delivery-" + "unbroken" * 14
 )
-RUSSIAN = "Гарантия 28 дней 🎁\nВыдача сразу после оплаты ⚡️\n" + "строка описания " * 90
+RUSSIAN = "Гарантия 28 дней \N{WRAPPED PRESENT}\nВыдача сразу после оплаты \N{HIGH VOLTAGE SIGN}\N{VARIATION SELECTOR-16}\n" + "строка описания " * 90
 
 
 def _product(name: str, slug: str, *, prices: tuple[int, ...] = (3_800_000,)) -> list[Plan]:
