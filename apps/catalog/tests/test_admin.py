@@ -1567,6 +1567,27 @@ def test_publishing_from_the_form_reads_the_rows_it_does_not_show(client, catalo
     assert draft.status == Product.Status.DRAFT
 
 
+def test_a_plan_nobody_decided_stops_an_operator_who_cannot_open_the_plans(client, catalogue):
+    """Their form has no plans on it, so the message stands above the form."""
+    draft = catalogue["draft"]
+    Plan.objects.filter(product=draft).update(input_type="unreviewed", telegram_required=None)
+    staff = User.objects.create_user(phone="09125550033")
+    staff.is_staff = True
+    staff.save()
+    staff.user_permissions.add(
+        *Permission.objects.filter(codename__in=("view_product", "change_product"))
+    )
+    client.force_login(staff)
+    url = change_url(draft)
+
+    response = client.post(url, form_of(client, url) | {"status": ["active"], "_save": ["1"]})
+
+    assert response.status_code == 200
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.DRAFT
+    assert "نوع اطلاعات فعال‌سازی پلن" in response.content.decode()
+
+
 def test_a_draft_keeps_its_placeholders(client, operator, catalogue):
     """A placeholder is how a draft waits for the owner's decision."""
     draft = catalogue["draft"]
