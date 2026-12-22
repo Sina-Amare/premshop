@@ -27,7 +27,7 @@
         <label for="changes-section">{% translate "بخش" %}</label>
         <select id="changes-section" name="section">{% for key, label in section_options %}<option value="{{ key }}"{% if filters.section == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
       </div>
-      <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "اعمال" %}</button>
+      <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "جستجو" %}</button>
     </div>
     <div class="offer-toolbar__more">
       {% if supplier_choices %}{% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_count=selected_count only %}{% endif %}

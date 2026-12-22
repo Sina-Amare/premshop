@@ -37,6 +37,10 @@ PLACES: dict[str, Any] = {
     "catalog_product_supplier_detail": _("پیشنهادهای تأمین‌کننده"),
     "orders_order_changelist": _("سفارش‌ها"),
     "orders_order_change": _("سفارش"),
+    "orders_order_report": _("گزارش سفارش‌ها"),
+    "orders_order_reconciliation": _("تطبیق یک روز با حساب بانکی"),
+    "payments_payment_changelist": _("پرداخت‌ها"),
+    "accounts_user_change": _("مشتری"),
 }
 
 

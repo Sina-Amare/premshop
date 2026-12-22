@@ -278,6 +278,9 @@ html body .order-queue-tabs a[aria-current=page]{border-color:var(--panel-accent
   .order-queue-tabs{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}
   html body .order-queue-tabs a{flex:none;margin-block-end:0}
 }
+/* The two lists of a picker share the width of their column; at a width of their own they ran out
+   of it and over the box beside the form. */
+@media(min-width:48rem){html body .selector :is(.selector-available,.selector-chosen){flex:1 1 0;inline-size:auto;min-inline-size:0}}
 html body .selector .list-footer-display{display:none}html body .selector .selector-chosen--with-filtered .list-footer-display{display:block}
 
 .order-input-action[data-danger],button[data-danger]{color:var(--panel-problem-text);border-color:var(--panel-problem-line)}html body kbd{direction:ltr}

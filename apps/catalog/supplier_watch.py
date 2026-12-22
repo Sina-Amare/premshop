@@ -84,22 +84,6 @@ CATALOG_FAILURE_CODES = frozenset(
     }
 )
 
-READING_LABELS: dict[str, Any] = {
-    "fresh_in_stock": _("موجود"),
-    "fresh_manual": _("تحویل دستی"),
-    "confirmed_oos": _("ناموجود"),
-    "inferred_oos": _("احتمالاً ناموجود"),
-    "unknown": _("موجودی نامشخص"),
-}
-
-READING_TONES: dict[str, str] = {
-    "fresh_in_stock": "done",
-    "fresh_manual": "progress",
-    "confirmed_oos": "problem",
-    "inferred_oos": "attention",
-    "unknown": "attention",
-}
-
 USABILITY_REASON_LABELS: dict[str, Any] = {
     "catalog_unverified": _("آخرین به‌روزرسانی تأمین‌کننده ناموفق بوده است."),
     "catalog_stale": _("فهرست تأمین‌کننده قدیمی شده است."),
@@ -118,29 +102,6 @@ USABILITY_REASON_LABELS: dict[str, Any] = {
     "offer_drifted": _("مشخصات پیشنهاد تأمین‌کننده پس از تأیید تغییر کرده است."),
     "promise_drifted": _("شرایط محصول یا پلن فروشگاه پس از تأیید تغییر کرده است."),
     "incompatible_delivery": _("نوع تحویل یا اطلاعات موردنیاز این پیشنهاد با پلن یکی نیست."),
-}
-
-# The model's own words for two states read wrongly beside a link's state: an approved supplier
-# whose list is old is not «unapproved». The choices stay as they are, a new wording there
-# would be a migration.
-SUPPLY_STATE_LABELS: dict[str, Any] = {
-    **dict(PlanWatchState.SupplyState.choices),
-    PlanWatchState.SupplyState.PRIMARY_USABLE: _("آماده"),
-    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY: _("جایگزین آماده"),
-    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP: _("بدون تأمین‌کننده‌ی آماده"),
-}
-SUPPLY_STATE_TONES: dict[str, str] = {
-    PlanWatchState.SupplyState.PRIMARY_USABLE: "done",
-    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY: "attention",
-    PlanWatchState.SupplyState.ALL_SUPPLY_OOS: "problem",
-    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP: "attention",
-}
-
-MARGIN_STATE_LABELS: dict[str, Any] = dict(PlanWatchState.MarginState.choices)
-MARGIN_STATE_TONES: dict[str, str] = {
-    PlanWatchState.MarginState.HEALTHY: "done",
-    PlanWatchState.MarginState.BELOW_COST_PRE_CODE: "problem",
-    PlanWatchState.MarginState.UNKNOWN: "neutral",
 }
 
 
@@ -2396,7 +2357,7 @@ def apply_supplier_price_approval(
             raise ApprovalValidationError(
                 "no_usd_quote",
                 gettext(
-                    "این پیشنهاد قیمت دلاری ندارد، بنابراین قیمت تأمین آن به تومان حساب " "نمی‌شود."
+                    "این پیشنهاد قیمت دلاری ندارد، بنابراین قیمت تأمین آن به تومان حساب نمی‌شود."
                 ),
             )
         estimated_cost = supplier_feed.estimate_toman(str(item.usd_equivalent_price), current_rate)
@@ -2460,9 +2421,17 @@ def apply_supplier_price_approval(
         if new_effective < new_cost_price and not confirm_loss:
             raise ApprovalValidationError(
                 "loss_confirmation_required",
-                gettext(
-                    "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. "
-                    "تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر قیمت تأمین را بزنید."
+                # Without a discount running, the price in the box is the one to correct.
+                (
+                    gettext(
+                        "قیمت فروش کمتر از قیمت تأمین است. قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر"
+                        " می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+                    )
+                    if new_effective == new_sale_price
+                    else gettext(
+                        "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. "
+                        "تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر قیمت تأمین را بزنید."
+                    )
                 ),
             )
 

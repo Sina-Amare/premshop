@@ -29,7 +29,7 @@
   {% if payments %}<div class="report-scroll"><table class="report-table reconciliation-table">
     <thead><tr><th scope="col">{% translate "سفارش" %}</th><th scope="col">{% translate "مبلغ" %}</th><th scope="col">{% translate "زمان تأیید" %}</th><th scope="col">{% translate "شماره‌ی پیگیری بانک" %}</th></tr></thead>
     <tbody>{% for row in payments %}{% with payment=row.payment %}<tr>
-      <td data-label="{% translate 'سفارش' %}"><a href="{% url 'admin:orders_order_change' payment.order_id %}">{% translate "سفارش" %} {{ payment.order.order_number|panel_digits }}</a></td>
+      <td data-label="{% translate 'سفارش' %}"><a href="{% url 'admin:orders_order_change' payment.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "سفارش" %} {{ payment.order.order_number|panel_digits }}</a></td>
       <td data-label="{% translate 'مبلغ' %}">{{ payment.amount|panel_toman }}</td>
       <td data-label="{% translate 'زمان تأیید' %}"><span>{{ payment.verified_at|panel_moment:"s" }}</span>{% if payment.matched_by %}<small><bdi dir="ltr">{{ payment.matched_by|panel_name }}</bdi></small>{% endif %}</td>
       <td data-label="{% translate 'شماره‌ی پیگیری بانک' %}" class="is-labelled">{% if payment.bank_ref %}<bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention">{% translate "تکراری" %}</span>{% endif %}{% else %}—{% endif %}</td>
@@ -43,7 +43,7 @@
   <div class="report-scroll"><table class="report-table reconciliation-table">
     <thead><tr><th scope="col">{% translate "سفارش و محصول" %}</th><th scope="col">{% translate "مبلغ" %}</th><th scope="col">{% translate "وضعیت در این روز" %}</th><th scope="col">{% translate "ثبت بدهی" %}</th><th scope="col">{% translate "واریز" %}</th></tr></thead>
     <tbody>{% for row in refunds %}{% with refund=row.refund %}<tr>
-      <td data-label="{% translate 'سفارش و محصول' %}"><span><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|panel_digits }}</a>{% translate "،" %} <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}">{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }}</a></span></td>
+      <td data-label="{% translate 'سفارش و محصول' %}"><span><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|panel_digits }}</a>{% translate "،" %} <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }}</a></span></td>
       <td data-label="{% translate 'مبلغ' %}">{{ refund.amount|panel_toman }}</td>
       <td data-label="{% translate 'وضعیت در این روز' %}">{% if row.owed_today %}<span class="order-status" data-tone="attention">{% translate "بدهی در این روز ثبت شد" %}</span> {% endif %}{% if row.sent_today %}<span class="order-status" data-tone="done">{% translate "در این روز واریز شد" %}</span>{% endif %}</td>
       <td data-label="{% translate 'ثبت بدهی' %}" class="is-labelled"><span>{{ refund.created_at|panel_moment:"s" }}</span><small>{% if refund.created_by %}<bdi dir="ltr">{{ refund.created_by|panel_name }}</bdi>{% else %}{% translate "سیستم" %}{% endif %}</small></td>

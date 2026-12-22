@@ -1,5 +1,7 @@
+import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 import time_machine
@@ -166,3 +168,41 @@ def test_a_repeated_bank_reference_is_named_once_with_every_order_it_belongs_to(
         "order-reference-warning"
         not in client.get(reverse("admin:orders_order_reconciliation")).content.decode()
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "query", "place"),
+    [
+        ("payments_payment_changelist", "?q=BANK-77&status__exact=verified", "پرداخت‌ها"),
+        ("orders_order_reconciliation", "?day=today", "تطبیق یک روز با حساب بانکی"),
+        ("orders_order_report", "?range=today", "گزارش سفارش‌ها"),
+    ],
+)
+def test_an_order_opened_from_a_page_about_money_leads_back_to_it(
+    client, buyer, plan, operator, name, query, place
+):
+    """Every one of these led to the whole list of orders, and the search was gone."""
+    from urllib.parse import parse_qs, urlencode, urlsplit
+
+    from django.urls import reverse
+    from django.utils.html import escape
+
+    from apps.core.formatting import input_jalali
+
+    orders = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(2)]
+    Payment.objects.update(bank_ref="BANK-77")
+    client.force_login(operator)
+    if query == "?day=today":
+        query = "?" + urlencode({"day": input_jalali(datetime.now(TEHRAN).date())})
+    page = reverse(f"admin:{name}") + query
+    order_url = reverse("admin:orders_order_change", args=[orders[0].pk])
+
+    body = unescape(client.get(page).content.decode())
+    links = re.findall(rf'href="({re.escape(order_url)}[^"]*)"', body)
+    assert links, "positive control: the page links to the order"
+    assert {parse_qs(urlsplit(link).query)["return_to"][0] for link in links} == {page}
+
+    order_page = client.get(links[0]).content.decode()
+    assert f'<a href="{escape(page)}">بازگشت به {place}</a>' in order_page
+    plain = client.get(order_url).content.decode()
+    assert "بازگشت به فهرست سفارش‌ها</a>" in plain

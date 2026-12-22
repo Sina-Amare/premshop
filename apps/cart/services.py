@@ -116,7 +116,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
     except ValidationError:
         raise ValidationError(
             "محصول «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید.",
-            params={"plan": str(plan)},
+            params={"plan": plan.name_in_shop},
         ) from None
     _validate_quantity(plan, quantity)
     _check_stock(plan, quantity)

@@ -42,8 +42,8 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
+from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import pgettext_lazy
 from django.views.decorators.debug import sensitive_post_parameters
 from unfold.admin import ModelAdmin
 
@@ -51,7 +51,7 @@ from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
 from apps.catalog.models import SupplierItem
 from apps.core.admin_lists import PanelChangeList
-from apps.core.admin_return import MissingRecordMixin
+from apps.core.admin_return import MissingRecordMixin, place_name
 from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
     format_countdown,
@@ -198,6 +198,7 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
     ]
 
 
+# The words a pressed tab narrows the search for. Other words are looked for everywhere again.
 _SEARCH_IN_TAB = "in_tab"
 
 
@@ -212,7 +213,8 @@ def _known_tab(user: Any, value: str) -> str:
 def queue_tab(request: HttpRequest) -> str:
     # A search looks through every order: the one a customer asks about may sit in any tab. A tab
     # pressed while the search is on narrows it, since the tab counts what the search found there.
-    if request.GET.get("q", "").strip() and not request.GET.get(_SEARCH_IN_TAB):
+    words = request.GET.get("q", "").strip()
+    if words and words != request.GET.get(_SEARCH_IN_TAB, "").strip():
         return "all"
     return _known_tab(request.user, request.GET.get("tab", "queued"))
 
@@ -669,6 +671,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "groups": order_report.grouped_orders(start, orders),
             "products": order_report.top_products(start, orders),
             "row_limit": order_report.GROUP_ROWS,
+            # An order opened from here leads back to this period.
+            "here": page_address(request),
         }
         for group in context["groups"]:
             group["rows"] = [
@@ -1298,8 +1302,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             for key in ("p", "o", "all", _SEARCH_IN_TAB):
                 params.pop(key, None)
             params["tab"] = name
-            if params.get("q", "").strip() and name != "all":
-                params[_SEARCH_IN_TAB] = "1"
+            if (words := params.get("q", "").strip()) and name != "all":
+                params[_SEARCH_IN_TAB] = words
             tabs.append(
                 {
                     "name": name,
@@ -1505,7 +1509,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "refund_rows": [row for row in sections if row.line.state == "refund_owed"],
             "return_to": back,
             "list_url": back or reverse("admin:orders_order_changelist"),
-            "from_list": not back or _is_order_list(back),
+            "list_label": (
+                gettext("بازگشت به فهرست سفارش‌ها")
+                if not back or _is_order_list(back)
+                else gettext("بازگشت به %(place)s") % {"place": place_name(back)}
+            ),
             "next_order": self._next_order(request, obj, back),
             "account_href": (
                 with_return_to(

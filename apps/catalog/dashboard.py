@@ -69,10 +69,12 @@ def _is_owner(request: HttpRequest) -> bool:
     return bool(request.user.is_active and request.user.is_superuser)
 
 
-def _plans_url(found: list[tuple[dict[str, Any], int]], watch_url: str) -> str:
+def _plans_url(
+    found: list[tuple[dict[str, Any], int]], watch_url: str, problem: str = "attention"
+) -> str:
     """A single plan opens on its own page, where it is settled; several open their list."""
     plans = {row["plan"].pk: str(row["plan_url"]) for row, _count in found}
-    return next(iter(plans.values())) if len(plans) == 1 else f"{watch_url}?filter=attention"
+    return next(iter(plans.values())) if len(plans) == 1 else f"{watch_url}?filter={problem}"
 
 
 def _owner_supply_overview() -> dict[str, Any] | None:
@@ -121,9 +123,9 @@ def _owner_supply_overview() -> dict[str, Any] | None:
             ev.verification_status != "verified" for row in rows for ev in row["supply"].link_evals
         ),
         "misfits": sum(count for _row, count in misfits),
-        "misfits_url": _plans_url(misfits, watch_url),
+        "misfits_url": _plans_url(misfits, watch_url, "misfits"),
         "waiting": sum(count for _row, count in waiting),
-        "waiting_url": _plans_url(waiting, watch_url),
+        "waiting_url": _plans_url(waiting, watch_url, "waiting"),
         "unverified_url": _plans_url([*misfits, *waiting], watch_url),
     }
 

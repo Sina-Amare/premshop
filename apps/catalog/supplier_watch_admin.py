@@ -314,6 +314,9 @@ WATCH_TABS: tuple[tuple[str, Any], ...] = (
 # Narrower views of «نیازمند بررسی». Home links to one of them by its address.
 WATCH_PROBLEM_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("attention", _("همه‌ی مشکل‌ها")),
+    # The home page counts these two apart, and each count opens its own plans.
+    ("misfits", _("با پلن هم‌خوان نیست")),
+    ("waiting", _("در انتظار تأیید")),
     ("below_cost", _("ضرر در قیمت فعلی")),
     ("supply", _("مشکل تأمین یا تأیید")),
 )
@@ -711,6 +714,22 @@ def _render_overview(
         chosen = {
             "attention": attention_rows,
             "below_cost": below_cost_rows,
+            "misfits": [
+                row
+                for row in rows
+                if any(
+                    supplier_watch.link_state(ev).needs_another_offer
+                    for ev in row["supply"].link_evals
+                )
+            ],
+            "waiting": [
+                row
+                for row in rows
+                if any(
+                    supplier_watch.link_state(ev).can_be_confirmed
+                    for ev in row["supply"].link_evals
+                )
+            ],
             "supply": [
                 row
                 for row in rows
@@ -768,7 +787,7 @@ def _render_overview(
                 "href": _list_url([pair for pair in params if pair[0] != "status"]),
             }
         )
-    if filter_key in {"below_cost", "supply"}:
+    if filter_key in WATCH_PROBLEM_KEYS - {"attention"}:
         chips.append(
             {
                 "label": gettext("نوع مشکل: %(value)s")

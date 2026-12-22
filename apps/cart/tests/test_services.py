@@ -138,6 +138,8 @@ def test_an_unreviewed_plan_is_refused_before_it_reaches_checkout(plan):
     with pytest.raises(ValidationError, match="از پشتیبانی تلگرام") as refused:
         add_to_cart(request, plan_id=plan.pk)
     assert "فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید" in refused.value.messages[0]
+    named = f"«{plan.title}، \u2068{plan.product}\u2069»"
+    assert named in refused.value.messages[0], "the shop names a plan its own way round"
     assert get_cart(request) is None or not get_cart(request).items.exists()
 
 

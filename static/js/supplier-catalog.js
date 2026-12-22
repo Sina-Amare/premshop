@@ -122,6 +122,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const change = event.target.form.querySelector('[name="promo_action"][value="update"]');
     if (change) change.checked = true;
   });
+  // And choosing to keep the discount takes the typed price back, or the save would ask which of
+  // the two was meant.
+  document.querySelector('[name="promo_action"][value="keep"]')?.addEventListener('change', (event) => {
+    const { new_promo_price: price, promo_shown: shown } = event.target.form.elements;
+    if (price && shown) price.value = shown.value;
+  });
 
   // The rate opens over the list on a wide screen, so it goes away the ways a menu does.
   // A rate that was typed and not saved is never thrown away by a press beside the box.

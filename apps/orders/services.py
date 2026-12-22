@@ -1163,7 +1163,7 @@ def _price(
         if plan.stock_quantity == 0:
             raise ValidationError(
                 "محصول «%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
-                params={"plan": str(plan)},
+                params={"plan": plan.name_in_shop},
             )
         if plan.stock_quantity is not None and plan.stock_quantity < line.quantity:
             raise ValidationError(

@@ -33,6 +33,7 @@ from apps.core.formatting import (
     to_latin_digits,
     to_panel_digits,
 )
+from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_name
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order
@@ -240,6 +241,8 @@ class PaymentOrderAdmin(OrderAdmin):
                 "opts": self.opts,
                 "title": _("تطبیق یک روز با حساب بانکی"),
                 "form": form,
+                # An order opened from this day leads back to this day.
+                "here": page_address(request),
                 **report,
             },
             status=400 if form.errors else 200,
@@ -292,6 +295,21 @@ def _can_open_orders(user: Any) -> bool:
     return bool(user.has_perm("orders.view_order") or user.has_perm("orders.change_order"))
 
 
+def _order_link(payment: Payment, back: str = "") -> str:
+    url = reverse("admin:orders_order_change", args=[payment.order_id])
+    return format_html(
+        '<a class="order-number" href="{}">{}</a>',
+        with_return_to(url, back),
+        to_panel_digits(payment.order.order_number),
+    )
+
+
+def _customer_link(payment: Payment, back: str = "") -> str:
+    url = reverse("admin:accounts_user_change", args=[payment.order.user_id])
+    who = panel_name(payment.order.user)
+    return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', with_return_to(url, back), who)
+
+
 @admin.register(Payment)
 class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     """Read-only, permission-scoped lookup of recorded payments."""
@@ -318,12 +336,23 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     def has_delete_permission(self, request: HttpRequest, obj: Payment | None = None) -> bool:
         return False
 
-    def get_list_display(self, request: HttpRequest) -> tuple[str, ...]:
-        columns: list[str] = [
-            "order_linked" if _can_open_orders(request.user) else "order_plain",
+    def get_list_display(self, request: HttpRequest) -> tuple[Any, ...]:
+        # An order or a customer opened from here leads back to this search, filter and page.
+        back = page_address(request)
+
+        @admin.display(description=_("سفارش"), ordering="order__order_number")
+        def order_linked(obj: Payment) -> str:
+            return _order_link(obj, back)
+
+        @admin.display(description=_("مشتری"), ordering="order__user__phone")
+        def customer_linked(obj: Payment) -> str:
+            return _customer_link(obj, back)
+
+        columns: list[Any] = [
+            order_linked if _can_open_orders(request.user) else "order_plain",
         ]
         if request.user.has_perm("accounts.view_user"):
-            columns.append("customer_linked")
+            columns.append(customer_linked)
         columns.extend(["amount_shown", "method", "status_pill", "bank_ref_shown", "recorded_at"])
         return tuple(columns)
 
@@ -351,12 +380,7 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
 
     @admin.display(description=_("سفارش"), ordering="order__order_number")
     def order_linked(self, obj: Payment) -> str:
-        url = reverse("admin:orders_order_change", args=[obj.order_id])
-        return format_html(
-            '<a class="order-number" href="{}">{}</a>',
-            url,
-            to_panel_digits(obj.order.order_number),
-        )
+        return _order_link(obj)
 
     @admin.display(description=_("سفارش"), ordering="order__order_number")
     def order_plain(self, obj: Payment) -> str:
@@ -367,9 +391,7 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
 
     @admin.display(description=_("مشتری"), ordering="order__user__phone")
     def customer_linked(self, obj: Payment) -> str:
-        who = panel_name(obj.order.user)
-        url = reverse("admin:accounts_user_change", args=[obj.order.user_id])
-        return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', url, who)
+        return _customer_link(obj)
 
     @admin.display(description=_("مبلغ"), ordering="amount")
     def amount_shown(self, obj: Payment) -> str:

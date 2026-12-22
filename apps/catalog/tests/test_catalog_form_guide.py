@@ -117,6 +117,46 @@ def test_the_guide_and_publishing_agree(client, operator, catalogue):  # noqa: F
     assert published["publish"]["state"] == "done"
 
 
+def test_publishing_on_the_form_needs_what_checkout_needs(
+    client, operator, catalogue  # noqa: F811
+):
+    """The form put a product on the shop whose plans the checkout then refused to sell."""
+    draft = catalogue["draft"]
+    Plan.objects.filter(product=draft).update(input_type="unreviewed", telegram_required=None)
+    url = change_url(draft)
+    data = form_of(client, url) | {"status": ["active"], "_save": ["1"]}
+
+    answer = client.post(url, data)
+
+    assert answer.status_code == 200
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.DRAFT
+    links = dict(steps(answer.content.decode())["plans"]["links"])
+    assert "نوع اطلاعات فعال‌سازی" in links["#id_plans-0-input_type"]
+    # As a draft it may still be saved.
+    assert client.post(url, data | {"status": ["draft"]}).status_code == 302
+
+
+def test_a_refused_publish_keeps_the_link_that_was_typed(client, operator, catalogue):  # noqa: F811
+    """The box left the refused form, and the next save made a link from the name instead."""
+    draft = catalogue["draft"]
+    Product.objects.filter(pk=draft.pk).update(usage_notes="")
+    url = change_url(draft)
+    data = form_of(client, url) | {"slug": ["typed-link"], "status": ["active"], "_save": ["1"]}
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200
+    box = re.search(r'<input[^>]*name="slug"[^>]*>', refused.content.decode())
+    assert box and 'value="typed-link"' in box[0]
+    again = data | {"usage_notes": ["موضوعیت ندارد"]}
+    assert client.post(url, again).status_code == 302
+    draft.refresh_from_db()
+    assert (draft.slug, draft.status) == ("typed-link", Product.Status.ACTIVE)
+    # Now it is fixed.
+    assert not re.search(r'<input[^>]*name="slug"', client.get(url).content.decode())
+
+
 def test_a_refused_save_points_at_each_field_it_named(client, operator, catalogue):  # noqa: F811
     url = change_url(catalogue["live"])
     data = form_of(client, url) | {"name": [""], "plans-0-sale_price": [""], "_save": ["1"]}

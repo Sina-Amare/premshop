@@ -9,7 +9,7 @@ Every control is a link or a small form of its own.{% endcomment %}
 {% block content %}
 <div class="order-page">
   <nav class="order-page__ways" aria-label="{% translate 'رفتن به سفارش‌های دیگر' %}">
-    <a href="{{ list_url }}">{% if from_list %}{% translate "بازگشت به فهرست سفارش‌ها" %}{% else %}{% translate "بازگشت" %}{% endif %}</a>
+    <a href="{{ list_url }}">{{ list_label }}</a>
     {% if next_order and not panel.done %}<a href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
   </nav>
 

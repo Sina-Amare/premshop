@@ -36,7 +36,7 @@
     </div>
   </th>
   <td class="supply-table__state">
-    <span class="panel-pill" data-tone="{{ sup.state_tone }}" data-supplier-freshness-pill>{{ sup.state_label }}</span>
+    <span class="panel-pill" data-tone="{{ sup.state_tone }}"{% if sup.status_bucket == "manual" %} data-icon="draft"{% endif %} data-supplier-freshness-pill>{{ sup.state_label }}</span>
     <span class="panel-pill" data-tone="progress" data-supplier-job-pill{% if not sup.active_job_label %} hidden{% endif %}>{{ sup.active_job_label }}</span>
     <div data-supplier-recovery{% if not sup.needs_recovery_box %} hidden{% endif %}>
       <p class="offer__minor" data-tone="problem" data-supplier-error-text{% if not sup.last_error_message %} hidden{% endif %}>{{ sup.last_error_message }}</p>

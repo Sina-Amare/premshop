@@ -24,7 +24,7 @@ no title crumb of its own (welcomemsg.html), so there the item is the page's nam
         {% elif forloop.counter == 2 and part.link and request.panel_sidebar_item %}
         <a href="{% list_address request.panel_sidebar_item.link %}" class="align-middle inline-block leading-5 shrink-0 min-w-0 truncate tracking-tight">{{ request.panel_sidebar_item.title }}</a>
         {% else %}
-        <{% if part.link %}a href="{{ part.link }}"{% else %}span{% endif %}{% if part.title.pk %} dir="auto"{% endif %} class="align-middle inline-block leading-5{% if not forloop.last %} shrink-0{% endif %} min-w-0 truncate tracking-tight">
+        <{% if part.link %}a href="{{ part.link }}"{% else %}span{% endif %}{% if part.title.pk %} dir="{{ part.title|name_direction }}"{% endif %} class="align-middle inline-block leading-5{% if not forloop.last %} shrink-0{% endif %} min-w-0 truncate tracking-tight">
         {% if part.title.pk %}{{ part.title|panel_name }}{% else %}{{ part.title|capfirst }}{% endif %}
         </{% if part.link %}a{% else %}span{% endif %} >
         {% endif %}

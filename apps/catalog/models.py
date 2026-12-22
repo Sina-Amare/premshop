@@ -1114,14 +1114,9 @@ class Product(ChecksNameTheirField, models.Model):
             found.append((self, "plans", str(NO_AVAILABLE_PLAN)))
         # Checkout refuses a plan whose activation details nobody decided.
         found += [
-            (
-                plan,
-                "input_type",
-                gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.")
-                % {"plan": f"\u2068{plan.title}\u2069"},
-            )
+            (plan, "input_type", unreviewed_input(plan))
             for plan in self.plans.all()
-            if plan.is_available and plan.input_type == Plan.InputType.UNREVIEWED
+            if plan.lacks_input_decision
         ]
         rows: list[models.Model] = [
             self,
@@ -1191,6 +1186,13 @@ class Product(ChecksNameTheirField, models.Model):
 
 
 NO_AVAILABLE_PLAN = _("هیچ پلن موجودی ندارد.")
+
+
+def unreviewed_input(plan: Plan) -> str:
+    """What stops a plan from being sold: checkout refuses one nobody decided the details of."""
+    return gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.") % {
+        "plan": f"\u2068{plan.title}\u2069"
+    }
 
 
 def placeholders_in(row: models.Model) -> list[tuple[str, str]]:
@@ -1545,6 +1547,11 @@ class Plan(ChecksNameTheirField, PageRow):
         if errors:
             raise ValidationError(errors)
 
+    @property
+    def lacks_input_decision(self) -> bool:
+        """On sale, but nobody has said what the customer hands over for it."""
+        return self.is_available and self.input_type == self.InputType.UNREVIEWED
+
     def validate_input_configuration(self) -> None:
         if (
             self.input_type
@@ -1556,8 +1563,14 @@ class Plan(ChecksNameTheirField, PageRow):
             raise ValidationError(
                 "محصول «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید. برای ادامه‌ی"
                 " خرید، آن را از سبد خرید حذف کنید.",
-                params={"plan": str(self)},
+                params={"plan": self.name_in_shop},
             )
+
+    @property
+    def name_in_shop(self) -> str:
+        """«۱ ماهه، Claude Pro», as the shop's own messages name it to a customer. The panel's
+        history held a plan this way round too (promise_history.py)."""
+        return f"{self.title}، \u2068{self.product}\u2069"
 
     @property
     def activation_input_label(self) -> str:

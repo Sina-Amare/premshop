@@ -132,6 +132,8 @@ html body :is(.order-facts,.order-records) a:hover{text-decoration:underline;tex
   .order-money>h2{grid-column:1/-1}
 }
 .order-records-more{border-block-start:1px solid var(--panel-line)}
+/* A delivered product has no other errand here: no line above nothing. */
+.order-records-more:not(:has(> *)){display:none}
 .order-records-more>details{border-block-end:1px solid var(--panel-line);margin:0}
 .order-records-more>details[open]{padding-block-end:16px}
 .order-records-more>details>p{margin:0 0 12px;max-inline-size:42rem;line-height:1.9;color:var(--panel-text);font-size:13px}
@@ -260,9 +262,10 @@ html body .review-queue__head a:hover{color:var(--panel-accent);text-decoration:
 html body .code-uses td a{color:var(--panel-accent)}
 
 /* A customer's last orders, above the account's fields. */
-.account-orders{margin-block-end:40px}
+/* As wide as the form under it, so the lines of the page end together. */
+.account-orders{max-inline-size:45rem;margin-block-end:40px}
 .account-orders h2{margin:0;padding-block-end:12px;border-block-end:1px solid var(--panel-line);font:600 18px/1.6 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
-.account-orders ul{display:grid;margin:0;padding:0;max-inline-size:44rem;list-style:none}
+.account-orders ul{display:grid;margin:0;padding:0;list-style:none}
 .account-orders li{display:grid;grid-template-columns:minmax(0,1fr) auto 9rem;align-items:center;gap:0 24px;min-block-size:48px;border-block-end:1px solid var(--panel-line);font-size:14px;color:var(--panel-text)}
 .account-orders li>:last-child{text-align:end;color:var(--panel-ink)}
 .account-orders p{margin:0;padding-block-start:12px;color:var(--panel-text)}

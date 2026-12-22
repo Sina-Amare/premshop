@@ -70,9 +70,9 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 
 ## Quality gate and CI
 
-CI and CodeQL run on pull requests and pushes to `main`. The complete pytest collection is split into two backend and three Chromium shards, each checking its planned test IDs. The required test gate needs every shard to pass. Markdown-only changes keep lint, doc guards and security checks. `scripts/check.py` mirrors the full local gate without sharding. Suppress Bandit only with `# nosec B###` and a reason.
+CI and CodeQL run on pull requests and pushes to `main`. The pytest collection is split into two backend and three Chromium shards, each checking its planned test IDs. The required test gate needs every shard to pass. Markdown-only changes keep lint, doc guards and security checks. `scripts/check.py` mirrors the full local gate without sharding. Suppress Bandit only with `# nosec B###` and a reason.
 
-`main` requires green, up-to-date checks. Open the pull request before `scripts/ci.py`. Piping `gh run watch --exit-status` into `tail` masks failures.
+`main` requires green, up-to-date checks. Open the pull request before `scripts/ci.py`. Never pipe `gh run watch --exit-status` into `tail`.
 
 ## Tests
 

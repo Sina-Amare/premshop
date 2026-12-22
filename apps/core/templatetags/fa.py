@@ -65,6 +65,15 @@ def panel_name(value: object) -> str:
     return formatting.to_panel_digits(text) if re.fullmatch(r"09[0-9]{9}", text) else text
 
 
+@register.filter(name="name_direction")
+def name_direction(value: object) -> str:
+    """The `dir` of a record's name. A name of several parts reads the way the page does;
+    `auto` would read it from its first letter, which an isolated Latin part turns around."""
+    if not str(value).startswith("\u2068"):
+        return "auto"
+    return "ltr" if formatting.panel_is_english() else "rtl"
+
+
 def _isolated(text: str) -> str:
     """The text as one run: right to left beside Persian words, plain beside English ones."""
     if formatting.panel_is_english():

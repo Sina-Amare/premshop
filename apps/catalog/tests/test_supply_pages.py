@@ -1046,3 +1046,54 @@ def test_a_link_to_a_closed_section_opens_it_from_the_keyboard(
     with page.expect_navigation():
         page.keyboard.press("Enter")
     assert supplier_watch.get_watch_settings().watch_interval_minutes == 45
+
+
+@pytest.mark.django_db
+def test_a_number_on_home_opens_the_plans_it_counts(panel: Client, owner: User) -> None:
+    """Both lines led to one list of every unfinished plan, with no word on which was which."""
+    supplier_feed.save_shared_usdt_rate(290_000)
+    wanted: dict[str, set[int]] = {"misfits": set(), "waiting": set()}
+    for idx in range(2):
+        for kind, delivery in (
+            ("misfits", Product.DeliveryType.ON_CUSTOMER_ACCOUNT),
+            ("waiting", Product.DeliveryType.READY_ACCOUNT),
+        ):
+            plan = _make_plan(slug=f"{kind}-{idx}", delivery_type=delivery)
+            _, item = _make_supplier_and_item(key=f"{kind}_{idx}", product_id=f"{kind}-{idx}")
+            supplier_watch.add_plan_link(plan.pk, item.pk)
+            wanted[kind].add(plan.pk)
+    _linked_plan(9, owner)
+
+    home = panel.get(reverse("admin:index")).content.decode()
+
+    for kind, plans in wanted.items():
+        url = f"{WATCH}?filter={kind}"
+        assert f'href="{url}"' in home
+        page = panel.get(url)
+        assert {row["plan"].pk for row in page.context["plan_rows"]} == plans
+        # The list says what it was narrowed to.
+        assert len(page.context["chips"]) == 1, kind
+
+
+@pytest.mark.django_db
+def test_a_loss_without_a_discount_speaks_of_no_discount(owner: User) -> None:
+    supplier_feed.save_shared_usdt_rate(290_000)
+    messages = []
+    for idx, promo in enumerate((None, 1_500_000)):
+        plan = _make_plan(slug=f"loss-{idx}", promo_price=promo)
+        _, item = _make_supplier_and_item(key=f"loss_{idx}", product_id=f"loss-{idx}")
+        link = supplier_watch.add_plan_link(plan.pk, item.pk)
+        supplier_watch.verify_plan_link(link.pk, user=owner)
+        link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+        with pytest.raises(supplier_watch.ApprovalValidationError) as refused:
+            supplier_watch.apply_supplier_price_approval(
+                token=supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000),
+                user=owner,
+                new_cost_price=Decimal(1_977_800),
+                new_sale_price=Decimal(3_800_000) if promo else Decimal(1_800_000),
+                promo_action="keep",
+            )
+        assert refused.value.code == "loss_confirmation_required"
+        messages.append(str(refused.value))
+    assert "تخفیف" not in messages[0] and "قیمت فروش را بیشتر کنید" in messages[0]
+    assert "تخفیف" in messages[1]

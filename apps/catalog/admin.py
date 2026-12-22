@@ -93,6 +93,7 @@ from apps.catalog.models import (
     ProductSpec,
     category_product_count,
     placeholders_in,
+    unreviewed_input,
 )
 from apps.catalog.placements import status_meaning
 from apps.catalog.views import product_page
@@ -217,8 +218,14 @@ class ProductRowsFormSet(NewerRowsFormSet):
                 raise ValidationError(_("هر محصول حداکثر یک بخش «پیش از خرید» دارد."))
         product = self.instance
         if self.model is Plan and product.status == Product.Status.ACTIVE:
-            if not product.is_live_in_db() and not any(form.instance.is_available for form in rows):
+            if product.is_live_in_db():
+                return
+            if not any(form.instance.is_available for form in rows):
                 raise ValidationError(NO_AVAILABLE_PLAN)
+            for form in rows:
+                # Checkout refuses a plan whose activation details nobody decided.
+                if form.instance.lacks_input_decision and "input_type" not in form.errors:
+                    form.add_error("input_type", unreviewed_input(form.instance))
 
     def save_new(self, form: forms.ModelForm, commit: bool = True) -> Any:
         # A row added on the form cannot be dragged until it is saved, so it
@@ -267,7 +274,10 @@ class ProductForm(KeepsNewerValues):
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
             for model in self.unseen:
                 for row in cast(Any, model)._default_manager.filter(product_id=product.pk):
-                    for _field, message in placeholders_in(row):
+                    found = [message for _field, message in placeholders_in(row)]
+                    if isinstance(row, Plan) and row.lacks_input_decision:
+                        found.append(unreviewed_input(row))
+                    for message in found:
                         # Above the form: under «وضعیت» it would take the
                         # status out of the instance, and the rest of the
                         # rule would not be asked in this save.
@@ -1401,9 +1411,24 @@ class ProductAdmin(
             )
         return qs.prefetch_related("plans")
 
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> Any:
+        product: Any = super().get_object(request, object_id, from_field)
+        if product is not None:
+            product.stored_status = product.status
+        return product
+
     def get_readonly_fields(self, request: HttpRequest, obj: Product | None = None) -> Any:
+        """The link is fixed once the product has been published, not once that was asked for.
+
+        A refused «منتشرشده» leaves its status on the object. The box of the link then left the
+        form, and the next save made a new link from the name, over the one that was typed.
+        """
         fields = super().get_readonly_fields(request, obj)
-        return [*fields, "slug"] if obj and obj.status != Product.Status.DRAFT else fields
+        if obj is None or getattr(obj, "stored_status", obj.status) == Product.Status.DRAFT:
+            return fields
+        return [*fields, "slug"]
 
     def get_form(self, request: Any, obj: Any = None, change: bool = False, **kwargs: Any) -> Any:
         if request.method == "POST" and obj and connection.in_atomic_block:

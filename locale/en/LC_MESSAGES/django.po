@@ -8240,6 +8240,9 @@ msgstr "The price the customer pays now (before discount codes) is below the sup
 msgid "قیمت یا تخفیف این پلن پس از باز شدن فرم تغییر کرده است. قیمت فعلی: %(price)s. مبلغ‌ها را بررسی کنید و دوباره ثبت کنید."
 msgstr "The price or discount of this plan changed after you opened the form. Current price: %(price)s. Check the amounts and save again."
 
+msgid "قیمت فروش کمتر از قیمت تأمین است. قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+msgstr "The sale price is below the supply price. Raise the sale price or, if you sell at a loss on purpose, tick the box under the prices."
+
 msgid "تحویل دستی پذیرفته نشده"
 msgstr "Manual delivery not accepted"
 

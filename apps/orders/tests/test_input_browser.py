@@ -85,7 +85,7 @@ def test_operator_input_cycle_and_customer_handoff(
         error = (
             "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید."
             if language == "fa"
-            else "This item has changed; reopen the page."
+            else "The item's status has changed. Open the page again to see where it stands."
         )
         shot("stale", stale, error)
         page.goto(live_server.url + detail)

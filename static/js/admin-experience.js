@@ -382,10 +382,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (trimmed) url.searchParams.set(input.name || 'q', trimmed);
     else url.searchParams.delete(input.name || 'q');
     url.searchParams.delete('p');
-    // Words typed anew are looked for in every order again, not in the tab the last ones were
-    // narrowed to (queue_tab in apps/orders/admin.py).
-    url.searchParams.delete('in_tab');
-    form.querySelector('input[name="in_tab"]')?.remove();
     return `${url.pathname}${url.search}`;
   };
 

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from urllib.parse import parse_qsl
 
 import pytest
 import time_machine
@@ -236,6 +237,11 @@ def test_a_tab_pressed_during_a_search_shows_what_it_counts(client, operator, bu
     everywhere = client.get(listing() + tabs["all"]["url"])
     assert everywhere.context["queue_tab"] == "all"
     assert everywhere.context["cl"].result_count == 2
+    # The form keeps the tab of the last words. New ones are not lost in it.
+    kept = dict(parse_qsl(tabs["queued"]["url"].removeprefix("?")))
+    anew = client.get(listing(), {**kept, "q": str(waiting.order_number)})
+    assert anew.context["queue_tab"] == "all"
+    assert [*anew.context["cl"].result_list] == [waiting]
 
 
 def test_pagination_preserves_search_and_tab(client, operator, buyer, plan):
