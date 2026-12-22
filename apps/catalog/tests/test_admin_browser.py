@@ -28,7 +28,7 @@ from apps.catalog.models import (
     ProductSection,
     ProductSpec,
 )
-from apps.core.formatting import format_jalali, format_toman
+from apps.core.formatting import format_jalali, format_toman, panel_toman
 from apps.core.tests.test_accessibility_browser import (
     RUN_AXE,
     add_axe,
@@ -199,6 +199,16 @@ def test_the_amount_under_a_price_is_what_the_shop_prints(open_panel, product, t
 
     preview = page.locator("input[name=plans-0-sale_price] + .money-preview")
     assert preview.inner_text() == format_toman(Decimal(typed))
+
+
+def test_a_cost_of_zero_is_a_figure_under_its_box(open_panel, product):
+    """«رایگان» warns of a plan the shop would give away. A cost of zero is not that."""
+    page = open_panel(change_form(product))
+
+    page.fill("input[name=plans-0-cost_price]", "0")
+
+    preview = page.locator("input[name=plans-0-cost_price] + .money-preview")
+    assert preview.inner_text() == panel_toman(Decimal(0)) == "۰ تومان"
 
 
 def test_every_price_field_shows_its_amount_on_load(open_panel, product):
@@ -538,10 +548,11 @@ def covered_while_tabbing(page: Page, presses: int) -> list[str]:
     return covered
 
 
-def test_the_sticky_save_row_never_covers_the_focused_field(open_panel, product):
-    """From 1024px the save row sticks to the bottom, and a field scrolled
-    into view by Tab landed under it, fully hidden for several stops."""
-    page = open_panel(change_form(product), 1280)
+@pytest.mark.parametrize("width", [1280, PHONE])
+def test_the_sticky_save_row_never_covers_the_focused_field(open_panel, product, width):
+    """The save row sticks to the bottom, and a field scrolled into view by
+    Tab landed under it, fully hidden for several stops."""
+    page = open_panel(change_form(product), width)
     page.locator("input[name=name]").focus()
 
     assert not covered_while_tabbing(page, 70)

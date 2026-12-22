@@ -16,6 +16,6 @@
 
 **Alternatives.** *A separate front end for the supply pages:* smoother, but a second stack to keep and a page that fails without JavaScript. *Django's stock lists and forms with a new theme:* cheaper, and the journeys between sections would have stayed. *A version number on each row instead of a snapshot:* it refuses every older form, also one that changed something else.
 
-**Consequences.** Every action still works as a plain form without JavaScript; the scripts only spare the reload. More of Unfold's templates are overridden, so an upgrade of Unfold needs a look at `templates/unfold/`. A new panel page has to use the shared list bar, state functions and date boxes, or it will disagree with the others.
+**Consequences.** Every page can be read, and what its boxes hold can be saved, without JavaScript. The scripts mostly spare the reload; adding a row under a product, dragging rows into order and previewing unsaved changes need them. More of Unfold's templates are overridden, so an upgrade of Unfold needs a look at `templates/unfold/`. A new panel page has to use the shared list bar, state functions and date boxes, or it will disagree with the others.
 
 **Revisit when** a second person works in the panel and needs a different menu, or when Unfold changes the templates overridden here.

@@ -88,6 +88,12 @@ def _supplier_links(request: HttpRequest, **plans: Any) -> int:
     return PlanSupplierLink.objects.filter(**plans).count()
 
 
+def _is_sold(**plans: Any) -> bool:
+    """Whether an order holds one of these plans. A customer's cart also keeps a plan from being
+    deleted, and there is no order to look for then."""
+    return Plan.objects.filter(orderitem__isnull=False, **plans).exists()
+
+
 class ProductDeleteMixin(DeletePageMixin):
     def delete_losses(self, request: HttpRequest, obj: Product) -> list[str]:
         losses = []
@@ -128,11 +134,18 @@ class ProductDeleteMixin(DeletePageMixin):
         )
 
     def delete_blocked(self, request: HttpRequest, obj: Product, blocking: int) -> Instead:
-        return Instead(
-            gettext(
+        if _is_sold(product=obj):
+            text = gettext(
                 "این محصول سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، وضعیت آن "
                 "را «پیش‌نویس» کنید تا از سایت برداشته شود."
-            ),
+            )
+        else:
+            text = gettext(
+                "این محصول در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، "
+                "وضعیت آن را «پیش‌نویس» کنید تا از سایت برداشته شود."
+            )
+        return Instead(
+            text,
             reverse("admin:catalog_product_change", args=[obj.pk]) + "#id_status",
             gettext("تغییر وضعیت محصول"),
         )
@@ -173,13 +186,17 @@ class PlanDeleteMixin(DeletePageMixin):
         )
 
     def delete_blocked(self, request: HttpRequest, obj: Plan, blocking: int) -> Instead:
-        return self._stop_selling(
-            obj,
-            gettext(
+        if _is_sold(pk=obj.pk):
+            text = gettext(
                 "این پلن سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، «موجود» را "
                 "در صفحه‌ی پلن خاموش کنید."
-            ),
-        )
+            )
+        else:
+            text = gettext(
+                "این پلن در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، "
+                "«موجود» را در صفحه‌ی پلن خاموش کنید."
+            )
+        return self._stop_selling(obj, text)
 
 
 class CategoryDeleteMixin(DeletePageMixin):

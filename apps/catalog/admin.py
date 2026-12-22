@@ -86,7 +86,6 @@ from apps.catalog.models import (
     Category,
     PageRow,
     Plan,
-    PlanSupplierLink,
     Product,
     ProductQuestion,
     ProductSection,
@@ -103,7 +102,6 @@ from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PanelSearchResult
 from apps.core.form_snapshot import KeepsNewerValues, MarkField, NewerRowsFormSet
 from apps.core.formatting import (
-    format_toman,
     panel_jalali,
     panel_join,
     panel_moment,
@@ -193,6 +191,20 @@ class DraggedRowForm(KeepsNewerValues):
         return super().has_changed()
 
 
+ROWS_ADDED = _(
+    "%(rows)s ردیف ناقص از زمان باز کردن فرم در جای دیگری اضافه شده و اینجا نیست. محصول را با "
+    "وضعیت «%(status)s» ذخیره کنید و صفحه‌اش را دوباره باز کنید تا موارد ناقص را کامل کنید."
+)
+
+
+def row_problems(row: PageRow) -> list[str]:
+    """What this stored row lacks before its product may go live."""
+    found = [message for _field, message in placeholders_in(row)]
+    if isinstance(row, Plan) and row.lacks_input_decision:
+        found.append(unreviewed_input(row))
+    return found
+
+
 class ProductSpecForm(DraggedRowForm):
     class Meta:
         model = ProductSpec
@@ -209,6 +221,9 @@ class ProductRowsFormSet(NewerRowsFormSet):
     refuses as well but cannot say so for two rows that are both new.
     """
 
+    # The operator may not change the stored rows, so ProductForm asks them.
+    only_shown: ClassVar[bool] = False
+
     def clean(self) -> None:
         super().clean()
         rows = [form for form in self.forms if self.is_kept(form)]
@@ -217,15 +232,31 @@ class ProductRowsFormSet(NewerRowsFormSet):
             if kinds.count(ProductSection.Kind.BEFORE_BUYING) > 1:
                 raise ValidationError(_("هر محصول حداکثر یک بخش «پیش از خرید» دارد."))
         product = self.instance
-        if self.model is Plan and product.status == Product.Status.ACTIVE:
-            if product.is_live_in_db():
-                return
-            if not any(form.instance.is_available for form in rows):
+        if product.status != Product.Status.ACTIVE or product.is_live_in_db():
+            return
+        # A row added elsewhere since this page was opened is not on it, and goes live with it.
+        on_page = [form.instance.pk for form in self.initial_forms]
+        added = list(
+            self.model._default_manager.filter(product_id=product.pk).exclude(pk__in=on_page)
+        )
+        if self.model is Plan:
+            if not any(plan.is_available for plan in [*(form.instance for form in rows), *added]):
                 raise ValidationError(NO_AVAILABLE_PLAN)
             for form in rows:
+                if self.only_shown and form.instance.pk is not None:
+                    continue
                 # Checkout refuses a plan whose activation details nobody decided.
                 if form.instance.lacks_input_decision and "input_type" not in form.errors:
                     form.add_error("input_type", unreviewed_input(form.instance))
+        incomplete = [found for row in added if (found := row_problems(row))]
+        if incomplete and not self.only_shown:
+            stored = Product.objects.get(pk=product.pk)
+            words = {
+                "rows": to_panel_digits(len(incomplete)),
+                "status": stored.get_status_display(),
+            }
+            problems = [message for found in incomplete for message in found]
+            raise ValidationError([ROWS_ADDED % words, *problems])
 
     def save_new(self, form: forms.ModelForm, commit: bool = True) -> Any:
         # A row added on the form cannot be dragged until it is saved, so it
@@ -253,6 +284,8 @@ class ProductForm(KeepsNewerValues):
     """
 
     unseen: ClassVar[list[type[PageRow]]] = []
+    # With the plans on the page, even only to look at, their formset asks for one on sale.
+    plans_on_page: ClassVar[bool] = True
 
     class Meta:
         widgets = {"additional_categories": UnfoldAdminCheckboxSelectMultipleWidget}
@@ -273,15 +306,19 @@ class ProductForm(KeepsNewerValues):
         product = self.instance
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
             for model in self.unseen:
-                for row in cast(Any, model)._default_manager.filter(product_id=product.pk):
-                    found = [message for _field, message in placeholders_in(row)]
-                    if isinstance(row, Plan) and row.lacks_input_decision:
-                        found.append(unreviewed_input(row))
-                    for message in found:
-                        # Above the form: under «وضعیت» it would take the
-                        # status out of the instance, and the rest of the
-                        # rule would not be asked in this save.
-                        self.add_error(None, message)
+                rows = list(cast(Any, model)._default_manager.filter(product_id=product.pk))
+                found = [message for row in rows for message in row_problems(row)]
+                if (
+                    model is Plan
+                    and not self.plans_on_page
+                    and not any(plan.is_available for plan in rows)
+                ):
+                    found.append(str(NO_AVAILABLE_PLAN))
+                for message in found:
+                    # Above the form: under «وضعیت» it would take the
+                    # status out of the instance, and the rest of the
+                    # rule would not be asked in this save.
+                    self.add_error(None, message)
         return cleaned
 
 
@@ -474,14 +511,7 @@ class PlanInline(StackedInline):
             from apps.catalog import supplier_watch_admin
 
             qs = supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
-                "product__specs",
-                "product__sections",
-                Prefetch(
-                    "supplier_links",
-                    queryset=PlanSupplierLink.objects.select_related(
-                        "supplier_item", "supplier_item__supplier"
-                    ).order_by("priority", "id"),
-                ),
+                "product__specs", "product__sections", supplier_links()
             )
         return qs
 
@@ -674,7 +704,7 @@ def reasons_message(headline: str, problems: list[str]) -> SafeString:
 
 
 def _money(value: Decimal | None) -> str:
-    return "خالی" if value is None else format_toman(value)
+    return "خالی" if value is None else panel_toman(value)
 
 
 def price_changes(form: forms.ModelForm) -> list[str]:
@@ -1441,13 +1471,13 @@ class ProductAdmin(
                 .values_list("pk", flat=True)
             )
         form = super().get_form(request, obj, change=change, **kwargs)
+        on_page = self.get_inline_instances(request, obj)
         changeable = {
-            inline.model
-            for inline in self.get_inline_instances(request, obj)
-            if inline.has_change_permission(request, obj)
+            inline.model for inline in on_page if inline.has_change_permission(request, obj)
         }
         inlines = self.get_inlines(request, obj)
         form.unseen = [inline.model for inline in inlines if inline.model not in changeable]
+        form.plans_on_page = any(inline.model is Plan for inline in on_page)
         if "brand_colour" in form.base_fields:
             field = form.base_fields["brand_colour"]
             field.widget = BrandColourWidget(obj, attrs=field.widget.attrs)
@@ -1460,6 +1490,11 @@ class ProductAdmin(
             boxes.choices = field.widget.choices
             field.widget = boxes
         return form
+
+    def get_formsets_with_inlines(self, request: HttpRequest, obj: Any = None) -> Any:
+        for formset, inline in super().get_formsets_with_inlines(request, obj):
+            formset.only_shown = not inline.has_change_permission(request, obj)
+            yield formset, inline
 
     def render_change_form(
         self,

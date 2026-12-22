@@ -15,7 +15,7 @@ three counts at a time.
             <div class="flex grow flex-col sm:flex-row sm:items-center" role="status">
                 <span class="action-counter" data-actions-icnt="{{ cl.result_list|length }}">{{ selection_note }}</span>
                 {% if cl.result_count != cl.result_list|length %}
-                    <span class="all hidden">{% blocktranslate with count=cl.result_count|panel_count %}هر {{ count }} {{ name }} انتخاب شد{% endblocktranslate %}</span>
+                    <span class="all hidden">{% blocktranslate with count=cl.result_count|panel_count %}همه‌ی {{ count }} {{ name }} انتخاب شد{% endblocktranslate %}</span>
                     {% if not cl.model_admin.list_disable_select_all %}
                         <div class="mt-3 sm:ms-auto sm:mt-0">
                             <span class="question hidden"><a href="#" class="action-across">{% blocktranslate with count=cl.result_count|panel_count %}انتخاب همه‌ی {{ count }} {{ name }}{% endblocktranslate %}</a></span>

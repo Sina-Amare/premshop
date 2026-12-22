@@ -13,14 +13,15 @@
   const persianPanel = () => document.documentElement.lang.startsWith("fa");
 
   // apps.core.formatting.panel_toman, which test_admin_browser.py holds this to:
-  // Persian digits, a Latin comma every three, «تومان», and zero is «رایگان».
-  const toman = (value) => {
+  // Persian digits, a Latin comma every three, «تومان».
+  const toman = (value, isShopPrice) => {
     // A field grouped as it is typed (data-format="amount") still reads as its number;
     // otherwise the preview vanishes on blur and the button under it jumps.
     const digits = toLatin(value).replace(/,/g, "").trim();
     if (!/^[0-9]+$/.test(digits)) return "";
     const whole = BigInt(digits);
-    if (whole === 0n) return persianPanel() ? "رایگان" : "Free";
+    // The shop would give the plan away, so its own word warns. A cost of zero is a figure.
+    if (whole === 0n && isShopPrice) return persianPanel() ? "رایگان" : "Free";
     const grouped = whole.toString().replace(/\B(?=([0-9]{3})+$)/g, ",");
     return persianPanel() ? `${toPersian(grouped)} تومان` : `${grouped} toman`;
   };
@@ -32,6 +33,7 @@
   const PREVIEWS = [
     { selector: 'input[name$="_price"], input[data-money]', show: toman, className: "money-preview" },
   ];
+  const isShopPrice = (input) => /(sale|promo)_price$/.test(input.name);
   // A discount code's value is toman only when its kind is a fixed amount.
   const notMoney = (input) => input.name === "value" && input.form?.elements.kind?.value === "percent";
 
@@ -43,7 +45,8 @@
       preview.className = className;
       input.after(preview);
     }
-    preview.textContent = show === toman && notMoney(input) ? "" : show(input.value);
+    preview.textContent =
+      show === toman && notMoney(input) ? "" : show(input.value, isShopPrice(input));
     preview.hidden = preview.textContent === "";
   };
 

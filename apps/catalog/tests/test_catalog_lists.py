@@ -13,13 +13,16 @@ from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.contrib import admin
 from django.contrib.auth.models import Permission
 from django.db import connection
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.cart.models import CartItem
 from apps.catalog.models import (
     Banner,
     Category,
@@ -28,11 +31,13 @@ from apps.catalog.models import (
     Product,
     ProductQuestion,
     ProductSpec,
+    SupplierSnapshot,
 )
 from apps.catalog.tests.test_admin import catalogue, operator  # noqa: F401
 from apps.catalog.tests.test_catalog_way_back import helper  # noqa: F401
 from apps.catalog.tests.test_plan_matching import make_offer
 from apps.core.panel_links import RETURN_PARAM
+from apps.orders.services import OrderLine, place_order
 
 pytestmark = pytest.mark.django_db
 
@@ -253,6 +258,44 @@ def test_a_search_without_a_match_offers_the_whole_list(client, operator, catalo
     assert f'href="{reverse(PRODUCTS)}"' in body
 
 
+@pytest.mark.parametrize("page", ["products", "plans", "product_form"])
+def test_no_page_reads_a_suppliers_whole_list_to_name_the_supplier(
+    client, operator, catalogue, page  # noqa: F811
+):
+    """The raw list and the logo came along with every linked plan, megabytes for one page."""
+    product = catalogue["live"]
+    offer = make_offer("GPT 1M")
+    SupplierSnapshot.objects.filter(pk=offer.supplier_id).update(
+        display_name="Primary Shop", items=[{"name": "Raw offer"}], avatar_data=b"logo"
+    )
+    PlanSupplierLink.objects.create(plan=product.plans.get(), supplier_item=offer, priority=1)
+    url = {
+        "products": reverse(PRODUCTS),
+        "plans": reverse(PLANS),
+        "product_form": reverse("admin:catalog_product_change", args=[product.pk]),
+    }[page]
+
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(url)
+
+    assert response.status_code == 200
+    read = [query["sql"] for query in queries if '"catalog_suppliersnapshot"' in query["sql"]]
+    assert read, "positive control: the page reads the supplier"
+    for column in ("items", "avatar_data"):
+        assert not any(f'"catalog_suppliersnapshot"."{column}"' in sql for sql in read), column
+
+
+def test_the_bar_says_all_rows_are_chosen_in_the_words_of_its_link(
+    client, operator, catalogue, monkeypatch  # noqa: F811
+):
+    monkeypatch.setattr(type(admin.site._registry[Product]), "list_per_page", 2)
+
+    bar = words(client.get(reverse(PRODUCTS)).content.decode())
+
+    assert "انتخاب همه‌ی ۳ محصول" in bar
+    assert "همه‌ی ۳ محصول انتخاب شد" in bar
+
+
 # --- Deleting -------------------------------------------------------------------
 
 
@@ -297,6 +340,27 @@ def test_deleting_the_last_plan_says_the_product_cannot_be_bought(
 
     Plan.objects.create(product=product, title="۳ ماهه", cost_price=1, sale_price=2)
     assert said not in delete_page(client, "plan", plan.pk)
+
+
+def test_a_plan_that_is_only_in_a_cart_is_not_said_to_have_orders(
+    client, operator, catalogue  # noqa: F811
+):
+    """Both keep the plan, and the owner was sent to look for an order that did not exist."""
+    plan = catalogue["live"].plans.get()
+    Client().post(reverse("cart-add"), {"plan": plan.pk, "quantity": "1"})
+    assert CartItem.objects.filter(plan=plan).exists()
+    pages = (("plan", plan.pk), ("product", plan.product_id))
+
+    for model, pk in pages:
+        page = delete_page(client, model, pk)
+        assert "در سبد خرید مشتری است" in page and "سفارش دارد" not in page, model
+
+    # The same two pages once somebody has bought it, with the cart as it was.
+    buyer = User.objects.create_user("buyer@example.test")
+    place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    for model, pk in pages:
+        page = delete_page(client, model, pk)
+        assert "سفارش دارد" in page and "سبد خرید مشتری" not in page, model
 
 
 def test_a_category_with_products_says_why_it_stays(client, operator, catalogue):  # noqa: F811

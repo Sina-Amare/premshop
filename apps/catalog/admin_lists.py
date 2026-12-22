@@ -84,12 +84,10 @@ def row_change_url(model_admin: Any, request: HttpRequest, pk: Any) -> str:
 
 
 def supplier_links() -> Prefetch[Any]:
-    return Prefetch(
-        "supplier_links",
-        queryset=PlanSupplierLink.objects.select_related(
-            "supplier_item", "supplier_item__supplier"
-        ).order_by("priority", "id"),
-    )
+    links = PlanSupplierLink.objects.select_related("supplier_item__supplier")
+    # A supplier's whole raw list and its logo, read again for every plan linked to it.
+    links = links.defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
+    return Prefetch("supplier_links", queryset=links.order_by("priority", "id"))
 
 
 def price_range(plans: Sequence[Plan]) -> SafeString:
