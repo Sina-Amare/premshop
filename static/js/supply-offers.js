@@ -44,8 +44,15 @@ document.addEventListener('DOMContentLoaded', () => {
         target.replaceChildren(...fresh.children);
         target.value = chosen;
       } else {
+        // A reload that only refreshed this part must not drop the keyboard's place in it.
+        const held = target.contains(document.activeElement);
         target.replaceWith(fresh);
         markOpeners(fresh.parentElement);
+        if (held) {
+          fresh
+            .querySelector('[data-offer-open], a[href], button')
+            ?.focus({ preventScroll: true });
+        }
       }
     }
   };
@@ -69,7 +76,8 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const [name, value] of new FormData(form)) {
       // An empty search still counts while a plan is being supplied: the plan brings its own.
       if (value === '' && !(name === 'q' && form.elements.plan)) continue;
-      if (value === 'all' && name !== 'supplier') continue;
+      // «all» is a list's first choice, but in a search box it is a word somebody typed.
+      if (value === 'all' && form.elements[name]?.tagName === 'SELECT') continue;
       // The server picks the order until the operator does.
       if (name === 'sort' && !sortChosen) continue;
       params.append(name, value);
@@ -95,6 +103,15 @@ document.addEventListener('DOMContentLoaded', () => {
     document.dispatchEvent(new CustomEvent('supply:filters'));
   };
 
+  // The button that closes the open filters says how many offers they leave.
+  const showButton = form?.querySelector('[data-offer-show]');
+  const nameCount = (results) => {
+    const pattern = text.showOffersPattern;
+    if (showButton && pattern) {
+      showButton.textContent = pattern.replace('%(count)s', results.dataset.countDisplay);
+    }
+  };
+
   const loadResults = async (url, { push = false } = {}) => {
     window.clearTimeout(searchTimer);
     if (listRequest) listRequest.abort();
@@ -117,6 +134,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (form.elements.sort) form.elements.sort.value = next.dataset.sort;
       current.replaceWith(next);
       applySwaps(page);
+      nameCount(next);
+      // A region that arrives with its text is not read out; one that was there and changes is.
+      const announcement = root.querySelector('[data-offer-announce]');
+      if (announcement) {
+        announcement.textContent = next.querySelector('[data-offer-count]')?.textContent.trim() || '';
+      }
       window.history[push ? 'pushState' : 'replaceState'](null, '', url);
       shownAddress = pageAddress();
       // The rate and the refresh lead back here too, to the list as it is filtered now.
@@ -141,6 +164,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (submitButton) submitButton.hidden = true;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (event.submitter && event.submitter === showButton) {
+        form.querySelector('[data-offer-more]').open = false;
+        const results = root.querySelector('[data-offer-results]');
+        results.scrollIntoView({ block: 'start' });
+        results.focus({ preventScroll: true });
+        return;
+      }
       loadResults(formUrl());
     });
     form.addEventListener('input', (event) => {
@@ -173,12 +203,79 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const opener of openers(offer)) opener.setAttribute('aria-expanded', String(open));
   };
 
+  // What stays on top of the page while it scrolls: the plan being supplied.
+  const coveredTop = () => {
+    const bar = document.querySelector('[data-plan-bar-line]') || root.querySelector('.plan-bar');
+    if (!bar) return 0;
+    const line = bar.getClientRects().length ? bar : bar.closest('.plan-bar');
+    return Math.max(0, line.getBoundingClientRect().bottom);
+  };
+
   // The end of a long panel is far below its row, so closing it brings the row back in view.
-  const closePanel = (offer) => {
+  const closePanel = (offer, from = null) => {
     showPanel(offer, false);
-    const opener = openers(offer)[0];
-    opener?.focus({ preventScroll: true });
+    (from || openers(offer)[0])?.focus({ preventScroll: true });
     if (offer.getBoundingClientRect().top < 0) offer.scrollIntoView({ block: 'start' });
+  };
+
+  const nextOffer = (offer) => {
+    const offers = [...root.querySelectorAll('[data-offer]')];
+    return offers[offers.indexOf(offer) + 1] || null;
+  };
+
+  // On to the next offer: this panel closes, and the next row is there with its button ready.
+  const goToNextOffer = (offer) => {
+    const next = nextOffer(offer);
+    showPanel(offer, false);
+    const place = next.getBoundingClientRect();
+    if (place.top < coveredTop() || place.bottom > window.innerHeight) {
+      next.scrollIntoView({ block: 'start' });
+    }
+    [...openers(next)].at(-1)?.focus({ preventScroll: true });
+  };
+
+  // The answer to a press has to be where the operator looks. Taller or shorter than what it
+  // replaced, a new panel can leave its own first line outside the screen.
+  const reveal = (offer, node) => {
+    node.focus({ preventScroll: true });
+    // The next steps stand in the line under the answer.
+    const steps = node.nextElementSibling;
+    const end = steps?.matches('[data-panel-ways]') ? steps : node;
+    if (node.getBoundingClientRect().top < coveredTop()) {
+      offer.scrollIntoView({ block: 'start' });
+    } else if (end.getBoundingClientRect().bottom > window.innerHeight) {
+      end.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  // A panel that opens under the end of the screen looks like a press that did nothing.
+  const PANEL_START = 240;
+  const makeRoom = (offer) => {
+    const place = offer.querySelector('[data-offer-panel-slot]').getBoundingClientRect();
+    if (place.top + Math.min(place.height, PANEL_START) > window.innerHeight) {
+      offer.scrollIntoView({ block: 'start' });
+    }
+  };
+
+  // With no product to suggest, the only step left is typing its name. On a touch screen the
+  // keyboard would cover the panel, so there the box waits for the press.
+  const readySearch = (offer) => {
+    if (!offer.querySelector('.plan-choices__empty')) return;
+    if (![...openers(offer)].includes(document.activeElement)) return;
+    if (!window.matchMedia('(hover: hover)').matches) return;
+    offer.querySelector('[data-plan-search] [type="search"]')?.focus({ preventScroll: true });
+  };
+
+  // Another open panel still shows the plans and suppliers from before this change.
+  const forgetOtherPanels = (offer) => {
+    const before = offer.getBoundingClientRect().top;
+    for (const other of root.querySelectorAll('[data-offer]')) {
+      const slot = other.querySelector('[data-offer-panel-slot]');
+      if (other === offer || !slot.hasChildNodes()) continue;
+      showPanel(other, false);
+      slot.replaceChildren();
+    }
+    window.scrollBy({ top: offer.getBoundingClientRect().top - before, behavior: 'instant' });
   };
 
   const markOpeners = (node) => {
@@ -197,8 +294,11 @@ document.addEventListener('DOMContentLoaded', () => {
     slot.replaceChildren(panel);
     applySwaps(page);
     showPanel(offer, true);
+    const onward = slot.querySelector('[data-offer-next]');
+    if (onward) onward.hidden = !nextOffer(offer);
     announceSwap(slot);
-    if (focus) slot.querySelector(focus)?.focus({ preventScroll: true });
+    const target = focus && slot.querySelector(focus);
+    if (target) reveal(offer, target);
   };
 
   const failure = (offer) => {
@@ -218,6 +318,7 @@ document.addEventListener('DOMContentLoaded', () => {
     busy(offer, true);
     try {
       placePanel(offer, await fetchFragment(url), options);
+      makeRoom(offer);
     } catch {
       window.location.assign(url);
     } finally {
@@ -247,6 +348,10 @@ document.addEventListener('DOMContentLoaded', () => {
       loadPanel(swap.closest('[data-offer]'), swap.href, { focus: '[data-plan-search] [type="search"]' });
       return;
     }
+    if (event.target.closest('[data-offer-next]')) {
+      goToNextOffer(event.target.closest('[data-offer]'));
+      return;
+    }
     if (event.target.closest('[data-offer-close]')) {
       closePanel(event.target.closest('[data-offer]'));
       return;
@@ -259,8 +364,9 @@ document.addEventListener('DOMContentLoaded', () => {
       showPanel(offer, false);
     } else if (offer.querySelector('[data-offer-panel]')) {
       showPanel(offer, true);
+      makeRoom(offer);
     } else {
-      loadPanel(offer, opener.href);
+      loadPanel(offer, opener.href).then(() => readySearch(offer));
     }
   });
 
@@ -271,6 +377,11 @@ document.addEventListener('DOMContentLoaded', () => {
       opener.click();
     }
     if (event.key === 'Escape') {
+      const row = opener?.closest('[data-offer][data-open]');
+      if (row) {
+        closePanel(row, opener);
+        return;
+      }
       const slot = event.target.closest?.('[data-offer-panel-slot]');
       // In a search box the key clears what was typed first.
       if (!slot || (event.target.type === 'search' && event.target.value)) return;
@@ -332,6 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
     event.submitter?.setAttribute('aria-disabled', 'true');
     try {
       const page = await fetchFragment(action.action, { method: 'POST', body });
+      forgetOtherPanels(offer);
       placePanel(offer, page, { focus: '[data-panel-focus]' });
     } catch (error) {
       // Signed out meanwhile, or the offer is gone: this page's own address knows where to go.
@@ -344,5 +456,20 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   markOpeners(root);
+  const firstResults = root.querySelector('[data-offer-results]');
+  if (firstResults) nameCount(firstResults);
+  // «The next plan» loads this page again. The keyboard goes on from its offers instead of
+  // passing the menu and the filters once more for every plan.
+  const cameFrom = document.referrer && new URL(document.referrer);
+  if (
+    firstResults &&
+    form?.elements.plan &&
+    cameFrom &&
+    cameFrom.origin === window.location.origin &&
+    cameFrom.pathname === window.location.pathname &&
+    new URLSearchParams(cameFrom.search).get('plan') !== form.elements.plan.value
+  ) {
+    firstResults.focus({ preventScroll: true });
+  }
   document.addEventListener('supply:swap', (event) => markOpeners(event.detail.root));
 });

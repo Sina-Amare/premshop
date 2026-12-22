@@ -1,9 +1,8 @@
 import re
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, cast
 
-import jdatetime
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -13,7 +12,8 @@ from apps.accounts.forms import EmailField
 from apps.accounts.models import User
 from apps.accounts.otp import GMAIL_ERROR, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import panel_jalali, panel_toman, to_latin_digits, to_panel_digits
+from apps.core.formatting import panel_toman, to_panel_digits
+from apps.core.panel_dates import PanelDateField, PanelTimeField
 from apps.orders.clock import TEHRAN
 from apps.orders.selectors import item_numbers
 from apps.orders.services import CHECKOUT_EMAIL_REQUIRED, Purchase, checkout_email_required
@@ -46,27 +46,8 @@ class ManualPaymentForm(forms.Form):
     )
 
 
-class JalaliDateField(forms.Field):
-    def to_python(self, value: Any) -> date | None:
-        if value in self.empty_values:
-            return None
-        text = to_latin_digits(str(value).strip())
-        found = re.fullmatch(r"(\d{4})/(\d{1,2})/(\d{1,2})", text)
-        try:
-            if found is None:
-                raise ValueError
-            return jdatetime.date(*map(int, found.groups())).togregorian()
-        except ValueError, OverflowError:
-            raise ValidationError(
-                _("تاریخ را به شکل سال/ماه/روز بنویسید، مثل ۱۴۰۵/۰۹/۱۵.")
-            ) from None
-
-
 class ReconciliationForm(forms.Form):
-    day = JalaliDateField(
-        label=_("روز (شمسی)"),
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "date"}),
-    )
+    day = PanelDateField(gregorian=False, label=_("روز (شمسی)"))
 
 
 class RefundTransferForm(ManualPaymentForm):
@@ -91,14 +72,11 @@ class RefundTransferForm(ManualPaymentForm):
             }
         ),
     )
-    bank_date = JalaliDateField(
-        label=_("تاریخ واریز (شمسی)"),
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "date"}),
-    )
-    bank_time = forms.TimeField(
-        label=_("ساعت واریز (تهران، با ثانیه)"),
-        input_formats=["%H:%M:%S"],
-        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "numeric", "data-format": "time"}),
+    bank_date = PanelDateField(gregorian=False, label=_("تاریخ واریز (شمسی)"))
+    bank_time = PanelTimeField(
+        label=_("ساعت واریز (تهران)"),
+        help_text=_("اگر رسید ثانیه دارد، آن را هم بنویسید."),
+        error_messages={"invalid": _("ساعت را مثل ۱۰:۰۰ یا ۱۰:۰۰:۲۵ بنویسید.")},
     )
     field_order = [
         "refund_ids",
@@ -113,7 +91,15 @@ class RefundTransferForm(ManualPaymentForm):
     def __init__(self, *args: Any, refunds: list[Refund], **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["amount"].label = _("مبلغ واریزشده (تومان)")
-        self.fields["amount"].help_text = _("برابر جمع بازپرداخت‌های انتخاب‌شده")
+        owed = [row for row in refunds if row.status == Refund.Status.OWED]
+        # With one refund its amount is already on the page; the box stays empty, since typing it
+        # is the check that the transfer was looked at.
+        self.fields["amount"].help_text = (
+            _("برابر جمع بازپرداخت‌های انتخاب‌شده: %(total)s")
+            % {"total": panel_toman(owed[0].amount)}
+            if len(owed) == 1
+            else _("برابر جمع بازپرداخت‌های انتخاب‌شده")
+        )
         # Each item by its place in its order, never its database id.
         places = item_numbers({row.order_item.order_id for row in refunds})
         cast(forms.TypedMultipleChoiceField, self.fields["refund_ids"]).choices = [
@@ -121,7 +107,7 @@ class RefundTransferForm(ManualPaymentForm):
                 row.pk,
                 _("محصول %(item)s · %(amount)s · %(status)s")
                 % {
-                    "item": f"{to_panel_digits(places[row.order_item_id])} · \u2068{row.order_item.product_snapshot.get('name', '')}\u2069، \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
+                    "item": f"{to_panel_digits(places[row.order_item_id])} · \u2068{row.order_item.product_snapshot.get('name', '')}\u2069{_('،')} \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
                     "amount": panel_toman(row.amount),
                     "status": row.get_status_display(),
                 },
@@ -133,9 +119,7 @@ class RefundTransferForm(ManualPaymentForm):
             # One transfer to record needs no choosing; the amount is still typed as a check.
             self.initial["refund_ids"] = [self.fields["refund_ids"].choices[0][0]]  # type: ignore[attr-defined]
         now = timezone.localtime(timezone.now(), TEHRAN)
-        self.initial.update(
-            bank_date=panel_jalali(now, with_month_name=False), bank_time=now.strftime("%H:%M:%S")
-        )
+        self.initial.update(bank_date=now.date(), bank_time=now.time())
 
     def clean(self) -> dict[str, Any]:
         data = super().clean() or {}

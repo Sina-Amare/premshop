@@ -56,7 +56,7 @@ def header_arrow(body: str) -> str:
     [
         ("admin:catalog_product_supplier_offers", "بازگشت به پیشنهادها"),
         ("admin:catalog_plan_changelist", "بازگشت به پلن‌ها"),
-        ("admin:catalog_product_supplier_watch", "بازگشت به تأمین و سود"),
+        ("admin:catalog_product_supplier_watch", "بازگشت به تأمین و سود پلن‌ها"),
     ],
 )
 @pytest.mark.parametrize("model", ["product", "plan"])

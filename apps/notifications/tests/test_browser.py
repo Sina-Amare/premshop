@@ -157,7 +157,7 @@ def test_notification_panel_types_and_states(
         # A filter that hides everything says so and offers the way back; the list is not empty.
         page.goto(panel + "?channel__exact=telegram")
         expect(page.get_by_role("heading", name="چیزی پیدا نکردیم")).to_be_visible()
-        page.get_by_role("link", name="حذف جستجو و فیلتر").click()
+        page.get_by_role("link", name="پاک کردن جستجو و فیلترها").click()
         expect(page.locator("#result_list tbody tr")).not_to_have_count(0)
         row = Notification.objects.get(order=order, template_name="payment_confirmed")
         page.goto(panel + f"{row.pk}/change/")

@@ -3,7 +3,7 @@
    is there to pass Unfold's utilities and those files, not for the element itself. */
 
 /* --- A form page ----------------------------------------------------------- */
-body.change-form #content-main > form > .flex { gap: 40px; }
+body.change-form #content-main > form > .flex { gap: 32px; }
 html body .form-section,
 html body .form-section > fieldset {
   min-inline-size: 0;
@@ -14,37 +14,42 @@ html body .form-section > fieldset {
   background: none;
   scroll-margin-block-start: 88px;
 }
+/* One column for everything a form holds: its boxes, its hairlines and its rows end together. */
+html body .form-section { max-inline-size: 45rem; }
 /* A heading and a hairline, where Unfold drew a grey band. */
 html body .form-section h2 {
   display: block;
   block-size: auto;
   min-block-size: 0;
-  margin: 0 0 20px;
+  margin: 0 0 16px;
   padding: 0 0 12px;
   border: 0;
   border-block-end: 1px solid var(--panel-line);
   border-radius: 0;
   background: none;
   color: var(--panel-ink);
-  font: 600 18px/1.6 Estedad, Vazirmatn, sans-serif;
+  font: 600 16px/1.7 Estedad, Vazirmatn, sans-serif;
 }
 html body .form-section h2:focus { outline: none; }
-.form-section__lead { max-inline-size: 40rem; margin: -8px 0 20px; color: var(--panel-text); font-size: 13px; line-height: 1.9; }
+.form-section__lead { max-inline-size: 40rem; margin: -4px 0 16px; color: var(--panel-text); font-size: 13px; line-height: 1.9; }
 
 .form-section .form-rows { display: grid; gap: 20px; }
 .form-section .field-row:not(.hidden) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--field-min, 16rem)), 1fr));
-  gap: 20px 24px;
+  gap: 20px 16px;
   align-items: start;
-  max-inline-size: 60rem;
 }
-.form-section .field-line { position: relative; min-inline-size: 0; }
+/* The heads of one line share a row and the boxes the next, so a label of two lines on a phone
+   does not push its box under the one beside it. A switch stands where the boxes stand. */
+.form-section .field-line { position: relative; display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: span 2; row-gap: 0; min-inline-size: 0; }
+.form-section .field-line--switch > .grow { grid-row: 2; }
 .field-line__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
+  align-self: end;
   min-block-size: 28px;
   margin-block-end: 4px;
 }
@@ -53,13 +58,26 @@ html body .field-line__head label.required::after { color: var(--panel-danger); 
 .form-section .field-line :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"]), select) { min-block-size: 44px; }
 .form-section .field-line :is(input, select, textarea) { max-inline-size: 100%; }
 .form-section .field-line > .grow > :is(input:not([type="checkbox"]), select, textarea) { inline-size: 100%; }
+/* Unfold stops a box, or the wrapper it puts around one, short of the column. */
+html body .form-section .field-line .max-w-2xl { max-inline-size: none; }
+/* A figure is written left to right and stands under its label all the same. */
+html[dir="rtl"] body .form-section input[dir="ltr"] { text-align: right; }
+/* A number of a few digits does not need the whole column. Beside another box it fills its half,
+   so the two end where the lines above and below them end. */
+html body .form-section .field-line:only-child .grow input:is([type="number"], [data-format="number"], [data-money], [name$="_price"], #id_code) { max-inline-size: 14rem; }
 /* A text box is as tall as its text, from three lines up: ten empty lines each was a third
    of this form. */
-.form-section .field-line textarea { max-inline-size: 48rem; field-sizing: content; min-block-size: 6rem; max-block-size: 36rem; line-height: 1.9; }
+.form-section .field-line textarea { field-sizing: content; min-block-size: 6rem; max-block-size: 36rem; line-height: 1.9; }
 .form-section .field-additional_categories #id_additional_categories { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: 0 16px; }
 .form-section .field-additional_categories label { display: flex; align-items: center; gap: 8px; min-block-size: 36px; }
+/* An account that may only look is told so before the first field. */
+.form-viewing { margin: 0 0 12px; color: var(--panel-text); line-height: 1.9; }
 .form-section :is([id$="_helptext"], .placement-note) { max-inline-size: 40rem; margin: 6px 0 0; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
+/* As wide as the form under it. */
+html body .errornote.panel-flash { max-inline-size: 45rem; }
 .form-section .errorlist { margin-block-start: 6px; font-size: 13px; line-height: 1.8; }
+.form-section .errorlist > * { display: flex; align-items: flex-start; gap: 6px; }
+html[dir] .form-section .errorlist > *::before { flex: none; margin: 0; line-height: 1.3; }
 
 /* A switch: the box and its name on one line, as tall as a field, so it lines up beside one. */
 .field-line--switch .field-line__head { justify-content: flex-start; gap: 12px; min-block-size: 44px; margin: 0; }
@@ -90,59 +108,43 @@ html body .field-line__head label.required::after { color: var(--panel-danger); 
 html body .placement-note .field-preview { position: static; display: inline-flex; margin-inline-start: 4px; vertical-align: middle; opacity: 1; }
 .field-preview:hover { background: var(--panel-hover-bg); }
 
-/* The picker beside a date is enough; Django's line about the server's clock was drawn as a
-   red warning inside every valid box. */
-.form-section .timezonewarning { display: none; }
-.form-section .field-line p.datetime { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; margin: 0; }
-.form-section .field-line p.datetime br { display: none; }
-
 /* --- A folded section ------------------------------------------------------- */
-.form-fold > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 12px;
-  min-block-size: 44px;
-  padding-block: 10px;
-  padding-inline-end: 32px;
-  position: relative;
-  list-style: none;
-  cursor: pointer;
-}
-.form-fold > summary::-webkit-details-marker { display: none; }
-html body .form-fold > summary::after,
-html body .row-card__fold > summary::after {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline: auto 4px;
-  /* Unfold draws the glyph left to right, which put its logical end on the right. */
-  direction: inherit;
+/* The panel's one way to open a part: a chevron, then the title in ink (admin-experience.css,
+   .panel-fold). Here the closed line also says what the part holds. */
+:is(.form-fold, .row-card__fold) > summary { list-style: none; cursor: pointer; }
+:is(.form-fold, .row-card__fold) > summary::-webkit-details-marker { display: none; }
+.form-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-block-size: 44px; padding-block: 8px; }
+html body :is(.form-fold, .row-card__fold) > summary::after { content: none; }
+html body :is(.form-fold, .row-card__fold) > summary::before {
+  flex: none;
   color: var(--panel-text);
   font: 400 20px/1 "Material Symbols Outlined";
   font-feature-settings: "liga";
-  content: "expand_more" / "";
+  content: "chevron_left" / "";
   transition: transform 140ms;
 }
-html body :is(.form-fold, .row-card__fold)[open] > summary::after { transform: rotate(180deg); }
+html[dir="ltr"] body :is(.form-fold, .row-card__fold) > summary::before { content: "chevron_right" / ""; }
+html body :is(.form-fold, .row-card__fold)[open] > summary::before { transform: rotate(-90deg); }
+html[dir="ltr"] body :is(.form-fold, .row-card__fold)[open] > summary::before { transform: rotate(90deg); }
 .form-fold > summary:hover :is(h2, h4) { color: var(--panel-accent); }
-.form-fold__note { min-inline-size: 0; color: var(--panel-text); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
-html body fieldset.form-section > .form-fold { border-block-end: 1px solid var(--panel-line); }
-html body fieldset.form-section > .form-fold > summary h2 { margin: 0; padding: 0; border: 0; }
+.form-fold__note { min-inline-size: 0; margin-inline-start: 4px; color: var(--panel-text); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+html body fieldset.form-section > .form-fold { border-block-start: 1px solid var(--panel-line); }
+html body fieldset.form-section > .form-fold > summary h2 { margin: 0; padding: 0; border: 0; font: 600 14px/1.7 Vazirmatn, sans-serif; }
 html body fieldset.form-section > .form-fold[open] { padding-block-end: 24px; }
 html body fieldset.form-section > .form-fold[open] > .form-rows { padding-block-start: 12px; }
 /* Folded sections in a row are one list, not separate islands. */
-fieldset.form-section:has(> .form-fold) + fieldset.form-section:has(> .form-fold) { margin-block-start: -40px; }
+fieldset.form-section:has(> .form-fold) + fieldset.form-section:has(> .form-fold) { margin-block-start: -32px; }
 
 /* --- The rows under a product ----------------------------------------------- */
 .row-list { display: grid; gap: 16px; }
 .row-list:has(.row-card__fold) { gap: 8px; }
 html body .row-list { background: none; }
-.row-list > .form-group { border: 1px solid var(--panel-line); border-radius: 10px; background: var(--panel-surface); }
+.row-list > .form-group { scroll-margin-block-start: 88px; border: 1px solid var(--panel-line); border-radius: 10px; background: var(--panel-surface); }
 html body .row-card.form-row { padding: 0; border: 0; }
 .row-card__head { display: flex; align-items: center; gap: 8px; min-block-size: 52px; padding: 4px 12px; border-block-end: 1px solid var(--panel-line); }
 .row-card__head h3 { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: 0 16px; min-inline-size: 0; margin: 0; }
 .row-card__name { min-inline-size: 0; color: var(--panel-ink); font-size: 15px; font-weight: 600; line-height: 1.7; overflow-wrap: anywhere; }
-.row-card__fact { color: var(--panel-text); font-size: 13px; font-weight: 400; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.row-card__fact { color: var(--panel-text); font-size: 13px; font-weight: 400; line-height: 1.7; }
 .row-card [x-sort\:handle], .row-card .cursor-not-allowed { margin: 0; flex: none; }
 .row-card .cursor-not-allowed { display: none; }
 .row-card__part { padding: 16px; }
@@ -155,12 +157,8 @@ html body .row-card h4 { margin: 0; color: var(--panel-ink); font-size: 14px; fo
 html body .row-card { container: plan-row / inline-size; }
 .row-card__part .field-row:not(.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .row-card__part .field-row > .field-line:only-child { grid-column: 1 / -1; }
-@container plan-row (min-width: 56rem) {
-  .row-card__part.section-price .field-row:not(.hidden) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
 @container plan-row (min-width: 34rem) {
-  .section-price .field-row:has(> .field-stock_quantity),
-  .section-promo .field-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .section-price .field-row:has(> .field-stock_quantity) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container plan-row (max-width: 33.99rem) {
   .section-promo .field-line, .section-activation .field-line { grid-column: 1 / -1; }
@@ -171,24 +169,13 @@ html body .row-card { container: plan-row / inline-size; }
    of the section. A screen reader still hears them in each. */
 .row-list > .form-group ~ .form-group .row-card :is([id$="_helptext"], .placement-note) { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .row-card__fold { --field-min: 16rem; }
-.row-card__fold > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-  min-block-size: 52px;
-  padding-block: 8px;
-  padding-inline: 52px 104px;
-  position: relative;
-  list-style: none;
-  cursor: pointer;
-}
-.row-card__fold > summary::-webkit-details-marker { display: none; }
-html body .row-card__fold > summary::after { inset-block-start: 16px; inset-inline: auto 12px; }
+/* The handle that moves the row stands before the chevron, and what deletes it at the end. */
+.row-card__fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-block-size: 52px; padding-block: 8px; padding-inline: 48px 72px; }
+.row-card__fold > summary .row-card__fact { margin-inline-start: 4px; }
 .row-card__fold > summary:hover .row-card__name { color: var(--panel-accent); }
 .row-card__fold[open] > summary { border-block-end: 1px solid var(--panel-line); }
 .row-card__fold > .form-rows { padding: 16px; }
-.row-card__tools { position: absolute; inset-block-start: 7px; inset-inline: 8px 40px; z-index: 1; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.row-card__tools { position: absolute; inset-block-start: 7px; inset-inline: 8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .row-card__tools > * { pointer-events: auto; }
 .row-delete { display: inline-flex; flex: none; align-items: center; justify-content: center; min-block-size: 36px; min-inline-size: 44px; padding: 0 8px; border-radius: 6px; color: var(--panel-text); font-size: 13px; line-height: 1.6; cursor: pointer; transition: background-color 140ms, color 140ms; }
 .row-delete:hover { background: var(--panel-problem-bg); color: var(--panel-problem-text); }
@@ -205,7 +192,7 @@ html body .row-add .add-row { gap: 6px; color: var(--panel-accent); font-size: 1
 .plan-supply__links a:hover { color: var(--panel-accent); }
 .plan-supply__role { color: var(--panel-text); }
 .plan-supply__offer { flex: 0 1 auto; min-inline-size: 0; color: var(--panel-text); overflow-wrap: anywhere; }
-.plan-supply__price { color: var(--panel-ink); font-variant-numeric: tabular-nums; }
+.plan-supply__price { color: var(--panel-ink); }
 .plan-supply__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; font-size: 13px; line-height: 1.7; }
 .plan-supply__empty { margin: 0; color: var(--panel-text); font-size: 13px; line-height: 1.8; }
 
@@ -233,7 +220,7 @@ html body .row-add .add-row { gap: 6px; color: var(--panel-accent); font-size: 1
 .form-guide__parts a { display: inline-flex; align-items: center; min-block-size: 28px; color: var(--panel-text); font-size: 12px; }
 
 @media (min-width: 80rem) {
-  body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 0 48px; align-items: start; }
+  body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form { display: grid; grid-template-columns: minmax(0, 45rem) 17rem; gap: 0 48px; align-items: start; }
   body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form > .flex { grid-area: 1 / 1; min-inline-size: 0; }
   body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form > .form-guide { grid-area: 1 / 2; position: sticky; inset-block-start: 80px; max-block-size: calc(100dvh - 170px); overflow-y: auto; overscroll-behavior: contain; }
 }
@@ -252,7 +239,7 @@ html body .row-add .add-row { gap: 6px; color: var(--panel-accent); font-size: 1
 body.snapshot-open .form-guide { margin-block-end: 32px; }
 
 /* --- Saving ------------------------------------------------------------------ */
-.save-bar { position: sticky; inset-block-end: 0; z-index: 40; border-block-start: 1px solid var(--panel-line); background: var(--panel-surface); }
+html body #submit-row.save-bar { position: sticky; inset-block-end: 0; z-index: 40; margin: 0; padding: 0; border-block-start: 1px solid var(--panel-line); background: var(--panel-surface); }
 .save-bar__inner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 10px; padding-inline: 16px; }
 .save-bar .snapshot-toolbar { margin-inline-start: auto; }
 .save-bar__spare { display: none; }
@@ -265,19 +252,20 @@ body.snapshot-open .form-guide { margin-block-end: 32px; }
   html body .form-end__spare { display: none; }
   .form-end:not(:has(.form-end__delete)) { display: none; }
 }
-.form-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0; padding-block-start: 16px; border-block-start: 1px solid var(--panel-line); }
+.form-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; max-inline-size: 45rem; margin: 0; padding-block-start: 16px; border-block-start: 1px solid var(--panel-line); }
 .form-end:not(:has(*)) { display: none; }
 html body .form-end__delete { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--panel-problem-text); font-size: 13px; }
 html body .form-end__delete:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* A heading takes the focus so that reading goes on from there; it is nothing to press. */
+.form-section :is(h2, h3)[tabindex="-1"]:focus { outline: none; }
 html:has(.save-bar) { scroll-padding-block-end: 88px; }
+/* The bar itself is in that space on purpose. Without this, reaching one of its buttons with
+   the keyboard moved the page by half a screen. */
+.save-bar :is(a, button) { scroll-margin-block-end: -88px; }
 
 /* The guide to writing sections: read once, then in the way. */
 .panel-guide { margin-block-end: 16px; color: var(--panel-text); }
 .panel-guide details { margin-block-start: 4px; }
-.panel-guide summary { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--panel-accent); font-size: 13px; font-weight: 500; list-style: none; cursor: pointer; }
-.panel-guide summary::-webkit-details-marker { display: none; }
-html body fieldset .panel-guide details > summary::after { content: none; }
-.panel-guide summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 /* The spec table: the note above it says what the question mark beside the heading did. */
 .form-section[data-inline-type="tabular"] thead .cursor-help { display: none; }
@@ -288,83 +276,6 @@ html body fieldset .panel-guide details > summary::after { content: none; }
   html body .form-section[data-inline-type="tabular"] tr.form-row > td { min-block-size: 0; padding: 0; border: 0; }
   html body .form-section[data-inline-type="tabular"] tr.form-row > td.delete { display: flex; align-items: end; inline-size: auto; }
   .form-section[data-inline-type="tabular"] .field-is_key .panel-cell-help { grid-column: 1 / -1; }
-}
-
-/* --- The lists --------------------------------------------------------------- */
-.list-tools { display: grid; gap: 8px; margin-block-end: 16px; }
-.list-tools__main { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
-.list-tools__field { display: grid; flex: 0 1 13rem; gap: 6px; min-inline-size: 0; }
-.list-tools__search { flex: 1 1 18rem; max-inline-size: 28rem; }
-.list-tools label { color: var(--panel-text); font-size: 12px; font-weight: 500; }
-html body .list-tools :is(input[type="search"], select) { inline-size: 100%; min-inline-size: 0; min-block-size: 44px; padding: 8px 12px; border: 1px solid #8490a0; border-radius: 8px; background-color: var(--panel-surface); color: var(--panel-ink); font-size: 14px; }
-html body .list-tools select {
-  appearance: none;
-  padding-inline-end: 36px;
-  background: var(--panel-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23738196' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") no-repeat left 12px center / 16px 16px;
-  text-overflow: ellipsis;
-}
-html[dir="ltr"] body .list-tools select { background-position: right 12px center; }
-/* A filter that is on is what explains a short list. */
-html body .list-tools select[data-chosen] { border-color: var(--panel-accent); font-weight: 500; }
-.list-tools__more summary { display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; color: var(--panel-accent); font-size: 13px; font-weight: 500; list-style: none; cursor: pointer; }
-.list-tools__more summary::-webkit-details-marker { display: none; }
-.list-tools__more summary:hover { text-decoration: underline; text-underline-offset: 4px; }
-.list-tools__count { min-inline-size: 22px; padding-inline: 6px; border-radius: 11px; background: var(--panel-ink); color: var(--panel-surface); font-size: 12px; line-height: 22px; text-align: center; }
-.list-tools__fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 12px; padding-block-end: 8px; }
-.list-tools__under { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 24px; }
-.list-tools__more[open] { flex: 1 1 100%; }
-html body .list-tools__clear { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--panel-accent); font-size: 13px; font-weight: 500; }
-html body .list-tools__clear:hover { text-decoration: underline; text-underline-offset: 4px; }
-
-body.app-catalog.change-list #changelist .overflow-x-auto { border-color: var(--panel-line); border-radius: 10px; box-shadow: none; }
-.app-catalog #result_list tbody :is(td, th) { padding-block: 10px; font-variant-numeric: tabular-nums; }
-.app-catalog #result_list .row-facts { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
-.app-catalog #result_list .row-title { color: var(--panel-ink); font-size: 13px; }
-.app-catalog #result_list .cell-note { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
-.app-catalog #result_list :is(.cell-quiet, .is-nothing) { color: var(--panel-text); }
-.app-catalog #result_list .row-facts > .cell-note { display: none; }
-@media (min-width: 48rem) {
-  /* Unfold pads the checkbox on the physical left, so in Persian it touched the frame. */
-  html body.app-catalog #result_list tr > :is(td.action-checkbox, th:has(> .action-toggle), th:has(#action-toggle)) { padding-inline: 12px 0; }
-}
-@media (min-width: 90rem) {
-  .app-catalog #result_list .panel-range { white-space: nowrap; }
-}
-/* A product name in Latin letters starts where the Persian line under it does. */
-.app-catalog #result_list tbody th .flex-col { text-align: start; }
-html body.app-catalog #result_list a.cell-link { display: inline-flex; align-items: center; min-block-size: 32px; color: var(--panel-accent); font-size: 13px; white-space: nowrap; }
-html body.app-catalog #result_list a.cell-link:hover { text-decoration: underline; text-underline-offset: 4px; }
-
-/* Below the width its columns need, a row is a short block: what it is and its state first,
-   then who supplies it and what is missing, then the dates. */
-@media (max-width: 47.99rem) {
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list :is(thead, .field-price, .field-sale_state) { display: none; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list { display: block; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tbody { display: block; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px; border-block-end: 1px solid var(--panel-line); }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tbody :is(td, th) { display: block; inline-size: auto; block-size: auto; margin: 0; padding: 0; border: 0; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tbody :is(td, th)::before { content: none; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tbody :is(td, th):has(.is-nothing) { display: none; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list .action-checkbox { align-self: start; padding-block-start: 6px; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tbody th { flex: 1 1 calc(100% - 44px); min-inline-size: 0; font-size: 14px; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list tbody :is(.field-status_label, .field-price_range, .field-price, .field-sale_state) { display: none; }
-  body.app-catalog.change-list:is(.model-product, .model-plan) #result_list :is(.field-updated, .field-facts_checked, .field-price_checked, .field-margin, .field-stock)[data-label]::before { content: attr(data-label) ": "; color: var(--panel-text); font-size: 12px; }
-  .app-catalog #result_list .row-facts > .cell-note { display: flex; }
-  .app-catalog #result_list tbody th .flex.gap-4 { align-items: flex-start; gap: 8px; }
-  .app-catalog #result_list tbody th .flex.gap-4 > .flex:first-child { inline-size: 24px; min-inline-size: 24px; block-size: 24px; }
-  .app-catalog #result_list .panel-narrow { font-size: 13px; }
-  .app-catalog #result_list .panel-supply-cell { grid-auto-flow: column; align-items: center; gap: 8px; max-inline-size: none; min-block-size: 32px; }
-  /* A category and a banner: its name, then what tells it apart, with the drag and the tick before it. */
-  body.app-catalog.change-list:is(.model-category, .model-banner) #result_list tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 10px 12px; }
-  body.app-catalog.change-list:is(.model-category, .model-banner) #result_list tbody :is(td, th) { display: block; margin: 0; padding: 0; font-size: 13px; }
-  body.app-catalog.change-list:is(.model-category, .model-banner) #result_list tbody th { flex: 1 1 calc(100% - 7rem); font-size: 14px; }
-  body.app-catalog.change-list.model-banner #result_list tbody th { flex-basis: calc(100% - 9rem); }
-  body.app-catalog.change-list:is(.model-category, .model-banner) #result_list tbody :is(td, th)::before { content: none; }
-  body.app-catalog.change-list:is(.model-category, .model-banner) #result_list :is(.field-product_count, .field-starts, .field-ends)[data-label]::before { content: attr(data-label) ": "; color: var(--panel-text); font-size: 12px; }
-  .list-tools__main { gap: 8px 12px; }
-  .list-tools__field { flex: 1 1 calc(50% - 6px); }
-  .list-tools__search { flex: 1 1 calc(100% - 96px); order: -2; }
-  .list-tools__main > button { order: -1; }
 }
 
 /* --- Deleting ------------------------------------------------------------------ */

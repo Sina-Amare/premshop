@@ -1,7 +1,7 @@
 {% load i18n fa %}
-<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" aria-label='{% translate "نتیجه‌ها" %}'>
+<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" data-count-display="{{ matched_count|panel_count }}" aria-label='{% translate "نتیجه‌ها" %}'>
   <div class="offer-results__bar">
-    <p class="offer-results__count" role="status">
+    <p class="offer-results__count" data-offer-count>
       {% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% else %}{{ matched_count|panel_count }} {% translate "پیشنهاد" %}{% endif %}
     </p>
     {% if chips %}
@@ -23,11 +23,12 @@
     {% if groups %}
       {% for group in groups %}
         <section class="offer-list" aria-labelledby="offer-section-{{ group.key }}">
-          <h3 class="offer-list__title" id="offer-section-{{ group.key }}">{{ group.label }} <span>{{ group.count|panel_count }}</span></h3>
+          <h2 class="offer-list__title" id="offer-section-{{ group.key }}">{{ group.label }} <span>{{ group.count|panel_count }}</span></h2>
           {% for offer in group.offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
         </section>
       {% endfor %}
     {% else %}
+      <h2 class="sr-only">{% translate "نتیجه‌ها" %}</h2>
       <div class="offer-list">
         {% for offer in offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
       </div>
@@ -46,13 +47,13 @@
   {% else %}
     <div class="supply-empty">
       {% if plan %}
-        <p>{% blocktranslate with name=plan.product.name %}تأمین‌کننده‌ها پیشنهادی با این جستجو برای <bdi>{{ name }}</bdi> ندارند. نام کوتاه‌تر یا انگلیسی محصول را هم امتحان کنید.{% endblocktranslate %}</p>
+        <p>{% blocktranslate with name=plan.product.name %}پیشنهادی برای <bdi>{{ name }}</bdi> پیدا نکردیم. نام دیگری را جستجو کنید.{% endblocktranslate %}</p>
       {% elif narrowed %}
         <p>{% translate "پیشنهادی با این فیلترها پیدا نکردیم." %}</p>
       {% else %}
-        <p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از به‌روزرسانی، پیشنهادها اینجا دیده می‌شوند." %}</p>
+        <p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از به‌روزرسانی، پیشنهادها اینجا دیده می‌شود." %}</p>
       {% endif %}
-      {% if chips %}<a class="supplier-link-btn" href="{{ clear_url }}" data-offer-nav>{% translate "پاک کردن فیلترها" %}</a>{% endif %}
+      {% if chips %}<a class="supplier-link-btn" href="{{ clear_url }}" data-offer-nav>{% if plan %}{% translate "مشاهده‌ی همه‌ی پیشنهادها" %}{% else %}{% translate "پاک کردن فیلترها" %}{% endif %}</a>{% endif %}
     </div>
   {% endif %}
 </section>

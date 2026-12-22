@@ -32,12 +32,17 @@ Every control is a link or a small form of its own.{% endcomment %}
   {% if sections %}<section class="order-section" aria-labelledby="order-products-title">
     <h2 id="order-products-title">{% translate "محصولات سفارش" %}</h2>
     {% for section in sections %}{% include "admin/orders/_product.html" with many=sections.1 %}{% endfor %}
+  </section>{% elif plain_lines %}<section class="order-section" aria-labelledby="order-products-title">
+    <h2 id="order-products-title">{% translate "محصولات سفارش" %}</h2>
+    {% for line in plain_lines %}<div class="order-product">
+      <header><h3><bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}</p></header>
+    </div>{% endfor %}
   </section>{% endif %}
 
   {% include "admin/orders/_money.html" %}
 
   <section class="order-section order-history-rows" aria-labelledby="order-history-title">
-    <h2 id="order-history-title">{% translate "سابقه‌ی سفارش" %}</h2>
+    <h2 id="order-history-title">{% translate "تاریخچه‌ی سفارش" %}</h2>
     {{ order_timeline }}
   </section>
 

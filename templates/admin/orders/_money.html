@@ -2,7 +2,7 @@
 <section class="order-section order-money" aria-labelledby="order-money-title">
   <h2 id="order-money-title">{% translate "مبلغ و پرداخت" %}</h2>
   <dl class="order-ledger">
-    {% for section in sections %}<div><dt><bdi>{{ section.line.product }}</bdi>، <bdi>{{ section.line.plan }}</bdi> <small>{% translate "قیمت تأمین زمان خرید" %}: {{ section.line.item.cost_snapshot|panel_toman }}</small></dt><dd>{{ section.line.item.price_snapshot|panel_toman }}</dd></div>{% endfor %}
+    {% for section in sections %}<div><dt><bdi>{{ section.line.product }}</bdi>{% translate "،" %} <bdi>{{ section.line.plan }}</bdi>{% if sees_cost %} <small>{% translate "قیمت تأمین زمان خرید" %}: {{ section.line.item.cost_snapshot|panel_toman }}</small>{% endif %}</dt><dd>{{ section.line.item.price_snapshot|panel_toman }}</dd></div>{% endfor %}
     {% if original.discount_amount %}<div><dt>{% translate "جمع محصولات" %}</dt><dd>{{ original.subtotal|panel_toman }}</dd></div>
     <div><dt>{% translate "تخفیف" %}{% if original.discount_code %} <bdi dir="ltr">{{ original.discount_code }}</bdi>{% endif %}</dt><dd><bdi dir="ltr">−</bdi> {{ original.discount_amount|panel_toman }}</dd></div>{% endif %}
     <div class="order-ledger__total"><dt>{% translate "جمع نهایی" %}</dt><dd>{{ original.total_amount|panel_toman }}</dd></div>
@@ -11,19 +11,20 @@
   {% if payment_history is not None %}<h3 id="order-payment-title">{% translate "پرداخت‌های سفارش" %}</h3>
   <ul class="order-records">{% for payment in payment_history %}
     <li>
-      <p>{{ payment.amount|panel_toman }}، {{ payment.get_method_display }} <span class="order-status" data-tone="{{ payment|payment_tone }}">{{ payment.get_status_display }}</span></p>
-      <p>{% if payment.verified_at %}{{ payment.verified_at|panel_moment }}{% else %}{{ payment.created_at|panel_moment }}{% endif %}{% if payment.bank_ref %}، {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi>{% endif %}{% if payment.matched_by %}، {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ payment.matched_by|panel_name }}</bdi>{% endif %}</p>
+      <p>{{ payment.amount|panel_toman }}{% translate "،" %} {{ payment.get_method_display }} <span class="order-status" data-tone="{{ payment|payment_tone }}">{{ payment.get_status_display }}</span></p>
+      <p>{% if payment.verified_at %}{{ payment.verified_at|panel_moment }}{% else %}{{ payment.created_at|panel_moment }}{% endif %}{% if payment.bank_ref %}{% translate "،" %} {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi>{% endif %}{% if payment.matched_by %}{% translate "،" %} {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ payment.matched_by|panel_name }}</bdi>{% endif %}</p>
     </li>
   {% empty %}<li><p>{% translate "هنوز پرداختی ثبت نشده است." %}</p></li>{% endfor %}</ul>{% endif %}
   {% if refund_rows or refund_history %}<h3 id="refund-history-title">{% translate "بازپرداخت‌های سفارش" %}</h3>
   <ul class="order-records">
     {% for section in refund_rows %}<li>
-      <p>{{ section.line.item.refund.amount|panel_toman }}، {% translate "محصول" %} {{ section.number|panel_digits }} <span class="order-status" data-tone="attention">{{ section.line.item.refund.get_status_display }}</span></p>
+      <p>{{ section.line.item.refund.amount|panel_toman }}{% translate "،" %} {% translate "محصول" %} {{ section.number|panel_digits }} <span class="order-status" data-tone="attention">{{ section.line.item.refund.get_status_display }}</span></p>
     </li>{% endfor %}
     {% for refund in refund_history %}<li>
-      <p>{{ refund.amount|panel_toman }}، {% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }} <span class="order-status" data-tone="closed">{{ refund.get_status_display }}</span></p>
-      {% if refund.executed_at %}<p>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}، {{ refund.get_destination_kind_display }} <bdi dir="ltr">{{ refund.destination_last4 }}</bdi>، {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>، {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></p>{% endif %}
+      <p>{{ refund.amount|panel_toman }}{% translate "،" %} {% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }} <span class="order-status" data-tone="closed">{{ refund.get_status_display }}</span></p>
+      {% if refund.executed_at %}<p>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}{% translate "،" %} {{ refund.get_destination_kind_display }} <bdi dir="ltr">{{ refund.destination_last4 }}</bdi>{% translate "،" %} {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% translate "،" %} {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></p>{% endif %}
     </li>{% endfor %}
-  </ul>{% endif %}
+  </ul>
+  {% if owed_action %}<div class="order-actions">{% include "admin/orders/_action.html" with action=owed_action %}</div>{% endif %}{% endif %}
   </div>{% endif %}
 </section>

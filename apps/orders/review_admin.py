@@ -15,12 +15,13 @@ from django.views.decorators.http import require_POST, require_safe
 from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
+from apps.core.admin_return import MissingRecordMixin
 from apps.core.panel_links import page_address, read_return_to
 from apps.orders.models import Review
 from apps.orders.review_moderation import HideReason, moderate_review
 
 
-class ReviewAdmin(ModelAdmin):
+class ReviewAdmin(MissingRecordMixin, ModelAdmin):
     def has_view_permission(self, request: HttpRequest, obj: Review | None = None) -> bool:
         return request.user.has_perm("orders.view_review")
 

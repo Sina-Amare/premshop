@@ -299,3 +299,110 @@ def test_palette_search_is_uncached_sql_limited_permission_checked_and_marks_pri
         reverse("admin:orders_order_support_lookup")
         not in client.get(search_url, {"s": "پشتیبانی"}).content.decode()
     )
+
+
+def _palette(client, term):
+    return client.get(reverse("admin:search"), {"s": term}).context["results"].object_list
+
+
+def _offers(count, **fields):
+    from decimal import Decimal
+
+    from apps.catalog.models import SupplierItem, SupplierSnapshot
+
+    supplier, _made = SupplierSnapshot.objects.get_or_create(key="ranked", display_name="Ranked")
+    return [
+        SupplierItem.objects.create(
+            supplier=supplier,
+            product_id=f"R-{index}",
+            price_amount=Decimal(index + 1),
+            usd_equivalent_price=Decimal(index + 1),
+            **({"name": f"ChatGPT offer {index}"} | fields),
+        )
+        for index in range(count)
+    ]
+
+
+def test_the_palette_puts_the_shops_own_things_before_the_suppliers_offers(
+    client, operator, buyer, plan
+):
+    """«chatgpt» answered with the support lookup and six supplier offers, and the shop's own
+    product stood below the fold."""
+    from apps.catalog.models import Product
+
+    _offers(5)
+    plan.product.name = "ChatGPT Plus"
+    plan.product.save(update_fields=["name"])
+    Product.objects.create(category=plan.product.category, name="Codex ChatGPT", slug="codex")
+
+    found = _palette(client, "chatgpt")
+    links = [item.link for item in found]
+    offers = f"{reverse('admin:catalog_product_supplier_offers')}?q="
+
+    assert links[0] == reverse("admin:catalog_product_change", args=[plan.product_id])
+    assert links[2] == reverse("admin:catalog_plan_change", args=[plan.pk])
+    # Three offers, then the way to all of them, at the very end.
+    assert [link.startswith(offers) for link in links] == [False] * (len(links) - 4) + [True] * 4
+    assert links[-1] == f"{offers}chatgpt" and "chatgpt" in found[-1].title
+    # A product's name is no support identifier.
+    assert reverse("admin:orders_order_support_lookup") not in links
+
+
+def test_a_whole_order_number_opens_the_list_whatever_else_holds_those_digits(
+    client, operator, buyer, plan
+):
+    from apps.core.admin_site import PALETTE_MODEL_LIMIT
+
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    number = str(order.order_number)
+    # More customers with those digits in their addresses than the palette shows, all newer.
+    for index in range(PALETTE_MODEL_LIMIT + 2):
+        other = User.objects.create_user(f"buyer{number}-{index}@example.test")
+        place_order(user=other, lines=[OrderLine(plan, 1)])
+    _offers(2, name=f"Offer {number}")
+
+    for term in (number, to_persian_digits(number), f"#{number}"):
+        found = _palette(client, term)
+        assert found[0].link == reverse("admin:orders_order_change", args=[order.pk]), term
+        assert sum(item.link == found[0].link for item in found) == 1, "named once"
+
+
+def test_the_palette_finds_a_section_by_the_menus_own_name(client, operator):
+    for term, address in (
+        ("تعطیلی", "admin:orders_order_holiday"),
+        ("تامین و سود", None),
+        ("تأمین و سود", "admin:catalog_product_supplier_watch"),
+        ("پلن ها", "admin:catalog_plan_changelist"),
+    ):
+        links = [item.link for item in _palette(client, term)]
+        if address:
+            assert reverse(address) in links, term
+
+    helper = _staff_with("view_order")
+    client.force_login(helper)
+    links = [item.link for item in _palette(client, "تأمین و سود")]
+    assert reverse("admin:catalog_product_supplier_watch") not in links, "owner only"
+
+
+def test_the_support_lookup_leads_only_when_it_is_asked_for(client, operator, plan):
+    lookup = reverse("admin:orders_order_support_lookup")
+    assert _palette(client, "پشتیبانی")[0].link == lookup
+    assert lookup in [item.link for item in _palette(client, "ABCD-2345-EFGH")]
+    for name in ("netflix", "chatgpt", "spotify premium"):
+        assert lookup not in [item.link for item in _palette(client, name)], name
+
+
+def test_a_whole_address_finds_its_own_customer_only(client, operator, plan):
+    """ali@example.test is inside vali@example.test, so the search brought both."""
+    ali = User.objects.create_user("ali@example.test")
+    vali = User.objects.create_user("vali@example.test")
+    mine = place_order(user=ali, lines=[OrderLine(plan, 1)])
+    other = place_order(user=vali, lines=[OrderLine(plan, 1)])
+    url = reverse("admin:orders_order_changelist")
+
+    def rows(term):
+        response = client.get(url, {"tab": "all", "q": term})
+        return set(response.context["cl"].result_list)
+
+    assert rows("Ali@Example.test") == {mine}
+    assert rows("li@example.test") == {mine, other}, "a part of an address still finds both"

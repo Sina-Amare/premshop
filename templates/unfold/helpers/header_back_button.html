@@ -2,14 +2,15 @@
 {% comment %}
 Unfold's back link, with the arrow pointing back in RTL and a name for screen readers. It
 leads one step back (`way_back`): from a form to the page that opened it, or to the list with
-its filters still on; from an object's history or its delete page to that object.
+its filters still on; from an object's history or its delete page to that object. A page whose
+content opens with its own «بازگشت به …» line (.panel-back) hides this arrow in CSS.
 {% endcomment %}
 {% get_current_language_bidi as bidi %}
 
 {% if show_back_button %}
     {% way_back as back %}
     {% if back.url %}
-        <a href="{{ back.url }}" class="block h-[18px] mr-3" title="{{ back.label }}" aria-label="{{ back.label }}">
+        <a href="{{ back.url }}" class="panel-topbar-back" title="{{ back.label }}" aria-label="{{ back.label }}">
             <span class="material-symbols-outlined" aria-hidden="true">{% if bidi %}arrow_forward{% else %}arrow_back{% endif %}</span>
         </a>
     {% endif %}

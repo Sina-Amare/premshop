@@ -29,6 +29,7 @@ from apps.catalog.admin_form import CalmFormMixin
 from apps.core import ratelimit
 from apps.core.admin import NOTHING
 from apps.core.admin_delete import HideLinkRows
+from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.formatting import to_latin_digits, to_panel_digits
@@ -87,6 +88,13 @@ admin.site.login_form = PanelLoginForm
 
 
 class UserForm(forms.ModelForm):
+    class Meta:
+        # A switch, which the model's words call a box to tick. Said here and not on the field,
+        # so that it also stands under a value that can only be read.
+        help_texts = {
+            "is_active": _("اگر غیرفعال شود، کاربر از حسابش خارج می‌شود و نمی‌تواند وارد شود.")
+        }
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         if "phone" in self.fields:
@@ -97,7 +105,7 @@ class UserForm(forms.ModelForm):
             # The switch alone opens nothing: the panel signs in by password only.
             self.fields["is_staff"].help_text = _(
                 "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی"
-                " سرور ساخته می‌شوند، نه اینجا."
+                " سرور ساخته می‌شود، نه اینجا."
             )
 
     def clean_phone(self) -> str | None:
@@ -121,12 +129,18 @@ class TelegramLinkedFilter(admin.SimpleListFilter):
 
 
 @admin.register(User)
-class UserAdmin(HideLinkRows, ReturnToAdminMixin, CalmFormMixin):
+class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
     form = UserForm
     change_form_template = "admin/accounts/user/change_form.html"
     list_display = ["number", "state", "order_count", "telegram_shown", "joined"]
     list_display_links = ["number"]
-    list_filter = ["is_verified", TelegramLinkedFilter, "is_active", "is_staff"]
+    list_filter = [
+        ("is_active", yes_no_filter(_("وضعیت حساب"), _("فعال"), _("غیرفعال"))),
+        ("is_verified", yes_no_filter(_("شماره‌ی موبایل"), _("تأییدشده"), _("تأییدنشده"))),
+        TelegramLinkedFilter,
+        ("is_staff", yes_no_filter(_("دسترسی پنل"), _("دارد"), _("ندارد"))),
+    ]
+    main_filters = ("is_active__exact", "is_verified__exact")
     search_fields = ["phone", "email"]
     search_help_text = _("موبایل، ایمیل یا تلگرام")
     palette_private = True
@@ -144,6 +158,11 @@ class UserAdmin(HideLinkRows, ReturnToAdminMixin, CalmFormMixin):
         (_("دسترسی"), {"classes": ("section-access",), "fields": ("is_active", "is_staff")}),
         (_("تاریخ‌ها"), {"classes": ("section-dates",), "fields": (("joined", "last_seen"),)}),
     )
+
+    def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
+        # As Django's own user admin: ?password__startswith= answers with one row or none, so
+        # anyone who may see the list could read a stored hash character by character.
+        return not lookup.startswith("password") and super().lookup_allowed(lookup, value, request)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[User]:
         return super().get_queryset(request).annotate(orders_total=Count("orders"))

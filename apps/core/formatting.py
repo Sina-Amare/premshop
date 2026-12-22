@@ -9,6 +9,7 @@ Jalali date — Jalali never enters the database.
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -18,8 +19,11 @@ from django.utils.translation import gettext
 
 PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
 _LATIN_TO_PERSIAN = str.maketrans("0123456789", PERSIAN_DIGITS)
-_PERSIAN_TO_LATIN = str.maketrans(PERSIAN_DIGITS, "0123456789")
+# An Arabic keyboard types its own ten digits, which look almost the same.
+_PERSIAN_TO_LATIN = str.maketrans(PERSIAN_DIGITS + "٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
 
+# From Monday, as date.weekday() counts.
+WEEKDAYS = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
 JALALI_MONTHS = (
     "فروردین",
     "اردیبهشت",
@@ -69,7 +73,7 @@ def to_panel_digits(value: object) -> str:
 
 
 def to_latin_digits(value: str) -> str:
-    """Normalise user input: Persian digits typed into a form become Latin."""
+    """Normalise user input: Persian or Arabic digits typed into a form become Latin."""
     return value.translate(_PERSIAN_TO_LATIN)
 
 
@@ -155,6 +159,40 @@ def to_jalali(value: datetime | date) -> jdatetime.date:
     return jdatetime.date.fromgregorian(date=value)
 
 
+_TYPED_DATE = re.compile(r"(\d{4})([/.-])(\d{1,2})\2(\d{1,2})")
+# What a paste from a chat or a sheet brings along: spaces, half-spaces and direction marks.
+_UNSEEN = re.compile(r"[\s\u200c-\u200f\u202a-\u202e\u2066-\u2069]+")
+
+
+def is_jalali_year(year: int) -> bool:
+    return 1300 <= year < 1500
+
+
+def parse_panel_date(text: str) -> date:
+    """The day a date box of the panel holds, typed as 1405/10/30, 1405-10-30 or 2027-01-20.
+
+    The year says which calendar was meant: the two never overlap. A year in neither range is a
+    typing mistake and raises ValueError, as an impossible day does. Read as Gregorian, «1405»
+    was stored as a day of the year 784 of the Jalali calendar, and a discount that was meant
+    to end in winter had already ended.
+    """
+    found = _TYPED_DATE.fullmatch(_UNSEEN.sub("", to_latin_digits(text)))
+    if found is None:
+        raise ValueError("not a date")
+    year, month, day = int(found[1]), int(found[3]), int(found[4])
+    if is_jalali_year(year):
+        return jdatetime.date(year, month, day).togregorian()
+    if 1900 <= year < 2200:
+        return date(year, month, day)
+    raise ValueError("a year of neither calendar")
+
+
+def input_jalali(value: datetime | date) -> str:
+    """A day as a box holds it, «1405/10/30»: Jalali, with the Latin digits of every input."""
+    jalali = to_jalali(value)
+    return f"{jalali.year}/{jalali.month:02d}/{jalali.day:02d}"
+
+
 def format_jalali(value: datetime | date | None, *, with_month_name: bool = True) -> str:
     """Render a Jalali date for display, e.g. «۱۰ شهریور ۱۴۰۵» or «۱۴۰۵/۰۶/۱۰»."""
     if value is None:
@@ -173,6 +211,11 @@ def panel_jalali(value: datetime | date | None, *, with_month_name: bool = True)
     if with_month_name:
         return f"{jalali.day} {JALALI_MONTHS_EN[jalali.month - 1]} {jalali.year}"
     return f"{jalali.year}/{jalali.month:02d}/{jalali.day:02d}"
+
+
+def panel_weekday(value: date) -> str:
+    """The day's name, «سه‌شنبه» or «Tuesday». Django's own Persian names break in two words."""
+    return value.strftime("%A") if panel_is_english() else WEEKDAYS[value.weekday()]
 
 
 def panel_moment(value: datetime, *, seconds: bool = False) -> str:

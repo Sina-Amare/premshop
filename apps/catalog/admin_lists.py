@@ -1,4 +1,4 @@
-"""The product and plan lists: what a row says, and the search and filters above it.
+"""The product and plan lists: what a row says, and the filters above it.
 
 A row answers what an operator opens the list for: what it is, whether it sells, for how
 much, who supplies it, and what is still missing. Two products can carry the same name, so
@@ -10,67 +10,36 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from decimal import Decimal
-from typing import Any, ClassVar
-from urllib.parse import parse_qsl, urlencode
+from typing import Any
 
 from django.contrib import admin
 from django.contrib.admin.templatetags.admin_urls import add_preserved_filters
 from django.db.models import Prefetch, Q, QuerySet
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import ModelAdmin
 
 from apps.catalog.admin_guide import choose_supplier_url, manage_supply_url
 from apps.catalog.models import Plan, PlanSupplierLink, Product
+from apps.core.admin_lists import yes_no_filter
 from apps.core.formatting import format_countdown, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
 
-# Nothing to say in this cell. A phone leaves the cell out (admin-catalog.css).
+# Nothing to say in this cell. A phone leaves the cell out (admin-lists.css).
 NOTHING = format_html('<span class="is-nothing">{}</span>', "—")
 
 # From the state that needs somebody first to the one that needs nobody.
 URGENCY = ("problem", "attention", "progress", "neutral", "done")
 
 
-# --- The page -------------------------------------------------------------------
+# --- The filters ----------------------------------------------------------------
 
-
-class ListPageMixin(ModelAdmin):
-    """A list whose search and filters stand above it, each with its name."""
-
-    # The filters shown without a press; the rest wait under «فیلترهای بیشتر».
-    main_filters: ClassVar[tuple[str, ...]] = ()
-    list_per_page = 50
-
-    def changelist_view(
-        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
-    ) -> HttpResponse:
-        """A select left on «همه» arrives as an empty value, which Django would look up:
-        no product has the status «». The address the operator keeps has none of them."""
-        params = parse_qsl(request.GET.urlencode(), keep_blank_values=True)
-        kept = [(key, value) for key, value in params if value.strip()]
-        if request.method == "GET" and len(kept) != len(params):
-            return HttpResponseRedirect(f"{request.path}?{urlencode(kept)}")
-        return super().changelist_view(request, extra_context)
-
-
-class SellingFilter(admin.BooleanFieldListFilter):
-    """«موجود» with «بله» and «خیر» did not say what was being asked."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.title = str(_("فروش پلن"))
-
-    def choices(self, changelist: Any) -> Any:
-        labels = {"1": gettext("باز"), "0": gettext("متوقف")}
-        for choice in super().choices(changelist):
-            value = dict(parse_qsl(str(choice["query_string"]).lstrip("?"))).get(self.lookup_kwarg)
-            yield {**choice, "display": labels.get(value or "", choice["display"])}
+# «موجود» with «بله» and «خیر» did not say what was being asked.
+SellingFilter = yes_no_filter(_("فروش پلن"), _("باز"), _("متوقف"))
 
 
 class SupplierFilter(admin.SimpleListFilter):
@@ -80,7 +49,7 @@ class SupplierFilter(admin.SimpleListFilter):
     parameter_name = "supplier"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
-        return [("missing", _("پلن بدون تأمین‌کننده دارد")), ("linked", _("همه‌ی پلن‌ها وصل است"))]
+        return [("missing", _("پلن بدون تأمین‌کننده دارد")), ("linked", _("همه‌ی پلن‌ها متصل است"))]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
         if self.value() not in {"missing", "linked"}:
@@ -104,14 +73,14 @@ class PlanSupplierFilter(SupplierFilter):
 # --- Rows -----------------------------------------------------------------------
 
 
-def row_change_url(model_admin: Any, request: HttpRequest, pk: Any, anchor: str = "") -> str:
+def row_change_url(model_admin: Any, request: HttpRequest, pk: Any) -> str:
     """A row's form, which leads back to this list with its filters."""
     opts = model_admin.opts
     url = reverse(f"admin:{opts.app_label}_{opts.model_name}_change", args=[pk])
     context = {"opts": opts, "preserved_filters": model_admin.get_preserved_filters(request)}
     # get_preserved_filters reads the list's own address on the list, and on a form the one it
     # was opened from.
-    return str(add_preserved_filters(context, url)) + (f"#{anchor}" if anchor else "")
+    return str(add_preserved_filters(context, url))
 
 
 def supplier_links() -> Prefetch[Any]:
@@ -196,7 +165,9 @@ def missing_cell(product: Product, url: str) -> SafeString:
     if not count:
         return format_html('<span class="is-nothing">{}</span>', gettext("ندارد"))
     return format_html(
-        '<a class="cell-link" href="{}">{}</a>', url, _counted(gettext("%(count)s کمبود"), count)
+        '<a class="cell-link" href="{}">{}</a>',
+        url,
+        _counted(gettext("%(count)s مورد ناقص"), count),
     )
 
 
@@ -228,12 +199,11 @@ def product_supply(product: Product, back: str) -> SafeString:
     next plan that has nobody."""
     from apps.catalog import supplier_watch_admin
 
-    settings_row = supplier_watch_admin.watch_settings_from_obj(product)
     now = timezone.now()
     connected, bare = [], []
     for plan in product.plans.all():
         summary = supplier_watch_admin.summarize_plan_links_light(
-            plan, list(plan.supplier_links.all()), settings_row=settings_row, now=now
+            plan, list(plan.supplier_links.all()), now=now
         )
         if summary["has_links"]:
             connected.append((plan, summary))
@@ -269,11 +239,7 @@ def product_supply(product: Product, back: str) -> SafeString:
 def plan_supply(plan: Plan, back: str) -> SafeString:
     from apps.catalog import supplier_watch_admin
 
-    summary = supplier_watch_admin.summarize_plan_links_light(
-        plan,
-        list(plan.supplier_links.all()),
-        settings_row=supplier_watch_admin.watch_settings_from_obj(plan),
-    )
+    summary = supplier_watch_admin.summarize_plan_links_light(plan, list(plan.supplier_links.all()))
     if not summary["has_links"]:
         name = f"{plan.product.name}، {plan.title}"
         return _choose(choose_supplier_url(plan, back), gettext("انتخاب تأمین‌کننده"), name)
@@ -312,7 +278,7 @@ def sale_state(plan: Plan) -> tuple[str, str]:
     A plan in stock under a product that is not on the site is not for sale either.
     """
     if plan.product.status != Product.Status.ACTIVE:
-        tone = "progress" if plan.product.status == Product.Status.DRAFT else "problem"
+        tone = "draft" if plan.product.status == Product.Status.DRAFT else "problem"
         # The status in the words the product's own form and list use for it.
         status = plan.product.get_status_display()
         return tone, gettext("محصول: %(status)s") % {"status": status}
@@ -324,6 +290,11 @@ def sale_state(plan: Plan) -> tuple[str, str]:
 
 
 def pill(tone: str, label: str) -> SafeString:
+    if tone == "draft":
+        # At rest, not in progress: the neutral tone with a pencil, as in label.html.
+        return format_html(
+            '<span class="panel-pill" data-tone="closed" data-icon="draft">{}</span>', label
+        )
     return format_html('<span class="panel-pill" data-tone="{}">{}</span>', tone, label)
 
 

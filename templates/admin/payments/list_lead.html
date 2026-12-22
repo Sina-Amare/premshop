@@ -1,0 +1,2 @@
+{% load i18n %}{# One day beside the bank account, where an operator looks for payments first. The page itself asks the same rights. #}
+{% if perms.payments.view_payment and perms.payments.view_refund and not cl.query %}{% if perms.orders.view_order or perms.orders.change_order %}<p class="panel-list-note"><a href="{% url 'admin:orders_order_reconciliation' %}">{% translate "تطبیق یک روز با حساب بانکی" %}</a></p>{% endif %}{% endif %}

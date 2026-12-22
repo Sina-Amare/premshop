@@ -14,6 +14,7 @@ save refused, arrives open.
     {% if opts.template_before %}{% include opts.template_before %}{% endif %}
     <div class="formset-wrapper">
       {{ formset.management_form }}
+      {% if inline_admin_formset.has_change_permission %}{% for form in formset.initial_forms %}{{ form.form_mark|default_if_none:"" }}{% endfor %}{% endif %}{# apps/core/form_snapshot.py #}
       {% include "unfold/helpers/edit_inline/inline_errors.html" %}
       <div{% if opts.ordering_field %} data-ordering-field="{{ opts.ordering_field }}" x-on:end="sortRecords" x-sort.ghost{% endif %}>
         <div id="{{ formset.prefix }}-data" class="formset group/formset-parent row-list{% if inline_admin_formset.forms|length == 0 %} empty{% endif %}" data-inline-formset="{{ inline_admin_formset.inline_formset_data }}"{% if opts.ordering_field %} data-ordering-field="{{ opts.ordering_field }}" x-sort.ghost x-sort:config="{preventOnFilter: false, filter: '.template', onMove: moveRecords, onEnd: sortRecords}"{% endif %}>
@@ -52,7 +53,7 @@ save refused, arrives open.
                   {% for fieldset in inline_admin_form %}
                     {% fold fieldset as state %}
                     {% if state.foldable %}
-                      <details class="form-fold row-card__part"{% if state.is_open %} open{% endif %}>
+                      <details class="form-fold row-card__part {{ fieldset.classes }}"{% if state.is_open %} open{% endif %}>
                         <summary><h4>{{ fieldset.name }}</h4>{% if state.note %}<span class="form-fold__note" dir="auto">{{ state.note }}</span>{% endif %}</summary>
                         {% include "admin/catalog/_field_rows.html" %}
                       </details>

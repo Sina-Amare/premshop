@@ -14,7 +14,7 @@ pick up where one left off, and the rest of the twenty open in place.
   <h2 id="recent-actions-title">{% trans "Recent actions" %}</h2>
   <div id="recent-actions-module">
     <ul class="recent-list">{% for entry in admin_log|slice:":5" %}{% include "unfold/helpers/history_entry.html" %}{% endfor %}</ul>
-    {% if admin_log|length > 5 %}<details class="recent-more">
+    {% if admin_log|length > 5 %}<details class="panel-fold">
       <summary>{% translate "کارهای قدیمی‌تر" %}</summary>
       <ul class="recent-list">{% for entry in admin_log|slice:"5:" %}{% include "unfold/helpers/history_entry.html" %}{% endfor %}</ul>
     </details>{% endif %}

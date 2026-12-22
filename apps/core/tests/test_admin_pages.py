@@ -13,4 +13,5 @@ def test_every_admin_list_and_add_page_renders_for_a_superuser(client, model):
     client.force_login(User.objects.create_superuser("pages@example.test"))
     name = f"admin:{model._meta.app_label}_{model._meta.model_name}"
     assert client.get(reverse(f"{name}_changelist")).status_code == 200
-    assert client.get(reverse(f"{name}_add")).status_code in (200, 403)
+    # Plans are added on their product, so their old address leads to the products' list.
+    assert client.get(reverse(f"{name}_add"), follow=True).status_code in (200, 403)

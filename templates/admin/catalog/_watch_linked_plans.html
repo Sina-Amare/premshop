@@ -7,7 +7,7 @@
         <th scope="col">{% translate "پلن" %}</th>
         <th scope="col">{% translate "وضعیت" %}</th>
         <th scope="col">{% translate "قیمت فعلی" %}</th>
-        <th scope="col">{% translate "هزینه‌ی تأمین" %}</th>
+        <th scope="col">{% translate "قیمت تأمین هر عدد" %}</th>
         <th scope="col">{% translate "سود هر فروش" %}</th>
         <th scope="col"><span class="sr-only">{% translate "بررسی و قیمت‌گذاری" %}</span></th>
       </tr>
@@ -25,11 +25,8 @@
             </ul>
           </th>
           <td class="supply-table__state">
-            {% if row.issues %}
-              {% for issue in row.issues %}<p class="offer__minor" data-tone="{{ issue.tone }}">{{ issue.text }}</p>{% endfor %}
-            {% else %}
-              <span class="panel-pill" data-tone="done">{% translate "بدون مشکل" %}</span>
-            {% endif %}
+            <span class="panel-pill" data-tone="{{ row.state_tone }}">{{ row.state_label }}</span>
+            {% for issue in row.issues %}<p class="offer__minor" data-tone="{{ issue.tone }}">{{ issue.text }}</p>{% endfor %}
             {% if row.primary_wallet_warning %}<p class="offer__minor" data-tone="attention">{% translate "خطای بررسی کیف پول" %}</p>{% endif %}
           </td>
           <td>
@@ -38,23 +35,23 @@
             {% if row.margin.promo_active %}<span class="offer__minor">{% translate "بدون تخفیف" %}: {{ row.sale_price_display }}</span>{% endif %}
           </td>
           <td>
-            <span class="supply-table__label">{% translate "هزینه‌ی تأمین" %}</span>
-            {% if row.margin.estimated_cost is not None %}
-              <span class="supply-table__figure">{{ row.estimated_cost_display }}</span>
+            <span class="supply-table__label">{% translate "قیمت تأمین هر عدد" %}</span>
+            <span class="supply-table__figure">{{ row.cost_display }}</span>
+            {% if row.cost_is_known %}
               <span class="offer__minor"><bdi dir="ltr">{{ row.driving_quote_display }}</bdi></span>
             {% else %}
-              <span class="supply-table__figure">{{ row.cost_price_display }}</span>
-              <span class="offer__minor">{% translate "آخرین قیمت ثبت‌شده" %}</span>
+              <span class="offer__minor">{% translate "آخرین قیمت تأمین ثبت‌شده" %}</span>
             {% endif %}
           </td>
           <td>
             <span class="supply-table__label">{% translate "سود هر فروش" %}</span>
-            {% if row.margin.margin_toman is None %}
-              <span class="offer__minor">{% translate "نامشخص" %}</span>
-            {% else %}
-              <span class="supply-table__figure"{% if row.margin_is_loss %} data-tone="problem"{% endif %}>{% if row.margin_is_loss %}{% translate "زیان" %} {% endif %}{{ row.margin_toman_display }}</span>
+            {% if row.margin_display %}
+              <span class="supply-table__figure"{% if row.margin_is_loss %} data-tone="problem"{% endif %}>{% if row.margin_is_loss %}{% translate "ضرر" %} {% endif %}{{ row.margin_display }}</span>
               {% if row.margin_percent_display %}<span class="offer__minor">{% blocktranslate with share=row.margin_percent_display %}{{ share }} از قیمت{% endblocktranslate %}</span>{% endif %}
+            {% else %}
+              <span class="offer__minor">{% translate "حساب نشده" %}</span>
             {% endif %}
+            {% if row.margin_note %}<span class="offer__minor supply-table__note">{{ row.margin_note }}</span>{% endif %}
           </td>
           <td class="supply-table__action"><a href="{{ row.review_url }}" class="supplier-btn supplier-btn--secondary">{% translate "بررسی و قیمت‌گذاری" %}<span class="sr-only">: {{ row.product.name }}{% translate "،" %} {{ row.plan.title }}</span></a></td>
         </tr>

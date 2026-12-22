@@ -1,0 +1,13 @@
+{% load i18n %}
+{% comment %}The control that settles one task of a plan, or the state of a refresh already asked for.{% endcomment %}
+{% if step.waiting %}
+  <span class="supply-waiting">{{ step.waiting }} <a href="{{ plan_url }}">{% translate "بارگذاری دوباره‌ی صفحه" %}</a></span>
+{% elif step.action %}
+  <form method="post" action="{{ step.action }}">
+    {% csrf_token %}
+    {% if step.sends_next %}<input type="hidden" name="next" value="{{ plan_url }}">{% elif return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+    <button type="submit" class="supplier-btn {% if primary %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}">{{ step.label }}</button>
+  </form>
+{% elif step.href %}
+  <a href="{{ step.href }}" class="supplier-btn {% if primary and step.leaves_page %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}">{{ step.label }}</a>
+{% endif %}

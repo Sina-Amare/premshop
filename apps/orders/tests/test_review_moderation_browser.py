@@ -77,7 +77,7 @@ def test_moderation_from_the_panel_home_through_history(
             hide.bounding_box()["y"]
             >= publish.bounding_box()["y"] + publish.bounding_box()["height"]
         )
-        page.get_by_role("link", name="تاریخچه‌ی تغییرات").press("Enter")
+        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
         history = panel_url("history", row)
         check(
             "history-empty",
@@ -116,7 +116,7 @@ def test_moderation_from_the_panel_home_through_history(
         page.goto(live_server.url + detail)
         check("detail-hidden", detail, page.get_by_text("نظر پنهان‌شده دوباره منتشر نمی‌شود."))
         expect(hide).to_have_count(0)
-        page.get_by_role("link", name="تاریخچه‌ی تغییرات").press("Enter")
+        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
         check("history", history, page.get_by_text("اطلاعات شخصی یا رمز ورود", exact=False))
         assert page.locator(".panel-history-scroll").evaluate(
             "(node) => node.scrollWidth <= node.clientWidth + 1"

@@ -1012,7 +1012,8 @@ class Product(ChecksNameTheirField, models.Model):
 
     def clean(self) -> None:
         errors: dict[str, list[Any]] = {}
-        if not self.slug:
+        # Without a name there is nothing to say about its spelling.
+        if not self.slug and self.name:
             self.slug = latin_slug(self.name)
             if not self.slug:
                 errors["slug"] = [

@@ -19,7 +19,7 @@ import sys
 import time
 import unicodedata
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -118,7 +118,7 @@ ERROR_MESSAGES: dict[str, Any] = {
     "incomplete_feed": _("فهرست دریافتی ناقص یا صفحه‌بندی‌شده بود و جایگزین نشد."),
     "empty_feed": _("فهرست دریافتی خالی بود، بنابراین نسخه‌ی قبلی نگه داشته شد."),
     "suspicious_drop": _(
-        "تعداد محصول‌های دریافتی بیش از نصف کاهش یافته است. برای جایگزینی باید دوباره تأیید کنید."
+        "تعداد محصولات دریافتی بیش از نصف کاهش یافته است. برای جایگزینی باید دوباره تأیید کنید."
     ),
     "stale_drop_confirmation": _(
         "تأیید کاهش زیاد باطل شده است. اگر هنوز لازم است، دوباره به‌روزرسانی کنید."
@@ -130,7 +130,7 @@ ERROR_MESSAGES: dict[str, Any] = {
     "cooldown": _("به‌تازگی درخواست به‌روزرسانی فرستاده شده است. چند ثانیه صبر کنید."),
     "queue_unavailable": _("صف به‌روزرسانی در دسترس نیست. چند لحظه بعد دوباره امتحان کنید."),
     "worker_interrupted": _("پردازشگر به‌روزرسانی ناتمام متوقف شد. دوباره امتحان کنید."),
-    "watch_paused": _("پایش زمان‌بندی‌شده متوقف شده بود و این درخواست لغو شد."),
+    "watch_paused": _("بررسی خودکار خاموش شده بود و این درخواست لغو شد."),
     "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
 }
 
@@ -305,9 +305,9 @@ SECTION_ORDER: dict[str, int] = {key: idx for idx, key in enumerate(SECTION_LABE
 
 WARRANTY_BUCKETS: tuple[tuple[str, Any], ...] = (
     ("days_28_plus", _("۲۸ روز و بیشتر")),
-    ("full_term", _("تمام دوره (طبق مدت پلن)")),
+    ("full_term", _("تمام دوره")),
     ("days_8_27", _("۸ تا ۲۷ روز")),
-    ("short", _("کوتاه‌مدت (تا ۷ روز)")),
+    ("short", _("تا ۷ روز")),
     ("conditional", _("مشروط (توضیحات را ببینید)")),
     ("none", _("بدون گارانتی")),
     ("unknown", _("نامشخص (توضیحات را ببینید)")),
@@ -318,12 +318,33 @@ PRODUCT_TYPE_LABELS: dict[str, Any] = {
     "account": _("اکانت آماده"),
     "slot": _("اسلات / دعوت به تیم"),
     "upgrade_account": _("ارتقای اکانت"),
+    "upgrade": _("ارتقای اکانت"),
     "manual": _("سفارش دستی / تحویل با اطلاعات"),
-    "code": _("کد / لایسنس"),
+    "code": _("کد لایسنس"),
     "invite": _("دعوت‌نامه"),
+    "admin_ultra_invite": _("دعوت به اکانت Ultra"),
     "link": _("لینک فعال‌سازی"),
     "telegram_manual_order": _("سفارش دستی در تلگرام"),
 }
+# A type a supplier invented since. Its raw code tells the operator nothing, so the row says
+# only that it is another one, and the filter keeps all of them under one choice.
+OTHER_PRODUCT_TYPE = "other_types"
+OTHER_PRODUCT_TYPE_LABEL = _("سایر")
+
+
+def product_type_label(product_type: str) -> str:
+    if not product_type:
+        return ""
+    return str(PRODUCT_TYPE_LABELS.get(product_type, OTHER_PRODUCT_TYPE_LABEL))
+
+
+def product_types_named_like(product_type: str) -> list[str]:
+    """The codes one choice of the type filter stands for: suppliers write one type two ways."""
+    label = PRODUCT_TYPE_LABELS.get(product_type)
+    if label is None:
+        return [product_type]
+    return [key for key, other in PRODUCT_TYPE_LABELS.items() if str(other) == str(label)]
+
 
 ACCESS_TYPE_LABELS: dict[str, Any] = {
     "private": _("اختصاصی"),
@@ -338,11 +359,15 @@ ACCESS_TYPE_LABELS: dict[str, Any] = {
     "api_key": _("کلید API"),
 }
 
-CHANGE_KIND_LABELS: dict[str, Any] = dict(SupplierItemChange.Kind.choices)
+# On these pages a supplier's item is an offer; «محصول» is what the shop itself sells.
+CHANGE_KIND_LABELS: dict[str, Any] = {
+    **dict(SupplierItemChange.Kind.choices),
+    SupplierItemChange.Kind.ADDED: _("پیشنهاد جدید"),
+}
 
 STOCK_LABELS: dict[str, Any] = {
     "in_stock": _("موجود"),
-    "manual": _("سفارشی / دستی"),
+    "manual": _("تحویل دستی"),
     "out_of_stock": _("ناموجود"),
     "unknown": _("نامشخص"),
 }
@@ -3815,6 +3840,9 @@ def _warranty_filter_q(warranty: str) -> Q:
     return Q(warranty_bucket=warranty)
 
 
+_PLAIN_LENGTH_RE = re.compile(r"(\d{1,4})\s*(d|days?|m|months?|y|years?)", re.IGNORECASE)
+
+
 def _format_duration_human(duration_days: int | None, duration_label: str) -> str:
     if duration_days is not None and duration_days > 0:
         if duration_days >= 365 and duration_days % 365 == 0:
@@ -3824,18 +3852,16 @@ def _format_duration_human(duration_days: int | None, duration_label: str) -> st
             months = formatting.to_panel_digits(duration_days // 30)
             return f"{months} {gettext('ماه')}"
         return f"{formatting.to_panel_digits(duration_days)} {gettext('روز')}"
-    if duration_label:
-        if duration_label.endswith("m"):
-            raw = duration_label[:-1]
-            return f"{raw} {gettext('ماه')}"
-        if duration_label.endswith("d"):
-            raw = duration_label[:-1]
-            return f"{raw} {gettext('روز')}"
-        if duration_label.endswith("y"):
-            raw = duration_label[:-1]
-            return f"{raw} {gettext('سال')}"
-        return duration_label
-    return ""
+    label = duration_label.strip()
+    if match := _PLAIN_LENGTH_RE.fullmatch(label):
+        unit = {"d": gettext("روز"), "m": gettext("ماه"), "y": gettext("سال")}[match[2][0].lower()]
+        return f"{formatting.to_panel_digits(int(match[1]))} {unit}"
+    if label.lower() in {"lifetime", "perpetual"}:
+        return gettext("بدون پایان")
+    if label.lower() == "not specified":
+        return ""
+    # A range or a count of uses stays the way the supplier wrote it.
+    return label
 
 
 def serialize_supplier_item(
@@ -3909,7 +3935,7 @@ def serialize_supplier_item(
         "name_sort_key": obj.name_sort_key or fold_for_match(obj.name),
         "description": obj.description if with_description else "",
         "product_type": obj.product_type,
-        "product_type_label": str(PRODUCT_TYPE_LABELS.get(obj.product_type, obj.product_type)),
+        "product_type_label": product_type_label(obj.product_type),
         "access_type": obj.access_type,
         "access_type_label": str(ACCESS_TYPE_LABELS.get(obj.access_type, obj.access_type)),
         "duration_days": obj.duration_days,
@@ -3997,6 +4023,24 @@ _DEFERRED_SUPPLIER_COLS_FOR_ITEMS = (
 )
 
 
+_SEARCH_WORD_RE = re.compile(r"[^\W_]+")
+
+
+def whole_words_q(text: str) -> Q:
+    """Every word of the text, each as a word of its own in the offer's name or text."""
+    folded = fold_for_match(text)
+    words = list(dict.fromkeys(_SEARCH_WORD_RE.findall(folded)))[:MAX_QUERY_WORDS]
+    if not words:
+        return Q(search_text__contains=folded)
+    condition = Q()
+    for word in words:
+        # The plain search is the cheaper of the two and leaves the pattern few rows to read.
+        condition &= Q(search_text__contains=word) & Q(
+            search_text__regex=rf"(?<![[:alnum:]]){re.escape(word)}(?![[:alnum:]])"
+        )
+    return condition
+
+
 def query_supplier_items(
     *,
     supplier_keys: list[str] | None = None,
@@ -4013,11 +4057,16 @@ def query_supplier_items(
     sort: str = "cheapest_available",
     group_by_section: bool = False,
     now: datetime | None = None,
+    whole_words: bool = False,
+    closeness: Callable[[SupplierItem], int] | None = None,
 ) -> tuple[Any, dict[str, int]]:
     """Build a deterministically ordered `SupplierItem` queryset and section counts.
 
     A search matches the whole phrase; only a phrase no offer holds falls back to every
-    word on its own, so «netflix 1 month» still finds «Netflix Premium 1 Month»."""
+    word on its own, so «netflix 1 month» still finds «Netflix Premium 1 Month». With
+    ``whole_words`` part of a word is not a match. The order «match» asks ``closeness`` for
+    each offer's rank by its name, category and length, puts the smallest first as
+    ``_closeness``, and orders offers of one rank like the cheapest available."""
     ref_now = now or timezone.now()
     stale_cutoff = ref_now - STALE_AFTER
     is_verified_fresh = (
@@ -4047,8 +4096,10 @@ def query_supplier_items(
         base_qs = base_qs.filter(_warranty_filter_q(warranty))
 
     clean_type = sanitize_query_text(product_type, max_len=64) if product_type != "all" else "all"
-    if clean_type != "all" and clean_type:
-        base_qs = base_qs.filter(product_type=clean_type)
+    if clean_type == OTHER_PRODUCT_TYPE:
+        base_qs = base_qs.exclude(product_type__in=["", *PRODUCT_TYPE_LABELS])
+    elif clean_type != "all" and clean_type:
+        base_qs = base_qs.filter(product_type__in=product_types_named_like(clean_type))
 
     clean_currency = sanitize_query_text(currency, max_len=16) if currency != "all" else "all"
     if clean_currency == "usd_group":
@@ -4071,7 +4122,9 @@ def query_supplier_items(
         )
 
     needle = fold_for_match(clamp_search_query(q))
-    if needle:
+    if needle and whole_words:
+        base_qs = base_qs.filter(whole_words_q(needle))
+    elif needle:
         phrase_qs = base_qs.filter(search_text__contains=needle)
         words = list(dict.fromkeys(needle.split()))[:MAX_QUERY_WORDS]
         if len(words) > 1 and not phrase_qs.exists():
@@ -4115,7 +4168,24 @@ def query_supplier_items(
         "id",
     )
 
-    if sort == "cheapest_available":
+    match_prefix: tuple[str, ...] = ()
+    if sort == "match" and closeness is not None:
+        ranks: dict[int, list[int]] = {}
+        named = SupplierItem.objects.filter(pk__in=qs.values("pk")).only(
+            "name", "upstream_category", "duration_days"
+        )
+        for item in named:
+            ranks.setdefault(closeness(item), []).append(item.pk)
+        qs = qs.annotate(
+            _closeness=Case(
+                *[When(pk__in=pks, then=Value(rank)) for rank, pks in ranks.items()],
+                default=Value(999),
+                output_field=IntegerField(),
+            )
+        )
+        match_prefix = ("_closeness",)
+
+    if sort in {"cheapest_available", "match"}:
         qs = qs.annotate(
             _offer_tier=Case(
                 When(
@@ -4150,6 +4220,7 @@ def query_supplier_items(
             )
         ).order_by(
             *section_prefix,
+            *match_prefix,
             "_offer_tier",
             F("usd_equivalent_price").asc(nulls_last=True),
             F("supplier__fetched_at").desc(nulls_last=True),
@@ -4284,7 +4355,7 @@ def enrich_item(item: dict[str, Any], *, rate_toman: int | None) -> dict[str, An
         "brand_mono": brand_mono,
         "brand_tone": brand_tone,
         "brand_logo": resolve_brand_logo(name),
-        "product_type_label": str(PRODUCT_TYPE_LABELS.get(product_type, product_type)),
+        "product_type_label": product_type_label(product_type),
         "stock_label": str(STOCK_LABELS.get(stock_status, STOCK_LABELS["unknown"])),
         "estimated_toman": est,
         "estimated_toman_display": format_estimate_toman(est),

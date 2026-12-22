@@ -10,8 +10,9 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
+from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
-from django.urls import Resolver404, resolve
+from django.urls import Resolver404, resolve, reverse
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
@@ -29,7 +30,7 @@ PLACES: dict[str, Any] = {
     "catalog_product_supplier_offers": _("پیشنهادها"),
     "catalog_product_supplier_offer": _("پیشنهاد"),
     "catalog_product_supplier_changes": _("تغییرات پیشنهادها"),
-    "catalog_product_supplier_watch": _("تأمین و سود"),
+    "catalog_product_supplier_watch": _("تأمین و سود پلن‌ها"),
     "catalog_product_supplier_watch_plan": _("تأمین و سود پلن"),
     "catalog_product_supplier": _("تأمین‌کننده‌ها"),
     "catalog_product_supplier_detail": _("پیشنهادهای تأمین‌کننده"),
@@ -47,7 +48,25 @@ def place_name(address: str) -> str:
     return str(PLACES.get(name) or gettext("صفحه‌ی قبل"))
 
 
-class ReturnToAdminMixin(ModelAdmin):
+class MissingRecordMixin(ModelAdmin):
+    """An address of a record that is gone leads to the list it was in.
+
+    Django sent it to the home page and named the «key» from the address, which means nothing
+    to a shop owner and, for a mistyped address, was a piece of the address itself.
+    """
+
+    def _get_obj_does_not_exist_redirect(
+        self, request: HttpRequest, opts: Any, object_id: str
+    ) -> HttpResponse:
+        messages.warning(
+            request,
+            gettext("این %(name)s را پیدا نکردیم. شاید حذف شده باشد.")
+            % {"name": opts.verbose_name},
+        )
+        return HttpResponseRedirect(reverse(f"admin:{opts.app_label}_{opts.model_name}_changelist"))
+
+
+class ReturnToAdminMixin(MissingRecordMixin):
     """A form that leads back to the page it was opened from."""
 
     def render_change_form(

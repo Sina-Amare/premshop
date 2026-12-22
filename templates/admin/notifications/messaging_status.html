@@ -1,9 +1,9 @@
 {% extends "admin/base_site.html" %}
 {% load i18n fa %}
 {% block content %}
-<section class="order-history" aria-labelledby="messaging-status-title">
-  <header class="report-head">
-    <h2 id="messaging-status-title">{% translate "وضعیت ارسال‌ها" %}</h2>
+<div class="report-page">
+<section aria-labelledby="messaging-status-title">
+  <h2 id="messaging-status-title" class="sr-only">{% translate "وضعیت ارسال‌ها" %}</h2>
     <div class="status-controls">
       <nav class="report-periods" aria-label="{% translate 'دوره‌ی گزارش' %}">{% for key, label in periods %}<a href="?period={{ key }}"{% if key == period %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
       <form method="post" action="{{ request.path }}">
@@ -12,13 +12,12 @@
         <button type="submit" class="order-input-action status-refresh-btn">{% translate "به‌روزرسانی اکنون" %}</button>
       </form>
     </div>
-  </header>
-  <p class="report-lead">{% blocktranslate with day=start|panel_jalali %}وضعیت زنده و گزارش ارسال ایمیل، پیامک و پیام‌های سفارش از {{ day }}، هر بخش جداگانه.{% endblocktranslate %}</p>
+  <p class="report-lead">{% blocktranslate with day=start|panel_jalali %}دوره‌ی گزارش از {{ day }} تا امروز است.{% endblocktranslate %}</p>
 </section>
 
 {% if email_section %}
-<section class="order-history status-section" data-section="email" aria-labelledby="status-email-title">
-  <header class="report-head">
+<section class="panel-section status-section" data-section="email" aria-labelledby="status-email-title">
+  <header class="panel-section__head">
     <div class="status-section__title">
       <h2 id="status-email-title">{% translate "وضعیت ایمیل (SMTP2GO)" %}</h2>
       <span class="panel-pill" data-tone="{{ email_section.health_tone }}">{{ email_section.health_label }}</span>
@@ -71,15 +70,15 @@
       <td data-label="{% translate 'کد پاسخ SMTP' %}" class="is-labelled">{% if row.obj.smtp_code is not None %}{{ row.obj.smtp_code|panel_digits }}{% else %}—{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% if email_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال ایمیل‌ها هستند.{% endblocktranslate %} <a href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی کامل ایمیل‌ها" %}</a></p>{% endif %}
+  {% if email_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال ایمیل‌ها است.{% endblocktranslate %} <a href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی کامل ایمیل‌ها" %}</a></p>{% endif %}
   </details>
   {% else %}<p class="report-note">{% translate "در این دوره ایمیلی ثبت نشده است." %}</p>{% endif %}
 </section>
 {% endif %}
 
 {% if sms_section %}
-<section class="order-history status-section" data-section="sms" aria-labelledby="status-sms-title">
-  <header class="report-head">
+<section class="panel-section status-section" data-section="sms" aria-labelledby="status-sms-title">
+  <header class="panel-section__head">
     <div class="status-section__title">
       <h2 id="status-sms-title">{% translate "وضعیت پیامک (SMS.ir)" %}</h2>
       <span class="panel-pill" data-tone="{{ sms_section.health_tone }}">{{ sms_section.health_label }}</span>
@@ -135,15 +134,15 @@
       <td data-label="{% translate 'هزینه (اعتبار)' %}" class="is-labelled">{{ row.obj.cost|panel_decimal }}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% if sms_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال پیامک‌ها هستند.{% endblocktranslate %} <a href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی کامل پیامک‌ها" %}</a></p>{% endif %}
+  {% if sms_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال پیامک‌ها است.{% endblocktranslate %} <a href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی کامل پیامک‌ها" %}</a></p>{% endif %}
   </details>
   {% else %}<p class="report-note">{% translate "در این دوره پیامکی ثبت نشده است." %}</p>{% endif %}
 </section>
 {% endif %}
 
 {% if notifications_section %}
-<section class="order-history status-section" data-section="notifications" aria-labelledby="status-notif-title">
-  <header class="report-head">
+<section class="panel-section status-section" data-section="notifications" aria-labelledby="status-notif-title">
+  <header class="panel-section__head">
     <h2 id="status-notif-title">{% translate "وضعیت پیام‌های سفارش" %}</h2>
     <div class="status-section__meta">
       <a href="{% url 'admin:notifications_notification_changelist' %}">{% translate "همه‌ی پیام‌های سفارش" %}</a>
@@ -157,4 +156,5 @@
   </dl>
 </section>
 {% endif %}
+</div>
 {% endblock %}

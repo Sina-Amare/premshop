@@ -11,6 +11,8 @@
       <ul class="offer__facts">
         {% if shows_supplier %}<li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>{% endif %}
         {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
+        {% if offer.name_differs %}<li class="offer__fact--limit">{% translate "نام یکسان نیست" %}</li>{% endif %}
+        {% if offer.length_differs %}<li class="offer__fact--limit">{% translate "مدت یکسان نیست" %}</li>{% endif %}
         {% if offer.region %}<li><bdi dir="ltr">{{ offer.region }}</bdi></li>{% endif %}
         {% if offer.min_quantity > 1 %}<li class="offer__fact--limit">{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
         {% if offer.promotion_chips %}<li>{% translate "تخفیف خرید عمده" %}</li>{% endif %}

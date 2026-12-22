@@ -3,7 +3,7 @@
 One field: its label and, at the end of the same line, the way to its place in the preview
 (admin-experience.js), then the box, its help and what is wrong with it.
 
-`stock_version` is the form's own mark of the stock it was opened with. It is a hidden box, and
+`stock_version` is the form's own mark of the values it was opened with. It is a hidden box, and
 someone who may only look was shown its name with nothing beside it.
 {% endcomment %}
 {% if not field.is_readonly and field.field.is_hidden %}{{ field.field }}{% elif field.field.name != "stock_version" %}
@@ -18,12 +18,13 @@ someone who may only look was shown its name with nothing beside it.
     <div class="field-line__head">{{ field.label_tag }}</div>
     <div class="grow relative">
       {% if field.is_readonly %}
-        {% include "unfold/helpers/field_readonly_value.html" with value=field|readonly_number %}
+        {% include "unfold/helpers/field_readonly_value.html" with value=field|readonly_value %}
       {% else %}
         {{ field.field }}
       {% endif %}
       {% if field.is_readonly and field.field.name == "slug" and opts.model_name == "product" and original.status != "draft" %}
         <p class="placement-note">{% translate "نشانی محصول پس از انتشار ثابت می‌ماند. برای تغییرش، اول محصول را پیش‌نویس کنید." %}</p>
+      {% elif field.is_readonly and field.field.name == "is_available" %}{# It says what the switch does, and here there is none. #}
       {% else %}
         {% include "unfold/helpers/help_text.html" with help_text=field.field.help_text %}
         {% if not field.is_readonly %}{{ field.errors }}{% endif %}

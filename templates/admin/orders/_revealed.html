@@ -1,3 +1,3 @@
 {% load i18n fa %}{% comment %}The head of a page that shows one secret, and the step after reading it.{% endcomment %}
-<h2 id="reveal-title">{{ title }}: <bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h2>
-<p class="order-now__text">{% translate "سفارش" %} {{ order.order_number|panel_digits }}، {% translate "محصول" %} {{ item_number|panel_digits }}. {% translate "دیدن این صفحه در سابقه‌ی سفارش ثبت شد." %}</p>
+<h2 id="reveal-title">{{ title }}: <bdi>{{ item.product_snapshot.name }}</bdi>{% translate "،" %} <bdi>{{ item.product_snapshot.plan_title }}</bdi></h2>
+<p class="order-now__text">{% translate "سفارش" %} {{ order.order_number|panel_digits }}{% translate "،" %} {% translate "محصول" %} {{ item_number|panel_digits }}. {% translate "دیدن این صفحه در تاریخچه‌ی سفارش ثبت شد." %}</p>

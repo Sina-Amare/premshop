@@ -1,5 +1,6 @@
 """The holiday in the panel: its page, its banner, and the queue and delivery pages during one."""
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -12,9 +13,10 @@ from apps.orders import holiday, services
 from apps.orders.admin import queue_overview
 from apps.orders.models import Holiday, OrderItem
 from apps.orders.services import OrderLine, place_order
-from apps.orders.tests.test_delivery import delivery_url, form_data, queued
+from apps.orders.tests.test_delivery import deliver, delivery_url, form_data, queued
 from apps.orders.tests.test_input_clock import act, event_id, purchase
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
+from apps.orders.tests.test_replacement import claim
 
 pytestmark = pytest.mark.django_db
 
@@ -277,6 +279,27 @@ def test_during_a_holiday_a_paused_item_is_delivered_from_its_page(client, owner
     assert client.post(delivery_url(item), form_data(item, "confirm")).status_code == 302
     item.refresh_from_db()
     assert item.status == "DELIVERED" and item.sla_paused_at is None
+
+
+def test_in_a_holiday_each_product_of_an_order_keeps_its_delivery_button(
+    client, owner, buyer, plan
+):
+    plan.telegram_required, plan.input_type, plan.max_quantity = False, "none", 2
+    plan.save()
+    order, items = paid_order(buyer, owner, [OrderLine(plan, 2)])
+    begin(owner)
+    order_url = reverse("admin:orders_order_change", args=[order.pk])
+
+    def deliveries(item):
+        link = rf'href="{delivery_url(item)}(?:\?[^"#]*)?"[^>]*>تحویل</a>'
+        return len(re.findall(link, client.get(order_url).content.decode()))
+
+    assert [deliveries(item) for item in items] == [1, 1]
+    # Beside a claim, which comes first, the waiting product can still be delivered.
+    deliver(items[0], owner)
+    claim(items[0], owner)
+    body = client.get(order_url).content.decode()
+    assert "تعویض یا رد درخواست" in body and deliveries(items[1]) == 1
 
 
 def test_a_page_opened_before_the_holiday_is_out_of_date_at_preview_and_confirm(

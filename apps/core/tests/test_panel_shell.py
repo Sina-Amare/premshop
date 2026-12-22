@@ -8,8 +8,11 @@ import pytest
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.accounts.models import User
@@ -126,14 +129,21 @@ def test_the_sidebar_leaves_the_digits_of_an_address_alone(client):
     assert "digit7@example.test" in client.get(reverse("admin:index")).content.decode()
 
 
-def test_page_numbers_are_spaced_on_their_inline_end(client, operator, monkeypatch):
+def test_every_page_number_is_named_and_none_is_spaced_by_side(client, operator, monkeypatch):
     """Unfold's pr-2 and pr-4 are the right side, which in RTL is the side before the
-    next number, so the last one touched the count's hyphen."""
+    next number. The numbers stand in a named list of their own, away from the count;
+    their size is measured in test_lists_browser.py."""
     monkeypatch.setattr(type(admin.site._registry[User]), "list_per_page", 2)
     for n in range(4):
         User.objects.create_user(f"page{n}@example.test")
     body = client.get(reverse("admin:accounts_user_changelist")).content.decode()
-    assert "panel-page-num--last" in body and "pr-4" not in body and "pr-2" not in body
+    pager = re.search(
+        r'<nav class="list-pages" aria-label="صفحه‌های کاربران">.*?</nav>', body, re.S
+    )
+    assert pager, "the pages have a name"
+    assert '<span aria-current="page">۱</span>' in pager[0]
+    assert re.search(r'<a href="\?p=2">۲</a>', pager[0])
+    assert "pr-4" not in body and "pr-2" not in body
 
 
 def test_the_password_done_page_is_in_the_panels_tone_with_a_way_back(client, operator):
@@ -238,7 +248,7 @@ def test_the_no_access_notice_keeps_an_address_as_written_and_a_number_in_the_pa
 
 
 def test_the_english_orders_pages_count_in_latin_digits(client, operator):
-    """The queue tabs, the list's pager and the report's figures are counts among English
+    """The queue tabs, a list's count and the report's figures are counts among English
     words; they went through the Persian-digit filter and read «Awaiting payment ۰»."""
     english(client)
 
@@ -249,8 +259,156 @@ def test_the_english_orders_pages_count_in_latin_digits(client, operator):
         return found[0]
 
     tabs = block("admin:orders_order_changelist", r'<nav class="order-queue-tabs".*?</nav>')
-    pager = block("admin:orders_order_changelist", r'<div class="order-queue-pagination">.*?</div>')
+    # Every list counts its rows in the same line; the accounts have one here, the operator.
+    count = block("admin:accounts_user_changelist", r'<p class="list-count">.*?</p>')
     money = block("admin:orders_order_report", r'<dl class="figure-list report-money">.*?</dl>')
     assert re.search(r"<span>[0-9]+</span>", tabs) and re.search(r"<strong>[0-9]+</strong>", money)
-    for part in (tabs, pager, money):
+    assert re.search(r"\b1\b", count), count
+    for part in (tabs, count, money):
         assert not re.search("[۰-۹]", part), part
+
+
+# Copies of Unfold's own templates: each follows the version pinned here, so an upgrade that
+# changes the original must be read into the copy before it ships.
+UNFOLD_COPIES = {
+    # The skip link and the main landmark.
+    "admin/base.html": "1fb1f97c2cee2cea180ff04e78076842a7472e7acf570faf7b3d8b731f835e0b",
+    # The keys, left out on a touch screen.
+    "unfold/helpers/command_help.html": "62e96d75949d9c26806164f92eff4625d5e2fd25f5f4c2b5416dd6f0d50e4391",
+    # The bar over ticked rows: Persian digits and a noun that stands after a number.
+    "admin/actions.html": "e3c618a2fdd2ec2c9e6dcc126b9103ffe0371efa0f6a1218ab3033475b732856",
+    # The rows of a list: no stripes, and a handle only where the order can be saved.
+    "admin/change_list_results.html": "877bbe7485fdeb3f4d02206418a04487c1be0192c641a0d85ac860562368db3c",
+    # The button under a table of rows.
+    "unfold/helpers/edit_inline/inline_add.html": "e8bc669caf9a426b74c35732316c9d10001665e0b676972ba8221231234833d3",
+}
+
+
+@pytest.mark.parametrize("name", UNFOLD_COPIES)
+def test_unfolds_template_is_the_one_our_copy_follows(name):
+    import hashlib
+    from pathlib import Path
+
+    import unfold
+
+    original = Path(unfold.__file__).parent / "templates" / name
+    digest = hashlib.sha256(original.read_bytes()).hexdigest()
+    assert digest == UNFOLD_COPIES[name], f"compare templates/{name} with it, then pin {digest}"
+    assert (Path(settings.BASE_DIR) / "templates" / name).is_file()
+
+
+def test_every_daily_page_has_one_main_and_a_link_to_it(client, operator):
+    for name in (
+        "admin:index",
+        "admin:orders_order_changelist",
+        "admin:orders_order_support_lookup",
+        "admin:orders_order_holiday",
+        "admin:catalog_product_changelist",
+        "admin:catalog_product_add",
+        "admin:catalog_product_supplier_offers",
+        "admin:accounts_user_changelist",
+    ):
+        body = client.get(reverse(name)).content.decode()
+        assert len(re.findall(r"<main\b", body)) == 1, name
+        assert 'id="panel-main"' in body and 'href="#panel-main"' in body, name
+    popup = client.get(reverse("admin:catalog_category_add"), {"_popup": "1"}).content.decode()
+    assert 'href="#panel-main"' not in popup, "a small window has nothing to skip"
+
+
+def test_the_offers_of_a_plan_that_is_gone_say_so(client, operator):
+    """Without a word the whole list looked like the offers for that plan."""
+    offers = reverse("admin:catalog_product_supplier_offers")
+    gone = client.get(offers, {"plan": 99999})
+    [note] = [str(message) for message in gone.context["messages"]]
+    assert "این پلن را پیدا نکردیم" in note and note in gone.content.decode()
+    assert not list(client.get(offers).context["messages"]), "control: the plain list says nothing"
+
+
+def test_an_address_of_a_record_that_is_gone_leads_to_its_list(client, operator):
+    """It led to the home page with «محصول با کلید «۹۹۹۹۹» وجود ندارد»."""
+    for model, name in (
+        ("catalog_product", "محصول"),
+        ("catalog_plan", "پلن"),
+        ("orders_order", "سفارش"),
+        ("payments_payment", "پرداخت"),
+        ("accounts_user", "کاربر"),
+    ):
+        response = client.get(reverse(f"admin:{model}_change", args=[99999]), follow=True)
+        assert response.redirect_chain[-1][0] == reverse(f"admin:{model}_changelist"), model
+        [note] = [str(message) for message in response.context["messages"]]
+        assert name in note and "پیدا نکردیم" in note and "99999" not in note, note
+
+
+def test_the_old_address_for_a_new_plan_explains_where_plans_are_added(client, operator):
+    response = client.get(reverse("admin:catalog_plan_add"), follow=True)
+    assert response.redirect_chain[-1][0] == reverse("admin:catalog_product_changelist")
+    assert "پلن جدید را در صفحه‌ی محصول اضافه کنید." in response.content.decode()
+
+    client.force_login(User.objects.create_user("no-catalog@example.test", is_staff=True))
+    assert client.get(reverse("admin:catalog_plan_add")).status_code == 403
+
+
+def test_the_panel_does_not_read_the_shops_menus(client, operator):
+    """Every part of a panel page rendered on its own read the departments and the legal pages,
+    up to five times a page, and printed neither."""
+
+    def reads(address):
+        with CaptureQueriesContext(connection) as queries:
+            assert client.get(address).status_code == 200
+        said = [query["sql"] for query in queries]
+        return (
+            sum("cms_page" in sql for sql in said),
+            sum('FROM "catalog_category"' in sql and "product_count" in sql for sql in said),
+        )
+
+    for name in ("admin:index", "admin:catalog_product_changelist", "admin:orders_order_holiday"):
+        assert reads(reverse(name)) == (0, 0), name
+    # Positive control: a page of the shop prints both, and reads each once.
+    assert reads("/cart/") == (1, 1)
+
+
+def test_the_first_page_starts_with_the_work_and_has_one_filled_button(client, operator):
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai")
+    draft = Product.objects.create(category=category, name="Claude Pro", slug="claude-pro")
+    body = client.get(reverse("admin:index")).content.decode()
+    order = [
+        body.index(f'id="{name}"')
+        for name in (
+            "panel-work-title",
+            "home-setup-title",
+            "home-tasks-title",
+            "panel-catalog-title",
+        )
+    ]
+    assert order == sorted(order), "the work, the setup, the frequent jobs, the numbers"
+    assert body.count(" data-lead") <= 1
+    # The short list of drafts stands under the setup, not in a row of its own.
+    assert body.index('id="home-drafts-title"') > order[-1]
+    assert reverse("admin:catalog_product_change", args=[draft.pk]) in body
+
+
+def test_an_account_with_the_catalogue_alone_starts_with_its_first_task(client):
+    account = User.objects.create_user("catalog-only@example.test", is_staff=True)
+    account.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_product", "view_plan"])
+    )
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai")
+    Product.objects.create(category=category, name="Claude Pro", slug="claude-pro")
+    client.force_login(account)
+    body = client.get(reverse("admin:index")).content.decode()
+    # Nothing waits for it and it may add nothing: no empty first column, the drafts come up.
+    assert '<div class="panel-home__main">' not in body
+    assert "home-drafts-title" in body and "panel-catalog-title" in body
+
+
+def test_an_account_with_no_rights_is_told_whom_to_ask(client):
+    client.force_login(User.objects.create_user("nothing@example.test", is_staff=True))
+    body = client.get(reverse("admin:index")).content.decode()
+    assert "به مدیر فروشگاه خبر بدهید" in body
+
+
+def test_the_holiday_banner_says_that_nothing_is_sold(client, operator):
+    holiday.start(actor=operator, expected_latest=None)
+    body = client.get(reverse("admin:index")).content.decode()
+    banner = re.search(r"<section[^>]*data-holiday-banner.*?</section>", body, re.S)[0]
+    assert "سفارش جدید ثبت نمی‌شود" in banner and "مدیریت تعطیلی" in banner

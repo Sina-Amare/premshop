@@ -115,7 +115,7 @@ def test_payment_actions_follow_eligibility_on_long_and_empty_orders(
             response = page.goto(live_server.url + detail)
             assert response.status == 200 and "no-store" in response.headers["cache-control"]
             assert page.url.endswith(detail)
-            expect(page.get_by_role("heading", name="سابقه‌ی سفارش", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="تاریخچه‌ی سفارش", exact=True)).to_be_visible()
             expect(
                 page.get_by_role("link", name="ثبت پرداخت خارج از درگاه", exact=True)
             ).to_have_count(1 if state == "telegram" else 0)

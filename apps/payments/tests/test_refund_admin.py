@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
+import time_machine
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.models import Permission
@@ -12,8 +14,10 @@ from django.views.debug import ExceptionReporter
 
 from apps.accounts.models import User
 from apps.core.formatting import format_jalali
+from apps.orders.clock import TEHRAN
 from apps.orders.models import Order, OrderItemEvent
 from apps.orders.services import OrderLine
+from apps.orders.tests.test_delivery import staff_with
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.payments.models import Payment, Refund
@@ -72,7 +76,11 @@ def test_mismatch_and_repeated_posts_keep_values_and_do_not_execute_other_refund
     client.force_login(operator)
     data = post_data(refunds[:1])
     bad = client.post(url(order), {**data, "amount": "199999"})
-    assert bad.status_code == 400 and bad.context["form"].errors
+    assert bad.status_code == 400
+    # At the box that is wrong, with both figures.
+    assert bad.context["form"].errors["amount"] == [
+        "جمع بازپرداخت‌های انتخاب‌شده ۲۰۰,۰۰۰ تومان است، ولی مبلغ واردشده ۱۹۹,۹۹۹ تومان است."
+    ]
     assert bad.context["form"].data["bank_ref"] == data["bank_ref"]
     assert not Refund.objects.filter(status="executed").exists()
     assert client.post(url(order), data).status_code == 302
@@ -327,3 +335,70 @@ def test_refund_form_errors_name_what_is_missing(client, owed, operator):
     assert response.status_code == 400
     assert errors["refund_ids"] == ["دست‌کم یک بازپرداخت را انتخاب کنید."]
     assert errors["destination_last4"] == ["چهار رقم آخر کارت یا شبا را وارد کنید."]
+
+
+def test_one_owed_refund_is_named_with_its_amount_under_the_box(client, owed, operator):
+    order, refunds = owed
+    client.force_login(operator)
+    total = "برابر جمع بازپرداخت‌های انتخاب‌شده"
+    page = client.get(url(order))
+    # Two are owed: the sum depends on what is ticked, so no figure is offered.
+    assert page.context["form"].fields["amount"].help_text == total
+    execute(order, refunds[1:], operator)
+    page = client.get(url(order))
+    assert page.context["form"].fields["amount"].help_text == f"{total}: ۲۰۰,۰۰۰ تومان"
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"), [("۲۳:۵۸", "23:58:00"), ("23:58:07", "23:58:07"), ("2358", "")]
+)
+def test_the_transfer_time_is_taken_with_or_without_seconds(client, owed, operator, typed, kept):
+    order, refunds = owed
+    client.force_login(operator)
+    # Sent the day after it was owed, recorded the day after that.
+    sent_on = timezone.localdate() + timedelta(days=1)
+    data = {
+        **post_data(refunds[:1]),
+        "bank_date": format_jalali(sent_on, with_month_name=False),
+        "bank_time": typed,
+    }
+    with time_machine.travel(timezone.now() + timedelta(days=2), tick=False):
+        response = client.post(url(order), data, follow=True)
+    if kept:
+        sent = timezone.localtime(Refund.objects.get(pk=refunds[0].pk).executed_at)
+        assert (sent.date(), sent.strftime("%H:%M:%S")) == (sent_on, kept)
+        [notice] = response.context["messages"]
+        assert (notice.level_tag, str(notice)) == ("success", "واریز بازپرداخت ثبت شد.")
+    else:
+        assert response.context["form"].errors["bank_time"] == [
+            "ساعت را مثل ۱۰:۰۰ یا ۱۰:۰۰:۲۵ بنویسید."
+        ]
+
+
+def test_the_bank_check_names_its_day_and_leads_to_the_days_beside_it(client, operator):
+    client.force_login(operator)
+    with time_machine.travel(datetime(2026, 12, 22, 12, tzinfo=TEHRAN), tick=False):
+        today = client.get(report_url())
+        monday = client.get(report_url(), {"day": "1405/09/30"})
+    assert today.context["day_name"] == "سه‌شنبه ۱ دی ۱۴۰۵"
+    # No day after today, and nothing to go back to today from.
+    links = [(str(link["label"]), link["url"]) for link in today.context["day_links"]]
+    assert links == [("روز قبل", "?day=1405%2F09%2F30")]
+    assert monday.context["day_name"] == "دوشنبه ۳۰ آذر ۱۴۰۵"
+    links = [(str(link["label"]), link["url"]) for link in monday.context["day_links"]]
+    assert links == [
+        ("روز قبل", "?day=1405%2F09%2F29"),
+        ("امروز", "?day=1405%2F10%2F01"),
+        ("روز بعد", "?day=1405%2F10%2F01"),
+    ]
+
+
+def test_the_payments_list_leads_to_the_bank_check_for_who_may_open_it(client, owed):
+    listing = reverse("admin:payments_payment_changelist")
+    link = f'<a href="{report_url()}">تطبیق یک روز با حساب بانکی</a>'
+    user = staff_with("view_payment", "view_order")
+    client.force_login(user)
+    assert link not in client.get(listing).content.decode()
+    user.user_permissions.add(Permission.objects.get(codename="view_refund"))
+    assert link in client.get(listing).content.decode()
+    assert client.get(report_url()).status_code == 200

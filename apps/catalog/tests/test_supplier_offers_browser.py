@@ -22,6 +22,7 @@ from apps.catalog.models import (
     PlanSupplierLink,
     Product,
     SupplierItem,
+    SupplierRefreshJob,
     SupplierSnapshot,
 )
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
@@ -36,7 +37,10 @@ LONG_NAME = (
     "ChatGPT Plus Team Business workspace invitation, 1 month, full warranty, instant "
     "delivery-" + "unbroken" * 14
 )
-RUSSIAN = "Гарантия 28 дней \N{WRAPPED PRESENT}\nВыдача сразу после оплаты \N{HIGH VOLTAGE SIGN}\N{VARIATION SELECTOR-16}\n" + "строка описания " * 90
+RUSSIAN = (
+    "Гарантия 28 дней \N{WRAPPED PRESENT}\nВыдача сразу после оплаты \N{HIGH VOLTAGE SIGN}\N{VARIATION SELECTOR-16}\n"
+    + "строка описания " * 90
+)
 
 
 def _product(name: str, slug: str, *, prices: tuple[int, ...] = (3_800_000,)) -> list[Plan]:
@@ -162,7 +166,7 @@ def test_linking_keeps_the_place_and_leads_to_the_product_and_back(open_panel: O
     # On to the product, whose page leads back to this row of this list.
     panel_of(page, offer).locator("a", has_text="جزئیات محصول").click()
     page.wait_for_url(f"**{reverse('admin:catalog_product_change', args=[plan.product_id])}**")
-    page.locator(f'a[href="{here}#offer-{offer.pk}"]').first.click()
+    page.locator(f'a[href="{here}#offer-{offer.pk}"]:visible').first.click()
     page.wait_for_url(f"**{here}#offer-{offer.pk}")
     expect(row(page, offer)).to_be_in_viewport()
     expect(row(page, offer).locator(".offer__linked")).to_contain_text("ChatGPT Plus")
@@ -181,6 +185,15 @@ def test_the_panel_is_worked_from_the_keyboard(open_panel: OpenPanel) -> None:
     opener.focus()
     opener.press("Enter")
     panel = panel_of(page, offer)
+    expect(panel).to_be_visible()
+    # The answer redraws the button itself, and the keyboard stays on it.
+    expect(opener).to_be_focused()
+    expect(opener).to_have_attribute("aria-expanded", "true")
+    opener.press("Escape")
+    expect(panel).to_be_hidden()
+    expect(opener).to_be_focused()
+    expect(opener).to_have_attribute("aria-expanded", "false")
+    opener.press("Enter")
     expect(panel).to_be_visible()
     choice = panel.locator(f'button[value="{plan.pk}"]')
     choice.focus()
@@ -256,7 +269,7 @@ def test_links_are_confirmed_reordered_and_removed_in_the_panel(open_panel: Open
     expect(card.locator("table")).to_be_visible()
     card.get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
     expect(panel_of(page, second).locator(".offer-panel__notice")).to_be_visible()
-    expect(row(page, second).locator(".offer__linked")).to_contain_text("تأییدشده")
+    expect(row(page, second).locator(".offer__linked")).to_contain_text("آماده")
     expect(card.locator("table")).to_be_hidden()
 
     card.get_by_role("button", name="انتخاب به‌عنوان اصلی").click()
@@ -329,8 +342,12 @@ def test_a_search_moves_everything_on_the_page_that_depends_on_it(open_panel: Op
     expect(sections).to_have_text(
         [re.compile(r"\(۴\)"), re.compile(r"\(۳\)"), re.compile(r"\(۱\)")]
     )
+    said = page.locator("[data-offer-announce]").element_handle()
     page.locator("#supplier-q").fill("claude")
     expect(page.locator("article.offer")).to_have_count(1)
+    # The same region says each new number; one that is replaced with its text is not read out.
+    expect(page.locator("[data-offer-announce]")).to_have_text("۱ پیشنهاد پیدا شد")
+    assert said.evaluate("(node) => node.isConnected"), "the region was replaced"
     expect(sections).to_have_text([re.compile(r"\(۱\)"), re.compile(r"\(۱\)")])
     # The rate and the refresh lead back to the list as it is filtered now.
     for field in page.locator("input[data-list-url]").all():
@@ -342,6 +359,274 @@ def test_a_search_moves_everything_on_the_page_that_depends_on_it(open_panel: Op
     page.go_back()
     page.wait_for_url("**?q=claude")
     assert still_here(page)
+
+
+def test_the_word_all_is_searched_like_any_other(open_panel: OpenPanel) -> None:
+    [plan] = _product("ChatGPT Plus", "chatgpt-plus")
+    _offers(3)
+    [found] = _offers(key="other", name="Adobe All Apps")
+    page = open_panel(offers_url())
+    page.locator("#supplier-q").fill("all")
+    expect(page.locator("article.offer")).to_have_count(1)
+    expect(row(page, found)).to_be_visible()
+    assert address(page) == offers_url(q="all")
+    page.goto(page.url.split("/admin/")[0] + offers_url(plan=plan.pk))
+    page.locator("#supplier-q").fill("all")
+    expect(page.locator("article.offer")).to_have_count(1)
+    assert parse_qs(urlsplit(page.url).query) == {"plan": [str(plan.pk)], "q": ["all"]}
+
+
+def _inside(page: Page, node: Locator) -> bool:
+    box, size = node.bounding_box(), page.viewport_size
+    assert box is not None and size is not None
+    return box["y"] >= 0 and box["y"] + box["height"] <= size["height"]
+
+
+def test_on_a_phone_every_answer_and_the_next_step_are_on_the_screen(
+    open_panel: OpenPanel,
+) -> None:
+    [plan] = _product("ChatGPT Plus", "chatgpt-plus")
+    offers = _offers(6)
+    SupplierItem.objects.update(description="A long text. " * 120)
+    page = open_panel(offers_url(), width=390, height=844)
+    offer = offers[2]
+    row(page, offer).locator(".offer__connect").click()
+    # The panel opens where its question can be read, not under the end of the screen.
+    choice = panel_of(page, offer).locator(f'button[value="{plan.pk}"]')
+    expect(choice).to_be_in_viewport()
+    choice.click()
+
+    notice = panel_of(page, offer).locator("[data-panel-focus]")
+    ways = panel_of(page, offer).locator("[data-panel-ways]")
+    expect(notice).to_be_focused()
+    assert _inside(page, notice) and _inside(page, ways)
+    expect(ways.get_by_role("link", name="جزئیات محصول")).to_be_visible()
+
+    panel_of(page, offer).get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
+    expect(notice).to_contain_text("تأیید شد")
+    assert _inside(page, notice) and _inside(page, ways), "after confirming"
+
+    # On to the next offer: this one closes and the next has its button ready.
+    ways.get_by_role("button", name="پیشنهاد بعدی").click()
+    expect(panel_of(page, offer)).to_be_hidden()
+    following = row(page, offers[3]).locator(".offer__connect")
+    expect(following).to_be_focused()
+    assert _inside(page, following)
+
+    row(page, offer).locator(".offer__linked").click()
+    remove = panel_of(page, offer).get_by_role("button", name="حذف اتصال")
+    remove.scroll_into_view_if_needed()
+    remove.click()
+    expect(notice).to_contain_text("حذف شد")
+    assert _inside(page, notice), "after removing"
+
+    # The last row has no next one, so it does not offer it.
+    last = row(page, offers[5])
+    last.locator(".offer__connect").click()
+    panel_of(page, offers[5]).locator(f'button[value="{plan.pk}"]').click()
+    expect(last.locator(".offer__linked")).to_be_visible()
+    expect(panel_of(page, offers[5]).locator("[data-offer-next]")).to_be_hidden()
+
+
+def test_a_change_empties_the_other_panels_that_still_show_what_was(
+    open_panel: OpenPanel,
+) -> None:
+    [plan] = _product("ChatGPT Plus", "chatgpt-plus")
+    first, second = _offers(2)
+    page = open_panel(offers_url())
+    row(page, first).locator(".offer__connect").click()
+    expect(panel_of(page, first).locator(".plan-option")).not_to_contain_text("تأمین‌کننده دارد")
+    row(page, second).locator(".offer__connect").click()
+    panel_of(page, second).locator(f'button[value="{plan.pk}"]').click()
+    expect(row(page, second).locator(".offer__linked")).to_be_visible()
+    expect(panel_of(page, first)).to_have_count(0)
+    expect(row(page, first).locator(".offer__connect")).to_have_attribute("aria-expanded", "false")
+    row(page, first).locator(".offer__connect").click()
+    expect(panel_of(page, first).locator(".plan-option")).to_contain_text("۱ تأمین‌کننده دارد")
+
+
+def test_the_next_plan_is_worked_from_the_keyboard_without_the_menu(
+    open_panel: OpenPanel,
+) -> None:
+    first, second = _product("ChatGPT Plus", "chatgpt-plus", prices=(1_000_000, 550_000))
+    [offer] = _offers()
+    page = open_panel(offers_url(plan=first.pk))
+    row(page, offer).get_by_role("button", name="اتصال به این پلن").press("Enter")
+    ways = panel_of(page, offer).locator("[data-panel-ways]")
+    ways.get_by_role("link", name="پلن بعدی بدون تأمین‌کننده").press("Enter")
+    page.wait_for_url(f"**plan={second.pk}**")
+    connect = row(page, offer).get_by_role("button", name="اتصال به این پلن")
+    expect(page.locator("#offer-results")).to_be_focused()
+    for _press in range(6):
+        page.keyboard.press("Tab")
+        if connect.evaluate("(node) => node === document.activeElement"):
+            break
+    expect(connect).to_be_focused()
+
+
+def test_the_next_plan_is_one_that_has_something_to_connect(open_panel: OpenPanel) -> None:
+    [first] = _product("ChatGPT Plus", "chatgpt-plus")
+    _product("Mastodon", "mastodon")
+    [netflix] = _product("Netflix", "netflix")
+    _offers()
+    _offers(key="films", name="Netflix Premium 1M")
+    page = open_panel(offers_url(plan=first.pk))
+    facts = page.locator(".plan-bar__facts")
+    expect(facts).to_contain_text("۲ پلن دیگر بدون تأمین‌کننده است؛ ۱ مورد پیشنهاد هم‌نام دارد")
+    page.locator(".plan-bar__next").click()
+    page.wait_for_url(f"**plan={netflix.pk}**")
+    expect(page.locator("article.offer")).to_have_count(1)
+
+
+@pytest.mark.parametrize("touch", [False, True])
+def test_with_nothing_to_suggest_the_product_search_is_ready_to_type(
+    open_panel: OpenPanel, touch: bool
+) -> None:
+    """On a touch screen the keyboard would cover the panel, so there the box is not focused."""
+    _product("Notion", "notion")
+    [offer] = _offers(name="Hotmail Trust")
+    page = open_panel(offers_url())
+    if touch:
+        page.evaluate("""() => {
+            const real = window.matchMedia.bind(window);
+            window.matchMedia = (query) => query === '(hover: hover)' ? { matches: false } : real(query);
+        }""")
+    row(page, offer).get_by_role("button", name="اتصال به پلن").click()
+    search = panel_of(page, offer).get_by_role("searchbox")
+    expect(search).to_have_accessible_description(
+        re.compile("محصول هم‌نامی در فروشگاه پیدا نکردیم")
+    )
+    if touch:
+        expect(search).not_to_be_focused()
+        return
+    expect(search).to_be_focused()
+    page.keyboard.type("notion")
+    expect(panel_of(page, offer).locator("button.plan-option")).to_have_count(1)
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_open_filters_wait_for_a_press_and_say_how_many_offers_they_leave(
+    open_panel: OpenPanel, width: int
+) -> None:
+    _offers(3)
+    page = open_panel(offers_url(stock="available"), width=width)
+    more = page.locator("[data-offer-more]")
+    expect(more).not_to_have_attribute("open", "")
+    expect(page.locator("article.offer").first).to_be_in_viewport()
+    more.locator("summary").click()
+    page.locator("#supplier-min-usd").fill("6")
+    page.locator("#supplier-min-usd").press("Tab")
+    expect(page.locator("article.offer")).to_have_count(2)
+    # Changing a filter leaves the box as it is.
+    expect(more).to_have_attribute("open", "")
+    show = page.locator("[data-offer-show]")
+    if width >= 768:
+        expect(show).to_be_hidden()
+        return
+    expect(show).to_have_text("نمایش ۲ پیشنهاد")
+    show.click()
+    expect(more).not_to_have_attribute("open", "")
+    expect(page.locator("article.offer").first).to_be_in_viewport()
+
+
+def test_the_rate_goes_away_like_a_menu_and_keeps_what_was_typed(open_panel: OpenPanel) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+    _offers(2)
+    page = open_panel(offers_url())
+    box, rate = page.locator(".supply-rate"), page.locator("#supplier-usdt-rate")
+    summary = box.locator("summary")
+    summary.click()
+    expect(rate).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(rate).to_be_hidden()
+    expect(summary).to_be_focused()
+
+    summary.press("Enter")
+    page.locator("#supplier-q").focus()
+    expect(rate).to_be_hidden()
+    summary.click()
+    page.locator(".offer-results__count").click()
+    expect(rate).to_be_hidden()
+
+    # The estimates in the list follow a rate that is being typed, so it stays in sight.
+    summary.click()
+    rate.fill("300000")
+    page.locator(".offer-results__count").click()
+    expect(rate).to_be_visible()
+    estimate = page.locator("[data-supplier-estimate]").first
+    expect(estimate).to_have_text("۱,۵۰۰,۰۰۰ تومان")
+    rate.press("Escape")
+    expect(rate).to_be_hidden()
+    expect(estimate).to_have_text("۵۰۰,۰۰۰ تومان")
+
+
+@pytest.mark.parametrize("busy", ["an open offer", "a typed rate", ""])
+def test_a_finished_refresh_never_takes_the_work_in_progress(
+    open_panel: OpenPanel, busy: str
+) -> None:
+    _product("ChatGPT Plus", "chatgpt-plus")
+    [offer] = _offers()
+    SupplierRefreshJob.objects.create(
+        supplier=offer.supplier,
+        token="tok-busy",  # noqa: S106
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+    page = open_panel(offers_url(q="chatgpt"))
+    waiting = {"active_count": 1, "queued_count": 0, "running_count": 1, "suppliers": []}
+    done = {"active_count": 0, "queued_count": 0, "running_count": 0, "suppliers": []}
+    answer = waiting
+    page.route("**/suppliers/status/**", lambda route: route.fulfill(json=answer))
+    stay_here(page)
+    if busy == "an open offer":
+        row(page, offer).locator(".offer__connect").click()
+        search = panel_of(page, offer).locator('input[name="plan_q"]')
+        search.fill("chatgpt")
+        page.locator("body").evaluate("() => document.activeElement.blur()")
+    elif busy:
+        page.locator(".supply-rate > summary").click()
+        page.locator("#supplier-usdt-rate").fill("300000")
+    answer = done
+    if not busy:
+        page.wait_for_function("() => window.__here !== true", timeout=15_000)
+        assert address(page) == offers_url(q="chatgpt")
+        return
+    fresh = page.locator("[data-supplier-show-fresh]")
+    expect(fresh).to_be_visible(timeout=15_000)
+    expect(page.locator("[data-supplier-job-banner]")).to_have_text("به‌روزرسانی تمام شد.")
+    assert still_here(page)
+    if busy == "an open offer":
+        expect(search).to_have_value("chatgpt")
+    else:
+        expect(page.locator("#supplier-usdt-rate")).to_have_value("300000")
+    SupplierRefreshJob.objects.update(status=SupplierRefreshJob.Status.SUCCEEDED)
+    fresh.click()
+    page.wait_for_function("() => window.__here !== true")
+    assert address(page) == offers_url(q="chatgpt")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_an_ordinary_list_passes_axe_with_short_names(open_panel: OpenPanel, width: int) -> None:
+    [plan] = _product("ChatGPT Plus", "chatgpt-plus")
+    _offers(4)
+    _offers(3, key="other", name="Grok")
+    page = open_panel(offers_url(), width=width)
+    site = page.url.split("/admin/")[0]
+    supplier = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "other"})
+    for url in (offers_url(), offers_url(plan=plan.pk), supplier):
+        page.goto(site + url)
+        assert page.locator("article.offer").count() >= 3
+        add_axe(page)
+        result = page.evaluate(RUN_AXE)
+        assert result["passes"], "axe checked nothing"
+        assert [
+            (violation["id"], [node["target"] for node in violation["nodes"]][:3])
+            for violation in result["violations"]
+        ] == [], url
+        # The rule that names a target's size is not in every set, so it is measured as well.
+        low = page.locator(".offer__name a").evaluate_all(
+            "(links) => links.filter((a) => a.getBoundingClientRect().height < 24).length"
+        )
+        assert low == 0, url
 
 
 def test_a_session_that_ended_leads_to_the_login_page_and_back(open_panel: OpenPanel) -> None:
@@ -452,13 +737,13 @@ def test_every_step_works_as_an_ordinary_page_without_a_script(without_script: P
     expect(card).to_have_count(1)
     expect(page.locator("body")).to_contain_text("تأمین‌کننده‌ی اصلی")
     card.get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
-    expect(card.locator(".panel-pill")).to_have_text("تأییدشده")
+    expect(card.locator(".panel-pill")).to_have_text("آماده")
 
     # Back to the list: the same filters, and the row says what was done.
     page.locator(".supply-back a").click()
     query = parse_qs(urlsplit(page.url).query)
     assert query["q"] == ["chatgpt"] and query["stock"] == ["in_stock"]
-    expect(row(page, offer).locator(".offer__linked")).to_contain_text("تأییدشده")
+    expect(row(page, offer).locator(".offer__linked")).to_contain_text("آماده")
 
     row(page, offer).locator(".offer__linked").click()
     card.get_by_role("button", name="حذف اتصال").click()
@@ -560,7 +845,11 @@ def test_a_plan_in_hand_stays_in_view_and_never_covers_the_row_it_leads_to(
     offers = _offers(20)
     page = open_panel(f"{offers_url(plan=plan.pk)}#offer-{offers[12].pk}", width=width)
     expect(row(page, offers[12])).to_be_in_viewport()
-    bar = page.locator("#supply-plan-bar").bounding_box()
+    # A phone keeps the plan's name and the way to the next one, and lets the rest scroll away.
+    held = page.locator("#supply-plan-bar" if width >= 768 else "[data-plan-bar-line]")
+    expect(held).to_be_in_viewport(ratio=1)
+    expect(held).to_contain_text("ChatGPT Plus")
+    bar = held.bounding_box()
     shown = row(page, offers[12]).bounding_box()
     assert bar is not None and shown is not None
     assert shown["y"] >= bar["y"] + bar["height"], "the bar covers the row"

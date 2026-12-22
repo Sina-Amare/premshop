@@ -1,5 +1,6 @@
 {% load static %}
-{% include "admin/orders/no_script.html" %}
+<link rel="stylesheet" href="{% static 'css/admin-lists.css' %}">
 <link rel="stylesheet" href="{% static 'css/admin-supply.css' %}">
+<script src="{% static 'js/admin-lists.js' %}" defer></script>
 <script src="{% static 'js/supplier-catalog.js' %}" defer></script>
 {% if offers %}<script src="{% static 'js/supply-offers.js' %}" defer></script>{% endif %}

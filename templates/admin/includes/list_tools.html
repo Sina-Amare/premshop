@@ -1,0 +1,37 @@
+{% load fa i18n panel_lists %}
+{% comment %}
+The search and the filters above a list, as one form. With JavaScript a filter applies as it is
+chosen (static/js/admin-lists.js); the button is for the search, and for a page without it. A list
+whose search is a form of its own (the mail and SMS logs) includes this with `filters_only`.
+{% endcomment %}
+{% list_tools cl request as tools %}
+{% if not filters_only or tools.main %}
+<form{% if not filters_only %} id="changelist-search" role="search"{% endif %} class="list-tools" method="get">
+  <div class="list-tools__main">
+    {% if cl.search_fields and not filters_only %}
+      <div class="list-tools__field list-tools__search">
+        <label for="searchbar">{% translate "جستجو" %}</label>
+        <span class="list-tools__box">
+          <input type="search" id="searchbar" name="q" value="{{ cl.query }}" dir="auto" autocomplete="off" spellcheck="false" {% if cl.search_help_text %} placeholder="{{ cl.search_help_text }}" aria-label="{% translate 'جستجو' %}: {{ cl.search_help_text }}"{% endif %}>
+          {% include "unfold/helpers/shortcut.html" with shortcut="/" %}
+        </span>
+      </div>
+    {% endif %}
+    {% for item in tools.main %}{% include "admin/includes/list_filter.html" %}{% endfor %}
+    {% if tools.sort %}{% include "admin/includes/list_filter.html" with item=tools.sort only %}{% endif %}
+    {% if cl.search_fields and not filters_only %}
+      <button type="submit" class="order-input-action order-input-primary">{% if tools.main %}{% translate "اعمال" %}{% else %}{% translate "جستجو" %}{% endif %}</button>
+    {% else %}
+      <noscript><button type="submit" class="order-input-action order-input-primary">{% translate "اعمال" %}</button></noscript>
+    {% endif %}
+  </div>
+  {% if tools.more %}
+    <details class="list-tools__more"{% if tools.more_chosen %} open{% endif %}>
+      <summary>{% translate "فیلترهای بیشتر" %}{% if tools.more_chosen %} <span class="list-tools__count">{{ tools.more_chosen|panel_digits }}</span>{% endif %}</summary>
+      <div class="list-tools__fields">{% for item in tools.more %}{% include "admin/includes/list_filter.html" %}{% endfor %}</div>
+    </details>
+  {% endif %}
+  {% if filters_only and cl.query %}<input type="hidden" name="q" value="{{ cl.query }}">{% endif %}
+  {% for name, value in tools.kept %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+</form>
+{% endif %}

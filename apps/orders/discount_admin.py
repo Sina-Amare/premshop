@@ -16,13 +16,18 @@ from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import TabularInline
 
 from apps.catalog.admin_form import CalmFormMixin
 from apps.catalog.models import Product
+from apps.core.admin_lists import ListPageMixin, yes_no_filter
+from apps.core.admin_return import MissingRecordMixin
 from apps.core.formatting import panel_jalali, panel_toman, to_panel_digits
+from apps.core.panel_dates import ends_the_day
 from apps.orders import discount_words
 from apps.orders.models import DiscountCode, DiscountRedemption, Order
+
+WRONG_CODE = _("کد باید ۴ تا ۸ حرف لاتین یا رقم باشد.")
 
 
 class DiscountForm(forms.ModelForm):
@@ -45,6 +50,7 @@ class DiscountForm(forms.ModelForm):
         )
         labels = {"value": _("میزان تخفیف"), "scope": _("روی کدام محصولات")}
         help_texts = {
+            "code": _("۴ تا ۸ حرف لاتین یا رقم."),
             "value": _("تخفیف درصدی به درصد، تخفیف ثابت به تومان."),
             "max_uses": _(
                 "خالی = نامحدود. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی"
@@ -57,29 +63,38 @@ class DiscountForm(forms.ModelForm):
             "valid_from": _("خالی = از همین حالا"),
             "valid_until": _("خالی = بدون پایان"),
             "is_active": _(
-                "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود،"
-                " چون سفارش به آن وابسته است."
+                "برای از کار انداختن کد، آن را غیرفعال کنید. کدی که در سفارشی به کار رفته پاک"
+                " نمی‌شود، چون سفارش به آن وابسته است."
             ),
         }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         if "code" in self.fields:
-            self.fields["code"].widget.attrs.update(
+            code = self.fields["code"]
+            code.widget.attrs.update(
                 {"dir": "ltr", "autocapitalize": "characters", "data-format": "code"}
             )
+            # A box that stops taking letters at the eighth saved «NOWRUZ1405» as «NOWRUZ14»
+            # without a word. All of it is taken, and refused with the reason.
+            code.widget.attrs.pop("maxlength", None)
+            code.error_messages["max_length"] = WRONG_CODE
+        ends_the_day(self, "valid_until")
 
     def clean_code(self) -> str:
         code = str(self.cleaned_data["code"]).strip().upper()
         if not re.fullmatch(r"[A-Z0-9]{4,8}", code):
-            raise forms.ValidationError(_("کد باید ۴ تا ۸ حرف لاتین یا رقم باشد."))
+            raise forms.ValidationError(WRONG_CODE)
         return code
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean() or {}
         for name in ("value", "max_uses", "per_user_limit"):
             if cleaned.get(name) is not None and cleaned[name] <= 0:
-                self.add_error(name, _("عددی بزرگ‌تر از صفر وارد کنید."))
+                self.add_error(
+                    name,
+                    forms.ValidationError(_("عددی بزرگ‌تر از صفر وارد کنید."), "not_positive"),
+                )
         value = cleaned.get("value")
         if cleaned.get("kind") == DiscountCode.Kind.PERCENT and value is not None:
             if value > 100:
@@ -101,10 +116,16 @@ class DiscountForm(forms.ModelForm):
                 )
         minimum = cleaned.get("min_order_amount")
         if minimum is not None and minimum < 0:
-            self.add_error("min_order_amount", _("صفر یا عددی بزرگ‌تر وارد کنید."))
+            self.add_error(
+                "min_order_amount",
+                forms.ValidationError(_("صفر یا عددی بزرگ‌تر وارد کنید."), "not_positive"),
+            )
         start, end = cleaned.get("valid_from"), cleaned.get("valid_until")
         if start and end and start >= end:
             self.add_error("valid_until", _("پایان اعتبار باید بعد از شروع باشد."))
+        elif end and end <= timezone.now() and "valid_until" in self.changed_data:
+            # Only a date typed now. A code that ended last month stays open to every other edit.
+            self.add_error("valid_until", forms.ValidationError(_("این تاریخ گذشته است."), "past"))
         if cleaned.get("scope") == DiscountCode.Scope.SELECTED and not cleaned.get("products"):
             self.add_error("products", _("دست‌کم یک محصول انتخاب کنید."))
         return cleaned
@@ -143,13 +164,17 @@ class RedemptionInline(TabularInline):
         return panel_jalali(obj.released_at) if obj.released_at else "—"
 
 
-class DiscountAdmin(CalmFormMixin, ModelAdmin):
+class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
     form = DiscountForm
     change_form_template = "admin/orders/discountcode/change_form.html"
     list_display = ("code", "discount_value", "state", "uses", "period")
     search_fields = ("code",)
     search_help_text = _("کد")
-    list_filter = ("is_active", "kind", "scope")
+    list_filter = (
+        ("is_active", yes_no_filter(_("وضعیت کد"), _("فعال"), _("غیرفعال"))),
+        "kind",
+        "scope",
+    )
     filter_horizontal = ("products",)
     readonly_fields = ("active_uses", "created")
     inlines = (RedemptionInline,)
@@ -219,7 +244,7 @@ class DiscountAdmin(CalmFormMixin, ModelAdmin):
         return render(
             request,
             "admin/orders/discountcode/_summary.html",
-            {"sentences": discount_words.of_form(form.cleaned_data)},
+            {"sentences": discount_words.of_form(form.cleaned_data, form.errors)},
         )
 
     def render_change_form(
@@ -229,6 +254,10 @@ class DiscountAdmin(CalmFormMixin, ModelAdmin):
         if code is not None:
             context["sentences"] = discount_words.of_code(code)
             context["code_state"] = discount_words.state(code, timezone.now())
+        form = context["adminform"].form
+        if form.is_bound:
+            # A refused save shows what was typed, and the sentences are about that too.
+            context["sentences"] = discount_words.of_form(form.cleaned_data, form.errors)
         return super().render_change_form(request, context, *args, **kwargs)
 
     # A code not yet saved has no uses, creation time or redemptions to show.

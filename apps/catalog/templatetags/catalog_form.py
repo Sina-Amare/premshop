@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -10,7 +11,7 @@ from django.http import HttpRequest
 
 from apps.catalog import form_layout
 from apps.catalog.models import Plan, ProductQuestion, ProductSection
-from apps.core.formatting import panel_toman, to_panel_digits
+from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
 
 register = template.Library()
@@ -22,17 +23,21 @@ def fold(fieldset: Any) -> form_layout.Fold:
 
 
 @register.filter
-def readonly_number(field: Any) -> str:
-    """A price or a count in a field that can only be read, as the panel writes numbers.
+def readonly_value(field: Any) -> str:
+    """A price, a count or a date in a field that can only be read, as the panel writes them.
 
-    Django prints «1450000» there, seven digits with nothing between them. Empty for every
-    other value, which the template then shows as it is.
+    Django prints «1450000» there, seven digits with nothing between them, and a Gregorian
+    date. Empty for every other value, which the template then shows as it is.
     """
     value = getattr(field.form.instance, str(field.field["name"]), None)
     if isinstance(value, Decimal):
         return panel_toman(value, with_unit=False)
     if isinstance(value, int) and not isinstance(value, bool):
         return to_panel_digits(value)
+    if isinstance(value, datetime):
+        return panel_moment(value)
+    if isinstance(value, date):
+        return panel_jalali(value)
     return ""
 
 

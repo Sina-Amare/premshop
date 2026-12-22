@@ -170,19 +170,38 @@ NAMELESS = {
     "max_digits",
     "max_decimal_places",
     "max_whole_digits",
+    # This panel's own, which are read under the field for the same reason.
+    "gregorian",
+    "past",
+    "not_positive",
+    "changed",
 }
+
+# Where a message about the whole form leads on a product, which has this section.
+WHOLE_FORM = "section-basics"
 
 
 def _refusals(form: Any, name: str, row: str = "") -> list[str]:
-    """The messages under one field, each naming the field where its words do not."""
+    """The messages under one field, each naming the field, and the row it is in, where its
+    words do not: «نیاز به تلگرام را مشخص کنید.» on a product of six plans names none."""
     field = form.fields.get(name)
     label = str(field.label or "") if field is not None else ""
     where = gettext("%(row)s، %(field)s") % {"row": row, "field": label} if row else label
-    return [
-        f"{where}: {message}" if label and error.code in NAMELESS else str(message)
-        for error in form.errors[name].as_data()
-        for message in error.messages
-    ]
+    found = []
+    for error in form.errors[name].as_data():
+        for message in error.messages:
+            if label and error.code in NAMELESS:
+                found.append(f"{where}: {message}")
+            elif row and row not in message:
+                found.append(f"{row}: {message}")
+            else:
+                found.append(str(message))
+    return found
+
+
+def _box_of(form: Any, name: str) -> str:
+    """The id of the box a field is typed in, which for a moment is that of its date."""
+    return str(form[name].id_for_label or f"id_{form.add_prefix(name)}")
 
 
 def refused_gaps(form: Any, formsets: list[Any]) -> list[tuple[str, Gap]]:
@@ -196,21 +215,30 @@ def refused_gaps(form: Any, formsets: list[Any]) -> list[tuple[str, Gap]]:
             continue
         # A message about the whole form stands above its fields.
         step = "basics" if name == "__all__" else FIELD_STEPS.get(name, "texts")
-        anchor = "section-basics" if name == "__all__" else f"id_{name}"
+        anchor = WHOLE_FORM if name == "__all__" else _box_of(form, name)
         gaps += [(step, Gap(message, anchor)) for message in _refusals(form, name)]
     for formset in formsets:
         step = _row_step(formset.model)
         group = f"{formset.prefix}-group"
         gaps += [(step, Gap(str(message), group)) for message in formset.non_form_errors()]
         gaps += [
-            (step, Gap(message, group if name == "__all__" else f"id_{row.prefix}-{name}"))
+            (step, Gap(message, group if name == "__all__" else _box_of(row, name)))
             for row in formset.forms
+            # A row marked for deletion goes with the save, whatever is wrong in it.
+            if not getattr(row, "cleaned_data", {}).get("DELETE")
             for name in row.errors
             for message in _refusals(row, name, _row_name(row))
         ]
     if not gaps:
         gaps = [("publish", Gap(str(m), "id_status")) for m in form.errors.get("status", ())]
     return gaps
+
+
+def refusals(form: Any, formsets: list[Any]) -> list[Gap]:
+    """The same for a form that has no steps beside it, listed under «فرم ذخیره نشد»: the page
+    comes back at its top, where nothing showed which of three screens of fields was wrong. A
+    message about the whole form is already written there in full."""
+    return [gap for _step, gap in refused_gaps(form, formsets) if gap.anchor != WHOLE_FORM]
 
 
 def _row_name(form: Any) -> str:
@@ -291,10 +319,9 @@ def _supply_step(request: HttpRequest, product: Product | None, plans: list[Plan
     if product is None or not plans:
         return step
     back = page_address(request, anchor="plans-group")
-    settings_row = supplier_watch_admin.watch_settings_from_obj(plans[0])
     for plan in plans:
         summary = supplier_watch_admin.summarize_plan_links_light(
-            plan, list(plan.supplier_links.all()), settings_row=settings_row
+            plan, list(plan.supplier_links.all())
         )
         linked = bool(summary["has_links"])
         step.plans.append(
@@ -320,11 +347,8 @@ def _heading(
 ) -> tuple[str, str, str]:
     """What the steps are for right now: the heading, one line under it, and its tone."""
     if refused:
-        return (
-            gettext("ذخیره نشد"),
-            gettext("موردهای زیر را درست کنید و دوباره ذخیره را بزنید."),
-            "problem",
-        )
+        # The notice above the form has just asked for these to be put right.
+        return gettext("ذخیره نشد"), "", "problem"
     if product is None:
         return (
             gettext("مرحله‌های ساخت محصول"),
@@ -348,7 +372,7 @@ def _heading(
                 ),
                 "attention",
             )
-        return gettext("منتشرشده"), gettext("همه‌ی موردهای لازم کامل است."), "done"
+        return gettext("منتشرشده"), gettext("همه‌ی موارد لازم کامل است."), "done"
     if count:
         return gettext("پیش از انتشار"), "", "attention"
     return (

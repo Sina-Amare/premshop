@@ -40,6 +40,8 @@ from apps.core import formatting
 from apps.core.panel_links import safe_panel_path, with_return_to
 
 PAGE_SIZE = 60
+# A rate that moves further than this in one save is more often a missing zero than a market.
+LARGE_RATE_CHANGE_PERCENT = 30
 
 SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("supplier", _("ترتیب تأمین‌کننده")),
@@ -48,7 +50,7 @@ SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("price_asc", _("ارزان‌ترین")),
     ("price_desc", _("گران‌ترین")),
     ("stock", _("بیشترین موجودی")),
-    ("name", _("نام محصول")),
+    ("name", _("نام پیشنهاد")),
 )
 OFFER_SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
@@ -56,16 +58,18 @@ OFFER_SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("price_desc", _("گران‌ترین")),
     ("sold", _("بیشترین فروش")),
     ("stock", _("بیشترین موجودی")),
-    ("name", _("نام محصول")),
+    ("name", _("نام پیشنهاد")),
     ("supplier", _("ترتیب تأمین‌کننده")),
 )
 SORT_KEYS = {key for key, _ in SORT_OPTIONS}
+# Only while a plan is being given a supplier: there the plan says what a good offer is.
+MATCH_SORT_OPTION: tuple[str, Any] = ("match", _("نزدیک‌ترین به این پلن"))
 
 STOCK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("all", _("همه‌ی وضعیت‌های موجودی")),
-    ("available", _("فقط در دسترس (موجود یا دستی)")),
+    ("available", _("فقط در دسترس (موجود یا تحویل دستی)")),
     ("in_stock", _("موجود با تعداد مشخص")),
-    ("manual", _("سفارشی / دستی")),
+    ("manual", _("تحویل دستی")),
     ("out_of_stock", _("ناموجود")),
     ("unknown", _("موجودی نامشخص")),
 )
@@ -78,7 +82,7 @@ CHANGE_KIND_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("currency_changed", _("تغییر واحد پول")),
     ("restocked", _("بازگشت به موجودی")),
     ("out_of_stock", _("ناموجود شد")),
-    ("added", _("محصول جدید")),
+    ("added", _("پیشنهاد جدید")),
     ("removed", _("حذف‌شده از فهرست")),
 )
 CHANGE_KIND_KEYS = {key for key, _ in CHANGE_KIND_OPTIONS}
@@ -182,7 +186,8 @@ def _with_batch_param(url: str, batch_id: str) -> str:
     if not cleaned:
         return url
     parts = urlsplit(url)
-    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=False) if k != "batch"]
+    # An empty search stays in the address: while a plan is in hand it means «every offer».
+    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "batch"]
     params.append(("batch", cleaned))
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
@@ -264,27 +269,29 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "invalidRate": gettext("نرخ تتر را فقط با عدد صحیح وارد کنید، مانند ۹۵,۰۰۰ یا ۹۵۰۰۰."),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
         "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
+        "refreshDoneMessage": gettext("به‌روزرسانی تمام شد."),
         "pollErrorText": gettext("بررسی خودکار وضعیت متوقف شد."),
         "pickerAllLabel": gettext("همه"),
         "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
+        "showOffersPattern": gettext("نمایش %(count)s پیشنهاد"),
         "offersPattern": gettext("%(available)s از %(total)s"),
         "noOffers": gettext("بدون پیشنهاد"),
         "linkFailed": gettext(
             "پاسخ درستی از سرور نرسید. صفحه را دوباره بارگذاری کنید و ببینید تغییر ثبت شده است یا نه."
         ),
         "profit": gettext("سود"),
-        "loss": gettext("زیان"),
+        "loss": gettext("ضرر"),
         "copied": gettext("کپی شد"),
         "copyLabel": gettext("کپی شناسه"),
         "copySummaryLabel": gettext("کپی خلاصه"),
-        "retryLabel": gettext("تلاش مجدد"),
+        "retryLabel": gettext("تلاش دوباره"),
         "refreshLabel": gettext("به‌روزرسانی"),
         "retryDoneMessage": gettext("به‌روزرسانی انجام شد."),
         "retryFailedMessage": gettext(
-            "تلاش مجدد ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شوند."
+            "تلاش دوباره ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شود."
         ),
         "retryNetworkError": gettext("ارتباط با سرور برای شروع به‌روزرسانی برقرار نشد."),
-        "retryReadyHint": gettext("پیشنهادهای قبلی همچنان نمایش داده می‌شوند."),
+        "retryReadyHint": gettext("پیشنهادهای قبلی همچنان نمایش داده می‌شود."),
         "walletFailedLabel": gettext("آخرین بررسی ناموفق (موجودی قبلی)"),
         "walletUnavailableLabel": gettext("در دسترس نیست"),
         "walletUnsetLabel": gettext("ثبت نشده"),
@@ -571,32 +578,32 @@ def _supplier_recovery_meta(
         next_action_kind = "drop_review"
         next_action_label = str(_("بررسی و تأیید کاهش"))
         next_action_hint = str(
-            _("فهرست قبلی همچنان فعال است. کاهش محصول‌ها را بررسی و در صورت صحت تأیید کنید.")
+            _("فهرست قبلی همچنان فعال است. کاهش محصولات را بررسی و در صورت صحت تأیید کنید.")
         )
     elif wait_reason == "rate_limited" and wait_seconds is not None:
         recovery_kind = "rate_limited"
         next_action_kind = "wait"
-        next_action_label = str(_("تلاش مجدد"))
-        next_action_hint = gettext("محدودیت نرخ تأمین‌کننده؛ امکان تلاش مجدد در %(when)s.") % {
+        next_action_label = str(_("تلاش دوباره"))
+        next_action_hint = gettext("محدودیت نرخ تأمین‌کننده؛ امکان تلاش دوباره در %(when)s.") % {
             "when": retry_after_display
         }
     elif wait_reason == "cooldown" and wait_seconds is not None:
         recovery_kind = "cooldown"
         next_action_kind = "wait"
         next_action_label = (
-            str(_("تلاش مجدد"))
+            str(_("تلاش دوباره"))
             if snapshot.last_error_code or snapshot.fetched_at is None
             else str(_("به‌روزرسانی"))
         )
-        next_action_hint = gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر.") % {
+        next_action_hint = gettext("امکان تلاش دوباره تا %(seconds)s ثانیه‌ی دیگر.") % {
             "seconds": formatting.to_panel_digits(wait_seconds)
         }
     elif snapshot.last_error_code or snapshot.fetched_at is None:
         recovery_kind = "retryable_error"
         next_action_kind = "retry"
-        next_action_label = str(_("تلاش مجدد"))
+        next_action_label = str(_("تلاش دوباره"))
         next_action_hint = (
-            str(_("پیشنهادهای قبلی همچنان نمایش داده می‌شوند."))
+            str(_("پیشنهادهای قبلی همچنان نمایش داده می‌شود."))
             if snapshot.fetched_at
             else str(
                 _("هنوز فهرستی دریافت نشده؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید.")
@@ -723,7 +730,6 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
 
-    supplier_feed.reconcile_legacy_rate_if_needed()
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     form_error = ""
@@ -875,7 +881,9 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
         "retry_failed_url": reverse("admin:catalog_product_supplier_retry_failed"),
         **supplier_offers_admin.rate_context(
-            int(saved_rate) if saved_rate is not None else None, next_url=return_url
+            int(saved_rate) if saved_rate is not None else None,
+            next_url=return_url,
+            request=request,
         ),
         "changes_url": reverse("admin:catalog_product_supplier_changes"),
         "return_url": return_url,
@@ -889,8 +897,36 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     return _private(render(request, "admin/catalog/supplier_directory.html", context))
 
 
+def _save_rate(request: HttpRequest, rate: int | None) -> None:
+    """Save the rate every estimate follows, and say what it was: 29,000 typed for 290,000 is
+    seen only beside the old number."""
+    before = supplier_feed.get_shared_usdt_rate()
+    supplier_feed.save_shared_usdt_rate(rate)
+    if rate is None:
+        messages.success(request, _("نرخ مشترک تتر پاک شد."))
+        return
+    after = supplier_feed.format_estimate_toman(rate)
+    if before is None or before == rate:
+        messages.success(request, gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.") % {"rate": after})
+        return
+    values = {"old": supplier_feed.format_estimate_toman(before), "new": after}
+    if abs(rate - before) * 100 > before * LARGE_RATE_CHANGE_PERCENT:
+        messages.warning(
+            request,
+            gettext(
+                "نرخ تتر از %(old)s به %(new)s تغییر کرد. این تغییر بیشتر از ۳۰٪ است. "
+                "اگر اشتباه وارد شده، نرخ را دوباره ویرایش کنید."
+            )
+            % values,
+        )
+        return
+    messages.success(request, gettext("نرخ تتر از %(old)s به %(new)s تغییر کرد.") % values)
+
+
 def supplier_shared_rate_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
     """Update the shared shop USDT-to-toman rate across all suppliers."""
+    from apps.catalog import supplier_offers_admin
+
     _require_owner(request)
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
@@ -902,17 +938,13 @@ def supplier_shared_rate_view(admin_instance: Any, request: HttpRequest) -> Http
     try:
         parsed_rate = supplier_feed.parse_toman_rate(request.POST["usdt_rate"])
     except ValidationError as exc:
-        messages.error(request, " ".join(exc.messages))
+        # The box stands on several pages, so the page that comes next opens it again.
+        request.session[supplier_offers_admin.REFUSED_RATE] = {
+            "value": request.POST["usdt_rate"][:40],
+            "error": " ".join(exc.messages),
+        }
         return redirect(target)
-    supplier_feed.save_shared_usdt_rate(parsed_rate)
-    if parsed_rate is None:
-        messages.success(request, _("نرخ مشترک تتر پاک شد."))
-    else:
-        messages.success(
-            request,
-            gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.")
-            % {"rate": supplier_feed.format_estimate_toman(parsed_rate)},
-        )
+    _save_rate(request, parsed_rate)
     return redirect(target)
 
 
@@ -953,12 +985,12 @@ def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> Htt
     target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
     batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
     if not queued and not skipped:
-        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."))
+        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش دوباره وجود ندارد."))
         return redirect(target)
     if queued:
         messages.success(
             request,
-            gettext("تلاش مجدد برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            gettext("تلاش دوباره برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
             % {"count": formatting.to_panel_digits(len(queued))},
         )
     if skipped:
@@ -1177,9 +1209,17 @@ def supplier_refresh_one_view(
             )
         )
 
+    snapshot = (
+        SupplierSnapshot.objects.only("key", "display_name", "handle")
+        .filter(key=supplier_key)
+        .first()
+    )
     messages.success(
         request,
-        gettext("به‌روزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+        gettext(
+            "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را دوباره باز کنید."
+        )
+        % {"supplier": f"\u2068{snapshot.label if snapshot else supplier_key}\u2069"},
     )
     return redirect(target)
 
@@ -1291,7 +1331,6 @@ def supplier_catalog_view(
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
 
-    supplier_feed.reconcile_legacy_rate_if_needed()
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     snapshot = supplier_feed.get_snapshot(key=supplier_key)
@@ -1324,7 +1363,7 @@ def supplier_catalog_view(
                 if job.status == SupplierRefreshJob.Status.SUCCEEDED:
                     messages.success(
                         request,
-                        gettext("فهرست تأمین‌کننده با %(count)s محصول به‌روزرسانی شد.")
+                        gettext("فهرست تأمین‌کننده با %(count)s پیشنهاد به‌روزرسانی شد.")
                         % {"count": job.item_count},
                     )
                 elif job.status == SupplierRefreshJob.Status.FAILED:
@@ -1349,15 +1388,7 @@ def supplier_catalog_view(
                     rate_error = " ".join(exc.messages)
                     rate_input_override = raw_rate
                 else:
-                    supplier_feed.save_shared_usdt_rate(parsed_rate)
-                    if parsed_rate is None:
-                        messages.success(request, _("نرخ مشترک تتر پاک شد."))
-                    else:
-                        messages.success(
-                            request,
-                            gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.")
-                            % {"rate": supplier_feed.format_estimate_toman(parsed_rate)},
-                        )
+                    _save_rate(request, parsed_rate)
                     return _redirect_with_filters(request, supplier_key=supplier_key)
         elif action == "update_profile":
             profile_values = {
@@ -1408,6 +1439,7 @@ def supplier_catalog_view(
         request,
         base_url=base_url,
         filters=supplier_offers_admin.read_offer_filters(request, default_sort="supplier"),
+        rate=saved_rate,
         supplier=snapshot or SupplierSnapshot(key=supplier_key),
     )
     if supplier_offers_admin.wants_fragment(request):
@@ -1752,14 +1784,24 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         ("all", _("همه‌ی بخش‌ها")),
         *[(k, v) for k, v in supplier_feed.SECTION_LABELS.items()],
     ]
-    chip_labels = {f"supplier:{sup.key}": sup.label for sup in all_suppliers}
-    chip_labels |= {f"kind:{key}": str(label) for key, label in CHANGE_KIND_OPTIONS}
-    chip_labels |= {f"days:{key}": str(label) for key, label in CHANGE_DAYS_OPTIONS}
-    chip_labels |= {f"section:{section}": str(supplier_feed.section_label_for(section))}
+    chip_labels = {
+        f"supplier:{sup.key}": gettext("تأمین‌کننده: %(value)s") % {"value": sup.label}
+        for sup in all_suppliers
+    }
     chip_labels |= {
+        f"kind:{key}": gettext("نوع تغییر: %(value)s") % {"value": label}
+        for key, label in CHANGE_KIND_OPTIONS
+    }
+    chip_labels |= {
+        f"days:{key}": gettext("زمان: %(value)s") % {"value": label}
+        for key, label in CHANGE_DAYS_OPTIONS
+    }
+    chip_labels |= {
+        f"section:{section}": gettext("بخش: %(value)s")
+        % {"value": supplier_feed.section_label_for(section)},
         f"q:{q}": gettext("جستجو: %(value)s") % {"value": q},
         f"product_id:{product_id}": gettext("شناسه: %(value)s") % {"value": product_id},
-        "linked:1": gettext("فقط پیشنهادهای وصل به پلن"),
+        "linked:1": gettext("فقط پیشنهادهای متصل به پلن"),
     }
     today = timezone.localdate()
     context = {

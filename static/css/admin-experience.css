@@ -1,4 +1,7 @@
 @import url("product-art.css");
+/* Unfold gives a select its room with an !important inside a cascade layer. Among !important rules
+   the earlier layer wins, and this stylesheet loads first, so a layer of our own is the way past it. */
+@layer panel-first{html body select:not([multiple],[size]){padding-inline:12px 36px!important}}
 :root{--panel-accent:#2459d3;--panel-line:#dfe3e9;--panel-surface:#fff;--panel-soft:#f5f6f8;--panel-ink:#20252e;--panel-text:#566170;--panel-time:#92400e;--panel-danger:#bd2d35;--panel-hover-bg:#eef2f7;--panel-hover-ink:#1946b0;--panel-hover-accent:#1946b0;--panel-attention-bg:#fef6e7;--panel-attention-text:#92400e;--panel-attention-line:#f3d5a4;--panel-progress-bg:#e7f6fa;--panel-progress-text:#155e75;--panel-progress-line:#a5dceb;--panel-done-bg:#e9f7ee;--panel-done-text:#166534;--panel-done-line:#b1dfc0;--panel-closed-bg:#f5f6f8;--panel-closed-text:#566170;--panel-closed-line:#dfe3e9;--panel-problem-bg:#fdecec;--panel-problem-text:#991b1b;--panel-problem-line:#f3b9b9}
 html.dark{--panel-accent:#91aff1;--panel-line:#394354;--panel-surface:#181d26;--panel-soft:#202733;--panel-ink:#edf1f7;--panel-text:#bcc6d5;--panel-time:#fbbf24;--panel-danger:#ff939a;--panel-hover-bg:#263143;--panel-hover-ink:#edf1f7;--panel-hover-accent:#aec4f5;--panel-attention-bg:#3a2e14;--panel-attention-text:#fbbf24;--panel-attention-line:#6b5016;--panel-progress-bg:#0f3440;--panel-progress-text:#67e8f9;--panel-progress-line:#1d5a6b;--panel-done-bg:#12321f;--panel-done-text:#86efac;--panel-done-line:#22573a;--panel-closed-bg:#202733;--panel-closed-text:#bcc6d5;--panel-closed-line:#394354;--panel-problem-bg:#3d1c20;--panel-problem-text:#ff939a;--panel-problem-line:#6e2e35}
 html body :is(.errorlist,.errorlist *,.errornote){color:var(--panel-danger)}
@@ -6,7 +9,7 @@ body{background:var(--panel-soft);color:var(--panel-ink)}
 html body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select){border-color:#8490a0;transition:background-color 140ms}
 html.dark body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select){border-color:#69778d}
 html body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select):focus,html.dark body :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select):focus{outline:none;--tw-ring-shadow:0 0 #0000;--tw-ring-offset-shadow:0 0 #0000;border-color:var(--panel-accent);box-shadow:0 0 0 1px var(--panel-accent)}
-html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html body [aria-invalid=true],html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html.dark body [aria-invalid=true]{border-color:var(--panel-danger)}
+html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html body .errors div:has(>div input[type=file]):has(>label),html body [aria-invalid=true],html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select),html.dark body [aria-invalid=true]{border-color:var(--panel-danger)}
 html body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus,html.dark body .errors :is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus{border-color:var(--panel-danger);box-shadow:0 0 0 1px var(--panel-danger)}
 .field__format-hint:not([hidden]){display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:7px 11px;border:1px solid transparent;border-inline-start-width:3px;border-radius:6px;font-size:13px;font-weight:500;line-height:1.7;text-align:start;overflow-wrap:anywhere}
 .field__format-hint[data-keyboard-hint=error]{background:var(--panel-problem-bg);border-color:var(--panel-problem-line);border-inline-start-color:var(--panel-danger);color:var(--panel-problem-text)}
@@ -26,8 +29,8 @@ html body #nav-sidebar a.active{background:#edf2ff;color:#1946b0}
 html body #nav-sidebar a.active:hover{background:#e0e9ff;color:#153b96}
 html.dark body #nav-sidebar a.active{background:#243352;color:#aec4f5}
 html.dark body #nav-sidebar a.active:hover{background:#2c3d5e;color:#dbeafe}
-html.dark body .filter-open-button:hover,html.dark body .panel-search-trigger:hover{background:var(--panel-hover-bg);border-color:#5a687e;color:var(--panel-hover-ink)}
-html body .filter-open-button:hover,html body .panel-search-trigger:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
+html.dark body .panel-search-trigger:hover{background:var(--panel-hover-bg);border-color:#5a687e;color:var(--panel-hover-ink)}
+html body .panel-search-trigger:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
 html.dark body #result_list thead th a:hover{color:var(--panel-hover-accent)}
 html.dark body .panel-command-clear:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink);border-radius:6px}
 html body #result_list{background:var(--panel-surface)}
@@ -39,7 +42,6 @@ html body input[name=brand_colour]{direction:ltr;unicode-bidi:isolate;text-align
 html.dark body #result_list .text-base-500{color:var(--panel-text)}
 html.dark body a.text-primary-600{color:var(--panel-accent)}
 html body #result_list tbody tr:hover{background:var(--panel-soft)}
-.panel-preview-note{font-size:12px;line-height:1.9;color:var(--panel-text);padding:0 0 12px;margin:0}
 .panel-history-scroll:focus-visible{outline:2px solid var(--panel-accent);outline-offset:0}
 html body #login-form{position:relative}
 html body:has(#login-form){background:var(--panel-soft)}
@@ -65,7 +67,6 @@ html body #login-form :is(input:not([type=hidden]),button){min-block-size:44px}
 .brand-preview [data-brand-error]{font-size:12px;color:var(--panel-danger);margin-top:8px}
 .snapshot-toolbar button,.snapshot-panel button,.brand-preview [data-brand-reset],.order-input-action{min-height:40px;padding:8px 12px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-surface);color:var(--panel-ink);cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease}
 .order-input-action{display:inline-flex;align-items:center;min-height:44px}
-.order-history>.order-input-action{margin-block:16px}
 /* One button for the operator pages, the same height and shape as the supply pages' own. */
 html body .order-input-action{justify-content:center;gap:8px;max-inline-size:100%;padding:0 16px;border-radius:8px;border-color:#cfd6e0;background:var(--panel-surface);color:var(--panel-ink);font-size:13px;font-weight:600;line-height:1.5;text-align:center}
 html body .order-input-action:hover{border-color:#9aa5b5;background:var(--panel-soft);color:var(--panel-ink)}
@@ -115,8 +116,6 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .order-number{font-weight:600;color:var(--panel-ink)}
 .order-status,.panel-pill{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;font-weight:500;line-height:1.5;padding:2px 9px;margin:2px 0;border:1px solid var(--panel-closed-line);border-radius:5px;background:var(--panel-closed-bg);color:var(--panel-closed-text)}[data-tone=attention]:is(.order-status,.panel-pill){border-color:var(--panel-attention-line);background:var(--panel-attention-bg);color:var(--panel-attention-text)}[data-tone=progress]:is(.order-status,.panel-pill){border-color:var(--panel-progress-line);background:var(--panel-progress-bg);color:var(--panel-progress-text)}[data-tone=done]:is(.order-status,.panel-pill){border-color:var(--panel-done-line);background:var(--panel-done-bg);color:var(--panel-done-text)}[data-tone=problem]:is(.order-status,.panel-pill){border-color:var(--panel-problem-line);background:var(--panel-problem-bg);color:var(--panel-problem-text)}.panel-pill .material-symbols-outlined{font-size:14px}:is(.order-status,.panel-pill)[data-tone]::before{font-family:"Material Symbols Outlined";font-size:14px;line-height:1;font-weight:400;font-feature-settings:"liga";content:"close"/""}:is(.order-status,.panel-pill)[data-tone=attention]::before{content:"schedule"/""}:is(.order-status,.panel-pill)[data-tone=progress]::before{content:"autorenew"/""}:is(.order-status,.panel-pill)[data-tone=done]::before{content:"check_circle"/""}.order-status[data-tone=problem][data-state=CANCELLED]::before{content:"close"/""}
 
-.order-history{border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);margin-top:24px;padding:0 24px 8px}
-.order-history>header{padding:18px 0;border-bottom:1px solid var(--panel-line)}
 .order-payment-form{display:grid;gap:20px;max-inline-size:32rem;margin-block:20px}
 .order-payment-form label{display:block;margin-block-end:8px}
 .order-payment-form>.order-input-action{justify-self:start}
@@ -130,6 +129,7 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .delivery-template{white-space:pre-wrap;color:var(--panel-ink)}
 .delivery-form{max-inline-size:48rem}
 .delivery-lines{display:grid;gap:12px;border:0;margin:0;padding:0;min-inline-size:0}
+html body .order-payment-form fieldset{background:transparent;border-radius:0}
 .delivery-lines legend{font-weight:600;color:var(--panel-ink);margin-block-end:8px}
 .delivery-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px}
 .delivery-help{font-size:12px;color:var(--panel-text);margin-block:6px 0}
@@ -139,7 +139,6 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .delivery-actions{display:flex;flex-wrap:wrap;gap:12px;margin-block:16px}
 .delivery-error{color:var(--panel-danger);margin-block:16px;line-height:1.9}
 @media(max-width:1023px){.delivery-line{grid-template-columns:minmax(0,1fr)}}
-.order-history :is(h1,h2){font:600 15px/1.8 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink);margin:0}
 .saved-conditions{min-inline-size:0;overflow-wrap:anywhere;line-height:1.9}
 .saved-conditions details{margin-block:12px;min-inline-size:0}
 .saved-conditions summary{cursor:pointer;min-block-size:44px;padding-block:10px;color:var(--panel-ink)}
@@ -163,7 +162,7 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .order-timeline__meta{font-size:12px;line-height:1.9;color:var(--panel-text);margin:7px 0 0}
 .order-timeline__note{font-size:12px;line-height:1.9;color:var(--panel-ink);margin:10px 0 0}.order-timeline__note:empty{display:none}
 @media(max-width:767px){
-  .order-history{padding-inline:18px}.order-timeline__head{flex-direction:column;align-items:flex-start;gap:4px}.order-timeline li{padding-block:18px}
+  .order-timeline__head{flex-direction:column;align-items:flex-start;gap:4px}.order-timeline li{padding-block:18px}
 }
 
 .order-customer{overflow-wrap:anywhere;font-weight:400}
@@ -171,11 +170,12 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .order-customer--number,body.model-order.change-list :is(td.field-amount,td.field-placed){white-space:nowrap}
 /* The first page: what is waiting, what is left to set up, and where to go. Two columns while
    there is room, one below; each section is a heading and a plain list. */
-.panel-home{display:grid;gap:32px;padding-block-start:8px}
-.panel-home__columns{display:grid;gap:32px;align-items:start}
-.panel-home__main,.panel-home__side{display:grid;gap:32px;min-inline-size:0;align-content:start}
-.panel-home__main:empty,.panel-home__side:empty{display:none}
-@media(min-width:1100px){.panel-home__columns{grid-template-columns:minmax(0,1fr) 20rem;gap:48px}}
+.panel-home{display:grid;gap:32px;padding-block-start:8px;align-items:start}
+.panel-home>*{min-inline-size:0}
+.panel-home__main,.panel-home__side{display:grid;gap:32px;align-content:start}
+/* The side column spans both rows, so what follows the work starts right under it. */
+@media(min-width:1100px){.panel-home{grid-template-columns:minmax(0,1fr) 20rem;grid-template-rows:auto 1fr;column-gap:48px}
+  .panel-home>*{grid-column:1}.panel-home>.panel-home__side{grid-column:2;grid-row:1/span 2}}
 .home-section{display:grid;gap:12px;min-inline-size:0}
 .home-section h2,.home-list__head h2{margin:0;font:600 16px/1.6 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
 .home-section h3{margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
@@ -185,16 +185,21 @@ html body fieldset>h2{padding-block:16px;border-bottom:1px solid var(--panel-lin
 .work-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-block-size:52px;padding:8px 16px;color:var(--panel-ink);transition:background-color 140ms}
 .work-line:hover{background:var(--panel-soft)}
 html body .work-line:focus-visible{outline-offset:-2px;border-radius:9px}
-.work-line__count{min-inline-size:28px;font:600 18px/1.6 Estedad,Vazirmatn,sans-serif;font-variant-numeric:tabular-nums;color:var(--panel-ink)}
+.work-line__count{min-inline-size:28px;font:600 18px/1.6 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
+.work-line__count svg{display:block;inline-size:22px;block-size:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .work-line__count[data-tone=problem]{color:var(--panel-problem-text)}
 .work-line__count[data-tone=attention]{color:var(--panel-attention-text)}
 .work-line__count[data-tone=progress]{color:var(--panel-progress-text)}
+.work-line__count svg{display:block;inline-size:22px;block-size:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .work-line__text{font-size:15px;line-height:1.7}
 .work-line__note{font-size:13px;line-height:1.7;color:var(--panel-text)}
 .work-line__go{display:inline-flex;align-items:center;gap:4px;margin-inline-start:auto;font-size:13px;font-weight:500;color:var(--panel-accent)}
 .work-line__go::after{font-family:"Material Symbols Outlined";font-size:18px;line-height:1;font-weight:400;font-feature-settings:"liga";content:"chevron_left"/""}
 [dir=ltr] .work-line__go::after{content:"chevron_right"/""}
 .work-line:hover .work-line__go{text-decoration:underline;text-underline-offset:4px}
+/* The first job of the first page: the one filled button there. The setup below keeps to an outline. */
+.work-line__go[data-lead]{justify-content:center;min-block-size:44px;padding-inline:16px 10px;border-radius:8px;background:#1f4ec4;color:#fff}
+.work-line:hover .work-line__go[data-lead]{background:#183ea0;text-decoration:none}
 .setup-step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:12px 16px}
 .setup-step__mark{display:inline-grid;place-items:center;font:600 16px/1.6 Estedad,Vazirmatn,sans-serif;color:var(--panel-text)}
 .setup-step__mark svg{inline-size:20px;block-size:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -206,6 +211,8 @@ html body .work-line:focus-visible{outline-offset:-2px;border-radius:9px}
 .setup-step__go:hover{border-color:#9aa5b5;background:var(--panel-soft)}
 .setup-step[data-state=next] .setup-step__go{border-color:#1f4ec4;background:#1f4ec4;color:#fff}
 .setup-step[data-state=next] .setup-step__go:hover{border-color:#183ea0;background:#183ea0}
+.panel-home:has([data-lead]) .setup-step[data-state=next] .setup-step__go{border-color:var(--panel-accent);background:var(--panel-surface);color:var(--panel-accent)}
+.panel-home:has([data-lead]) .setup-step[data-state=next] .setup-step__go:hover{background:var(--panel-soft)}
 .home-links,.home-facts,.home-list,.recent-list{margin:0;padding:0;list-style:none}
 .home-links li+li,.home-facts>div+div,.recent-list li+li{border-block-start:1px solid var(--panel-line)}
 .home-links a{display:flex;align-items:center;min-block-size:44px;padding-block:8px;font-size:14px;line-height:1.8;color:var(--panel-accent)}
@@ -215,7 +222,7 @@ html body .work-line:focus-visible{outline-offset:-2px;border-radius:9px}
 .home-facts a{color:var(--panel-ink)}
 /* The whole line opens the list, so the target is as tall as the line. */
 .home-facts a::after{position:absolute;inset:0;content:""}
-.home-facts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;color:var(--panel-ink)}
+.home-facts dd{margin:0;font-weight:600;color:var(--panel-ink)}
 .home-facts dd[data-tone=attention]{color:var(--panel-attention-text)}
 .panel-attention{display:grid;gap:32px}
 .home-list__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;min-block-size:44px}
@@ -225,14 +232,10 @@ html body .work-line:focus-visible{outline-offset:-2px;border-radius:9px}
 .home-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;min-inline-size:0;border-block-start:1px solid var(--panel-line)}
 .home-list a{display:flex;flex-wrap:wrap;align-items:center;min-block-size:44px;font-size:14px;color:var(--panel-ink);overflow-wrap:anywhere}
 .home-list span{font-size:13px;color:var(--panel-text)}
-.recent-list li{padding-block:8px;font-size:14px;line-height:1.7}
+.recent-list li{position:relative;padding-block:8px;font-size:14px;line-height:1.7}
 .recent-list a{color:var(--panel-ink)}
 .recent-list a:hover{color:var(--panel-accent)}
 .recent-list span,.recent-list p{margin:0;font-size:13px;color:var(--panel-text)}
-.recent-more>summary{display:inline-flex;align-items:center;min-block-size:44px;font-size:13px;font-weight:500;color:var(--panel-accent);cursor:pointer;list-style:none}
-.recent-more>summary::-webkit-details-marker{display:none}
-.recent-more>summary:hover{text-decoration:underline;text-underline-offset:4px}
-.recent-more[open]>summary{color:var(--panel-text)}
 @media(max-width:600px){
   .work-line{display:grid;grid-template-columns:28px minmax(0,1fr) auto}
   .work-line :is(.panel-pill,.work-line__note){grid-area:2/2/3/4;justify-self:start}
@@ -245,45 +248,28 @@ html.dark #result_list span.rounded.border:has(> img),html.dark .field-image img
 html.dark .field-image img{padding:4px;border-radius:6px}
 #nav-sidebar-inner .select-none.min-w-0>.truncate{direction:ltr;text-align:right}
 #recent-actions-module{height:auto}
-#recent-actions-module li a::after{content:'';position:absolute;inset:0}
+/* The whole row opens the record. The row is the overlay's frame (position:relative on .recent-list li):
+   without it this one link lay over the entire page. */
+.recent-list li a::after{content:'';position:absolute;inset:0}
 
 .app-cms .field-body textarea{min-block-size:60vh;inline-size:100%;max-inline-size:none;line-height:1.9}
 .app-cms .field-body .flex-grow,.app-cms .field-body .max-w-2xl{max-inline-size:none}
 /* A published page shown read-only keeps the body's own line breaks, as the textarea did. */
 .app-cms .field-body .readonly{white-space:pre-wrap;line-height:1.9}
 
-/* A column's name is its sort control; the arrow is there only while the list is sorted by it. */
-html body .panel-sort{display:inline-flex;align-items:center;gap:4px;min-block-size:32px;color:inherit}
-html body .panel-sort:hover{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
-.panel-sort>.material-symbols-outlined{font-size:18px;color:var(--panel-accent)}
 /* The tabs over a list: the orders, the reviews, and the supply pages. On a phone they scroll sideways. */
 .order-queue-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-block-end:16px;border-block-end:1px solid var(--panel-line)}
 html body .order-queue-tabs a{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;margin-block-end:-1px;padding:0 12px;border-block-end:2px solid transparent;color:var(--panel-text);font-size:14px;transition:color 140ms,border-color 140ms}
 html body .order-queue-tabs a:hover{color:var(--panel-ink);border-color:var(--panel-line)}
 html body .order-queue-tabs a[aria-current=page]{border-color:var(--panel-accent);color:var(--panel-ink);font-weight:600}
-.order-queue-tabs a>span{min-inline-size:24px;padding:1px 6px;border-radius:6px;background:var(--panel-soft);color:var(--panel-ink);font-size:12px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.order-queue-tabs a>span{min-inline-size:24px;padding:1px 6px;border-radius:6px;background:var(--panel-soft);color:var(--panel-ink);font-size:12px;font-weight:600;text-align:center}
 .order-queue-tabs a[data-empty]>span{background:none;color:var(--panel-text);font-weight:400}
 @media(max-width:767px){
   .order-queue-tabs{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}
   html body .order-queue-tabs a{flex:none;margin-block-end:0}
 }
-.order-search-clear{display:inline-flex;align-items:center;justify-content:center;min-inline-size:32px;min-block-size:32px;border-radius:6px;color:var(--panel-text);cursor:pointer;transition:background-color 140ms,color 140ms}
-.order-search-clear[hidden]{display:none}
-.order-search-clear:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
-.order-search-clear .material-symbols-outlined{font-size:18px}
-#changelist-search[aria-busy="true"] #searchbar-submit{opacity:.55}
-.order-queue-pagination a:hover{background:var(--panel-hover-bg);border-color:var(--panel-accent);color:var(--panel-hover-ink)}
-html.dark .order-queue-pagination a:hover{color:var(--panel-hover-accent)}
-
-
-.order-queue-pagination,.order-queue-pagination nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
-.order-queue-pagination{padding-block:12px;color:var(--panel-text)}
-.order-queue-pagination nav :is(a,span){display:inline-flex;align-items:center;justify-content:center;min-inline-size:44px;min-block-size:44px;border:1px solid var(--panel-line);border-radius:6px}
-.order-queue-pagination a{color:var(--panel-accent)}
-.order-queue-pagination [aria-current=page]{color:var(--panel-ink);background:var(--panel-soft)}
 html body .selector .list-footer-display{display:none}html body .selector .selector-chosen--with-filtered .list-footer-display{display:block}
 
-.order-expiry{margin-block-end:24px}.order-expiry p{margin:2px 0}
 .order-input-action[data-danger],button[data-danger]{color:var(--panel-problem-text);border-color:var(--panel-problem-line)}html body kbd{direction:ltr}
 
 /* Publishing is routine; hiding is permanent, so its form gets a row of its own under a rule. */
@@ -291,9 +277,8 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
   .review-history .panel-history{table-layout:fixed;inline-size:100%}
   .review-history .panel-history td{white-space:normal;overflow-wrap:anywhere;padding-block:8px;padding-inline:10px}
 }
-.holiday-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.holiday-lead{margin-block:16px 8px;max-inline-size:32rem;font-size:15px;line-height:1.85;color:var(--panel-ink)}
-.holiday-figure{font-variant-numeric:tabular-nums}
+.holiday-head{margin:0}
+.holiday-lead{margin-block:12px 8px;max-inline-size:32rem;font-size:15px;line-height:1.85;color:var(--panel-ink)}
 .holiday-ledger{max-inline-size:40rem;margin-block:8px 24px}
 .holiday-ledger>div{display:flex;align-items:baseline;gap:8px;padding-block:6px}
 .holiday-ledger dt{display:flex;flex:1 1 auto;align-items:baseline;gap:8px;min-inline-size:0;color:var(--panel-text)}
@@ -320,6 +305,7 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
 .holiday-banner-link{display:inline-flex;align-items:center;gap:4px;min-block-size:44px;padding-inline:14px 10px;border:1px solid var(--panel-progress-line);border-radius:6px;background:var(--panel-surface);color:var(--panel-accent);font-weight:500}
 .holiday-banner-link::after{font-family:"Material Symbols Outlined";font-size:18px;line-height:1;font-weight:400;font-feature-settings:"liga";content:"chevron_left"/""}
 :is(.order-status,.panel-pill)[data-icon=pause]::before{content:"pause_circle"/""}
+:is(.order-status,.panel-pill)[data-icon=draft]::before{content:"edit"/""}
 
 .icon-library{position:absolute;inline-size:0;block-size:0;overflow:hidden;pointer-events:none}
 :is(.order-status,.panel-pill)[data-tone=problem]:not([data-state=CANCELLED])::before{
@@ -341,7 +327,7 @@ html body .selector .list-footer-display{display:none}html body .selector .selec
     background:var(--notice-bg);
     color:var(--notice-text);
 }
-.panel-flash,.order-reference-warning,.holiday-error,.order-expiry{
+.panel-flash,.order-reference-warning,.holiday-error{
     display:flex;
     align-items:flex-start;
     gap:8px;
@@ -371,25 +357,41 @@ html body .quota-notice__link{display:inline-flex;flex:none;align-items:center;m
     border:0;
 }
 .panel-notice__body{min-inline-size:0;overflow-wrap:anywhere;line-height:1.75}
+/* Inside a row that has a border of its own, or at the head of a section that has none. */
+.panel-messages-here>ul{margin:0;padding:12px 12px 4px}
+.form-section>.panel-messages-here>ul{padding:0 0 16px}
+/* The fields that were refused, each a link to its box. */
+.panel-notice__body>p{margin:0}
+.form-refusals{margin:4px 0 0;padding:0;list-style:none}
+.form-refusals a{display:inline-flex;align-items:center;min-block-size:32px}
+@media(pointer:coarse){.form-refusals a{min-block-size:44px}}
 html body .panel-notice__body a{color:inherit;text-decoration:underline}
 /* A dark page gets the browser's dark list for a select, but each option kept
    Unfold's light-theme ink, dark slate on dark grey. */
 html.dark select option{color:#f3f4f6;background-color:#1f2937}
-@media(max-width:520px){.order-expiry{flex-direction:column;gap:4px}}
+
 /* The order report and the support lookup: one plain page each, read top to bottom. */
-.report-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-.report-lead,.report-note{margin-block:14px;color:var(--panel-text);line-height:1.9;max-inline-size:62rem}
+/* The report, the bank check, the holiday and the message status: sections one under another. */
+html body .panel-list-note>a:only-child{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
+.report-page{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;max-inline-size:72rem}
+/* The gap of the grid is the distance here, so the sections bring none of their own. */
+.report-page section.panel-section.panel-section{margin:0}
+.report-page>section{min-inline-size:0}
+.report-page>section>:last-child{margin-block-end:0}
+.report-lead,.report-note{margin-block:12px;color:var(--panel-text);line-height:1.9;max-inline-size:62rem}
 .report-note a,.report-table a{color:var(--panel-accent);text-decoration:underline}
 .report-result{margin-block:16px;padding:12px 16px;border:1px solid var(--panel-line);border-radius:8px;font-weight:600;line-height:1.9}
 .report-result[data-tone=problem]{border-color:var(--panel-problem-line);background:var(--panel-problem-bg);color:var(--panel-problem-text)}
 .report-result[data-tone=attention]{border-color:var(--panel-attention-line);background:var(--panel-attention-bg);color:var(--panel-attention-text)}
 .report-result[data-tone=done]{border-color:var(--panel-done-line);background:var(--panel-done-bg);color:var(--panel-done-text)}
-.report-periods{display:flex;flex-wrap:wrap;gap:0 20px}
-.report-periods a{display:inline-flex;align-items:center;min-block-size:44px;border-block-end:2px solid transparent;color:var(--panel-text)}
+.report-periods{display:flex;flex-wrap:wrap;gap:0 12px}
+.report-periods a{display:inline-flex;align-items:center;justify-content:center;min-block-size:44px;min-inline-size:44px;border-block-end:2px solid transparent;color:var(--panel-text)}
 .report-periods a:hover{color:var(--panel-ink);border-color:var(--panel-line)}
 .report-periods a[aria-current]{border-color:var(--panel-accent);color:var(--panel-ink);font-weight:600}
 .report-count{color:var(--panel-text);font-size:13px}
-.report-overview{display:grid;gap:32px;align-items:start;margin-block:24px 32px}
+/* Long terms keep the measure of the other texts; only the page around them is wide. */
+.saved-conditions :is(p,li,h3,h4,dl){max-inline-size:44rem}
+.report-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-items:start}
 @media(min-width:1100px){.report-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:48px}}
 /* Figures with their names, one per line: money and counts are compared by reading down a column. */
 .figure-list{margin:0}
@@ -409,25 +411,20 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 @media(max-width:600px){.figure-list:not(.report-money,.figure-list--counts)>div{grid-template-columns:minmax(0,1fr)}.figure-list--counts>div{grid-template-columns:minmax(0,1fr) auto}}
 .status-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .status-refresh-btn{min-block-size:44px;padding-inline:16px}
-.status-section{margin-block-start:20px}
 .status-section__title{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .status-section__meta{display:flex;flex-wrap:wrap;align-items:center;gap:14px;color:var(--panel-text);font-size:13px}
 .status-section__meta a{color:var(--panel-accent);text-decoration:underline}
 .status-readings{display:flex;flex-wrap:wrap;gap:8px 18px;margin-block:12px 4px;padding:0;list-style:none}
 .status-readings li{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--panel-text);font-size:13px}
 .status-fold{margin-block-start:8px;border-block-start:1px solid var(--panel-line)}
-.status-fold>summary{display:flex;align-items:center;gap:4px;min-block-size:44px;color:var(--panel-accent);cursor:pointer;list-style:none}
-.status-fold>summary::-webkit-details-marker{display:none}
-.status-fold>summary::after{font-family:"Material Symbols Outlined";font-size:20px;line-height:1;font-feature-settings:"liga";content:"expand_more"/""}
-.status-fold[open]>summary::after{content:"expand_less"/""}
-.status-fold>summary:hover{color:var(--panel-hover-accent)}
-.status-fold .status-subhead{margin:0;color:inherit}
+.status-fold .status-subhead{margin:0;color:inherit;font:inherit}
 .status-subhead{margin-block:16px 8px;color:var(--panel-ink);font:600 14px/1.6 Estedad,Vazirmatn,sans-serif}
 .report-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:12px 24px;margin-block:16px}
 .report-facts dt{color:var(--panel-text);font-size:13px}
 .report-facts dd{margin:0;color:var(--panel-ink);font-weight:600}
-.report-scroll{overflow-x:auto;margin-block:8px 16px}
-.report-table{inline-size:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.report-scroll{overflow-x:auto;margin-block:16px;border:1px solid var(--panel-line);border-radius:8px}
+.report-table tbody tr:last-child td{border:0}
+.report-table{inline-size:100%;border-collapse:collapse}
 .report-table :is(th,td){padding:10px 12px;border-block-end:1px solid var(--panel-line);text-align:start;vertical-align:middle}
 .report-table thead th{color:var(--panel-text);font-size:13px;font-weight:600;white-space:nowrap}
 .report-table td{color:var(--panel-ink)}
@@ -445,15 +442,18 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 }
 .reconciliation-table td{vertical-align:top}
 .reconciliation-table .panel-pill{vertical-align:middle}
+.report-page .panel-section__head>.order-actions{display:flex;flex-wrap:wrap;gap:8px}
 .reconciliation-form{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin-block:16px}
 .reconciliation-form label{line-height:24px}
 /* Level with the field, below its label, also when an error stands under the field. */
 @media(min-width:480px){.reconciliation-form>.order-input-action{margin-block-start:32px}}
 .reconciliation-form>div{flex:0 1 16rem}
+@media(max-width:479px){.reconciliation-form>div{flex-basis:100%}}
 /* On a phone each row is a small card of label and value, so no figure breaks mid-number. */
 @media(max-width:600px){
   .report-table thead{display:none}
-  .report-table tr{display:grid;gap:6px;padding-block:12px;border-block-end:1px solid var(--panel-line)}
+  .report-table tr{display:grid;gap:6px;padding:12px;border-block-end:1px solid var(--panel-line)}
+  .report-table tbody tr:last-child{border:0}
   .report-table td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
   .report-table td::before{content:attr(data-label);color:var(--panel-text);font-size:13px}
   .reconciliation-table tr{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
@@ -471,122 +471,126 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 }
 /* A read-only field's link (an order on a message page) was #3769dd on dark grey, 3.4:1. */
 html.dark .readonly a{color:var(--panel-accent)}
-/* Phones: a list's rows become cards of name and value, so no column hides off the edge, and
-   the header keeps only the page's own name; the order list keeps its own phone layout. */
+/* On a phone the header keeps only the page's own name; a history keeps whose it is. */
 @media(max-width:600px){
-  body.change-list:not(.model-order) #result_list thead{display:none}
-  body.change-list:not(.model-order) #result_list :is(tbody,tr){display:block}
-  body.change-list:not(.model-order) #result_list tr{padding:10px 12px;border-block-end:1px solid var(--panel-line)}
-  body.change-list:not(.model-order) #result_list :is(td,th){display:flex;justify-content:space-between;align-items:flex-start;gap:12px;inline-size:auto;padding:4px 0;border:0;text-align:start;white-space:normal}
-  /* Unfold's fixed 45px cell height sliced logos and names, and a long unbroken string (an email) held
-     the whole table wide; a cell now breaks where it must. */
-  body.change-list:not(.model-order) #result_list :is(td,th){block-size:auto;min-inline-size:0;overflow:visible;overflow-wrap:anywhere}
-  body.change-list:not(.model-order) #result_list :is(.field-status_label,.field-price_range){display:none}
-  body.change-list:not(.model-order) #result_list :is(td,th)[data-label]::before{content:attr(data-label);flex:none;color:var(--panel-text);font-size:12px}
-  /* The drag handle and the tick carry no label: they share one compact row above the card's fields. */
-  body.change-list:not(.model-order) #result_list td:not([data-label]){display:inline-flex;align-items:center;margin-inline-end:8px;vertical-align:middle}
-  .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined{display:none}
+  .panel-heading h1>.truncate:has(~ .truncate),.panel-heading h1>.material-symbols-outlined:not(.panel-crumb-kept){display:none}
 }
-/* The three sending logs on a phone: when and what became of it on one line, the rest below.
-   A value that names itself needs no label, and an empty cell needs no line. */
-@media(max-width:600px){
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:12px}
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list :is(td,th){gap:4px;padding:0;font-size:13px}
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list :is(td,th):has(.is-nothing){display:none}
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list :is(.field-order_shown,.field-requested_at){flex:1 1 auto;order:-3;font-size:14px}
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list tr::before{content:"";flex:0 0 100%;order:-1}
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list .field-status_pill{order:-2;justify-content:flex-end;min-inline-size:9rem}
-  body.change-list:is(.model-notification,.model-mailattempt,.model-smsattempt) #result_list tbody :is(.field-order_shown,.field-requested_at,.field-status_pill,.field-template_name,.field-template,.field-channel,.field-recipient,.field-delivery_pill,.field-kind,.field-mode)::before{content:none}
-}
-/* Payments, users, codes and pages: on a phone a row is what it is and its state on one line,
-   the rest under it. Only a value that does not name itself keeps its label. */
-.user-email{display:block;color:var(--panel-text);font-size:12px;font-weight:400;line-height:1.7;overflow-wrap:anywhere}
-body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #main>div:has(>.py-4),body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #main>.lg\:sticky{position:static;border:0;background:none;backdrop-filter:none}
-body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tbody :is(td,th){padding-block:10px}
-@media(max-width:600px){
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:12px}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tbody :is(td,th){display:block;margin:0;padding:0;font-size:13px}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tbody :is(td,th)[data-label]::before{content:none}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tbody :is(td,th):has(.is-nothing){display:none}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tbody th{grid-area:1/2;font-size:14px}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list .action-checkbox{grid-area:1/1}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list :is(.field-state,.field-status_pill){grid-area:1/3;text-align:end}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tr:not(:has(.action-checkbox)){grid-template-columns:minmax(0,1fr) auto}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tr:not(:has(.action-checkbox)) th{grid-area:1/1}
-  body.change-list:is(.model-payment,.model-user,.model-page,.model-discountcode) #result_list tr:not(:has(.action-checkbox)) :is(.field-state,.field-status_pill){grid-area:1/2}
-  body.change-list.model-user:is(.change-list) #result_list tbody :is(.field-order_count,.field-telegram_shown)[data-label]::before{content:attr(data-label)": ";color:var(--panel-text);font-size:12px}
-  body.change-list.model-user #result_list .field-joined{grid-area:1/3;color:var(--panel-text)}
-  body.change-list.model-user:is(.change-list) #result_list .field-state{grid-area:2/2;text-align:start}
-  body.change-list.model-user #result_list .field-order_count{grid-area:2/3;text-align:end}
-  body.change-list.model-user #result_list .field-telegram_shown{grid-column:2/4}
-  .model-payment #result_list :is(.field-order_linked,.field-customer_linked) a{display:inline-flex;align-items:center;min-block-size:44px;margin-block:-10px}
-  .model-payment #result_list :is(.field-order_linked,.field-order_plain){grid-area:1/1;font-size:14px}
-  .model-payment #result_list .field-customer_linked{grid-area:2/1}
-  .model-payment #result_list .field-amount_shown{grid-area:2/2;justify-self:end;font-weight:600}
-  .model-payment #result_list .field-method{grid-area:3/1}
-  .model-payment #result_list .field-recorded_at{grid-area:3/2;justify-self:end}
-  .model-payment #result_list .field-bank_ref_shown{grid-column:1/3}
-  body.change-list.model-payment:is(.change-list) #result_list tbody .field-bank_ref_shown[data-label]::before{content:attr(data-label)": ";color:var(--panel-text);font-size:12px}
-  .model-discountcode #result_list .field-discount_value{grid-area:2/1}
-  .model-discountcode #result_list .field-uses{grid-area:2/2;justify-self:end}
-  .model-discountcode #result_list .field-period{grid-column:1/3}
-}
-@media(min-width:1024px){body.change-list:is(.model-payment,.model-user) #changelist-search>div{inline-size:28rem}}
 /* Persian letters reach below a 20px line, and a crumb cuts what leaves its box. */
 h1 .truncate{line-height:28px}
-.filter-open-button{min-block-size:44px}
-/* Figures of one width help only where amounts are compared down a column; in a number, a phone
-   or a date they read as spaced letters. The search's shortcut key belongs to a keyboard. */
-body.change-list:is(.model-order,.model-payment,.model-user,.model-page,.model-discountcode) #result_list tbody :is(td,th):not(.field-amount,.field-amount_shown){font-variant-numeric:normal}
-@media(max-width:767px){#changelist-search kbd{display:none}}
 @media(min-width:1024px){html body .panel-more{display:none}}
+/* The header's own links (history, the saved page): separate buttons, each round on every side,
+   where Unfold joined them and squared the wrong corners. */
+html body .panel-more+ul li{display:flex;margin:0;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface)}
+html body .panel-more+ul li:hover{border-color:#9aa5b5;background:var(--panel-soft)}
+.panel-more+ul li a{min-block-size:42px;font-size:13px}
+@media(min-width:1024px){.panel-more+ul{gap:8px}}
 @media(max-width:1023px){.panel-more{margin-inline-start:8px;white-space:nowrap}
-  .panel-more+ul li a{min-block-size:44px}}
-/* A very long address breaks inside its own column instead of pushing the others off the screen. */
-@media(min-width:1024px){body.change-list.model-user #result_list :is(th,td).field-number{min-inline-size:15rem;white-space:normal;overflow-wrap:anywhere}}
+  html body .panel-more+ul{gap:8px;padding:12px 16px}}
 /* The way to a new row, in words; on a phone the first word fits beside the page's name. */
-@media(max-width:767px){.panel-add-link span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}}
-/* On a wide screen a very long address widens its column past the status columns beside it. */
-#result_list .field-email{max-inline-size:24rem;overflow-wrap:anywhere}
-.panel-list-note{margin-block:0 12px;color:var(--panel-text);line-height:1.9}
+@media(max-width:767px){.panel-add-link__what{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}}
 /* Light-mode placeholders («تاریخ», «ساعت», «جستجو») read at 2.6:1 and under; this gray is 4.8:1. */
 html:not(.dark) :is(input,textarea)::placeholder{color:#6b7280;opacity:1}
+/* An empty box with dir="auto" counts as left to right, which put the Persian hint at its far end. */
+html[dir="rtl"] input[dir="auto"]:placeholder-shown{direction:rtl}
 /* The product page runs past ten thousand pixels: its section links stay in reach. */
-/* The mail log's address search: a label, one 44px box with its button, the note, and a way back. */
-.mail-search{display:grid;gap:8px;max-inline-size:40rem}
-/* The filter button keeps its own height and lines up with the search box, not with the
-   label above it or the explanation below it. */
-html body .mail-search~a{block-size:44px}
-@media(min-width:640px){.mail-search{flex:1 1 32rem}.mail-search~*{align-self:flex-start;margin-block-start:32px;margin-inline-start:auto}}
-.mail-search label{font-weight:500;color:var(--panel-ink)}
-.mail-search__box{display:flex;gap:8px}
-.mail-search__box input{min-block-size:44px}
-.list-empty{padding:40px 24px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);text-align:start}
-@media(min-width:1024px){.list-empty[data-joined]{border-start-start-radius:0;border-start-end-radius:0}}
-.list-empty h2{margin:0;font-size:16px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
-.list-empty p{max-inline-size:42rem;margin:4px 0 0;line-height:1.9;color:var(--panel-text)}
-.list-empty p:has(>a){margin-block-start:16px}
-.mail-search p{margin:0;font-size:13px;line-height:1.9;color:var(--panel-text)}
-html body .mail-search__reset{display:inline-flex;align-items:center;justify-self:start;min-block-size:44px;color:var(--panel-accent);text-decoration:underline}
-
 /* Supplier links on the product and plan pages; the supply pages add admin-supply.css. */
 .supplier-link-btn{display:inline-flex;align-items:center;min-block-size:44px;padding:0 12px;border-radius:8px;border:1px solid var(--panel-line);background:var(--panel-surface);font-size:12px;font-weight:600;color:var(--panel-ink);text-decoration:none;cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease,color 140ms ease}
 .supplier-link-btn:hover{border-color:#9aa5b5;background:var(--panel-soft);color:var(--panel-ink)}
 html.dark .supplier-link-btn{background:var(--panel-soft)}
 html.dark .supplier-link-btn:hover{border-color:#64748b;background:#2a3444;color:#fff}
 .supplier-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;border:1px solid var(--panel-line);background:var(--panel-soft);font-size:11px;font-weight:500;line-height:1.6;color:var(--panel-text)}
-.supplier-chip--promo{border-color:var(--panel-attention-line);background:var(--panel-attention-bg);color:var(--panel-attention-text);font-weight:600}
-.supplier-link-btn--danger{background:var(--panel-problem-bg);border-color:var(--panel-problem-line);color:var(--panel-problem-text)}
-.supplier-link-btn--danger:hover{background:#fbd8d8;border-color:#e59999;color:var(--panel-problem-text)}
-html.dark .supplier-link-btn--danger:hover{background:#4c2227;border-color:#8c3a43;color:var(--panel-problem-text)}
 .panel-supply-cell{display:inline-grid;gap:4px;justify-items:start;color:var(--panel-ink);font-size:13px;max-inline-size:16rem}
 .panel-supply-cell:hover .panel-supply-cell__name{color:var(--panel-accent)}
 .panel-supply-cell__name{display:flex;flex-wrap:wrap;gap:4px 8px;font-weight:500;overflow-wrap:anywhere;line-height:1.45}
 .panel-supply-cell__name bdi{min-inline-size:0}
 .panel-supply-cell__name bdi:empty{display:none}
-.panel-supply-cell--empty{color:var(--panel-text);font-size:12px}
-/* The way back to the page a form was opened from (apps/core/admin_return.py). */
-.panel-way-back{margin:0 0 8px}
-html body .panel-way-back a{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;color:var(--panel-accent);font-size:13px;font-weight:500}
-html body .panel-way-back a:hover{text-decoration:underline;text-underline-offset:4px}
-.panel-way-back .material-symbols-outlined{font-size:18px}
+
+/* ==========================================================================
+   Shared rules. One look for the things every page has, so that no page draws
+   its own: the select arrow, the size of a field on a phone, the parts that
+   open and close, section headings, the way back.
+   ========================================================================== */
+
+/* The arrow of a select: 16px, 12px in from the end of the box, for every select in the panel.
+   Unfold pins its own glyph to the physical right, which in Persian is before the value. */
+:root{--panel-select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")}
+html.dark{--panel-select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")}
+html body select:not([multiple],[size]){appearance:none;background-image:var(--panel-select-arrow);background-repeat:no-repeat;background-size:16px 16px;background-position:left 12px center;text-overflow:ellipsis;cursor:pointer}
+html[dir=ltr] body select:not([multiple],[size]){background-position:right 12px center}
+html body select+.material-symbols-outlined{display:none}
+
+/* Under 16px, Safari on an iPhone zooms the page into a field that is tapped, and the operator
+   has to pinch back out after each one. It is a floor for the whole panel, hence !important. */
+@media(max-width:767px){html body :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=color]),select,textarea){font-size:16px!important}}
+
+/* A part that opens and closes: <details class="panel-fold"><summary>…</summary>. A chevron, then
+   the title in ink; the chevron points at the text's end while closed and down while open.
+   --inline is for one that stands in a row of controls: no hairline, and as wide as its words. */
+.panel-fold{border-block-start:1px solid var(--panel-line)}
+.panel-fold--inline{border:0}
+html body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)>summary{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;min-block-size:44px;max-inline-size:100%;margin:0;padding:0;border:0;border-radius:6px;background:none;color:var(--panel-ink);font-size:14px;font-weight:500;line-height:1.7;list-style:none;text-decoration:none;cursor:pointer}
+html body :is(.panel-fold--inline,.list-tools__more,.supplier-profile-drawer,.delete-page__all,.order-more)>summary{inline-size:fit-content}
+html body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)>summary::-webkit-details-marker{display:none}
+html body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)>summary::before{content:"chevron_left"/"";flex:none;font:400 20px/1 "Material Symbols Outlined";font-feature-settings:"liga";color:var(--panel-text);transition:transform 140ms}
+html[dir=ltr] body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)>summary::before{content:"chevron_right"/""}
+html body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)[open]>summary::before{transform:rotate(-90deg)}
+html[dir=ltr] body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)[open]>summary::before{transform:rotate(90deg)}
+html body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profile-drawer,.list-tools__more,.delete-page__all,.status-fold,.saved-conditions details)>summary:hover{color:var(--panel-accent);text-decoration:none}
+/* Unfold draws an arrow of its own at the end of every summary inside a fieldset. */
+html body .panel-fold>summary::after{content:none}
+.panel-fold>summary :is(h2,h3,h4){min-block-size:0;margin:0;font:inherit;color:inherit}
+
+/* A section of a page: one heading, one hairline, open space. No box around it. */
+.panel-section{min-inline-size:0}
+.panel-section+.panel-section{margin-block-start:32px}
+.panel-section>h2,.panel-section__head{margin:0 0 16px;padding-block-end:12px;border-block-end:1px solid var(--panel-line);color:var(--panel-ink)}
+.panel-section>h2,.panel-section__head h2{font:600 16px/1.7 Estedad,Vazirmatn,sans-serif}
+.panel-section__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
+.panel-section__head h2{margin:0}
+
+/* The way back, the first line of a page that was opened from another one:
+   <p class="panel-back"><a href="…">بازگشت به …</a></p>. The header's arrow says the same thing, so
+   it steps aside where this line stands. */
+:is(.panel-back,.panel-way-back,.supply-back){margin:0 0 8px}
+html body :is(.panel-back,.panel-way-back,.supply-back) a{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;color:var(--panel-accent);font-size:13px;font-weight:500}
+html body :is(.panel-back,.panel-way-back,.supply-back) a:hover{text-decoration:underline;text-underline-offset:4px}
+body:has(#content :is(.panel-back,.panel-way-back,.supply-back,.order-page__ways)) .panel-topbar-back{display:none}
+
+/* The bar at the bottom of a page: opaque, one line above it, and only where it holds a pager
+   or a save button. Unfold's own is see-through, so the rows showed behind the numbers. */
+.panel-bar,html body #submit-row{position:sticky;inset-block-end:0;z-index:40;border-block-start:1px solid var(--panel-line);background:var(--panel-surface)}
+html body #submit-row>div{border:0;background:none}
+html body #submit-row .backdrop-blur-xs{display:none}
+@media(max-width:1023px){html body #submit-row{position:static;margin-block-start:16px;padding-block-start:16px}}
+
+/* The menu on a phone and a tablet: a drawer, with the page behind it dimmed and held still. */
+/* No z-index: it comes before the menu in the page, so the menu is drawn over it. */
+.panel-scrim{position:fixed;inset:0;background:rgb(15 23 42/.45)}
+/* From this width the menu stands beside the page and covers nothing (Unfold's own `xl`). */
+@media(min-width:1280px){.panel-scrim{display:none}}
+html.panel-drawer-open{overflow:hidden}
+
+/* The first Tab of a page: past the menu, straight to the content. */
+.panel-skip{position:absolute;inset-block-start:8px;inset-inline-start:8px;z-index:70;display:inline-flex;align-items:center;min-block-size:44px;padding-inline:16px;border:1px solid var(--panel-accent);border-radius:8px;background:var(--panel-surface);color:var(--panel-accent);font-size:14px;font-weight:600}
+.panel-skip:not(:focus){inline-size:1px;block-size:1px;min-block-size:0;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#panel-main:focus{outline:none}
+/* A switch that is on says it with the panel's one accent; green means a finished state here. */
+html body input[type=checkbox].rounded-full.w-8:checked{background-color:var(--panel-accent)}
+/* Unfold's menu beside a related record's field, as tall as the field. */
+html body .related-widget-wrapper [x-ref^=relatedWidgetWrapper]{inline-size:44px;block-size:44px}
+/* The way back in the header of a form, a history or a delete page. */
+.panel-topbar-back{display:inline-grid;place-items:center;inline-size:44px;block-size:44px;margin-inline-end:4px;border-radius:8px;color:var(--panel-text)}
+.panel-topbar-back:hover{background:var(--panel-soft);color:var(--panel-ink)}
+/* Keyboard hints say nothing to a finger. */
+@media(hover:none) and (pointer:coarse){.panel-key-hint{display:none}}
+/* Under a finger the rows of the account menu, the search, the brand and the header's way to a list are 44px high too. */
+@media(pointer:coarse){
+  html body :is(#user-links :is(a,button),.panel-search-trigger){min-block-size:44px}
+  html body #user-links :is(a,button){display:flex;align-items:center}
+  .panel-heading h1>a{padding-block:12px}
+}
+/* In a table of rows the first cell starts with the handle that moves it; its heading stands
+   over the field, not over the handle. */
+html body [data-inline-type=tabular] thead th:first-child{padding-inline-start:44px}
+/* The dialog's edge cut the ring around the search box to two loose lines. */
+html body #search-input-command:focus-visible{outline:2px solid var(--panel-accent);outline-offset:-6px;border-radius:12px}

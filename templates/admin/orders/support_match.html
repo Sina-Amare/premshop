@@ -1,6 +1,6 @@
 {% extends "admin/orders/_page.html" %}{% load i18n fa %}
 {% block page %}
-<section class="order-now order-now--plain order-history" aria-labelledby="support-match-title">
+<section class="order-now order-now--plain" data-posted="{{ order_href }}" aria-labelledby="support-match-title">
   <h2 id="support-match-title">{{ title }}</h2>
   <p class="report-result" role="status"{% if matched %} data-tone="done"{% elif matched is not None %} data-tone="problem"{% endif %}>{% if matched is None %}{% translate "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." %}{% elif matched %}{% translate "شناسه با این سفارش مطابقت دارد." %}{% else %}{% translate "شناسه با این سفارش مطابقت ندارد." %}{% endif %}</p>
   <p class="order-now__text">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>

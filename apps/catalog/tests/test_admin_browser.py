@@ -217,12 +217,16 @@ def test_every_price_field_shows_its_amount_on_load(open_panel, product):
         ("2026-03-20", date(2026, 3, 20)),
         ("2026-03-21", date(2026, 3, 21)),
         ("2025/3/20", date(2025, 3, 20)),
+        ("1405/07/26", date(2026, 10, 18)),
+        ("۱۴۰۴-۱۲-۲۹", date(2026, 3, 20)),
+        ("1405.1.1", date(2026, 3, 21)),
+        ("1403/12/30", date(2025, 3, 20)),
     ],
 )
 def test_a_discount_date_shows_its_jalali_day(open_panel, product, typed, day):
-    """The date picker speaks Gregorian and the operator plans in Mehr and
-    Aban. The day is shown under the field as the shop prints dates, by
-    apps.core.formatting, across the turn of the Jalali year."""
+    """The day is shown under the field as the shop prints dates, by
+    apps.core.formatting, across the turn of the Jalali year and whichever of the
+    two calendars it was typed in."""
     page = open_panel(change_form(product))
     open_fold(page, "plans-0-promo_ends_at_0")
     field = page.locator("input[name=plans-0-promo_ends_at_0]")
@@ -233,11 +237,12 @@ def test_a_discount_date_shows_its_jalali_day(open_panel, product, typed, day):
     assert preview.inner_text() == format_jalali(day)
 
 
-def test_an_impossible_date_shows_no_jalali_day(open_panel, product):
+@pytest.mark.parametrize("typed", ["2026-02-31", "1405/12/30", "1405/13/01", "140/1/1", "8/8/1405"])
+def test_an_impossible_date_shows_no_jalali_day(open_panel, product, typed):
     page = open_panel(change_form(product))
 
     open_fold(page, "plans-0-promo_ends_at_0")
-    page.locator("input[name=plans-0-promo_ends_at_0]").fill("2026-02-31")
+    page.locator("input[name=plans-0-promo_ends_at_0]").fill(typed)
 
     assert page.locator("input[name=plans-0-promo_ends_at_0] ~ .date-preview").is_hidden()
 
@@ -315,7 +320,9 @@ def test_the_operator_can_put_a_product_on_sale(open_panel, width):
     for row in (0, 1):
         page.select_option(f"select[name=plans-{row}-input_type]", "none")
         page.select_option(f"select[name=plans-{row}-telegram_required]", "False")
-    save(page)
+    # The first save already stays on the product, so the form has one button for it.
+    save(page, "_save")
+    assert re.search(r"/product/\d+/change/$", page.url)
 
     drag_second_spec_above_the_first(page)
     save(page)
@@ -408,8 +415,8 @@ LATIN_DIGIT = re.compile("[0-9]")
 
 
 def test_the_panel_numbers_its_rows_and_results_in_persian_digits(open_panel, product):
-    """«پلن: #3» under a blank plan and «1 نتیجه (در مجموع 12 تا)» beside a
-    search, while every other number in the panel is Persian."""
+    """«پلن: #3» under a blank plan and «1 از 12 محصول» over a searched list,
+    while every other number in the panel is Persian."""
     Product.objects.create(
         category=product.category,
         name="Spotify Premium",
@@ -424,9 +431,10 @@ def test_the_panel_numbers_its_rows_and_results_in_persian_digits(open_panel, pr
     assert counters.all_inner_texts() == ["۲", "۳"]
 
     page = open_panel("/admin/catalog/product/?q=claude")
-    count = page.locator("h1 .text-subtle")
-    assert count.is_visible(), "positive control: a search that finds one of two"
-    assert not LATIN_DIGIT.search(count.inner_text()), count.inner_text()
+    count = page.locator(".list-count")
+    assert count.inner_text() == "۱ از ۲ محصول", "a search that finds one of two"
+    heading = page.locator(".panel-heading h1").inner_text()
+    assert "محصولات" in heading and not re.search("[0-9۰-۹]", heading), "it is said once"
 
 
 def test_a_long_lists_page_numbers_read_in_persian_and_link_in_latin(open_panel):
@@ -457,7 +465,8 @@ def test_the_english_panel_keeps_its_own_digits_and_names(open_panel, product, l
 
     counter = page.locator(".action-counter").inner_text()
     assert LATIN_DIGIT.search(counter) and not re.search("[۰-۹]", counter), counter
-    assert page.get_by_role("button", name="Search").count() >= 1
+    page.fill("#searchbar", "claude")
+    assert page.get_by_role("button", name="Clear search", exact=True).is_visible()
 
 
 COBALT = "rgb(36, 89, 211)"
@@ -468,7 +477,12 @@ COBALT = "rgb(36, 89, 211)"
     [
         ("change", "[data-snapshot-field=warranty]", "Tab", "input[name=renewable]"),
         # The last filter leads to the button that applies them.
-        ("/admin/catalog/product/", "select[name=supplier]", "Tab", "[data-list-apply]"),
+        (
+            "/admin/catalog/product/",
+            "select[name=supplier]",
+            "Tab",
+            "#changelist-search button[type=submit]",
+        ),
     ],
 )
 def test_a_toggle_and_the_search_button_show_the_keyboards_place(
@@ -605,7 +619,7 @@ def test_no_icon_is_read_aloud_as_its_english_name(open_panel, product):
     assert page.get_by_role("link", name="افزودن محصول").count() == 1
     page = open_panel(change_form(product))
     open_fold(page, "plans-0-promo_ends_at_0")
-    assert page.get_by_role("link", name="انتخاب تاریخ").count() >= 2
+    assert page.get_by_role("button", name="تقویم").count() >= 2
 
 
 def test_the_struck_price_in_the_plan_list_is_readable(open_panel, product):

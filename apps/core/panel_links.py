@@ -25,8 +25,9 @@ def safe_panel_path(raw: str | None, *, fallback: str = "") -> str:
     if not url_has_allowed_host_and_scheme(candidate, allowed_hosts=None):
         return fallback
     path = urlsplit(candidate).path
-    # A dot segment would leave the panel once the browser resolves it.
-    if not path.startswith(reverse("admin:index")) or "/." in path or "%" in path:
+    # A dot segment would leave the panel once the browser resolves it, and a browser reads a
+    # backslash in the path as a slash («/admin/\..\account/»). In a search text it is only text.
+    if not path.startswith(reverse("admin:index")) or "/." in path or "%" in path or "\\" in path:
         return fallback
     return candidate
 

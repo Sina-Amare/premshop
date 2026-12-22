@@ -10,6 +10,7 @@ keyboard in the field.
   <section aria-labelledby="form-guide-title">
     <h2 id="form-guide-title">{{ guide.heading }}</h2>
     {% if guide.lead %}<p class="form-guide__lead">{{ guide.lead }}</p>{% endif %}
+    {% if guide.tone != "problem" %}{% if has_change_permission or has_add_permission %}<p class="form-guide__lead">{% translate "این راهنما پس از هر ذخیره به‌روز می‌شود." %}</p>{% endif %}{% endif %}
     <ol class="form-guide__steps">
       {% for step in guide.steps %}
         <li class="form-guide__step" data-step="{{ step.key }}" data-state="{% if step.gaps %}missing{% elif step.done %}done{% else %}open{% endif %}">

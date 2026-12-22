@@ -1,7 +1,6 @@
 import re
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -10,8 +9,9 @@ from django.db.models import DateTimeField, Model, PositiveSmallIntegerField, Qu
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import ModelAdmin
 
+from apps.core.admin_lists import ListPageMixin
+from apps.core.admin_return import MissingRecordMixin
 from apps.core.email_log import fingerprint
 from apps.core.formatting import panel_decimal, panel_moment, to_panel_digits
 from apps.core.models import MailAttempt, SmsAttempt
@@ -48,10 +48,55 @@ def _shown(name: str, label: Any) -> Callable[[Any], str]:
     return admin.display(description=label)(show)
 
 
+def _searched(request: HttpRequest, recipient: str) -> HttpResponse:
+    """A log searched for one recipient, by the fingerprint alone, with its filters kept."""
+    params = request.GET.copy()
+    for gone in ("q", "p", "all"):
+        params.pop(gone, None)
+    if recipient:
+        params["q"] = recipient
+    return HttpResponseRedirect(request.path + (f"?{params.urlencode()}" if params else ""))
+
+
+class LogSearchMixin(ListPageMixin):
+    """A log is searched by the fingerprint of an address or a number, never by the thing itself.
+
+    One typed into the address of the list by hand finds nothing, and no link, form or box of the
+    page repeats it.
+    """
+
+    searches_fingerprints = True
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Any]:
+        queryset: QuerySet[Any] = super().get_queryset(request)
+        return queryset.none() if getattr(request, "_not_a_fingerprint", False) else queryset
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        typed = request.GET.getlist("q")
+        if typed and typed != [""] and not (len(typed) == 1 and _HEX64.fullmatch(typed[0])):
+            cleaned = request.GET.copy()
+            cleaned.pop("q", None)
+            cleaned._mutable = False
+            cast_req: Any = request
+            cast_req.GET = cleaned
+            cast_req._not_a_fingerprint = True
+        return super().changelist_view(request, extra_context)
+
+    def get_search_results(
+        self, request: HttpRequest, queryset: QuerySet[Any], search_term: str
+    ) -> tuple[QuerySet[Any], bool]:
+        if search_term:
+            queryset = queryset.filter(recipient_hash=search_term)
+        return queryset, False
+
+
 @admin.register(MailAttempt)
-class MailAttemptAdmin(ModelAdmin):
+class MailAttemptAdmin(MissingRecordMixin, LogSearchMixin):
     list_display = ("requested_at", "status_pill", "template", "smtp_shown")
     list_filter = ("status", "template")
+    counted_noun = _("ایمیل")
     search_fields = ("recipient_hash",)
     palette_private = True
     empty_text = _("هر ایمیلی که فروشگاه بفرستد، با نتیجه‌ی ارسالش اینجا ثبت می‌شود.")
@@ -106,25 +151,18 @@ class MailAttemptAdmin(ModelAdmin):
                 raise PermissionDenied
             address = request.POST["recipient"].strip().lower()
             if not address:
-                return HttpResponseRedirect(request.path)
+                return _searched(request, "")
             try:
                 validate_email(address)
             except ValidationError:
                 messages.error(request, _("نشانی ایمیل را کامل وارد کنید."))
-                return HttpResponseRedirect(request.path)
-            return HttpResponseRedirect(request.path + "?" + urlencode({"q": fingerprint(address)}))
+                return _searched(request, "")
+            return _searched(request, fingerprint(address))
         return super().changelist_view(request, extra_context)
-
-    def get_search_results(
-        self, request: HttpRequest, queryset: QuerySet[MailAttempt], search_term: str
-    ) -> tuple[QuerySet[MailAttempt], bool]:
-        if search_term:
-            queryset = queryset.filter(recipient_hash=search_term)
-        return queryset, False
 
 
 @admin.register(SmsAttempt)
-class SmsAttemptAdmin(ModelAdmin):
+class SmsAttemptAdmin(MissingRecordMixin, LogSearchMixin):
     list_display = (
         "requested_at",
         "status_pill",
@@ -135,6 +173,8 @@ class SmsAttemptAdmin(ModelAdmin):
         "http_shown",
     )
     list_filter = ("status", "delivery_state", "kind", "mode")
+    main_filters = ("status__exact", "delivery_state__exact")
+    counted_noun = _("پیامک")
     search_fields = ("recipient_hash",)
     palette_private = True
     empty_text = _("هر پیامکی که فروشگاه بفرستد، با نتیجه‌ی ارسالش اینجا ثبت می‌شود.")
@@ -230,12 +270,6 @@ class SmsAttemptAdmin(ModelAdmin):
     def has_delete_permission(self, request: HttpRequest, obj: SmsAttempt | None = None) -> bool:
         return False
 
-    def get_queryset(self, request: HttpRequest) -> QuerySet[SmsAttempt]:
-        queryset = super().get_queryset(request)
-        if getattr(request, "_sms_invalid_search", False):
-            return queryset.none()
-        return queryset
-
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
@@ -244,30 +278,9 @@ class SmsAttemptAdmin(ModelAdmin):
                 raise PermissionDenied
             raw = request.POST["recipient"].strip()
             if not raw:
-                return HttpResponseRedirect(request.path)
+                return _searched(request, "")
             if not normalize_mobile(raw):
                 messages.error(request, _("شماره‌ی موبایل را کامل وارد کنید."))
-                return HttpResponseRedirect(request.path)
-            return HttpResponseRedirect(
-                request.path + "?" + urlencode({"q": phone_fingerprint(raw)})
-            )
-        if "q" in request.GET:
-            raw_values = request.GET.getlist("q")
-            valid_single = len(raw_values) == 1 and (
-                raw_values[0] == "" or bool(_HEX64.fullmatch(raw_values[0]))
-            )
-            if not valid_single:
-                cleaned = request.GET.copy()
-                cleaned.pop("q", None)
-                cleaned._mutable = False
-                cast_req: Any = request
-                cast_req.GET = cleaned
-                cast_req._sms_invalid_search = True
+                return _searched(request, "")
+            return _searched(request, phone_fingerprint(raw))
         return super().changelist_view(request, extra_context)
-
-    def get_search_results(
-        self, request: HttpRequest, queryset: QuerySet[SmsAttempt], search_term: str
-    ) -> tuple[QuerySet[SmsAttempt], bool]:
-        if search_term:
-            queryset = queryset.filter(recipient_hash=search_term)
-        return queryset, False

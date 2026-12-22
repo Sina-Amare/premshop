@@ -30,6 +30,9 @@ class FormBlock:
     anchor: str
     fieldset: Any = None
     inline: Any = None
+    # The heading's id, its own also where the section has no anchor: four sections of the plan
+    # form were all announced by the name of the first.
+    title_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -49,8 +52,12 @@ def section_of(fieldset: Any) -> str:
 def form_blocks(context: dict[str, Any], order: tuple[str, ...]) -> list[FormBlock]:
     """The form's sections in `order`; whatever it does not name keeps its place at the end."""
     blocks = [
-        FormBlock(anchor=section_of(fieldset), fieldset=fieldset)
-        for fieldset in context["adminform"]
+        FormBlock(
+            anchor=section_of(fieldset),
+            fieldset=fieldset,
+            title_id=f"{section_of(fieldset) or f'section-{place}'}-title",
+        )
+        for place, fieldset in enumerate(context["adminform"], start=1)
     ]
     blocks += [
         FormBlock(anchor=f"{inline.formset.prefix}-group", inline=inline)

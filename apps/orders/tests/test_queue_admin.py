@@ -2,6 +2,7 @@ from datetime import timedelta
 
 import pytest
 import time_machine
+from django.contrib import admin
 from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -35,6 +36,22 @@ def make_order(buyer, plan, status="QUEUED", **times):
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
     OrderItem.objects.filter(order=order).update(status=status, **times)
     return order
+
+
+def test_a_page_past_the_end_stays_on_its_tab(client, operator, buyer, plan, monkeypatch):
+    """The last order of a page was delivered, and «p=3» in the address answered with the first
+    page of another tab."""
+    monkeypatch.setattr(admin.site._registry[Order], "list_per_page", 2)
+    now = timezone.now()
+    made = [make_order(buyer, plan, "AWAITING_INPUT", input_requested_at=now) for _ in range(3)]
+
+    response = client.get(listing(), {"tab": "waiting", "p": "9"})
+
+    assert response.status_code == 200
+    changelist = response.context["cl"]
+    assert response.context["queue_tab"] == "waiting"
+    assert changelist.page_num == 2 and len(changelist.result_list) == 1
+    assert set(changelist.result_list) <= set(made)
 
 
 def test_tabs_counts_urgency_search_and_mixed_orders(client, operator, buyer, plan):
@@ -281,3 +298,15 @@ def test_second_page_five_and_fifteen_rows_cost_the_same_queries(
     many, response = queries_for(listing(), params)
     assert len(response.context["cl"].result_list) == 15
     assert many == few
+
+
+@pytest.mark.parametrize("field", ["tracking_token", "submission_digest", "checkout_id"])
+def test_the_list_never_answers_a_question_about_a_secret_address(
+    client, operator, buyer, plan, field
+):
+    """A prefix that matched or did not would give away, character by character, the address
+    that opens a customer's order without a password."""
+    order = make_order(buyer, plan)
+    asked = {f"{field}__startswith": str(getattr(order, field))[:3]}
+    assert client.get(listing(), asked).status_code == 400
+    assert client.get(listing(), {"tab": "all", "q": str(order.order_number)}).status_code == 200

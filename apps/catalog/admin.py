@@ -19,7 +19,6 @@ from django import forms
 from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected
-from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.db.models import (
@@ -34,19 +33,18 @@ from django.db.models import (
     Value,
     When,
 )
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone, translation
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
-from django.utils.translation import gettext
+from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import StackedInline, TabularInline
+from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from unfold.decorators import display
 from unfold.forms import PaginationInlineFormSet
-from unfold.views import ChangeList
 from unfold.widgets import (
     UnfoldAdminCheckboxSelectMultipleWidget,
     UnfoldAdminSelectWidget,
@@ -58,7 +56,6 @@ from apps.catalog.admin_form import CalmFormMixin
 from apps.catalog.admin_guide import build_guide
 from apps.catalog.admin_lists import (
     NOTHING,
-    ListPageMixin,
     PlanSupplierFilter,
     SellingFilter,
     SupplierFilter,
@@ -101,7 +98,10 @@ from apps.catalog.models import (
 from apps.catalog.placements import status_meaning
 from apps.catalog.views import product_page
 from apps.core.admin_delete import HideLinkRows
+from apps.core.admin_lists import ListPageMixin, PanelChangeList
 from apps.core.admin_return import ReturnToAdminMixin
+from apps.core.admin_site import PanelSearchResult
+from apps.core.form_snapshot import KeepsNewerValues, MarkField
 from apps.core.formatting import (
     format_toman,
     panel_jalali,
@@ -109,6 +109,8 @@ from apps.core.formatting import (
     panel_toman,
     to_panel_digits,
 )
+from apps.core.panel_dates import ends_the_day
+from apps.core.panel_links import read_return_to
 from apps.core.richtext import isolate_latin
 
 # The two freshness lists. A toman price follows the exchange rate week by
@@ -120,11 +122,11 @@ STALE_FACTS_DAYS = 30
 # translated word, so a map keyed off labels greys every badge the moment the
 # language switch is used, and Unfold falls through to grey without raising.
 #
-# Draft is `info`, not `warning`: Unfold's warning variant renders orange, and
-# amber means attention here, and a draft asks nothing of anyone (ADR-0016).
+# A draft has a variant of its own (templates/unfold/helpers/label.html): amber means
+# attention here, the blue of `info` work in progress, and a draft is neither (ADR-0016).
 STATUS_VARIANTS: dict[str, str] = {
     Product.Status.ACTIVE: "success",
-    Product.Status.DRAFT: "info",
+    Product.Status.DRAFT: "draft",
     Product.Status.UNAVAILABLE: "danger",
 }
 
@@ -173,8 +175,12 @@ class BrandColourWidget(UnfoldAdminTextInputWidget):
         )
 
 
-class DraggedRowForm(forms.ModelForm):
+class DraggedRowForm(KeepsNewerValues):
     """A row of a dragged inline, which a drag alone does not fill in."""
+
+    def locked_row(self) -> Any:
+        # Read after the product was locked (ProductAdmin.get_form), and written only there.
+        return self.instance
 
     def has_changed(self) -> bool:
         # Unfold numbers every row of the table on a drop, the blank extra
@@ -230,7 +236,7 @@ class ProductRowsFormSet(PaginationInlineFormSet):
         return form.instance.pk is not None or form.has_changed()
 
 
-class ProductForm(forms.ModelForm):
+class ProductForm(KeepsNewerValues):
     """The product's own fields; Product.clean() asks the publishing rule of them.
 
     The rows are asked by their own forms, which exist only for an inline this
@@ -242,8 +248,14 @@ class ProductForm(forms.ModelForm):
 
     class Meta:
         widgets = {"additional_categories": UnfoldAdminCheckboxSelectMultipleWidget}
+        help_texts = {
+            "renewable": _(
+                "صفحه‌ی محصول تمدید همین اکانت با قیمت روز را وعده می‌دهد. فقط اگر شدنی است، روشنش"
+                " کنید."
+            )
+        }
 
-    def clean(self) -> dict[str, Any] | None:
+    def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
         main = self.cleaned_data.get("category")
         if main is not None and main in self.cleaned_data.get("additional_categories", ()):
@@ -286,77 +298,98 @@ class ProductSpecInline(TabularInline):
         return 0 if obj is not None and obj.specs.exists() else 1
 
 
-def name_split_datetimes(form: forms.ModelForm, *names: str) -> None:
-    for name in names:
-        if name not in form.fields:
-            continue
-        field = form.fields[name]
-        date, time = cast(forms.SplitDateTimeWidget, field.widget).widgets
-        date.attrs["aria-label"] = gettext("تاریخ %(label)s") % {"label": field.label}
-        time.attrs["aria-label"] = gettext("ساعت %(label)s") % {"label": field.label}
-        if field.help_text:
-            for box in (date, time):
-                box.attrs["aria-describedby"] = f"{form[name].auto_id}_helptext"
+class PlanForm(KeepsNewerValues):
+    """A plan on its own page and as a row of its product's form.
 
+    The inline gives the model and its fieldsets the fields. The mark of the values the page was
+    opened with is required here: a price or a stock written back from an old page is money lost
+    (apps/core/form_snapshot.py)."""
 
-class PlanForm(forms.ModelForm):
-    """A discount's start and its end are a date box and a time box each, and
-    the four were named only by their placeholders, «تاریخ» and «ساعت»: a
-    screen reader heard the same two words twice per plan. Django points no
-    split field at its help, so that is done here too.
+    class Meta:
+        # Said here and not on the model, where a changed word is a migration.
+        help_texts = {
+            "telegram_required": _("با انتخاب نوع اطلاعات فعال‌سازی، این هم باید مشخص شود."),
+            "is_available": _("خاموش که باشد، این پلن فروخته نمی‌شود."),
+        }
 
-    No Meta: the inline gives the model and its fieldsets the fields."""
+    form_mark = None  # type: ignore[assignment]  # its place is taken by the next line
+    stock_version = MarkField()
 
-    stock_version = forms.CharField(required=False, widget=forms.HiddenInput, label="")
+    mark_name = "stock_version"
+    mark_required = True
+    changed_words: ClassVar[dict[str, Any]] = {
+        "stock_quantity": _(
+            "موجودی از زمان باز کردن فرم تغییر کرده است. الان %(value)s است. اگر دوباره ذخیره "
+            "کنید، مقدار شما جای آن را می‌گیرد."
+        )
+    }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        if self.instance.pk:
-            self.initial["stock_version"] = signing.dumps(
-                {"plan": self.instance.pk, "stock": self.instance.stock_quantity},
-                salt="catalog.stock",
-            )
-        name_split_datetimes(self, "promo_starts_at", "promo_ends_at")
+        ends_the_day(self, "promo_ends_at")
+        if "stock_quantity" in self.fields:
+            self.fields["stock_quantity"].error_messages["min_value"] = _("عدد منفی پذیرفته نیست.")
 
-    def clean(self) -> dict[str, Any]:
-        cleaned = super().clean() or {}
-        if self.instance.pk and connection.in_atomic_block:
-            product_ids = set(
-                Plan.objects.filter(pk=self.instance.pk).values_list("product_id", flat=True)
-            )
-            if product := cleaned.get("product"):
-                product_ids.add(product.pk)
-            list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
-            current = Plan.objects.select_for_update().get(pk=self.instance.pk)
-            if current.product_id not in product_ids:
-                raise ValidationError("اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید.")
-            if "stock_quantity" in cleaned:
-                try:
-                    snapshot = signing.loads(cleaned.get("stock_version", ""), salt="catalog.stock")
-                except signing.BadSignature:
-                    raise ValidationError(
-                        _("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید.")
-                    ) from None
-                if (
-                    not isinstance(snapshot, dict)
-                    or snapshot.get("plan") != current.pk
-                    or "stock" not in snapshot
-                ):
-                    raise ValidationError(_("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."))
-                if cleaned["stock_quantity"] == snapshot["stock"]:
-                    cleaned["stock_quantity"] = current.stock_quantity
-                    self.changed_data[:] = [
-                        name for name in self.changed_data if name != "stock_quantity"
-                    ]
-                elif current.stock_quantity != snapshot["stock"]:
-                    self.add_error(
-                        "stock_quantity",
-                        "موجودی از زمان باز کردن فرم تغییر کرده است. صفحه را دوباره باز کنید تا مقدار فعلی را ببینید.",
-                    )
-            else:
-                self.instance.stock_quantity = current.stock_quantity
-        self.changed_data[:] = [name for name in self.changed_data if name != "stock_version"]
-        return cleaned
+    def clean_sale_price(self) -> Decimal | None:
+        # The shop calls a plan at zero «رایگان» and puts it in the cart at once, so one
+        # cleared or mistyped box gave products away with only a warning after the fact.
+        price: Decimal | None = self.cleaned_data["sale_price"]
+        if price is not None and price <= 0:
+            raise ValidationError(_("قیمت فروش باید بیشتر از صفر باشد."))
+        return price
+
+    def locked_row(self) -> Plan:
+        """Checkout locks products before plans, so this does too."""
+        plan = Plan.objects.filter(pk=self.instance.pk)
+        product_ids = set(plan.values_list("product_id", flat=True))
+        if product := self.cleaned_data.get("product"):
+            product_ids.add(product.pk)
+        list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
+        now = plan.select_for_update().get()
+        if now.product_id not in product_ids:
+            raise ValidationError(_("اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید."))
+        return now
+
+
+def readable_plan_fieldsets(fieldsets: Any, request: HttpRequest, *, may_edit: bool) -> list[Any]:
+    """A plan's sections as this person may read them (ADR-0014): the supplier is the owner's, and
+    what a plan costs is for whoever may change it. The cost is a required field, so an editor
+    cannot do without it."""
+    readable = []
+    for name, options in fieldsets:
+        if options["fields"] == ["supplier_url"] and not request.user.is_superuser:
+            continue
+        if not may_edit:
+            lines = [
+                (
+                    tuple(field for field in line if field != "cost_price")
+                    if isinstance(line, tuple)
+                    else line
+                )
+                for line in options["fields"]
+            ]
+            options = {**options, "fields": lines}
+        readable.append((name, options))
+    return readable
+
+
+class ReadableHistoryMixin(ModelAdmin):
+    """The history without what an approval noted about the supplier, for all but the owner."""
+
+    def history_view(
+        self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        response = super().history_view(request, object_id, extra_context)
+        if not request.user.is_superuser and isinstance(response, TemplateResponse):
+            from apps.catalog.supplier_watch import public_change_message
+
+            with_cost = request.user.has_perm("catalog.change_plan")
+            for entry in (response.context_data or {}).get("action_list", ()):
+                # On the page only; the stored entry stays whole.
+                entry.change_message = public_change_message(
+                    entry.change_message, with_cost=with_cost
+                )
+        return response
 
 
 @admin.display(description=_("وضعیت موجودی"))
@@ -396,7 +429,7 @@ class PlanInline(StackedInline):
         (
             _("قیمت تخفیفی"),
             {
-                "fields": [("promo_price", "promo_starts_at", "promo_ends_at")],
+                "fields": ["promo_price", ("promo_starts_at", "promo_ends_at")],
                 "classes": ["section-promo", "folded"],
             },
         ),
@@ -412,6 +445,11 @@ class PlanInline(StackedInline):
             {"fields": ["supplier_url"], "classes": ["section-supply"]},
         ),
     ]
+
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        may_edit = self.has_change_permission(request, obj) or self.has_add_permission(request, obj)
+        fieldsets = super().get_fieldsets(request, obj)
+        return readable_plan_fieldsets(fieldsets, request, may_edit=may_edit)
 
     def get_extra(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> int:
         # A new product needs its first plan; on one that has plans, a blank row at the
@@ -698,9 +736,12 @@ class CategoryAdmin(
     # The drag is the order. With the model's name tiebreak the header
     # showed a Latin «2», the sort priority of the name column.
     ordering = ["sort_order"]
+    # The whole order on one page: a page of it cannot be dragged past its own end.
+    list_per_page = 200
     search_fields = ["name"]
+    search_help_text = _("نام دسته‌بندی")
     empty_text = _(
-        "هر محصول یک دسته‌بندی اصلی دارد و دسته‌بندی‌ها منوی فروشگاه را می‌سازند. اول یکی بسازید."
+        "هر محصول یک دسته‌بندی اصلی دارد و دسته‌بندی‌ها منوی فروشگاه را می‌سازد. اول یکی بسازید."
     )
     # `intro_html` is off the form: 0020 converted it into `intro`, and the
     # column stays only so that migration can be reversed.
@@ -731,8 +772,8 @@ class CategoryAdmin(
         return to_panel_digits(obj.product_count)  # type: ignore[attr-defined]
 
 
-class ProductList(ChangeList):
-    """The rows «کمبودها» reads. Only the list loads them all: a form that saved a new spec
+class ProductList(PanelChangeList):
+    """The rows «موارد ناقص» reads. Only the list loads them all: a form that saved a new spec
     would otherwise judge the product by the specs it had before."""
 
     def get_queryset(self, *args: Any, **kwargs: Any) -> QuerySet[Any]:
@@ -742,6 +783,7 @@ class ProductList(ChangeList):
 
 @admin.register(Product)
 class ProductAdmin(
+    ReadableHistoryMixin,
     ProductDeleteMixin,
     HideLinkRows,
     ListPageMixin,
@@ -767,11 +809,9 @@ class ProductAdmin(
     # Only switches the search box on: get_search_results asks the shop's own
     # search, which ignores these fields.
     search_fields = ["name"]
+    search_help_text = _("نام محصول")
     list_select_related = ["category"]
     inlines = [ProductSpecInline, PlanInline, ProductSectionInline, ProductQuestionInline]
-    # The table is the operator's working surface; the centred container wasted
-    # a third of a wide screen on margins.
-    list_fullwidth = True
     # The product form is long enough to lose work in. The browser asks before
     # a half-finished product is abandoned.
     warn_unsaved_form = True
@@ -1043,6 +1083,67 @@ class ProductAdmin(
             *super().get_urls(),
         ]
 
+    def response_add(
+        self, request: HttpRequest, obj: Product, post_url_continue: str | None = None
+    ) -> HttpResponse:
+        if not {"_addanother", "_popup"} & request.POST.keys() and not read_return_to(request):
+            request.product_saved = self._added(obj)  # type: ignore[attr-defined]
+        return super().response_add(request, obj, post_url_continue)
+
+    def response_post_save_add(self, request: HttpRequest, obj: Product) -> HttpResponse:
+        """A new product opens on its own page, where its steps say what is left. The list opened
+        on its first page in alphabetical order, where the new row usually was not."""
+        if read_return_to(request) or not self.has_view_or_change_permission(request, obj):
+            return super().response_post_save_add(request, obj)
+        return HttpResponseRedirect(reverse("admin:catalog_product_change", args=[obj.pk]))
+
+    def message_user(
+        self,
+        request: HttpRequest,
+        message: Any,
+        level: int | str = messages.INFO,
+        extra_tags: str = "",
+        fail_silently: bool = False,
+    ) -> None:
+        """Django's sentence after a save, or this shop's where the save did more than store:
+        put a product on sale, took it down, or made a new one."""
+        said = getattr(request, "product_saved", "")
+        if said:
+            request.product_saved = ""  # type: ignore[attr-defined]
+        super().message_user(request, said or message, level, extra_tags, fail_silently)
+
+    @staticmethod
+    def _added(obj: Product) -> str:
+        words = {"name": f"\u2068{obj.name}\u2069"}
+        added = gettext("محصول «%(name)s» اضافه شد.") % words
+        missing = len(obj.publish_findings()) if obj.status == Product.Status.DRAFT else 0
+        if not missing:
+            return added
+        rest = ngettext(
+            "برای انتشار %(count)s مورد مانده است که در راهنمای همین صفحه آمده.",
+            "برای انتشار %(count)s مورد مانده است که در راهنمای همین صفحه آمده.",
+            missing,
+        )
+        return f"{added} {rest % {'count': to_panel_digits(missing)}}"
+
+    @staticmethod
+    def _moved(obj: Product, *, was: Any) -> str | SafeString:
+        words = {"name": f"\u2068{obj.name}\u2069"}
+        if obj.status == Product.Status.ACTIVE:
+            return format_html(
+                '{} <a href="{}">{}</a>',
+                gettext("محصول «%(name)s» منتشر شد.") % words,
+                obj.get_absolute_url(),
+                gettext("مشاهده در سایت"),
+            )
+        if obj.status == Product.Status.UNAVAILABLE:
+            return (
+                gettext("محصول «%(name)s» ناموجود شد. صفحه‌اش باز می‌ماند، ولی خرید ندارد.") % words
+            )
+        if was in {Product.Status.ACTIVE, Product.Status.UNAVAILABLE}:
+            return gettext("محصول «%(name)s» از فروشگاه برداشته شد.") % words
+        return ""
+
     def saved_page(self, request: HttpRequest, object_id: str) -> HttpResponse:
         """The saved product as its page shows it: a draft's preview, at the panel's
         address, since the shop never signs in an operator."""
@@ -1266,9 +1367,9 @@ class ProductAdmin(
     def get_list_display(self, request: HttpRequest) -> Any:
         """The columns whose links lead back to this list, with its filters and page."""
 
-        @admin.display(description=_("کمبودها"))
+        @admin.display(description=_("موارد ناقص"))
         def missing(obj: Product) -> SafeString:
-            return missing_cell(obj, row_change_url(self, request, obj.pk, "form-guide"))
+            return missing_cell(obj, row_change_url(self, request, obj.pk))
 
         columns = [*super().get_list_display(request)]
         if request.user.is_superuser:
@@ -1280,7 +1381,7 @@ class ProductAdmin(
         filters = [*super().get_list_filter(request)]
         return [*filters, SupplierFilter] if request.user.is_superuser else filters
 
-    def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[ChangeList]:
+    def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[PanelChangeList]:
         return ProductList
 
     def get_queryset(self, request: Any) -> Any:
@@ -1343,6 +1444,9 @@ class ProductAdmin(
         obj: Product | None = None,
     ) -> Any:
         """The steps beside the form (readiness.html), over the form's own answers."""
+        if add and not read_return_to(request):
+            # «Save» already stays on the new product's page.
+            context["show_save_and_continue"] = False
         form = context["adminform"].form
         formsets = [inline.formset for inline in context["inline_admin_formsets"]]
         context["guide"] = build_guide(request, obj, form, formsets)
@@ -1362,6 +1466,17 @@ class ProductAdmin(
         # The storefront's cap, before the trigram fallback runs on it.
         matches = Product.objects.search(search_term.strip()[:100]).values("pk")
         return queryset.filter(pk__in=matches), False
+
+    def palette_search_result(
+        self, request: HttpRequest, obj: Product, kind: str
+    ) -> PanelSearchResult:
+        """The state tells a draft from the product of the same name that is on sale."""
+        return PanelSearchResult(
+            title=obj.name,
+            description=f"{kind}{_('، ')}{obj.get_status_display()}",
+            link=reverse("admin:catalog_product_change", args=[obj.pk]),
+            icon="inventory_2",
+        )
 
     def formfield_for_dbfield(self, db_field: Any, request: HttpRequest, **kwargs: Any) -> Any:
         if db_field.name == "sources":
@@ -1401,8 +1516,23 @@ class ProductAdmin(
         for plan in saved:
             warn_if_below_cost(request, plan)
 
+    def save_model(self, request: HttpRequest, obj: Product, form: Any, change: bool) -> None:
+        from apps.catalog import supplier_watch_admin
+
+        form.confirmed_links = (
+            supplier_watch_admin.confirmed_links(request, plan__product_id=obj.pk) if change else []
+        )
+        super().save_model(request, obj, form, change)
+
     def save_related(self, request: HttpRequest, form: Any, formsets: Any, change: bool) -> None:
         super().save_related(request, form, formsets, change)
+        from apps.catalog import supplier_watch_admin
+
+        supplier_watch_admin.warn_of_lost_confirmations(request, form.confirmed_links)
+        if change and "status" in form.changed_data:
+            request.product_saved = self._moved(  # type: ignore[attr-defined]
+                form.instance, was=form.initial.get("status")
+            )
         product_id = getattr(form.instance, "pk", None)
         if product_id is not None:
             from functools import partial
@@ -1423,7 +1553,7 @@ class BannerForm(forms.ModelForm):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        name_split_datetimes(self, "starts_at", "ends_at")
+        ends_the_day(self, "ends_at")
         # What the upload checks demand, said before the file is chosen. The
         # model's own help_text stays, so a field's second sentence is kept.
         for name in ("phone_image", "desktop_image"):
@@ -1454,6 +1584,7 @@ class BannerAdmin(BannerDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmForm
         "در هر جا فقط یک بنر دیده می‌شود. اگر زمان دو بنر روی هم بیفتد، بنری دیده می‌شود که دیرتر "
         "شروع شده است."
     )
+    list_note_is_fact = True
     empty_text = _("بنر پیامی کوتاه با تصویر و لینک است که در صفحه‌ی اول فروشگاه دیده می‌شود.")
     readonly_fields = ("art_preview",)
     fieldsets = (
@@ -1528,7 +1659,7 @@ class BannerAdmin(BannerDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmForm
         tones = ("progress", "done", "attention", "closed")
         return pill(tones[cast(Any, obj).banner_status], self.schedule_status(obj))
 
-    # Read like every other moment in the panel; the form's date boxes stay Gregorian.
+    # Read like every other moment in the panel.
     @admin.display(description=_("شروع نمایش"), ordering="starts_at")
     def starts(self, obj: Banner) -> str:
         return self.moment(obj.starts_at)
@@ -1563,7 +1694,12 @@ class BannerAdmin(BannerDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmForm
 
 @admin.register(Plan)
 class PlanAdmin(
-    PlanDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmFormMixin, PreviewAdminMixin
+    ReadableHistoryMixin,
+    PlanDeleteMixin,
+    ListPageMixin,
+    ReturnToAdminMixin,
+    CalmFormMixin,
+    PreviewAdminMixin,
 ):
     """Prices, stock and availability across the catalogue."""
 
@@ -1580,7 +1716,7 @@ class PlanAdmin(
         (
             _("قیمت تخفیفی"),
             {
-                "fields": [("promo_price", "promo_starts_at", "promo_ends_at")],
+                "fields": ["promo_price", ("promo_starts_at", "promo_ends_at")],
                 "classes": ["section-promo"],
             },
         ),
@@ -1615,16 +1751,52 @@ class PlanAdmin(
     empty_text = _("هر پلن در صفحه‌ی محصول خودش ساخته می‌شود و بعد اینجا دیده می‌شود.")
     actions = ["confirm_prices"]
     search_fields = ["title"]
+    search_help_text = _("نام محصول یا پلن")
     list_select_related = ["product"]
-    list_fullwidth = True
     ordering = ["product__name", "sort_order"]
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         # A plan with no product is meaningless; it is added on the product.
         return False
 
+    def add_view(
+        self,
+        request: HttpRequest,
+        form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        # An old address: the refusal told the manager to ask the manager for access.
+        if self.admin_site.get_model_admin(Product).has_view_or_change_permission(request):
+            messages.info(request, gettext("پلن جدید را در صفحه‌ی محصول اضافه کنید."))
+            return HttpResponseRedirect(reverse("admin:catalog_product_changelist"))
+        return super().add_view(request, form_url, extra_context)
+
+    def palette_search_result(
+        self, request: HttpRequest, obj: Plan, kind: str
+    ) -> PanelSearchResult:
+        """The price tells two plans of one length apart in the panel's search."""
+        return PanelSearchResult(
+            title=str(obj),
+            description=f"{kind}{_('، ')}{panel_toman(obj.sale_price)}",
+            link=reverse("admin:catalog_plan_change", args=[obj.pk]),
+            icon="sell",
+        )
+
+    def get_fieldsets(self, request: HttpRequest, obj: Plan | None = None) -> Any:
+        fieldsets = super().get_fieldsets(request, obj)
+        # The add form needs the cost from whoever may only add.
+        may_edit = (
+            self.has_add_permission(request)
+            if obj is None
+            else self.has_change_permission(request, obj)
+        )
+        return readable_plan_fieldsets(fieldsets, request, may_edit=may_edit)
+
     def get_list_display(self, request: HttpRequest) -> Any:
         columns = [*super().get_list_display(request)]
+        if not self.has_change_permission(request):
+            # The profit is the cost said another way.
+            columns.remove("margin")
         if request.user.is_superuser:
             columns.insert(-1, supply_column(plan_supply, request))
         return columns
@@ -1710,13 +1882,20 @@ class PlanAdmin(
         """
         price = obj.effective_price
         if price <= 0:
-            return "—"
+            if obj.cost_price <= 0:
+                return NOTHING
+            # No share: there is no price to take it of.
+            return format_html(
+                '<span class="panel-loss">{} {}</span>',
+                gettext("ضرر"),
+                panel_toman(obj.cost_price),
+            )
         profit = price - obj.cost_price
         share = to_panel_digits(round(abs(profit) / price * 100))
         figure = f"{panel_toman(abs(profit), with_unit=False)} {_('تومان')}"
         if profit < 0:
             return format_html(
-                '<span class="panel-loss">{} {} ({}٪)</span>', gettext("زیان"), figure, share
+                '<span class="panel-loss">{} {} ({}٪)</span>', gettext("ضرر"), figure, share
             )
         return format_html('<span class="panel-amount">{}</span> ({}٪)', figure, share)
 
@@ -1738,7 +1917,11 @@ class PlanAdmin(
         return message
 
     def save_model(self, request: HttpRequest, obj: Plan, form: Any, change: bool) -> None:
+        from apps.catalog import supplier_watch_admin
+
+        confirmed = supplier_watch_admin.confirmed_links(request, plan_id=obj.pk) if change else []
         super().save_model(request, obj, form, change)
+        supplier_watch_admin.warn_of_lost_confirmations(request, confirmed)
         if change and (changes := price_changes(form)):
             # The product's history, where the plan's price is read from.
             with translation.override(None):

@@ -12,7 +12,7 @@ buttons with their own names. The full list of rows waits under a press.
 <section class="delete-page" aria-labelledby="delete-title">
   {% if perms_lacking %}
     <h2 id="delete-title">{% blocktranslate with name=object %}حساب شما اجازه‌ی حذف «{{ name }}» را ندارد{% endblocktranslate %}</h2>
-    <p>{% translate "این موردها هم با آن حذف می‌شود و دسترسی حذفشان به حساب شما داده نشده است:" %}</p>
+    <p>{% translate "این موارد هم با آن حذف می‌شود و دسترسی حذفشان به حساب شما داده نشده است:" %}</p>
     <ul class="delete-page__list">{% for item in perms_lacking %}<li>{{ item }}</li>{% endfor %}</ul>
     <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت" %}</a></p>
   {% elif protected %}
@@ -22,7 +22,7 @@ buttons with their own names. The full list of rows waits under a press.
       {% if blocked.url %}<a class="order-input-action order-input-primary" href="{{ blocked.url }}">{{ blocked.label }}</a>{% endif %}
       <a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت" %}</a>
     </p>
-    <details class="delete-page__all"><summary>{% translate "موردهای وابسته" %}</summary><ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul></details>
+    <details class="delete-page__all"><summary>{% translate "موارد وابسته" %}</summary><ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul></details>
   {% else %}
     <h2 id="delete-title">{% blocktranslate with name=object kind=object_name %}{{ kind }} «{{ name }}» حذف شود؟{% endblocktranslate %}</h2>
     <ul class="delete-page__losses">{% for loss in losses %}<li>{{ loss }}</li>{% endfor %}</ul>
@@ -36,7 +36,7 @@ buttons with their own names. The full list of rows waits under a press.
       <button type="submit" class="order-input-action delete-page__confirm">{% blocktranslate with kind=object_name %}حذف {{ kind }}{% endblocktranslate %}</button>
       <a class="order-input-action" href="{{ back.url }}">{% translate "انصراف" %}</a>
     </form>
-    <details class="delete-page__all"><summary>{% translate "فهرست کامل موردهایی که حذف می‌شود" %}</summary><ul class="delete-page__list">{{ deleted_objects|unordered_list }}</ul></details>
+    <details class="delete-page__all"><summary>{% translate "فهرست کامل موارد حذف" %}</summary><ul class="delete-page__list">{{ deleted_objects|unordered_list }}</ul></details>
   {% endif %}
 </section>
 {% endblock %}

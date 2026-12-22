@@ -8,15 +8,15 @@ round. One arrow shows the direction; aria-sort says it.
 
 <thead>
     <tr>
-        {% if cl.model_admin.ordering_field %}<th></th>{% endif %}
-        {% if cl.model_admin.list_sections|length > 0 %}<th></th>{% endif %}
+        {% if cl.can_reorder %}<th></th>{% endif %}
 
         {% for header in result_headers %}
             <th class="align-middle font-semibold py-2 text-left text-important whitespace-nowrap {{ header.class_attrib }} {% if "action-toggle" in header.text and forloop.counter == 1 %}pl-3 w-px{% else %}px-3{% endif %}" scope="col"{% if header.sortable and header.sort_priority == 1 %} aria-sort="{% if header.ascending %}ascending{% else %}descending{% endif %}"{% endif %}>
                 {% if header.sortable %}
                     <a class="panel-sort" href="{% sort_address cl header %}">{{ header.text|capfirst }}{% if header.sort_priority == 1 %}<span class="material-symbols-outlined" aria-hidden="true">{% if header.ascending %}arrow_upward{% else %}arrow_downward{% endif %}</span>{% endif %}</a>
                 {% elif "action-toggle" in header.text and forloop.counter == 1 %}
-                    <label class="flex flex-row items-center gap-2">{{ header.text|capfirst }}</label>
+                    {# Where the rows stand without their heads, this one stays and says what it ticks (admin-lists.css). #}
+                    <label class="list-select-all">{{ header.text|capfirst }}<span>{% translate "انتخاب همه‌ی این صفحه" %}</span></label>
                 {% else %}
                     <span>{{ header.text|capfirst }}</span>
                 {% endif %}

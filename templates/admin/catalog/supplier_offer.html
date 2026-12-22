@@ -5,7 +5,7 @@
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page">
   {% if plan_bar %}{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}{% endif %}
-  <p class="supply-back"><a href="{{ list_url }}">{% translate "برگشت به پیشنهادها" %}</a></p>
+  <p class="supply-back"><a href="{{ list_url }}">{% translate "بازگشت به پیشنهادها" %}</a></p>
   <section class="offer-page" aria-labelledby="offer-page-title">
     <h2 id="offer-page-title" dir="auto">{{ offer.name }}</h2>
     <ul class="offer__facts">
@@ -20,7 +20,7 @@
       {% if offer.estimated_toman_display %}<span>{{ offer.estimated_toman_display }}</span>{% endif %}
       {% if offer.is_listed %}<span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{{ offer.available|panel_count }} {% translate "موجود" %}{% else %}{{ offer.stock_label }}{% endif %}</span>{% endif %}
     </p>
-    <div class="offer-panel">{% include "admin/catalog/_offer_body.html" %}</div>
+    <div class="offer-panel">{% include "admin/catalog/_offer_body.html" with level=3 %}</div>
   </section>
 </div>
 {% endblock %}

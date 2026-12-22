@@ -13,10 +13,11 @@ from django.utils import timezone, translation
 from apps.accounts.models import User
 from apps.orders import panel_steps
 from apps.orders.models import OrderItem
-from apps.orders.services import cancel_unpaid_order
+from apps.orders.services import OrderLine, cancel_unpaid_order, request_input
 from apps.orders.tests.test_delivery import deliver, queued
+from apps.orders.tests.test_input_clock import act, purchase
 from apps.orders.tests.test_input_clock import operator as operator
-from apps.orders.tests.test_paid_cancellation import cancel
+from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.orders.tests.test_queue_admin import listing, make_order
 from apps.orders.tests.test_replacement import claim
 
@@ -190,3 +191,86 @@ def test_an_empty_tab_says_why_and_where_the_other_orders_are(client, operator, 
     empty = body.split('<section class="order-queue-empty">', 1)[1].split("</section>", 1)[0]
     assert "سفارشی در صف تحویل نیست." in empty
     assert 'href="?tab=waiting"' in empty and "منتظر اطلاعات مشتری (۱)" in empty
+
+
+def cancelled_beside(buyer, plan, operator):
+    """A paid order of two products: the first still to deliver, the second owed back."""
+    plan.telegram_required, plan.input_type, plan.max_quantity = False, "none", 2
+    plan.save()
+    order, items = paid_order(buyer, operator, [OrderLine(plan, 2)])
+    cancel(items[1], operator)
+    return order, items
+
+
+@pytest.mark.parametrize("other", ["queued", "claimed"])
+def test_an_owed_refund_can_be_recorded_while_another_product_comes_first(
+    client, operator, buyer, plan, other
+):
+    client.force_login(operator)
+    order, items = cancelled_beside(buyer, plan, operator)
+    if other == "claimed":
+        deliver(items[0], operator)
+        claim(items[0], operator)
+    refund = reverse("admin:orders_order_execute_refunds", args=[order.pk])
+    body = client.get(order_page(order)).content.decode()
+    # The page is about the delivery; the money has its own button beside the refund.
+    first = body.split('<section class="order-now"', 1)[1].split("</section>", 1)[0]
+    assert refund not in first
+    money = body.split('id="order-money-title"', 1)[1].split("</section>", 1)[0]
+    assert re.search(rf'href="{refund}[^"]*"[^>]*>ثبت واریز بازپرداخت<', money)
+    assert body.count(f'href="{refund}') == 1
+
+
+def test_an_owed_refund_that_comes_first_has_one_control(client, operator, buyer, plan):
+    client.force_login(operator)
+    order, items = cancelled_beside(buyer, plan, operator)
+    deliver(items[0], operator)
+    refund = reverse("admin:orders_order_execute_refunds", args=[order.pk])
+    assert refund in first_section(client, order)
+    assert client.get(order_page(order)).content.decode().count(f'href="{refund}') == 1
+
+
+def test_a_tab_of_one_errand_offers_that_errand(client, operator, buyer, plan):
+    client.force_login(operator)
+    order, items = cancelled_beside(buyer, plan, operator)
+
+    def button(tab):
+        body = client.get(listing(), {"tab": tab}).content.decode()
+        found = re.search(r'order-row-action" href="([^"?]+)[^"]*">([^<]+)<', body)
+        assert found is not None
+        return found.groups()
+
+    refund = reverse("admin:orders_order_execute_refunds", args=[order.pk])
+    work = reverse("admin:orders_order_deliver", args=[order.pk, items[0].pk])
+    assert button("refunds") == (refund, "ثبت واریز")
+    # Everywhere else the order's own first step stands.
+    assert button("queued")[0] == button("all")[0] == work
+
+
+def test_the_next_order_does_not_lead_back_to_another_customer(client, operator, buyer, plan):
+    client.force_login(operator)
+    now = timezone.now()
+    opened = make_order(buyer, plan, due_at=now + timedelta(hours=1))
+    make_order(buyer, plan, due_at=now + timedelta(hours=9))
+
+    def way_back(came_from):
+        page = client.get(order_page(opened), {"return_to": came_from})
+        return parse_qs(urlsplit(page.context["next_order"]["url"]).query)["return_to"]
+
+    queue = f"{listing()}?tab=queued"
+    customer = reverse("admin:accounts_user_change", args=[buyer.pk])
+    assert way_back(customer) == way_back(f"{listing()}?q=1007") == [queue]
+    # A queue being worked through keeps its own page and order.
+    assert way_back(f"{queue}&p=1") == [f"{queue}&p=1"]
+
+
+def test_the_waiting_step_names_the_way_the_customer_can_answer(client, operator, buyer, plan):
+    client.force_login(operator)
+    order, item = purchase(buyer, plan, operator, telegram=False, kind="email")
+    act(request_input, item, operator)
+    text = first_section(client, order)
+    assert "مشتری می‌تواند اطلاعات فعال‌سازی را در صفحه‌ی سفارشش وارد کند" in text
+    # The customer has no such form when the plan is activated over Telegram.
+    order, _ = purchase(buyer, plan, operator, telegram=True, kind="email")
+    text = first_section(client, order)
+    assert "در صفحه‌ی سفارشش وارد کند" not in text and "تلگرام" in text

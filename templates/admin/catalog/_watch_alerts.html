@@ -1,9 +1,9 @@
 {% load i18n fa %}
 {% comment %}Alerts the automatic check has raised, and whether each reached Telegram.{% endcomment %}
-<details class="supply-fold" id="watch-alerts"{% if alerts_open %} open{% endif %}>
+<details class="panel-fold" id="watch-alerts"{% if alerts_open %} open{% endif %}>
   <summary>
     <h2 id="watch-alerts-heading">{% translate "هشدارها" %}</h2>
-    <span>{% if unread_alerts %}{% blocktranslate with count=unread_alerts|panel_digits %}{{ count }} بررسی‌نشده{% endblocktranslate %}{% else %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% endif %}</span>
+    <span class="panel-fold__state">{% if unread_alerts %}{% blocktranslate with count=unread_alerts|panel_digits %}{{ count }} بررسی‌نشده{% endblocktranslate %}{% else %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% endif %}</span>
   </summary>
   <div class="supply-fold__body">
     <nav class="order-queue-tabs" aria-label='{% translate "نمایش هشدارها" %}'>
@@ -21,7 +21,7 @@
                 {% if entry.is_urgent %}<li class="offer__fact--limit">{{ entry.severity_label }}</li>{% endif %}
                 <li>{% translate "تلگرام" %}: {{ entry.status_label }}{% if entry.alert.total_attempts > 1 %} ({% blocktranslate with count=entry.alert.total_attempts|panel_digits %}{{ count }} تلاش{% endblocktranslate %}){% endif %}</li>
                 {% if entry.alert.delivery_uncertain %}<li class="offer__fact--limit">{% translate "تأیید ارسال قبلی نامطمئن" %}</li>{% endif %}
-                {% if entry.alert.last_error %}<li><bdi dir="ltr">{{ entry.alert.last_error }}</bdi></li>{% endif %}
+                {% if entry.alert.last_error and entry.alert.last_error != "telegram_not_configured" %}<li>{% translate "کد خطا" %}: <bdi dir="ltr">{{ entry.alert.last_error }}</bdi></li>{% endif %}
                 {% if entry.alert.acknowledged_at %}<li>{% translate "بررسی‌شده" %}</li>{% endif %}
               </ul>
             </div>
@@ -38,7 +38,7 @@
                 <form method="post" action="{{ entry.ack_url }}">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ alerts_list_url }}">
-                  <button type="submit" class="supplier-link-btn">{% translate "بررسی شد" %}</button>
+                  <button type="submit" class="supplier-link-btn">{% translate "ثبت به‌عنوان بررسی‌شده" %}<span class="sr-only">: {{ entry.title }}</span></button>
                 </form>
               {% endif %}
             </div>
@@ -46,7 +46,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. وقتی بررسی خودکار روشن باشد، تغییر قیمت و ناموجود شدن پیشنهادهای وصل‌شده اینجا ثبت می‌شود." %}{% endif %}</p>
+      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. وقتی بررسی خودکار روشن باشد، تغییر قیمت و ناموجود شدن پیشنهادهای متصل اینجا ثبت می‌شود." %}{% endif %}</p>
     {% endif %}
     {% if alerts_page.has_other_pages %}
       <nav class="supplier-pagination" aria-label='{% translate "صفحه‌بندی هشدارها" %}'>

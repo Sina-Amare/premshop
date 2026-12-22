@@ -1,0 +1,4 @@
+{% load i18n %}{% comment %}
+One box and the button that fills it (static/js/panel-date.js). The button is drawn only where
+that script runs; without it the box is typed in.
+{% endcomment %}<span class="date-box"><input type="{{ widget.type }}" name="{{ widget.name }}"{% if widget.value is not None %} value="{{ widget.value }}"{% endif %}{{ widget.flat_attrs }}><button type="button" class="date-box__open" data-box-open aria-haspopup="dialog" aria-expanded="false">{{ widget.opener }}{% if widget.box_name %}<span class="sr-only">{% translate "،" %} {{ widget.box_name }}</span>{% endif %}</button></span>

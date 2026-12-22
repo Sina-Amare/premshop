@@ -117,6 +117,138 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // The rate opens over the list on a wide screen, so it goes away the ways a menu does.
+  // A rate that was typed and not saved is never thrown away by a press beside the box.
+  const rateBox = document.querySelector('details[data-supply-rate]');
+  if (rateBox && rateInput) {
+    const floats = window.matchMedia('(min-width: 768px)');
+    const closeIfUntouched = () => {
+      if (
+        rateBox.open &&
+        floats.matches &&
+        rateInput.value === rateInput.defaultValue &&
+        !rateInput.hasAttribute('aria-invalid')
+      ) {
+        rateBox.open = false;
+      }
+    };
+    rateBox.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !rateBox.open) return;
+      event.preventDefault();
+      if (rateInput.value !== rateInput.defaultValue) {
+        rateInput.value = rateInput.defaultValue;
+        rateInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      rateBox.open = false;
+      rateBox.querySelector('summary').focus();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!rateBox.contains(event.target)) closeIfUntouched();
+    });
+    rateBox.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !rateBox.contains(event.relatedTarget)) closeIfUntouched();
+    });
+  }
+
+  // Filters that apply as soon as one is chosen; the button is for a typed word and for a
+  // page without this script. The box that finds a supplier in the list filters nothing.
+  const FILTER_IN_USE = 'supply-filter-in-use';
+  for (const form of document.querySelectorAll('form[data-apply-on-change]')) {
+    // An arrow key changes a list one choice at a time, so it applies when the list is left.
+    let stepping = null;
+    form.addEventListener('keydown', (event) => {
+      if (event.target.tagName === 'SELECT' && event.key !== 'Tab') stepping = event.target;
+    });
+    form.addEventListener('pointerdown', () => {
+      stepping = null;
+    });
+    let waiting = false;
+    form.addEventListener('change', (event) => {
+      if (event.target.type === 'search' || event.target.closest('[data-supplier-picker]')) return;
+      if (event.target === stepping) waiting = true;
+      else form.requestSubmit();
+    });
+    form.addEventListener('focusout', () => {
+      // By then the next field has the focus, and the page that follows gives it back.
+      if (waiting) window.setTimeout(() => form.requestSubmit(), 0);
+      waiting = false;
+    });
+    const inUse = window.sessionStorage.getItem(FILTER_IN_USE);
+    window.sessionStorage.removeItem(FILTER_IN_USE);
+    if (inUse) form.querySelector(`[name="${CSS.escape(inUse)}"]`)?.focus({ preventScroll: true });
+    // Several suppliers are ticked one after another, so they apply when their list closes.
+    const picker = form.querySelector('[data-supplier-picker]');
+    let picked = false;
+    picker?.addEventListener('change', (event) => {
+      if (event.target.type !== 'search') picked = true;
+    });
+    picker?.addEventListener('toggle', () => {
+      if (!picker.open && picked) form.requestSubmit();
+    });
+    form.addEventListener('submit', () => {
+      const field = document.activeElement;
+      if (form.contains(field) && field.name) {
+        window.sessionStorage.setItem(FILTER_IN_USE, field.name);
+      }
+      // An address says only what was chosen.
+      for (const field of form.elements) {
+        const isUnset = field.tagName === 'SELECT' ? field.value === 'all' : field.value === '';
+        if (field.name && isUnset) field.disabled = true;
+      }
+    });
+    // Coming back to this page finds it as it was left, with those fields still off.
+    window.addEventListener('pageshow', () => {
+      for (const field of form.elements) field.disabled = false;
+    });
+  }
+
+  // Anything a reload would take from the operator: an open offer, an action on its way, the
+  // rate's box, a field with something typed in it.
+  const workInProgress = (scope) => {
+    if (scope.querySelector('[data-offer][data-open], [data-offer][aria-busy="true"]')) return true;
+    if (scope.querySelector('details[data-supply-rate][open]')) return true;
+    return [...scope.querySelectorAll('input, textarea, select')].some((field) => {
+      if (field === document.activeElement) return true;
+      if (field.closest('[data-offer-filters], [data-dir-form]') || field.type === 'hidden') {
+        return false;
+      }
+      if (!field.getClientRects().length) return false;
+      if (field.type === 'file') return field.files.length > 0;
+      if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
+      if (field.tagName === 'SELECT') {
+        const first = [...field.options].find((option) => option.defaultSelected);
+        return field.value !== (first || field.options[0])?.value;
+      }
+      return field.value !== field.defaultValue;
+    });
+  };
+
+  // The refresh is over. The page shows the new list by itself, unless that would take away
+  // what the operator is in the middle of: then the new list is one press away.
+  const showFreshList = (scope, banner) => {
+    const show = () => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('batch')) {
+        url.searchParams.delete('batch');
+        window.location.replace(url.toString());
+      } else {
+        window.location.reload();
+      }
+    };
+    const button = scope.querySelector('[data-supplier-show-fresh]');
+    if (!button || !workInProgress(scope)) {
+      show();
+      return;
+    }
+    if (banner) {
+      banner.hidden = false;
+      banner.dataset.tone = 'done';
+      banner.textContent = i18n.refreshDoneMessage || '';
+    }
+    button.hidden = false;
+    button.addEventListener('click', show, { once: true });
+  };
+
   // Click-to-select always works (including LAN HTTP); clipboard button activates only when available.
   const canCopy =
     typeof navigator !== 'undefined' &&
@@ -277,13 +409,7 @@ document.addEventListener('DOMContentLoaded', () => {
         activeController.abort();
         activeController = null;
       }
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('batch')) {
-        url.searchParams.delete('batch');
-        window.location.replace(url.toString());
-      } else {
-        window.location.reload();
-      }
+      showFreshList(pollingRoot, jobBanner);
     };
 
     const handlePollError = () => {
@@ -554,7 +680,10 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch {
         // Ignore history API restrictions.
       }
-      for (const nextInput of dirRoot.querySelectorAll('form.supplier-refresh-form input[name="next"]')) {
+      // The rate leads back here too, to the list as it is filtered now.
+      for (const nextInput of dirRoot.querySelectorAll(
+        'form.supplier-refresh-form input[name="next"], input[data-list-url]',
+      )) {
         nextInput.value = nextUrl;
       }
       for (const link of statusLinks) {
@@ -959,13 +1088,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const finishBatchTracking = () => {
       stopDirPoll();
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('batch')) {
-        url.searchParams.delete('batch');
-        window.location.replace(url.toString());
-      } else {
-        window.location.reload();
-      }
+      showFreshList(dirRoot, jobBanner);
     };
 
     const isStaleForTrackedJob = (supplierKey, sup) => {

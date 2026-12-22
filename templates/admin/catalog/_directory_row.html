@@ -22,13 +22,16 @@
       {% endif %}
       <div>
         <a href="{{ sup.detail_url }}"><bdi>{{ sup.label }}</bdi></a>
-        <ul class="offer__facts">
-          {% if sup.handle %}<li><bdi dir="ltr">{{ sup.handle }}</bdi></li>{% endif %}
-          {% if sup.external_id %}<li><bdi dir="ltr">{{ sup.external_id }}</bdi></li>{% endif %}
-          <li>{{ sup.kind_label }}</li>
-          {% if sup.api_connected %}<li>{{ sup.catalog_mode_label }}</li>{% endif %}
-        </ul>
-        {% if sup.notes %}<p class="supplier-cell__notes" dir="auto">{{ sup.notes }}</p>{% endif %}
+        <details class="supplier-more">
+          <summary><span class="sr-only">{% translate "جزئیات" %}: {{ sup.label }}</span></summary>
+          <ul class="offer__facts">
+            {% if sup.handle %}<li><bdi dir="ltr">{{ sup.handle }}</bdi></li>{% endif %}
+            {% if sup.external_id %}<li><bdi dir="ltr">{{ sup.external_id }}</bdi></li>{% endif %}
+            <li>{{ sup.kind_label }}</li>
+            {% if sup.api_connected %}<li>{{ sup.catalog_mode_label }}</li>{% endif %}
+          </ul>
+          {% if sup.notes %}<p class="supplier-cell__notes" dir="auto">{{ sup.notes }}</p>{% endif %}
+        </details>
       </div>
     </div>
   </th>
@@ -49,7 +52,7 @@
     <span class="supply-table__label">{% translate "پیشنهاد موجود" %}</span>
     <span class="supply-table__figure" data-supplier-items-cell>{% if sup.item_count %}{% blocktranslate with available=sup.available_count|panel_digits total=sup.item_count|panel_digits %}{{ available }} از {{ total }}{% endblocktranslate %}{% else %}{% translate "بدون پیشنهاد" %}{% endif %}</span>
   </td>
-  <td>
+  <td class="supply-table__wallet">
     <span class="supply-table__label">{% translate "کیف پول" %}</span>
     <span data-supplier-wallet-cell>
       {% if sup.wallet_balance_display %}<bdi dir="ltr">{{ sup.wallet_balance_display }}</bdi>{% endif %}
@@ -64,7 +67,7 @@
   </td>
   <td class="supply-table__action">
     <div class="supply-table__buttons" data-supplier-actions>
-      <a href="{{ sup.detail_url }}" class="supplier-btn supplier-btn--secondary">{% if sup.item_count %}{% translate "دیدن پیشنهادها" %}{% else %}{% translate "صفحه‌ی تأمین‌کننده" %}{% endif %}<span class="sr-only">: {{ sup.label }}</span></a>
+      <a href="{{ sup.detail_url }}" class="supplier-btn supplier-btn--secondary">{% if sup.item_count %}{% translate "مشاهده‌ی پیشنهادها" %}{% else %}{% translate "صفحه‌ی تأمین‌کننده" %}{% endif %}<span class="sr-only">: {{ sup.label }}</span></a>
       {% if sup.api_connected %}
         <a href="{{ sup.drop_review_url }}" class="supplier-link-btn" data-supplier-drop-link{% if sup.next_action_kind != "drop_review" %} hidden{% endif %}>{% translate "بررسی و تأیید کاهش" %}</a>
         <form method="post" action="{{ sup.refresh_one_url }}" class="supplier-refresh-form" data-supplier-retry-form data-supplier-key="{{ sup.key }}"{% if sup.next_action_kind == "drop_review" %} hidden{% endif %}>

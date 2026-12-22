@@ -1,8 +1,7 @@
 {% load i18n fa %}
 {% comment %}Several suppliers at once, found by typing. The boxes are part of the form around them.{% endcomment %}
-<details class="supplier-picker" data-supplier-picker>
+<details class="panel-fold panel-fold--inline supplier-picker" data-supplier-picker>
   <summary class="supplier-picker__summary">
-    <span class="material-symbols-outlined" aria-hidden="true">storefront</span>
     {% translate "تأمین‌کننده‌ها" %}:
     <span class="supplier-picker__badge" data-picker-count>{% if selected_count %}{% blocktranslate with count=selected_count|panel_digits %}{{ count }} انتخاب‌شده{% endblocktranslate %}{% else %}{% translate "همه" %}{% endif %}</span>
   </summary>

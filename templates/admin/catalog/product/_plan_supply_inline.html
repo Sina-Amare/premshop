@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}One plan's suppliers, on the product form and the plan form. Every link comes back to that form.{% endcomment %}
 {% if unsaved %}
-  <p class="plan-supply__empty">{% translate "پس از ذخیره‌ی این پلن می‌توانید تأمین‌کننده به آن وصل کنید." %}</p>
+  <p class="plan-supply__empty">{% translate "پس از ذخیره‌ی این پلن می‌توانید یک تأمین‌کننده به آن متصل کنید." %}</p>
 {% elif summary.has_links %}
   <ul class="plan-supply__links">
     {% for lnk in summary.links %}
@@ -15,14 +15,16 @@
     {% endfor %}
   </ul>
   <p class="plan-supply__foot">
-    {% if summary.estimated_cost_display %}<span>{% translate "هزینه‌ی تخمینی" %}: <strong>{{ summary.estimated_cost_display }}</strong></span>{% endif %}
-    {% if summary.margin_toman_display %}<span{% if summary.margin_is_loss %} class="panel-loss"{% endif %}>{% if summary.margin_is_loss %}{% translate "زیان پیش از کد تخفیف" %}{% else %}{% translate "سود پیش از کد تخفیف" %}{% endif %}: <strong>{{ summary.margin_toman_display }}</strong></span>{% endif %}
+    {% if summary.cost_is_known %}<span>{% translate "قیمت تأمین تخمینی" %}: <strong>{{ summary.cost_display }}</strong></span>{% endif %}
+    {% if summary.margin_display %}<span{% if summary.margin_is_loss %} class="panel-loss"{% endif %}>{% if summary.margin_is_loss %}{% translate "ضرر پیش از کد تخفیف" %}{% else %}{% translate "سود پیش از کد تخفیف" %}{% endif %}: <strong>{{ summary.margin_display }}</strong></span>
+    {% else %}<span>{% translate "سود حساب نشده" %}</span>{% endif %}
+    {% if summary.margin_note %}<span class="plan-supply__note">{{ summary.margin_note }}</span>{% endif %}
     <a href="{{ summary.plan_watch_url }}" class="supplier-link-btn">{% translate "مدیریت تأمین و قیمت" %}</a>
     <a href="{{ summary.choose_url }}" class="supplier-link-btn">{% translate "افزودن جایگزین" %}</a>
   </p>
 {% else %}
   <p class="plan-supply__foot">
-    <span class="plan-supply__empty">{% translate "هنوز هیچ تأمین‌کننده‌ای به این پلن وصل نشده است." %}</span>
+    <span class="plan-supply__empty">{% translate "هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نیست." %}</span>
     <a href="{{ summary.choose_url }}" class="supplier-link-btn">{% translate "انتخاب تأمین‌کننده" %}</a>
   </p>
 {% endif %}

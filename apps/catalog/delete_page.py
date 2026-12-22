@@ -50,7 +50,7 @@ class DeletePageMixin(ModelAdmin):
         return None
 
     def delete_blocked(self, request: HttpRequest, obj: Any, blocking: int) -> Instead:
-        return Instead(gettext("موردهای زیر به آن وابسته است و باید بماند."))
+        return Instead(gettext("موارد زیر به آن وابسته است و باید بماند."))
 
     def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> HttpResponse:
         obj = context["object"]

@@ -58,7 +58,7 @@ msgid "Clear selection"
 msgstr "برداشتن انتخاب"
 
 msgid "Click here to select the objects across all pages"
-msgstr "انتخاب همه‌ی موردها در همه‌ی صفحه‌ها"
+msgstr "انتخاب همه‌ی موارد در همه‌ی صفحه‌ها"
 
 msgid "Click to cancel"
 msgstr "برای لغو کلیک کنید"
@@ -136,7 +136,7 @@ msgid "Nothing matched your search"
 msgstr "چیزی پیدا نکردیم"
 
 msgid "Objects"
-msgstr "موردها"
+msgstr "موارد"
 
 msgid "Old password"
 msgstr "رمز عبور فعلی"
@@ -385,7 +385,7 @@ msgid "Reset my password"
 msgstr "بازنشانی رمز عبور من"
 
 msgid "Select all objects on this page for an action"
-msgstr "انتخاب همه‌ی موردهای این صفحه"
+msgstr "انتخاب همه‌ی موارد این صفحه"
 
 msgid "Your password has been set.  You may go ahead and log in now."
 msgstr "رمز عبورتان ثبت شد. حالا می‌توانید وارد شوید."
@@ -728,7 +728,7 @@ msgid "Successfully deleted %(count)d %(items)s."
 msgstr "%(count)d مورد از %(items)s حذف شد."
 
 msgid "Items must be selected in order to perform actions on them. No items have been changed."
-msgstr "اول موردهایی را که می‌خواهید انتخاب کنید. چیزی تغییر نکرد."
+msgstr "اول مواردی را که می‌خواهید انتخاب کنید. چیزی تغییر نکرد."
 
 msgid "No action selected."
 msgstr "کاری انتخاب نکرده‌اید."

@@ -2,11 +2,11 @@
 {% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
 {% block content %}
 <div class="order-page">
-<section class="order-now order-now--plain" aria-labelledby="support-lookup-title">
+<section class="order-now order-now--plain" aria-labelledby="support-lookup-title"{% if request.method == "POST" %} data-posted{% endif %}>
   <h2 id="support-lookup-title">{% translate "جستجوی شناسه‌ی پشتیبانی" %}</h2>
   <p class="order-now__text">{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود." %}</p>
   <form method="post" class="order-payment-form order-inline-form" novalidate>{% csrf_token %}
-    <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus{% if outcome == "invalid" or outcome == "missing" %} aria-describedby="support-outcome"{% endif %}></div>
+    <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus data-focus-on-load{% if outcome == "invalid" or outcome == "missing" %} aria-describedby="support-outcome"{% endif %}></div>
     <button type="submit" class="order-input-action order-input-primary">{% translate "پیدا کردن سفارش" %}</button>
   </form>
   {% if outcome == "invalid" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
@@ -20,7 +20,7 @@
 <section class="order-section order-found" aria-labelledby="support-order-title">
   <h2 id="support-order-title">{% translate "سفارش" %} {{ order.order_number|panel_digits }}</h2>
   {% for line in lines %}<div class="order-product">
-    <header><h3><bdi>{{ line.product }}</bdi>، <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}</p></header>
+    <header><h3><bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}</p></header>
   </div>{% endfor %}
   <dl class="order-facts order-facts--wide">
     <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ placed }}</dd></div>

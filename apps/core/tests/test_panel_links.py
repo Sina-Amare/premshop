@@ -21,6 +21,9 @@ OFFERS = "/admin/catalog/product/suppliers/offers/"
         "/administrator/",
         "/admin/../account/",
         "/admin/%2e%2e/account/",
+        # A browser reads a backslash in a path as a slash.
+        "/admin/\\..\\..\\account/",
+        "/admin/\\../account/",
         "/admin/\n//evil.example",
         "/admin/?q=" + "a" * 3000,
     ],
@@ -31,6 +34,11 @@ def test_a_return_address_outside_the_panel_is_refused(raw):
 
 def test_a_panel_address_keeps_its_filters_and_row():
     address = f"{OFFERS}?q=netflix&supplier=demo-store&page=2#offer-41"
+    assert safe_panel_path(address) == address
+
+
+def test_a_backslash_in_a_search_is_only_text():
+    address = f"{OFFERS}?q=a\\b"
     assert safe_panel_path(address) == address
 
 

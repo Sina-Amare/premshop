@@ -42,7 +42,10 @@ def test_banner_panel_on_phone_and_desktop(
         page.locator("#banner_form").evaluate(
             "(form) => { form.noValidate = true; form.requestSubmit(); }"
         )
-        expect(page.get_by_text("مسیر صفحه‌ی فروشگاه را با", exact=False)).to_be_visible()
+        # Under its field, and in the list at the top that leads there.
+        for place in (".field-target .errorlist", '.form-refusals a[href="#id_target"]'):
+            expect(page.locator(place)).to_be_visible()
+            expect(page.locator(place)).to_contain_text("مسیر صفحه‌ی فروشگاه را با")
         page.screenshot(path=str(tmp_path / f"banner-invalid-{width}.png"), full_page=True)
 
         label = "دیدن اشتراک‌های هوش مصنوعی و ابزارهای برنامه‌نویسی"

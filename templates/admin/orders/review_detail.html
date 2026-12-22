@@ -5,7 +5,7 @@
 <div class="order-page">
 <nav class="order-page__ways" aria-label="{% translate 'مسیر برگشت' %}">
   <a href="{{ list_url }}">{% translate "بازگشت به فهرست نظرها" %}</a>
-  <a href="{% url 'admin:orders_review_history' review.pk %}">{% translate "تاریخچه‌ی تغییرات" %}</a>
+  <a href="{% url 'admin:orders_review_history' review.pk %}">{% translate "تاریخچه" %}</a>
 </nav>
 <section class="review-detail" aria-labelledby="review-product">
   <p class="order-now__state"><span class="panel-pill" data-tone="{% if review.status == 'pending' %}attention{% elif review.status == 'published' %}done{% else %}closed{% endif %}">{{ review.get_status_display }}</span>

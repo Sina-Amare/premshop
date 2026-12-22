@@ -68,9 +68,11 @@ def of_code(code: DiscountCode) -> list[str]:
     return _sentences(facts, names)
 
 
-def of_form(cleaned: dict[str, Any]) -> list[str]:
+def of_form(cleaned: dict[str, Any], wrong: Collection[str] = ()) -> list[str]:
+    """What the typed form would do. A field in `wrong` has no value yet, which is not the same
+    as an empty one: nothing is said about it, where empty would read as «no limit»."""
     products = cleaned.get("products")
-    return _sentences(cleaned, [product.name for product in products or ()])
+    return _sentences(cleaned, [product.name for product in products or ()], wrong)
 
 
 def _products(names: Collection[str]) -> str:
@@ -100,14 +102,17 @@ def _amount(facts: dict[str, Any], names: Collection[str]) -> str:
         return gettext("%(amount)s درصد از قیمت همه‌ی محصولات کم می‌کند.") % words
     words = {"amount": panel_toman(value)}
     if selected:
-        return gettext("%(amount)s از قیمت این محصولات کم می‌کند: %(products)s.") % {
-            **words,
-            "products": _products(names),
-        }
+        # Once per order, off their sum (services._discount). «off the price of these products»
+        # read as that much off each.
+        return gettext(
+            "%(amount)s یک بار از جمع این محصولات در هر سفارش کم می‌کند: %(products)s."
+        ) % {**words, "products": _products(names)}
     return gettext("%(amount)s از جمع سفارش کم می‌کند.") % words
 
 
-def _limits(facts: dict[str, Any]) -> str:
+def _limits(facts: dict[str, Any], wrong: Collection[str]) -> str:
+    if "max_uses" in wrong or "per_user_limit" in wrong:
+        return ""
     total, each = facts.get("max_uses"), facts.get("per_user_limit")
     if total and each:
         return gettext("در کل %(total)s بار و هر مشتری حداکثر %(each)s بار استفاده می‌شود.") % {
@@ -127,12 +132,22 @@ def _limits(facts: dict[str, Any]) -> str:
     return gettext("تعداد استفاده محدود نیست.")
 
 
-def _sentences(facts: dict[str, Any], names: Collection[str]) -> list[str]:
+def _valid(facts: dict[str, Any], wrong: Collection[str]) -> str:
+    if "valid_from" in wrong or "valid_until" in wrong:
+        return ""
+    when = period(facts.get("valid_from"), facts.get("valid_until"))
+    if when:
+        return gettext("%(period)s اعتبار دارد.") % {"period": when}
+    return gettext("از همین حالا و بدون پایان اعتبار دارد.")
+
+
+def _sentences(
+    facts: dict[str, Any], names: Collection[str], wrong: Collection[str] = ()
+) -> list[str]:
     amount = _amount(facts, names)
     if not amount:
         return []
     minimum = facts.get("min_order_amount")
-    when = period(facts.get("valid_from"), facts.get("valid_until"))
     return [
         sentence
         for sentence in (
@@ -142,12 +157,8 @@ def _sentences(facts: dict[str, Any], names: Collection[str]) -> list[str]:
                 if minimum
                 else ""
             ),
-            _limits(facts),
-            (
-                gettext("%(period)s اعتبار دارد.") % {"period": when}
-                if when
-                else gettext("از همین حالا و بدون پایان اعتبار دارد.")
-            ),
+            _limits(facts, wrong),
+            _valid(facts, wrong),
             (
                 ""
                 if facts.get("is_active")

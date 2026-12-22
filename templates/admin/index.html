@@ -2,9 +2,14 @@
 {% load i18n %}
 {% comment %}
 Unfold's first page listed the same links as the sidebar. This one answers two questions for
-whoever signs in: what is waiting now, and where to do the thing they came for. Next to the
-work stand the steps left before the shop is ready (the owner's), then the shop in numbers;
-the bounded lists behind those numbers and the recent actions come after.
+whoever signs in: what is waiting now, and where to do the thing they came for. The work comes
+first, then the steps left before the shop is ready (the owner's). Beside them stand the
+frequent jobs, the shop in numbers and the recent actions; the short lists behind the numbers
+follow the work directly, so neither column waits for the other. A phone shows them in this
+order too, the lists last.
+
+One button on the page is filled: the first job that is waiting, or, with nothing waiting, the
+next step of the setup.
 {% endcomment %}
 
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
@@ -16,28 +21,23 @@ the bounded lists behind those numbers and the recent actions come after.
 {% block content %}
 <div class="panel-home">
   {% if not work and not tasks and not attention %}
-  <p class="work-empty">{% translate "این حساب هنوز به هیچ بخشی دسترسی ندارد. دسترسی‌ها را مدیر فروشگاه از بخش حساب‌ها تعیین می‌کند." %}</p>
-  {% endif %}
-  <div class="panel-home__columns">
-    <div class="panel-home__main">
-      {% if work %}
-      <section class="home-section" aria-labelledby="panel-work-title">
-        <h2 id="panel-work-title">{% translate "کارهای منتظر رسیدگی" %}</h2>
-        {% include "admin/includes/work_list.html" with jobs=work.jobs %}
-      </section>
-      {% endif %}
-      {% if setup_steps %}{% include "admin/includes/home_setup.html" %}{% else %}{% include "admin/includes/home_tasks.html" %}{% endif %}
-    </div>
-    {% if setup_steps or attention %}
-    <div class="panel-home__side">
-      {% if setup_steps %}{% include "admin/includes/home_tasks.html" %}{% endif %}
-      {% if attention %}{% include "admin/includes/home_facts.html" %}{% endif %}
-    </div>
+  <p class="work-empty panel-home__main">{% translate "این حساب هنوز به هیچ بخشی از پنل دسترسی ندارد. به مدیر فروشگاه خبر بدهید تا دسترسی را روی سرور فعال کند." %}</p>
+  {% elif work or setup_steps or tasks %}
+  <div class="panel-home__main">
+    {% if work %}
+    <section class="home-section" aria-labelledby="panel-work-title">
+      <h2 id="panel-work-title">{% translate "کارهای منتظر رسیدگی" %}</h2>
+      {% include "admin/includes/work_list.html" with jobs=work.jobs lead=True %}
+    </section>
     {% endif %}
+    {% if setup_steps %}{% include "admin/includes/home_setup.html" %}{% else %}{% include "admin/includes/home_tasks.html" %}{% endif %}
   </div>
-  <div class="panel-home__columns">
-    <div class="panel-home__main">{% if attention %}{% include "admin/includes/home_lists.html" %}{% endif %}</div>
-    <div class="panel-home__side">{% include "unfold/helpers/history.html" %}</div>
+  {% endif %}
+  <div class="panel-home__side">
+    {% if setup_steps %}{% include "admin/includes/home_tasks.html" %}{% endif %}
+    {% if attention %}{% include "admin/includes/home_facts.html" %}{% endif %}
+    {% include "unfold/helpers/history.html" %}
   </div>
+  {% if attention %}{% include "admin/includes/home_lists.html" %}{% endif %}
 </div>
 {% endblock %}

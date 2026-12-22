@@ -8,6 +8,7 @@ done while publishing still refuses it.
 from __future__ import annotations
 
 import re
+from datetime import UTC, date, datetime
 from html import unescape
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -133,6 +134,43 @@ def test_a_refused_save_points_at_each_field_it_named(client, operator, catalogu
     ], "nothing was saved, so nothing is done"
 
 
+def test_a_row_that_is_being_deleted_has_nothing_to_put_right(
+    client, operator, catalogue  # noqa: F811
+):
+    url = change_url(catalogue["live"])
+    data = form_of(client, url) | {
+        "name": [""],
+        "plans-0-sale_price": [""],
+        "plans-0-DELETE": ["on"],
+        "_save": ["1"],
+    }
+
+    found = steps(client.post(url, data).content.decode())
+
+    targets = {href for step in found.values() for href, _ in step["links"]}
+    assert "#id_name" in targets
+    assert "#id_plans-0-sale_price" not in targets
+
+
+def test_a_message_that_names_no_plan_is_given_its_name(client, operator, catalogue):  # noqa: F811
+    """«نیاز به تلگرام را مشخص کنید.» on a product of six plans left five of them to open."""
+    product = catalogue["live"]
+    url = change_url(product)
+    data = form_of(client, url) | {
+        "plans-0-input_type": [Plan.InputType.EMAIL],
+        "plans-0-requires_customer_input": ["on"],
+        "plans-0-telegram_required": [""],
+        "_save": ["1"],
+    }
+
+    body = client.post(url, data).content.decode()
+
+    links = dict(steps(body)["plans"]["links"])
+    assert links["#id_plans-0-telegram_required"].startswith(f"{product.plans.get().title}: ")
+    # The line under the title said again what the notice above the form says.
+    assert "دوباره ذخیره را بزنید" not in body
+
+
 def test_each_plan_says_whether_it_has_a_supplier(client, operator, catalogue):  # noqa: F811
     product = catalogue["live"]
     linked = product.plans.get()
@@ -165,6 +203,72 @@ def test_only_the_owner_reads_about_suppliers_on_the_form(client, helper, catalo
     for page in (body, client.get(plan_form).content.decode()):
         assert "/suppliers/" not in page
         assert "انتخاب تأمین‌کننده" not in page
+
+
+def test_a_supplier_address_is_kept_from_a_helper_and_by_their_save(
+    client, helper, catalogue  # noqa: F811
+):
+    product = catalogue["live"]
+    plan = product.plans.get()
+    Plan.objects.filter(pk=plan.pk).update(supplier_url="https://t.example.test/private_shop")
+    plan_form = reverse("admin:catalog_plan_change", args=[plan.pk])
+
+    for url in (change_url(product), plan_form):
+        body = client.get(url).content.decode()
+        assert "private_shop" not in body
+        assert "لینک تأمین‌کننده" not in body
+        # The cost is a required answer, so whoever edits plans has it (ADR-0014).
+        assert "cost_price" in body
+        form_id = "plan_form" if url == plan_form else "product_form"
+        data = form_of(client, url, form_id) | {"_save": ["1"]}
+        assert client.post(url, data).status_code == 302
+
+    plan.refresh_from_db()
+    assert plan.supplier_url == "https://t.example.test/private_shop"
+
+
+def test_who_may_only_look_sees_no_cost_and_no_profit(client, catalogue):  # noqa: F811
+    product = catalogue["live"]
+    plan = product.plans.get()
+    Plan.objects.filter(pk=plan.pk).update(cost_price=123456)
+    pages = [
+        change_url(product),
+        reverse("admin:catalog_plan_change", args=[plan.pk]),
+        reverse("admin:catalog_plan_changelist"),
+    ]
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    viewer.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_product", "view_plan", "view_category"])
+    )
+    client.force_login(viewer)
+    for url in pages:
+        response = client.get(url)
+        body = response.content.decode()
+        assert response.status_code == 200
+        assert panel_toman(123456) not in body and "123456" not in body, url
+        assert "قیمت تأمین" not in body and "column-margin" not in body, url
+
+    client.force_login(User.objects.create_superuser("owner@example.test"))
+    bodies = [client.get(url).content.decode() for url in pages]
+    assert "123456" in bodies[0] and "123456" in bodies[1]
+    assert "column-margin" in bodies[2], "positive control: the owner's list has the column"
+
+
+def test_a_date_that_can_only_be_read_is_jalali(client, catalogue):  # noqa: F811
+    product = catalogue["live"]
+    Product.objects.filter(pk=product.pk).update(facts_checked_on=date(2026, 12, 6))
+    begins = datetime(2026, 12, 6, 8, 41, tzinfo=UTC)
+    Plan.objects.filter(product=product).update(promo_starts_at=begins, promo_price=150000)
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    viewer.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_product", "view_plan", "view_category"])
+    )
+    client.force_login(viewer)
+
+    body = client.get(change_url(product)).content.decode()
+
+    assert "۱۵ آذر ۱۴۰۵" in body and "۱۵ آذر ۱۴۰۵، ۱۲:۱۱" in body
+    assert "2026" not in body.split('id="content"', 1)[1].split("<footer", 1)[0]
 
 
 def test_the_form_costs_the_same_with_more_plans(client, operator, catalogue):  # noqa: F811

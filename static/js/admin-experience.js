@@ -208,10 +208,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // On a phone a list reads as cards, so each cell carries its column's name for the CSS to show.
 const labelResultTables = (root = document) => {
   for (const table of root.querySelectorAll('#result_list')) {
-    // The title alone: a sortable header also holds its sort icons, whose names are text.
+    // The title alone: a sortable header also holds its sort icons, whose names are text, and
+    // the head of the ticks says what it ticks, which names no cell under it.
     const heads = [...table.querySelectorAll('thead th')].map((th) => {
       const title = th.cloneNode(true);
-      title.querySelectorAll('.material-symbols-outlined').forEach((icon) => icon.remove());
+      title.querySelectorAll('.material-symbols-outlined, .list-select-all').forEach((part) => part.remove());
       return title.textContent.trim();
     });
     for (const row of table.querySelectorAll('tbody tr')) {
@@ -241,6 +242,42 @@ document.addEventListener('DOMContentLoaded', () => {
   watch.observe(list);
 });
 
+// Below 1280px the sidebar is a drawer over the page (templates/admin/nav_sidebar.html). While it is
+// open the page behind it takes neither a press nor the focus and does not scroll; the focus goes
+// into the drawer and comes back to the menu button. Above that width it is part of the layout.
+(() => {
+  const drawer = matchMedia('(max-width:1279px)');
+  let held = false;
+  const visible = (element) => !!element && element.getClientRects().length > 0;
+  window.panelDrawer = (open) => {
+    const hold = open && drawer.matches;
+    if (hold === held) return;
+    held = hold;
+    document.documentElement.classList.toggle('panel-drawer-open', hold);
+    const page = document.getElementById('main');
+    if (page) page.inert = hold;
+    // Alpine shows the drawer a moment after this runs, and a hidden button takes no focus.
+    const focus = (tries) => {
+      if (held !== hold) return;
+      const target = document.querySelector(hold ? '.panel-drawer-close' : '.panel-menu-toggle');
+      if (visible(target)) target.focus({preventScroll: true});
+      else if (tries) requestAnimationFrame(() => focus(tries - 1));
+    };
+    requestAnimationFrame(() => focus(20));
+  };
+  // Only a press opens the drawer. A window that narrows (a tablet turned upright) must not pull
+  // the focus out of the field being typed in; one that widens lets go of the page.
+  drawer.addEventListener('change', () => window.panelDrawer(false));
+  // In the capture phase, so an open menu or search inside the drawer is still open when this looks.
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !held) return;
+    const inside = document.querySelector('#nav-sidebar [aria-haspopup="true"][aria-expanded="true"]');
+    if (inside || visible(document.getElementById('search-input-command'))) return;
+    event.preventDefault();
+    document.querySelector('.panel-drawer-close')?.click();
+  }, true);
+})();
+
 // A link to a form that waits closed opens it. Newer browsers do this on their own.
 const openLinkedPart = () => {
   const part = document.getElementById(location.hash.slice(1));
@@ -251,6 +288,26 @@ const openLinkedPart = () => {
 };
 document.addEventListener('DOMContentLoaded', openLinkedPart);
 addEventListener('hashchange', openLinkedPart);
+
+// «ذخیره شد» is printed at the top of the page. A page that opens further down, at the row or
+// the section the operator came back to, takes it there and has it read out there.
+window.panelMessagesAt = (place) => {
+  const list = document.querySelector('[data-panel-messages]');
+  if (!list) return;
+  const region = document.createElement('div');
+  region.className = 'panel-messages-here';
+  region.setAttribute('role', 'status');
+  place.prepend(region);
+  // A region that arrives with its text is not read out; one that was there and changes is.
+  setTimeout(() => {
+    region.append(list);
+    place.scrollIntoView({block: 'start', behavior: 'instant'});
+  }, 60);
+};
+document.addEventListener('DOMContentLoaded', () => {
+  const place = document.getElementById(location.hash.slice(1));
+  if (place?.matches('[data-offer],.form-section')) window.panelMessagesAt(place);
+});
 
 // On a phone the tabs of a list scroll sideways, and the open one could be out of sight.
 document.addEventListener('DOMContentLoaded', () => {
@@ -274,13 +331,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const isPersian = document.documentElement.lang.startsWith('fa');
   const clearBtn = document.createElement('button');
   clearBtn.type = 'button';
-  clearBtn.className = 'order-search-clear';
+  clearBtn.className = 'list-search-clear order-search-clear';
   clearBtn.setAttribute('aria-label', isPersian ? 'پاک کردن جستجو' : 'Clear search');
   clearBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
   clearBtn.hidden = !input.value.trim();
   const wrapper = input.parentElement;
   if (wrapper) {
-    const shortcut = wrapper.querySelector('kbd')?.closest('div, span');
+    const shortcut = wrapper.querySelector('kbd');
     if (shortcut) shortcut.before(clearBtn);
     else wrapper.append(clearBtn);
   }
@@ -296,6 +353,12 @@ document.addEventListener('DOMContentLoaded', () => {
   errorBanner.setAttribute('aria-live', 'assertive');
   errorBanner.hidden = true;
   form.after(errorBanner);
+
+  // The count arrives with the new rows, and a region that arrives with its text is not read out.
+  const found = document.createElement('p');
+  found.className = 'sr-only';
+  found.setAttribute('role', 'status');
+  form.after(found);
 
   const showLiveError = () => {
     errorBanner.textContent = isPersian
@@ -323,6 +386,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const swapRegions = (doc) => {
     for (const attr of [
+      'data-orders-live-expiry',
       'data-orders-live-tabs',
       'data-orders-live-meta',
       'data-orders-live-results',
@@ -331,10 +395,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const current = document.querySelector(`[${attr}]`);
       const fresh = doc.querySelector(`[${attr}]`);
       if (current && fresh) {
+        // A notice that was opened stays open.
+        if (current.querySelector('details[open]')) fresh.querySelector('details')?.setAttribute('open', '');
         current.replaceWith(fresh);
       }
     }
     labelResultTables(document);
+    found.textContent = document.querySelector('.list-count, .order-queue-empty > p')?.textContent.trim() || '';
   };
 
   const fetchAndSwap = async (targetUrl, { pushHistory = false } = {}) => {
@@ -436,4 +503,21 @@ document.addEventListener('DOMContentLoaded', () => {
       icon.setAttribute('aria-hidden', 'true');
     }
   }
+});
+
+// A page made by sending a form (a preview, a confirmation, a refusal) leaves an ordinary address in
+// the history: coming back to it opens the page again instead of the browser's «send this form
+// again?». The mark holds another address where the page was sent to one that cannot be opened.
+document.addEventListener('DOMContentLoaded', () => {
+  const page = document.querySelector('[data-posted]');
+  if (page) history.replaceState(null, '', page.dataset.posted || location.href);
+});
+
+// A refused form comes back as a whole page that starts at its top, with the reason far below. The
+// mark is on that reason, or on the first box it is about: the reader starts there.
+document.addEventListener('DOMContentLoaded', () => {
+  const target = document.querySelector('[data-focus-on-load]');
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center' });
 });

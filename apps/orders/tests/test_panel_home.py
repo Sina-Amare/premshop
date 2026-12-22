@@ -6,11 +6,20 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.formatting import panel_moment, to_persian_digits
+from apps.orders.models import UnpaidExpirySweep
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_order_detail import order_for_state
 from apps.orders.work import Job, by_urgency
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+@pytest.fixture(autouse=True)
+def expiry_check_runs() -> None:
+    """The scheduler works. A shop where it never ran has one more line, tested on its own."""
+    UnpaidExpirySweep.objects.create(
+        last_success_at=timezone.now(), processed_count=0, overdue_count=0
+    )
 
 
 def lines(body: str) -> dict[str, dict[str, str]]:
@@ -114,11 +123,6 @@ def test_the_order_report_shows_the_same_work_as_the_first_page(client, buyer, p
 def test_the_queue_raises_the_expiry_check_only_when_something_is_wrong(
     client, buyer, plan, operator
 ):
-    from apps.orders.models import UnpaidExpirySweep
-
-    UnpaidExpirySweep.objects.create(
-        last_success_at=timezone.now(), processed_count=0, overdue_count=0
-    )
     client.force_login(operator)
     queue = reverse("admin:orders_order_changelist")
     healthy = client.get(queue).content.decode()
@@ -128,8 +132,18 @@ def test_the_queue_raises_the_expiry_check_only_when_something_is_wrong(
     assert "آخرین بررسی مهلت پرداخت" in quiet
     UnpaidExpirySweep.objects.update(last_success_at=timezone.now() - timedelta(hours=1))
     stale = client.get(queue).content.decode()
-    assert '<section class="order-expiry" data-tone="problem" data-panel-notice="error"' in stale
+    # Above the tabs and the orders, one line that opens: a held stock is not found by scrolling.
+    notice = '<details class="order-expiry" data-panel-notice="error">'
+    assert stale.index(notice) < stale.index('class="order-queue-tabs"')
+    assert "لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند</span></summary>" in stale
     assert "لغو خودکار سفارش‌های پرداخت‌نشده بیش از ۳ دقیقه است که اجرا نشده" in stale
+    assert "order-expiry-ok" not in stale
+    # The first page and the report say it too, before all other work, and lead to the orders held.
+    for page in ("admin:index", "admin:orders_order_report"):
+        body = client.get(reverse(page)).content.decode()
+        line = re.search(r'<a class="work-line" href="([^"]+)" data-job="([a-z_]+)">', body)
+        assert line is not None and line.groups() == (f"{queue}?tab=unpaid", "expiry")
+        assert "لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند" in body
 
 
 def test_a_search_looks_through_every_order_whatever_the_tab(client, buyer, plan, operator):

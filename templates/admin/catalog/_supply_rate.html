@@ -26,7 +26,7 @@
         autocomplete="off"
         value="{{ rate_input_value }}"
         aria-describedby="supplier-rate-hint"
-        {% if rate_error %}aria-invalid="true"{% endif %}
+        {% if rate_error %}aria-invalid="true" data-focus-on-load{% endif %}
       >
       <button type="submit"{% if rate_action %} name="action" value="{{ rate_action }}"{% endif %} class="supplier-btn supplier-btn--primary">{% translate "ذخیره‌ی نرخ" %}</button>
     </div>

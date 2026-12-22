@@ -8,7 +8,7 @@ import datetime
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from playwright.sync_api import expect
 
@@ -225,9 +225,12 @@ def test_responsive_layout_has_no_horizontal_overflow_and_meets_touch_floor(
     assert overflow <= 1, f"horizontal overflow of {overflow}px at width={width}, dark={dark}"
 
     if width <= 390:
+        # A phone keeps the rate behind «ابزارها».
+        page.locator(".supply-tools > summary").click()
         for selector in (
             "#supplier-q",
             "#supplier-section",
+            ".supply-tools > summary",
             ".supply-rate > summary",
             ".offer-more > summary",
             ".offer__connect",
@@ -300,7 +303,7 @@ def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
     snap.save(update_fields=["last_attempted_at", "last_error_code", "last_error_at"])
 
     page = open_panel(_detail_url())
-    refresh_btn = page.locator('.supply-head__actions button[value="refresh"]')
+    refresh_btn = page.locator('.supplier-profile > form button[value="refresh"]')
     confirm_btn = page.locator('form.supplier-drop-confirm button[value="refresh"]')
     expect(refresh_btn).to_be_disabled()
     expect(confirm_btn).to_be_disabled()
@@ -353,13 +356,15 @@ def test_filtering_sorting_and_sections_answer_from_the_server_without_a_page_re
     assert page.evaluate("window.__noReloadToken") == 42
 
     # A live region announces match and zero-match updates while focus stays on search.
-    expect(status).to_have_attribute("role", "status")
+    announced = page.locator("[data-offer-announce]")
+    expect(announced).to_have_attribute("role", "status")
     search = page.locator("#supplier-q")
     search.focus()
     search.fill("zzz-no-match")
     expect(offers).to_have_count(0)
     expect(page.locator(".supply-empty")).to_be_visible()
     expect(status).to_contain_text("۰")
+    expect(announced).to_contain_text("۰")
     expect(search).to_be_focused()
 
     # The way out of an empty list is one press away, in the list itself.
@@ -424,6 +429,7 @@ def test_a_keyboard_choice_on_a_filtered_link_keeps_the_page_the_focus_and_the_d
     # The arrow answers at once with the search still being typed: nothing typed is lost, the
     # page is not left, and the list box keeps the focus for the next arrow.
     page.locator("#supplier-q").fill("plus")
+    page.locator(".offer-more > summary").click()
     stock_select = page.locator("#supplier-stock")
     stock_select.focus()
     stock_select.press("ArrowDown")
@@ -966,7 +972,7 @@ def test_offers_and_changes_searchable_picker_and_pre_pagination_filters(open_pa
     # Every filter in use is named above the results, the supplier by its name.
     chips = page.locator(".offer-chips")
     expect(chips).to_contain_text("Picker Shop 01")
-    expect(chips).to_contain_text("از 4 دلار")
+    expect(chips).to_contain_text("قیمت: از ۴ دلار")
     page.locator(".offer-chip", has_text="Picker Shop 01").click()
     expect(picker.locator("[data-picker-count]")).to_have_text("همه")
     page.wait_for_url(lambda url: "supplier=" not in url)
@@ -1389,6 +1395,8 @@ def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(op
         assert "GPT Pro | Official 1M" in copied
 
         # 2. Unsaved rate edit (120,000): copied summary must match visible ۱,۲۰۰,۰۰۰ تومان.
+        # The untouched box closed at the first press beside it; a changed one stays.
+        _open_rate(page)
         page.locator("#supplier-usdt-rate").fill("120,000")
         expect(usd_card.locator("[data-supplier-estimate]")).to_have_text("۱,۲۰۰,۰۰۰ تومان")
         copy_btn.click()
@@ -1534,7 +1542,7 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
     # 3. Each failed supplier says what went wrong; retry only sup_a.
     row_a = page.locator('[data-dir-row][data-supplier-key="sup_a"]')
     row_b = page.locator('[data-dir-row][data-supplier-key="sup_b"]')
-    expect(row_a.locator("[data-supplier-retry-btn]")).to_have_text("تلاش مجدد")
+    expect(row_a.locator("[data-supplier-retry-btn]")).to_have_text("تلاش دوباره")
     expect(row_b.locator("[data-supplier-error-text]")).to_be_visible()
 
     row_a.locator("[data-supplier-retry-btn]").click()
@@ -1747,7 +1755,9 @@ def test_single_retry_tracks_exact_job_ignores_late_status_and_survives_bulk_fin
             ]
         )
 
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text(
+            "به‌روزرسانی انجام شد"
+        )
         assert page.evaluate("window.__noReload === true")
     finally:
         context.close()
@@ -1873,14 +1883,18 @@ def test_simultaneous_bulk_and_single_retry_completion_preserves_feedback_withou
 
         # Next status response finishes both together: ?batch= is stripped in place with no reload
         # and the single retry's completion feedback remains visible.
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text(
+            "به‌روزرسانی انجام شد"
+        )
         page.wait_for_function(
             "() => !window.location.search.includes('batch=')",
             timeout=6_000,
         )
         assert page.evaluate("window.__noReloadSamePoll === true")
         expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text(
+            "به‌روزرسانی انجام شد"
+        )
     finally:
         context.close()
 
@@ -2041,3 +2055,143 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
         expect(w_card.locator("[data-supplier-diff-chips]")).to_contain_text("کاهش قیمت")
     finally:
         context.close()
+
+
+def _directory(open_panel, *, width: int = 1440, count: int = 4, **query):
+    now = timezone.now()
+    for number in range(count):
+        SupplierSnapshot.objects.create(
+            key=f"shop{number}",
+            display_name=f"Shop {number}",
+            handle=f"@shop_{number}",
+            notes="Answers in the evening.",
+            item_count=3,
+            fetched_at=now,
+        )
+    return open_panel(reverse("admin:catalog_product_supplier"), width=width)
+
+
+def test_saving_the_rate_leads_back_to_the_directory_as_it_is_filtered_now(open_panel):
+    page = _directory(open_panel)
+    rows = page.locator("[data-dir-row]:visible")
+    page.locator("[data-dir-search]").fill("Shop 2")
+    expect(rows).to_have_count(1)
+    _open_rate(page)
+    page.locator("#supplier-usdt-rate").fill("123000")
+    page.locator("#supplier-usdt-rate").press("Enter")
+    page.wait_for_load_state("load")
+    expect(page.locator(".supply-rate > summary")).to_contain_text("۱۲۳,۰۰۰")
+    assert "q=Shop+2" in page.url or "q=Shop%202" in page.url
+    expect(rows).to_have_count(1)
+    expect(page.locator("[data-dir-search]")).to_have_value("Shop 2")
+
+
+def test_a_phone_shows_the_suppliers_before_the_tools(open_panel):
+    page = _directory(open_panel, width=390)
+    tools = page.locator(".supply-tools")
+    first = page.locator("[data-dir-row]").first
+    places = [
+        page.locator(selector).first.bounding_box()["y"]
+        for selector in ("[data-dir-search]", ".supply-tools > summary", "[data-dir-row]")
+    ]
+    assert places == sorted(places), places
+    expect(first).to_be_in_viewport()
+    # Name, state, what it has and when it was read; the rest is one press away in the row.
+    expect(first.locator("[data-supplier-items-cell]")).to_be_visible()
+    expect(first.locator(".supplier-cell__notes")).to_be_hidden()
+    expect(first.locator(".supply-table__action")).to_be_hidden()
+    first.locator(".supplier-more > summary").click()
+    expect(first.locator(".supplier-cell__notes")).to_be_visible()
+    expect(first.locator(".supply-table__action")).to_be_visible()
+    # Nothing left the page: every tool is behind one word.
+    expect(page.locator(".supply-rate")).to_be_hidden()
+    tools.locator("> summary").click()
+    expect(page.locator(".supply-rate")).to_be_visible()
+    expect(page.locator("#supplier-add > summary")).to_be_visible()
+    page.locator("#supplier-add > summary").click()
+    expect(page.locator("#new-sup-name")).to_be_visible()
+    overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    assert page.evaluate(overflow) <= 1
+
+
+def test_a_wide_directory_needs_no_press_to_show_its_tools_and_facts(open_panel):
+    page = _directory(open_panel)
+    expect(page.locator(".supply-rate > summary")).to_be_visible()
+    expect(page.locator("#supplier-add > summary")).to_be_visible()
+    expect(page.locator(".supplier-cell__notes").first).to_be_visible()
+    expect(page.locator(".supply-tools > summary")).to_be_hidden()
+    expect(page.locator(".supplier-more > summary").first).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_a_phone_keeps_the_supplier_tools_in_reach_and_inside_the_page(
+    open_panel, width: int
+) -> None:
+    snap = _seed_snapshot(rate=Decimal("90000"))
+    snap.last_diff_summary = {"price_drops": 1, "out_of_stock": 1, "removed": 2}
+    snap.save(update_fields=["last_diff_summary"])
+    page = open_panel(_detail_url(), width=width)
+    overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    assert page.evaluate(overflow) <= 1
+    expect(page.locator("#supplier-q")).to_be_in_viewport()
+    expect(page.locator(".supply-rate")).to_be_hidden()
+    page.locator(".supply-tools > summary").click()
+    expect(page.locator(".supply-rate > summary")).to_be_visible()
+    expect(page.locator(".supplier-profile-drawer .panel-pill")).to_have_count(3)
+    page.locator(".supplier-profile-drawer > summary").first.click()
+    page.locator(".supply-rate > summary").click()
+    assert page.evaluate(overflow) <= 1
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        reverse_lazy("admin:catalog_product_supplier"),
+        reverse_lazy("admin:catalog_product_supplier_offers"),
+        reverse_lazy("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+    ],
+)
+def test_a_refused_rate_is_explained_on_a_phone_without_a_search_for_it(open_panel, url) -> None:
+    _seed_snapshot(rate=Decimal("90000"))
+    page = open_panel(str(url), width=390)
+    page.locator(".supply-tools > summary").click()
+    _open_rate(page)
+    page.locator("#supplier-usdt-rate").fill("abc")
+    page.locator("#supplier-usdt-rate").press("Enter")
+    page.wait_for_load_state("load")
+    expect(page.locator("[data-rate-server-error]")).to_be_visible()
+    expect(page.locator("#supplier-usdt-rate")).to_have_value("abc")
+    expect(page.locator("#supplier-usdt-rate")).to_be_focused()
+
+
+def test_the_filters_of_the_changes_apply_themselves_and_keep_the_focus(open_panel) -> None:
+    _directory(open_panel, count=3).close()
+    page = open_panel(reverse("admin:catalog_product_supplier_changes"))
+    kind, days = page.locator("#changes-kind"), page.locator("#changes-days")
+
+    # Chosen with the mouse: at once, and the address says only what was chosen.
+    kind.focus()
+    kind.select_option("price_drop")
+    page.wait_for_url("**/changes/?kind=price_drop")
+    expect(kind).to_be_focused()
+    expect(kind).to_have_value("price_drop")
+
+    # Stepped through with the arrows: when the list is left, not at every step.
+    page.evaluate("() => { window.__here = true; }")
+    kind.press("ArrowDown")
+    kind.press("ArrowDown")
+    assert page.evaluate("() => window.__here === true")
+    chosen = kind.input_value()
+    assert chosen != "price_drop"
+    kind.press("Tab")
+    page.wait_for_url(f"**/changes/?kind={chosen}")
+    expect(days).to_be_focused()
+
+    # Suppliers are ticked one after another and apply together when their list closes.
+    picker = page.locator("[data-supplier-picker]")
+    picker.locator("summary").click()
+    picker.get_by_role("checkbox", name="Shop 0").check()
+    picker.get_by_role("checkbox", name="Shop 2").check()
+    assert "supplier=" not in page.url
+    picker.locator("summary").click()
+    page.wait_for_url("**supplier=shop0&supplier=shop2**")

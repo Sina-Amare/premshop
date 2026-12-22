@@ -82,7 +82,7 @@ def test_a_hidden_review_offers_nothing_and_says_so(client, buyer, plan, operato
     client.force_login(operator)
     review_for(buyer, plan, status=HIDDEN)
     body = client.get(panel_url(), {"status": "hidden"}).content.decode()
-    assert "دوباره منتشر نمی‌شوند" in body and "review-actions" not in body
+    assert "دیده نمی‌شود و دوباره منتشر نمی‌شود." in body and "review-actions" not in body
 
 
 def test_an_empty_list_says_what_will_come_here(client, operator):

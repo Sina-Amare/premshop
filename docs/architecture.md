@@ -80,7 +80,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | Search normalisation (index and query) | `catalog.search.normalize_for_search` ([ADR-0025](decisions/0025-catalog-implementation.md)) |
 | Outgoing templated email | `core.email.send_templated_email` ([ADR-0023](decisions/0023-email-templates.md)) |
 | Operator Markdown to safe HTML | `core.richtext.render_markdown` ([ADR-0027](decisions/0027-operator-text-restricted-markdown.md)) |
-| Persian/panel digits, toman and Jalali dates | `core.formatting` (`{% load fa %}`) |
+| Persian/panel digits, toman and Jalali dates | `core.formatting` (`{% load fa %}`), `core.panel_dates` |
 | Whole-toman money columns | `MoneyField()` in `apps/catalog/models.py` |
 | Customer support coordinates and site-wide promises | `core.support.details()` and `apps/catalog/promises.py` |
 

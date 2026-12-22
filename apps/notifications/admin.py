@@ -10,18 +10,20 @@ from django.urls import URLPattern, path
 from django.utils import timezone
 from django.utils.html import format_html, strip_tags
 from django.utils.translation import gettext_lazy as _
-from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.core.admin import NOTHING, detail_fields
+from apps.core.admin_lists import ListPageMixin
+from apps.core.admin_return import MissingRecordMixin
 from apps.core.formatting import panel_moment, to_latin_digits, to_panel_digits
 from apps.notifications import status as messaging_status
 from apps.notifications.models import ConfirmationSweep, Notification
 
 
 @admin.register(Notification)
-class NotificationAdmin(ModelAdmin):
+class NotificationAdmin(MissingRecordMixin, ListPageMixin):
     search_fields = ("=order__order_number", "recipient")
+    search_help_text = _("شماره‌ی سفارش یا گیرنده")
     palette_private = True
     empty_text = _(
         "پیام‌های هر سفارش، مثل تأیید پرداخت و تحویل، پس از ثبت سفارش در این فهرست می‌آید."

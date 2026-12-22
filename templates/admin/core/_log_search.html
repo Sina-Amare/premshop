@@ -1,0 +1,25 @@
+{% load i18n %}
+{% comment %}
+A log is searched by a full address or number that the page must not keep: the search is posted,
+and the address of the list carries only its fingerprint. The filters are a form of their own in the
+same bar. The query is written from request.GET, which the admin has cleared of a raw address or number
+(LogSearchMixin); the full path of the request still holds it.
+{% endcomment %}
+<div class="list-tools-pair">
+  <form id="changelist-search" class="list-tools" method="post" action="{{ request.path }}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" role="search" novalidate>
+    {% csrf_token %}
+    <div class="list-tools__main">
+      <div class="list-tools__field list-tools__search">
+        <label for="searchbar">{{ label }}</label>
+        <span class="list-tools__box">
+          <input type="{{ type }}" name="recipient" id="searchbar" dir="ltr" autocomplete="off" data-format="{{ format }}" aria-describedby="log-search-help">
+          {% include "unfold/helpers/shortcut.html" with shortcut="/" %}
+        </span>
+      </div>
+      <button type="submit" class="order-input-action order-input-primary">{% translate "جستجو" %}</button>
+    </div>
+  </form>
+  {% include "admin/includes/list_tools.html" with filters_only=1 %}
+</div>
+<p id="log-search-help" class="list-tools-note">{{ help }}</p>
+{% if cl.query %}<p class="list-tools-note">{{ narrowed }} <a class="list-tools__reset" href="{{ all_url }}">{% translate "نمایش همه" %}</a></p>{% endif %}

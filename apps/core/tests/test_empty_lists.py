@@ -14,7 +14,7 @@ pytestmark = pytest.mark.django_db
 
 NOTHING_YET = "هنوز موردی ثبت نشده است"
 HIDDEN = "چیزی پیدا نکردیم"
-CLEAR = "حذف جستجو و فیلتر"
+CLEAR = "پاک کردن جستجو و فیلترها"
 
 
 @pytest.fixture

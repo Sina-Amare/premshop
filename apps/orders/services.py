@@ -283,7 +283,7 @@ def replace_delivery(
     """A10a: a new current set; every earlier set stays, and delivered_at keeps the first."""
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
     content = delivery_content(lines, note, expires_at, item.product_snapshot.get("warranty"))
-    invalid_cost = gettext_lazy("هزینه‌ی تأمین اضافه معتبر نیست.")
+    invalid_cost = gettext_lazy("قیمت تأمین محصول جدید معتبر نیست.")
     _whole_toman(extra_cost, invalid_cost)
     _expect_page(
         item,

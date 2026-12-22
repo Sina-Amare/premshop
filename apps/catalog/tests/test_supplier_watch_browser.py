@@ -65,7 +65,7 @@ def _seed_watch_plan() -> Plan:
         plan=plan,
         link=link,
         supplier=sup,
-        title="افزایش قیمت تأمین‌کننده: ChatGPT Plus — ۱ ماهه",
+        title="افزایش قیمت تأمین‌کننده: ChatGPT Plus · ۱ ماهه",
         body_html="<b>تست هشدار ناموفق</b>",
         status=SupplierAlert.Status.FAILED,
         last_error="http_502",

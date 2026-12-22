@@ -13,8 +13,11 @@ from django.urls import reverse
 from django.utils import timezone, translation
 
 from apps.accounts.models import User
+from apps.catalog.models import Plan, Product
+from apps.catalog.tests.test_admin import form_of
 from apps.orders import discount_words
 from apps.orders.models import DiscountCode
+from apps.orders.services import OrderLine, place_order
 
 pytestmark = pytest.mark.django_db
 
@@ -86,6 +89,115 @@ def test_the_summary_follows_the_form_and_saves_nothing(client, owner):
     assert "درصد از قیمت" not in client.post(url, {**typed, "value": "0"}).content.decode()
     assert not DiscountCode.objects.exists()
     assert client.get(url).status_code == 405
+
+
+@pytest.mark.parametrize(
+    "wrong, unsaid",
+    [
+        ({"valid_until_0": "1410/12/29"}, "بدون پایان"),
+        (
+            {
+                "valid_from_0": "1410/12/29",
+                "valid_from_1": "10:00",
+                "valid_until_0": "1410/01/01",
+                "valid_until_1": "10:00",
+            },
+            "بدون پایان",
+        ),
+        ({"max_uses": "0"}, "تعداد استفاده محدود نیست"),
+        ({"per_user_limit": "-3"}, "تعداد استفاده محدود نیست"),
+    ],
+)
+def test_a_wrong_field_is_not_read_as_no_limit(client, owner, wrong, unsaid):
+    """Beside a red field, the summary promised a code with no end and no limit."""
+    url = reverse("admin:orders_discountcode_summary")
+    typed = {"code": "SAVE", "kind": "percent", "value": "15", "scope": "all", "is_active": "on"}
+    whole = client.post(url, typed).content.decode()
+    assert "بدون پایان" in whole and "تعداد استفاده محدود نیست" in whole, "positive control"
+
+    body = client.post(url, {**typed, **wrong}).content.decode()
+
+    assert unsaid not in body
+    assert "۱۵ درصد از قیمت همه‌ی محصولات کم می‌کند." in body
+
+
+def posted(client, url, **typed):
+    data = form_of(client, url, "discountcode_form")
+    return client.post(url, {**data, **typed})
+
+
+def test_a_refused_code_still_says_what_was_typed(client, owner):
+    page = posted(client, reverse("admin:orders_discountcode_add"), code="AB", value="15")
+
+    assert page.status_code == 200
+    body = page.content.decode()
+    assert "کد باید ۴ تا ۸ حرف لاتین یا رقم باشد." in body
+    assert "۱۵ درصد از قیمت همه‌ی محصولات کم می‌کند." in body
+
+
+def test_a_long_code_is_refused_and_not_cut(client, owner):
+    url = reverse("admin:orders_discountcode_add")
+    body = client.get(url).content.decode()
+    box = re.search(r'<input[^>]*name="code"[^>]*>', body)
+    assert box and "maxlength" not in box[0], "the browser stopped taking letters in silence"
+    assert "۴ تا ۸ حرف لاتین یا رقم." in body
+
+    refused = posted(client, url, code="NOWRUZ1405", value="15")
+
+    assert refused.context["adminform"].form.errors["code"] == [
+        "کد باید ۴ تا ۸ حرف لاتین یا رقم باشد."
+    ]
+    assert not DiscountCode.objects.exists()
+
+
+def test_an_end_in_the_past_is_refused_only_when_it_is_typed_now(client, owner):
+    refused = posted(
+        client,
+        reverse("admin:orders_discountcode_add"),
+        code="WINTER",
+        value="15",
+        valid_until_0="1404/12/29",
+        valid_until_1="23:59",
+    )
+    assert refused.context["adminform"].form.errors["valid_until"] == ["این تاریخ گذشته است."]
+
+    ended = code(valid_until=timezone.now() - timedelta(days=30))
+    ended.save()
+    saved = posted(client, reverse("admin:orders_discountcode_change", args=[ended.pk]), value="20")
+    assert saved.status_code == 302, saved.context["adminform"].form.errors
+    ended.refresh_from_db()
+    assert ended.value == 20
+
+
+def test_a_fixed_code_on_some_products_says_it_is_taken_off_once(buyer, plan):
+    other = Product.objects.create(
+        category=plan.product.category,
+        name="سرویس دوم",
+        slug="second",
+        delivery_type=plan.product.delivery_type,
+        status=Product.Status.ACTIVE,
+    )
+    second = Plan.objects.create(
+        product=other,
+        title="۱ ماهه",
+        cost_price=Decimal(100),
+        sale_price=Decimal(200000),
+        input_type="none",
+        telegram_required=False,
+    )
+    fixed = code(kind="fixed", value=Decimal(50000), scope="selected")
+    fixed.save()
+    fixed.products.set([plan.product, other])
+
+    with translation.override("fa"):
+        said = discount_words.of_code(fixed)[0]
+    assert said.startswith("۵۰,۰۰۰ تومان یک بار از جمع این محصولات در هر سفارش کم می‌کند: ")
+
+    order = place_order(
+        user=buyer, lines=[OrderLine(plan, 1), OrderLine(second, 1)], discount_code=fixed.code
+    )
+    assert order.discount_amount == Decimal(50000)
+    assert order.total_amount == order.subtotal - Decimal(50000)
 
 
 def test_the_summary_keeps_the_forms_permissions_and_its_token(client, owner):

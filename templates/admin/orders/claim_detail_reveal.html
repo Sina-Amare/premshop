@@ -1,11 +1,11 @@
 {% extends "admin/orders/_page.html" %}{% load i18n %}
 {% block page %}
-<section class="order-now order-now--plain" aria-labelledby="reveal-title">
+<section class="order-now order-now--plain"{% if request.method == "POST" %} data-posted="{{ order_href }}"{% endif %} aria-labelledby="reveal-title">
   {% include "admin/orders/_revealed.html" %}
   {% if detail %}
     <p class="delivery-card order-customer" data-revealed-claim-detail>{{ detail|linebreaksbr }}</p>
   {% else %}
-    <p>{% translate "توضیحی ثبت نشده یا پس از مهلت نگهداری حذف شده است. سابقه‌ی سفارش را ببینید." %}</p>
+    <p>{% translate "توضیحی ثبت نشده یا پس از مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
   {% endif %}
   {% if deliver_href %}<div class="order-actions"><a class="order-input-action order-input-primary" href="{{ deliver_href }}">{% translate "ادامه‌ی رسیدگی" %}</a></div>{% endif %}
 </section>

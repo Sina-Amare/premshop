@@ -5,5 +5,5 @@ phone never shows. There the visible word is «add» and the rest stays for a sc
 {% endcomment %}
 {% if cl %}{% url cl.opts|admin_urlname:"add" as add_url %}{% firstof cl.opts.verbose_name as name %}{% else %}{% url opts|admin_urlname:"add" as add_url %}{% firstof opts.verbose_name as name %}{% endif %}
 {% if add_url %}{% if cl.model_admin.show_add_link or adminform.model_admin.show_add_link %}
-<a href="{% add_preserved_filters add_url is_popup to_field %}" class="addlink panel-add-link order-input-action order-input-primary">{% translate "افزودن" %} <span>{{ name }}</span></a>
+<a href="{% add_preserved_filters add_url is_popup to_field %}" class="addlink panel-add-link order-input-action order-input-primary"><bdi>{% translate "افزودن" %}<span class="panel-add-link__what"> {{ name }}</span></bdi></a>
 {% endif %}{% endif %}

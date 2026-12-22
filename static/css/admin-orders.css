@@ -35,10 +35,17 @@ html body #result_list tbody td a.order-row-view:hover{text-decoration:underline
 .order-queue-empty p{margin:0;max-inline-size:34rem;line-height:1.9;color:var(--panel-text)}
 .order-queue-empty p:first-child{font-size:15px;font-weight:600;color:var(--panel-ink)}
 .order-queue-empty__links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.order-expiry{margin-block:16px 0;font-size:13px}
+/* The queue's own notice: one line that opens, above the tabs. */
+.order-expiry[data-panel-notice]{margin-block:0 16px;padding-block:0;font-size:14px}
+.order-expiry>summary{display:flex;align-items:center;gap:8px;min-block-size:44px;font-weight:600;list-style:none;cursor:pointer}
+.order-expiry>summary::-webkit-details-marker{display:none}
+.order-expiry>summary::after{content:"expand_more"/"";flex:none;margin-inline-start:auto;font:400 20px/1 "Material Symbols Outlined";font-feature-settings:"liga";transition:transform 140ms}
+.order-expiry[open]>summary::after{transform:rotate(180deg)}
+.order-expiry p{margin:0 0 12px;max-inline-size:52rem;line-height:1.9}
+.order-queue-hint{margin:0;padding-block-end:8px;max-inline-size:52rem;color:var(--panel-text);font-size:13px;line-height:1.9}
 .order-expiry-ok{margin:12px 0 0;color:var(--panel-text);font-size:12px}
-/* The page count belongs under the list; a bar fixed over the last rows hid their controls. */
-body.model-order.change-list #changelist~div,body.model-order.change-list div:has(>[data-orders-live-pagination]){position:static;border:0;background:none;backdrop-filter:none}
+/* A part the live search swaps, with no box of its own: the bar inside sticks to the page's end. */
+[data-orders-live-pagination]{display:contents}
 
 @media(max-width:1199px){
   .order-queue-items li{grid-template-columns:minmax(0,1fr)}
@@ -91,14 +98,6 @@ html body :is(.order-facts,.order-records) a:hover{text-decoration:underline;tex
 .order-product>.order-facts{grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:4px 24px}
 .order-product>.order-actions{justify-content:flex-end}
 .order-more{grid-column:1/-1}
-.order-page summary{display:flex;align-items:center;gap:8px;min-block-size:44px;cursor:pointer;color:var(--panel-ink);font-size:13px;font-weight:500;list-style:none}
-.order-page summary::-webkit-details-marker{display:none}
-.order-page summary::before{content:"chevron_left"/"";font:400 20px/1 "Material Symbols Outlined";font-feature-settings:"liga";color:var(--panel-text);transition:transform 140ms}
-[dir=ltr] .order-page summary::before{content:"chevron_right"/""}
-.order-page details[open]>summary::before{transform:rotate(-90deg)}
-[dir=ltr] .order-page details[open]>summary::before{transform:rotate(90deg)}
-.order-page summary:hover{color:var(--panel-accent)}
-.order-more summary{color:var(--panel-accent);justify-self:start;inline-size:fit-content}
 .order-more ul{display:grid;margin:0;padding:0;list-style:none}
 .order-more li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding-block:12px;border-block-start:1px solid var(--panel-line)}
 .order-more p{flex:1 1 20rem;margin:0;max-inline-size:42rem;font-size:13px;line-height:1.9;color:var(--panel-text)}
@@ -159,7 +158,10 @@ html body :is(.order-facts,.order-records) a:hover{text-decoration:underline;tex
 .order-work{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:24px 48px;align-items:start}
 .order-work{grid-template-rows:auto 1fr}
 .order-work__side{grid-column:2;grid-row:1;display:grid;gap:24px;font-size:13px;line-height:1.9}
+.order-work__side:not(:has(>section)){display:none}
 .order-work__facts{grid-column:2;grid-row:2}
+/* Nothing to supply or answer: the facts start level with the form. */
+.order-work:not(:has(>.order-work__side>section))>.order-work__facts{grid-row:1/3}
 .order-work__main{grid-column:1;grid-row:1/3;min-inline-size:0}
 .delivery-lines .delivery-line label{display:block;min-block-size:0;margin-block-end:4px}
 .order-work h3{margin:0 0 8px;font-size:14px;font-weight:600;line-height:1.8}
@@ -171,21 +173,34 @@ html body .order-work p>a:not(.order-input-action){color:var(--panel-accent);tex
 .delivery-lines .delivery-help{margin:0 0 4px}
 .delivery-more>.delivery-line+.delivery-line,.delivery-more>summary+.delivery-line{margin-block-start:12px}
 .order-page .delivery-help{line-height:1.9;font-size:13px}
+.order-page .order-payment-form>.delivery-error{margin-block:0}
 .order-page .delivery-card{margin:0;border-radius:8px;background:var(--panel-surface)}
+.order-page .delivery-card+p{margin-block-start:16px}
 .order-page .order-now--plain .delivery-card+*{margin-block-start:20px}
+/* What stays inside the panel stands apart from the card the customer sees. */
+.delivery-private{margin:0;font-size:13px;line-height:1.9;color:var(--panel-text)}
+/* Each linked offer: whether it can be ordered, then what to ask for and from whom. */
+.delivery-sources{display:grid;gap:16px;margin:0;padding:0;list-style:none}
+.delivery-sources li{display:grid;gap:4px;min-inline-size:0}
+.delivery-sources li+li{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.delivery-sources__state{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;color:var(--panel-text)}
+html body .order-work .delivery-sources__offer>a:not(.order-input-action){display:block;padding-block:10px;color:var(--panel-ink);font-size:14px;font-weight:600;line-height:1.7;text-align:start;text-decoration:none;overflow-wrap:anywhere}
+html body .order-work .delivery-sources__offer>a:not(.order-input-action):hover{color:var(--panel-accent);text-decoration:underline}
+.delivery-sources dd[data-tone=problem]{color:var(--panel-problem-text)}
+.delivery-sources__id{padding:2px 6px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-soft);font-size:12px;user-select:all;overflow-wrap:anywhere}
+.order-payment-form [data-required]::after{content:" *"/"";color:var(--panel-danger)}
 .order-records-more>details>div{padding-block:4px 20px}
 .order-records-more>details>div>p{margin:0 0 12px;max-inline-size:42rem;line-height:1.9;font-size:13px;color:var(--panel-text)}
 .order-records-more>.delivery-claim{padding-block:16px;font-size:13px;line-height:1.9;color:var(--panel-text)}
 @media(max-width:1023px){
   .order-work{grid-template-columns:minmax(0,1fr)}
   .order-work{grid-template-rows:none}
-  .order-work>*{grid-column:1;grid-row:auto}
+  .order-work>*,.order-work:not(:has(>.order-work__side>section))>.order-work__facts{grid-column:1;grid-row:auto}
 }
 .order-money-due{margin:0 0 8px;color:var(--panel-text)}
 .order-money-due strong{font-weight:600;color:var(--panel-ink)}
 .order-facts--wide{grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:8px 24px;padding-block:16px}
 .order-inline-form.order-payment-form{max-inline-size:36rem;margin-block:0 16px}
-.order-page .order-history{margin:0}
 html body .order-now__text a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
 
 /* Reviews: the text first, the decision under it. */

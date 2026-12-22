@@ -5,7 +5,7 @@ import pytest
 from django.conf import settings
 from playwright.sync_api import expect
 
-from apps.catalog.models import Product
+from apps.catalog.models import Category, Product
 from apps.catalog.tests.test_admin_browser import (
     PHONE,
     change_form,
@@ -165,6 +165,8 @@ def test_a_very_long_name_wraps_in_its_cell_instead_of_widening_the_list(open_pa
 
 
 def test_the_category_cards_on_a_phone_keep_drag_and_tick_on_one_row(open_panel, product):
+    # One category alone has no order to change, so its row has no handle.
+    Category.objects.create(name="موسیقی", slug="music", sort_order=2)
     page = open_panel("/admin/catalog/category/", PHONE)
     middles = page.locator("#result_list tbody tr").first.evaluate(
         """row => [...row.children].filter(c => !c.dataset.label).map(c => {

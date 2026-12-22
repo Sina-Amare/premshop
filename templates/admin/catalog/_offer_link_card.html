@@ -1,23 +1,37 @@
 {% load i18n fa %}
-{% comment %}One plan this offer supplies: compare, confirm, then go on to the product.{% endcomment %}
+{% comment %}One plan this offer supplies: compare, then confirm. The next steps stand above the first card.{% endcomment %}
 <article class="link-card">
   <header class="link-card__head">
-    <h4><bdi>{{ card.product.name }}</bdi>{% translate "،" %} <bdi>{{ card.plan.title }}</bdi></h4>
+    <h{{ level|default:4 }} class="link-card__title"><bdi>{{ card.product.name }}</bdi>{% translate "،" %} <bdi>{{ card.plan.title }}</bdi></h{{ level|default:4 }}>
     <span class="panel-pill" data-tone="{{ card.tone }}">{{ card.state_label }}</span>
     <p class="link-card__money">
       <span>{% if card.is_primary %}{% translate "تأمین‌کننده‌ی اصلی پلن" %}{% else %}{% translate "تأمین‌کننده‌ی جایگزین پلن" %}{% endif %}</span>
       <span>{% blocktranslate with price=card.price|panel_toman %}قیمت فروش: {{ price }}{% endblocktranslate %}</span>
-      {% if card.margin is not None %}{% include "admin/catalog/_offer_margin.html" with margin=card.margin loss=card.loss usd=offer.usd_equivalent_price price=card.price only %}{% endif %}
+      {% if card.has_no_profit %}
+        <span>{% translate "سود حساب نشده" %}</span>
+      {% elif card.margin is not None %}
+        <span{% if card.margin_is_estimate %} class="link-card__estimate"{% endif %}>{% if card.margin_is_estimate %}{% translate "برآورد" %}: {% endif %}{% include "admin/catalog/_offer_margin.html" with margin=card.margin loss=card.loss usd=offer.usd_equivalent_price price=card.price only %}</span>
+      {% endif %}
     </p>
   </header>
-  {% if card.problems or card.warnings %}
-    <ul class="link-card__issues">
-      {% for message in card.problems %}<li data-tone="problem">{{ message }}</li>{% endfor %}
-      {% for message in card.warnings %}<li data-tone="attention">{{ message }}</li>{% endfor %}
-    </ul>
-    {% if card.problems %}<p class="link-card__hint">{% translate "تا این مشکل هست، تأیید ممکن نیست: شرایط پلن را در جزئیات محصول تغییر دهید یا پیشنهاد دیگری انتخاب کنید." %}</p>{% endif %}
+  {% if card.problems %}
+    <div class="link-card__reasons">
+      <p>{% translate "مانع تأیید" %}</p>
+      <ul class="link-card__issues">{% for message in card.problems %}<li data-tone="problem">{{ message }}</li>{% endfor %}</ul>
+      <p class="link-card__hint">{% translate "شرایط پلن را در محصول تغییر دهید یا پیشنهاد دیگری انتخاب کنید." %} <a href="{{ card.delivery_url }}">{% translate "تحویل و گارانتی محصول" %}</a></p>
+    </div>
   {% endif %}
-  <details class="link-card__compare"{% if card.is_first and not card.verified %} open{% endif %}>
+  {% if card.warnings or card.changed_fields or card.offer_changed %}
+    <div class="link-card__reasons">
+      <p>{% translate "برای اطلاع" %}</p>
+      <ul class="link-card__issues" data-tone="quiet">
+        {% if card.offer_changed %}<li data-tone="attention">{% translate "مشخصات این پیشنهاد پس از تأیید شما تغییر کرده است." %}</li>{% endif %}
+        {% if card.changed_fields %}<li data-tone="attention">{% translate "پس از تأیید شما در محصول تغییر کرده است:" %} {% for field in card.changed_fields %}{{ field }}{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}</li>{% endif %}
+        {% for message in card.warnings %}<li>{{ message }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  <details class="panel-fold link-card__compare"{% if card.is_first and not card.verified %} open{% endif %}>
     <summary>{% translate "مقایسه‌ی پلن و پیشنهاد" %}</summary>
     <table>
       <thead><tr><th scope="col">{% translate "ویژگی" %}</th><th scope="col">{% translate "پلن فروشگاه" %}</th><th scope="col">{% translate "این پیشنهاد" %}</th></tr></thead>
@@ -27,7 +41,7 @@
     </table>
   </details>
   <div class="link-card__actions">
-    {% if not card.verified and not card.problems %}
+    {% if card.can_be_confirmed %}
       <form method="post" action="{{ card.verify_url }}" data-supply-post>
         {% csrf_token %}
         <input type="hidden" name="offer_page" value="1">
@@ -37,15 +51,16 @@
         <input type="hidden" name="verification_note" value="{{ card.link.verification_note }}">
         <input type="hidden" name="expected_offer_fingerprint" value="{{ card.offer_fingerprint }}">
         <input type="hidden" name="expected_promise_fingerprint" value="{{ card.promise_fingerprint }}">
+        {% if card.input_is_unset %}<p class="link-card__hint">{% translate "نوع اطلاعات فعال‌سازی هنوز مشخص نیست. پس از تعیین آن در محصول، این اتصال باید دوباره تأیید شود." %}</p>{% endif %}
         {% if item.stock_status == "manual" %}
-          <label class="offer-check"><input type="checkbox" name="allow_manual_as_ready"{% if card.link.allow_manual_as_ready %} checked{% endif %}> <span>{% translate "موجودی دستی این پیشنهاد، آماده حساب شود" %}</span></label>
+          <label class="offer-check"><input type="checkbox" name="allow_manual_as_ready"{% if card.link.allow_manual_as_ready %} checked{% endif %}> <span>{% translate "این پیشنهاد با وجود تحویل دستی، آماده حساب شود" %}</span></label>
         {% endif %}
-        <button type="submit" class="supplier-btn {% if card.is_first %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}">{% translate "تأیید هم‌خوانی مشخصات" %}</button>
+        <button type="submit" class="supplier-btn {% if lead and card.is_first %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}">{% translate "تأیید هم‌خوانی مشخصات" %}</button>
       </form>
     {% endif %}
-    <a class="supplier-btn {% if card.is_first and card.verified or card.is_first and card.problems %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ card.product_url }}">{% translate "جزئیات محصول" %}</a>
-    {% if card.problems and card.others_url %}<a class="supplier-btn supplier-btn--secondary" href="{{ card.others_url }}">{% translate "انتخاب پیشنهاد دیگر" %}</a>{% endif %}
-    <a class="supplier-btn supplier-btn--secondary" href="{{ card.review_url }}">{% translate "قیمت و سود پلن" %}</a>
+    {% if card.problems and card.others_url %}<a class="supplier-btn {% if lead and card.is_first %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ card.others_url }}">{% translate "انتخاب پیشنهاد دیگر" %}</a>{% endif %}
+    {% if not lead or not card.is_first %}<a class="supplier-btn supplier-btn--secondary" href="{{ card.product_url }}">{% translate "جزئیات محصول" %}</a>{% endif %}
+    <a class="supplier-btn supplier-btn--secondary" href="{{ card.review_url }}">{% translate "تأمین و سود پلن" %}</a>
     <div class="link-card__quiet">
       {% if not card.is_primary %}
         <form method="post" action="{{ card.primary_url }}" data-supply-post>

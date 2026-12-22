@@ -1,6 +1,6 @@
 {% extends "admin/orders/_page.html" %}{% load i18n %}
 {% block page %}
-<section class="order-now order-now--plain" aria-labelledby="refused-title">
+<section class="order-now order-now--plain" data-posted="{{ order_href }}" aria-labelledby="refused-title">
   <h2 id="refused-title">{% translate "ثبت نشد" %}: {{ title }}</h2>
   <p role="alert" class="order-now__text">{{ error }}</p>
   <div class="order-actions">{% if deliver_href %}<a class="order-input-action order-input-primary" href="{{ deliver_href }}">{% translate "بازگشت به فرم" %}</a>{% endif %}</div>

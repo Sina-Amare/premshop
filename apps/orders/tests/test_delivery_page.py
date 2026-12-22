@@ -1,0 +1,236 @@
+"""The delivery page: what to order and from whom, and an action that was refused."""
+
+import re
+from datetime import date
+from decimal import Decimal
+from html import unescape
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from apps.catalog.models import PlanSupplierLink, SupplierSettings
+from apps.catalog.tests.test_plan_matching import make_offer
+from apps.orders.tests.test_delivery import deliver, delivery_url, form_data, queued, staff_with
+from apps.orders.tests.test_input_clock import event_id
+from apps.orders.tests.test_input_clock import operator as operator
+from apps.orders.tests.test_replacement import claim, item_action_url
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+DELIVERERS = ("view_order", "change_order", "view_orderitem", "change_orderitem")
+
+
+def supply_box(body: str) -> str:
+    return body.split('id="delivery-supply-title"', 1)[1].split("</section>", 1)[0]
+
+
+def link_offers(plan, *names):
+    for priority, name in enumerate(names, start=1):
+        offer = make_offer(name, stock_status="in_stock", available=4)
+        PlanSupplierLink.objects.create(plan=plan, supplier_item=offer, priority=priority)
+
+
+def test_the_owner_sees_which_offer_to_order_and_from_whom(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    link_offers(plan, "Main offer 1M", "Stand-in offer 1M", "Third offer 1M")
+    SupplierSettings.objects.update_or_create(pk=1, defaults={"usdt_rate_toman": Decimal(100000)})
+    client.force_login(operator)
+    box = supply_box(client.get(delivery_url(item)).content.decode())
+    assert box.index("Main offer 1M") < box.index("Stand-in offer 1M")
+    # The third is a press away, not a third block of facts.
+    assert "Third offer 1M" not in box
+    more = unescape(re.search(r'href="([^"]+)">مشاهده‌ی ۱ پیشنهاد دیگر', box)[1])
+    plan_page = reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
+    assert urlsplit(more).path == plan_page
+    assert "در انتظار تأیید" in box and "۴ موجود" in box and "حدود ۲۰۰,۰۰۰ تومان" in box
+    main = PlanSupplierLink.objects.get(plan=plan, priority=1).supplier_item
+    assert f">{main.product_id}</code>" in box
+    supplier = reverse("admin:catalog_product_supplier_detail", args=[main.supplier.key])
+    link = urlsplit(unescape(re.search(rf'href="({re.escape(supplier)}[^"]*)"', box)[1]))
+    assert parse_qs(link.query)["return_to"] == [delivery_url(item)]
+
+
+def test_the_supply_box_costs_the_same_however_many_offers_are_linked(
+    client, buyer, plan, operator
+):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    link_offers(plan, "One 1M")
+    client.get(delivery_url(item))
+    with CaptureQueriesContext(connection) as one:
+        client.get(delivery_url(item))
+    PlanSupplierLink.objects.filter(plan=plan).delete()
+    link_offers(plan, *(f"Offer {n} 1M" for n in range(6)))
+    with CaptureQueriesContext(connection) as six:
+        client.get(delivery_url(item))
+    assert len(six) == len(one)
+
+
+def test_a_plan_without_an_offer_leads_the_owner_to_the_offers_and_back(
+    client, buyer, plan, operator
+):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    came_from = f"{reverse('admin:orders_order_changelist')}?tab=queued"
+    page = client.get(delivery_url(item), {"return_to": came_from})
+    box = supply_box(page.content.decode())
+    href = unescape(re.search(r'href="([^"]+)">انتخاب تأمین‌کننده<', box)[1])
+    target = urlsplit(href)
+    assert target.path == reverse("admin:catalog_product_supplier_offers")
+    query = parse_qs(target.query)
+    assert query["plan"] == [str(plan.pk)]
+    # The way back is this page, which still knows the queue it was opened from.
+    back = urlsplit(query["return_to"][0])
+    assert back.path == delivery_url(item) and parse_qs(back.query)["return_to"] == [came_from]
+
+
+def test_staff_who_deliver_see_no_offer_and_the_link_goes_to_the_plans_supply(
+    client, buyer, plan, operator
+):
+    _, item = queued(buyer, plan, operator)
+    link_offers(plan, "Main offer 1M")
+    client.force_login(staff_with(*DELIVERERS, "view_plan", "change_plan", "view_product"))
+    box = supply_box(client.get(delivery_url(item)).content.decode())
+    assert "Main offer 1M" not in box and "supplier" not in box
+    assert "لینک تأمین‌کننده برای این پلن ثبت نشده است." in box
+    assert re.search(r'href="[^"]+#section-supply">ثبت لینک در صفحه‌ی پلن<', box)
+
+
+def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
+    client, buyer, plan, operator
+):
+    _, item = queued(buyer, plan, operator)
+    deliver(item, operator)
+    client.force_login(operator)
+    assert "delivery-supply-title" not in client.get(delivery_url(item)).content.decode()
+
+
+@pytest.mark.parametrize(
+    ("action", "data", "message", "kept"),
+    [
+        (
+            "delay",
+            {"hours": "90", "note": "تأمین‌کننده جواب نداد"},
+            "عددی از ۱ تا ۷۲",
+            'value="90"',
+        ),
+        ("cancel", {"reason": "supply_failure", "note": ""}, "یادداشت را بنویسید.", ""),
+        ("reject", {"note": ""}, "یادداشت را بنویسید.", ""),
+        (
+            "claim",
+            {"reason": "", "note": "رمز کار نمی‌کند"},
+            "یکی از دلیل‌ها را انتخاب کنید.",
+            "رمز کار نمی‌کند</textarea>",
+        ),
+        (
+            "claim",
+            {"reason": "", "note": ""},
+            "یکی از دلیل‌ها را انتخاب کنید. یادداشت را بنویسید.",
+            "",
+        ),
+    ],
+)
+def test_a_refused_action_returns_its_form_open_with_what_was_typed(
+    client, buyer, plan, operator, action, data, message, kept
+):
+    _, item = queued(buyer, plan, operator)
+    if action in ("claim", "reject"):
+        deliver(item, operator)
+    if action == "reject":
+        claim(item, operator)
+    client.force_login(operator)
+    response = client.post(
+        item_action_url(item, action), {"expected_event_id": event_id(item), **data}
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    # The whole page of the product, not a page with one sentence and a way back.
+    assert "delivery.html" in str([template.name for template in response.templates])
+    form = body.split(f'action="{item_action_url(item, action)}"', 1)[1].split("</form>", 1)[0]
+    alert = f'<p role="alert" id="{action}-refused" class="delivery-error">'
+    assert message in form.split(alert, 1)[1].split("</p>", 1)[0]
+    assert kept in form and data["note"] in form
+    assert f'autofocus data-focus-on-load aria-describedby="{action}-refused"' in form
+    if action != "claim":
+        assert body.count("<details open>") == 1
+    # Coming back to it opens the page itself, not an address that takes no visit.
+    assert f'data-posted="{delivery_url(item)}"' in body
+
+
+def test_a_refused_action_the_page_no_longer_offers_is_explained_at_its_top(
+    client, buyer, plan, operator
+):
+    _, item = queued(buyer, plan, operator)
+    stale = event_id(item)
+    deliver(item, operator)
+    client.force_login(operator)
+    response = client.post(
+        item_action_url(item, "delay"), {"expected_event_id": stale, "hours": "3", "note": "دیر شد"}
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert body.count('role="alert"') == 1
+    assert 'id="delay-hours"' not in body
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("2027-01-01", "این تاریخ میلادی است. شمسی آن ۱۴۰۵/۱۰/۱۱ است."),
+        ("0705/01/01", "تاریخ را به شکل سال/ماه/روز بنویسید"),
+        ("1405/13/01", "تاریخ را به شکل سال/ماه/روز بنویسید"),
+    ],
+)
+def test_the_end_of_a_subscription_is_read_as_jalali_only(
+    client, buyer, plan, operator, typed, said
+):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    response = client.post(delivery_url(item), form_data(item, "preview", expires_on=typed))
+    assert response.status_code == 400
+    [error] = response.context["form"].errors["expires_on"]
+    assert said in error
+
+
+def test_the_preview_always_says_when_the_subscription_ends(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    dated = client.post(delivery_url(item), form_data(item, "preview", expires_on="1405-10-30"))
+    assert dated.context["preview"].expires_at == date(2027, 1, 20)
+    assert "پایان اشتراک: ۳۰ دی ۱۴۰۵" in dated.content.decode()
+    open_ended = client.post(delivery_url(item), form_data(item, "preview", expires_on=""))
+    body = open_ended.content.decode()
+    card = body.split("data-delivery-card", 1)[1].split("</section>", 1)[0]
+    assert "پایان اشتراک: ندارد" in card
+    # The real cost is the shop's own, so it stands outside the card the customer will see.
+    assert "قیمت تأمین واقعی" not in card and "فقط در پنل، قیمت تأمین واقعی:" in body
+
+
+def test_a_recorded_action_is_reported_as_done(client, buyer, plan, operator):
+    """Green for what was finished, as on every other page of the panel."""
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+
+    def notice(response):
+        [message] = response.context["messages"]
+        return message.level_tag, str(message)
+
+    delay = {"expected_event_id": event_id(item), "hours": "۳", "note": "دیر می‌رسد"}
+    assert notice(client.post(item_action_url(item, "delay"), delay, follow=True)) == (
+        "success",
+        "تأخیر ثبت شد و مهلت تحویل عقب رفت.",
+    )
+    done = client.post(delivery_url(item), form_data(item, "confirm"), follow=True)
+    assert notice(done) == ("success", "تحویل ثبت شد.")
+    asked = {
+        "expected_event_id": event_id(item),
+        "reason": "details_failed",
+        "note": "رمز کار نمی‌کند",
+    }
+    level, _ = notice(client.post(item_action_url(item, "claim"), asked, follow=True))
+    assert level == "success"
+    replaced = client.post(delivery_url(item), form_data(item, "confirm"), follow=True)
+    assert notice(replaced) == ("success", "تعویض ثبت شد.")

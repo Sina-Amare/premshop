@@ -7,7 +7,7 @@
 {% endblock %}
 {% block form_top %}{{ block.super }}
 <section class="code-summary" aria-labelledby="code-summary-title">
-  <h2 id="code-summary-title">{% translate "این کد چه می‌کند" %}{% if code_state %} <span class="panel-pill" data-tone="{{ code_state.1 }}">{{ code_state.0 }}</span>{% endif %}</h2>
+  <h2 id="code-summary-title">{% translate "اثر این کد" %}{% if code_state %} <span class="panel-pill" data-tone="{{ code_state.1 }}">{{ code_state.0 }}</span>{% endif %}</h2>
   <div aria-live="polite"{% if has_change_permission or has_add_permission %} hx-post="{% url 'admin:orders_discountcode_summary' %}" hx-trigger="input from:#discountcode_form delay:600ms, change from:#discountcode_form delay:300ms" hx-include="#discountcode_form"{% endif %}>{% include "admin/orders/discountcode/_summary.html" %}</div>
 </section>
 {% endblock %}

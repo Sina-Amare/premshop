@@ -25,6 +25,7 @@ import time_machine
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import SUCCESS, get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone, translation
@@ -40,8 +41,11 @@ from apps.catalog.models import (
     ProductSection,
     ProductSpec,
 )
+from apps.cms.models import Page
 from apps.core import ratelimit
+from apps.core.formatting import to_persian_digits
 from apps.core.tests.test_panel_session import panel_session
+from apps.orders.models import DiscountCode
 
 pytestmark = pytest.mark.django_db
 
@@ -208,9 +212,9 @@ def test_every_status_keeps_its_own_colour(client, operator, catalogue):
     body = client.get(reverse("admin:catalog_product_changelist")).content.decode()
 
     for slug, status, colour in [
-        # The five status tones: on sale is done, a draft is work in hand, unavailable a problem.
+        # The status tones: on sale is done, a draft is at rest, unavailable a problem.
         ("live", Product.Status.ACTIVE, "done"),
-        ("draft", Product.Status.DRAFT, "progress"),
+        ("draft", Product.Status.DRAFT, "closed"),
         ("gone", Product.Status.UNAVAILABLE, "problem"),
     ]:
         cell = re.search(
@@ -218,7 +222,7 @@ def test_every_status_keeps_its_own_colour(client, operator, catalogue):
         )
         assert cell, f"no status cell in the row of {slug}"
         badge = re.search(
-            rf'<span class="panel-pill" data-tone="([a-z]+)">\s*{status.label}\s*</span>',
+            rf'<span class="panel-pill" data-tone="([a-z]+)"[^>]*>\s*{status.label}\s*</span>',
             cell.group(1),
         )
         assert badge, f"the status cell of {slug} does not read {status.label}"
@@ -232,7 +236,8 @@ def test_draft_is_not_amber(client, operator, catalogue):
     body = client.get(reverse("admin:catalog_product_changelist")).content.decode()
 
     draft_row = row_of(body, "draft")
-    assert 'class="panel-pill" data-tone="progress"' in draft_row
+    assert 'class="panel-pill" data-tone="closed" data-icon="draft"' in draft_row
+    assert 'data-tone="progress"' not in draft_row
     assert 'data-tone="attention"' not in draft_row
     assert "orange" not in draft_row
 
@@ -424,6 +429,119 @@ def test_unpublishing_takes_it_off_the_site(client, operator, catalogue):
 
     assert live.status == Product.Status.DRAFT
     assert live not in Product.objects.public()
+
+
+def test_the_form_says_what_a_change_of_status_did(client, operator, catalogue):
+    """«تغییرات محصول ذخیره شد.» was the answer to putting a product on sale too."""
+    draft = catalogue["draft"]
+    url = change_url(draft)
+
+    def save(status: str) -> list[Any]:
+        data = form_of(client, url) | {"status": [status], "_continue": ["1"]}
+        response = client.post(url, data)
+        assert response.status_code == 302
+        return list(get_messages(response.wsgi_request))
+
+    published = save("active")[-1]
+    assert published.level == SUCCESS
+    assert "منتشر شد." in published.message and "draft" in published.message
+    assert f'href="{draft.get_absolute_url()}"' in published.message
+    assert "تغییرات محصول" in save("active")[-1].message, "nothing moved this time"
+    assert "ناموجود شد" in save("unavailable")[-1].message
+    assert "از فروشگاه برداشته شد." in save("draft")[-1].message
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_a_new_product_opens_on_its_own_page_and_says_what_is_left(
+    client, operator, catalogue, missing
+):
+    """It opened the first page of an alphabetical list of 224, where the new draft was not."""
+    add = reverse("admin:catalog_product_add")
+    page = client.get(add).content.decode()
+    assert "_continue" not in page, "«save» already stays on the product"
+    data = form_of(client, add) | {
+        "name": ["Notion Business"],
+        "slug": ["notion-business"],
+        "category": [str(catalogue["live"].category_id)],
+        "delivery_type": [Product.DeliveryType.READY_ACCOUNT],
+        "plans-0-title": ["۱ ماهه"],
+        "plans-0-cost_price": ["100000"],
+        "plans-0-sale_price": ["200000"],
+        "plans-0-input_type": ["none"],
+        "plans-0-telegram_required": ["False"],
+        "plans-0-max_quantity": ["1"],
+        "short_description": ["" if missing else "اکانت آماده‌ی اختصاصی."],
+        "aliases": ["نوشن"],
+        "usage_notes": ["موضوعیت ندارد"],
+        "_save": ["1"],
+    }
+
+    response = client.post(add, data)
+
+    assert response.status_code == 302, re.findall(
+        r'<ul class="errorlist.*?</ul>', response.content.decode(), re.S
+    )
+    made = Product.objects.get(slug="notion-business")
+    assert (response.status_code, response.url) == (302, change_url(made))
+    said = [m.message for m in get_messages(response.wsgi_request)]
+    assert "اضافه شد." in said[0]
+    left = len(made.publish_findings())
+    assert bool(left) is missing
+    assert ("مورد مانده است" in said[0]) is missing
+    if missing:
+        assert f"{to_persian_digits(left)} مورد مانده است" in said[0]
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ({"stock_quantity": ["-3"]}, "عدد منفی پذیرفته نیست."),
+        ({"sale_price": ["0"]}, "قیمت فروش باید بیشتر از صفر باشد."),
+        ({"sale_price": ["1" * 16]}, "عدد خیلی بزرگ است."),
+        ({"cost_price": ["10.5"]}, "عدد را بدون اعشار بنویسید."),
+    ],
+)
+def test_a_wrong_number_is_answered_in_plain_words(client, operator, catalogue, typed, said):
+    plan = catalogue["live"].plans.get()
+    url = reverse("admin:catalog_plan_change", args=[plan.pk])
+    data = form_of(client, url, "plan_form") | typed | {"_save": ["1"]}
+
+    body = client.post(url, data).content.decode()
+
+    errors = re.search(r'<ul class="errorlist"[^>]*>(.*?)</ul>', body, re.S)
+    assert errors is not None
+    assert re.sub(r"<[^>]+>", "", errors[1]).strip() == said, "one message, and no other"
+
+
+def test_the_help_of_a_switch_speaks_of_a_switch(client, operator, catalogue):
+    """«تیک» was the word for a box; the panel draws every yes and no as a switch. Help also
+    stands under a value that can only be read, as on the operator's own account."""
+    customer = User.objects.create_user("customer@example.test")
+    page, _ = Page.objects.get_or_create(slug="terms", defaults={"title": "قوانین", "body": "متن"})
+    code = DiscountCode.objects.create(code="OFF20", kind=DiscountCode.Kind.PERCENT, value=20)
+    plan = catalogue["live"].plans.get()
+    for name, pk in [
+        ("catalog_product", catalogue["live"].pk),
+        ("catalog_plan", plan.pk),
+        ("cms_page", page.pk),
+        ("orders_discountcode", code.pk),
+        ("accounts_user", operator.pk),
+        ("accounts_user", customer.pk),
+    ]:
+        body = client.get(reverse(f"admin:{name}_change", args=[pk])).content.decode()
+        assert "_helptext" in body, f"positive control: {name} explains its fields"
+        assert not re.findall(r"بدون تیک|تیک بزنید|برداشتن تیک|این تیک", body), (name, pk)
+
+
+def test_a_product_without_a_name_is_only_asked_for_its_name(client, operator, catalogue):
+    """The slug's own message said the name was not Latin, about a name nobody had typed."""
+    add = reverse("admin:catalog_product_add")
+    data = form_of(client, add) | {"name": [""], "slug": [""], "_save": ["1"]}
+
+    body = client.post(add, data).content.decode()
+
+    assert "نام محصول لاتین نیست" not in body
+    assert 'href="#id_name"' in body
 
 
 def test_publishing_is_in_the_products_history(client, operator, catalogue):

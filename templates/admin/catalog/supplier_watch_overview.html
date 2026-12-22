@@ -1,9 +1,12 @@
 {% extends "admin/base_site.html" %}
-{% load i18n fa %}
-{% block extrahead %}{{ block.super }}{% include "admin/catalog/_supply_assets.html" only %}{% endblock %}
+{% load i18n fa static %}
+{% block extrahead %}{{ block.super }}{% include "admin/catalog/_supply_assets.html" only %}
+<link rel="stylesheet" href="{% static 'css/admin-lists.css' %}">
+<script src="{% static 'js/admin-lists.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
-<div class="supplier-page">
+<div class="supplier-page watch-page"{% if settings_refused %} data-posted="{{ list_url }}"{% endif %}>
   <div class="supply-head">
     <p class="supply-head__state">
       <a href="#watch-settings">{% if settings_row.watch_enabled %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% else %}{% translate "بررسی خودکار خاموش است" %}{% endif %}</a>
@@ -22,35 +25,38 @@
     </nav>
 
     {% if tab_key == "missing" and missing_count %}
-      <p class="supply-lead">{% translate "هزینه و سود پلن تا وقتی پیشنهادی به آن وصل نشود حساب نمی‌شود. برای هر پلن یک پیشنهاد پیدا کنید و وصل کنید." %}</p>
+      <p class="supply-lead">{% translate "قیمت تأمین و سود پلن تا وقتی پیشنهادی به آن متصل نشود حساب نمی‌شود. برای هر پلن یک پیشنهاد پیدا کنید و به آن متصل کنید." %}</p>
     {% endif %}
 
     {% if plan_rows or unsupplied_groups or narrowed %}
-      <form method="get" action="{{ base_url }}" class="offer-toolbar" role="search">
+      <form method="get" action="{{ base_url }}" class="list-tools" role="search">
         {% if tab_key != "attention" %}<input type="hidden" name="filter" value="{{ tab_key }}">{% endif %}
-        <div class="offer-toolbar__main">
-          <div class="offer-field offer-field--search">
-            <label for="watch-q">{% translate "جستجوی پلن" %}</label>
-            <input id="watch-q" type="search" name="q" value="{{ q }}" dir="auto" autocomplete="off" spellcheck="false" placeholder='{% if tab_key == "missing" %}{% translate "نام محصول یا پلن" %}{% else %}{% translate "نام محصول، پلن یا تأمین‌کننده" %}{% endif %}'>
+        <div class="list-tools__main">
+          <div class="list-tools__field list-tools__search">
+            <label for="watch-q">{% translate "جستجو" %}</label>
+            <span class="list-tools__box"><input id="watch-q" type="search" name="q" value="{{ q }}" dir="auto" autocomplete="off" spellcheck="false" placeholder='{% if tab_key == "missing" %}{% translate "نام محصول یا پلن" %}{% else %}{% translate "نام محصول، پلن یا تأمین‌کننده" %}{% endif %}'></span>
           </div>
           {% if tab_key == "attention" %}
-            <div class="offer-field">
+            <div class="list-tools__field">
               <label for="watch-problem">{% translate "نوع مشکل" %}</label>
-              <select id="watch-problem" name="filter">{% for key, label in problem_options %}<option value="{{ key }}"{% if filter_key == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+              <select id="watch-problem" name="filter"{% if filter_key != "attention" %} data-chosen{% endif %}>{% for key, label in problem_options %}<option value="{{ key }}"{% if filter_key == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
             </div>
           {% elif tab_key == "missing" %}
-            <div class="offer-field">
+            <div class="list-tools__field">
               <label for="watch-status">{% translate "وضعیت محصول" %}</label>
-              <select id="watch-status" name="status">{% for key, label in status_options %}<option value="{{ key }}"{% if status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+              <select id="watch-status" name="status"{% if status != "all" %} data-chosen{% endif %}>{% for key, label in status_options %}<option value="{{ key }}"{% if status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
             </div>
           {% endif %}
-          <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "اعمال" %}</button>
+          <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "جستجو" %}</button>
         </div>
       </form>
       {% if narrowed %}
-        <div class="offer-results__bar">
-          <p class="offer-results__count" role="status">{{ matched_count|panel_count }} {% translate "پلن پیدا شد" %}</p>
-          <a class="offer-chip offer-chip--clear" href="{{ clear_url }}">{% translate "پاک کردن فیلترها" %}</a>
+        <div class="list-head">
+          <p class="list-count" role="status">{{ matched_count|panel_count }} {% translate "پلن پیدا شد" %}</p>
+          <ul class="panel-chips">
+            {% for chip in chips %}<li><a class="panel-chip" href="{{ chip.href }}">{{ chip.label }}<span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">{% translate "حذف این فیلتر" %}</span></a></li>{% endfor %}
+            {% if chips|length > 1 and matched_count %}<li><a class="list-tools__clear" href="{{ clear_url }}">{% translate "پاک کردن جستجو و فیلترها" %}</a></li>{% endif %}
+          </ul>
         </div>
       {% endif %}
     {% endif %}
@@ -81,13 +87,13 @@
       <div class="supply-empty">
         {% if narrowed %}
           <p>{% translate "پلنی با این فیلترها پیدا نکردیم." %}</p>
-          <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن فیلترها" %}</a>
+          <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن جستجو و فیلترها" %}</a>
         {% elif tab_key == "missing" %}
-          <p>{% translate "همه‌ی پلن‌ها تأمین‌کننده دارند." %}</p>
+          <p>{% translate "همه‌ی پلن‌ها تأمین‌کننده دارد." %}</p>
         {% elif tab_key == "attention" and total_linked_plans %}
-          <p>{% translate "هیچ پلن وصل‌شده‌ای مشکل ندارد: تأمین‌کننده‌ها آماده‌اند و قیمت‌ها هزینه را پوشش می‌دهند." %}</p>
+          <p>{% translate "هیچ پلن متصلی مشکل ندارد: تأمین‌کننده‌ها آماده است و قیمت‌ها، قیمت تأمین را پوشش می‌دهد." %}</p>
         {% else %}
-          <p>{% translate "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده وصل نیست. بعد از اولین اتصال، هزینه و سود هر پلن اینجا دیده می‌شود." %}</p>
+          <p>{% translate "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده متصل نیست. پس از اولین اتصال، قیمت تأمین و سود هر پلن اینجا دیده می‌شود." %}</p>
           {% if missing_count %}<a class="supplier-btn supplier-btn--primary" href="{{ missing_url }}">{% translate "انتخاب تأمین‌کننده برای پلن‌ها" %}</a>{% endif %}
         {% endif %}
       </div>

@@ -13,6 +13,8 @@ from apps.accounts.models import User
 from apps.catalog import plan_matching, supplier_feed, supplier_watch
 from apps.catalog.models import Plan, Product, SupplierSnapshot
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
+from apps.core.panel_links import with_return_to
+from apps.orders.models import UnpaidExpirySweep
 
 pytestmark = pytest.mark.django_db
 
@@ -51,7 +53,10 @@ def test_the_steps_lead_from_suppliers_to_publishing(client, owner):
     assert offers.left == "۱ پلن از ۲ تأمین‌کننده ندارد."
     # The link lands on the plan itself, and the page names it before it is pressed.
     assert offers.following == plan_matching.next_plan_without_supplier() == bare
-    assert offers.url == f"{reverse('admin:catalog_product_supplier_offers')}?plan={bare.pk}"
+    # Finishing the plans leads back to this list and its next step.
+    assert offers.url == with_return_to(
+        f"{reverse('admin:catalog_product_supplier_offers')}?plan={bare.pk}", reverse("admin:index")
+    )
     assert client.get(offers.url).status_code == 200
     # One link waits: it opens on the page of its own plan, where the approval is given.
     assert found["links"].left == "۱ اتصال از ۱ هنوز تأیید نشده است."
@@ -152,11 +157,15 @@ def test_the_owners_tasks_all_open(client, owner):
 
 def test_an_account_with_no_access_is_told_who_can_give_it(client):
     body = home(client, staff()).content.decode()
-    assert "این حساب هنوز به هیچ بخشی دسترسی ندارد." in body
+    assert "این حساب هنوز به هیچ بخشی از پنل دسترسی ندارد." in body
     assert "کارهای پرتکرار" not in body and "فعلاً کاری منتظر رسیدگی نیست." not in body
 
 
 def test_a_loss_and_a_waiting_link_are_lines_that_open_what_they_count(client, owner):
+    # While unpaid orders are cancelled on time, nothing of the server's own comes first.
+    UnpaidExpirySweep.objects.create(
+        last_success_at=timezone.now(), processed_count=0, overdue_count=0
+    )
     supplier_feed.save_shared_usdt_rate(290_000)
     # The buying price is far above the sale price once the offer is approved.
     loss = _make_plan(slug="loss", cost_price=100_000, sale_price=200_000)

@@ -3,14 +3,14 @@
 How often linked suppliers are checked and which price change raises an alert. The anchor is
 inside the closed section: a browser opens a section for a target within it, not for itself.
 {% endcomment %}
-<details class="supply-fold">
+<details class="panel-fold"{% if settings_refused %} open{% endif %}>
   <summary>
     <h2>{% translate "بررسی خودکار" %}</h2>
-    <span>{% if settings_row.watch_enabled %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هر {{ interval }} دقیقه · هشدار افزایش {{ hike }}٪ · هشدار کاهش {{ drop }}٪{% endblocktranslate %}{% else %}{% translate "خاموش" %}{% endif %}</span>
+    <span class="panel-fold__state">{% if settings_row.watch_enabled %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هر {{ interval }} دقیقه · هشدار افزایش {{ hike }}٪ · هشدار کاهش {{ drop }}٪{% endblocktranslate %}{% else %}{% translate "خاموش" %}{% endif %}</span>
   </summary>
   <div class="supply-fold__body" id="watch-settings">
-    <p class="supply-lead">{% translate "تأمین‌کننده‌های پلن‌های وصل‌شده خودکار بررسی می‌شوند. تغییر مهم قیمت یا موجودی یک هشدار می‌سازد، ولی قیمت و فروش هیچ پلنی بدون تأیید شما تغییر نمی‌کند." %}</p>
-    {% if not telegram_configured %}<p class="supply-lead" data-tone="attention">{% translate "تلگرام اپراتور تنظیم نشده است. هشدارها فقط در همین صفحه دیده می‌شوند." %}</p>{% endif %}
+    <p class="supply-lead">{% translate "تأمین‌کننده‌های پلن‌های متصل خودکار بررسی می‌شود. اگر قیمت یا موجودی تغییر مهمی کند، اینجا هشدار می‌بینید. قیمت و فروش هیچ پلنی بدون تأیید شما تغییر نمی‌کند." %}</p>
+    {% if not telegram_configured %}<p class="supply-lead" data-tone="attention">{% translate "تلگرام اپراتور تنظیم نشده است. هشدارها فقط در همین صفحه دیده می‌شود." %}</p>{% endif %}
     <form method="post" action="{{ watch_settings_url }}" class="watch-switch">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ list_url }}">
@@ -22,19 +22,13 @@ inside the closed section: a browser opens a section for a target within it, not
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ list_url }}">
       <input type="hidden" name="watch_action" value="save">
-      {% if settings_row.watch_enabled %}<input type="hidden" name="watch_enabled" value="on">{% endif %}
-      <div class="offer-field">
-        <label for="watch-interval">{% translate "فاصله‌ی بررسی‌ها (دقیقه)" %}</label>
-        <input id="watch-interval" name="watch_interval_minutes" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ settings_row.watch_interval_minutes }}">
-      </div>
-      <div class="offer-field">
-        <label for="watch-hike-pct">{% translate "هشدار افزایش قیمت (درصد)" %}</label>
-        <input id="watch-hike-pct" name="price_alert_threshold_percent" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ settings_row.price_alert_threshold_percent }}">
-      </div>
-      <div class="offer-field">
-        <label for="watch-drop-pct">{% translate "هشدار کاهش قیمت (درصد)" %}</label>
-        <input id="watch-drop-pct" name="price_drop_alert_threshold_percent" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ settings_row.price_drop_alert_threshold_percent }}">
-      </div>
+      {% for field in settings_fields %}
+        <div class="offer-field">
+          <label for="{{ field.id }}">{{ field.label }}</label>
+          <input id="{{ field.id }}" name="{{ field.name }}" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ field.value }}"{% if field.error %} aria-invalid="true" aria-describedby="{{ field.id }}-error"{% if field.focus %} data-focus-on-load{% endif %}{% endif %}>
+          {% if field.error %}<p class="supply-field-error" role="alert" id="{{ field.id }}-error">{{ field.error }}</p>{% endif %}
+        </div>
+      {% endfor %}
       <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "ذخیره" %}</button>
     </form>
   </div>

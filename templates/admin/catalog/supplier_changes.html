@@ -4,9 +4,9 @@
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page">
-  <p class="supply-lead">{% translate "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌مانند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است." %}</p>
+  <p class="supply-lead">{% translate "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌ماند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است." %}</p>
 
-  <form method="get" action="{{ base_url }}" class="offer-toolbar" role="search">
+  <form method="get" action="{{ base_url }}" class="offer-toolbar" role="search" data-apply-on-change>
     {% if filters.product_id %}<input type="hidden" name="product_id" value="{{ filters.product_id }}">{% endif %}
     <div class="offer-toolbar__main">
       <div class="offer-field offer-field--search">
@@ -29,7 +29,7 @@
     </div>
     <div class="offer-toolbar__more">
       {% if supplier_choices %}{% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_count=selected_count only %}{% endif %}
-      <label class="offer-check"><input type="checkbox" name="linked" value="1"{% if filters.linked %} checked{% endif %}> <span>{% translate "فقط پیشنهادهای وصل به پلن" %}</span></label>
+      <label class="offer-check"><input type="checkbox" name="linked" value="1"{% if filters.linked %} checked{% endif %}> <span>{% translate "فقط پیشنهادهای متصل به پلن" %}</span></label>
     </div>
   </form>
 
@@ -48,7 +48,7 @@
 
     {% for day in days %}
       <section class="change-day" aria-labelledby="change-day-{{ forloop.counter }}">
-        <h3 class="offer-list__title" id="change-day-{{ forloop.counter }}">{{ day.label }}</h3>
+        <h2 class="offer-list__title" id="change-day-{{ forloop.counter }}">{{ day.label }}</h2>
         <ul>
           {% for change in day.changes %}
             <li class="change-row">
@@ -57,7 +57,7 @@
                 <span class="panel-pill" data-tone="{{ change.kind_tone }}">{{ change.kind_label }}</span>
               </p>
               <div class="change-row__about">
-                <h4>{% if change.item_offer_url %}<a href="{{ change.item_offer_url }}"><bdi>{{ change.item_name }}</bdi></a>{% else %}<bdi>{{ change.item_name }}</bdi>{% endif %}</h4>
+                <h3>{% if change.item_offer_url %}<a href="{{ change.item_offer_url }}"><bdi>{{ change.item_name }}</bdi></a>{% else %}<bdi>{{ change.item_name }}</bdi>{% endif %}</h3>
                 <ul class="offer__facts">
                   <li><a href="{{ change.supplier_detail_url }}" class="offer__supplier"><bdi>{{ change.supplier_label }}</bdi></a></li>
                   <li>{{ change.section_label }}</li>
@@ -87,10 +87,12 @@
     {% empty %}
       <div class="supply-empty">
         {% if chips %}
-          <p>{% translate "تغییری با این فیلترها پیدا نکردیم." %}</p>
+          <h2>{% translate "چیزی پیدا نکردیم" %}</h2>
+          <p>{% translate "تغییری با این فیلترها ثبت نشده است." %}</p>
           <a class="supplier-btn supplier-btn--secondary" href="{{ base_url }}">{% translate "پاک کردن فیلترها" %}</a>
         {% else %}
-          <p>{% translate "هنوز تغییری ثبت نشده است. از دومین دریافت هر تأمین‌کننده، تغییر قیمت و موجودی اینجا ثبت می‌شود." %}</p>
+          <h2>{% translate "هنوز تغییری ثبت نشده است" %}</h2>
+          <p>{% translate "از دومین دریافت هر تأمین‌کننده، تغییر قیمت و موجودی اینجا ثبت می‌شود." %}</p>
           <a class="supplier-btn supplier-btn--secondary" href="{{ suppliers_url }}">{% translate "تأمین‌کننده‌ها" %}</a>
         {% endif %}
       </div>

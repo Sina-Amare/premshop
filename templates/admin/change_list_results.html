@@ -1,0 +1,34 @@
+{% load i18n %}
+{% comment %}
+A copy of Unfold's admin/change_list_results.html with two changes: no striped rows, and the
+handle that drags a row only where its new place can be saved (PanelChangeList.can_reorder). The
+arrow keys move the row too (static/js/admin-lists.js).
+{% endcomment %}
+{% if result_hidden_fields %}
+    <div class="hiddenfields">{% for item in result_hidden_fields %}{{ item }}{% endfor %}</div>
+{% endif %}
+{% if results %}
+    <div class="list-frame overflow-x-auto scrollbar-default">
+        <table id="result_list" class="result-list border-spacing-none border-separate w-full"{% if cl.can_reorder %} x-sort.ghost x-on:end="sortRecords" data-ordering-field="{{ cl.model_admin.ordering_field }}"{% endif %}>
+            {% include "unfold/helpers/change_list_headers.html" %}
+            {% for result in results %}
+                <tbody{% if cl.can_reorder %} x-sort:item{% endif %}>
+                    {% if result.form and result.form.non_field_errors %}
+                        <tr><td class="text-left" colspan="{{ result|length }}">{{ result.form.non_field_errors }}</td></tr>
+                    {% endif %}
+                    <tr class="data-row relative">
+                        {% if cl.can_reorder %}
+                            <td class="list-handle" x-sort:handle>
+                                <span role="button" tabindex="0" data-move-row aria-label="{% blocktranslate with name=result.instance %}جابه‌جایی {{ name }}، با کلیدهای بالا و پایین{% endblocktranslate %}"><span class="material-symbols-outlined" aria-hidden="true">drag_indicator</span></span>
+                            </td>
+                        {% endif %}
+                        {% for item in result %}{{ item }}{% endfor %}
+                    </tr>
+                </tbody>
+            {% endfor %}
+        </table>
+    </div>
+    {% if cl.can_reorder %}<p class="sr-only" role="status" data-row-place="{% translate 'ردیف {n} از {all}' %}"></p>{% endif %}
+{% else %}
+    {% include "unfold/helpers/empty_results.html" %}
+{% endif %}

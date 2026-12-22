@@ -19,7 +19,7 @@ straight quotes, which scripts/compile_messages.py cannot read inside a msgid.
     {% if perms_lacking %}
         <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
             <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
-                {% blocktranslate with escaped_object=object %}حذف {{ object_name }} «{{ escaped_object }}» این موردها را هم حذف می‌کند و حساب شما اجازه‌ی حذفشان را ندارد:{% endblocktranslate %}
+                {% blocktranslate with escaped_object=object %}حذف {{ object_name }} «{{ escaped_object }}» این موارد را هم حذف می‌کند و حساب شما اجازه‌ی حذفشان را ندارد:{% endblocktranslate %}
             </p>
 
             <div class="border-base-200 border-t p-4 dark:border-base-800">
@@ -35,7 +35,7 @@ straight quotes, which scripts/compile_messages.py cannot read inside a msgid.
     {% elif protected %}
         <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
             <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
-                {% blocktranslate with escaped_object=object %}{{ object_name }} «{{ escaped_object }}» حذف نمی‌شود، چون این موردها به آن وابسته‌اند:{% endblocktranslate %}
+                {% blocktranslate with escaped_object=object %}{{ object_name }} «{{ escaped_object }}» حذف نمی‌شود، چون این موارد به آن وابسته است:{% endblocktranslate %}
             </p>
 
             <div class="border-t border-base-200 p-4 dark:border-base-800">
@@ -51,7 +51,7 @@ straight quotes, which scripts/compile_messages.py cannot read inside a msgid.
     {% else %}
         <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
             <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
-                {% blocktranslate with escaped_object=object %}{{ object_name }} «{{ escaped_object }}» حذف شود؟ همه‌ی موردهای زیر حذف می‌شوند:{% endblocktranslate %}
+                {% blocktranslate with escaped_object=object %}{{ object_name }} «{{ escaped_object }}» حذف شود؟ همه‌ی موارد زیر حذف می‌شود:{% endblocktranslate %}
             </p>
 
             {% include "admin/includes/object_delete_summary.html" %}

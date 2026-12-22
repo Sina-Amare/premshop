@@ -11,25 +11,53 @@ from django.contrib.admin import sites
 from django.contrib.auth import BACKEND_SESSION_KEY, REDIRECT_FIELD_NAME
 from django.core.paginator import Paginator
 from django.db import models
+from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.http import HttpRequest, HttpResponse
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.text import capfirst
+from django.utils.translation import gettext_lazy as _
 from unfold.apps import DefaultAppConfig
 from unfold.dataclasses import SearchResult
 from unfold.overrides import FORMFIELD_OVERRIDES, FORMFIELD_OVERRIDES_INLINE
 from unfold.sites import UnfoldAdminSite
 from unfold.widgets import UnfoldAdminTextInputWidget
 
+from apps.core.formatting import to_latin_digits
+from apps.core.panel_dates import (
+    PanelDateField,
+    PanelDateInput,
+    PanelSplitDateTimeField,
+    PanelSplitDateTimeWidget,
+)
 from apps.core.sessions import login_session
 
 PASSWORD_BACKEND = "django.contrib.auth.backends.ModelBackend"  # noqa: S105  # nosec B105
 PALETTE_MODEL_LIMIT = 6
+# What the operator most often types is a product's name or an order's number, so these come
+# first; the panel's sections follow them, and every other kind of record comes after that.
+PALETTE_FIRST = ("catalog.product", "catalog.plan", "orders.order", "accounts.user")
+# The field that holds the name of a record: the one whose name begins with the words typed
+# stands before one that only mentions them, or was found by a near spelling.
+PALETTE_NAMES = {"catalog.product": "name", "catalog.plan": "product__name"}
+# A number typed whole is the record's own number, not one that happens to contain it.
+PALETTE_NUMBERS = {"orders.order": "order_number"}
+# The number column is a 32 bit integer: a longer run of digits is a phone or a bank reference.
+PALETTE_NUMBER_LENGTH = 9
+_FOLDED = str.maketrans({"ي": "ی", "ك": "ک", "\u200c": " "})
+
+
+def _folded(text: object) -> str:
+    """One spelling for the two keyboards and the half-space, so «پلن ها» finds «پلن‌ها»."""
+    return " ".join(str(text).translate(_FOLDED).lower().split())
 
 
 @dataclass
 class PanelSearchResult(SearchResult):
     is_private: bool = False
+    # A shortcut the operator asked for by name; it stands above everything found.
+    leads: bool = False
 
 
 class PanelSite(UnfoldAdminSite):
@@ -139,21 +167,35 @@ class PanelSite(UnfoldAdminSite):
     def search(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> TemplateResponse | HttpResponse:
-        """Uncached, permission-checked palette search with SQL-level per-model limits."""
+        """Uncached, permission-checked palette search with SQL-level per-model limits.
+
+        In the order an operator looks for things: the order whose number was typed, products
+        and their plans, other orders, customers, the panel's sections, the remaining records,
+        and last what `search_callback` adds (a few supplier offers and the way to all of them).
+        """
         started = time.time()
         raw_term = request.GET.get("s", "").strip()[:120]
         if not raw_term:
             return HttpResponse()
-        term_lower = raw_term.lower()
         app_list = admin.AdminSite.get_app_list(self, request)
         config = self._get_config("COMMAND", request)
-        results: list[SearchResult] = list(self._search_apps(app_list, term_lower))
+        extras: list[SearchResult] = []
         if callback := config.get("search_callback"):
-            results.extend(self._get_value(callback, request, raw_term))
+            extras = list(self._get_value(callback, request, raw_term))
+        found: dict[str, list[SearchResult]] = {}
         search_models = self._get_value(config.get("search_models"), request)
         if search_models is True or isinstance(search_models, list | tuple):
             allowed = list(search_models) if isinstance(search_models, list | tuple) else None
-            results.extend(self._search_models(request, app_list, raw_term, allowed))
+            found = self._found_by_model(request, raw_term, allowed)
+        results = [item for item in extras if getattr(item, "leads", False)]
+        for key in ("", *PALETTE_FIRST):
+            results.extend(found.pop(key, []))
+        shown = {item.link for item in results}
+        sections = self._search_sections(request, app_list, raw_term)
+        results.extend(item for item in sections if item.link not in shown)
+        for rest in found.values():
+            results.extend(rest)
+        results.extend(item for item in extras if not getattr(item, "leads", False))
         per_page = 100
         paginator = Paginator(results, per_page)
         results_page = paginator.get_page(request.GET.get("page"))
@@ -173,17 +215,44 @@ class PanelSite(UnfoldAdminSite):
             headers={"HX-Trigger": "search"},
         )
 
-    def _search_models(
+    def _search_sections(
+        self, request: HttpRequest, app_list: list[dict[str, Any]], search_term: str
+    ) -> list[SearchResult]:
+        """The pages of the sidebar by name, or by the name of the records they list.
+
+        Unfold searched the models alone, so «تعطیلی», «گزارش» or «تأمین و سود» found nothing
+        and the pages it did find had other names than in the menu.
+        """
+        term = _folded(search_term)
+        records: dict[str, str] = {
+            str(model["admin_url"]): f"{model['name']} {model['object_name']}"
+            for app in app_list
+            for model in app["models"]
+            if model.get("admin_url")
+        }
+        return [
+            SearchResult(
+                title=capfirst(str(item["title"])),
+                description=str(group["title"]),
+                link=str(item["link"]),
+                icon=item.get("icon"),
+            )
+            for group in self.get_sidebar_list(request)
+            for item in group["items"]
+            if item["has_permission"]
+            and term in _folded(f"{item['title']} | {records.get(str(item['link']), '')}")
+        ]
+
+    def _found_by_model(
         self,
         request: HttpRequest,
-        app_list: list[dict[str, Any]],
         search_term: str,
         allowed_models: list[str] | None = None,
-    ) -> list[SearchResult]:
-        """Search registered models with SQL-level limits, per-object permissions, and privacy flags."""
-        app_names = {app["app_label"]: str(app["name"]) for app in app_list}
+    ) -> dict[str, list[SearchResult]]:
+        """What each model's own search finds, by model, with SQL-level limits, per-object
+        permissions and privacy flags. The empty key holds a record whose whole number was typed."""
         allowed_set = {m.lower() for m in allowed_models} if allowed_models is not None else None
-        found: list[SearchResult] = []
+        by_model: dict[str, list[SearchResult]] = {}
         for model, model_admin in self._registry.items():
             opts = model._meta
             model_key = f"{opts.app_label}.{opts.model_name}"
@@ -197,46 +266,85 @@ class PanelSite(UnfoldAdminSite):
             queryset, use_distinct = model_admin.get_search_results(request, queryset, search_term)
             if use_distinct:
                 queryset = queryset.distinct()
-            app_label = app_names.get(opts.app_label, opts.app_label.capitalize())
-            model_label = str(opts.verbose_name)
-            default_desc = f"{app_label} - {model_label}"
+            queryset = _nearest_first(queryset, model_key, search_term)
+            found = by_model.setdefault(model_key, [])
+            # What kind of record it is, and nothing more: the app's name told nobody anything.
+            kind = capfirst(str(opts.verbose_name))
             is_private = bool(getattr(model_admin, "palette_private", False))
             builder = getattr(model_admin, "palette_search_result", None)
             for obj in queryset[:PALETTE_MODEL_LIMIT]:
                 if not model_admin.has_view_or_change_permission(request, obj):
                     continue
                 if callable(builder):
-                    custom = builder(request, obj, default_desc)
-                    if custom is not None:
-                        found.append(custom)
-                    continue
-                link = reverse(
-                    f"{self.name}:{opts.app_label}_{opts.model_name}_change",
-                    args=[obj.pk],
-                )
-                found.append(
-                    PanelSearchResult(
+                    result = builder(request, obj, kind)
+                    if result is None:
+                        continue
+                else:
+                    result = PanelSearchResult(
                         title=str(obj),
-                        description=default_desc,
-                        link=link,
+                        description=kind,
+                        link=reverse(
+                            f"{self.name}:{opts.app_label}_{opts.model_name}_change",
+                            args=[obj.pk],
+                        ),
                         icon=None,
                         is_private=is_private,
                     )
-                )
-        return found
+                is_exact = not getattr(obj, "palette_rank", 1) and model_key in PALETTE_NUMBERS
+                (by_model.setdefault("", []) if is_exact else found).append(result)
+        return by_model
+
+
+def _nearest_first(queryset: QuerySet[Any], model_key: str, search_term: str) -> QuerySet[Any]:
+    """The rows in the order they match, before the limit cuts them: the record with this very
+    number, or the names that begin with the term, then those that hold it."""
+    if field := PALETTE_NUMBERS.get(model_key):
+        number = to_latin_digits(search_term).lstrip("#").strip()
+        if not (number.isascii() and number.isdigit() and len(number) <= PALETTE_NUMBER_LENGTH):
+            return queryset
+        steps = [When(**{field: int(number)}, then=Value(0))]
+    elif field := PALETTE_NAMES.get(model_key):
+        steps = [
+            When(**{f"{field}__istartswith": search_term}, then=Value(0)),
+            When(**{f"{field}__icontains": search_term}, then=Value(1)),
+        ]
+    else:
+        return queryset
+    ranked = queryset.annotate(
+        palette_rank=Case(*steps, default=Value(2), output_field=IntegerField())
+    )
+    return ranked.order_by(
+        "palette_rank", *(queryset.query.order_by or queryset.model._meta.ordering)
+    )
 
 
 class PanelAdminConfig(DefaultAppConfig):
     """Unfold's app, installing this site where Unfold installs its own."""
 
     def ready(self) -> None:
+        # Django says «digits» and «decimal places» of a price.
+        wrong_number = {
+            "max_digits": _("عدد خیلی بزرگ است."),
+            "max_whole_digits": _("عدد خیلی بزرگ است."),
+            "max_decimal_places": _("عدد را بدون اعشار بنویسید."),
+        }
         # A number input drops Persian digits as they are typed; a text input keeps them
         # for input-format.js. Every decimal column is MoneyField, so it also gets the toman
         # preview. Set before any ModelAdmin is registered, since each copies these.
         numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "number"}
+        overrides: dict[Any, Any]
         for overrides in (FORMFIELD_OVERRIDES, FORMFIELD_OVERRIDES_INLINE):
             overrides[models.IntegerField] = {"widget": UnfoldAdminTextInputWidget(numeric)}
             overrides[models.DecimalField] = {
-                "widget": UnfoldAdminTextInputWidget({**numeric, "data-money": ""})
+                "widget": UnfoldAdminTextInputWidget({**numeric, "data-money": ""}),
+                "error_messages": wrong_number,
             }
+            # Jalali in and out, like every date the panel prints (apps/core/panel_dates.py).
+            overrides[models.DateField] = {
+                "form_class": PanelDateField,
+                "widget": PanelDateInput,
+            }
+            overrides[models.DateTimeField] = dict[str, Any](
+                form_class=PanelSplitDateTimeField, widget=PanelSplitDateTimeWidget
+            )
         admin.site = sites.site = PanelSite()

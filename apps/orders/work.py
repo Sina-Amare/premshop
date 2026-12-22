@@ -9,15 +9,19 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from django.db.models import Min
+from django.db.models import Exists, Min, OuterRef
+from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
 from apps.core.formatting import panel_moment, to_panel_digits
-from apps.orders.models import OrderItem
+from apps.orders.models import Order, OrderItem, UnpaidExpirySweep
+
+# The check runs every minute, so three missed runs are no longer a slow one.
+EXPIRY_CHECK_LIMIT = timedelta(minutes=3)
 
 
 @dataclass(frozen=True)
@@ -25,7 +29,8 @@ class Job:
     """What is waiting, how much of it, and the page that holds exactly that work."""
 
     key: str
-    count: int
+    # None where there is nothing to count: something of the shop's own has stopped.
+    count: int | None
     # Follows the count: «۶» + «سفارش در صف تحویل».
     text: str
     # The word on the line's far side: what the operator will do there.
@@ -56,8 +61,49 @@ def nearest_deadline() -> datetime | None:
     return row["next"]
 
 
-def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
-    """The order work of `queue_overview`, most pressing first, without the empty queues."""
+@dataclass(frozen=True)
+class ExpiryCheck:
+    """Whether unpaid orders are still cancelled on time. While they are not, each keeps the
+    stock it holds, so the orders page and the panel's first page both say so."""
+
+    last_success_at: datetime | None
+    # Unpaid orders past their time that nothing has cancelled yet.
+    backlog: int
+    stale: bool
+
+    @property
+    def job(self) -> Job:
+        waiting = ngettext(
+            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
+            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
+            self.backlog,
+        ) % {"count": to_panel_digits(self.backlog)}
+        return Job(
+            key="expiry",
+            count=None,
+            text=_("لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند"),
+            action=_("بررسی"),
+            url=f"{reverse('admin:orders_order_changelist')}?tab=unpaid",
+            tone="problem",
+            note=waiting if self.backlog else "",
+        )
+
+
+def expiry_check(at: datetime) -> ExpiryCheck:
+    last = UnpaidExpirySweep.objects.filter(pk=1).values_list("last_success_at", flat=True).first()
+    pending = OrderItem.objects.filter(
+        order_id=OuterRef("pk"), status=OrderItem.Status.PENDING_PAYMENT
+    )
+    return ExpiryCheck(
+        last_success_at=last,
+        backlog=Order.objects.filter(unpaid_expires_at__lte=at).filter(Exists(pending)).count(),
+        stale=last is None or at - last > EXPIRY_CHECK_LIMIT,
+    )
+
+
+def order_jobs(tiles: Iterable[Mapping[str, Any]], expiry: ExpiryCheck | None = None) -> list[Job]:
+    """The order work of `queue_overview`, most pressing first, without the empty queues. The
+    server's own failure comes before all of it, or stock stays held for days unseen."""
     found = {tile["key"]: tile for tile in tiles}
 
     def count(key: str) -> int:
@@ -121,7 +167,7 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
             "",
         ),
     ]
-    return by_urgency(
+    jobs = by_urgency(
         Job(
             key=key,
             count=count(key),
@@ -135,3 +181,4 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
         for key, text, action, alarm, alarmed, quiet in lines
         if count(key)
     )
+    return [expiry.job, *jobs] if expiry is not None and expiry.stale else jobs

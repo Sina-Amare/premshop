@@ -81,7 +81,8 @@ def test_a_tab_shows_its_own_items_but_the_next_step_weighs_them_all(client, buy
     assert row_control(body) == ("order-row-action", "تحویل")
 
 
-def test_the_claims_tab_still_puts_a_late_delivery_first(client, buyer, plan, operator):
+def test_the_claims_tab_does_its_own_errand_and_names_the_late_item(client, buyer, plan, operator):
+    """The row answers the claim it is listed for; the order's page still starts with the delay."""
     _, items = paid_order(buyer, operator, [OrderLine(plan, 2)])
     deliver(items[0], operator)
     claim(items[0], operator)
@@ -89,7 +90,8 @@ def test_the_claims_tab_still_puts_a_late_delivery_first(client, buyer, plan, op
     body = queue(client, operator, "claims")
     assert f'data-state="{OrderItem.Status.QUEUED.value}"' not in body
     assert '<span data-tone="problem">دیر شده</span>' in body
-    assert row_control(body) == ("order-row-action", "تحویل")
+    assert row_control(body) == ("order-row-action", "رسیدگی به تعویض")
+    assert row_control(queue(client, operator)) == ("order-row-action", "تحویل")
 
 
 def test_the_order_page_shows_each_items_status_in_its_tone(client, buyer, plan, operator):

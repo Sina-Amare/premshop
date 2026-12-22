@@ -8,18 +8,21 @@ import re
 from collections.abc import Iterator
 from decimal import Decimal
 from html import unescape
+from itertools import pairwise
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import Permission
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.catalog import supplier_feed, supplier_offers_admin, supplier_watch
+from apps.catalog import supplier_admin, supplier_feed, supplier_offers_admin, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -168,11 +171,42 @@ def test_every_filter_is_part_of_the_address_and_each_can_be_taken_off(
     }
     # Taking one filter off leaves the others and the order as they were.
     chips = {chip["label"]: chip["href"] for chip in response.context["chips"]}
-    without_price = parse_qs(urlsplit(chips["تا 10 دلار"]).query)
+    # Each says which filter it belongs to: «موجود» alone could be any of three.
+    assert "موجودی: موجود با تعداد مشخص" in chips and "جستجو: 1M" in chips
+    without_price = parse_qs(urlsplit(chips["قیمت: تا ۱۰ دلار"]).query)
     assert without_price == {k: v for k, v in listing.items() if k != "max_usd"}
-    without_supplier = parse_qs(urlsplit(chips["Supplier sup_b"]).query)
+    without_supplier = parse_qs(urlsplit(chips["تأمین‌کننده: Supplier sup_b"]).query)
     assert without_supplier["supplier"] == ["sup_a"]
-    assert names(client.get(chips["تا 10 دلار"])) == ["ChatGPT Plus 1M", "Claude Pro 1M"]
+    assert names(client.get(chips["قیمت: تا ۱۰ دلار"])) == ["ChatGPT Plus 1M", "Claude Pro 1M"]
+
+
+def test_delivery_types_are_named_and_a_code_nobody_named_is_never_shown(
+    client: Client, owner: User
+) -> None:
+    offers = {
+        code: _offer(f"o{number}", name=f"ChatGPT {number}", product_type=code)
+        for number, code in enumerate(("upgrade", "admin_ultra_invite", "zz_new_code", "zz_other"))
+    }
+    page = client.get(offers_url())
+    html = body(page)
+    for code in offers:
+        assert f">{code}<" not in html, code
+    choices = dict(re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)</option>', _type_list(html)))
+    assert choices["upgrade"].strip() == "ارتقای اکانت"
+    assert choices["admin_ultra_invite"].strip() == "دعوت به اکانت Ultra"
+    # Every code without a name is behind one choice, which finds them all.
+    assert list(choices.values()).count("سایر") == 1
+    other = next(value for value, label in choices.items() if label == "سایر")
+    assert set(names(client.get(offers_url(type=other)))) == {
+        offers["zz_new_code"].name,
+        offers["zz_other"].name,
+    }
+    panel = body(client.get(offer_url(offers["zz_new_code"]), headers=FRAGMENT))
+    assert "zz_new_code" not in panel
+
+
+def _type_list(html: str) -> str:
+    return html.split('name="type"', 1)[1].split("</select>", 1)[0]
 
 
 def test_a_filter_the_list_does_not_know_changes_nothing(
@@ -404,7 +438,7 @@ def test_the_panel_confirms_reorders_and_removes_links(
     }
     confirmed = client.post(verify, here | fingerprints, headers=FRAGMENT)
     assert "هم‌خوانی مشخصات این پیشنهاد با پلن تأیید شد." in body(confirmed)
-    assert "تأییدشده" in body(confirmed)
+    assert '<span class="panel-pill" data-tone="done">آماده</span>' in body(confirmed)
     backup.refresh_from_db()
     assert backup.verified_at is not None and backup.verified_by_id == owner.pk
 
@@ -465,8 +499,38 @@ def test_a_mismatch_names_the_problem_and_offers_the_two_ways_out(
     link = supplier_watch.add_plan_link(on_customers_account.pk, offer.pk)
     html = body(client.get(offer_url(offer)))
     assert link_url("verify", link) not in html, "what cannot be confirmed has no button for it"
-    assert "تا این مشکل هست، تأیید ممکن نیست" in html
-    assert offers_url(plan=on_customers_account.pk) in hrefs(html)
+    assert "مانع تأیید" in html and "شرایط پلن را در محصول تغییر دهید" in html
+    others = next(h for h in hrefs(html) if h.startswith(offers_url(plan=on_customers_account.pk)))
+    assert parse_qs(urlsplit(others).query)["plan"] == [str(on_customers_account.pk)]
+    # The delivery and the warranty are changed in the product, at the field itself.
+    product_page = reverse("admin:catalog_product_change", args=[on_customers_account.product_id])
+    assert any(h.startswith(product_page) and h.endswith("#id_delivery_type") for h in hrefs(html))
+
+
+def test_a_profit_nobody_can_count_on_yet_is_not_shown_as_one(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+    link = supplier_watch.add_plan_link(plan.pk, offer.pk)
+    waiting = body(client.get(offer_url(offer)))
+    assert "link-card__estimate" in waiting and "برآورد: <span" in waiting
+
+    link.refresh_from_db()
+    usability = supplier_watch.evaluate_link_usability(link, link.plan)
+    supplier_watch.verify_plan_link(
+        link.pk,
+        user=owner,
+        expected_offer_fingerprint=usability.current_offer_fingerprint,
+        expected_promise_fingerprint=usability.current_promise_fingerprint,
+    )
+    confirmed = body(client.get(offer_url(offer)))
+    assert "data-supplier-margin" in confirmed and "link-card__estimate" not in confirmed
+
+    # An offer that cannot supply the plan has no profit, as on the plan's own page.
+    link.plan.product.delivery_type = Product.DeliveryType.ON_CUSTOMER_ACCOUNT
+    link.plan.product.save()
+    mismatched = body(client.get(offer_url(offer)))
+    assert "سود حساب نشده" in mismatched and "data-supplier-margin" not in mismatched
 
 
 # ------------------------------------------------------------------- a plan in hand
@@ -499,6 +563,34 @@ def test_a_plan_in_hand_searches_its_name_and_weighs_each_offer(
         "plan": [str(plan.pk)],
         "q": [""],
     }
+
+
+def test_a_plan_in_hand_gets_its_own_name_and_length_first(client: Client, owner: User) -> None:
+    plan = _make_plan(slug="plex")
+    Product.objects.filter(pk=plan.product_id).update(name="Plex Pass")
+    _offer("other", name="Perplexity Pro 1 Month", price="0.5000", usd_price="0.5000")
+    _offer("year", name="Plex Pass 12 Months", price="1.0000", usd_price="1.0000")
+    _offer("month", name="Plex Pass 1 Month", price="9.0000", usd_price="9.0000")
+    guide = _offer("mention", name="Media Guide 1 Month", price="0.1000", usd_price="0.1000")
+    guide.search_text += " works with plex pass"
+    guide.save(update_fields=["search_text"])
+    SupplierItem.objects.update(duration_days=None)
+    page = client.get(offers_url(plan=plan.pk))
+    assert names(page) == ["Plex Pass 1 Month", "Plex Pass 12 Months", "Media Guide 1 Month"]
+    limits = {
+        offer["name"]: (offer["name_differs"], offer["length_differs"])
+        for offer in page.context["offers"]
+    }
+    assert limits == {
+        "Plex Pass 1 Month": (False, False),
+        "Plex Pass 12 Months": (False, True),
+        "Media Guide 1 Month": (True, False),
+    }
+    html = body(page)
+    assert html.count("مدت یکسان نیست") == 1 and html.count("نام یکسان نیست") == 1
+    # What the operator types is searched as before, parts of words included.
+    typed = client.get(offers_url(plan=plan.pk, q="plex"))
+    assert "Perplexity Pro 1 Month" in names(typed)
 
 
 def test_a_plan_in_hand_leads_to_the_next_one_until_none_is_left(
@@ -572,6 +664,43 @@ def test_an_offer_out_of_the_suppliers_list_is_readable_and_cannot_be_linked(
     assert not PlanSupplierLink.objects.filter(plan=other_plan).exists()
 
 
+def test_an_offer_out_of_the_list_has_no_button_for_the_plan_in_hand(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    offer.is_active = False
+    offer.save()
+    html = body(client.get(offer_url(offer, plan=plan.pk), headers=FRAGMENT))
+    assert f'action="{reverse(CREATE)}"' not in html
+    row = html[html.index(f'data-swap="offer-{offer.pk}-action"') :]
+    assert "دیگر در فهرست نیست" in row and "اتصال به پلن" not in row
+
+
+def test_a_refresh_keeps_a_search_that_was_cleared_on_purpose(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    _offer("else", name="Spotify 1M")
+    address = supplier_admin._with_batch_param(offers_url(plan=plan.pk, q=""), "b" * 32)
+    query = parse_qs(urlsplit(address).query, keep_blank_values=True)
+    assert query["q"] == [""] and query["plan"] == [str(plan.pk)]
+    page = client.get(address)
+    assert page.context["filters"]["q"] == "" and len(names(page)) == 2
+
+
+def test_only_a_list_that_can_be_refreshed_counts_as_out_of_date(
+    client: Client, owner: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_feed, "is_api_configured_for", lambda key: key != "by_hand")
+    old = timezone.now() - datetime.timedelta(days=9)
+    _offer("a", key="by_hand", fetched_at=old)
+    assert client.get(offers_url()).context["stale_count"] == 0
+    _offer("b", key="sup_b", fetched_at=old)
+    _offer("c", key="sup_c", last_error_code="upstream_error")
+    page = client.get(offers_url())
+    # The home page, the plans' page and this one give the same number.
+    assert page.context["stale_count"] == supplier_watch.count_list_freshness().behind == 2
+    assert "فهرست ۲ تأمین‌کننده به‌روز نیست" in body(page)
+
+
 def test_missing_offers_plans_and_links_are_answered_without_an_error_page(
     client: Client, owner: User, plan: Plan, offer: SupplierItem
 ) -> None:
@@ -601,8 +730,13 @@ def test_missing_offers_plans_and_links_are_answered_without_an_error_page(
     ],
 )
 def test_an_offer_says_when_its_supplier_is_stale_or_failing(
-    client: Client, owner: User, state: dict[str, Any], shown: str
+    client: Client,
+    owner: User,
+    monkeypatch: pytest.MonkeyPatch,
+    state: dict[str, Any],
+    shown: str,
 ) -> None:
+    monkeypatch.setattr(supplier_feed, "is_api_configured_for", lambda key: True)
     if state.get("fetched_at") == "old":
         state = {"fetched_at": timezone.now() - datetime.timedelta(days=2)}
     item = _offer(**state)
@@ -654,7 +788,7 @@ def test_empty_lists_say_why_they_are_empty_and_how_to_leave(client: Client, own
     assert "پیشنهادی با این فیلترها پیدا نکردیم." in filtered
     assert offers_url() in hrefs(filtered)
     for_plan = body(client.get(offers_url(plan=plan.pk)))
-    assert "تأمین‌کننده‌ها پیشنهادی با این جستجو برای" in for_plan
+    assert "پیدا نکردیم. نام دیگری را جستجو کنید." in for_plan
 
 
 # -------------------------------------------------------------------- who may, and to where
@@ -747,7 +881,127 @@ def test_the_way_back_never_leaves_the_supply_pages(
     assert "evil" not in removed["Location"] and "return_to" not in removed["Location"]
 
 
+# ------------------------------------------------------------------------ how it is built
+
+
+def test_the_list_reads_the_rate_once_and_costs_the_same_for_more_offers(
+    client: Client, owner: User, plan: Plan
+) -> None:
+    supplier_feed.save_shared_usdt_rate(100_000)
+    linked = _offer("first", name="ChatGPT Plus 1M first")
+    supplier_watch.add_plan_link(plan.pk, linked.pk)
+    client.get(offers_url())
+    for url in (offers_url(), offers_url(q="chatgpt"), offers_url(plan=plan.pk), supplier_url()):
+        few = _queries(client, url)
+        rate_reads = [query for query in few if 'FROM "catalog_suppliersettings"' in query]
+        assert len(rate_reads) == 1, (url, rate_reads)
+        for number in range(6):
+            _offer(f"more-{url[-5:]}-{number}", name=f"ChatGPT Plus 1M more {number}")
+        # The first request after a supplier's list changed writes down that it was read.
+        client.get(url)
+        many = _queries(client, url)
+        assert len(many) <= len(few), url
+        assert len(many) <= 26, (url, len(many))
+    # Nothing keeps the old rate for the next request.
+    assert "682,000" in _latin(client.get(offers_url(q="first")), linked)
+    supplier_feed.save_shared_usdt_rate(200_000)
+    assert "1,364,000" in _latin(client.get(offers_url(q="first")), linked)
+
+
+def _queries(client: Client, url: str) -> list[str]:
+    with CaptureQueriesContext(connection) as asked:
+        client.get(url)
+        return [query["sql"] for query in asked]
+
+
+def _latin(response: Any, item: SupplierItem) -> str:
+    (offer,) = [offer for offer in response.context["offers"] if offer["id"] == item.pk]
+    return str(offer["estimated_toman_display"]).translate(
+        str.maketrans("۰۱۲۳۴۵۶۷۸۹٬", "0123456789,")
+    )
+
+
+def test_no_heading_skips_a_level(
+    client: Client, owner: User, plan: Plan, offer: SupplierItem
+) -> None:
+    supplier_watch.add_plan_link(plan.pk, offer.pk)
+    _offer("else", name="Spotify 1M", section_key="spotify")
+    pages = {
+        "list": offers_url(),
+        "found": offers_url(q="spotify"),
+        "plan": offers_url(plan=plan.pk),
+        "supplier": supplier_url(),
+        "offer": offer_url(offer),
+        "changes": reverse("admin:catalog_product_supplier_changes"),
+        "suppliers": reverse("admin:catalog_product_supplier"),
+    }
+    for name, url in pages.items():
+        # The menu and the search over the page are the shell's own.
+        page = body(client.get(url)).split("<h1", 1)[1].split("command-results", 1)[0]
+        levels = [1, *(int(level) for level in re.findall(r"<h([1-6])[\s>]", page))]
+        steps = [(a, b) for a, b in pairwise(levels) if b > a + 1]
+        assert not steps, (name, levels)
+
+
 # --------------------------------------------------------------------------- the words
+
+
+@pytest.mark.parametrize(
+    ("days", "written", "shown"),
+    [
+        (90, "3 months", "۳ ماه"),
+        (None, "7d", "۷ روز"),
+        (None, "14 Days", "۱۴ روز"),
+        (None, "1 month", "۱ ماه"),
+        (None, "12M", "۱۲ ماه"),
+        (None, "2 years", "۲ سال"),
+        (None, "Lifetime", "بدون پایان"),
+        (None, "perpetual", "بدون پایان"),
+        (None, "Not specified", ""),
+        (None, "", ""),
+        # What is not one plain length stays the supplier's own words.
+        (None, "6-7 days", "6-7 days"),
+        (None, "until used", "until used"),
+    ],
+)
+def test_a_length_without_a_number_is_read_from_the_suppliers_own_words(
+    days: int | None, written: str, shown: str
+) -> None:
+    assert supplier_feed._format_duration_human(days, written) == shown
+
+
+def test_two_codes_of_one_delivery_type_are_one_choice() -> None:
+    assert supplier_feed.product_type_label("") == ""
+    assert supplier_feed.product_type_label("zz_new_code") == "سایر"
+    for code, label in supplier_feed.PRODUCT_TYPE_LABELS.items():
+        same = supplier_feed.product_types_named_like(code)
+        assert code in same
+        assert {supplier_feed.product_type_label(other) for other in same} == {str(label)}
+
+
+def test_whole_words_are_not_pieces_of_other_words() -> None:
+    supplier = SupplierSnapshot.objects.create(key="shop", currency="USD")
+    for number, name in enumerate(("Plex Pass 1M", "Perplexity Pro", "[Plex] key", "کلید پلکس")):
+        SupplierItem.objects.create(
+            supplier=supplier,
+            product_id=str(number),
+            name=name,
+            search_text=name.lower(),
+            price_amount=Decimal("1"),
+            price_currency="USD",
+        )
+
+    def found(text: str) -> set[str]:
+        return set(
+            SupplierItem.objects.filter(supplier_feed.whole_words_q(text)).values_list(
+                "name", flat=True
+            )
+        )
+
+    assert found("plex") == {"Plex Pass 1M", "[Plex] key"}
+    assert found("Pass Plex") == {"Plex Pass 1M"}
+    assert found("پلکس") == {"کلید پلکس"}
+    assert found("c++ (plex)") == set()
 
 
 def test_the_suppliers_own_text_never_becomes_markup(

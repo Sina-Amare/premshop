@@ -5,7 +5,7 @@
   <div class="offer-toolbar__main">
     <div class="offer-field offer-field--search">
       <label for="supplier-q">{% translate "جستجو در پیشنهادها" %}</label>
-      <input id="supplier-q" type="search" name="q" value="{{ filters.q }}" dir="auto" autocomplete="off" spellcheck="false" placeholder='{% translate "نام محصول، شناسه یا کلمه‌ای از توضیحات" %}'>
+      <input id="supplier-q" type="search" name="q" value="{{ filters.q }}" dir="auto" autocomplete="off" spellcheck="false" placeholder='{% translate "نام پیشنهاد، شناسه یا کلمه‌ای از توضیحات" %}'>
     </div>
     <div class="offer-field">
       <label for="supplier-section">{% translate "بخش" %}</label>
@@ -23,9 +23,8 @@
   </div>
   <div class="offer-toolbar__more">
     {% if supplier_choices %}{% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_count=selected_count only %}{% endif %}
-    <details class="offer-more" data-offer-more{% if extra_count %} open{% endif %}>
+    <details class="panel-fold panel-fold--inline offer-more" data-offer-more>
       <summary>
-        <span class="material-symbols-outlined" aria-hidden="true">tune</span>
         {% translate "فیلترهای بیشتر" %}
         <span class="offer-more__count" data-extra-count-label{% if not extra_count %} hidden{% endif %}>{{ extra_count|panel_digits }}</span>
       </summary>
@@ -61,6 +60,7 @@
           </div>
           <label class="offer-check"><input type="checkbox" name="fresh" value="1"{% if filters.fresh == "1" %} checked{% endif %}> <span>{% translate "فقط موجود و به‌روز" %}</span></label>
         {% endif %}
+        <button type="submit" class="supplier-btn supplier-btn--primary offer-more__show" data-offer-show>{% blocktranslate with count=matched_count|panel_count %}نمایش {{ count }} پیشنهاد{% endblocktranslate %}</button>
       </div>
     </details>
   </div>

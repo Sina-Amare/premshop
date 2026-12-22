@@ -72,3 +72,16 @@ def test_orders_are_not_shown_to_staff_who_may_not_see_them(client, customer, or
     assert page.status_code == 200
     assert "recent_orders" not in page.context
     assert reverse("admin:orders_order_change", args=[order.pk]) not in page.text
+
+
+def test_the_orders_of_an_address_that_ends_anothers_are_only_its_own(client, customer, plan):
+    """The link searches by address: ali@example.test brought the orders of vali@ as well."""
+    staff(client, "view_user", "change_user", "view_order")
+    ali = User.objects.create_user("ali@example.test")
+    vali = User.objects.create_user("vali@example.test")
+    mine = place_order(user=ali, lines=[OrderLine(plan, 1)])
+    place_order(user=vali, lines=[OrderLine(plan, 1)])
+
+    page = client.get(reverse("admin:accounts_user_change", args=[ali.pk]))
+    found = client.get(page.context["orders_url"])
+    assert list(found.context["cl"].result_list) == [mine]

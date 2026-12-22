@@ -90,9 +90,9 @@ def test_a_product_row_says_what_is_missing_and_opens_the_steps(
     body = client.get(listing).content.decode()
 
     missing = cell(body, "missing", 'class="field-product')
-    assert words(missing) == "۲ کمبود"
+    assert words(missing) == "۲ مورد ناقص"
     target = urlsplit(link(missing))
-    assert target.fragment == "form-guide"
+    assert target.fragment == "", "the form opens at its top, with the guide in view"
     assert parse_qs(target.query)["_changelist_filters"] == ["q=dra"]
     whole = client.get(reverse(PRODUCTS), {"q": "live"}).content.decode()
     assert words(cell(whole, "missing", 'class="field-product')) == "ندارد"
@@ -186,8 +186,11 @@ def test_every_filter_has_a_name_and_keeps_the_others(client, operator, catalogu
         assert re.search(rf'<label[^>]*for="{field}"[^>]*>\s*[^<\s]', tools), field
     chosen = re.search(r'<select[^>]*name="status__exact".*?</select>', tools, re.S)
     assert chosen and re.search(r'<option value="draft" selected', chosen.group(0))
-    assert '<input type="hidden" name="o" value="1">' in tools
-    assert 'class="list-tools__clear" href="?"' in tools, "one link takes them all off"
+    order = re.search(r'<select[^>]*name="o".*?</select>', tools, re.S)
+    assert order and re.search(r'<option value="1" selected', order.group(0))
+    assert re.search(
+        r'class="panel-chip" href="\?o=1".*?وضعیت: پیش‌نویس', body, re.S
+    ), "the filter that is on says so under the bar, and its own link takes it off"
 
 
 @pytest.mark.parametrize("owner", [True, False])
@@ -235,7 +238,7 @@ def test_an_empty_list_says_what_belongs_there(client, operator):  # noqa: F811
     for model, sentence in (
         ("product", "محصول"),
         ("plan", "هر پلن در صفحه‌ی محصول خودش ساخته می‌شود"),
-        ("category", "دسته‌بندی‌ها منوی فروشگاه را می‌سازند"),
+        ("category", "دسته‌بندی‌ها منوی فروشگاه را می‌سازد"),
         ("banner", "بنر پیامی کوتاه با تصویر و لینک است"),
     ):
         body = client.get(reverse(f"admin:catalog_{model}_changelist")).content.decode()

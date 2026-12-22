@@ -8,7 +8,7 @@
     <div><dt><a href="{{ products_url }}?status__exact=draft">{% translate "محصول پیش‌نویس" %}</a></dt><dd>{{ attention.drafts_total|panel_count }}</dd></div>
     <div><dt><a href="{{ plans_url }}?public_stock=out">{% translate "پلن ناموجود" %}</a></dt><dd{% if attention.sold_out_total %} data-tone="attention"{% endif %}>{{ attention.sold_out_total|panel_count }}</dd></div>
     <div><dt><a href="{{ plans_url }}?promo=running">{% translate "پلن با قیمت تخفیفی" %}</a></dt><dd>{{ attention.on_sale|panel_count }}</dd></div>
-    <div><dt><a href="{{ plans_url }}?promo=ending">{% translate "تخفیف با مهلت کمتر از ۴۸ ساعت" %}</a></dt><dd{% if attention.ending_total %} data-tone="attention"{% endif %}>{{ attention.ending_total|panel_count }}</dd></div>
+    <div><dt><a href="{{ plans_url }}?promo=ending">{% translate "تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شود" %}</a></dt><dd{% if attention.ending_total %} data-tone="attention"{% endif %}>{{ attention.ending_total|panel_count }}</dd></div>
   </dl>
   {% if supply_watch %}
   <h3 id="panel-supply-watch-title">{% translate "تأمین و قیمت" %}</h3>

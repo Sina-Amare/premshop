@@ -1,7 +1,9 @@
 import re
 from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -14,16 +16,19 @@ from django.utils.decorators import method_decorator
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
 from apps.core.admin import NOTHING
+from apps.core.admin_lists import ListPageMixin
+from apps.core.admin_return import MissingRecordMixin
 from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
+    input_jalali,
     panel_jalali,
     panel_moment,
     panel_toman,
+    panel_weekday,
     to_latin_digits,
     to_panel_digits,
 )
@@ -107,7 +112,7 @@ class PaymentOrderAdmin(OrderAdmin):
             except ValidationError as error:
                 form.add_error(None, error)
             else:
-                self.message_user(request, _("پرداخت ثبت شد."))
+                self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
                 return self._to_order(request, order.pk)
         return render(
@@ -183,9 +188,12 @@ class PaymentOrderAdmin(OrderAdmin):
                     },
                 )
             except ValidationError as error:
-                form.add_error(None, error)
+                # The box that is wrong says so itself.
+                form.add_error(
+                    "amount" if getattr(error, "code", None) == "amount_mismatch" else None, error
+                )
             else:
-                self.message_user(request, _("واریز بازپرداخت ثبت شد."))
+                self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
                 return self._to_order(request, order.pk)
         return render(
@@ -213,15 +221,16 @@ class PaymentOrderAdmin(OrderAdmin):
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
         form = ReconciliationForm(
-            request.GET
-            if "day" in request.GET
-            else {"day": panel_jalali(timezone.localdate(), with_month_name=False)}
+            request.GET if "day" in request.GET else {"day": input_jalali(timezone.localdate())}
         )
-        report = (
-            reconciliation(form.cleaned_data["day"], orders=self.viewable_orders(request))
-            if form.is_valid()
-            else {}
-        )
+        report: dict[str, Any] = {}
+        if form.is_valid():
+            day = form.cleaned_data["day"]
+            report = {
+                **reconciliation(day, orders=self.viewable_orders(request)),
+                "day_name": f"{panel_weekday(day)} {panel_jalali(day)}",
+                "day_links": _day_links(day),
+            }
         return render(
             request,
             "admin/orders/reconciliation.html",
@@ -245,10 +254,6 @@ class PaymentOrderAdmin(OrderAdmin):
         obj: Order | None = None,
     ) -> Any:
         if obj:
-            context["can_execute_refunds"] = (
-                self.can_execute_refunds(request)
-                and Refund.objects.filter(order_item__order=obj, status=Refund.Status.OWED).exists()
-            )
             if request.user.has_perm("payments.view_refund"):
                 context["refund_history"] = Refund.objects.filter(
                     order_item__order=obj, status=Refund.Status.EXECUTED
@@ -257,6 +262,20 @@ class PaymentOrderAdmin(OrderAdmin):
             if request.user.has_perm("payments.view_payment"):
                 context["payment_history"] = obj.payments.select_related("matched_by")
         return super().render_change_form(request, context, add, change, form_url, obj)
+
+
+def _day_links(day: date) -> list[dict[str, Any]]:
+    """The days beside the chosen one, so that yesterday is a press and not a date to type."""
+    today = timezone.localdate()
+    days = [(_("روز قبل"), day - timedelta(days=1))]
+    if day != today:
+        days.append((_("امروز"), today))
+    if day < today:
+        days.append((_("روز بعد"), day + timedelta(days=1)))
+    return [
+        {"label": label, "url": f"?{urlencode({'day': input_jalali(other)})}"}
+        for label, other in days
+    ]
 
 
 _PAYMENT_TONES: dict[str, str] = {
@@ -273,9 +292,10 @@ def _can_open_orders(user: Any) -> bool:
 
 
 @admin.register(Payment)
-class PaymentAdmin(ModelAdmin):
+class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     """Read-only, permission-scoped lookup of recorded payments."""
 
+    list_before_template = "admin/payments/list_lead.html"
     list_filter = ("status", "method")
     empty_text = _(
         "پرداخت هر سفارش با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از درگاه را از صفحه‌ی"
@@ -285,8 +305,6 @@ class PaymentAdmin(ModelAdmin):
     search_help_text = _("شماره‌ی پیگیری، سفارش یا مبلغ")
     list_select_related = ("order", "order__user", "matched_by")
     ordering = ("-created_at", "-pk")
-    list_per_page = 30
-    list_fullwidth = True
     actions = None
     palette_private = True
 

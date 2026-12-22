@@ -1,6 +1,7 @@
 """Departments used by the storefront header."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.http import HttpRequest
@@ -38,14 +39,15 @@ def directory(categories: Sequence[Category]) -> list[dict[str, object]]:
 
 
 def navigation(request: HttpRequest) -> dict[str, object]:
-    try:
-        categories = list(
-            Category.objects.annotate(product_count=category_product_count(public_only=True))
-            .filter(product_count__gt=0)
-            .order_by("sort_order", "name")
-        )
-    except Exception:  # noqa: BLE001 — navigation must not break an error page.
-        categories = []
+    def departments() -> list[Category]:
+        try:
+            return list(
+                Category.objects.annotate(product_count=category_product_count(public_only=True))
+                .filter(product_count__gt=0)
+                .order_by("sort_order", "name")
+            )
+        except Exception:  # noqa: BLE001 — navigation must not break an error page.
+            return []
 
     def menu() -> list[dict[str, object]]:
         try:
@@ -53,5 +55,7 @@ def navigation(request: HttpRequest) -> dict[str, object]:
         except Exception:  # noqa: BLE001 — nor may the menu built from it.
             return []
 
-    # Lazy: built once, and only by a page whose header renders the menu.
+    # Lazy: read once, and only by a page whose header prints them. The panel prints neither
+    # and renders several templates a page, so its lists read the departments up to five times.
+    categories: Any = SimpleLazyObject(departments)
     return {"nav_categories": categories, "nav_directory": SimpleLazyObject(menu)}

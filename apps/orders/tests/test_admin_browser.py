@@ -55,7 +55,7 @@ def test_order_panel_empty_populated_and_long_history(
         page.goto(live_server.url + detail)
         page.evaluate("document.fonts.ready")
         assert page.url.endswith(detail)
-        assert "سابقه‌ی سفارش" in page.locator("body").inner_text()
+        assert "تاریخچه‌ی سفارش" in page.locator("body").inner_text()
         assert "سرویس نمونه" in page.locator("body").inner_text()
         assert "never-render-this@example.test" not in page.content()
         assert page.locator("html").get_attribute("dir") == "rtl"
@@ -150,7 +150,11 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         page.locator("#id_value").fill("0")
         page.locator('[name="_save"]').click()
         expect(page.get_by_text("عددی بزرگ‌تر از صفر وارد کنید.", exact=True)).to_be_visible()
-        expect(page.get_by_text("دست‌کم یک محصول انتخاب کنید.", exact=True)).to_be_visible()
+        # Named in the list of errors at the top, and at the field itself.
+        products = page.locator(".errorlist").get_by_text(
+            "دست‌کم یک محصول انتخاب کنید.", exact=True
+        )
+        expect(products).to_be_visible()
         text = page.locator("body").inner_text()
         assert "Choose" not in text and "Remove all" not in text
         assert "محصولات قابل انتخاب" in text and "محصولات انتخاب‌شده" in text

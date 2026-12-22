@@ -22,7 +22,11 @@ from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_pan
 from apps.core.panel_links import with_return_to
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem
-from apps.orders.services import input_escalation_cutoff, input_timeout_day
+from apps.orders.services import (
+    can_submit_customer_input,
+    input_escalation_cutoff,
+    input_timeout_day,
+)
 
 S = OrderItem.Status
 # A deadline is coloured only when it is this close: a list where every clock is amber says
@@ -283,6 +287,16 @@ def row_action(step: Step | None, order_id: int, rights: Rights, back: str) -> A
     return Action(gettext("مشاهده"), page, quiet=True)
 
 
+def refund_action(order_id: int, back: str, *, primary: bool = False) -> Action:
+    """Records the transfer of what the order owes: the top panel's own control when the
+    refund comes first, and a plain one beside the owed amount when other work does."""
+    return Action(
+        gettext("ثبت واریز بازپرداخت"),
+        _url("execute_refunds", order_id, back=back),
+        primary=primary,
+    )
+
+
 _NO_RIGHT = _("حساب شما اجازه‌ی این کار را ندارد. به مدیر فروشگاه خبر بدهید.")
 
 
@@ -360,31 +374,26 @@ def step_panel(
                 else gettext("این مبلغ هنوز به مشتری برنگشته است.") + " " + str(_NO_RIGHT)
             ),
             line,
-            (
-                [
-                    Action(
-                        gettext("ثبت واریز بازپرداخت"),
-                        _url("execute_refunds", order_id, back=back),
-                        primary=True,
-                    )
-                ]
-                if rights.execute_refunds
-                else []
-            ),
+            [refund_action(order_id, back, primary=True)] if rights.execute_refunds else [],
         )
     if step.state == "awaiting_input":
-        first = item.due_at is None
-        text = (
-            gettext(
+        if can_submit_customer_input(item):
+            # The customer has a form on the order page, and sending it resumes the clock.
+            text = gettext(
+                "مشتری می‌تواند اطلاعات فعال‌سازی را در صفحه‌ی سفارشش وارد کند و بعد از آن مهلت"
+                " تحویل خودکار ادامه پیدا می‌کند. اگر اطلاعات را در تلگرام فرستاد، دریافت آن را"
+                " ثبت کنید."
+            )
+        elif item.due_at is None:
+            text = gettext(
                 "اطلاعات فعال‌سازی را در تلگرام از مشتری بگیرید. وقتی رسید، دریافت آن را ثبت کنید"
                 " تا مهلت تحویل شروع شود."
             )
-            if first
-            else gettext(
+        else:
+            text = gettext(
                 "اطلاعات فعال‌سازی را در تلگرام از مشتری بگیرید. وقتی رسید، دریافت آن را ثبت کنید"
                 " تا مهلت تحویل از همان‌جا ادامه پیدا کند."
             )
-        )
         if line.cancel_on is not None:
             text += " " + gettext("اگر تا %(day)s ثبت نشود، خرید این محصول خودکار لغو می‌شود.") % {
                 "day": panel_jalali(line.cancel_on)
@@ -441,8 +450,13 @@ class Section:
     warranty_end: date | None
 
 
+def _stopped(lines: Iterable[Line]) -> Line | None:
+    """The product a holiday holds, which the page's first lines speak of when nothing waits."""
+    return next((line for line in lines if line.state in ("queued", "late") and line.paused), None)
+
+
 def item_sections(
-    lines: Iterable[Line],
+    lines: list[Line],
     step: Step | None,
     rights: Rights,
     back: str,
@@ -451,7 +465,9 @@ def item_sections(
     holiday_open: bool,
     event_ids: dict[int, int],
 ) -> list[Section]:
-    top = step.line.item.pk if step is not None else None
+    # The product the page's first lines are about has its control there, so not here again.
+    first = step.line if step is not None else _stopped(lines)
+    top = first.item.pk if first is not None else None
     return [
         _section(line, line.item.pk == top, rights, back, numbers, holiday_open, event_ids)
         for line in lines
@@ -491,7 +507,7 @@ def _section(
         )
     # The product the page's first lines are about has its own control there.
     if rights.act and not is_top:
-        if can_deliver(item, holiday_open) and not line.paused:
+        if can_deliver(item, holiday_open):
             actions.append(Action(gettext("تحویل"), page))
         elif item.status == S.AWAITING_INPUT:
             actions.append(receive_action(item, event_ids, back))
@@ -543,9 +559,8 @@ def _section(
 def _closing(lines: list[Line], rights: Rights, back: str, holiday_open: bool) -> Panel:
     """An order that asks nothing of the operator still says why, and what may come later."""
     states = {line.state for line in lines}
-    stopped = [line for line in lines if line.state in ("queued", "late") and line.paused]
-    if stopped:
-        line = stopped[0]
+    line = _stopped(lines)
+    if line is not None:
         text = gettext("مهلت تحویل تا پایان تعطیلی نمی‌گذرد و لازم نیست کاری کنید.")
         actions = []
         if rights.act and can_deliver(line.item, holiday_open):

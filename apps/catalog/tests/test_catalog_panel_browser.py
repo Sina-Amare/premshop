@@ -93,9 +93,9 @@ def test_a_filtered_list_is_there_again_after_a_save_on_a_phone(
     open_panel: Open, product: Product, live_server  # noqa: F811
 ):
     page = open_panel("/admin/catalog/product/", PHONE)
-    page.select_option("select[name=status__exact]", "draft")
+    # A select applies as it is chosen; the button is for the search.
     with page.expect_navigation():
-        page.click("[data-list-apply]", no_wait_after=True)
+        page.select_option("select[name=status__exact]", "draft", no_wait_after=True)
     listing = f"{live_server.url}/admin/catalog/product/?status__exact=draft"
     assert page.url == listing, "a select left on «همه» is not in the address"
 

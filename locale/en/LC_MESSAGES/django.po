@@ -7560,3 +7560,921 @@ msgstr "Refresh trigger"
 
 msgid "نشانه‌ی بروزرسانی"
 msgstr "Refresh token"
+
+msgid "تقویم"
+msgstr "Calendar"
+
+msgid "انتخاب"
+msgstr "Choose"
+
+msgid "تاریخ شمسی، مثل ۱۴۰۵/۰۹/۱۵."
+msgstr "A Jalali date, such as 1405/09/15."
+
+msgid "ساعت را به شکل ساعت:دقیقه بنویسید، مثل ۲۳:۵۹."
+msgstr "Write the time as hours:minutes, such as 23:59."
+
+msgid "تاریخ را هم بنویسید، مثل ۱۴۰۵/۰۹/۱۵."
+msgstr "Write the date too, such as 1405/09/15."
+
+msgid "ساعت را هم بنویسید، مثل ۲۳:۵۹."
+msgstr "Write the time too, such as 23:59."
+
+msgid "این تاریخ میلادی است. شمسی آن %(day)s است."
+msgstr "This is a Gregorian date. In the Jalali calendar it is %(day)s."
+
+msgid "این مقدار از زمان باز کردن فرم عوض شده است. مقدار فعلی: %(value)s. اگر دوباره ذخیره کنید، مقدار شما جای آن را می‌گیرد."
+msgstr "This value has changed since you opened the form. It is now: %(value)s. If you save again, yours replaces it."
+
+msgid "موجودی از زمان باز کردن فرم تغییر کرده است. الان %(value)s است. اگر دوباره ذخیره کنید، مقدار شما جای آن را می‌گیرد."
+msgstr "The stock has changed since you opened the form and is now %(value)s. If you save again, yours replaces it."
+
+msgid "اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید."
+msgstr "The product has changed. Open the page again."
+
+msgid "خالی"
+msgstr "empty"
+
+msgid "ضرر"
+msgstr "Loss"
+
+msgid "عدد منفی پذیرفته نیست."
+msgstr "A negative number is not accepted."
+
+msgid "عدد خیلی بزرگ است."
+msgstr "The number is too large."
+
+msgid "عدد را بدون اعشار بنویسید."
+msgstr "Write the number without decimals."
+
+msgid "اگر غیرفعال شود، کاربر از حسابش خارج می‌شود و نمی‌تواند وارد شود."
+msgstr "If this is turned off, the user is signed out and cannot sign in."
+
+msgid "با انتخاب نوع اطلاعات فعال‌سازی، این هم باید مشخص شود."
+msgstr "Once the type of activation details is chosen, this must be answered too."
+
+msgid "خاموش که باشد، این پلن فروخته نمی‌شود."
+msgstr "Turn off to stop selling this plan."
+
+msgid "صفحه‌ی محصول تمدید همین اکانت با قیمت روز را وعده می‌دهد. فقط اگر شدنی است، روشنش کنید."
+msgstr "The product page promises renewal of the same account at the day's price. Turn it on only if that is possible."
+
+msgid "فقط وقتی روشنش کنید که متن نهایی باشد و به همه‌ی وعده‌هایش عمل کنیم."
+msgstr "Turn it on only when the text is final and we keep every promise in it."
+
+msgid "محصول «%(name)s» اضافه شد."
+msgstr "The product “%(name)s” was added."
+
+msgid "محصول «%(name)s» منتشر شد."
+msgstr "The product “%(name)s” is now on the site."
+
+msgid "محصول «%(name)s» از فروشگاه برداشته شد."
+msgstr "The product “%(name)s” was taken off the shop."
+
+msgid "محصول «%(name)s» ناموجود شد. صفحه‌اش باز می‌ماند، ولی خرید ندارد."
+msgstr "The product “%(name)s” is now unavailable. Its page stays open, but it cannot be bought."
+
+msgid "مشاهده در سایت"
+msgstr "View on site"
+
+msgid "این راهنما پس از هر ذخیره به‌روز می‌شود."
+msgstr "This guide is updated after every save."
+
+msgid "این حساب فقط اجازه‌ی دیدن دارد."
+msgstr "This account may only view."
+
+msgid "همه‌ی موارد لازم کامل است."
+msgstr "Everything required is complete."
+
+msgid "۴ تا ۸ حرف لاتین یا رقم."
+msgstr "4 to 8 Latin letters or digits."
+
+msgid "این تاریخ گذشته است."
+msgstr "This date has passed."
+
+msgid "برای از کار انداختن کد، آن را غیرفعال کنید. کدی که در سفارشی به کار رفته پاک نمی‌شود، چون سفارش به آن وابسته است."
+msgstr "To stop the code, turn it off. A code an order used is not deleted, because the order depends on it."
+
+msgid "%(amount)s یک بار از جمع این محصولات در هر سفارش کم می‌کند: %(products)s."
+msgstr "Takes %(amount)s off the total of these products, once per order: %(products)s."
+
+msgid "اثر این کد"
+msgstr "Effect of this code"
+
+msgid "نوع و میزان تخفیف را وارد کنید تا خلاصه‌ی کد را اینجا ببینید."
+msgstr "Enter the type and the amount of the discount to see a summary of the code here."
+
+msgid "این حساب کاربری حذف نمی‌شود، چون این موارد به آن وابسته است و باید در سابقه‌ی فروش بماند:"
+msgstr "This user account cannot be deleted, because these records depend on it and must stay in the sales history:"
+
+msgid "این حساب‌های کاربری حذف نمی‌شوند، چون این موارد به آن‌ها وابسته است و باید در سابقه‌ی فروش بماند:"
+msgstr "These user accounts cannot be deleted, because these records depend on them and must stay in the sales history:"
+
+msgid "به‌جای حذف، حساب را در صفحه‌ی همین کاربر غیرفعال کنید تا دیگر نتواند وارد شود."
+msgstr "Instead of deleting it, deactivate the account on this user's page so they can no longer sign in."
+
+msgid "به‌جای حذف، هر حساب را در صفحه‌ی کاربر خودش غیرفعال کنید تا دیگر نتواند وارد شود."
+msgstr "Instead of deleting them, deactivate each account on its user's page so they can no longer sign in."
+
+msgid "موارد زیر به آن وابسته است و باید بماند."
+msgstr "The items below depend on it and must stay."
+
+msgid "این موارد هم با آن حذف می‌شود و دسترسی حذفشان به حساب شما داده نشده است:"
+msgstr "These items are deleted with it, and your account has no permission to delete them:"
+
+msgid "موارد وابسته"
+msgstr "Items that depend on it"
+
+msgid "فهرست کامل موارد حذف"
+msgstr "Full list of what will be deleted"
+
+msgid "موارد انتخاب‌شده حذف نشد"
+msgstr "The selected items were not deleted"
+
+msgid "موارد زیر به آن‌ها وابسته است و باید بماند. انتخابی را که وابسته دارد بردارید و بقیه را دوباره حذف کنید."
+msgstr "The items below depend on them and must stay. Deselect what others depend on and delete the rest again."
+
+msgid "حذف موارد انتخاب‌شده"
+msgstr "Delete the selected items"
+
+msgid "برای انتشار %(count)s مورد مانده است که در راهنمای همین صفحه آمده."
+msgid_plural "برای انتشار %(count)s مورد مانده است که در راهنمای همین صفحه آمده."
+msgstr[0] "%(count)s item is left before it can be published. The guide on this page names it."
+msgstr[1] "%(count)s items are left before it can be published. The guide on this page names them."
+
+msgid "%(count)s مورد ناقص"
+msgstr "%(count)s incomplete"
+
+msgid "موارد ناقص"
+msgstr "Incomplete"
+
+msgid "پیش‌فرض"
+msgstr "Default"
+
+msgid "صعودی"
+msgstr "ascending"
+
+msgid "نزولی"
+msgstr "descending"
+
+msgid "%(column)s، %(way)s"
+msgstr "%(column)s, %(way)s"
+
+msgid "جستجو: %(words)s"
+msgstr "Search: %(words)s"
+
+msgid "%(count)s %(name)s"
+msgstr "%(name)s: %(count)s"
+
+msgid "%(count)s از %(whole)s %(name)s"
+msgstr "%(name)s: %(count)s of %(whole)s"
+
+msgid "صفحه‌های %(name)s"
+msgstr "Pages: %(name)s"
+
+msgid "نمایش صفحه‌به‌صفحه"
+msgstr "Show in pages"
+
+msgid "نظرها"
+msgstr "Reviews"
+
+msgid "انتخاب همه‌ی این صفحه"
+msgstr "Select everything on this page"
+
+msgid "انتخاب همه‌ی %(count)s %(name)s"
+msgstr "Select all %(count)s %(name)s"
+
+msgid "هر %(count)s %(name)s انتخاب شد"
+msgstr "All %(count)s %(name)s are selected"
+
+msgid "ترتیب عوض شده و هنوز ذخیره نشده است."
+msgstr "The order has changed and is not saved yet."
+
+msgid "برای تغییر ترتیب، جستجو را پاک کنید."
+msgstr "Clear the search to change the order."
+
+msgid "جابه‌جایی %(name)s، با کلیدهای بالا و پایین"
+msgstr "Move %(name)s with the up and down keys"
+
+msgid "ردیف {n} از {all}"
+msgstr "Row {n} of {all}"
+
+msgid "دارد"
+msgstr "Yes"
+
+msgid "نام دسته‌بندی"
+msgstr "Category name"
+
+msgid "شماره‌ی سفارش یا گیرنده"
+msgstr "Order number or recipient"
+
+msgid "عنوان یا متن صفحه"
+msgstr "Page title or text"
+
+msgid "وضعیت کد"
+msgstr "Code status"
+
+msgid "%(object_name)s «%(escaped_object)s» حذف نمی‌شود، چون این موارد به آن وابسته است:"
+msgstr "The %(object_name)s “%(escaped_object)s” cannot be deleted, because these items depend on it:"
+
+msgid "حذف %(object_name)s «%(escaped_object)s» این موارد را هم حذف می‌کند و حساب شما اجازه‌ی حذفشان را ندارد:"
+msgstr "Deleting the %(object_name)s “%(escaped_object)s” also deletes these items, and your account may not delete them:"
+
+msgid "هنوز پیشنهادی دریافت نشده است"
+msgstr "No offers received yet"
+
+msgid "با «به‌روزرسانی فهرست»، پیشنهادهای این تأمین‌کننده اینجا دیده می‌شود."
+msgstr "Press “Refresh catalog” to see this supplier's offers here."
+
+msgid "این تأمین‌کننده پیشنهادی ندارد"
+msgstr "This supplier has no offers"
+
+msgid "اتصال API آن هنوز روی سرور ثبت نشده است."
+msgstr "Its API connection is not set up on the server yet."
+
+msgid "چیزی پیدا نکردیم"
+msgstr "Nothing found"
+
+msgid "تغییری با این فیلترها ثبت نشده است."
+msgstr "No changes match these filters."
+
+msgid "هنوز تغییری ثبت نشده است"
+msgstr "No changes recorded yet"
+
+msgid "از دومین دریافت هر تأمین‌کننده، تغییر قیمت و موجودی اینجا ثبت می‌شود."
+msgstr "From each supplier's second refresh on, price and stock changes are recorded here."
+
+msgid "Click here to select the objects across all pages"
+msgstr "Click here to select the objects across all pages"
+
+msgid "Objects"
+msgstr "Objects"
+
+msgid "Select all objects on this page for an action"
+msgstr "Select all objects on this page for an action"
+
+msgid "Items must be selected in order to perform actions on them. No items have been changed."
+msgstr "Items must be selected in order to perform actions on them. No items have been changed."
+
+msgid "اتصال به پلن: %(value)s"
+msgstr "Plan link: %(value)s"
+
+msgid "بخش: %(value)s"
+msgstr "Section: %(value)s"
+
+msgid "بدون اتصال به پلن"
+msgstr "Not linked to a plan"
+
+msgid "برای دیدن قیمت تأمین تومانی و سود، نرخ تتر را ثبت کنید."
+msgstr "Set the USDT rate to see the supply price in toman and the profit."
+
+msgid "تأمین‌کننده: %(value)s"
+msgstr "Supplier: %(value)s"
+
+msgid "قیمت این پیشنهاد به دلار یا تتر نیست، پس قیمت تأمین تومانی و سود آن حساب نمی‌شود."
+msgstr "This offer is not priced in dollars or USDT, so its supply price in toman and its profit cannot be calculated."
+
+msgid "قیمت: از %(value)s دلار"
+msgstr "Price: from $%(value)s"
+
+msgid "قیمت: تا %(value)s دلار"
+msgstr "Price: up to $%(value)s"
+
+msgid "متصل به پلن"
+msgstr "Linked to a plan"
+
+msgid "موجودی: %(value)s"
+msgstr "Stock: %(value)s"
+
+msgid "نوع تحویل: %(value)s"
+msgstr "Delivery type: %(value)s"
+
+msgid "واحد پول: %(value)s"
+msgstr "Currency: %(value)s"
+
+msgid "گارانتی تا ۷ روز"
+msgstr "Warranty up to 7 days"
+
+msgid "گارانتی: %(value)s"
+msgstr "Warranty: %(value)s"
+
+msgid "امکان تلاش دوباره تا %(seconds)s ثانیه‌ی دیگر."
+msgstr "You can try again in %(seconds)s seconds."
+
+msgid "به‌روزرسانی تمام شد."
+msgstr "The refresh is finished."
+
+msgid "تأمین‌کننده‌ی ناموفقی برای تلاش دوباره وجود ندارد."
+msgstr "There is no failed supplier to try again."
+
+msgid "تحویل دستی"
+msgstr "On demand"
+
+msgid "تلاش دوباره"
+msgstr "Try again"
+
+msgid "تلاش دوباره برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد."
+msgstr "Suppliers queued for another try: %(count)s."
+
+msgid "زمان: %(value)s"
+msgstr "Time: %(value)s"
+
+msgid "فقط در دسترس (موجود یا تحویل دستی)"
+msgstr "Available only (in stock or on demand)"
+
+msgid "فقط پیشنهادهای متصل به پلن"
+msgstr "Only offers linked to a plan"
+
+msgid "فهرست تأمین‌کننده با %(count)s پیشنهاد به‌روزرسانی شد."
+msgstr "The supplier's list was refreshed. Offers: %(count)s."
+
+msgid "فهرست قبلی همچنان فعال است. کاهش محصولات را بررسی و در صورت صحت تأیید کنید."
+msgstr "The previous list is still in use. Check the drop in products and confirm it if it is right."
+
+msgid "محدودیت نرخ تأمین‌کننده؛ امکان تلاش دوباره در %(when)s."
+msgstr "The supplier limits how often it answers. You can try again at %(when)s."
+
+msgid "نام پیشنهاد"
+msgstr "Offer name"
+
+msgid "نزدیک‌ترین به این پلن"
+msgstr "Closest to this plan"
+
+msgid "نمایش %(count)s پیشنهاد"
+msgstr "Show offers (%(count)s)"
+
+msgid "نوع تغییر: %(value)s"
+msgstr "Change: %(value)s"
+
+msgid "پیشنهاد جدید"
+msgstr "New offer"
+
+msgid "تا ۷ روز"
+msgstr "Up to 7 days"
+
+msgid "تعداد محصولات دریافتی بیش از نصف کاهش یافته است. برای جایگزینی باید دوباره تأیید کنید."
+msgstr "The number of products received fell by more than half. Confirm again to replace the list."
+
+msgid "تمام دوره"
+msgstr "Full term"
+
+msgid "دعوت به اکانت Ultra"
+msgstr "Invitation to an Ultra account"
+
+msgid "سایر"
+msgstr "Other"
+
+msgid "متصل به"
+msgstr "Linked to"
+
+msgid "این پیشنهاد دیگر در فهرست تأمین‌کننده نیست و به پلن متصل نمی‌شود."
+msgstr "This offer is no longer in the supplier's list and cannot be linked to a plan."
+
+msgid "مدت این پیشنهاد با مدت پلن یکسان نیست."
+msgstr "This offer's length is not the plan's length."
+
+msgid "نام این پیشنهاد با نام محصول یکسان نیست."
+msgstr "This offer's name is not the product's name."
+
+msgid "پیشنهاد بعدی"
+msgstr "Next offer"
+
+msgid "این پیشنهاد با وجود تحویل دستی، آماده حساب شود"
+msgstr "Count this offer as ready although it is delivered on demand"
+
+msgid "شرایط پلن را در محصول تغییر دهید یا پیشنهاد دیگری انتخاب کنید."
+msgstr "Change the plan's terms in the product or choose another offer."
+
+msgid "مشخصات این پیشنهاد پس از تأیید شما تغییر کرده است."
+msgstr "This offer's details have changed since you confirmed it."
+
+msgid "نوع اطلاعات فعال‌سازی هنوز مشخص نیست. پس از تعیین آن در محصول، این اتصال باید دوباره تأیید شود."
+msgstr "The activation details are not set yet. Once they are set in the product, this link has to be confirmed again."
+
+msgid "پس از تأیید شما در محصول تغییر کرده است:"
+msgstr "Changed in the product since you confirmed it:"
+
+msgid "مشاهده‌ی همه‌ی پیشنهادها"
+msgstr "See all offers"
+
+msgid "پیشنهادی برای <bdi>%(name)s</bdi> پیدا نکردیم. نام دیگری را جستجو کنید."
+msgstr "No offer was found for <bdi>%(name)s</bdi>. Search for another name."
+
+msgid "مدت یکسان نیست"
+msgstr "Different length"
+
+msgid "نام یکسان نیست"
+msgstr "Different name"
+
+msgid "نام پیشنهاد، شناسه یا کلمه‌ای از توضیحات"
+msgstr "Offer name, ID or a word of its text"
+
+msgid "پلن بعدی"
+msgstr "Next plan"
+
+msgid "متصل است"
+msgstr "Linked"
+
+msgid "محصول شما در این فهرست نیست؟"
+msgstr "Is your product not in this list?"
+
+msgid "محصولات فروشگاه با نام مشابه"
+msgstr "Shop products with a similar name"
+
+msgid "محصولات پیداشده"
+msgstr "Products found"
+
+msgid "محصولی با این نام پیدا نکردیم. نزدیک‌ترین نام‌ها:"
+msgstr "No product has this name. The closest names:"
+
+msgid "جزئیات"
+msgstr "Details"
+
+msgid "مشاهده‌ی پیشنهادها"
+msgstr "See offers"
+
+msgid "ابزارها"
+msgstr "Tools"
+
+msgid "فهرست %(count)s تأمین‌کننده به‌روز نیست"
+msgstr "Supplier lists out of date: %(count)s"
+
+msgid "نمایش فهرست جدید"
+msgstr "Show the new list"
+
+msgid "بازگشت به پیشنهادها"
+msgstr "Back to offers"
+
+msgid "این تأمین‌کننده پیشنهادی ندارد، چون هنوز به API آن متصل نشده‌ایم."
+msgstr "This supplier has no offers, because its API is not connected yet."
+
+msgid "بازگشت به تأمین‌کننده‌ها"
+msgstr "Back to suppliers"
+
+msgid "تلاش دوباره برای ناموفق‌ها"
+msgstr "Try the failed ones again"
+
+msgid "%(count)s پلن دیگر بدون تأمین‌کننده است؛ %(offered)s مورد پیشنهاد هم‌نام دارد"
+msgstr "Other plans without a supplier: %(count)s; %(offered)s have a matching offer"
+
+msgid "%(count)s پلن دیگر بدون تأمین‌کننده است؛ هیچ‌کدام پیشنهاد هم‌نام ندارد"
+msgstr "Other plans without a supplier: %(count)s; none has a matching offer"
+
+msgid "برآورد"
+msgstr "Estimate"
+
+msgid "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید."
+msgstr "Nothing was entered, or it was deleted after the retention period. See the order history."
+
+msgid "توضیحی ثبت نشده یا پس از مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید."
+msgstr "No description was given, or it was deleted after the retention period. See the order history."
+
+msgid "مهلت نگهداری تمام شده و اطلاعات تحویل را حذف کرده‌ایم. زمان حذف در تاریخچه‌ی سفارش آمده است."
+msgstr "We deleted the delivery details at the end of their retention period. The deletion time is in the order history."
+
+msgid "دیدن این صفحه در تاریخچه‌ی سفارش ثبت شد."
+msgstr "Viewing this page was recorded in the order's history."
+
+msgid "هر بار دیدن این اطلاعات در تاریخچه‌ی سفارش ثبت می‌شود."
+msgstr "Every view of this information is recorded in the order's history."
+
+msgid "تاریخچه‌ی دیدن اطلاعات فعال‌سازی و تحویل"
+msgstr "Who saw the activation and delivery details"
+
+msgid "تاریخچه‌ی سفارش"
+msgstr "Order history"
+
+msgid "یادداشت در تاریخچه‌ی سفارش می‌ماند. اطلاعات ورود را اینجا ننویسید."
+msgstr "This note stays in the order history. Keep sign-in details out of it."
+
+msgid "این توضیح فقط در تاریخچه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند."
+msgstr "This note stays in the order history only; the customer does not see it."
+
+msgid "فقط در تاریخچه‌ی سفارش می‌ماند. مشتری زمان جدید تحویل را می‌بیند، نه این دلیل را."
+msgstr "Stays in the order history only. The customer sees the new delivery time, not this reason."
+
+msgid "فقط در تاریخچه‌ی سفارش می‌ماند. پیام رد درخواست از مشتری می‌خواهد دلیل را از پشتیبانی بپرسد."
+msgstr "Stays in the order history only. The rejection message asks the customer to ask support for the reason."
+
+msgid "اگر رسید ثانیه دارد، آن را هم بنویسید."
+msgstr "If the receipt shows seconds, enter them too."
+
+msgid "ساعت واریز (تهران)"
+msgstr "Transfer time (Tehran)"
+
+msgid "ساعت را مثل ۱۰:۰۰ یا ۱۰:۰۰:۲۵ بنویسید."
+msgstr "Enter the time like 10:00 or 10:00:25."
+
+msgid "برابر جمع بازپرداخت‌های انتخاب‌شده: %(total)s"
+msgstr "Equal to the sum of the selected refunds: %(total)s"
+
+msgid "جمع بازپرداخت‌های انتخاب‌شده %(total)s است، ولی مبلغ واردشده %(amount)s است."
+msgstr "The selected refunds add up to %(total)s, but the amount entered is %(amount)s."
+
+msgid "روز قبل"
+msgstr "Previous day"
+
+msgid "روز بعد"
+msgstr "Next day"
+
+msgid "خالی = بدون پایان."
+msgstr "Empty = no end date."
+
+msgid "فقط در پنل"
+msgstr "Panel only"
+
+msgid "قیمت تأمین محصول جدید"
+msgstr "Supply cost of the replacement"
+
+msgid "قیمت تأمین محصول جدید (تومان)"
+msgstr "Supply cost of the replacement (toman)"
+
+msgid "قیمت تأمین محصول جدید معتبر نیست."
+msgstr "The supply cost of the replacement is not valid."
+
+msgid "لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند"
+msgstr "Automatic cancellation of unpaid orders is not running"
+
+msgid "محصول تأمین نمی‌شود یا پول مشتری باید برگردد"
+msgstr "The product cannot be supplied or the money must be returned"
+
+msgid "مشتری می‌تواند اطلاعات فعال‌سازی را در صفحه‌ی سفارشش وارد کند و بعد از آن مهلت تحویل خودکار ادامه پیدا می‌کند. اگر اطلاعات را در تلگرام فرستاد، دریافت آن را ثبت کنید."
+msgstr "The customer can enter the activation details on their order page, and the delivery clock then continues by itself. If they send them on Telegram, record that you received them."
+
+msgid "هر چه مشتری لازم دارد، هر کدام در یک سطر. مثلاً در «عنوان» بنویسید «نام کاربری» و در «مقدار» خود نام کاربری را. سطرهای خالی ثبت نمی‌شود."
+msgstr "Everything the customer needs, one per line. For example, write “Username” in the title and the username itself in the value. Empty lines are not saved."
+
+msgid "شناسه‌ی محصول نزد تأمین‌کننده"
+msgstr "The supplier's product ID"
+
+msgid "مشاهده‌ی %(shown)s پیشنهاد دیگر این پلن"
+msgstr "View this plan's other offers (%(shown)s)"
+
+msgid "هنوز پیشنهادی از تأمین‌کننده‌ها به این پلن متصل نیست."
+msgstr "No supplier offer is linked to this plan yet."
+
+msgid "حدود %(amount)s"
+msgstr "about %(amount)s"
+
+msgid "%(count)s موجود"
+msgstr "%(count)s in stock"
+
+msgid "تأمین‌کننده‌ی جایگزین"
+msgstr "Backup supplier"
+
+msgid "دوره‌ی گزارش از %(day)s تا امروز است."
+msgstr "This report covers %(day)s to today."
+
+msgid "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداخت این صفحه یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود."
+msgstr "Payments and refunds recorded for one day. Compare them with the bank account's statement for that day: every deposit outside the gateway should have a payment here, and every refund on this page a withdrawal from the account. A repeated tracking number is flagged."
+
+msgid "پول این دوره، کارهای باز امروز و سفارش‌های ثبت‌شده از %(day)s، به تفکیک وضعیت."
+msgstr "This period's money, today's open work and the orders placed since %(day)s, by state."
+
+msgid "پول و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت، و کارهای باز امروز."
+msgstr "The money and every order from the start, by state, and today's open work."
+
+msgid "محصولات در صف"
+msgstr "Queued items"
+
+msgid "سفارش‌های دیگر اینجا است:"
+msgstr "Other orders are here:"
+
+msgid "%(shown)s سفارش جدیدتر را می‌بینید؛ بقیه در فهرست سفارش‌ها است."
+msgstr "You see the %(shown)s newest orders; the rest are in the order list."
+
+msgid "%(shown)s مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال ایمیل‌ها است."
+msgstr "Showing the %(shown)s most recent attempts; the rest are in Email send history."
+
+msgid "%(shown)s مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال پیامک‌ها است."
+msgstr "Showing the %(shown)s most recent attempts; the rest are in SMS send history."
+
+msgid "این نظرها در صفحه‌ی محصول دیده می‌شود. جدیدترین بالای فهرست است."
+msgstr "These reviews appear on the product page. The newest is at the top."
+
+msgid "این نظرها در فروشگاه دیده نمی‌شود و دوباره منتشر نمی‌شود."
+msgstr "These reviews do not appear in the shop and are not published again."
+
+msgid "بخش‌های محصولی که انتخاب می‌کنید به انتهای محتوای این محصولات اضافه می‌شود. «پیش از خرید» فقط به محصولی اضافه می‌شود که آن را ندارد:"
+msgstr "The sections of the product you choose are added to the end of these products' content. “Before you buy” is added only to a product that does not have one:"
+
+msgid "این اتصال‌ها در تنظیمات سرور ثبت شده است و هنوز فهرستی از آن‌ها دریافت نشده است:"
+msgstr "These connections are set on the server, but no list has been fetched from them yet:"
+
+msgid "هیچ تأمین‌کننده‌ای به سرور متصل نیست و فهرست‌ها خودکار دریافت نمی‌شود. اتصال هر تأمین‌کننده در فایل تنظیمات سرور ثبت می‌شود."
+msgstr "No supplier is connected to the server, so lists are not fetched automatically. Each supplier's connection is set in the server's settings file."
+
+msgid "تلگرام اپراتور تنظیم نشده است. هشدارها فقط در همین صفحه دیده می‌شود."
+msgstr "The operator's Telegram is not set up. Alerts are shown only on this page."
+
+msgid "تلاش دوباره ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شود."
+msgstr "The retry failed. The previous offers are still shown."
+
+msgid "پیشنهادهای قبلی همچنان نمایش داده می‌شود."
+msgstr "The previous offers are still shown."
+
+msgid "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌ماند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است."
+msgstr "Each refresh is compared with the same supplier's previous list, and the differences stay here for 90 days. A supplier's first fetch is the starting point."
+
+msgid "هر محصول یک دسته‌بندی اصلی دارد و دسته‌بندی‌ها منوی فروشگاه را می‌سازد. اول یکی بسازید."
+msgstr "Every product has one main category, and the categories make the shop's menu. Create one first."
+
+msgid "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از به‌روزرسانی، پیشنهادها اینجا دیده می‌شود."
+msgstr "No offers have been fetched from the suppliers yet. They appear here after a refresh."
+
+msgid "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی سرور ساخته می‌شود، نه اینجا."
+msgstr "Signing in to the panel needs a password, and each section has its own permission. Both are set up on the server for now, not here."
+
+msgid "قیمت‌های تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شود"
+msgstr "Discounts ending within 48 hours"
+
+msgid "%(object_name)s «%(escaped_object)s» حذف شود؟ همه‌ی موارد زیر حذف می‌شود:"
+msgstr "Delete the %(object_name)s “%(escaped_object)s”? Everything below will be deleted:"
+
+msgid "%(count)s سفارش پس از مهلت پرداخت باز مانده است"
+msgid_plural "%(count)s سفارش پس از مهلت پرداخت باز مانده است"
+msgstr[0] "%(count)s order is still open after its payment time"
+msgstr[1] "%(count)s orders are still open after their payment time"
+
+msgctxt "page title"
+msgid "تحویل محصول"
+msgstr "Deliver product"
+
+msgid "رفتن به محتوای اصلی"
+msgstr "Skip to main content"
+
+msgid "این حساب هنوز به هیچ بخشی از پنل دسترسی ندارد. به مدیر فروشگاه خبر بدهید تا دسترسی را روی سرور فعال کند."
+msgstr "This account cannot open any section yet. Ask the shop's manager to turn on its access on the server."
+
+msgid "فروشگاه از %(day)s، ساعت %(hour)s تعطیل است: سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد."
+msgstr "The shop has been closed since %(day)s, %(hour)s: no new orders are taken and delivery deadlines are paused."
+
+msgid "این %(name)s را پیدا نکردیم. شاید حذف شده باشد."
+msgstr "This %(name)s was not found. It may have been deleted."
+
+msgid "این پلن را پیدا نکردیم. شاید حذف شده باشد."
+msgstr "This plan was not found. It may have been deleted."
+
+msgid "پلن جدید را در صفحه‌ی محصول اضافه کنید."
+msgstr "Add a new plan on its product's page."
+
+msgid "همه‌ی پیشنهادها برای «%(term)s»"
+msgstr "All offers for “%(term)s”"
+
+msgid "جستجوی سفارش، محصول و…"
+msgstr "Search orders, products…"
+
+msgid "تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شود"
+msgstr "Discounts ending within 48 hours"
+
+msgid "با پلن هم‌خوان نیست"
+msgstr "Does not match the plan"
+
+msgid "بدون تأمین‌کننده‌ی آماده"
+msgstr "No supplier ready"
+
+msgid "تأییدشده، فهرست قدیمی است"
+msgstr "Confirmed, list is out of date"
+
+msgid "فاصله‌ی بررسی‌ها باید بین ۵ تا ۱۲۰ دقیقه باشد."
+msgstr "The time between checks must be 5 to 120 minutes."
+
+msgid "فهرست تأمین‌کننده بیش از %(minutes)s دقیقه پیش گرفته شده است. ابتدا آن را به‌روزرسانی کنید."
+msgstr "The supplier's list was fetched more than %(minutes)s minutes ago. Refresh it first."
+
+msgid "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر قیمت تأمین را بزنید."
+msgstr "The price the customer pays now (before discount codes) is below cost. Change or remove the discount, or tick the box that accepts selling below cost."
+
+msgid "قیمت یا تخفیف این پلن پس از باز شدن فرم تغییر کرده است. قیمت فعلی: %(price)s. مبلغ‌ها را بررسی کنید و دوباره ثبت کنید."
+msgstr "The price or discount of this plan changed after you opened the form. Current price: %(price)s. Check the amounts and save again."
+
+msgid "موجودی دستی تأیید نشده"
+msgstr "Manual stock not accepted"
+
+msgid "موجودی کمتر از سقف خرید پلن"
+msgstr "Stock below the plan's order limit"
+
+msgid "هشدار افزایش قیمت باید بین ۱ تا ۵۰ درصد باشد."
+msgstr "The price rise alert must be 1 to 50 percent."
+
+msgid "هشدار کاهش قیمت باید بین ۱ تا ۵۰ درصد باشد."
+msgstr "The price drop alert must be 1 to 50 percent."
+
+msgid "%(role)s (%(supplier)s) هنوز با پلن مقایسه و تأیید نشده است."
+msgstr "%(role)s (%(supplier)s) has not been compared with the plan and confirmed yet."
+
+msgid "آخرین برآورد: سود %(amount)s"
+msgstr "Last estimate: %(amount)s profit"
+
+msgid "آخرین برآورد: ضرر %(amount)s"
+msgstr "Last estimate: %(amount)s loss"
+
+msgid "این پلن هنوز تأمین‌کننده ندارد و قیمت تأمین و سود آن حساب نمی‌شود. یک پیشنهاد هم‌خوان پیدا کنید و به پلن متصل کنید."
+msgstr "This plan has no supplier yet, so its cost and profit cannot be calculated. Find a matching offer and link it to the plan."
+
+msgid "با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد."
+msgstr "With an active discount code, this plan may sell at a loss."
+
+msgid "برآورد، تأمین‌کننده باید دوباره تأیید شود"
+msgstr "Estimate, the supplier needs confirming again"
+
+msgid "برآورد، تأمین‌کننده هنوز تأیید نشده است"
+msgstr "Estimate, the supplier is not confirmed yet"
+
+msgid "برای ثبت قیمت، فهرست تأمین‌کننده باید کمتر از %(minutes)s دقیقه پیش گرفته شده باشد."
+msgstr "To set the price, the supplier's list must have been fetched less than %(minutes)s minutes ago."
+
+msgid "بررسی خودکار خاموش شد. به‌روزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شود، ولی هشدارهای ثبت‌شده همچنان فرستاده می‌شود."
+msgstr "The automatic check is off. Scheduled refreshes in the queue are cancelled, but alerts already recorded are still sent."
+
+msgid "بررسی خودکار روشن شد."
+msgstr "The automatic check is on."
+
+msgid "تأمین‌کننده‌ی اصلی: %(state)s"
+msgstr "Primary supplier: %(state)s"
+
+msgid "تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین است."
+msgstr "The scheduled discount is below cost."
+
+msgid "تخفیف زمان‌بندی‌شده‌ی این پلن کمتر از قیمت تأمین است. قیمت تخفیفی را پیش از شروع آن اصلاح کنید."
+msgstr "This plan's scheduled discount is below cost. Correct the discounted price before it starts."
+
+msgid "تنظیمات بررسی خودکار ذخیره شد."
+msgstr "Automatic check settings saved."
+
+msgid "شرایط %(count)s پلن تغییر کرد و تأمین‌کننده‌ی آن‌ها باید دوباره تأیید شود."
+msgstr "The terms of %(count)s plans changed, so their suppliers need confirming again."
+
+msgid "شرایط پلن «%(plan)s» تغییر کرد و تأمین‌کننده‌ی آن باید دوباره تأیید شود."
+msgstr "The terms of %(plan)s changed, so its supplier needs confirming again."
+
+msgid "شرایط پلن بعد از تأیید %(role)s (%(supplier)s) تغییر کرده است."
+msgstr "The plan's terms changed after %(role)s (%(supplier)s) was confirmed."
+
+msgid "ضرر در قیمت فعلی"
+msgstr "Loss at the current price"
+
+msgid "قیمت تأمین از %(old)s به %(new)s رسیده است."
+msgstr "The cost went from %(old)s to %(new)s."
+
+msgid "قیمت فعلی %(amount)s کمتر از قیمت تأمین است."
+msgstr "The current price is %(amount)s below cost."
+
+msgid "قیمت فعلی کمتر از قیمت تأمین است."
+msgstr "The current price is below cost."
+
+msgid "قیمت پیشنهاد به دلار یا تتر نیست"
+msgstr "The offer is not priced in USD or USDT"
+
+msgid "مشاهده‌ی اثر کدها"
+msgstr "View the effect of codes"
+
+msgid "مشخصات پیشنهاد %(role)s (%(supplier)s) بعد از تأیید شما تغییر کرده است."
+msgstr "The offer of %(role)s (%(supplier)s) changed after you confirmed it."
+
+msgid "مقدار «%(field)s» باید عددی بین %(low)s و %(high)s باشد."
+msgstr "%(field)s must be a number from %(low)s to %(high)s."
+
+msgid "نرخ تتر ثبت نشده است"
+msgstr "The USDT rate is not set"
+
+msgid "نرخ تتر ثبت نشده است و قیمت تأمین به تومان حساب نمی‌شود."
+msgstr "The USDT rate is not set, so the cost in toman cannot be calculated."
+
+msgid "نوع مشکل: %(value)s"
+msgstr "Problem: %(value)s"
+
+msgid "وضعیت محصول: %(value)s"
+msgstr "Product status: %(value)s"
+
+msgid "بررسی خودکار خاموش شده بود و این درخواست لغو شد."
+msgstr "The automatic check was turned off, so this request was cancelled."
+
+msgid "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را دوباره باز کنید."
+msgstr "The list of %(supplier)s is queued for a refresh. Reload the page in a few minutes."
+
+msgid "نرخ تتر از %(old)s به %(new)s تغییر کرد."
+msgstr "The USDT rate changed from %(old)s to %(new)s."
+
+msgid "نرخ تتر از %(old)s به %(new)s تغییر کرد. این تغییر بیشتر از ۳۰٪ است. اگر اشتباه وارد شده، نرخ را دوباره ویرایش کنید."
+msgstr "The USDT rate changed from %(old)s to %(new)s, which is more than 30%%. If it was a typing mistake, edit the rate again."
+
+msgid "این مبلغ‌ها برای خرید یک عدد است، اگر کد هنوز ظرفیت داشته باشد و مشتری بتواند از آن استفاده کند."
+msgstr "These amounts are for buying one, while the code still has uses left and the customer may use it."
+
+msgid "این کد مبلغ خرید تکی این پلن را صفر می‌کند و سفارش ثبت نمی‌شود. کنار محصولات دیگر، ممکن است این پلن کمتر از قیمت تأمین یا حتی با ۰ تومان فروخته شود."
+msgstr "This code brings a single purchase of this plan to zero, and no order is placed. Together with other products, this plan may be sold below cost or even for 0 toman."
+
+msgid "بدون ضرر"
+msgstr "No loss"
+
+msgid "سود حساب نشده"
+msgstr "Profit not calculated"
+
+msgid "تأمین‌کننده‌ی مبنای قیمت تأمین"
+msgstr "Supplier the cost is based on"
+
+msgid "قیمت تأمین (تومان)"
+msgstr "Cost (toman)"
+
+msgid "مبنای قیمت تأمین"
+msgstr "Cost is based on"
+
+msgid "می‌دانم که این قیمت کمتر از قیمت تأمین است و با ضرر می‌فروشم."
+msgstr "I know this price is below cost and I am selling at a loss."
+
+msgid "بارگذاری دوباره‌ی صفحه"
+msgstr "Reload the page"
+
+msgid "برای اطلاع"
+msgstr "For your information"
+
+msgid "تا موارد بالا برطرف نشود، تأیید ممکن نیست. شرایط پلن را در جزئیات محصول تغییر دهید یا پیشنهاد دیگری انتخاب کنید."
+msgstr "It cannot be confirmed until these points are settled. Change the plan's terms in the product details, or choose another offer."
+
+msgid "تحویل و گارانتی محصول"
+msgstr "Product delivery and warranty"
+
+msgid "تعیین در ویرایش پلن"
+msgstr "Set it in the plan"
+
+msgid "تغییر از زمان تأیید"
+msgstr "Changed since it was confirmed"
+
+msgid "مانع تأیید"
+msgstr "Blocks confirmation"
+
+msgid "نوع اطلاعات فعال‌سازی این پلن هنوز مشخص نیست. پس از تعیین آن باید دوباره تأیید کنید."
+msgstr "The activation details this plan needs are not set yet. After you set them, confirm the supplier again."
+
+msgid "ثبت به‌عنوان بررسی‌شده"
+msgstr "Mark as read"
+
+msgid "هنوز هشداری ثبت نشده است. وقتی بررسی خودکار روشن باشد، تغییر قیمت و ناموجود شدن پیشنهادهای متصل اینجا ثبت می‌شود."
+msgstr "No alerts yet. While the automatic check is on, price changes and sold-out linked offers are recorded here."
+
+msgid "آخرین قیمت تأمین ثبت‌شده"
+msgstr "Last recorded cost"
+
+msgid "حساب نشده"
+msgstr "Not calculated"
+
+msgid "قیمت تأمین هر عدد"
+msgstr "Cost per item"
+
+msgid "تأمین‌کننده‌های پلن‌های متصل خودکار بررسی می‌شود. اگر قیمت یا موجودی تغییر مهمی کند، اینجا هشدار می‌بینید. قیمت و فروش هیچ پلنی بدون تأیید شما تغییر نمی‌کند."
+msgstr "The suppliers of linked plans are checked automatically. If a price or stock changes in a way that matters, you see an alert here. No plan's price or availability changes without your approval."
+
+msgid "ضرر پیش از کد تخفیف"
+msgstr "Loss before discount codes"
+
+msgid "قیمت تأمین تخمینی"
+msgstr "Estimated cost"
+
+msgid "هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نیست."
+msgstr "No supplier is linked to this plan yet."
+
+msgid "پس از ذخیره‌ی این پلن می‌توانید یک تأمین‌کننده به آن متصل کنید."
+msgstr "Save this plan first, then you can link a supplier to it."
+
+msgid "قیمت تأمین و سود پلن تا وقتی پیشنهادی به آن متصل نشود حساب نمی‌شود. برای هر پلن یک پیشنهاد پیدا کنید و به آن متصل کنید."
+msgstr "A plan's cost and profit cannot be calculated until an offer is linked to it. Find and link an offer for each plan."
+
+msgid "همه‌ی پلن‌ها تأمین‌کننده دارد."
+msgstr "Every plan has a supplier."
+
+msgid "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده متصل نیست. پس از اولین اتصال، قیمت تأمین و سود هر پلن اینجا دیده می‌شود."
+msgstr "No plan is linked to a supplier's offer yet. After the first link, each plan's cost and profit appear here."
+
+msgid "هیچ پلن متصلی مشکل ندارد: تأمین‌کننده‌ها آماده است و قیمت‌ها، قیمت تأمین را پوشش می‌دهد."
+msgstr "No linked plan has a problem: the suppliers are ready and the prices cover the cost."
+
+msgid "حذف این فیلتر"
+msgstr "Remove this filter"
+
+msgid "آخرین دریافت <bdi>%(name)s</bdi>: %(when)s"
+msgstr "Last fetch of <bdi>%(name)s</bdi>: %(when)s"
+
+msgid "ثبت قیمت از این صفحه به یک تأمین‌کننده‌ی تأییدشده، فهرست به‌روز و نرخ تتر نیاز دارد. قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید."
+msgstr "Setting the price here needs a confirmed supplier, an up-to-date list and the USDT rate. Without them you can still change the selling price in the product details."
+
+msgid "قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید."
+msgstr "Without it you can still change the selling price in the product details."
+
+msgid "پس از اتصال اولین پیشنهاد، مشخصات آن را اینجا با پلن مقایسه و تأیید می‌کنید."
+msgstr "After you link the first offer, you compare it with the plan and confirm it here."
+
+msgid "کاری باقی نمانده است: تأمین‌کننده‌ی اصلی آماده است و قیمت فعلی، قیمت تأمین را پوشش می‌دهد."
+msgstr "Nothing left to do: the primary supplier is ready and the current price covers the cost."
+
+msgid "همه‌ی پلن‌ها متصل است"
+msgstr "All plans linked"
+
+msgid "اتصال با پلن هم‌خوان نیست"
+msgid_plural "اتصال با پلن هم‌خوان نیست"
+msgstr[0] "supplier link does not match its plan"
+msgstr[1] "supplier links do not match their plans"
+
+msgid "پلن با ضرر در قیمت فعلی"
+msgid_plural "پلن با ضرر در قیمت فعلی"
+msgstr[0] "plan with a loss at the current price"
+msgstr[1] "plans with a loss at the current price"

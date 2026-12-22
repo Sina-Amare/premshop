@@ -115,3 +115,16 @@ def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_u
     assert 'name="is_active"' not in page and 'name="is_staff"' not in page
     admin_user.refresh_from_db()
     assert admin_user.is_active and admin_user.is_staff
+
+
+@pytest.mark.parametrize("lookup", ["password__startswith", "password", "password__isnull"])
+def test_the_list_never_answers_a_question_about_a_password(client, helper, admin_user, lookup):
+    """?password__startswith=pbkdf2… answered with one row or none, so a helper could read the
+    owner's stored hash character by character."""
+    url = reverse("admin:accounts_user_changelist")
+    for account in (helper, admin_user):
+        client.force_login(account)
+        assert client.get(url, {lookup: "p"}).status_code == 400, account
+        # Positive control: the list's own filters and a plain field still work.
+        assert client.get(url, {"is_staff__exact": "1"}).status_code == 200
+        assert client.get(url, {"phone": "09120000000"}).status_code == 200

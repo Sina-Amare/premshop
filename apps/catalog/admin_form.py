@@ -19,4 +19,11 @@ class CalmFormMixin(ModelAdmin):
         self, request: HttpRequest, context: dict[str, Any], *args: Any, **kwargs: Any
     ) -> HttpResponse:
         context["form_blocks"] = form_blocks(context, self.form_order)
+        form = context["adminform"].form
+        # A product lists them in its steps (readiness.html).
+        if form.is_bound and "guide" not in context:
+            from apps.catalog.admin_guide import refusals
+
+            inlines = context["inline_admin_formsets"]
+            context["refusals"] = refusals(form, [inline.formset for inline in inlines])
         return super().render_change_form(request, context, *args, **kwargs)

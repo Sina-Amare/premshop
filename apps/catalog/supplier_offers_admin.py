@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed
@@ -23,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import plan_matching, supplier_admin, supplier_feed, supplier_watch
 from apps.catalog.models import Plan, PlanSupplierLink, SupplierItem, SupplierSnapshot
+from apps.catalog.promise_history import promise_changes
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, safe_panel_path, with_return_to
@@ -32,9 +34,13 @@ FRAGMENT_HEADER = "X-Panel-Fragment"
 
 LINK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("all", _("همه‌ی پیشنهادها")),
-    ("unlinked", _("وصل‌نشده به پلن")),
-    ("linked", _("وصل به پلن")),
+    ("unlinked", _("بدون اتصال به پلن")),
+    ("linked", _("متصل به پلن")),
 )
+# The states of a link (supplier_watch.link_state) whose profit is not one to count on.
+NO_PROFIT = frozenset({"mismatch", "removed"})
+ESTIMATED_PROFIT = frozenset({"unverified", "drifted", "old_list"})
+
 # The filters behind «فیلترهای بیشتر», in the order they are shown.
 EXTRA_FILTERS = ("stock", "warranty", "type", "linked", "currency", "min_usd", "max_usd", "fresh")
 
@@ -43,17 +49,23 @@ WARRANTY_SHORT_LABELS: dict[str, Any] = {
     "days_28_plus": _("گارانتی ۲۸ روز و بیشتر"),
     "full_term": _("گارانتی تمام دوره"),
     "days_8_27": _("گارانتی ۸ تا ۲۷ روز"),
-    "short": _("گارانتی کمتر از ۸ روز"),
+    "short": _("گارانتی تا ۷ روز"),
     "conditional": _("گارانتی مشروط"),
     "none": _("بدون گارانتی"),
     "unknown": _("گارانتی نامشخص"),
 }
 
-VERIFICATION_LABELS: dict[str, tuple[Any, str]] = {
-    "verified": (_("تأییدشده"), "done"),
-    "unverified": (_("در انتظار تأیید"), "attention"),
-    "offer_drifted": (_("مشخصات پیشنهاد تغییر کرده"), "attention"),
-    "promise_drifted": (_("شرایط پلن تغییر کرده"), "attention"),
+# Whose chip reads «موجودی: تحویل دستی»: a value alone does not say what it filters.
+CHIP_PATTERNS: dict[str, Any] = {
+    "q": _("جستجو: %(value)s"),
+    "stock": _("موجودی: %(value)s"),
+    "warranty": _("گارانتی: %(value)s"),
+    "type": _("نوع تحویل: %(value)s"),
+    "linked": _("اتصال به پلن: %(value)s"),
+    "section": _("بخش: %(value)s"),
+    "currency": _("واحد پول: %(value)s"),
+    "min_usd": _("قیمت: از %(value)s دلار"),
+    "max_usd": _("قیمت: تا %(value)s دلار"),
 }
 
 
@@ -70,6 +82,9 @@ class OfferFilters:
     plan: Plan | None = None
     # The product form or the list this plan's supplier is being chosen for.
     return_to: str = ""
+    # The search a plan brings with it, by its product's name. Whole words, since «Plex» is
+    # inside «Perplexity»; what the operator types is matched in parts as usual.
+    plan_q: str = ""
 
     def params(self, *, without: str = "", supplier: str = "") -> list[tuple[str, str]]:
         """The address's query, leaving one filter or one supplier out."""
@@ -90,6 +105,11 @@ class OfferFilters:
     @property
     def active_extras(self) -> int:
         return sum(self.values.get(k, "") != self.defaults.get(k, "") for k in EXTRA_FILTERS)
+
+    @property
+    def is_plan_search(self) -> bool:
+        asked = supplier_feed.fold_for_match(self.values["q"])
+        return bool(self.plan_q) and asked == supplier_feed.fold_for_match(self.plan_q)
 
     @property
     def narrowed(self) -> bool:
@@ -167,10 +187,17 @@ def _type_options(supplier_key: str = "") -> list[tuple[str, Any]]:
             .distinct()
         }
     )
-    return [
-        ("all", _("همه‌ی نوع‌ها")),
-        *((key, str(supplier_feed.PRODUCT_TYPE_LABELS.get(key, key))) for key in types),
-    ]
+    # One choice for each name: suppliers write one type two ways, and a type nobody has
+    # named yet belongs with the others.
+    named = {
+        str(supplier_feed.PRODUCT_TYPE_LABELS[key]): key
+        for key in types
+        if key in supplier_feed.PRODUCT_TYPE_LABELS
+    }
+    options = [("all", _("همه‌ی نوع‌ها")), *((key, label) for label, key in named.items())]
+    if any(key not in supplier_feed.PRODUCT_TYPE_LABELS for key in types):
+        options.append((supplier_feed.OTHER_PRODUCT_TYPE, supplier_feed.OTHER_PRODUCT_TYPE_LABEL))
+    return options
 
 
 def _warranty_options() -> list[tuple[str, Any]]:
@@ -226,8 +253,13 @@ def read_offer_filters(
     if filters.plan is not None:
         filters.return_to = read_return_to(request)
         defaults["q"] = ""
+        filters.plan_q = plan_matching.default_offer_query(filters.plan.product)
         if "q" not in request.GET:
-            values["q"] = plan_matching.default_offer_query(filters.plan.product)
+            values["q"] = filters.plan_q
+        if values["q"]:
+            defaults["sort"] = "match"
+        if request.GET.get("sort", defaults["sort"]).strip() == "match":
+            values["sort"] = "match"
     if not values["q"] and "sort" not in request.GET:
         # The cheapest of everything is a page of test items at one cent; what sells says more.
         values["sort"] = defaults["sort"] = "sold"
@@ -242,23 +274,21 @@ def _chips(
 ) -> list[dict[str, str]]:
     """The filters in use, each with the address that drops only it."""
     chips = [
-        {"label": names[key], "href": _url(base_url, filters.params(supplier=key))}
+        {
+            "label": gettext("تأمین‌کننده: %(value)s") % {"value": names[key]},
+            "href": _url(base_url, filters.params(supplier=key)),
+        }
         for key in filters.suppliers
     ]
-    written = {
-        "q": lambda value: gettext("جستجو: %(value)s") % {"value": value},
-        "min_usd": lambda value: gettext("از %(value)s دلار") % {"value": value},
-        "max_usd": lambda value: gettext("تا %(value)s دلار") % {"value": value},
-        "fresh": lambda value: gettext("فقط موجود و به‌روز"),
-    }
     for key, value in filters.values.items():
         if key == "sort" or value == filters.defaults.get(key, "") or key in filters.errors:
             continue
-        label = (
-            written[key](value)
-            if key in written
-            else str(dict(options.get(key, [])).get(value, value))
-        )
+        if key == "fresh":
+            label = gettext("فقط موجود و به‌روز")
+        else:
+            named = dict(options.get(key, [])).get(value, value)
+            shown = formatting.to_panel_digits(value) if key.endswith("_usd") else named
+            label = str(CHIP_PATTERNS[key]) % {"value": shown}
         chips.append({"label": label, "href": _url(base_url, filters.params(without=key))})
     return chips
 
@@ -268,38 +298,29 @@ def links_by_offer(offer_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     found: dict[int, list[dict[str, Any]]] = {}
     if not offer_ids:
         return found
+    now = timezone.now()
     links = (
         PlanSupplierLink.objects.filter(supplier_item_id__in=offer_ids)
-        .select_related("plan__product", "supplier_item")
+        .select_related("plan__product", "supplier_item__supplier")
+        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
         .prefetch_related("plan__product__specs", "plan__product__sections")
         .order_by("plan__product__name", "plan__sort_order", "id")
     )
     for link in links:
-        state = verification_state(link)
-        label, tone = VERIFICATION_LABELS[state]
+        state = supplier_watch.link_state(
+            supplier_watch.evaluate_link_usability(link, link.plan, now=now)
+        )
         found.setdefault(link.supplier_item_id, []).append(
             {
                 "plan_id": link.plan_id,
                 "product_name": link.plan.product.name,
                 "plan_title": link.plan.title,
-                "state_label": str(label),
-                "tone": tone,
-                "needs_review": state != "verified",
+                "state_label": str(state.label),
+                "tone": state.tone,
+                "needs_review": state.key != "ready",
             }
         )
     return found
-
-
-def verification_state(link: PlanSupplierLink) -> str:
-    if link.verified_at is None:
-        return "unverified"
-    if link.verified_offer_fingerprint != supplier_watch.compute_offer_fingerprint(
-        link.supplier_item
-    ):
-        return "offer_drifted"
-    if link.verified_promise_fingerprint != supplier_watch.compute_promise_fingerprint(link.plan):
-        return "promise_drifted"
-    return "verified"
 
 
 def offer_url(
@@ -322,7 +343,12 @@ def plan_offers_url(plan: Plan) -> str:
 
 
 def _action_context(
-    offer_id: int, links: list[dict[str, Any]], *, list_url: str, plan: Plan | None
+    offer_id: int,
+    links: list[dict[str, Any]],
+    *,
+    list_url: str,
+    plan: Plan | None,
+    is_listed: bool,
 ) -> dict[str, Any]:
     linked_here = plan is not None and any(link["plan_id"] == plan.pk for link in links)
     if linked_here and plan is not None:
@@ -334,7 +360,9 @@ def _action_context(
         "more_links": max(0, len(links) - 1),
         "more_links_display": formatting.to_panel_digits(max(0, len(links) - 1)),
         "linked_here": linked_here,
-        "connects_directly": plan is not None and not linked_here,
+        "is_listed": is_listed,
+        # An offer the supplier took off its list cannot be bought, so it cannot be linked.
+        "connects_directly": is_listed and plan is not None and not linked_here,
         "url": offer_url(offer_id, list_url=list_url, plan=plan),
     }
 
@@ -363,6 +391,7 @@ def build_offer_list(
     *,
     base_url: str,
     filters: OfferFilters,
+    rate: int | None,
     supplier: SupplierSnapshot | None = None,
     supplier_names: dict[str, str] | None = None,
     currencies: list[tuple[str, Any]] | None = None,
@@ -390,6 +419,8 @@ def build_offer_list(
             sort=values["sort"],
             group_by_section=grouped,
             now=now,
+            whole_words=filters.is_plan_search,
+            closeness=plan_matching.closeness_to(filters.plan) if filters.plan else None,
         )
     # The text is read on the offer's own panel, one offer at a time.
     page_obj = Paginator(offers_qs.defer("description", "search_text"), PAGE_SIZE).get_page(
@@ -403,17 +434,22 @@ def build_offer_list(
         if page_obj.number > 1
         else page_base
     )
-    rate = supplier_feed.get_shared_usdt_rate()
     links = links_by_offer([row.pk for row in rows])
     offers = []
     for row in rows:
         offer = decorate_offer(row, rate=rate, now=now, with_description=False)
         offer["row_url"] = f"{list_url}#offer-{row.pk}"
         offer["action"] = _action_context(
-            row.pk, links.get(row.pk, []), list_url=list_url, plan=filters.plan
+            row.pk,
+            links.get(row.pk, []),
+            list_url=list_url,
+            plan=filters.plan,
+            is_listed=row.is_active,
         )
         if filters.plan is not None:
             offer.update(plan_margin(filters.plan, offer["estimated_toman"]))
+            offer["length_differs"] = plan_matching.lengths_differ(filters.plan, row)
+            offer["name_differs"] = plan_matching.names_differ(filters.plan, row)
         offers.append(offer)
 
     section_options = [
@@ -429,11 +465,14 @@ def build_offer_list(
         "warranty": _warranty_options(),
         "type": _type_options(supplier.key if supplier is not None else ""),
         "linked": list(LINK_FILTER_OPTIONS),
-        "sort": list(
-            supplier_admin.SORT_OPTIONS
-            if supplier is not None
-            else supplier_admin.OFFER_SORT_OPTIONS
-        ),
+        "sort": [
+            *([supplier_admin.MATCH_SORT_OPTION] if filters.plan is not None else []),
+            *(
+                supplier_admin.SORT_OPTIONS
+                if supplier is not None
+                else supplier_admin.OFFER_SORT_OPTIONS
+            ),
+        ],
         "currency": currencies or [],
         "section": [(key, label) for key, label, _count in section_options],
     }
@@ -479,9 +518,9 @@ def missing_cost_note(offer: dict[str, Any]) -> str:
         return ""
     if not offer["usd_equivalent_price"]:
         return gettext(
-            "قیمت این پیشنهاد به دلار یا تتر نیست، پس هزینه‌ی تومانی و سود آن حساب نمی‌شود."
+            "قیمت این پیشنهاد به دلار یا تتر نیست، پس قیمت تأمین تومانی و سود آن حساب نمی‌شود."
         )
-    return gettext("برای دیدن هزینه‌ی تومانی و سود، نرخ تتر را ثبت کنید.")
+    return gettext("برای دیدن قیمت تأمین تومانی و سود، نرخ تتر را ثبت کنید.")
 
 
 def decorate_offer(
@@ -521,17 +560,20 @@ def plan_bar(plan: Plan | None, *, list_url: str = "") -> dict[str, Any] | None:
         return None
     asked_from = safe_panel_path(dict(parse_qsl(urlsplit(list_url).query)).get(RETURN_PARAM))
     product_url = reverse("admin:catalog_product_change", args=[plan.product_id])
-    following = plan_matching.next_plan_without_supplier(plan)
+    unsupplied = plan_matching.unsupplied_after(plan)
+    following = unsupplied.following
     links = list(
         plan.supplier_links.select_related("supplier_item__supplier").order_by("priority", "id")
     )
     return {
         "plan": plan,
         "product": plan.product,
-        "suppliers": [link.supplier_item.supplier.label for link in links],
+        # Two offers of one supplier are one name in this line.
+        "suppliers": list(dict.fromkeys(link.supplier_item.supplier.label for link in links)),
         "next_plan": following,
         "next_url": with_return_to(plan_offers_url(following), asked_from) if following else "",
-        "remaining": plan_matching.plans_without_supplier().exclude(pk=plan.pk).count(),
+        "remaining": unsupplied.remaining,
+        "offered": unsupplied.offered,
         "done_url": asked_from or reverse("admin:catalog_product_supplier_offers"),
         "done_label": (
             gettext("بازگشت به %(place)s") % {"place": place_name(asked_from)}
@@ -555,7 +597,8 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     supplier_admin._require_owner(request)
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
-    supplier_feed.reconcile_legacy_rate_if_needed()
+    # Read once: it also takes over a rate written by an older release.
+    rate = supplier_feed.get_shared_usdt_rate()
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     now = timezone.now()
@@ -577,6 +620,7 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         request,
         base_url=base_url,
         filters=filters,
+        rate=rate,
         supplier_names=names,
         currencies=currencies,
     )
@@ -584,6 +628,9 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     if wants_fragment(request):
         return fragment(request, "admin/catalog/_offer_list_fragment.html", listing)
 
+    if request.GET.get("plan") and filters.plan is None:
+        # An old address: without a word it looked like the offers for that plan.
+        messages.warning(request, gettext("این پلن را پیدا نکردیم. شاید حذف شده باشد."))
     listing["selected_count"] = len(filters.suppliers)
     listing["supplier_choices"] = [
         {
@@ -601,39 +648,49 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     running = bool(active_jobs) or bool(
         batch_summary and batch_summary["queued"] + batch_summary["running"] > 0
     )
-    rate = supplier_feed.get_shared_usdt_rate()
-    fresh_count = sum(
-        supplier_feed.supplier_freshness_state(supplier, now=now) == "fresh"
-        for supplier in suppliers
-    )
+    freshness = supplier_watch.count_list_freshness(suppliers, now=now)
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
         "title": _("پیشنهادها و اتصال به پلن"),
         **listing,
-        "total_items": SupplierItem.objects.filter(is_active=True).count(),
+        "total_items": (
+            SupplierItem.objects.filter(is_active=True).count()
+            if listing["narrowed"]
+            else listing["matched_count"]
+        ),
         "supplier_count": len(suppliers),
-        "stale_count": len(suppliers) - fresh_count,
+        "stale_count": freshness.behind,
+        "stale_url": freshness.url,
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
         "configured_count": len(supplier_feed.list_configured_keys()),
         "has_active_jobs": running,
         "status_url": status_url,
         "batch_summary": batch_summary,
-        **rate_context(rate, next_url=listing["list_url"]),
+        **rate_context(rate, next_url=listing["list_url"], request=request),
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
     }
     return supplier_admin._private(render(request, "admin/catalog/supplier_offers.html", context))
 
 
-def rate_context(rate: int | None, *, next_url: str) -> dict[str, Any]:
-    """What the small rate control needs on every supply page."""
+# Where a rate that was refused waits for the page that opens its box again.
+REFUSED_RATE = "refused_usdt_rate"
+
+
+def rate_context(rate: int | None, *, next_url: str, request: HttpRequest) -> dict[str, Any]:
+    """What the small rate control needs on every supply page. A rate that was just refused
+    comes back in its open box, with the reason under it."""
+    refused = request.session.pop(REFUSED_RATE, None)
     return {
         "saved_rate": rate,
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "rate_next": next_url,
         "rate_input_value": (
-            formatting.panel_toman(rate, with_unit=False) if rate is not None else ""
+            refused["value"]
+            if refused
+            else formatting.panel_toman(rate, with_unit=False) if rate is not None else ""
         ),
+        "rate_error": refused["error"] if refused else "",
     }
 
 
@@ -659,12 +716,19 @@ def _link_cards(
         ),
     )
     row_url = f"{list_url}#offer-{item.pk}" if list_url else here_url
-    cards: list[dict[str, Any]] = []
+    now = timezone.now()
     for link in links:
         link.supplier_item = item
-        state = verification_state(link)
-        label, tone = VERIFICATION_LABELS[state]
-        comparison = supplier_watch.compare_plan_and_offer(link.plan, item)
+    checked = [
+        (link, supplier_watch.evaluate_link_usability(link, link.plan, now=now)) for link in links
+    ]
+    changed = promise_changes(
+        link for link, usability in checked if usability.verification_status == "promise_drifted"
+    )
+    cards: list[dict[str, Any]] = []
+    for link, usability in checked:
+        state = supplier_watch.link_state(usability)
+        comparison = usability.comparison
         product_url = reverse("admin:catalog_product_change", args=[link.plan.product_id])
         review_url = reverse(
             "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": link.plan_id}
@@ -676,23 +740,35 @@ def _link_cards(
                 "product": link.plan.product,
                 "is_primary": link.priority == 1,
                 "is_first": not cards,
-                "verified": state == "verified",
+                "verified": usability.verification_status == "verified",
+                "can_be_confirmed": state.can_be_confirmed,
+                "changed_fields": changed.get(link.pk, []),
+                "offer_changed": usability.verification_status == "offer_drifted",
+                "input_is_unset": link.plan.input_type == Plan.InputType.UNREVIEWED,
                 "price": link.plan.effective_price,
-                **plan_margin(link.plan, cost_toman),
-                "state_label": str(label),
-                "tone": tone,
+                # As on the plan's own page: an offer that cannot supply the plan has no
+                # profit, and one that is not confirmed for it only an estimate.
+                **({} if state.key in NO_PROFIT else plan_margin(link.plan, cost_toman)),
+                "has_no_profit": state.key in NO_PROFIT,
+                "margin_is_estimate": state.key in ESTIMATED_PROFIT,
+                "state_label": str(state.label),
+                "tone": state.tone,
                 "rows": comparison.rows,
-                "problems": [message for _code, message in comparison.hard_issues],
+                # That the offer left the supplier's list is said once, above every plan of it.
+                "problems": [
+                    message for code, message in comparison.hard_issues if code != "offer_inactive"
+                ],
                 "warnings": [message for _code, message in comparison.warnings],
                 "offer_fingerprint": supplier_watch.compute_offer_fingerprint(item),
                 "promise_fingerprint": supplier_watch.compute_promise_fingerprint(link.plan),
                 "product_url": with_return_to(product_url, row_url),
+                "delivery_url": f"{with_return_to(product_url, row_url)}#id_delivery_type",
                 "review_url": with_return_to(review_url, row_url),
                 # Another offer for the same plan, unless its list is already on screen.
                 "others_url": (
                     ""
                     if plan is not None and plan.pk == link.plan_id
-                    else plan_offers_url(link.plan)
+                    else with_return_to(plan_offers_url(link.plan), row_url)
                 ),
                 "primary_url": reverse(
                     "admin:catalog_product_supplier_watch_link_primary", kwargs={"link_id": link.pk}
@@ -733,28 +809,40 @@ def render_offer(
         just_linked=just_linked,
     )
     action = _action_context(
-        item.pk, links_by_offer([item.pk]).get(item.pk, []), list_url=list_url, plan=plan
+        item.pk,
+        links_by_offer([item.pk]).get(item.pk, []),
+        list_url=list_url,
+        plan=plan,
+        is_listed=item.is_active,
     )
     query = supplier_feed.clamp_search_query(request.GET.get("plan_q", ""))
     asked = request.GET.get("add") == "1" or bool(query)
     # With a plan in hand the answer is one button; the search stays one press away.
-    offers_plan = item.is_active and action["connects_directly"] and not asked
+    offers_plan = action["connects_directly"] and not asked
     choosing = item.is_active and (asked or (not cards and not offers_plan))
     base = reverse("admin:catalog_product_supplier_offers")
+    found = (
+        plan_matching.product_choices(
+            item, query=query, linked_plan_ids={card["plan"].pk for card in cards}
+        )
+        if choosing
+        else plan_matching.FoundProducts([], is_exact=True)
+    )
     context: dict[str, Any] = {
         "offer": offer,
         "item": item,
         "cards": cards,
+        # The plan the next steps are about, unless this offer is about to get another one.
+        "lead": cards[0] if cards and not choosing and not offers_plan else None,
         "choosing": choosing,
         "offers_plan": offers_plan,
         "plan_q": query,
-        "choices": (
-            plan_matching.product_choices(
-                item, query=query, linked_plan_ids={card["plan"].pk for card in cards}
-            )
-            if choosing
-            else []
-        ),
+        "choices": found.products,
+        "found_exactly": found.is_exact,
+        "length_differs": plan is not None and plan_matching.lengths_differ(plan, item),
+        "name_differs": plan is not None and plan_matching.names_differ(plan, item),
+        # Only a row of the list has a next one to go to.
+        "in_row": wants_fragment(request),
         "plan_bar": plan_bar(plan, list_url=list_url),
         "cost_note": missing_cost_note(offer) if cards or offers_plan else "",
         "here_url": here_url,

@@ -12,9 +12,11 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.admin.models import LogEntry
+from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.db import close_old_connections, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -403,6 +405,57 @@ def test_checkout_exact_discount_analysis_and_cart_dependent_warning(owner_user:
     assert margin.single_unit_codes[0].below_cost is True
     assert margin.single_unit_codes[0].loss_amount == Decimal(70_000)
     assert [w.code for w in margin.cart_dependent_warnings] == ["FIX900K"]
+
+
+@pytest.mark.django_db
+def test_only_the_owner_reads_the_supplier_in_a_history(client: Client, owner_user: User) -> None:
+    """An approved price writes the supplier, its quote and the rate into the histories of the
+    plan and the product, which anybody with a catalogue permission may open."""
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(
+        slug="history-plan", cost_price=2_000_000, sale_price=3_800_000, promo_price=None
+    )
+    supplier, item = _make_supplier_and_item(
+        key="sup_hist", product_id="o_hist", price="9.0000", usd_price="9.0000", fetched_at=now
+    )
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+    supplier_watch.apply_supplier_price_approval(
+        token=supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now),
+        user=owner_user,
+        new_cost_price=Decimal(2_610_000),
+        new_sale_price=Decimal(3_900_000),
+        now=now,
+    )
+    pages = [
+        reverse("admin:catalog_plan_history", args=[plan.pk]),
+        reverse("admin:catalog_product_history", args=[plan.product_id]),
+    ]
+    private = ("sup_hist", "o_hist", "پیشنهاد مرجع", "نقل‌قول", "نرخ تتر")
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    looks = Permission.objects.filter(codename__in=["view_product", "view_plan"])
+
+    def read(user: User) -> list[str]:
+        client.force_login(user)
+        return [client.get(url).content.decode() for url in pages]
+
+    for body in read(owner_user):
+        assert all(word in body for word in private), "positive control: the owner reads it all"
+        assert "قیمت تأمین از" in body
+    viewer.user_permissions.set(looks)
+    for body in read(viewer):
+        assert not [word for word in private if word in body]
+        assert "قیمت تأمین از" not in body
+        assert "قیمت فروش از" in body, "the rest of the entry is still there"
+    # Whoever may change a plan has its cost on the form, and in its history too.
+    viewer.user_permissions.add(Permission.objects.get(codename="change_plan"))
+    for body in read(User.objects.get(pk=viewer.pk)):
+        assert not [word for word in private if word in body]
+        assert "قیمت تأمین از" in body
+    # Only the page leaves them out.
+    assert "sup_hist" in LogEntry.objects.filter(object_id=str(plan.pk)).first().change_message
 
 
 @pytest.mark.django_db
@@ -1776,8 +1829,8 @@ def test_zero_total_code_warns_of_mixed_cart_loss_and_panel_notes_eligibility(
     )
     assert resp.status_code == 200
     body = resp.content.decode()
-    assert "سهم این پلن می‌تواند تا ۰ تومان پایین بیاید" in body
-    assert "مشروط به واجد شرایط بودن خریدار" in body
+    assert "کمتر از قیمت تأمین یا حتی با ۰ تومان فروخته شود" in body
+    assert "اگر کد هنوز ظرفیت داشته باشد" in body
 
 
 @pytest.mark.django_db
@@ -1841,12 +1894,12 @@ def test_offer_rows_expose_owner_only_link_to_plan_shortcut(
     supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
     for url in (detail_url, offers_url, offer_url):
         body = client.get(url).content.decode()
-        assert "تأییدشده" in body
-        assert "شرایط پلن تغییر کرده" not in body
+        assert re.search(r">\s*آماده\s*<", body)
+        assert "نیاز به تأیید دوباره" not in body
     plan.duration_days = 60
     plan.save(update_fields=["duration_days"])
     for url in (detail_url, offers_url, offer_url):
-        assert "شرایط پلن تغییر کرده" in client.get(url).content.decode()
+        assert "نیاز به تأیید دوباره" in client.get(url).content.decode()
 
 
 @pytest.mark.django_db
@@ -2051,7 +2104,11 @@ def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(clie
     watch_url = reverse("admin:catalog_product_supplier_watch")
     assert client.get(watch_url).context["attention_count"] == 0
     assert client.get(home_url).context["supply_watch"]["attention"] == 0
+    # Two hours old is still up to date on every page; the panel's one limit is six.
     supplier.fetched_at = timezone.now() - timedelta(hours=2)
+    supplier.save(update_fields=["fetched_at"])
+    assert client.get(watch_url).context["attention_count"] == 0
+    supplier.fetched_at = timezone.now() - timedelta(hours=7)
     supplier.save(update_fields=["fetched_at"])
     assert client.get(watch_url).context["attention_count"] == 1
     assert client.get(home_url).context["supply_watch"]["attention"] == 1
@@ -2066,13 +2123,14 @@ def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(clie
     assert [step["tone"] for step in plan_review.context["decisions"]] == ["attention"]
     assert client.get(watch_url).context["attention_count"] == 1
     assert client.get(home_url).context["supply_watch"]["attention"] == 1
-    supplier.fetched_at = timezone.now() - timedelta(hours=2)
+    supplier.fetched_at = timezone.now() - timedelta(hours=7)
     supplier.save(update_fields=["fetched_at"])
     assert client.get(watch_url).context["attention_count"] == 1
     assert client.get(home_url).context["supply_watch"]["attention"] == 1
     stale_review = client.get(plan_url)
     assert stale_review.context["supply_tone"] != "done"
-    assert "problem" in [step["tone"] for step in stale_review.context["decisions"]]
+    # An old list needs a refresh, not another supplier.
+    assert {step["tone"] for step in stale_review.context["decisions"]} == {"attention"}
 
 
 @pytest.mark.django_db(transaction=True)

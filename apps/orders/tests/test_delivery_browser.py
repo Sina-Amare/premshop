@@ -58,3 +58,39 @@ def test_operator_delivers_with_the_keyboard_alone(
     finally:
         context.close()
     assert Delivery.objects.get().order_item_id == item.pk
+
+
+def test_back_and_reload_after_a_refused_form_open_the_page_not_a_resend_question(
+    browser, live_server, buyer, plan, operator
+):
+    """The page a POST answers with takes the address of its own page, so neither Back from the
+    next page nor a reload asks to send the form again or lands on an address without a page."""
+    _, item = queued(buyer, plan, operator)
+    client = Client()
+    client.force_login(operator)
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    deliver = live_server.url + reverse("admin:orders_order_deliver", args=[item.order_id, item.pk])
+    try:
+        page.goto(deliver)
+        page.get_by_text("تأمین دیرتر از مهلت می‌رسد", exact=True).click()
+        page.locator("#delay-hours").fill("۹۰")
+        page.locator("#delay-note").fill("تأمین‌کننده جواب نداد")
+        # The browser itself says it first; the server's own answer is what is under test.
+        assert not page.locator("#delay-hours").evaluate("box => box.checkValidity()")
+        page.locator("#delay-hours").evaluate("box => { box.form.noValidate = true }")
+        page.get_by_role("button", name="ثبت تأخیر تأمین", exact=True).click()
+        expect(page.locator("#delay-refused")).to_be_visible()
+        expect(page.locator("#delay-hours")).to_be_focused()
+        expect(page.locator("#delay-note")).to_have_value("تأمین‌کننده جواب نداد")
+        assert page.url == deliver
+        page.locator(".order-page__ways a").click()
+        page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[item.order_id])}")
+        page.go_back()
+        expect(page.get_by_role("heading", name="تحویل محصول: ")).to_be_visible()
+        response = page.reload()
+        assert response is not None and response.status == 200
+        assert response.request.method == "GET"
+    finally:
+        context.close()
