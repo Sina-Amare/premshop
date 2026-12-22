@@ -38,6 +38,7 @@ from apps.catalog.tests.test_catalog_way_back import helper  # noqa: F401
 from apps.catalog.tests.test_plan_matching import make_offer
 from apps.core.panel_links import RETURN_PARAM
 from apps.orders.services import OrderLine, place_order
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
 
 pytestmark = pytest.mark.django_db
 

@@ -693,6 +693,13 @@ def test_a_session_that_ended_leads_to_the_login_page_and_back(open_panel: OpenP
     expect(page.locator("[data-offer]")).to_have_count(0)
 
 
+def _try_in_vain(retry: Locator, failure: Locator) -> None:
+    """Press the retry and wait until the next refusal has put a sentence of its own there."""
+    failure.evaluate("(note) => { note.dataset.read = 'yes'; }")
+    retry.press("Enter")
+    expect(failure).not_to_have_attribute("data-read", "yes")
+
+
 @pytest.mark.parametrize("how", ["the connection drops", "the server is busy"])
 def test_a_failed_search_keeps_the_work_and_says_so(open_panel: OpenPanel, how: str) -> None:
     """The page loaded the address in the browser instead: a rate typed but not saved was gone,
@@ -726,8 +733,7 @@ def test_a_failed_search_keeps_the_work_and_says_so(open_panel: OpenPanel, how: 
 
     # Refused once more, there is still one sentence and the keyboard is still on its button.
     retry = failure.get_by_role("link", name="تلاش دوباره")
-    with page.expect_event("requestfinished" if how == "the server is busy" else "requestfailed"):
-        retry.press("Enter")
+    _try_in_vain(retry, failure)
     expect(retry).to_be_focused()
     expect(failure).to_have_count(1)
 
@@ -748,11 +754,11 @@ def test_another_page_of_the_list_tried_again_keeps_the_way_back(
     page = open_panel(offers_url(q="chatgpt"))
     lists = re.compile(r"/offers/\?")
     page.route(lists, lambda route: route.abort())
-    retry = page.locator("[data-offer-list-failure]").get_by_role("link", name="تلاش دوباره")
+    failure = page.locator("[data-offer-list-failure]")
+    retry = failure.get_by_role("link", name="تلاش دوباره")
     page.get_by_role("link", name="صفحه‌ی بعدی").press("Enter")
     # Refused twice, the second link still knows it leads to another page.
-    with page.expect_event("requestfailed"):
-        retry.press("Enter")
+    _try_in_vain(retry, failure)
     expect(retry).to_be_focused()
     page.unroute(lists)
     retry.press("Enter")
