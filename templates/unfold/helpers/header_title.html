@@ -8,20 +8,25 @@ its own direction, so on a phone a Latin name is cut at its end, not its start.
 The name sits directly in that element: dir="auto" skips a <bdi> child, so the
 direction came out left to right and clipped a Persian word at the start of a
 mixed name. The parent crumbs keep their width, the object's shrinks.
+The first two crumbs are the sidebar's group and item, so a page under a section
+names that section; the section's own page does not name it twice.
 {% endcomment %}
 {% get_current_language_bidi as bidi %}
 {% spaceless %}
     {% for part in parts %}
+        {% if forloop.counter == 2 and part.link and request.panel_sidebar_item.link == request.path %}{% else %}
+        {% if not forloop.first %}
+            <span class="material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
+        {% endif %}
         {% if forloop.first and part.link and request.panel_sidebar_group %}
         <span class="align-middle inline-block leading-5 shrink-0 min-w-0 truncate tracking-tight">{{ request.panel_sidebar_group }}</span>
+        {% elif forloop.counter == 2 and part.link and request.panel_sidebar_item %}
+        <a href="{{ request.panel_sidebar_item.link }}" class="align-middle inline-block leading-5 shrink-0 min-w-0 truncate tracking-tight">{{ request.panel_sidebar_item.title }}</a>
         {% else %}
         <{% if part.link %}a href="{{ part.link }}"{% else %}span{% endif %}{% if part.title.pk %} dir="auto"{% endif %} class="align-middle inline-block leading-5{% if not forloop.last %} shrink-0{% endif %} min-w-0 truncate tracking-tight">
         {% if part.title.pk %}{{ part.title }}{% else %}{{ part.title|capfirst }}{% endif %}
         </{% if part.link %}a{% else %}span{% endif %} >
         {% endif %}
-
-        {% if not forloop.last %}
-            <span class="material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
         {% endif %}
     {% endfor %}
 {% endspaceless %}

@@ -18,7 +18,7 @@ from django.utils.safestring import SafeString
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import supplier_admin, supplier_feed, supplier_watch
+from apps.catalog import supplier_admin, supplier_feed, supplier_offers_admin, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -972,52 +972,102 @@ def supplier_watch_plan_approve_view(
     )
 
 
+def _link_target(link_id: int) -> tuple[int | None, int | None]:
+    """The plan and the offer of a link, read before the action can remove it."""
+    found = (
+        PlanSupplierLink.objects.filter(pk=link_id).values_list("plan_id", "supplier_item_id")
+    ).first()
+    return found if found is not None else (None, None)
+
+
+def _after_link_action(
+    admin_instance: Any,
+    request: HttpRequest,
+    *,
+    plan_id: int | None,
+    item_id: int | None,
+    notice: str = "",
+    error: str = "",
+    linked: int | None = None,
+) -> HttpResponse:
+    """Answer where the operator is: the offer they are linking, else the plan's page.
+
+    A form on an offer sends ``offer_page``. The script gets that offer's panel back in the
+    same row; without it the offer's own page opens, which leads back to the filtered list.
+    """
+    next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback="")
+    if request.POST.get("offer_page") == "1" and item_id is not None:
+        item = supplier_offers_admin.offer_queryset().filter(pk=item_id).first()
+        plan_mode = supplier_offers_admin.digits_id(request.POST.get("plan_mode"))
+        plan = (
+            Plan.objects.select_related("product").filter(pk=plan_mode).first()
+            if plan_mode is not None
+            else None
+        )
+        if item is not None and supplier_offers_admin.wants_fragment(request):
+            return supplier_offers_admin.render_offer(
+                request,
+                item,
+                admin_instance=admin_instance,
+                list_url=next_url,
+                plan=plan,
+                just_linked=linked,
+                notice=notice,
+                error=error,
+            )
+        if item is not None:
+            next_url = supplier_offers_admin.offer_url(item.pk, list_url=next_url, plan=plan)
+    if error:
+        messages.error(request, error)
+    else:
+        messages.success(request, notice)
+    if not next_url and plan_id is not None:
+        next_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
+        if linked is not None:
+            next_url = f"{next_url}?{urlencode({'linked': linked})}#link-{linked}"
+    return supplier_admin._private(
+        redirect(next_url or reverse("admin:catalog_product_supplier_watch"))
+    )
+
+
 def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
     supplier_admin._require_owner(request)
     if request.method != "POST":
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
-    raw_plan = request.POST.get("plan_id", "").strip()
-    raw_item = request.POST.get("supplier_item_id", "").strip()
-    fallback = reverse("admin:catalog_product_supplier_watch")
-    if not (
-        raw_plan.isascii() and raw_plan.isdigit() and raw_item.isascii() and raw_item.isdigit()
-    ):
-        messages.error(request, gettext("پلن یا پیشنهاد انتخاب‌شده معتبر نیست."))
-        return supplier_admin._private(
-            redirect(
-                supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
-            )
+    plan_id = supplier_offers_admin.digits_id(request.POST.get("plan_id"))
+    item_id = supplier_offers_admin.digits_id(request.POST.get("supplier_item_id"))
+    if plan_id is None or item_id is None:
+        return _after_link_action(
+            admin_instance,
+            request,
+            plan_id=None,
+            item_id=item_id,
+            error=gettext("پلن یا پیشنهاد انتخاب‌شده معتبر نیست."),
         )
-    plan_id = int(raw_plan)
-    item_id = int(raw_item)
-    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-    raw_next = request.POST.get("next", "").strip()
-    next_url = supplier_admin._safe_return_url(raw_next, fallback=plan_url)
     try:
         link = supplier_watch.add_plan_link(plan_id, item_id)
     except supplier_watch.WatchServiceError as exc:
-        messages.error(request, exc.message)
-    else:
-        supplier_label = link.supplier_item.supplier.label
-        if link.priority == 1:
-            messages.success(
-                request,
-                gettext(
-                    "«%(supplier)s» به‌عنوان تأمین‌کننده‌ی اصلی اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
-                )
-                % {"supplier": supplier_label},
-            )
-        else:
-            messages.success(
-                request,
-                gettext(
-                    "«%(supplier)s» به‌عنوان جایگزین اضافه شد. اگر مشخصات آن با پلن یکی است، «تأیید این تأمین‌کننده» را بزنید."
-                )
-                % {"supplier": supplier_label},
-            )
-        if not raw_next or next_url == plan_url:
-            next_url = f"{plan_url}?{urlencode({'linked': link.pk})}#link-{link.pk}"
-    return supplier_admin._private(redirect(next_url))
+        return _after_link_action(
+            admin_instance, request, plan_id=plan_id, item_id=item_id, error=exc.message
+        )
+    plan = Plan.objects.select_related("product").get(pk=plan_id)
+    pattern = (
+        gettext("«%(supplier)s» تأمین‌کننده‌ی اصلی «%(plan)s» شد.")
+        if link.priority == 1
+        else gettext("«%(supplier)s» تأمین‌کننده‌ی جایگزین «%(plan)s» شد.")
+    )
+    return _after_link_action(
+        admin_instance,
+        request,
+        plan_id=plan_id,
+        item_id=item_id,
+        notice=pattern
+        % {
+            "supplier": f"\u2068{link.supplier_item.supplier.label}\u2069",
+            "plan": supplier_offers_admin.plan_name(plan),
+        },
+        linked=link.pk,
+    )
 
 
 def supplier_watch_link_verify_view(
@@ -1026,12 +1076,8 @@ def supplier_watch_link_verify_view(
     supplier_admin._require_owner(request)
     if request.method != "POST":
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
-    plan_id = PlanSupplierLink.objects.filter(pk=link_id).values_list("plan_id", flat=True).first()
-    fallback = (
-        reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-        if plan_id
-        else reverse("admin:catalog_product_supplier_watch")
-    )
+    plan_id, item_id = _link_target(link_id)
+    notice = error = ""
     try:
         supplier_watch.verify_plan_link(
             link_id,
@@ -1044,10 +1090,12 @@ def supplier_watch_link_verify_view(
             ).strip(),
         )
     except supplier_watch.WatchServiceError as exc:
-        messages.error(request, exc.message)
+        error = exc.message
     else:
-        messages.success(request, gettext("مشخصات این تأمین‌کننده برای پلن تأیید شد."))
-    return supplier_admin._private(redirect(fallback))
+        notice = gettext("هم‌خوانی مشخصات این پیشنهاد با پلن تأیید شد.")
+    return _after_link_action(
+        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+    )
 
 
 def supplier_watch_link_primary_view(
@@ -1056,19 +1104,17 @@ def supplier_watch_link_primary_view(
     supplier_admin._require_owner(request)
     if request.method != "POST":
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
-    plan_id = PlanSupplierLink.objects.filter(pk=link_id).values_list("plan_id", flat=True).first()
-    fallback = (
-        reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-        if plan_id
-        else reverse("admin:catalog_product_supplier_watch")
-    )
+    plan_id, item_id = _link_target(link_id)
+    notice = error = ""
     try:
         supplier_watch.set_primary_link(link_id)
     except supplier_watch.WatchServiceError as exc:
-        messages.error(request, exc.message)
+        error = exc.message
     else:
-        messages.success(request, gettext("تأمین‌کننده‌ی اصلی این پلن تغییر کرد."))
-    return supplier_admin._private(redirect(fallback))
+        notice = gettext("تأمین‌کننده‌ی اصلی این پلن تغییر کرد.")
+    return _after_link_action(
+        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+    )
 
 
 def supplier_watch_link_move_view(
@@ -1077,20 +1123,17 @@ def supplier_watch_link_move_view(
     supplier_admin._require_owner(request)
     if request.method != "POST":
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
-    plan_id = PlanSupplierLink.objects.filter(pk=link_id).values_list("plan_id", flat=True).first()
-    fallback = (
-        reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-        if plan_id
-        else reverse("admin:catalog_product_supplier_watch")
-    )
-    direction = request.POST.get("direction", "").strip()
+    plan_id, item_id = _link_target(link_id)
+    notice = error = ""
     try:
-        supplier_watch.move_plan_link(link_id, direction)
+        supplier_watch.move_plan_link(link_id, request.POST.get("direction", "").strip())
     except supplier_watch.WatchServiceError as exc:
-        messages.error(request, exc.message)
+        error = exc.message
     else:
-        messages.success(request, gettext("ترتیب اولویت تأمین‌کننده‌ها به‌روز شد."))
-    return supplier_admin._private(redirect(fallback))
+        notice = gettext("ترتیب اولویت تأمین‌کننده‌ها به‌روز شد.")
+    return _after_link_action(
+        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+    )
 
 
 def supplier_watch_link_remove_view(
@@ -1099,19 +1142,17 @@ def supplier_watch_link_remove_view(
     supplier_admin._require_owner(request)
     if request.method != "POST":
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
-    plan_id = PlanSupplierLink.objects.filter(pk=link_id).values_list("plan_id", flat=True).first()
-    fallback = (
-        reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-        if plan_id
-        else reverse("admin:catalog_product_supplier_watch")
-    )
+    plan_id, item_id = _link_target(link_id)
+    notice = error = ""
     try:
         supplier_watch.remove_plan_link(link_id)
     except supplier_watch.WatchServiceError as exc:
-        messages.error(request, exc.message)
+        error = exc.message
     else:
-        messages.success(request, gettext("اتصال تأمین‌کننده حذف شد."))
-    return supplier_admin._private(redirect(fallback))
+        notice = gettext("اتصال تأمین‌کننده حذف شد.")
+    return _after_link_action(
+        admin_instance, request, plan_id=plan_id, item_id=item_id, notice=notice, error=error
+    )
 
 
 def supplier_watch_alert_ack_view(

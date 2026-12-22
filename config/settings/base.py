@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlparse, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
@@ -22,6 +23,9 @@ from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
 from config.queue import queue_name
+
+if TYPE_CHECKING:
+    from django.http import HttpRequest
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DEMO_CATALOG = False
@@ -673,6 +677,18 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # The admin is the operator's tool until S7 builds the panel proper. Unfold makes
 # Django's admin usable in RTL; the site name is the brand, in Latin, everywhere.
+
+
+def _is_owner(request: HttpRequest) -> bool:
+    """The supply pages show purchase prices, so only an active superuser sees them."""
+    return bool(request.user.is_active and request.user.is_superuser)
+
+
+def _in_section(name: str) -> Callable[[HttpRequest], bool]:
+    """Lights a sidebar item on the page it links to and on every page under it."""
+    return lambda request: request.path.startswith(str(reverse_lazy(name)))
+
+
 UNFOLD = {
     "SITE_TITLE": "PremShop",
     "SITE_HEADER": "PremShop",
@@ -837,20 +853,6 @@ UNFOLD = {
                         or request.user.has_perm("catalog.change_plan"),
                     },
                     {
-                        # Owner-only supplier directory, snapshots, and USDT cost estimator.
-                        "title": _("فهرست تأمین‌کننده‌ها"),
-                        "icon": "storefront",
-                        "link": reverse_lazy("admin:catalog_product_supplier"),
-                        "active": lambda request: request.path.startswith(
-                            str(reverse_lazy("admin:catalog_product_supplier"))
-                        )
-                        or request.path.startswith(
-                            f"{reverse_lazy('admin:catalog_product_changelist')}suppliers/"
-                        ),
-                        "permission": lambda request: request.user.is_active
-                        and request.user.is_superuser,
-                    },
-                    {
                         "title": capfirst(_("دسته‌بندی‌ها")),
                         "icon": "category",
                         "link": reverse_lazy("admin:catalog_category_changelist"),
@@ -865,6 +867,41 @@ UNFOLD = {
                         "permission": lambda request: request.user.has_perm(
                             "orders.view_discountcode"
                         ),
+                    },
+                ],
+            },
+            {
+                # Owner only. Four pages of one job: link offers to plans, then watch the price.
+                "title": _("تأمین و قیمت"),
+                "separator": True,
+                "items": [
+                    {
+                        "title": _("پیشنهادها و اتصال به پلن"),
+                        "icon": "link",
+                        "link": reverse_lazy("admin:catalog_product_supplier_offers"),
+                        "active": _in_section("admin:catalog_product_supplier_offers"),
+                        "permission": _is_owner,
+                    },
+                    {
+                        "title": _("تأمین و سود پلن‌ها"),
+                        "icon": "price_check",
+                        "link": reverse_lazy("admin:catalog_product_supplier_watch"),
+                        "active": _in_section("admin:catalog_product_supplier_watch"),
+                        "permission": _is_owner,
+                    },
+                    {
+                        "title": _("تأمین‌کننده‌ها"),
+                        "icon": "storefront",
+                        "link": reverse_lazy("admin:catalog_product_supplier"),
+                        "active": _in_section("admin:catalog_product_supplier"),
+                        "permission": _is_owner,
+                    },
+                    {
+                        "title": _("تغییرات پیشنهادها"),
+                        "icon": "history",
+                        "link": reverse_lazy("admin:catalog_product_supplier_changes"),
+                        "active": _in_section("admin:catalog_product_supplier_changes"),
+                        "permission": _is_owner,
                     },
                 ],
             },

@@ -1,0 +1,23 @@
+{% load i18n %}
+{% comment %}A row's last cell: what the offer supplies now, or the control that links it.{% endcomment %}
+<div class="offer__action" id="offer-{{ offer_id }}-action">
+  {% if action.connects_directly %}
+    <form method="post" action="{% url 'admin:catalog_product_supplier_watch_link_create' %}" data-supply-post>
+      {% csrf_token %}
+      <input type="hidden" name="supplier_item_id" value="{{ offer_id }}">
+      <input type="hidden" name="plan_id" value="{{ plan.pk }}">
+      <input type="hidden" name="plan_mode" value="{{ plan.pk }}">
+      <input type="hidden" name="offer_page" value="1">
+      <input type="hidden" name="next" value="{{ list_url }}">
+      <button type="submit" class="supplier-btn supplier-btn--secondary offer__connect offer__connect--direct">{% translate "اتصال به این پلن" %}<span class="sr-only">: {{ offer_name }}</span></button>
+    </form>
+  {% elif action.first_link %}
+    <a href="{{ action.url }}" class="offer__linked" data-offer-open aria-controls="offer-{{ offer_id }}-panel">
+      <span class="offer__linked-plan"><span class="sr-only">{% translate "وصل به" %}</span> <bdi>{{ action.first_link.product_name }}</bdi>{% translate "،" %} <bdi>{{ action.first_link.plan_title }}</bdi></span>
+      <span class="panel-pill" data-tone="{{ action.first_link.tone }}">{{ action.first_link.state_label }}</span>
+      {% if action.more_links %}<span class="offer__linked-more">{% blocktranslate count counter=action.more_links with num=action.more_links_display %}و {{ num }} پلن دیگر{% plural %}و {{ num }} پلن دیگر{% endblocktranslate %}</span>{% endif %}
+    </a>
+  {% else %}
+    <a href="{{ action.url }}" class="supplier-btn supplier-btn--secondary offer__connect" data-offer-open aria-controls="offer-{{ offer_id }}-panel">{% translate "اتصال به پلن" %}<span class="sr-only">: {{ offer_name }}</span></a>
+  {% endif %}
+</div>

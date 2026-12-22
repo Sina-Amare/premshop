@@ -40,15 +40,21 @@ class PanelSite(UnfoldAdminSite):
         from apps.core import email_log, sms_log
 
         context = super().each_context(request)
-        # Unfold derives the first breadcrumb from the Django app, but panel
-        # navigation groups span apps. Use the same permitted active item as the sidebar.
-        request.panel_sidebar_group = next(  # type: ignore[attr-defined]
+        # Unfold derives the breadcrumbs from the Django app and model, but the panel's
+        # sections span both: the supply pages hang off the product admin. The path shows
+        # the same permitted active item as the sidebar, so the two never disagree.
+        group, item = next(
             (
-                group["title"]
+                (group["title"], item)
                 for group in context["sidebar_navigation"]
-                if any(item["active"] and item["has_permission"] for item in group["items"])
+                for item in group["items"]
+                if item["active"] and item["has_permission"]
             ),
-            None,
+            (None, None),
+        )
+        request.panel_sidebar_group = group  # type: ignore[attr-defined]
+        request.panel_sidebar_item = (  # type: ignore[attr-defined]
+            {"title": item["title"], "link": str(item["link"])} if item else None
         )
         # The counts belong to the mail history, so they show to whoever may read it.
         if request.user.is_staff and request.user.has_perm("core.view_mailattempt"):

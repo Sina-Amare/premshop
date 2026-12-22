@@ -1,0 +1,58 @@
+{% load i18n fa %}
+<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" aria-label='{% translate "نتیجه‌ها" %}'>
+  <div class="offer-results__bar">
+    <p class="offer-results__count" role="status">
+      {% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% else %}{{ matched_count|panel_count }} {% translate "پیشنهاد" %}{% endif %}
+    </p>
+    {% if chips %}
+      <ul class="offer-chips" aria-label='{% translate "فیلترهای فعال" %}'>
+        {% for chip in chips %}
+          <li><a href="{{ chip.href }}" class="offer-chip" data-offer-nav><span class="sr-only">{% translate "حذف فیلتر" %}</span> <span dir="auto">{{ chip.label }}</span> <span class="material-symbols-outlined" aria-hidden="true">close</span></a></li>
+        {% endfor %}
+        <li><a href="{{ clear_url }}" class="offer-chip offer-chip--clear" data-offer-nav>{% translate "پاک کردن همه" %}</a></li>
+      </ul>
+    {% endif %}
+  </div>
+
+  {% if errors %}
+    <div id="supplier-price-error" role="alert" class="supplier-notice" data-panel-notice="error" data-price-filter-error>
+      {% include "admin/notice_cue.html" with tone="error" only %}
+      <p class="panel-notice__body">{% for message in errors.values %}{{ message }} {% endfor %}</p>
+    </div>
+  {% elif offers %}
+    {% if groups %}
+      {% for group in groups %}
+        <section class="offer-list" aria-labelledby="offer-section-{{ group.key }}">
+          <h3 class="offer-list__title" id="offer-section-{{ group.key }}">{{ group.label }} <span>{{ group.count|panel_count }}</span></h3>
+          {% for offer in group.offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
+        </section>
+      {% endfor %}
+    {% else %}
+      <div class="offer-list">
+        {% for offer in offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
+      </div>
+    {% endif %}
+    {% if page_obj.has_other_pages %}
+      <nav class="supplier-pagination" aria-label='{% translate "صفحه‌بندی نتایج" %}'>
+        {% if page_obj.has_previous %}
+          <a class="supplier-link-btn" rel="prev" data-offer-nav href="{{ page_base }}{{ page_obj.previous_page_number }}">{% translate "صفحه‌ی قبلی" %}</a>
+        {% endif %}
+        <span class="supplier-page-indicator">{% blocktranslate with cur=page_obj.number|panel_digits total=page_obj.paginator.num_pages|panel_digits %}صفحه‌ی {{ cur }} از {{ total }}{% endblocktranslate %}</span>
+        {% if page_obj.has_next %}
+          <a class="supplier-link-btn" rel="next" data-offer-nav href="{{ page_base }}{{ page_obj.next_page_number }}">{% translate "صفحه‌ی بعدی" %}</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <div class="supply-empty">
+      {% if plan %}
+        <p>{% blocktranslate with name=plan.product.name %}تأمین‌کننده‌ها پیشنهادی با این جستجو برای <bdi>{{ name }}</bdi> ندارند. نام کوتاه‌تر یا انگلیسی محصول را هم امتحان کنید.{% endblocktranslate %}</p>
+      {% elif narrowed %}
+        <p>{% translate "پیشنهادی با این فیلترها پیدا نشد." %}</p>
+      {% else %}
+        <p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از بروزرسانی، پیشنهادها اینجا دیده می‌شوند." %}</p>
+      {% endif %}
+      {% if chips %}<a class="supplier-link-btn" href="{{ clear_url }}" data-offer-nav>{% translate "پاک کردن فیلترها" %}</a>{% endif %}
+    </div>
+  {% endif %}
+</section>

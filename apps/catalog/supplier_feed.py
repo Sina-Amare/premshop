@@ -30,13 +30,14 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Value, When
 from django.db.models.functions import Collate
 from django.utils import timezone
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog.models import (
+    PlanSupplierLink,
     SupplierItem,
     SupplierItemChange,
     SupplierRefreshJob,
@@ -72,6 +73,7 @@ STALE_AFTER = timedelta(hours=6)
 CHANGE_HINT_TTL = timedelta(days=7)
 HISTORY_RETENTION_DAYS = 90
 MAX_QUERY_CODEPOINTS = 120
+MAX_QUERY_WORDS = 8
 FALLBACK_RETRY_AFTER_SECONDS = 60
 MAX_RETRY_AFTER_SECONDS = 30 * 86_400
 MAX_ITEM_COUNT_DROP_FLOOR = 20
@@ -3828,9 +3830,15 @@ def _format_duration_human(duration_days: int | None, duration_label: str) -> st
 
 
 def serialize_supplier_item(
-    obj: SupplierItem, *, rate_toman: int | None, now: datetime | None = None
+    obj: SupplierItem,
+    *,
+    rate_toman: int | None,
+    now: datetime | None = None,
+    with_description: bool = True,
 ) -> dict[str, Any]:
-    """Convert a `SupplierItem` (with `select_related('supplier')`) into display dict."""
+    """Convert a `SupplierItem` (with `select_related('supplier')`) into display dict.
+
+    A list that defers the description leaves it out, or every row would fetch its own."""
     sup = obj.supplier
     price_str = _trim_decimal_str(obj.price_amount)
     usd_str = (
@@ -3890,7 +3898,7 @@ def serialize_supplier_item(
         "source_index": obj.source_index,
         "name": obj.name,
         "name_sort_key": obj.name_sort_key or fold_for_match(obj.name),
-        "description": obj.description,
+        "description": obj.description if with_description else "",
         "product_type": obj.product_type,
         "product_type_label": str(PRODUCT_TYPE_LABELS.get(obj.product_type, obj.product_type)),
         "access_type": obj.access_type,
@@ -3992,11 +4000,15 @@ def query_supplier_items(
     min_usd: Decimal | None = None,
     max_usd: Decimal | None = None,
     fresh_only: bool = False,
+    linked: str = "all",
     sort: str = "cheapest_available",
     group_by_section: bool = False,
     now: datetime | None = None,
 ) -> tuple[Any, dict[str, int]]:
-    """Build a deterministically ordered `SupplierItem` queryset and section counts."""
+    """Build a deterministically ordered `SupplierItem` queryset and section counts.
+
+    A search matches the whole phrase; only a phrase no offer holds falls back to every
+    word on its own, so «netflix 1 month» still finds «Netflix Premium 1 Month»."""
     ref_now = now or timezone.now()
     stale_cutoff = ref_now - STALE_AFTER
     is_verified_fresh = (
@@ -4040,9 +4052,24 @@ def query_supplier_items(
     if max_usd is not None:
         base_qs = base_qs.filter(usd_equivalent_price__lte=max_usd)
 
+    if linked == "linked":
+        base_qs = base_qs.filter(
+            Exists(PlanSupplierLink.objects.filter(supplier_item=OuterRef("pk")))
+        )
+    elif linked == "unlinked":
+        base_qs = base_qs.filter(
+            ~Exists(PlanSupplierLink.objects.filter(supplier_item=OuterRef("pk")))
+        )
+
     needle = fold_for_match(clamp_search_query(q))
     if needle:
-        base_qs = base_qs.filter(search_text__contains=needle)
+        phrase_qs = base_qs.filter(search_text__contains=needle)
+        words = list(dict.fromkeys(needle.split()))[:MAX_QUERY_WORDS]
+        if len(words) > 1 and not phrase_qs.exists():
+            for word in words:
+                base_qs = base_qs.filter(search_text__contains=word)
+        else:
+            base_qs = phrase_qs
 
     section_counts = {
         row["section_key"]: int(row["total"])

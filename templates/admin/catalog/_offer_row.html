@@ -1,0 +1,39 @@
+{% load i18n fa static %}
+<article class="offer" id="offer-{{ offer.id }}" data-offer>
+  <div class="offer__row">
+    {% if offer.brand_logo %}
+      <span class="offer__logo" aria-hidden="true"><img src="{% static offer.brand_logo %}" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
+    {% else %}
+      <span class="offer__logo offer__logo--mono" aria-hidden="true">{{ offer.brand_mono }}</span>
+    {% endif %}
+    <div class="offer__about">
+      <h3 class="offer__name" dir="auto"><a href="{{ offer.action.url }}" data-offer-open aria-controls="offer-{{ offer.id }}-panel">{{ offer.name }}</a></h3>
+      <ul class="offer__facts">
+        {% if shows_supplier %}<li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>{% endif %}
+        {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
+        {% if offer.region %}<li dir="ltr">{{ offer.region }}</li>{% endif %}
+        {% if offer.min_quantity > 1 %}<li class="offer__fact--limit">{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
+        {% if offer.promotion_chips %}<li>{% translate "تخفیف خرید عمده" %}</li>{% endif %}
+        {% if shows_supplier and offer.supplier_freshness != "fresh" %}<li class="offer__fact--limit">{{ offer.freshness_label }}</li>{% endif %}
+      </ul>
+    </div>
+    <div class="offer__warranty">
+      <span class="offer__minor" data-tone="{{ offer.warranty_tone }}">{{ offer.warranty_short }}</span>
+    </div>
+    <div class="offer__stock">
+      <span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{{ offer.available|panel_count }} {% translate "موجود" %}{% else %}{{ offer.stock_label }}{% endif %}</span>
+      {% if offer.sold %}<span class="offer__minor">{{ offer.sold|panel_count }} {% translate "فروش" %}</span>{% endif %}
+    </div>
+    <div class="offer__price">
+      <span class="offer__amount" dir="ltr">{{ offer.price_display }}</span>
+      {% if offer.usd_equivalent_price %}
+        <span class="offer__minor" data-supplier-estimate data-usd-price="{{ offer.usd_equivalent_price }}">{% if offer.estimated_toman_display %}{{ offer.estimated_toman_display }}{% else %}{% translate "نرخ تتر را وارد کنید" %}{% endif %}</span>
+      {% endif %}
+      {% if offer.margin is not None and plan %}
+        {% if offer.loss %}<span class="offer__change" data-tone="problem">{% translate "زیان" %} {{ offer.loss|panel_toman }}</span>{% else %}<span class="offer__change" data-tone="done">{% translate "سود" %} {{ offer.margin|panel_toman }}</span>{% endif %}
+      {% elif offer.change_hint_label %}<span class="offer__change" data-tone="{{ offer.change_hint_tone }}">{{ offer.change_hint_label }}{% if offer.previous_price_display %} <s dir="ltr">{{ offer.previous_price_display }}</s>{% endif %}</span>{% endif %}
+    </div>
+    {% include "admin/catalog/_offer_action.html" with offer_id=offer.id offer_name=offer.name action=offer.action plan=plan list_url=list_url %}
+  </div>
+  <div class="offer__panel" id="offer-{{ offer.id }}-panel" data-offer-panel-slot hidden></div>
+</article>

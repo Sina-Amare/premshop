@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% load i18n fa %}
+{% block extrahead %}{{ block.super }}{% include "admin/catalog/_supply_assets.html" only %}{% endblock %}
+{% block content %}
+{{ supplier_i18n|json_script:"supplier-i18n" }}
+<div class="supplier-page">
+  {% if plan_bar %}{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}{% endif %}
+  <p class="supply-back"><a href="{{ list_url }}">{% translate "برگشت به پیشنهادها" %}</a></p>
+  <section class="offer-page" aria-labelledby="offer-page-title">
+    <h2 id="offer-page-title" dir="auto">{{ offer.name }}</h2>
+    <ul class="offer__facts">
+      <li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>
+      {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
+      <li dir="ltr">{{ offer.price_display }}</li>
+      {% if offer.estimated_toman_display %}<li>{{ offer.estimated_toman_display }}</li>{% endif %}
+      <li>{{ offer.warranty_label }}</li>
+      <li>{{ offer.stock_label }}</li>
+    </ul>
+    <div class="offer-panel">{% include "admin/catalog/_offer_body.html" %}</div>
+  </section>
+</div>
+{% endblock %}

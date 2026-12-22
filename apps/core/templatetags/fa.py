@@ -36,6 +36,12 @@ def panel_digits(value: object) -> str:
     return formatting.to_panel_digits(value)
 
 
+@register.filter(name="panel_count")
+def panel_count(value: int) -> str:
+    """A count in the panel's digits, its thousands apart: «۴,۰۴۲»."""
+    return formatting.panel_toman(int(value), with_unit=False)
+
+
 @register.filter(name="panel_decimal")
 def panel_decimal(value: Decimal | int | float | None) -> str:
     return formatting.panel_decimal(value)

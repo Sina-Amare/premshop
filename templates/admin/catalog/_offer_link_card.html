@@ -1,0 +1,53 @@
+{% load i18n fa %}
+{% comment %}One plan this offer supplies: compare, confirm, then go on to the product.{% endcomment %}
+<article class="link-card">
+  <header class="link-card__head">
+    <h4><bdi>{{ card.product.name }}</bdi>{% translate "،" %} <bdi>{{ card.plan.title }}</bdi></h4>
+    <span class="link-card__role">{% if card.is_primary %}{% translate "تأمین‌کننده‌ی اصلی پلن" %}{% else %}{% translate "تأمین‌کننده‌ی جایگزین پلن" %}{% endif %}</span>
+    <span class="panel-pill" data-tone="{{ card.tone }}">{{ card.state_label }}</span>
+  </header>
+  {% if card.problems or card.warnings %}
+    <ul class="link-card__issues">
+      {% for message in card.problems %}<li data-tone="problem">{{ message }}</li>{% endfor %}
+      {% for message in card.warnings %}<li data-tone="attention">{{ message }}</li>{% endfor %}
+    </ul>
+    {% if card.problems %}<p class="link-card__hint">{% translate "تا این مشکل هست، تأیید ممکن نیست: شرایط پلن را در جزئیات محصول تغییر دهید یا پیشنهاد دیگری انتخاب کنید." %}</p>{% endif %}
+  {% endif %}
+  <details class="link-card__compare"{% if not card.verified %} open{% endif %}>
+    <summary>{% translate "مقایسه‌ی پلن و پیشنهاد" %}</summary>
+    <div class="link-card__scroll">
+      <table>
+        <thead><tr><th scope="col">{% translate "ویژگی" %}</th><th scope="col">{% translate "پلن فروشگاه" %}</th><th scope="col">{% translate "این پیشنهاد" %}</th></tr></thead>
+        <tbody>
+          {% for row in card.rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ row.plan }}</td><td dir="auto">{{ row.offer }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  <div class="link-card__actions">
+    {% if not card.verified %}
+      <form method="post" action="{{ card.verify_url }}" data-supply-post>
+        {% csrf_token %}
+        <input type="hidden" name="offer_page" value="1">
+        <input type="hidden" name="next" value="{{ list_url }}">
+        {% if plan_bar %}<input type="hidden" name="plan_mode" value="{{ plan_bar.plan.pk }}">{% endif %}
+        <input type="hidden" name="verification_note" value="{{ card.link.verification_note }}">
+        <input type="hidden" name="expected_offer_fingerprint" value="{{ card.offer_fingerprint }}">
+        <input type="hidden" name="expected_promise_fingerprint" value="{{ card.promise_fingerprint }}">
+        {% if item.stock_status == "manual" %}
+          <label class="offer-check"><input type="checkbox" name="allow_manual_as_ready"{% if card.link.allow_manual_as_ready %} checked{% endif %}> <span>{% translate "موجودی دستی این پیشنهاد، آماده حساب شود" %}</span></label>
+        {% endif %}
+        <button type="submit" class="supplier-btn supplier-btn--primary"{% if card.problems %} disabled{% endif %}>{% translate "تأیید هم‌خوانی مشخصات" %}</button>
+      </form>
+    {% endif %}
+    <a class="supplier-btn {% if card.verified %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ card.product_url }}">{% translate "جزئیات محصول" %}</a>
+    <a class="supplier-btn supplier-btn--secondary" href="{{ card.review_url }}">{% translate "قیمت و سود پلن" %}</a>
+    <form method="post" action="{{ card.remove_url }}" data-supply-post>
+      {% csrf_token %}
+      <input type="hidden" name="offer_page" value="1">
+      <input type="hidden" name="next" value="{{ list_url }}">
+      {% if plan_bar %}<input type="hidden" name="plan_mode" value="{{ plan_bar.plan.pk }}">{% endif %}
+      <button type="submit" class="link-card__remove">{% translate "حذف اتصال" %}<span class="sr-only">: {{ card.product.name }}{% translate "،" %} {{ card.plan.title }}</span></button>
+    </form>
+  </div>
+</article>

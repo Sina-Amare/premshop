@@ -810,13 +810,13 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
             supplier_catalog_view,
             supplier_changes_view,
             supplier_directory_view,
-            supplier_offers_view,
             supplier_refresh_all_view,
             supplier_refresh_one_view,
             supplier_retry_failed_view,
             supplier_shared_rate_view,
             supplier_status_view,
         )
+        from apps.catalog.supplier_offers_admin import supplier_offer_view, supplier_offers_view
         from apps.catalog.supplier_watch_admin import (
             supplier_watch_alert_ack_view,
             supplier_watch_alert_retry_view,
@@ -868,6 +868,13 @@ class ProductAdmin(HideLinkRows, PreviewAdminMixin):
                 "suppliers/offers/",
                 self.admin_site.admin_view(lambda request: supplier_offers_view(self, request)),
                 name="catalog_product_supplier_offers",
+            ),
+            path(
+                "suppliers/offers/<int:item_id>/",
+                self.admin_site.admin_view(
+                    lambda request, item_id: supplier_offer_view(self, request, item_id=item_id)
+                ),
+                name="catalog_product_supplier_offer",
             ),
             path(
                 "suppliers/changes/",

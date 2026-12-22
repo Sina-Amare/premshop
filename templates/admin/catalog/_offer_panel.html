@@ -1,0 +1,3 @@
+<div class="offer-panel" data-offer-panel>{% include "admin/catalog/_offer_body.html" %}</div>
+<template data-swap="offer-{{ item.pk }}-action">{% include "admin/catalog/_offer_action.html" with offer_id=item.pk offer_name=item.name plan=plan_bar.plan %}</template>
+{% if plan_bar %}<template data-swap="supply-plan-bar">{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}</template>{% endif %}

@@ -1,0 +1,49 @@
+import pytest
+from django.test import RequestFactory
+from django.urls import reverse
+
+from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
+
+OFFERS = "/admin/catalog/product/suppliers/offers/"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        None,
+        "https://evil.example/admin/",
+        "//evil.example/admin/",
+        "/\\evil.example/admin/",
+        "\\\\evil.example",
+        "javascript:alert(1)",
+        "/account/",
+        "/administrator/",
+        "/admin/../account/",
+        "/admin/%2e%2e/account/",
+        "/admin/\n//evil.example",
+        "/admin/?q=" + "a" * 3000,
+    ],
+)
+def test_a_return_address_outside_the_panel_is_refused(raw):
+    assert safe_panel_path(raw, fallback="/admin/") == "/admin/"
+
+
+def test_a_panel_address_keeps_its_filters_and_row():
+    address = f"{OFFERS}?q=netflix&supplier=demo-store&page=2#offer-41"
+    assert safe_panel_path(address) == address
+
+
+def test_the_return_address_survives_the_link_that_carries_it():
+    address = f"{OFFERS}?q=chat gpt&section=ai#offer-41"
+    product = reverse("admin:catalog_product_change", args=[7])
+    link = with_return_to(f"{product}?tab=plans#plans", address)
+    assert link.startswith(product) and link.endswith("#plans")
+    request = RequestFactory().get(link.partition("#")[0])
+    assert request.GET["tab"] == "plans"
+    assert read_return_to(request) == address
+
+
+def test_an_unsafe_return_address_is_left_off_the_link():
+    product = reverse("admin:catalog_product_change", args=[7])
+    assert with_return_to(product, "//evil.example/") == product

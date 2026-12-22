@@ -68,11 +68,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const rateHint = document.querySelector('[data-rate-status]');
   const rateServerError = document.querySelector('[data-rate-server-error]');
   const defaultHint = i18n.rateHint || (rateHint ? rateHint.textContent : '');
-  const estimateNodes = [...document.querySelectorAll('[data-supplier-estimate]')];
 
   if (rateInput) {
     const syncEstimates = () => {
       if (rateServerError) rateServerError.hidden = true;
+      const estimateNodes = document.querySelectorAll('[data-supplier-estimate]');
       const parsed = parseRateInput(rateInput.value);
       if (parsed.state === 'invalid') {
         rateInput.setAttribute('aria-invalid', 'true');
@@ -96,7 +96,15 @@ document.addEventListener('DOMContentLoaded', () => {
         node.textContent = `${formatPanelNumber(est)} ${i18n.currency || ''}`.trim();
       }
     };
-    rateInput.addEventListener('input', syncEstimates);
+    let rateTyped = false;
+    rateInput.addEventListener('input', () => {
+      rateTyped = true;
+      syncEstimates();
+    });
+    // Rows swapped in while a new rate is being tried show that rate too.
+    document.addEventListener('supply:swap', () => {
+      if (rateTyped) syncEstimates();
+    });
   }
 
   // Click-to-select always works (including LAN HTTP); clipboard button activates only when available.
@@ -143,12 +151,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
     };
-    for (const button of document.querySelectorAll('[data-supplier-copy]')) {
-      wireCopyButton(button, (el) => el.dataset.supplierCopy || '', i18n.copyLabel || '');
-    }
-    for (const button of document.querySelectorAll('[data-supplier-copy-summary]')) {
-      wireCopyButton(button, buildLiveSummary, i18n.copySummaryLabel || '');
-    }
+    const wireCopyButtons = (root) => {
+      for (const button of root.querySelectorAll('[data-supplier-copy]')) {
+        wireCopyButton(button, (el) => el.dataset.supplierCopy || '', i18n.copyLabel || '');
+      }
+      for (const button of root.querySelectorAll('[data-supplier-copy-summary]')) {
+        wireCopyButton(button, buildLiveSummary, i18n.copySummaryLabel || '');
+      }
+    };
+    wireCopyButtons(document);
+    document.addEventListener('supply:swap', (event) => wireCopyButtons(event.detail.root));
   }
 
   // Auto-unlock temporary refresh / drop-confirm cooldown buttons per button once its wait elapses.
@@ -216,15 +228,6 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   for (const btn of document.querySelectorAll('[data-supplier-wait-btn][data-wait-seconds]')) {
     armWaitButton(btn, btn.dataset.waitSeconds, { reason: btn.dataset.waitReason || '' });
-  }
-
-  for (const toggleBtn of document.querySelectorAll('[data-supplier-toggle-all]')) {
-    toggleBtn.addEventListener('click', () => {
-      const shouldOpen = toggleBtn.dataset.supplierToggleAll === 'open';
-      for (const group of document.querySelectorAll('details.supplier-group')) {
-        if (!group.hidden) group.open = shouldOpen;
-      }
-    });
   }
 
   // Bounded-cadence polling on non-directory pages (Offers / Supplier detail) while jobs run.
@@ -452,6 +455,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!opt.el.hidden && opt.checkbox) opt.checkbox.checked = true;
         }
         syncCount();
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     if (clearBtn) {
@@ -460,6 +464,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (opt.checkbox) opt.checkbox.checked = false;
         }
         syncCount();
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     for (const opt of options) {
@@ -1314,373 +1319,6 @@ document.addEventListener('DOMContentLoaded', () => {
           setSupplierFeedback(supplierKey, i18n.retryNetworkError || '', 'problem');
           for (const btn of buttons) btn.disabled = false;
         }
-      });
-    }
-  }
-
-  // Instant client-side filtering, section switching, and sorting when the full snapshot is loaded.
-  const pageRoot = document.querySelector('[data-supplier-page]');
-  const filterForm = document.querySelector('[data-supplier-filter-form]');
-  if (pageRoot && filterForm) {
-    const isFullSnapshot = pageRoot.dataset.fullSnapshot === 'true';
-    const searchInput = document.getElementById('supplier-q');
-    const stockSelect = document.getElementById('supplier-stock');
-    const warrantySelect = document.getElementById('supplier-warranty');
-    const typeSelect = document.getElementById('supplier-type');
-    const sortSelect = document.getElementById('supplier-sort');
-
-    if (!isFullSnapshot) {
-      // On a pre-narrowed deep link, keep the visible Apply Filters button for explicit submit.
-      return;
-    }
-
-    const MAX_QUERY_CODEPOINTS = 120;
-
-    const clampQuery = (value) =>
-      Array.from(String(value || '').replace(/\u0000/g, '').trim())
-        .slice(0, MAX_QUERY_CODEPOINTS)
-        .join('')
-        .trim();
-
-    filterForm.dataset.instantActive = 'true';
-    const baseUrl = pageRoot.dataset.baseUrl || window.location.pathname;
-    const pageFreshness = pageRoot.dataset.supplierFreshness || 'never';
-    const totalItems = Number.parseInt(pageRoot.dataset.totalItems || '0', 10) || 0;
-    const resultsCountNode = document.querySelector('[data-supplier-results-count]');
-    const emptyFilterNode = document.querySelector('[data-supplier-empty-filter]');
-    const resetLinks = [...document.querySelectorAll('[data-supplier-reset]')];
-    const sectionPills = [...document.querySelectorAll('[data-section-pill]')];
-
-    const priceToMicros = (priceStr) => {
-      const cleaned = String(priceStr || '0').trim();
-      const [whole, frac = ''] = cleaned.split('.');
-      const padded = frac.slice(0, 4).padEnd(4, '0');
-      return BigInt((whole || '0') + padded);
-    };
-
-    const formatUsd = (priceStr) => {
-      const raw = String(priceStr || '0');
-      if (!raw.includes('.')) return `$${raw}.00`;
-      const [whole, frac] = raw.split('.');
-      return `$${whole}.${frac.length < 2 ? frac.padEnd(2, '0') : frac}`;
-    };
-
-    const stockRank = { in_stock: 0, manual: 1, unknown: 2, out_of_stock: 3 };
-
-    const groups = [...document.querySelectorAll('details.supplier-group')].map((el) => ({
-      el,
-      key: el.dataset.groupSection || '',
-      listEl: el.querySelector('.supplier-list'),
-      countEl: el.querySelector('[data-group-count]'),
-      availEl: el.querySelector('[data-group-avail]'),
-      rangeEl: el.querySelector('[data-group-range]'),
-    }));
-
-    const records = [...document.querySelectorAll('article.supplier-item')].map((el) => {
-      const descText = el.querySelector('.supplier-desc')?.textContent || '';
-      const minDaysRaw = el.dataset.warrantyMinDays;
-      return {
-        el,
-        section: el.dataset.section || 'other',
-        stock: el.dataset.stock || 'unknown',
-        available: Number.parseInt(el.dataset.available || '-1', 10),
-        warranty: el.dataset.warranty || 'unknown',
-        warrantyMinDays:
-          minDaysRaw !== undefined && minDaysRaw !== '' ? Number.parseInt(minDaysRaw, 10) : null,
-        type: el.dataset.type || '',
-        hasUsd: el.dataset.hasUsd !== 'false',
-        currency: el.dataset.currency || 'USD',
-        inferredOos: el.dataset.inferredOos === 'true',
-        priceStr: el.dataset.price || '0',
-        priceMicros: priceToMicros(el.dataset.price || '0'),
-        sold: Number.parseInt(el.dataset.sold || '0', 10) || 0,
-        sourceIndex: Number.parseInt(el.dataset.sourceIndex || '0', 10) || 0,
-        id: el.dataset.id || '',
-        nameKey: el.dataset.nameSortKey || foldForMatch(el.dataset.name || ''),
-        haystack: foldForMatch(`${el.dataset.name || ''} ${el.dataset.id || ''} ${descText}`),
-      };
-    });
-
-    const activePill = sectionPills.find((p) => p.getAttribute('aria-current') === 'true');
-    const state = {
-      section: activePill ? activePill.dataset.sectionPill || 'all' : 'all',
-      q: searchInput ? clampQuery(searchInput.value) : '',
-      stock: stockSelect ? stockSelect.value : 'all',
-      warranty: warrantySelect ? warrantySelect.value : 'all',
-      type: typeSelect ? typeSelect.value : 'all',
-      sort: sortSelect ? sortSelect.value : 'supplier',
-    };
-
-    const matchesWarranty = (rec, wanted) => {
-      if (wanted === 'all') return true;
-      if (rec.warranty === wanted) return true;
-      if (rec.warranty === 'conditional' && rec.warrantyMinDays !== null) {
-        if (wanted === 'days_28_plus') return rec.warrantyMinDays >= 28;
-        if (wanted === 'days_8_27') return rec.warrantyMinDays >= 8 && rec.warrantyMinDays <= 27;
-        if (wanted === 'short') return rec.warrantyMinDays < 8;
-      }
-      return false;
-    };
-
-    const matchesStock = (rec, wanted) => {
-      if (wanted === 'all') return true;
-      if (wanted === 'available') return rec.stock === 'in_stock' || rec.stock === 'manual';
-      return rec.stock === wanted;
-    };
-
-    const compareTie = (a, b) => {
-      if (a.sourceIndex !== b.sourceIndex) return a.sourceIndex - b.sourceIndex;
-      return compareCodePoints(a.id, b.id);
-    };
-
-    const offerTier = (rec) => {
-      const isVerifiedFresh = pageFreshness === 'fresh' && !rec.inferredOos;
-      if (isVerifiedFresh && rec.stock === 'in_stock' && rec.hasUsd) return 0;
-      if (isVerifiedFresh && rec.stock === 'manual' && rec.hasUsd) return 1;
-      if (!isVerifiedFresh && (rec.stock === 'in_stock' || rec.stock === 'manual') && rec.hasUsd) {
-        return 2;
-      }
-      if (rec.stock === 'unknown' && rec.hasUsd) return 3;
-      if ((rec.stock === 'in_stock' || rec.stock === 'manual' || rec.stock === 'unknown') && !rec.hasUsd) {
-        return 4;
-      }
-      return 5;
-    };
-
-    const compareRecords = (a, b, sortKey) => {
-      if (sortKey === 'cheapest_available') {
-        const ta = offerTier(a);
-        const tb = offerTier(b);
-        if (ta !== tb) return ta - tb;
-        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
-          return a.priceMicros < b.priceMicros ? -1 : 1;
-        }
-        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
-        if (a.priceMicros !== b.priceMicros) return a.priceMicros < b.priceMicros ? -1 : 1;
-        return compareTie(a, b);
-      }
-      if (sortKey === 'sold' && a.sold !== b.sold) return b.sold - a.sold;
-      if (sortKey === 'price_asc') {
-        if (a.hasUsd !== b.hasUsd) return a.hasUsd ? -1 : 1;
-        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
-          return a.priceMicros < b.priceMicros ? -1 : 1;
-        }
-        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
-        if (a.priceMicros !== b.priceMicros) return a.priceMicros < b.priceMicros ? -1 : 1;
-      }
-      if (sortKey === 'price_desc') {
-        if (a.hasUsd !== b.hasUsd) return a.hasUsd ? -1 : 1;
-        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
-          return a.priceMicros > b.priceMicros ? -1 : 1;
-        }
-        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
-        if (a.priceMicros !== b.priceMicros) return a.priceMicros > b.priceMicros ? -1 : 1;
-      }
-      if (sortKey === 'stock') {
-        const ra = stockRank[a.stock] ?? 4;
-        const rb = stockRank[b.stock] ?? 4;
-        if (ra !== rb) return ra - rb;
-        if (a.available !== b.available) return b.available - a.available;
-      }
-      if (sortKey === 'name') {
-        const cmp = compareCodePoints(a.nameKey, b.nameKey);
-        if (cmp !== 0) return cmp;
-      }
-      return compareTie(a, b);
-    };
-
-    const syncUrl = () => {
-      const params = new URLSearchParams();
-      if (state.section !== 'all') params.set('section', state.section);
-      if (state.q) params.set('q', state.q);
-      if (state.stock !== 'all') params.set('stock', state.stock);
-      if (state.warranty !== 'all') params.set('warranty', state.warranty);
-      if (state.type !== 'all') params.set('type', state.type);
-      if (state.sort !== 'supplier') params.set('sort', state.sort);
-      const qs = params.toString();
-      const target = qs ? `${baseUrl}?${qs}` : baseUrl;
-      window.history.replaceState(null, '', target);
-    };
-
-    let lastAppliedSort = state.sort;
-    const recordsByGroup = new Map();
-    for (const rec of records) {
-      let bucket = recordsByGroup.get(rec.section);
-      if (!bucket) {
-        bucket = [];
-        recordsByGroup.set(rec.section, bucket);
-      }
-      bucket.push(rec);
-    }
-
-    const applyFilters = () => {
-      const needle = foldForMatch(state.q);
-      const sortChanged = state.sort !== lastAppliedSort;
-      const sectionCounts = Object.create(null);
-      let preSectionTotal = 0;
-      const bySection = new Map();
-
-      for (const rec of records) {
-        const passes =
-          matchesStock(rec, state.stock) &&
-          matchesWarranty(rec, state.warranty) &&
-          (state.type === 'all' || rec.type === state.type) &&
-          (!needle || rec.haystack.includes(needle));
-
-        if (passes) {
-          preSectionTotal += 1;
-          sectionCounts[rec.section] = (sectionCounts[rec.section] || 0) + 1;
-        }
-        const visible = passes && (state.section === 'all' || rec.section === state.section);
-        const nextHidden = !visible;
-        if (rec.el.hidden !== nextHidden) rec.el.hidden = nextHidden;
-        if (visible) {
-          let bucket = bySection.get(rec.section);
-          if (!bucket) {
-            bucket = [];
-            bySection.set(rec.section, bucket);
-          }
-          bucket.push(rec);
-        }
-      }
-
-      let matchedCount = 0;
-      for (const group of groups) {
-        if (sortChanged && group.listEl) {
-          const groupRecs = recordsByGroup.get(group.key);
-          if (groupRecs && groupRecs.length > 1) {
-            groupRecs.sort((a, b) => compareRecords(a, b, state.sort));
-            const frag = document.createDocumentFragment();
-            for (const rec of groupRecs) frag.appendChild(rec.el);
-            group.listEl.appendChild(frag);
-          }
-        }
-        const visibleRecs = bySection.get(group.key) || [];
-        const groupHidden = visibleRecs.length === 0;
-        if (group.el.hidden !== groupHidden) group.el.hidden = groupHidden;
-        if (groupHidden) continue;
-        matchedCount += visibleRecs.length;
-
-        if (group.countEl) {
-          group.countEl.textContent = `${formatPanelNumber(BigInt(visibleRecs.length))} ${i18n.itemUnit || ''}`.trim();
-        }
-        if (group.availEl) {
-          const availCount = visibleRecs.filter(
-            (r) => r.stock === 'in_stock' || r.stock === 'manual',
-          ).length;
-          group.availEl.textContent = `${formatPanelNumber(BigInt(availCount))} ${i18n.availUnit || ''}`.trim();
-        }
-        if (group.rangeEl) {
-          const usdRecs = visibleRecs.filter((r) => r.hasUsd);
-          if (usdRecs.length === 0) {
-            group.rangeEl.hidden = true;
-          } else {
-            group.rangeEl.hidden = false;
-            let minRec = usdRecs[0];
-            let maxRec = usdRecs[0];
-            for (const rec of usdRecs) {
-              if (rec.priceMicros < minRec.priceMicros) minRec = rec;
-              if (rec.priceMicros > maxRec.priceMicros) maxRec = rec;
-            }
-            group.rangeEl.textContent =
-              minRec.priceMicros === maxRec.priceMicros
-                ? formatUsd(minRec.priceStr)
-                : `${formatUsd(minRec.priceStr)} – ${formatUsd(maxRec.priceStr)}`;
-          }
-        }
-      }
-      lastAppliedSort = state.sort;
-
-      for (const pill of sectionPills) {
-        const key = pill.dataset.sectionPill || 'all';
-        const count = key === 'all' ? preSectionTotal : sectionCounts[key] || 0;
-        const countNode = pill.querySelector('[data-pill-count]');
-        if (countNode) countNode.textContent = formatPanelNumber(BigInt(count));
-        if (key === state.section) {
-          pill.setAttribute('aria-current', 'true');
-        } else {
-          pill.removeAttribute('aria-current');
-        }
-        pill.hidden = key !== 'all' && count === 0 && state.section !== key;
-      }
-
-      if (resultsCountNode && i18n.showingPattern) {
-        resultsCountNode.textContent = i18n.showingPattern
-          .replace('%(shown)s', formatPanelNumber(BigInt(matchedCount)))
-          .replace('%(total)s', formatPanelNumber(BigInt(totalItems)));
-      }
-      if (emptyFilterNode) emptyFilterNode.hidden = matchedCount > 0;
-
-      const hasActive =
-        state.section !== 'all' ||
-        Boolean(state.q) ||
-        state.stock !== 'all' ||
-        state.warranty !== 'all' ||
-        state.type !== 'all' ||
-        state.sort !== 'supplier';
-      for (const link of resetLinks) {
-        link.hidden = !hasActive;
-      }
-      syncUrl();
-    };
-
-    filterForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      state.q = searchInput ? clampQuery(searchInput.value) : '';
-      applyFilters();
-    });
-    if (searchInput) {
-      searchInput.addEventListener('input', () => {
-        state.q = clampQuery(searchInput.value);
-        applyFilters();
-      });
-    }
-    if (stockSelect) {
-      stockSelect.addEventListener('change', () => {
-        state.stock = stockSelect.value;
-        applyFilters();
-      });
-    }
-    if (warrantySelect) {
-      warrantySelect.addEventListener('change', () => {
-        state.warranty = warrantySelect.value;
-        applyFilters();
-      });
-    }
-    if (typeSelect) {
-      typeSelect.addEventListener('change', () => {
-        state.type = typeSelect.value;
-        applyFilters();
-      });
-    }
-    if (sortSelect) {
-      sortSelect.addEventListener('change', () => {
-        state.sort = sortSelect.value;
-        applyFilters();
-      });
-    }
-    for (const pill of sectionPills) {
-      pill.addEventListener('click', (event) => {
-        event.preventDefault();
-        state.section = pill.dataset.sectionPill || 'all';
-        applyFilters();
-      });
-    }
-    for (const link of resetLinks) {
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        state.section = 'all';
-        state.q = '';
-        state.stock = 'all';
-        state.warranty = 'all';
-        state.type = 'all';
-        state.sort = 'supplier';
-        if (searchInput) searchInput.value = '';
-        if (stockSelect) stockSelect.value = 'all';
-        if (warrantySelect) warrantySelect.value = 'all';
-        if (typeSelect) typeSelect.value = 'all';
-        if (sortSelect) sortSelect.value = 'supplier';
-        applyFilters();
       });
     }
   }

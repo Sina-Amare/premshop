@@ -1,10 +1,10 @@
 {% extends "admin/base_site.html" %}
 {% load i18n fa static %}
-{% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/catalog/_supply_assets.html" only %}{% endblock %}
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page watch-page">
-  {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
+  
 
   <section class="supplier-head-card" aria-labelledby="watch-plan-title">
     <div class="supplier-head-top">

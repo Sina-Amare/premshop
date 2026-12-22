@@ -1,6 +1,6 @@
 {% extends "admin/base_site.html" %}
 {% load i18n fa static %}
-{% block extrahead %}{{ block.super }}<script src="{% static 'js/supplier-catalog.js' %}" defer></script>{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/catalog/_supply_assets.html" only %}{% endblock %}
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div
@@ -13,7 +13,7 @@
   data-status-url="{{ status_url }}"
   {% if has_active_jobs %}data-supplier-active-jobs="true"{% if batch_summary %} data-tracked-batch="{{ batch_summary.id }}"{% endif %}{% endif %}
 >
-  {% include "admin/catalog/_supplier_nav.html" with nav_tabs=nav_tabs only %}
+  
 
   <section class="supplier-head-card" aria-labelledby="supplier-dir-title">
     <div class="supplier-head-top">

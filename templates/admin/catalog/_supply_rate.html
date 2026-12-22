@@ -1,0 +1,33 @@
+{% load i18n fa %}
+{% comment %}The shared USDT rate: its value on every supply page, its form one press away.{% endcomment %}
+<details class="supply-rate" data-supply-rate{% if rate_error %} open{% endif %}>
+  <summary>
+    <span class="material-symbols-outlined" aria-hidden="true">currency_exchange</span>
+    <span>{% translate "نرخ تتر" %}:</span>
+    <strong>{% if saved_rate is not None %}{{ saved_rate|panel_toman }}{% else %}{% translate "ثبت نشده" %}{% endif %}</strong>
+    <span class="supply-rate__edit">{% translate "ویرایش" %}</span>
+  </summary>
+  <form method="post"{% if not rate_action %} action="{{ rate_url }}"{% endif %} class="supply-rate__form" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ rate_next }}">
+    <label for="supplier-usdt-rate">{% translate "قیمت هر تتر (تومان)" %}</label>
+    <div class="supply-rate__controls">
+      <input
+        id="supplier-usdt-rate"
+        name="usdt_rate"
+        type="text"
+        dir="ltr"
+        inputmode="numeric"
+        autocomplete="off"
+        value="{{ rate_input_value }}"
+        aria-describedby="supplier-rate-hint"
+        {% if rate_error %}aria-invalid="true"{% endif %}
+      >
+      <button type="submit"{% if rate_action %} name="action" value="{{ rate_action }}"{% endif %} class="supplier-btn supplier-btn--primary">{% translate "ذخیره‌ی نرخ" %}</button>
+    </div>
+    <p id="supplier-rate-hint" class="supplier-rate-hint" data-rate-status aria-live="polite">{% translate "تخمین تومانی قیمت‌های دلاری و تتری همه‌ی تأمین‌کننده‌ها با این نرخ حساب می‌شود. ذخیره‌ی مقدار خالی، نرخ را پاک می‌کند." %}</p>
+    {% if rate_error %}
+      <p role="alert" class="supply-field-error" data-rate-server-error>{{ rate_error }}</p>
+    {% endif %}
+  </form>
+</details>
