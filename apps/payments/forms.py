@@ -102,7 +102,7 @@ class RefundTransferForm(ManualPaymentForm):
         )
         # Each item by its place in its order, never its database id.
         places = item_numbers({row.order_item.order_id for row in refunds})
-        cast(forms.TypedMultipleChoiceField, self.fields["refund_ids"]).choices = [
+        transfers = [
             (
                 row.pk,
                 _("محصول %(item)s · %(amount)s · %(status)s")
@@ -115,9 +115,10 @@ class RefundTransferForm(ManualPaymentForm):
             for row in refunds
             if self.is_bound or row.status == Refund.Status.OWED
         ]
-        if len(self.fields["refund_ids"].choices) == 1:  # type: ignore[attr-defined]
+        cast(forms.TypedMultipleChoiceField, self.fields["refund_ids"]).choices = transfers
+        if len(transfers) == 1:
             # One transfer to record needs no choosing; the amount is still typed as a check.
-            self.initial["refund_ids"] = [self.fields["refund_ids"].choices[0][0]]  # type: ignore[attr-defined]
+            self.initial["refund_ids"] = [transfers[0][0]]
         now = timezone.localtime(timezone.now(), TEHRAN)
         self.initial.update(bank_date=now.date(), bank_time=now.time())
 
