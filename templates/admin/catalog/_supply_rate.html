@@ -4,12 +4,17 @@
   <summary>
     <span class="material-symbols-outlined" aria-hidden="true">currency_exchange</span>
     <span>{% translate "نرخ تتر" %}:</span>
-    <strong>{% if saved_rate is not None %}{{ saved_rate|panel_toman }}{% else %}{% translate "ثبت نشده" %}{% endif %}</strong>
-    <span class="supply-rate__edit">{% translate "ویرایش" %}</span>
+    {% if saved_rate is not None %}
+      <strong>{{ saved_rate|panel_toman }}</strong>
+      <span class="supply-rate__edit">{% translate "ویرایش" %}</span>
+    {% else %}
+      <strong data-tone="attention">{% translate "ثبت نشده" %}</strong>
+      <span class="supply-rate__edit">{% translate "ثبت نرخ" %}</span>
+    {% endif %}
   </summary>
   <form method="post"{% if not rate_action %} action="{{ rate_url }}"{% endif %} class="supply-rate__form" novalidate>
     {% csrf_token %}
-    <input type="hidden" name="next" value="{{ rate_next }}">
+    <input type="hidden" name="next" value="{{ rate_next }}" data-list-url>
     <label for="supplier-usdt-rate">{% translate "قیمت هر تتر (تومان)" %}</label>
     <div class="supply-rate__controls">
       <input

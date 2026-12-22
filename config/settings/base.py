@@ -783,6 +783,14 @@ UNFOLD = {
                         or request.user.has_perm("orders.change_order"),
                     },
                     {
+                        "title": _("پرداخت‌ها"),
+                        "icon": "payments",
+                        "link": reverse_lazy("admin:payments_payment_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "payments.view_payment"
+                        ),
+                    },
+                    {
                         # A customer's support identifier in, their order out.
                         "title": _("جستجوی شناسه‌ی پشتیبانی"),
                         "icon": "person_search",
@@ -792,33 +800,18 @@ UNFOLD = {
                         or request.user.has_perm("orders.change_order"),
                     },
                     {
-                        "title": _("پرداخت‌ها"),
-                        "icon": "payments",
-                        "link": reverse_lazy("admin:payments_payment_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "payments.view_payment"
-                        ),
-                    },
-                    {
-                        # The bank-matching day view is reached from here, beside the money.
-                        "title": _("گزارش سفارش‌ها"),
-                        "icon": "monitoring",
-                        "link": reverse_lazy("admin:orders_order_report"),
-                        "active": lambda request: request.path.startswith(
-                            tuple(
-                                str(reverse_lazy(f"admin:orders_order_{name}"))
-                                for name in ("report", "reconciliation")
-                            )
-                        ),
-                        # The page admits view or change rights, as the order list does.
-                        "permission": lambda request: request.user.has_perm("orders.view_order")
-                        or request.user.has_perm("orders.change_order"),
-                    },
-                    {
                         "title": _("بررسی نظرها"),
                         "icon": "rate_review",
                         "link": reverse_lazy("admin:orders_review_changelist"),
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
+                    },
+                    # Customers are looked up while an order is handled, so they are here and not
+                    # in a group of one.
+                    {
+                        "title": _("کاربران"),
+                        "icon": "person",
+                        "link": reverse_lazy("admin:accounts_user_changelist"),
+                        "permission": lambda request: request.user.has_perm("accounts.view_user"),
                     },
                 ],
             },
@@ -862,7 +855,7 @@ UNFOLD = {
                     },
                     {
                         "title": _("کدهای تخفیف"),
-                        "icon": "local_offer",
+                        "icon": "percent",
                         "link": reverse_lazy("admin:orders_discountcode_changelist"),
                         "permission": lambda request: request.user.has_perm(
                             "orders.view_discountcode"
@@ -932,9 +925,25 @@ UNFOLD = {
                 ],
             },
             {
-                "title": _("ارسال و پیام‌ها"),
+                # Read, not worked through: what the shop sold and what it sent.
+                "title": _("گزارش و پیام‌ها"),
                 "separator": True,
                 "items": [
+                    {
+                        # The bank-matching day view is reached from here, beside the money.
+                        "title": _("گزارش سفارش‌ها"),
+                        "icon": "monitoring",
+                        "link": reverse_lazy("admin:orders_order_report"),
+                        "active": lambda request: request.path.startswith(
+                            tuple(
+                                str(reverse_lazy(f"admin:orders_order_{name}"))
+                                for name in ("report", "reconciliation")
+                            )
+                        ),
+                        # The page admits view or change rights, as the order list does.
+                        "permission": lambda request: request.user.has_perm("orders.view_order")
+                        or request.user.has_perm("orders.change_order"),
+                    },
                     {
                         "title": _("وضعیت ارسال‌ها"),
                         "icon": "cell_tower",
@@ -970,18 +979,6 @@ UNFOLD = {
                         "icon": "sms",
                         "link": reverse_lazy("admin:core_smsattempt_changelist"),
                         "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
-                    },
-                ],
-            },
-            {
-                "title": _("حساب‌ها"),
-                "separator": True,
-                "items": [
-                    {
-                        "title": _("کاربران"),
-                        "icon": "person",
-                        "link": reverse_lazy("admin:accounts_user_changelist"),
-                        "permission": lambda request: request.user.has_perm("accounts.view_user"),
                     },
                 ],
             },

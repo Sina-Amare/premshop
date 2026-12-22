@@ -293,13 +293,17 @@ def test_reconciliation_and_a_stale_worker_draw_their_own_tones(
         expect(page.locator("#reconciliation-title")).to_be_visible()
         if theme == "dark":
             expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
-        notices = page.locator(".order-reference-warning")
-        expect(notices).to_have_count(2)
-        for notice, order in zip(notices.all(), (second, first), strict=True):
-            assert_panel_notice(notice, "warning")
-            expect(notice.locator("a")).to_have_attribute(
-                "href", reverse("admin:orders_order_change", args=[order.pk])
-            )
+        # The warning is said once and names both orders; each payment only carries the mark.
+        notice = page.locator(".order-reference-warning")
+        expect(notice).to_have_count(1)
+        assert_panel_notice(notice, "warning")
+        links = notice.locator("a").evaluate_all("els => els.map(el => el.getAttribute('href'))")
+        assert sorted(links) == sorted(
+            reverse("admin:orders_order_change", args=[order.pk]) for order in (first, second)
+        )
+        expect(page.locator(".reconciliation-table .panel-pill", has_text="تکراری")).to_have_count(
+            2
+        )
         url = live_server.url + reverse("admin:orders_order_changelist")
         page.goto(url)
         expect(page).to_have_url(url)

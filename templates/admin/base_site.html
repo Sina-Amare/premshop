@@ -11,14 +11,6 @@
 {% if perms.orders.change_holiday and request.resolver_match.url_name != "orders_order_holiday" %}<a class="holiday-banner-link" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
 </section>
 {% endif %}
-{% if request.resolver_match.url_name != "notifications_messaging_status" %}
-{% if mail_quota.error %}{% include "admin/mail_quota_notice.html" with tone="error" %}
-{% elif mail_quota.warning %}{% include "admin/mail_quota_notice.html" with tone="warning" %}
-{% elif mail_quota.show_reading %}{% include "admin/mail_quota_notice.html" with tone="info" %}
-{% endif %}
-{% if sms_quota.error %}{% include "admin/sms_quota_notice.html" with tone="error" %}
-{% elif sms_quota.warning %}{% include "admin/sms_quota_notice.html" with tone="warning" %}
-{% elif sms_quota.show_reading %}{% include "admin/sms_quota_notice.html" with tone="info" %}
-{% endif %}
-{% endif %}
+{# The messaging status page says the same with the figures behind it. #}
+{% if request.resolver_match.url_name != "notifications_messaging_status" %}{% for notice in quota_notices %}{% include "admin/quota_notice.html" with notice=notice only %}{% endfor %}{% endif %}
 {% endblock %}

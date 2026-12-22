@@ -127,8 +127,20 @@ def context_for(browser, live_server, width: int, user: User | None):
     return context
 
 
+def settle_save_bar(page) -> None:
+    """The panel's save bar stays at the foot of the window while the page moves under it.
+    Whatever happens to lie half under one of its buttons at that moment counts as a small
+    target, so the bar is read in its own place at the end of the form, and so is what it
+    covered. That a focused field never hides under it is checked by
+    apps/catalog/tests/test_admin_browser.py."""
+    page.locator(".save-bar").evaluate_all(
+        "bars => bars.forEach(bar => bar.style.setProperty('position', 'static', 'important'))"
+    )
+
+
 def axe(page) -> list[dict]:
     assert page.evaluate(STYLED), f"a stylesheet on {page.url} did not load"
+    settle_save_bar(page)
     add_axe(page)
     result = page.evaluate(RUN_AXE)
     # A run that checked no rule would report no violation either.

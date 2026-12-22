@@ -25,7 +25,10 @@ def test_operator_cancels_a_queued_item_and_sees_the_owed_refund_with_the_keyboa
 
     try:
         page.goto(detail)
-        page.get_by_role("link", name="تحویل", exact=True).focus()
+        # The order's rarer work waits closed; its link lands on the opened form.
+        page.locator("summary", has_text="کارهای دیگر این محصول").focus()
+        page.keyboard.press("Enter")
+        page.get_by_role("link", name="لغو و بازپرداخت", exact=True).focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", name="لغو و بازپرداخت")).to_be_visible()
         expect(page.get_by_text(f"مبلغ بازپرداخت: {format_toman(200000)}")).to_be_visible()
@@ -34,7 +37,9 @@ def test_operator_cancels_a_queued_item_and_sees_the_owed_refund_with_the_keyboa
         page.keyboard.type(REASON)
         page.keyboard.press("Tab")
         page.keyboard.press("Enter")
-        expect(page.get_by_text(f"{format_toman(200000)}، در انتظار واریز")).to_be_visible()
+        expect(
+            page.get_by_role("heading", name=f"واریز بازپرداخت {format_toman(200000)}")
+        ).to_be_visible()
         assert page.url == detail
         fits()
         assert Refund.objects.get().order_item_id == item.pk

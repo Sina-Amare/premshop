@@ -3,7 +3,7 @@
 Unfold's sign-in page with three changes. The form carries Django's hidden
 `next`, which Unfold's dropped, so a direct visit to /admin/login/ sent the
 operator to the customer's /account/. The title says what the page is. And the
-arrow points the way a Persian reader moves.
+button is its word alone, without Unfold's arrow.
 {% endcomment %}
 {% load i18n static unfold fa %}
 
@@ -18,7 +18,6 @@ arrow points the way a Persian reader moves.
 
 {% block content %}
     <div class="panel-login-brand"><img src="{% static 'icon.svg' %}" width="42" height="42" alt=""><bdi>PremShop</bdi></div>
-    {% get_current_language_bidi as bidi %}
     {% translate "ورود به پنل مدیریت" as heading %}
     {% include "unfold/helpers/unauthenticated_title.html" with title=heading subtitle=site_title %}
 
@@ -52,7 +51,7 @@ arrow points the way a Persian reader moves.
 
         <div class="flex flex-col gap-3 mt-6">
             {% component "unfold/components/button.html" with submit=1 variant="primary" class="submit-row w-full" %}
-                {% translate "Log in" %} <span class="material-symbols-outlined text-sm" aria-hidden="true">{% if bidi %}arrow_back{% else %}arrow_forward{% endif %}</span>
+                {% translate "Log in" %}
             {% endcomponent %}
         </div>
     </form>

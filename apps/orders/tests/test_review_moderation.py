@@ -23,7 +23,7 @@ PUBLISHED = Review.Status.PUBLISHED
 HIDDEN = Review.Status.HIDDEN
 HIDE = {"decision": "hide", "expected_status": PENDING, "reason": "abuse_spam"}
 PUBLISH = {"decision": "publish", "expected_status": PENDING}
-HOME_LABEL = "نظرهای در انتظار بررسی"
+HOME_LABEL = "نظر در انتظار بررسی"
 
 
 def review_for(buyer, plan, status=PENDING, text="برای تماشای فیلم خوب بود.", rating=1):
@@ -100,11 +100,9 @@ def test_home_links_only_the_pending_count_and_disappears_at_zero(client, buyer,
     review_for(buyer, plan, PUBLISHED)
     review_for(buyer, plan, HIDDEN)
     body = client.get(home).content.decode()
-    assert (
-        f'<a href="{panel_url()}" data-tone="attention"><span>{HOME_LABEL}</span><strong>۲</strong>'
-        in body
-    )
-    # One more tile of the order work, never a band above a late order.
+    line = body.split(f'<a class="work-line" href="{panel_url()}"', 1)[1].split("</a>", 1)[0]
+    assert 'data-tone="attention">۲</span>' in line and HOME_LABEL in line
+    # One more line of the waiting work, never a band above a late order.
     assert body.index('id="panel-work-title"') < body.index(HOME_LABEL)
     client.post(panel_url("moderate", pending), PUBLISH)
     client.post(panel_url("moderate", second), HIDE)

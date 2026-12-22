@@ -1,5 +1,13 @@
 {% load i18n fa %}
-{% if duplicates %}<p class="order-reference-warning" data-panel-notice="warning">
+{% comment %}
+Said once for the whole day, with every order each repeated number belongs to; the rows below
+only carry the word «تکراری». One transfer that pays for two orders is the usual reason, so this
+asks for a look at the bank and does not call it an error.
+{% endcomment %}
+<div class="order-reference-warning" data-panel-notice="warning">
 {% include "admin/notice_cue.html" with tone="warning" only %}
-<span class="panel-notice__body">{% translate "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. تراکنش را در حساب بانکی بررسی کنید." %}
-{% for pk, number in duplicates.items %}<a href="{% url 'admin:orders_order_change' pk %}">{{ number|panel_digits }}</a>{% if not forloop.last %}، {% endif %}{% endfor %}</span></p>{% endif %}
+<div class="panel-notice__body">
+  <p>{% translate "هر شماره‌ی پیگیری زیر برای بیش از یک سفارش ثبت شده است. تراکنش آن را در حساب بانکی بررسی کنید." %}</p>
+  <ul>{% for row in repeated %}<li><bdi dir="ltr" class="order-bank-reference">{{ row.reference }}</bdi>: {% for pk, number in row.orders.items %}<a href="{% url 'admin:orders_order_change' pk %}">{% translate "سفارش" %} {{ number|panel_digits }}</a>{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}</li>{% endfor %}</ul>
+</div>
+</div>

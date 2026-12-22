@@ -1,0 +1,19 @@
+{% load i18n fa %}
+{% comment %}
+The jobs that are waiting, one line each: how many, what they are, and what to do about them.
+The whole line is the link, so there is one large target and one thing to read. Shared by the
+first page and the order report.
+{% endcomment %}
+{% if jobs %}
+<ul class="work-list">
+  {% for job in jobs %}<li><a class="work-line" href="{{ job.url }}" data-job="{{ job.key }}">
+    <span class="work-line__count" data-tone="{{ job.tone }}">{{ job.count|panel_count }}</span>
+    <span class="work-line__text">{{ job.text }}</span>
+    {% if job.alarm %}<span class="panel-pill" data-tone="problem">{{ job.alarm }}</span>{% elif job.note %}<span class="work-line__note">{{ job.note }}</span>{% endif %}
+    <span class="work-line__go">{{ job.action }}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="work-empty">{% translate "فعلاً کاری منتظر رسیدگی نیست." %}</p>
+{% endif %}

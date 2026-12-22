@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 from unfold.widgets import UnfoldAdminTextareaWidget
 
+from apps.catalog.admin_form import CalmFormMixin
 from apps.cms.models import Page
 from apps.cms.views import page_response
 from apps.core.formatting import panel_jalali
@@ -31,12 +32,26 @@ class PageForm(forms.ModelForm):
 
 
 @admin.register(Page)
-class PageAdmin(ModelAdmin):
+class PageAdmin(CalmFormMixin, ModelAdmin):
     form = PageForm
-    list_display = ("title", "is_published", "modified")
+    change_form_template = "admin/cms/page/change_form.html"
+    list_display = ("title", "state", "modified")
     list_filter = ("is_published",)
     search_fields = ("title", "body")
-    fields = ("address", "title", "body", "description", "is_published", "modified")
+    # Newest first says nothing about five fixed pages; they keep the shop's own order.
+    fieldsets = (
+        (
+            _("متن"),
+            {"classes": ("section-text",), "fields": ("title", "body", "description")},
+        ),
+        (
+            _("انتشار"),
+            {
+                "classes": ("section-publish",),
+                "fields": ("is_published", ("address", "modified")),
+            },
+        ),
+    )
     actions = None
     # The list has no add or delete: the shop's pages are a fixed set.
     list_before_template = "admin/list_note.html"
@@ -86,6 +101,11 @@ class PageAdmin(ModelAdmin):
         if Page.objects.filter(pk=obj.pk, is_published=True).exists():
             return obj.get_absolute_url()
         return reverse("admin:cms_page_saved", args=[obj.pk])
+
+    @admin.display(description=_("وضعیت"), ordering="is_published")
+    def state(self, obj: Page) -> SafeString:
+        tone, label = ("done", _("منتشرشده")) if obj.is_published else ("attention", _("پیش‌نویس"))
+        return format_html('<span class="panel-pill" data-tone="{}">{}</span>', tone, label)
 
     @admin.display(description=_("آدرس صفحه"))
     def address(self, obj: Page) -> SafeString:

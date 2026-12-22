@@ -24,8 +24,30 @@ document.addEventListener('DOMContentLoaded', () => {
       ...options,
       headers: { ...headers, ...(options.headers || {}) },
     });
-    if (response.headers.get(FRAGMENT) !== '1') throw new Error('not a fragment');
+    if (response.headers.get(FRAGMENT) !== '1') {
+      throw Object.assign(new Error('not a fragment'), {
+        movedOn: response.ok && response.redirected,
+      });
+    }
     return parse(await response.text());
+  };
+
+  // The parts outside the swapped one that count or link by it: the sections' numbers, the
+  // row's button, the plan being supplied. A list of options keeps its box, so its focus stays.
+  const applySwaps = (page) => {
+    for (const template of page.querySelectorAll('template[data-swap]')) {
+      const target = document.getElementById(template.dataset.swap);
+      const fresh = template.content.firstElementChild;
+      if (!target || !fresh) continue;
+      if (target.tagName === 'SELECT') {
+        const chosen = target.value;
+        target.replaceChildren(...fresh.children);
+        target.value = chosen;
+      } else {
+        target.replaceWith(fresh);
+        markOpeners(fresh.parentElement);
+      }
+    }
   };
 
   const busy = (node, on) => {
@@ -38,6 +60,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let listRequest = null;
   let searchTimer = null;
+  const pageAddress = () => window.location.pathname + window.location.search;
+  let shownAddress = pageAddress();
   let sortChosen = new URLSearchParams(window.location.search).has('sort');
 
   const formUrl = () => {
@@ -79,9 +103,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const current = root.querySelector('[data-offer-results]');
     busy(current, true);
     try {
-      const next = (await fetchFragment(url, { signal: request.signal })).querySelector(
-        '[data-offer-results]',
-      );
+      const page = await fetchFragment(url, { signal: request.signal });
+      const next = page.querySelector('[data-offer-results]');
       if (!next) throw new Error('no results');
       const label = form.querySelector('[data-extra-count-label]');
       const extras = Number(next.dataset.extraCount || 0);
@@ -93,8 +116,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (form.elements.sort) form.elements.sort.value = next.dataset.sort;
       current.replaceWith(next);
+      applySwaps(page);
       window.history[push ? 'pushState' : 'replaceState'](null, '', url);
-      for (const field of root.querySelectorAll('[data-list-url]')) field.value = url;
+      shownAddress = pageAddress();
+      // The rate and the refresh lead back here too, to the list as it is filtered now.
+      for (const field of root.querySelectorAll('input[data-list-url]')) {
+        field.value = next.dataset.listUrl;
+      }
       announceSwap(next);
       return next;
     } catch (error) {
@@ -128,8 +156,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // The addresses of earlier pages are full pages, so the browser loads them itself.
-  window.addEventListener('popstate', () => window.location.reload());
+  // The addresses of earlier pages are full pages, so the browser loads them itself. A link
+  // to a place on this page fires the same event and has nothing to load.
+  window.addEventListener('popstate', () => {
+    if (pageAddress() !== shownAddress) window.location.reload();
+  });
 
   /* One offer's panel */
 
@@ -142,6 +173,14 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const opener of openers(offer)) opener.setAttribute('aria-expanded', String(open));
   };
 
+  // The end of a long panel is far below its row, so closing it brings the row back in view.
+  const closePanel = (offer) => {
+    showPanel(offer, false);
+    const opener = openers(offer)[0];
+    opener?.focus({ preventScroll: true });
+    if (offer.getBoundingClientRect().top < 0) offer.scrollIntoView({ block: 'start' });
+  };
+
   const markOpeners = (node) => {
     for (const opener of node.querySelectorAll('[data-offer-open]')) {
       const offer = opener.closest('[data-offer]');
@@ -151,22 +190,15 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // Puts a fetched panel in its row and refreshes the parts of the page it speaks for.
-  const placePanel = (offer, page, { focus = false } = {}) => {
+  const placePanel = (offer, page, { focus = '' } = {}) => {
     const slot = offer.querySelector('[data-offer-panel-slot]');
     const panel = page.querySelector('[data-offer-panel]');
-    if (!panel) throw new Error('no panel');
+    if (!panel) throw Object.assign(new Error('no panel'), { movedOn: true });
     slot.replaceChildren(panel);
-    for (const template of page.querySelectorAll('template[data-swap]')) {
-      const target = document.getElementById(template.dataset.swap);
-      const fresh = template.content.firstElementChild;
-      if (target && fresh) {
-        target.replaceWith(fresh);
-        markOpeners(fresh.parentElement);
-      }
-    }
+    applySwaps(page);
     showPanel(offer, true);
     announceSwap(slot);
-    if (focus) slot.querySelector('[data-panel-focus]')?.focus({ preventScroll: true });
+    if (focus) slot.querySelector(focus)?.focus({ preventScroll: true });
   };
 
   const failure = (offer) => {
@@ -212,7 +244,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const swap = event.target.closest('a[data-offer-swap]');
     if (swap) {
       event.preventDefault();
-      loadPanel(swap.closest('[data-offer]'), swap.href).then(() => {});
+      loadPanel(swap.closest('[data-offer]'), swap.href, { focus: '[data-plan-search] [type="search"]' });
+      return;
+    }
+    if (event.target.closest('[data-offer-close]')) {
+      closePanel(event.target.closest('[data-offer]'));
       return;
     }
     const opener = event.target.closest('a[data-offer-open]');
@@ -236,10 +272,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (event.key === 'Escape') {
       const slot = event.target.closest?.('[data-offer-panel-slot]');
-      if (!slot || event.target.value) return;
-      const offer = slot.closest('[data-offer]');
-      showPanel(offer, false);
-      openers(offer)[0]?.focus();
+      // In a search box the key clears what was typed first.
+      if (!slot || (event.target.type === 'search' && event.target.value)) return;
+      closePanel(slot.closest('[data-offer]'));
     }
   });
 
@@ -297,9 +332,11 @@ document.addEventListener('DOMContentLoaded', () => {
     event.submitter?.setAttribute('aria-disabled', 'true');
     try {
       const page = await fetchFragment(action.action, { method: 'POST', body });
-      placePanel(offer, page, { focus: true });
-    } catch {
-      failure(offer);
+      placePanel(offer, page, { focus: '[data-panel-focus]' });
+    } catch (error) {
+      // Signed out meanwhile, or the offer is gone: this page's own address knows where to go.
+      if (error.movedOn) window.location.assign(shownAddress);
+      else failure(offer);
     } finally {
       busy(offer, false);
       event.submitter?.removeAttribute('aria-disabled');

@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any, cast
 
@@ -6,7 +7,7 @@ from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -17,6 +18,7 @@ from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
+from apps.core.admin import NOTHING
 from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
     panel_jalali,
@@ -25,8 +27,10 @@ from apps.core.formatting import (
     to_latin_digits,
     to_panel_digits,
 )
+from apps.core.templatetags.fa import panel_name
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order
+from apps.orders.panel_steps import Rights
 from apps.orders.services import can_pay_order
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
@@ -105,12 +109,13 @@ class PaymentOrderAdmin(OrderAdmin):
             else:
                 self.message_user(request, _("پرداخت ثبت شد."))
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                return redirect("admin:orders_order_change", order.pk)
+                return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
             {
                 **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
                 "title": _("ثبت پرداخت خارج از درگاه"),
                 "opts": self.opts,
                 "order": order,
@@ -123,6 +128,13 @@ class PaymentOrderAdmin(OrderAdmin):
                 ),
             },
             status=400 if form.is_bound else 200,
+        )
+
+    def panel_rights(self, request: HttpRequest) -> Rights:
+        return replace(
+            super().panel_rights(request),
+            record_payment=self.can_record_payment(request),
+            execute_refunds=self.can_execute_refunds(request),
         )
 
     def can_execute_refunds(self, request: HttpRequest) -> bool:
@@ -175,12 +187,13 @@ class PaymentOrderAdmin(OrderAdmin):
             else:
                 self.message_user(request, _("واریز بازپرداخت ثبت شد."))
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                return redirect("admin:orders_order_change", order.pk)
+                return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
             {
                 **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
                 "opts": self.opts,
                 "order": order,
                 "title": _("ثبت واریز بازپرداخت"),
@@ -264,8 +277,12 @@ class PaymentAdmin(ModelAdmin):
     """Read-only, permission-scoped lookup of recorded payments."""
 
     list_filter = ("status", "method")
+    empty_text = _(
+        "پرداخت هر سفارش با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از درگاه را از صفحه‌ی"
+        " همان سفارش ثبت کنید."
+    )
     search_fields = ("bank_ref",)
-    search_help_text = _("شماره‌ی پیگیری بانک، شماره‌ی سفارش یا مبلغ به تومان")
+    search_help_text = _("شماره‌ی پیگیری، سفارش یا مبلغ")
     list_select_related = ("order", "order__user", "matched_by")
     ordering = ("-created_at", "-pk")
     list_per_page = 30
@@ -317,7 +334,7 @@ class PaymentAdmin(ModelAdmin):
     def order_linked(self, obj: Payment) -> str:
         url = reverse("admin:orders_order_change", args=[obj.order_id])
         return format_html(
-            '<a class="order-number" href="{}">#{}</a>',
+            '<a class="order-number" href="{}">{}</a>',
             url,
             to_panel_digits(obj.order.order_number),
         )
@@ -325,13 +342,13 @@ class PaymentAdmin(ModelAdmin):
     @admin.display(description=_("سفارش"), ordering="order__order_number")
     def order_plain(self, obj: Payment) -> str:
         return format_html(
-            '<span class="order-number">#{}</span>',
+            '<span class="order-number">{}</span>',
             to_panel_digits(obj.order.order_number),
         )
 
     @admin.display(description=_("مشتری"), ordering="order__user__phone")
     def customer_linked(self, obj: Payment) -> str:
-        who = str(obj.order.user)
+        who = panel_name(obj.order.user)
         url = reverse("admin:accounts_user_change", args=[obj.order.user_id])
         return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', url, who)
 
@@ -351,7 +368,7 @@ class PaymentAdmin(ModelAdmin):
     @admin.display(description=_("شماره‌ی پیگیری بانک"), ordering="bank_ref")
     def bank_ref_shown(self, obj: Payment) -> str:
         if not obj.bank_ref:
-            return "—"
+            return NOTHING
         return format_html('<bdi class="order-bank-reference" dir="ltr">{}</bdi>', obj.bank_ref)
 
     @admin.display(description=_("زمان ثبت"), ordering="created_at")

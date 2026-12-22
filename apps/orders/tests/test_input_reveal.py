@@ -518,15 +518,12 @@ def test_input_reveal_and_read_only_history_in_browser(
         assert sent.value.headers["content-encoding"] == "identity"
         expect(page.locator("[data-revealed-input]")).to_have_text(long_value)
         assert page.url.endswith(url)
-        expect(page.locator("#input-reveal-title")).to_contain_text("اطلاعات فعال‌سازی")
-        assert (
-            page.get_by_role("link", name="بازگشت به سفارش", exact=True).bounding_box()["height"]
-            >= 44
-        )
+        expect(page.locator("#reveal-title")).to_contain_text("اطلاعات فعال‌سازی")
+        assert page.get_by_role("link", name="بازگشت به سفارش").bounding_box()["height"] >= 44
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"revealed-{width}-{javascript}.png"), full_page=True)
-        page.get_by_role("link", name="بازگشت به سفارش", exact=True).click()
+        page.get_by_role("link", name="بازگشت به سفارش").click()
         expect(page.locator("#input-access-history")).to_contain_text(operator.email)
         history = page.locator("#input-access-history")
         revealed_at = models.CredentialAccessLog.objects.get().created_at
@@ -555,7 +552,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         )
         assert page.url.endswith(url)
         page.screenshot(path=str(tmp_path / f"blank-{width}-{javascript}.png"), full_page=True)
-        page.get_by_role("link", name="بازگشت به سفارش", exact=True).click()
+        page.get_by_role("link", name="بازگشت به سفارش").click()
         settings.FIELD_ENCRYPTION_KEY = original_key
         item.customer_input = long_value
         item.save(update_fields=["customer_input"])

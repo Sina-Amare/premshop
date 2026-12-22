@@ -1,0 +1,6 @@
+{% load i18n %}
+{% comment %}
+Unfold draws yes and no as a green tick and a red cross, so a normal «no» looks like a fault.
+The answer is a word here; a state that needs a colour has its own pill.
+{% endcomment %}
+<span class="panel-yes-no">{% if value == '' or value == None %}{% translate "نامشخص" %}{% elif value %}{% translate "بله" %}{% else %}{% translate "خیر" %}{% endif %}</span>

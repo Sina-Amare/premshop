@@ -28,12 +28,14 @@ def make(name: str, status: str, **plan_fields) -> Plan:
 
 
 def test_a_plan_shows_whether_its_product_is_selling(client, admin_user):
+    """The plan's own switch says «موجود» here, and nobody can buy it."""
     make("Gone Pro", Product.Status.UNAVAILABLE)
     client.force_login(admin_user)
 
     body = client.get(reverse("admin:catalog_plan_changelist")).content.decode()
 
-    assert "وضعیت محصول" in body and "ناموجود" in body
+    assert "وضعیت فروش" in body and "محصول: ناموجود" in body
+    assert "در حال فروش" not in body
 
 
 def test_the_home_tile_opens_only_the_plans_at_a_discounted_price(client, admin_user):

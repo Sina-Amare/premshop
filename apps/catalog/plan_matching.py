@@ -54,6 +54,9 @@ class ProductChoice:
     name: str
     status: str
     status_label: str
+    # Two products can share a name; how each is delivered is what tells them apart, and
+    # an offer of the other kind cannot be confirmed for it later.
+    delivery_label: str
     plans: tuple[PlanChoice, ...]
 
 
@@ -139,6 +142,7 @@ def _choices(
             name=product.name,
             status=product.status,
             status_label=product.get_status_display(),
+            delivery_label=product.get_delivery_type_display(),
             plans=tuple(plans.get(product.pk, ())),
         )
         for product in products
@@ -157,7 +161,7 @@ def product_choices(
     names = {pk: name for pk, name, _aliases in products}
     scores = _scores(products, item.name)
     best = sorted(scores, key=lambda pk: (-scores[pk], names[pk], pk))[:SUGGESTION_LIMIT]
-    chosen = Product.objects.only("id", "name", "status").in_bulk(best)
+    chosen = Product.objects.only("id", "name", "status", "delivery_type").in_bulk(best)
     return _choices(item, [chosen[pk] for pk in best if pk in chosen], linked)
 
 

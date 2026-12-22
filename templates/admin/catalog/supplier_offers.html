@@ -22,7 +22,7 @@
       {% include "admin/catalog/_supply_rate.html" %}
       <form method="post" action="{{ refresh_all_url }}">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ list_url }}">
+        <input type="hidden" name="next" value="{{ list_url }}" data-list-url>
         <button type="submit" class="supplier-btn supplier-btn--secondary"{% if not configured_count %} disabled{% endif %}>{% translate "بروزرسانی همه" %}</button>
       </form>
     </div>

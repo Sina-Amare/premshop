@@ -29,7 +29,12 @@ from apps.catalog.models import (
     ProductSpec,
 )
 from apps.core.formatting import format_jalali, format_toman
-from apps.core.tests.test_accessibility_browser import RUN_AXE, add_axe, contrast
+from apps.core.tests.test_accessibility_browser import (
+    RUN_AXE,
+    add_axe,
+    contrast,
+    settle_save_bar,
+)
 from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -112,6 +117,11 @@ def with_sections_and_a_question(product: Product) -> None:
     ProductQuestion.objects.create(
         product=product, question="روی کدام ایمیل فعال می‌شه؟", answer="همان ایمیل اکانت Claude."
     )
+
+
+def open_fold(page: Page, name: str) -> None:
+    """Open the folded part of the form that holds this field, the way a person does."""
+    page.locator(f"details:not([open]):has([name='{name}']) > summary").click()
 
 
 def save(page: Page, button: str = "_continue") -> None:
@@ -214,6 +224,7 @@ def test_a_discount_date_shows_its_jalali_day(open_panel, product, typed, day):
     Aban. The day is shown under the field as the shop prints dates, by
     apps.core.formatting, across the turn of the Jalali year."""
     page = open_panel(change_form(product))
+    open_fold(page, "plans-0-promo_ends_at_0")
     field = page.locator("input[name=plans-0-promo_ends_at_0]")
 
     field.fill(typed)
@@ -225,6 +236,7 @@ def test_a_discount_date_shows_its_jalali_day(open_panel, product, typed, day):
 def test_an_impossible_date_shows_no_jalali_day(open_panel, product):
     page = open_panel(change_form(product))
 
+    open_fold(page, "plans-0-promo_ends_at_0")
     page.locator("input[name=plans-0-promo_ends_at_0]").fill("2026-02-31")
 
     assert page.locator("input[name=plans-0-promo_ends_at_0] ~ .date-preview").is_hidden()
@@ -235,6 +247,7 @@ def test_leaving_after_a_failed_save_still_warns(open_panel, product):
     comes back from a failed save has had none, so everything typed into it
     could be lost by one click on the sidebar."""
     page = open_panel(change_form(product))
+    open_fold(page, "plans-0-promo_price")
     page.fill("input[name=plans-0-promo_price]", "99999999")
     save(page)
     assert page.locator(".errornote").count(), "the save was meant to fail"
@@ -257,7 +270,7 @@ def test_the_discount_countdown_is_in_the_time_colour(open_panel, product):
     plan.save()
 
     page = open_panel("/admin/catalog/product/")
-    clock = page.locator("td.field-promo_left .panel-time")
+    clock = page.locator("td.field-price_range .panel-time")
 
     assert clock.evaluate("e => getComputedStyle(e).color") == "rgb(146, 64, 14)"
 
@@ -273,16 +286,17 @@ def test_the_operator_can_put_a_product_on_sale(open_panel, width):
     page.select_option("select[name=category]", str(category.pk))
     page.select_option("select[name=delivery_type]", Product.DeliveryType.ON_CUSTOMER_ACCOUNT)
     page.fill("input[name=short_description]", "موسیقی بدون آگهی، روی اکانت خودتان.")
-    page.locator("details").filter(has=page.locator("textarea[name=aliases]")).locator(
-        "summary"
-    ).click()
+    open_fold(page, "aliases")
     page.fill("textarea[name=aliases]", "اسپاتیفای، موسیقی")
     page.fill("textarea[name=usage_notes]", "پشتیبانی‌نشده")
+    open_fold(page, "sources")
     page.fill(
         "textarea[name=sources]",
         "https://support.spotify.com/us/article/full-list-of-territories-where-spotify-is-available/",
     )
     for row, (title, value) in enumerate([("ریجن", "آمریکا"), ("تحویل", "روی اکانت خودتان")]):
+        if row:
+            page.click("#specs-group a.add-row")
         page.fill(f"input[name=specs-{row}-title]", title)
         page.fill(f"input[name=specs-{row}-value]", value)
     page.fill("input[name=plans-0-title]", "۱ ماهه")
@@ -294,8 +308,10 @@ def test_the_operator_can_put_a_product_on_sale(open_panel, width):
     page.fill("input[name=plans-1-duration_days]", "365")
     page.fill("input[name=plans-1-cost_price]", "1100000")
     page.fill("input[name=plans-1-sale_price]", "1690000")
+    open_fold(page, "plans-1-promo_price")
     page.fill("input[name=plans-1-promo_price]", "1490000")
-    # A plan goes on sale only once its activation details are decided.
+    # A plan goes on sale only once its activation details are decided. A new plan shows
+    # them open, since nothing is decided yet.
     for row in (0, 1):
         page.select_option(f"select[name=plans-{row}-input_type]", "none")
         page.select_option(f"select[name=plans-{row}-telegram_required]", "False")
@@ -371,6 +387,7 @@ def test_after_a_failed_save_the_rows_show_the_order_that_saves(open_panel, prod
     still held the drag, so saving again published an order nobody saw."""
     page = open_panel(change_form(product))
     drag_second_spec_above_the_first(page)
+    open_fold(page, "plans-0-promo_price")
     page.fill("input[name=plans-0-promo_price]", "99999999")
     save(page)
     assert page.locator(".errornote").count(), "the save was meant to fail"
@@ -401,6 +418,7 @@ def test_the_panel_numbers_its_rows_and_results_in_persian_digits(open_panel, pr
     )
     page = open_panel(change_form(product))
     counters = page.locator("#plans-group .form-group:not(.empty-form) .stacked-counter")
+    page.click("#plans-group a.add-row")
     assert counters.all_inner_texts() == ["۲"]
     page.click("#plans-group a.add-row")
     assert counters.all_inner_texts() == ["۲", "۳"]
@@ -449,8 +467,8 @@ COBALT = "rgb(36, 89, 211)"
     ("path", "start", "key", "control"),
     [
         ("change", "[data-snapshot-field=warranty]", "Tab", "input[name=renewable]"),
-        # The button comes before the box in the markup.
-        ("/admin/catalog/product/", "#searchbar", "Shift+Tab", "#searchbar-submit"),
+        # The last filter leads to the button that applies them.
+        ("/admin/catalog/product/", "select[name=supplier]", "Tab", "[data-list-apply]"),
     ],
 )
 def test_a_toggle_and_the_search_button_show_the_keyboards_place(
@@ -486,7 +504,9 @@ FOCUS_UNDER_A_BAR = """() => {
     for (const bar of bars) {
         if (bar.contains(focused)) continue;
         const b = bar.getBoundingClientRect();
-        const overlaps = a.bottom > b.top + 1 && a.top < b.bottom;
+        // The form's steps stay beside the fields, not over them.
+        const overlaps = a.bottom > b.top + 1 && a.top < b.bottom
+            && a.right > b.left + 1 && a.left < b.right - 1;
         if (overlaps && (a.height < 120 || a.top >= b.top)) {
             return focused.name || focused.id || focused.outerHTML.slice(0, 80);
         }
@@ -584,6 +604,7 @@ def test_no_icon_is_read_aloud_as_its_english_name(open_panel, product):
     assert page.get_by_role("button", name="جستجو").count() >= 1
     assert page.get_by_role("link", name="افزودن محصول").count() == 1
     page = open_panel(change_form(product))
+    open_fold(page, "plans-0-promo_ends_at_0")
     assert page.get_by_role("link", name="انتخاب تاریخ").count() >= 2
 
 
@@ -595,7 +616,7 @@ def test_the_struck_price_in_the_plan_list_is_readable(open_panel, product):
     plan.save()
     page = open_panel("/admin/catalog/plan/")
 
-    was = page.locator(".panel-was")
+    was = page.locator("td.field-price .panel-was")
     opacity, colour = was.evaluate("e => [getComputedStyle(e).opacity, getComputedStyle(e).color]")
     background = was.evaluate("""e => {
         for (let n = e; n; n = n.parentElement) {
@@ -630,6 +651,7 @@ def test_no_panel_page_is_wider_than_a_small_phone(open_panel, product):
 
 
 def serious_violations(page: Page) -> list[str]:
+    settle_save_bar(page)
     add_axe(page)
     result = page.evaluate(RUN_AXE)
     assert result["passes"], f"axe checked nothing on {page.url}"
@@ -668,8 +690,11 @@ def test_no_panel_page_has_a_serious_accessibility_violation(open_panel, product
         page.close()
 
     page = open_panel(change_form(product), width)
+    open_fold(page, "plans-0-promo_price")
     page.fill("input[name=plans-0-promo_price]", "99999999")
     save(page)
+    # The fold that holds the refused value comes back open, or its message is out of sight.
+    assert page.locator("#id_plans-0-promo_price").is_visible()
     found["a failed save"] = serious_violations(page)
 
     assert not {path: v for path, v in found.items() if v}, found

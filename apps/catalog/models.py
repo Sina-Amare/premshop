@@ -1094,32 +1094,43 @@ class Product(ChecksNameTheirField, models.Model):
         return problems
 
     def publish_problems(self) -> list[str]:
-        """Every reason this product may not go live, in Persian; empty when it may.
+        """Every reason this product may not go live, in Persian; empty when it may."""
+        return [message for _row, _field, message in self.publish_findings()]
+
+    def publish_findings(self) -> list[tuple[models.Model, str, str]]:
+        """Each reason with the row and the field that fixes it, so the form can link there.
 
         The rows under it are read as stored, which is what the bulk action and
-        the readiness list on the product form need. The form itself asks the
-        same questions of what the operator submitted: `clean()` above for this
-        row, the admin's inline formsets for the rows under it.
+        the steps on the product form need. The form itself asks the same
+        questions of what the operator submitted: `clean()` above for this row,
+        the admin's inline formsets for the rows under it. A missing plan belongs
+        to no field, so it names the relation, «plans».
         """
-        problems = list(self.fact_problems().values())
+        found: list[tuple[models.Model, str, str]] = [
+            (self, field, message) for field, message in self.fact_problems().items()
+        ]
         if not any(plan.is_available for plan in self.plans.all()):
-            problems.append(str(NO_AVAILABLE_PLAN))
+            found.append((self, "plans", str(NO_AVAILABLE_PLAN)))
         # Checkout refuses a plan whose activation details nobody decided.
-        problems += [
-            gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.")
-            % {"plan": f"\u2068{plan.title}\u2069"}
+        found += [
+            (
+                plan,
+                "input_type",
+                gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.")
+                % {"plan": f"\u2068{plan.title}\u2069"},
+            )
             for plan in self.plans.all()
             if plan.is_available and plan.input_type == Plan.InputType.UNREVIEWED
         ]
-        rows = [
+        rows: list[models.Model] = [
             self,
             *self.specs.all(),
             *self.plans.all(),
             *self.sections.all(),
             *self.questions.all(),
         ]
-        problems += [message for row in rows for _field, message in placeholders_in(row)]
-        return problems
+        found += [(row, field, message) for row in rows for field, message in placeholders_in(row)]
+        return found
 
     @property
     def delivery_display(self) -> str:

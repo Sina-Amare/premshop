@@ -1,0 +1,38 @@
+{% load i18n fa %}
+{% comment %}What the live discount codes leave of this plan's price, by the checkout's own rules.{% endcomment %}
+<details class="supply-fold"{% if code_risk %} open{% endif %}>
+  <summary><h4>{% translate "اثر کدهای تخفیف فعال" %}</h4></summary>
+  <div class="supply-fold__body" id="watch-discounts">
+    {% if margin.single_unit_codes %}
+      <ul class="plan-codes">
+        {% for code in margin.single_unit_codes %}
+          <li>
+            <strong><bdi dir="ltr">{{ code.code }}</bdi></strong>
+            <span>{% blocktranslate with discount=code.discount_amount|panel_toman paid=code.net_price|panel_toman %}تخفیف {{ discount }}، پرداختی مشتری {{ paid }}{% endblocktranslate %}</span>
+            {% if code.zero_total_refused %}<span class="offer__minor">{% translate "سفارش صفر در تسویه رد می‌شود" %}</span>
+            {% elif code.below_cost %}<span class="panel-pill" data-tone="problem">{% translate "زیان" %} {{ code.loss_amount|panel_toman }}</span>
+            {% elif margin.estimated_cost is None %}<span class="offer__minor">{% translate "هزینه نامشخص" %}</span>
+            {% else %}<span class="panel-pill" data-tone="done">{% translate "پوشش هزینه" %}</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="supply-lead">{% translate "مبالغ سبد ۱ عددی مشروط به واجد شرایط بودن خریدار (محدودیت هر حساب و ظرفیت باقی‌مانده) است." %}</p>
+    {% endif %}
+    {% if margin.cart_dependent_warnings %}
+      <ul class="link-card__issues">
+        {% for warn in margin.cart_dependent_warnings %}
+          <li>
+            <bdi dir="ltr">{{ warn.code }}</bdi>:
+            {% if warn.reason == "zero_line_in_mixed_cart" %}
+              {% translate "سفارش تکی با این کد صفر و رد می‌شود، ولی در سبد چندقلمی با جمع نهایی مثبت، سهم این پلن می‌تواند تا ۰ تومان پایین بیاید و فروش زیر هزینه شود." %}
+            {% elif warn.kind == "percent" %}
+              {% blocktranslate with val=warn.value|panel_digits min_amt=warn.min_order_amount|panel_toman %}{{ val }}٪ تخفیف با حداقل سبد {{ min_amt }} (در سبد چندقلمی می‌تواند قیمت نهایی این پلن را پایین بیاورد).{% endblocktranslate %}
+            {% else %}
+              {% blocktranslate with val=warn.value|panel_toman min_amt=warn.min_order_amount|panel_toman %}{{ val }} تخفیف ثابت با حداقل سبد {{ min_amt }} (در تسویه، تخفیف فقط میان کالاهای مشمول تقسیم می‌شود و می‌تواند سهم زیادی از این پلن کم کند).{% endblocktranslate %}
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+</details>

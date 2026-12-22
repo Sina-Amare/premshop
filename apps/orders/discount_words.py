@@ -1,0 +1,158 @@
+"""A discount code in plain sentences: what it takes off, for whom, how often and until when.
+
+The panel shows them beside the form, from a saved code and from what is typed but not saved,
+so both read the same facts. The rules themselves are in services.discount_for.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from django.utils.translation import gettext, ngettext
+
+from apps.core.formatting import panel_moment, panel_toman, to_panel_digits
+from apps.orders.models import DiscountCode
+
+_NAMED = 3
+
+
+def state(code: DiscountCode, at: datetime) -> tuple[str, str]:
+    """Whether a customer can use the code now, and the colour of that answer."""
+    if not code.is_active:
+        return gettext("غیرفعال"), "closed"
+    if code.valid_until and at >= code.valid_until:
+        return gettext("پایان‌یافته"), "closed"
+    if code.max_uses is not None and code.used_count >= code.max_uses:
+        return gettext("ظرفیت تمام شده"), "attention"
+    if code.valid_from and at < code.valid_from:
+        return gettext("هنوز شروع نشده"), "progress"
+    return gettext("فعال"), "done"
+
+
+def period(start: datetime | None, end: datetime | None) -> str:
+    if start and end:
+        return gettext("از %(start)s تا %(end)s") % {
+            "start": panel_moment(start),
+            "end": panel_moment(end),
+        }
+    if start:
+        return gettext("از %(start)s، بدون پایان") % {"start": panel_moment(start)}
+    if end:
+        return gettext("تا %(end)s") % {"end": panel_moment(end)}
+    return ""
+
+
+def of_code(code: DiscountCode) -> list[str]:
+    names = (
+        list(code.products.order_by("name").values_list("name", flat=True))
+        if code.scope == DiscountCode.Scope.SELECTED
+        else []
+    )
+    facts = {
+        name: getattr(code, name)
+        for name in (
+            "kind",
+            "value",
+            "scope",
+            "max_uses",
+            "per_user_limit",
+            "min_order_amount",
+            "valid_from",
+            "valid_until",
+            "is_active",
+        )
+    }
+    return _sentences(facts, names)
+
+
+def of_form(cleaned: dict[str, Any]) -> list[str]:
+    products = cleaned.get("products")
+    return _sentences(cleaned, [product.name for product in products or ()])
+
+
+def _products(names: Collection[str]) -> str:
+    shown = "، ".join(f"\u2068{name}\u2069" for name in list(names)[:_NAMED])
+    if len(names) <= _NAMED:
+        return shown
+    return gettext("%(names)s و %(rest)s محصول دیگر") % {
+        "names": shown,
+        "rest": to_panel_digits(len(names) - _NAMED),
+    }
+
+
+def _amount(facts: dict[str, Any], names: Collection[str]) -> str:
+    value: Decimal | None = facts.get("value")
+    if value is None or value <= 0 or not facts.get("kind"):
+        return ""
+    selected = facts.get("scope") == DiscountCode.Scope.SELECTED
+    if selected and not names:
+        return gettext("هنوز محصولی برای این کد انتخاب نشده است.")
+    if facts["kind"] == DiscountCode.Kind.PERCENT:
+        words = {"amount": to_panel_digits(int(value))}
+        if selected:
+            return gettext("%(amount)s درصد از قیمت این محصولات کم می‌کند: %(products)s.") % {
+                **words,
+                "products": _products(names),
+            }
+        return gettext("%(amount)s درصد از قیمت همه‌ی محصولات کم می‌کند.") % words
+    words = {"amount": panel_toman(value)}
+    if selected:
+        return gettext("%(amount)s از قیمت این محصولات کم می‌کند: %(products)s.") % {
+            **words,
+            "products": _products(names),
+        }
+    return gettext("%(amount)s از جمع سفارش کم می‌کند.") % words
+
+
+def _limits(facts: dict[str, Any]) -> str:
+    total, each = facts.get("max_uses"), facts.get("per_user_limit")
+    if total and each:
+        return gettext("در کل %(total)s بار و هر مشتری حداکثر %(each)s بار استفاده می‌شود.") % {
+            "total": to_panel_digits(total),
+            "each": to_panel_digits(each),
+        }
+    if total:
+        return ngettext(
+            "در کل %(total)s بار استفاده می‌شود.", "در کل %(total)s بار استفاده می‌شود.", total
+        ) % {"total": to_panel_digits(total)}
+    if each:
+        return ngettext(
+            "هر مشتری حداکثر %(each)s بار استفاده می‌کند.",
+            "هر مشتری حداکثر %(each)s بار استفاده می‌کند.",
+            each,
+        ) % {"each": to_panel_digits(each)}
+    return gettext("تعداد استفاده محدود نیست.")
+
+
+def _sentences(facts: dict[str, Any], names: Collection[str]) -> list[str]:
+    amount = _amount(facts, names)
+    if not amount:
+        return []
+    minimum = facts.get("min_order_amount")
+    when = period(facts.get("valid_from"), facts.get("valid_until"))
+    return [
+        sentence
+        for sentence in (
+            amount,
+            (
+                gettext("فقط برای سفارش‌های %(amount)s به بالا.") % {"amount": panel_toman(minimum)}
+                if minimum
+                else ""
+            ),
+            _limits(facts),
+            (
+                gettext("%(period)s اعتبار دارد.") % {"period": when}
+                if when
+                else gettext("از همین حالا و بدون پایان اعتبار دارد.")
+            ),
+            (
+                ""
+                if facts.get("is_active")
+                else gettext("تا وقتی «فعال» روشن نیست، مشتری نمی‌تواند از آن استفاده کند.")
+            ),
+        )
+        if sentence
+    ]

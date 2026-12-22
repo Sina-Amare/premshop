@@ -9,6 +9,6 @@
 <button type="submit" class="order-input-action">{% translate "جستجو" %}</button>
 </div>
 <p id="mail-search-help">{% translate "نشانی ایمیل در این گزارش ذخیره نمی‌شود. «سرویس ایمیل پذیرفت» یعنی پیام به سرویس ایمیل رسیده است، نه لزوماً به صندوق گیرنده." %}</p>
-{% if cl.query %}<a class="mail-search__reset" href="{{ request.path }}">{% translate "نمایش همه" %}</a>{% endif %}
+{% if cl.query %}<p class="mail-search__state">{% translate "این فهرست فقط ایمیل‌های نشانی جستجوشده را نشان می‌دهد." %} <a class="mail-search__reset" href="{{ request.path }}">{% translate "نمایش همه" %}</a></p>{% endif %}
 </form>
 {% endblock %}

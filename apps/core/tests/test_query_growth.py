@@ -12,6 +12,7 @@ differs from a small one only in how many it holds.
 """
 
 from decimal import Decimal
+from urllib.parse import urlencode
 
 import pytest
 from django.contrib import admin
@@ -24,6 +25,7 @@ from apps.cart.models import Cart, CartItem
 from apps.catalog.models import (
     Category,
     Plan,
+    PlanSupplierLink,
     Product,
     ProductQuestion,
     ProductSection,
@@ -324,6 +326,8 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
         items_synced_at=now,
     )
 
+    category = Category.objects.create(name="تأمین", slug="supplied")
+
     def seed_items(start: int, count: int) -> None:
         SupplierItem.objects.bulk_create(
             [
@@ -367,6 +371,29 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
         )
         snap.item_count = start + count
         snap.save(update_fields=["item_count"])
+        # Every offer supplies a plan, and the first one supplies all of them.
+        items = SupplierItem.objects.filter(source_index__gte=start).order_by("source_index")
+        shared = SupplierItem.objects.get(product_id="sup-000")
+        for item in items:
+            product = Product.objects.create(
+                category=category,
+                name=f"supplied-{item.product_id}",
+                slug=f"supplied-{item.product_id}",
+                status=Product.Status.ACTIVE,
+                warranty=Product.Warranty.DAYS_28,
+            )
+            plan = Plan.objects.create(
+                product=product,
+                title="۱ ماهه",
+                sale_price=Decimal("2000000"),
+                cost_price=Decimal("950000"),
+                duration_days=30,
+                input_type=Plan.InputType.NONE,
+                telegram_required=False,
+            )
+            PlanSupplierLink.objects.create(plan=plan, supplier_item=item, priority=1)
+            if item != shared:
+                PlanSupplierLink.objects.create(plan=plan, supplier_item=shared, priority=2)
 
     seed_items(0, 5)
     dir_url = panel("catalog_product_supplier")
@@ -386,18 +413,35 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
     url = panel("catalog_product_supplier_detail", "primary")
     offers_url = panel("catalog_product_supplier_offers")
     changes_url = panel("catalog_product_supplier_changes")
+    plan_url = f"{offers_url}?{urlencode({'plan': Plan.objects.latest('pk').pk, 'q': ''})}"
+    # One offer with all its plans, and the same offer looking for one more.
+    offer_url = panel(
+        "catalog_product_supplier_offer", SupplierItem.objects.get(product_id="sup-000").pk
+    )
+    adding_url = f"{offer_url}?{urlencode({'add': '1', 'plan_q': 'supplied'})}"
     few, res_few = queries_for(url)
     offers_few, _ = queries_for(offers_url)
+    plan_few, _ = queries_for(plan_url)
+    offer_few, _ = queries_for(offer_url)
+    adding_few, _ = queries_for(adding_url)
     changes_few, _ = queries_for(changes_url)
     assert "ChatGPT Plus Plan 004" in res_few.content.decode()
 
     seed_items(5, 45)
     many, res_many = queries_for(url)
-    offers_many, _ = queries_for(offers_url)
+    offers_many, offers_res = queries_for(offers_url)
+    plan_many, _ = queries_for(plan_url)
+    offer_many, offer_res = queries_for(offer_url)
+    adding_many, _ = queries_for(adding_url)
     changes_many, _ = queries_for(changes_url)
+    assert offers_res.content.decode().count("supplied-sup-") > 40, "the rows name their plans"
+    assert offer_res.content.decode().count('class="link-card"') == 50
     assert "ChatGPT Plus Plan 049" in res_many.content.decode()
     assert many == few
     assert offers_many == offers_few
+    assert plan_many == plan_few
+    assert offer_many == offer_few
+    assert adding_many == adding_few
     assert changes_many == changes_few
 
 

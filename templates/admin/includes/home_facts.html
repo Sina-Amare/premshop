@@ -1,0 +1,20 @@
+{% load i18n fa %}
+{% comment %}The shop in numbers: each line opens the list it counts.{% endcomment %}
+{% url 'admin:catalog_product_changelist' as products_url %}{% url 'admin:catalog_plan_changelist' as plans_url %}
+<section class="home-section" aria-labelledby="panel-catalog-title">
+  <h2 id="panel-catalog-title">{% translate "وضعیت فروشگاه" %}</h2>
+  <dl class="home-facts">
+    <div><dt><a href="{{ products_url }}?status__exact=active">{% translate "محصول منتشرشده" %}</a></dt><dd>{{ attention.published|panel_count }}</dd></div>
+    <div><dt><a href="{{ products_url }}?status__exact=draft">{% translate "محصول پیش‌نویس" %}</a></dt><dd>{{ attention.drafts_total|panel_count }}</dd></div>
+    <div><dt><a href="{{ plans_url }}?public_stock=out">{% translate "پلن ناموجود" %}</a></dt><dd{% if attention.sold_out_total %} data-tone="attention"{% endif %}>{{ attention.sold_out_total|panel_count }}</dd></div>
+    <div><dt><a href="{{ plans_url }}?promo=running">{% translate "پلن با قیمت تخفیفی" %}</a></dt><dd>{{ attention.on_sale|panel_count }}</dd></div>
+    <div><dt><a href="{{ plans_url }}?promo=ending">{% translate "تخفیف با مهلت کمتر از ۴۸ ساعت" %}</a></dt><dd{% if attention.ending_total %} data-tone="attention"{% endif %}>{{ attention.ending_total|panel_count }}</dd></div>
+  </dl>
+  {% if supply_watch %}
+  <h3 id="panel-supply-watch-title">{% translate "تأمین و قیمت" %}</h3>
+  <dl class="home-facts" aria-labelledby="panel-supply-watch-title">
+    <div><dt><a href="{{ supply_watch.watch_url }}?filter=all">{% translate "پلن متصل به تأمین‌کننده" %}</a></dt><dd>{{ supply_watch.linked|panel_count }}</dd></div>
+    <div><dt><a href="{{ supply_watch.watch_url }}?filter=attention">{% translate "پلن متصل نیازمند بررسی" %}</a></dt><dd{% if supply_watch.attention %} data-tone="attention"{% endif %}>{{ supply_watch.attention|panel_count }}</dd></div>
+  </dl>
+  {% endif %}
+</section>

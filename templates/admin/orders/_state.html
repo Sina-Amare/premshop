@@ -1,0 +1,4 @@
+{% load i18n fa %}{% comment %}A product's one state and the time that belongs to it, the same on the list and the order page.{% endcomment %}
+<span class="order-status" data-tone="{{ line.tone }}" data-state="{{ line.item.status }}"{% if line.paused and line.item.status == "QUEUED" %} data-icon="pause"{% endif %}>{{ line.label }}</span>
+{% if line.clock %}<span class="order-queue-time" data-clock="{{ line.kind }}">{{ line.clock }}</span>{% endif %}
+{% if line.cancel_on %}<span class="order-queue-time" data-clock="{% if line.stale %}overdue{% else %}neutral{% endif %}">{% translate "لغو خودکار" %}: {{ line.cancel_on|panel_jalali }}</span>{% endif %}

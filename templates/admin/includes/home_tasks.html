@@ -1,0 +1,8 @@
+{% load i18n %}
+{% comment %}The tasks an operator does most, each line its own page. Only what this account may do.{% endcomment %}
+{% if tasks %}
+<section class="home-section" aria-labelledby="home-tasks-title">
+  <h2 id="home-tasks-title">{% translate "کارهای پرتکرار" %}</h2>
+  <ul class="home-links">{% for task in tasks %}<li><a href="{{ task.url }}">{{ task.label }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}

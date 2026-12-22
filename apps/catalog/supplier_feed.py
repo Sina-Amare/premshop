@@ -320,6 +320,9 @@ PRODUCT_TYPE_LABELS: dict[str, Any] = {
     "upgrade_account": _("ارتقای اکانت"),
     "manual": _("سفارش دستی / تحویل با اطلاعات"),
     "code": _("کد / لایسنس"),
+    "invite": _("دعوت‌نامه"),
+    "link": _("لینک فعال‌سازی"),
+    "telegram_manual_order": _("سفارش دستی در تلگرام"),
 }
 
 ACCESS_TYPE_LABELS: dict[str, Any] = {
@@ -327,6 +330,12 @@ ACCESS_TYPE_LABELS: dict[str, Any] = {
     "shared": _("اشتراکی"),
     "family_invite": _("دعوت خانواده"),
     "upgrade": _("ارتقا روی اکانت مشتری"),
+    "ready_account": _("اکانت آماده"),
+    "buyer_account": _("فعال‌سازی روی اکانت مشتری"),
+    "shared_access": _("دسترسی اشتراکی"),
+    "activation_link": _("لینک فعال‌سازی"),
+    "license_key": _("کد لایسنس"),
+    "api_key": _("کلید API"),
 }
 
 CHANGE_KIND_LABELS: dict[str, Any] = dict(SupplierItemChange.Kind.choices)
@@ -4179,7 +4188,14 @@ def query_supplier_items(
             *tie,
         )
     elif sort == "sold":
-        qs = qs.order_by(*section_prefix, "-sold", *tie)
+        # What cannot be bought now comes last, however much of it was once sold.
+        qs = qs.annotate(
+            _unavailable=Case(
+                When(stock_status="out_of_stock", then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        ).order_by(*section_prefix, "_unavailable", "-sold", *tie)
     elif sort == "stock":
         qs = qs.annotate(
             _stock_rank=Case(

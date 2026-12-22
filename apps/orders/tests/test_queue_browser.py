@@ -44,7 +44,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         page.goto(live_server.url + listing)
         check("empty", "در صف تحویل")
         assert page.locator("#result_list tbody tr").count() == 0
-        expect(page.get_by_text("فعلاً سفارشی در این فهرست نیست.", exact=True)).to_be_visible()
+        expect(page.get_by_text("سفارشی در صف تحویل نیست.", exact=False)).to_be_visible()
         plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
         plan.save(update_fields=["title"])
         now = timezone.now()
@@ -68,9 +68,10 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         )
         waiting.focus()
         page.keyboard.press("Enter")
-        check("waiting", "در انتظار از")
-        expect(page.get_by_text("متوقف", exact=False).first).to_be_visible()
-        expect(page.get_by_text("۰۲:۰۰:۰۰", exact=False).first).to_be_visible()
+        check("waiting", "پیگیری اطلاعات")
+        expect(
+            page.get_by_text("مهلت تحویل متوقف است، ۲ ساعت مانده", exact=False).first
+        ).to_be_visible()
         assert page.locator('.order-queue-time[data-clock="overdue"]').count() == 0
         unpaid = page.get_by_role("navigation", name="صف سفارش‌ها").get_by_role(
             "link", name="منتظر پرداخت"
@@ -148,7 +149,7 @@ def test_orders_live_search_updates_whole_queue_without_reload_or_losing_focus(
         expect(page.locator('.order-queue-tabs a[href*="tab=queued"] span')).to_have_text("۱")
         expect(page.locator('.order-queue-tabs a[href*="tab=unpaid"] span')).to_have_text("۰")
         expect(page.locator(".order-queue-pagination")).to_contain_text("۱ سفارش")
-        expect(page.locator(".order-queue-as-of a")).to_have_attribute(
+        expect(page.locator(".order-queue-as-of a", has_text="به‌روزرسانی")).to_have_attribute(
             "href", f"{listing}?q={first.order_number}"
         )
         assert f"q={first.order_number}" in page.url

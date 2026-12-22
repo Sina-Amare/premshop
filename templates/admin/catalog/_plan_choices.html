@@ -12,7 +12,7 @@
       <ul>
         {% for product in choices %}
           <li class="plan-choice">
-            <p class="plan-choice__product"><bdi>{{ product.name }}</bdi> {% if product.status != "active" %}<span class="plan-choice__status">{{ product.status_label }}</span>{% endif %}</p>
+            <p class="plan-choice__product"><bdi>{{ product.name }}</bdi> <span class="plan-choice__status">{{ product.delivery_label }}{% if product.status != "active" %} · {{ product.status_label }}{% endif %}</span></p>
             <div class="plan-choice__plans">
               {% for plan in product.plans %}
                 {% if plan.linked_here %}
@@ -23,7 +23,7 @@
                     <strong>{{ plan.title }}</strong>
                     <span class="plan-option__price">{{ plan.sale_price|panel_toman }}</span>
                     {% if plan.same_duration %}<span class="plan-option__note plan-option__note--match">{% translate "هم‌مدت با پیشنهاد" %}</span>{% endif %}
-                    {% if plan.supplier_count %}<span class="plan-option__note">{{ plan.supplier_count|panel_digits }} {% translate "تأمین‌کننده دارد" %}</span>{% endif %}
+                    {% if plan.supplier_count %}<span class="plan-option__note">{% blocktranslate with suppliers=plan.supplier_count|panel_digits %}{{ suppliers }} تأمین‌کننده دارد{% endblocktranslate %}</span>{% endif %}
                   </button>
                 {% endif %}
               {% empty %}
@@ -35,8 +35,8 @@
       </ul>
     </form>
   {% elif plan_q %}
-    <p class="plan-choices__empty">{% translate "محصولی با این نام در فروشگاه پیدا نشد." %} <a href="{{ add_product_url }}">{% translate "افزودن محصول" %}</a></p>
+    <p class="plan-choices__empty">{% translate "محصولی با این نام در فروشگاه پیدا نکردیم." %} <a href="{{ add_product_url }}">{% translate "افزودن محصول" %}</a></p>
   {% else %}
-    <p class="plan-choices__empty">{% translate "محصول هم‌نامی در فروشگاه پیدا نشد. نام محصول را جستجو کنید." %} <a href="{{ add_product_url }}">{% translate "افزودن محصول" %}</a></p>
+    <p class="plan-choices__empty">{% translate "محصول هم‌نامی در فروشگاه پیدا نکردیم. نام محصول را جستجو کنید." %} <a href="{{ add_product_url }}">{% translate "افزودن محصول" %}</a></p>
   {% endif %}
 </div>

@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import jdatetime
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
-from django.db.models import Case, Count, Exists, F, Max, Min, OuterRef, Prefetch, Q, QuerySet, When
+from django.db.models import (
+    Case,
+    Count,
+    Exists,
+    F,
+    Max,
+    Min,
+    OuterRef,
+    Prefetch,
+    Q,
+    QuerySet,
+    Subquery,
+    When,
+)
 from django.db.models.fields.json import KeyTextTransform
 from django.http import (
     Http404,
@@ -20,6 +33,7 @@ from django.http import (
     HttpResponse,
     HttpResponseBadRequest,
     HttpResponseNotAllowed,
+    QueryDict,
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -29,12 +43,12 @@ from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import ModelAdmin
 from unfold.views import ChangeList
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
-from apps.catalog.models import Product, SupplierItem
+from apps.catalog.models import SupplierItem
 from apps.core.admin_site import PALETTE_MODEL_LIMIT, PanelSearchResult
 from apps.core.formatting import (
     format_countdown,
@@ -44,15 +58,17 @@ from apps.core.formatting import (
     to_latin_digits,
     to_panel_digits,
 )
+from apps.core.panel_links import page_address, read_return_to, with_return_to
 from apps.core.ratelimit import client_ip
-from apps.orders import holiday
+from apps.core.templatetags.fa import panel_name
+from apps.orders import holiday, panel_steps
 from apps.orders import report as order_report
 from apps.orders import status as order_status
+from apps.orders.discount_admin import DiscountAdmin
 from apps.orders.models import (
     ClaimDetail,
     CredentialAccessLog,
     DiscountCode,
-    DiscountRedemption,
     Holiday,
     Order,
     OrderItem,
@@ -73,7 +89,6 @@ from apps.orders.services import (
     delivery_content,
     find_support_order,
     input_escalation_cutoff,
-    input_timeout_day,
     match_support_token,
     open_claim,
     operator_claim_reasons,
@@ -88,9 +103,11 @@ from apps.orders.services import (
     reveal_customer_input,
     reveal_delivery,
 )
+from apps.orders.work import order_jobs
 from apps.payments.models import Payment, Refund
 
 admin.site.register(Review, ReviewAdmin)
+admin.site.register(DiscountCode, DiscountAdmin)
 
 # Which product and plan an item row is about, read from the purchase record in
 # the same query. An annotation, so no OrderItem is built and the encrypted
@@ -106,15 +123,6 @@ _QUEUE_STATES = {
 }
 # What each tab's oldest work is measured by.
 _QUEUE_ORDER = {"queued": "due_at", "waiting": "input_requested_at", "claims": "delivered_at"}
-
-
-def _stopped_time(item: OrderItem) -> str:
-    """What was left, or how late it was, when the clock stopped; frozen until it restarts."""
-    if item.due_at is None or item.sla_paused_at is None:
-        return ""
-    seconds = (item.due_at - item.sla_paused_at).total_seconds()
-    label = _("از مهلت گذشته") if seconds <= 0 else _("مانده")
-    return f"{format_countdown(abs(int(seconds)))} {label}"
 
 
 def _owes_refund() -> Exists:
@@ -175,6 +183,7 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
         )
     return [
         {
+            "key": name,
             "label": label,
             "count": counts[name],
             "tone": tone if counts[name] else "closed",
@@ -184,49 +193,128 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
     ]
 
 
-def queue_tab(request: HttpRequest) -> str:
-    # A search looks through every order: the one a customer asks about may sit in any tab.
-    if request.GET.get("q", "").strip():
-        return "all"
-    value = request.GET.get("tab", "queued")
+def _known_tab(user: Any, value: str) -> str:
     tabs = {*_QUEUE_STATES, "renewals", "all"}
     # Refunds answer only an operator who may see refunds, whatever link was followed.
-    if request.user.has_perm("payments.view_refund"):
+    if user.has_perm("payments.view_refund"):
         tabs.add("refunds")
     return value if value in tabs else "queued"
 
 
-# The operator's next step, by the state apps/orders/status.py ranks first.
-_NEXT_WORDS = {
-    "late": _("دیر شده: تحویل بدهید"),
-    "queued": _("تحویل بدهید"),
-    "replacement": _("درخواست تعویض را بررسی کنید"),
-    "refund_owed": _("بازپرداخت %(owed)s را واریز کنید"),
-    "awaiting_input": _("اطلاعات فعال‌سازی را در تلگرام پیگیری کنید"),
-    "unpaid": _("پرداخت را در تلگرام پیگیری کنید"),
+def queue_tab(request: HttpRequest) -> str:
+    # A search looks through every order: the one a customer asks about may sit in any tab.
+    if request.GET.get("q", "").strip():
+        return "all"
+    return _known_tab(request.user, request.GET.get("tab", "queued"))
+
+
+# What the first row of each tab is, and what an empty tab means.
+_TAB_HINTS = {
+    "queued": _("نزدیک‌ترین مهلت تحویل بالای فهرست است."),
+    "claims": _("قدیمی‌ترین تحویل بالای فهرست است."),
+    "refunds": _("قدیمی‌ترین بازپرداخت بالای فهرست است."),
+    "waiting": _("قدیمی‌ترین درخواست اطلاعات بالای فهرست است."),
+    "unpaid": _("نزدیک‌ترین پایان مهلت پرداخت بالای فهرست است."),
+    "renewals": _("جدیدترین سفارش بالای فهرست است."),
+    "all": _("جدیدترین سفارش بالای فهرست است."),
 }
+_TAB_EMPTY = {
+    "queued": _("سفارشی در صف تحویل نیست. با تأیید پرداخت، سفارش به این فهرست می‌آید."),
+    "claims": _("درخواست تعویضی باز نیست."),
+    "refunds": _("بازپرداختی در انتظار واریز نیست."),
+    "waiting": _("هیچ سفارشی منتظر اطلاعات مشتری نیست."),
+    "unpaid": _("هیچ سفارشی منتظر پرداخت نیست."),
+    "renewals": _("تمدیدی در انتظار تحویل نیست."),
+    "all": _("هنوز سفارشی ثبت نشده است."),
+}
+# The link to the next order of the list the operator is working through.
+_NEXT_ORDER = {
+    "queued": _("سفارش بعدی در صف تحویل"),
+    "claims": _("درخواست تعویض بعدی"),
+    "refunds": _("بازپرداخت بعدی"),
+    "waiting": _("سفارش بعدی منتظر اطلاعات"),
+    "unpaid": _("سفارش بعدی منتظر پرداخت"),
+    "renewals": _("تمدید بعدی"),
+}
+# How far «سفارش بعدی» looks: a queue longer than this is worked from its list.
+_NEXT_LIMIT = 200
 
 
-def _next_step(
-    items: Iterable[OrderItem], unpaid_until: datetime, at: datetime
-) -> dict[str, str] | None:
-    """The one line above an order's items: every item counts, whatever the tab shows."""
-    states, owed = [], Decimal(0)
-    for item in items:
-        # A holiday's stopped item asks nothing until it ends, so it never hides work that waits.
-        if item.status == OrderItem.Status.QUEUED and item.sla_paused_at is not None:
-            continue
-        refund = getattr(item, "refund", None)
-        state = order_status.item_state(item, refund, unpaid_until, at)
-        states.append(state)
-        if state == "refund_owed" and refund is not None:
-            owed += refund.amount
-    first = order_status.operator_next(states)
-    if first is None:
-        return None
-    words = _NEXT_WORDS[first]
-    text = words % {"owed": panel_toman(owed)} if first == "refund_owed" else str(words)
-    return {"text": text, "tone": order_status.STATES[first][1]}
+def _is_order_list(address: str) -> bool:
+    return urlsplit(address).path == reverse("admin:orders_order_changelist")
+
+
+def _claimed_at() -> Subquery:
+    """When the open claim was made: how long a customer has waited for a replacement."""
+    return Subquery(
+        OrderItemEvent.objects.filter(
+            order_item=OuterRef("pk"), to_status=OrderItem.Status.REPLACEMENT_REQUESTED
+        )
+        .order_by("-pk")
+        .values("created_at")[:1]
+    )
+
+
+def _tab_orders(queryset: QuerySet[Order], tab: str) -> QuerySet[Order]:
+    """The tab's orders, the most urgent first."""
+    if tab == "refunds":
+        # Each order once, by its oldest refund still owed.
+        return (
+            queryset.filter(_owes_refund())
+            .annotate(
+                queue_first=Min(
+                    "items__refund__created_at",
+                    filter=Q(items__refund__status=Refund.Status.OWED),
+                )
+            )
+            .order_by("queue_first", "pk")
+        )
+    if tab == "renewals":
+        return queryset.filter(_has_renewal())
+    if tab not in _QUEUE_STATES:
+        return queryset
+    state = _QUEUE_STATES[tab]
+    queryset = queryset.filter(
+        Exists(OrderItem.objects.filter(order_id=OuterRef("pk"), status=state))
+    )
+    if tab == "unpaid":
+        return queryset.order_by("unpaid_expires_at", "pk")
+    if tab == "queued":
+        # Running clocks lead; a holiday's stopped ones follow, by their own deadlines.
+        queued_now = Q(items__status=state)
+        return queryset.annotate(
+            running_first=Min(
+                "items__due_at", filter=queued_now & Q(items__sla_paused_at__isnull=True)
+            ),
+            paused_first=Min(
+                "items__due_at", filter=queued_now & Q(items__sla_paused_at__isnull=False)
+            ),
+        ).order_by(
+            F("running_first").asc(nulls_last=True), F("paused_first").asc(nulls_last=True), "pk"
+        )
+    return queryset.annotate(
+        queue_first=Min(f"items__{_QUEUE_ORDER[tab]}", filter=Q(items__status=state))
+    ).order_by(F("queue_first").asc(nulls_last=True), "pk")
+
+
+def _tab_items(items: QuerySet[OrderItem], tab: str) -> QuerySet[OrderItem]:
+    """The products a tab is about, in the order its rows list them."""
+    if tab == "refunds":
+        return items.filter(refund__status=Refund.Status.OWED)
+    if tab == "renewals":
+        return items.filter(**_RENEWAL_WORK)
+    if tab not in _QUEUE_STATES:
+        return items
+    items = items.filter(status=_QUEUE_STATES[tab])
+    if tab == "unpaid":
+        return items
+    if tab == "queued":
+        return items.order_by(
+            Case(When(sla_paused_at__isnull=True, then=0), default=1),
+            F("due_at").asc(nulls_last=True),
+            "pk",
+        )
+    return items.order_by(F(_QUEUE_ORDER[tab]).asc(nulls_last=True), "pk")
 
 
 class OrderChangeList(ChangeList):
@@ -234,143 +322,41 @@ class OrderChangeList(ChangeList):
     show_all_query = "tab=all"
 
     def get_ordering(self, request: HttpRequest, queryset: QuerySet[Order]) -> Any:
-        if "o" not in request.GET and queue_tab(request) != "all":
+        self.tab_ordered = "o" not in request.GET and queue_tab(request) != "all"
+        if self.tab_ordered:
             return queryset.query.order_by
         return super().get_ordering(request, queryset)
+
+    def get_ordering_field_columns(self) -> dict[int, str]:
+        # A tab with its own order is sorted by no column, so no header may claim it.
+        return {} if self.tab_ordered else super().get_ordering_field_columns()
 
     def get_filters_params(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
         result = super().get_filters_params(params)
         result.pop("tab", None)
         return result
 
+    def get_results(self, request: HttpRequest) -> None:
+        super().get_results(request)
+        # What a row's links need and a display method cannot ask for: this account's rights,
+        # and this list's own address, so an opened order leads back to the same tab and page.
+        rights = self.model_admin.panel_rights(request)
+        for order in self.result_list:
+            order.panel_rights, order.panel_back = rights, request.get_full_path()
 
-class OrderItemInline(TabularInline):
-    model = OrderItem
-    fields = (
-        "purchase",
-        "status_pill",
-        "sale_amount",
-        "cost_amount",
-        "cancel_reason",
-        "refund_state",
-        "input_reveal",
-        "delivery",
-    )
-    readonly_fields = fields
-    extra = 0
-    can_delete = False
-    classes = ("order-items",)
-    show_title = False
+    def url_for_result(self, result: Order) -> str:
+        return panel_steps.order_url(result.pk, getattr(result, "panel_back", ""))
 
-    def get_queryset(self, request: HttpRequest) -> QuerySet[OrderItem]:
-        return (
-            super().get_queryset(request).defer("customer_input").select_related("refund", "order")
-        )
 
-    @admin.display(description=_("وضعیت"))
-    def status_pill(self, obj: OrderItem) -> str:
-        return format_html(
-            '<span class="order-status" data-tone="{}" data-state="{}">{}</span>',
-            order_status.item_tone(obj),
-            obj.status,
-            obj.get_status_display(),
-        )
-
-    @admin.display(description=_("بازپرداخت"))
-    def refund_state(self, obj: OrderItem) -> str:
-        refund = getattr(obj, "refund", None)
-        if refund is None:
-            return "—"
-        tone = "attention" if refund.status == refund.Status.OWED else "closed"
-        return format_html(
-            '<span class="order-status" data-tone="{}">{}، {}</span>',
-            tone,
-            panel_toman(refund.amount),
-            refund.get_status_display(),
-        )
-
-    def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return False
-
-    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return False
-
-    # Set per request: the admin builds a fresh inline for each one (get_inline_instances).
-    may_act = may_refund = False
-
-    def get_formset(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> Any:
-        # The pages behind the action links refuse without change rights, so a viewer gets none.
-        self.may_act = request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
-        self.may_refund = self.may_act and request.user.has_perm("payments.add_refund")
-        return super().get_formset(request, obj, **kwargs)
-
-    @admin.display(description=_("اطلاعات فعال‌سازی"))
-    def input_reveal(self, obj: OrderItem) -> str:
-        if not obj.product_snapshot.get("requires_customer_input"):
-            return "—"
-        return format_html(
-            '<button type="submit" formmethod="post" formaction="{}" '
-            'class="order-input-action" data-customer-input-reveal>{}</button>',
-            reverse("admin:orders_order_reveal_customer_input", args=[obj.order_id, obj.pk]),
-            _("نمایش اطلاعات"),
-        )
-
-    @admin.display(description=_("محصول و پلن زمان خرید"))
-    def purchase(self, obj: OrderItem) -> str:
-        return format_html(
-            '<span class="order-purchase"><bdi>{}</bdi><span><bdi>{}</bdi></span></span>',
-            obj.product_snapshot["name"],
-            obj.product_snapshot["plan_title"],
-        )
-
-    @admin.display(description=_("قیمت فروش زمان خرید"))
-    def sale_amount(self, obj: OrderItem) -> str:
-        return panel_toman(obj.price_snapshot)
-
-    @admin.display(description=_("قیمت تأمین زمان خرید"))
-    def cost_amount(self, obj: OrderItem) -> str:
-        return panel_toman(obj.cost_snapshot)
-
-    @admin.display(description=_("تحویل"))
-    def delivery(self, obj: OrderItem) -> str:
-        if not self.may_act and obj.delivered_at is None:
-            return "—"
-        if obj.status == OrderItem.Status.QUEUED and holiday.clock_allows_delivery(obj):
-            return format_html(
-                '<a class="order-input-action" href="{}">{}</a>',
-                reverse("admin:orders_order_deliver", args=[obj.order_id, obj.pk]),
-                _("تحویل"),
-            )
-        if obj.status in (OrderItem.Status.AWAITING_INPUT, OrderItem.Status.QUEUED):
-            if not self.may_refund:
-                return "—"
-            return format_html(
-                '<a class="order-input-action" data-danger href="{}">{}</a>',
-                reverse("admin:orders_order_deliver", args=[obj.order_id, obj.pk]),
-                _("لغو و بازپرداخت"),
-            )
-        if obj.delivered_at is None:
-            return "—"
-        reveal = format_html(
-            '<button type="submit" formmethod="post" formaction="{}" '
-            'class="order-input-action" data-delivery-reveal>{}</button>',
-            reverse("admin:orders_order_reveal_delivery", args=[obj.order_id, obj.pk]),
-            _("نمایش اطلاعات تحویل"),
-        )
-        if not self.may_act:
-            return reveal
-        if obj.status == OrderItem.Status.DELIVERED:
-            claim = _("درخواست تعویض")
-        elif obj.status == OrderItem.Status.REPLACEMENT_REQUESTED:
-            claim = _("تعویض یا رد درخواست")
-        else:
-            return reveal
-        return format_html(
-            '{} <a class="order-input-action" href="{}">{}</a>',
-            reveal,
-            reverse("admin:orders_order_deliver", args=[obj.order_id, obj.pk]),
-            claim,
-        )
+# Offered while a title is typed; any other title may be written.
+_LINE_TITLES = (
+    _("نام کاربری"),
+    _("ایمیل"),
+    _("رمز عبور"),
+    _("کد فعال‌سازی"),
+    _("لینک فعال‌سازی"),
+    _("کد پشتیبان"),
+)
 
 
 class DeliveryForm(forms.Form):
@@ -417,7 +403,10 @@ class DeliveryForm(forms.Form):
         for n in range(DELIVERY_LINES):
             number = to_panel_digits(n + 1)
             self.fields[f"title_{n}"] = forms.CharField(
-                label=_("عنوان %(n)s") % {"n": number}, required=False, max_length=100
+                label=_("عنوان %(n)s") % {"n": number},
+                required=False,
+                max_length=100,
+                widget=forms.TextInput(attrs={"list": "delivery-titles", "autocomplete": "off"}),
             )
             self.fields[f"value_{n}"] = forms.CharField(
                 label=_("مقدار %(n)s") % {"n": number},
@@ -480,35 +469,21 @@ def _private(response: HttpResponse, referrer: str = "no-referrer") -> HttpRespo
 
 @admin.register(Order)
 class OrderAdmin(ModelAdmin):
-    change_form_template = "admin/orders/change_form.html"
+    change_form_template = "admin/orders/order/change_form.html"
     change_list_template = "admin/orders/order/change_list.html"
-    list_display = ("number", "customer", "amount", "queue_work", "placed")
+    list_display = ("number", "customer", "queue_work", "amount", "placed", "next_action")
     list_per_page = 25
     list_max_show_all = 0
     show_full_result_count = False
     search_fields = ("=order_number", "user__phone", "user__email")
-    search_help_text = _("شماره‌ی سفارش، نام محصول، مشتری یا پیگیری پرداخت")
+    search_help_text = _("سفارش، مشتری یا محصول")
     palette_private = True
     ordering = ("-created_at", "-pk")
     actions = None
-    inlines = (OrderItemInline,)
-    readonly_fields = (
-        "number",
-        "customer",
-        "channel",
-        "placed",
-        "subtotal_amount",
-        "discount",
-        "amount",
-        "queue_work",
-    )
-    # What to do next and by when comes first: it is what the operator opens an order for.
-    fieldsets = (
-        (_("انجام سفارش"), {"fields": ("queue_work",)}),
-        (_("مشخصات سفارش"), {"fields": (("number", "customer"), ("channel", "placed"))}),
-        (_("مبلغ‌های سفارش"), {"fields": (("subtotal_amount", "discount", "amount"),)}),
-    )
-    change_form_after_template = "admin/orders/history.html"
+    # A row's link carries the list's address in return_to, which every page after it reads.
+    preserve_filters = False
+    # An order is a record: its page is a template of its own, not a form of fields.
+    fields = readonly_fields = ("number",)
 
     def get_urls(self) -> Any:
         return [
@@ -599,21 +574,14 @@ class OrderAdmin(ModelAdmin):
             "outcome": outcome,
         }
         if order is not None:
-            inline = OrderItemInline(Order, self.admin_site)
-            items = order.items.defer("customer_input").select_related("refund", "order")
+            view = panel_steps.order_view(order, timezone.now())
             context.update(
                 order=order,
+                order_href=panel_steps.order_url(order.pk, ""),
                 placed=self.placed(order),
                 amount=self.amount(order),
                 discount=self.discount(order),
-                items=[
-                    {
-                        "purchase": inline.purchase(item),
-                        "status": inline.status_pill(item),
-                        "refund": inline.refund_state(item),
-                    }
-                    for item in items
-                ],
+                lines=view.lines,
                 # As on the order page: the account's name for anyone, its contacts for who may
                 # see accounts, and the bank reference for who may see payments.
                 sees_account=request.user.has_perm("accounts.view_user"),
@@ -652,7 +620,7 @@ class OrderAdmin(ModelAdmin):
             "periods": [(name, label) for name, (label, _days) in order_report.PERIODS.items()],
             "period": key,
             "start": start,
-            "work": queue_overview(user),
+            "jobs": order_jobs(queue_overview(user)),
             "money": order_report.money(start, orders) if sees_money else None,
             "groups": order_report.grouped_orders(start, orders),
             "products": order_report.top_products(start, orders),
@@ -776,6 +744,7 @@ class OrderAdmin(ModelAdmin):
             "admin/orders/support_match.html",
             {
                 **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
                 "opts": self.opts,
                 "order": order,
                 "title": _("تطبیق شناسه‌ی پشتیبانی"),
@@ -827,6 +796,7 @@ class OrderAdmin(ModelAdmin):
                 "admin/orders/input_action_error.html",
                 {
                     **self.admin_site.each_context(request),
+                    **self._ways(request, order_id),
                     "opts": self.opts,
                     "order": order,
                     "title": _("اطلاعات فعال‌سازی"),
@@ -834,7 +804,15 @@ class OrderAdmin(ModelAdmin):
                 },
                 status=400,
             )
-        return redirect("admin:orders_order_change", order_id)
+        self.message_user(
+            request,
+            (
+                _("درخواست اطلاعات ثبت شد و مهلت تحویل تا رسیدن اطلاعات متوقف است.")
+                if action == "request"
+                else _("دریافت اطلاعات ثبت شد. محصول در صف تحویل است.")
+            ),
+        )
+        return self._to_order(request, order_id)
 
     # A claim note may quote an account detail; keep it out of error reports.
     @method_decorator(sensitive_post_parameters("note"))
@@ -850,21 +828,23 @@ class OrderAdmin(ModelAdmin):
             raise PermissionDenied
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
-        actions: dict[str, tuple[Callable[..., OrderItem], Any]] = {
-            "claim": (open_claim, _("درخواست تعویض")),
-            "reject": (reject_claim, _("رد درخواست تعویض")),
-            "delay": (delay_supply, _("تأخیر تأمین")),
-            "cancel": (cancel_paid_item, _("لغو و بازپرداخت")),
+        actions: dict[str, tuple[Callable[..., OrderItem], Any, Any]] = {
+            "claim": (open_claim, _("درخواست تعویض"), _("درخواست تعویض ثبت شد.")),
+            "reject": (reject_claim, _("رد درخواست تعویض"), _("درخواست تعویض رد شد.")),
+            "delay": (delay_supply, _("تأخیر تأمین"), _("تأخیر ثبت شد و مهلت تحویل عقب رفت.")),
+            "cancel": (cancel_paid_item, _("لغو و بازپرداخت"), _("خرید این محصول لغو شد.")),
         }
         if action not in actions:
             raise Http404
         if action == "cancel" and not request.user.has_perm("payments.add_refund"):
             raise PermissionDenied
-        service, title = actions[action]
+        service, title, done = actions[action]
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
-        get_object_or_404(OrderItem.objects.only("pk"), pk=item_id, order_id=order_id)
+        item = get_object_or_404(
+            OrderItem.objects.only("pk", "order_id", "status"), pk=item_id, order_id=order_id
+        )
         changes: dict[str, Any] = {}
         try:
             try:
@@ -898,6 +878,7 @@ class OrderAdmin(ModelAdmin):
                 "admin/orders/input_action_error.html",
                 {
                     **self.admin_site.each_context(request),
+                    **self._ways(request, order_id, item),
                     "opts": self.opts,
                     "order": order,
                     "title": title,
@@ -905,16 +886,16 @@ class OrderAdmin(ModelAdmin):
                 },
                 status=400,
             )
+        self.message_user(request, done)
         if action in ("reject", "cancel"):
-            return redirect("admin:orders_order_change", order_id)
-        return redirect("admin:orders_order_deliver", order_id, item_id)
+            return self._to_order(request, order_id)
+        return redirect(panel_steps.deliver_url(item, read_return_to(request)))
 
     def reveal_view(
         self, request: HttpRequest, order_id: int, item_id: int, target: str
     ) -> HttpResponse:
         # Refused before any lookup, so an unpermitted account cannot tell which orders exist.
-        inline = OrderItemInline(Order, self.admin_site)
-        if not (self.has_view_permission(request) and inline.has_view_permission(request)):
+        if not (self.has_view_permission(request) and self._sees_items(request)):
             raise PermissionDenied
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
@@ -923,7 +904,7 @@ class OrderAdmin(ModelAdmin):
             OrderItem.objects.defer("customer_input"), pk=item_id, order_id=order_id
         )
         if request.method == "GET":
-            return redirect("admin:orders_order_change", order_id)
+            return self._to_order(request, order_id)
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])
         actor, ip = cast(User, request.user), client_ip(request)
@@ -952,6 +933,7 @@ class OrderAdmin(ModelAdmin):
                 template,
                 {
                     **self.admin_site.each_context(request),
+                    **self._ways(request, order_id, item if target != "delivery" else None),
                     **context,
                     "title": title,
                     "order": order,
@@ -981,6 +963,7 @@ class OrderAdmin(ModelAdmin):
             order_id=order_id,
         )
         event_id = item.events.order_by("-pk").values_list("pk", flat=True).first()
+        line = panel_steps.item_line(item, order.unpaid_expires_at, timezone.now())
         # deliver (A5), claim (A9) and replace (A10a) are separate services; the page
         # only chooses which one this item's status allows.
         # The rule deliver_item keeps: a stopped clock is a holiday's, and may still be delivered.
@@ -1049,7 +1032,11 @@ class OrderAdmin(ModelAdmin):
                 except ValidationError as failure:
                     error = " ".join(failure.messages)
                 else:
-                    return redirect("admin:orders_order_change", order_id)
+                    self.message_user(
+                        request,
+                        _("تعویض ثبت شد.") if mode == "replace" else _("تحویل ثبت شد."),
+                    )
+                    return self._to_order(request, order_id)
         claim_event = (
             item.events.filter(to_status=OrderItem.Status.REPLACEMENT_REQUESTED)
             .order_by("-pk")
@@ -1086,6 +1073,7 @@ class OrderAdmin(ModelAdmin):
             "admin/orders/delivery.html",
             {
                 **self.admin_site.each_context(request),
+                **self._ways(request, order_id),
                 "opts": self.opts,
                 "title": {
                     "claim": _("درخواست تعویض"),
@@ -1101,7 +1089,19 @@ class OrderAdmin(ModelAdmin):
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
-                "paused_left": _stopped_time(item) if item.sla_paused_at else "",
+                "line": line,
+                "plan_href": (
+                    with_return_to(
+                        reverse("admin:catalog_plan_change", args=[item.plan_id]),
+                        page_address(request),
+                    )
+                    if request.user.has_perm("catalog.change_plan")
+                    else ""
+                ),
+                "line_titles": _LINE_TITLES,
+                "more_lines_open": any(
+                    title.value() or value.value() for title, value in form.lines()[2:]
+                ),
                 "claim_choices": (
                     [
                         (reason, OrderItemEvent.ClaimReason(reason).label)
@@ -1144,18 +1144,30 @@ class OrderAdmin(ModelAdmin):
             name: Exists(OrderItem.objects.filter(order_id=OuterRef("pk"), status=state))
             for name, state in _QUEUE_STATES.items()
         }
-        names = [
-            ("unpaid", _("منتظر پرداخت")),
-            ("queued", _("در صف تحویل")),
-            ("waiting", _("منتظر اطلاعات مشتری")),
-            ("claims", _("درخواست تعویض")),
-            ("renewals", _("تمدید")),
-        ]
-        flags["renewals"] = _has_renewal()
+        # In the order the work is taken, as apps/orders/status.py ranks it.
+        names = [("queued", _("در صف تحویل")), ("claims", _("درخواست تعویض"))]
         if request.user.has_perm("payments.view_refund"):
             flags["refunds"] = _owes_refund()
             names.append(("refunds", _("بازپرداخت در انتظار واریز")))
-        counts = base.aggregate(**{name: Count("pk", filter=flag) for name, flag in flags.items()})
+        names += [
+            ("waiting", _("منتظر اطلاعات مشتری")),
+            ("unpaid", _("منتظر پرداخت")),
+            ("renewals", _("تمدید")),
+        ]
+        flags["renewals"] = _has_renewal()
+        late = Exists(
+            OrderItem.objects.filter(
+                order_id=OuterRef("pk"),
+                status=OrderItem.Status.QUEUED,
+                due_at__lte=at,
+                sla_paused_at__isnull=True,
+            )
+        )
+        counts = base.aggregate(
+            late=Count("pk", filter=late),
+            **{name: Count("pk", filter=flag) for name, flag in flags.items()},
+        )
+        late_count = counts.pop("late")
         tabs = []
         for name, label in (*names, ("all", _("همه‌ی سفارش‌ها"))):
             params = request.GET.copy()
@@ -1179,11 +1191,17 @@ class OrderAdmin(ModelAdmin):
             .filter(Exists(pending))
             .count()
         )
+        tab = queue_tab(request)
         context = {
             **(extra_context or {}),
             "queue_counts": counts,
             "queue_tabs": tabs,
-            "queue_tab": queue_tab(request),
+            "queue_tab": tab,
+            "queue_late": late_count if tab in ("queued", "all") else 0,
+            # A search or a column's own sorting replaces the tab's order.
+            "queue_hint": "" if {"q", "o"} & set(request.GET) else _TAB_HINTS[tab],
+            "queue_empty": _TAB_EMPTY[tab],
+            "queue_busy": [row for row in tabs if row["count"] and row["name"] != tab],
             "queue_as_of": at,
             "expiry_state": state,
             "expiry_backlog": backlog,
@@ -1278,175 +1296,187 @@ class OrderAdmin(ModelAdmin):
         obj: Order | None = None,
     ) -> Any:
         if obj:
-            if request.user.has_perms(["orders.change_order", "orders.change_orderitem"]):
-                latest = dict(
-                    OrderItemEvent.objects.filter(order_item__order=obj)
-                    .values("order_item_id")
-                    .annotate(event_id=Max("pk"))
-                    .values_list("order_item_id", "event_id")
-                )
-                controls = []
-                for item in obj.items.all():
-                    if item.status == OrderItem.Status.QUEUED:
-                        action, label = "request", _("درخواست اطلاعات از مشتری")
-                    elif item.status == OrderItem.Status.AWAITING_INPUT:
-                        action = "receive" if item.due_at is None else "resume"
-                        label = _("ثبت دریافت اطلاعات")
-                    else:
-                        continue
-                    controls.append(
-                        {
-                            "item": item,
-                            "event_id": latest.get(item.pk),
-                            "action": action,
-                            "label": label,
-                        }
-                    )
-                context["input_controls"] = controls
-            context["purchase_groups"] = grouped_items(obj.items.all())
-            context["order_timeline"] = self.history(obj)
-            context["item_numbers"] = item_numbers([obj.pk])
-            context["input_access_log"] = (
-                CredentialAccessLog.objects.filter(order_item__order_id=obj.pk)
+            numbers = item_numbers([obj.pk])
+            context.update(
+                self._order_page(request, obj, numbers, can_pay=context.get("can_record_payment")),
+                purchase_groups=grouped_items(obj.items.all()),
+                order_timeline=self.history(obj),
+                item_numbers=numbers,
+                input_access_log=CredentialAccessLog.objects.filter(order_item__order_id=obj.pk)
                 .select_related("user")
-                .annotate(item_name=_ITEM_NAME, item_plan=_ITEM_PLAN)
+                .annotate(item_name=_ITEM_NAME, item_plan=_ITEM_PLAN),
             )
         return super().render_change_form(request, context, add, change, form_url, obj)
 
+    def panel_rights(self, request: HttpRequest) -> panel_steps.Rights:
+        """What this account may finish on an order. The payments app adds its own two."""
+        act = self.has_view_permission(request) and request.user.has_perms(
+            ["orders.change_order", "orders.change_orderitem"]
+        )
+        return panel_steps.Rights(
+            act=act, cancel=act and request.user.has_perm("payments.add_refund")
+        )
+
+    def _sees_items(self, request: HttpRequest) -> bool:
+        return request.user.has_perm("orders.view_orderitem") or request.user.has_perm(
+            "orders.change_orderitem"
+        )
+
+    def _order_page(
+        self, request: HttpRequest, obj: Order, numbers: dict[int, int], *, can_pay: bool | None
+    ) -> dict[str, Any]:
+        """The order from top to bottom: the next step, each product, the ways onward."""
+        back = read_return_to(request)
+        rights = self.panel_rights(request)
+        view = panel_steps.order_view(obj, timezone.now())
+        event_ids = (
+            dict(
+                OrderItemEvent.objects.filter(order_item__order=obj)
+                .values("order_item_id")
+                .annotate(event_id=Max("pk"))
+                .values_list("order_item_id", "event_id")
+            )
+            if rights.act
+            else {}
+        )
+        holiday_open = holiday.current() is not None
+        sees_account = request.user.has_perm("accounts.view_user")
+        sections = (
+            panel_steps.item_sections(
+                view.lines,
+                view.step,
+                rights,
+                back,
+                numbers=numbers,
+                holiday_open=holiday_open,
+                event_ids=event_ids,
+            )
+            if self._sees_items(request)
+            else []
+        )
+        return {
+            "panel": panel_steps.step_panel(
+                view.step,
+                view.lines,
+                obj.pk,
+                rights,
+                back,
+                can_pay=bool(can_pay),
+                holiday_open=holiday_open,
+                event_ids=event_ids,
+                telegram=(obj.user.telegram_username or "") if sees_account else "",
+            ),
+            "sections": sections,
+            "refund_rows": [row for row in sections if row.line.state == "refund_owed"],
+            "return_to": back,
+            "list_url": back or reverse("admin:orders_order_changelist"),
+            "from_list": not back or _is_order_list(back),
+            "next_order": self._next_order(request, obj, back),
+            "account_href": (
+                with_return_to(
+                    reverse("admin:accounts_user_change", args=[obj.user_id]),
+                    page_address(request),
+                )
+                if sees_account
+                else ""
+            ),
+        }
+
+    def _next_order(self, request: HttpRequest, obj: Order, back: str) -> dict[str, Any] | None:
+        """The order after this one in the tab the operator is working through, so a queue is
+        worked without returning to its list. An order just handled has left the tab, so the
+        first one left is next."""
+        tab = "queued"
+        if back and _is_order_list(back):
+            asked = QueryDict(urlsplit(back).query)
+            if not asked.get("q"):
+                tab = _known_tab(request.user, asked.get("tab", "queued"))
+        orders = ModelAdmin.get_queryset(self, request)
+        for name in dict.fromkeys((tab if tab != "all" else "queued", "queued")):
+            found = list(_tab_orders(orders, name).values_list("pk", flat=True)[:_NEXT_LIMIT])
+            place = found.index(obj.pk) + 1 if obj.pk in found else 0
+            rest = [pk for pk in found[place:] + found[:place] if pk != obj.pk]
+            if rest:
+                target = back
+                if name != tab:
+                    target = f"{reverse('admin:orders_order_changelist')}?tab={name}"
+                return {
+                    "label": _NEXT_ORDER[name],
+                    "url": panel_steps.order_url(rest[0], target),
+                    "rest": len(rest),
+                }
+        return None
+
+    def _ways(
+        self, request: HttpRequest, order_id: int, item: OrderItem | None = None
+    ) -> dict[str, Any]:
+        """The links of a page opened from an order: back to it, or on to the item's delivery,
+        each carrying the list the operator came from."""
+        back = read_return_to(request)
+        delivers = (
+            item is not None
+            and item.status in (OrderItem.Status.QUEUED, OrderItem.Status.REPLACEMENT_REQUESTED)
+            and self.panel_rights(request).act
+        )
+        return {
+            "return_to": back,
+            "order_href": panel_steps.order_url(order_id, back),
+            "deliver_href": panel_steps.deliver_url(item, back) if item and delivers else "",
+        }
+
+    def _to_order(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        return redirect(panel_steps.order_url(order_id, read_return_to(request)))
+
     def get_queryset(self, request: HttpRequest) -> QuerySet[Order]:
         queryset = super().get_queryset(request)
-        items = OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
-            "plan__product", "refund", "renews__order"
+        items = (
+            OrderItem.objects.defer("customer_input", "renews__customer_input")
+            .select_related("plan__product", "refund", "renews__order")
+            .annotate(claimed_at=_claimed_at())
         )
-        tab_filters = False
+        prefetches: list[Any] = [Prefetch("items", queryset=items)]
         if request.resolver_match and request.resolver_match.url_name == "orders_order_changelist":
             tab = queue_tab(request)
-            if tab == "refunds":
-                # Each order once, by its oldest refund still owed.
-                owed = Q(refund__status=Refund.Status.OWED)
-                tab_filters = True
-                items = items.filter(owed)
-                queryset = queryset.filter(_owes_refund())
-                queryset = queryset.annotate(
-                    queue_first=Min(
-                        "items__refund__created_at",
-                        filter=Q(items__refund__status=Refund.Status.OWED),
-                    )
-                ).order_by("queue_first", "pk")
-            elif tab == "renewals":
-                tab_filters = True
-                items = items.filter(**_RENEWAL_WORK)
-                queryset = queryset.filter(_has_renewal())
-            elif tab in _QUEUE_STATES:
-                state = _QUEUE_STATES[tab]
-                tab_filters = True
-                items = items.filter(status=state)
-                queryset = queryset.filter(
-                    Exists(OrderItem.objects.filter(order_id=OuterRef("pk"), status=state))
+            queryset = _tab_orders(queryset, tab)
+            if tab != "all":
+                # A tab shows one kind of item, but the next step weighs all of them.
+                every = (
+                    OrderItem.objects.defer("customer_input")
+                    .select_related("refund")
+                    .annotate(claimed_at=_claimed_at())
                 )
-                if tab == "unpaid":
-                    queryset = queryset.order_by("unpaid_expires_at", "pk")
-                elif tab == "queued":
-                    # Running clocks lead; a holiday's stopped ones follow, by their own deadlines.
-                    items = items.order_by(
-                        Case(When(sla_paused_at__isnull=True, then=0), default=1),
-                        F("due_at").asc(nulls_last=True),
-                        "pk",
-                    )
-                    queued_now = Q(items__status=state)
-                    queryset = queryset.annotate(
-                        running_first=Min(
-                            "items__due_at",
-                            filter=queued_now & Q(items__sla_paused_at__isnull=True),
-                        ),
-                        paused_first=Min(
-                            "items__due_at",
-                            filter=queued_now & Q(items__sla_paused_at__isnull=False),
-                        ),
-                    ).order_by(
-                        F("running_first").asc(nulls_last=True),
-                        F("paused_first").asc(nulls_last=True),
-                        "pk",
-                    )
-                else:
-                    field = _QUEUE_ORDER[tab]
-                    items = items.order_by(F(field).asc(nulls_last=True), "pk")
-                    queryset = queryset.annotate(
-                        queue_first=Min(f"items__{field}", filter=Q(items__status=state))
-                    ).order_by(F("queue_first").asc(nulls_last=True), "pk")
-        prefetches = [Prefetch("items", queryset=items)]
-        if tab_filters:
-            # A tab shows one kind of item, but the next step weighs all of them.
-            every = OrderItem.objects.defer("customer_input").select_related("refund")
-            prefetches.append(Prefetch("items", queryset=every, to_attr="every_item"))
+                prefetches = [
+                    Prefetch("items", queryset=_tab_items(items, tab)),
+                    Prefetch("items", queryset=every, to_attr="every_item"),
+                ]
         return queryset.select_related("user").prefetch_related(*prefetches)
 
-    @admin.display(description=_("محصول و مهلت"))
+    def _order_view(self, obj: Order) -> panel_steps.View:
+        # The state column and the action column of a row describe one moment.
+        view = getattr(obj, "panel_view", None)
+        if view is None:
+            view = obj.panel_view = panel_steps.order_view(obj, timezone.now())  # type: ignore[attr-defined]
+        return cast(panel_steps.View, view)
+
+    @admin.display(description=_("محصول و وضعیت"))
     def queue_work(self, obj: Order) -> str:
-        at = timezone.now()
-        stale_before = input_escalation_cutoff(at)
-        rows = []
-        for item in obj.items.all():
-            kind, text, since = "neutral", "", None
-            cancel_on, stale = None, False
-            if item.status == OrderItem.Status.AWAITING_INPUT and item.input_requested_at:
-                cancel_on = input_timeout_day(item.input_requested_at)
-                stale = item.input_requested_at < stale_before
-            if item.status == OrderItem.Status.AWAITING_INPUT and item.sla_paused_at is None:
-                text, since = str(_("در انتظار از")), item.input_requested_at
-            else:
-                deadline = (
-                    obj.unpaid_expires_at
-                    if item.status == OrderItem.Status.PENDING_PAYMENT
-                    else item.due_at
-                )
-                if item.status not in {
-                    OrderItem.Status.PENDING_PAYMENT,
-                    OrderItem.Status.QUEUED,
-                    OrderItem.Status.AWAITING_INPUT,
-                }:
-                    deadline = None
-                if deadline is not None:
-                    paused = item.sla_paused_at is not None and item.status in {
-                        OrderItem.Status.QUEUED,
-                        OrderItem.Status.AWAITING_INPUT,
-                    }
-                    reference = at
-                    if paused and item.sla_paused_at is not None:
-                        reference = item.sla_paused_at
-                    seconds = (deadline - reference).total_seconds()
-                    kind = "paused" if paused else ("overdue" if seconds <= 0 else "remaining")
-                    label = _("از مهلت گذشته") if seconds <= 0 else _("مانده")
-                    text = f"{format_countdown(abs(int(seconds)))} {label}"
-                    if paused and item.status == OrderItem.Status.QUEUED:
-                        text = str(_("در تعطیلی")) + "، " + text
-                    elif paused:
-                        text = str(_("متوقف تا دریافت اطلاعات")) + "، " + text
-                elif item.status == OrderItem.Status.QUEUED:
-                    text = str(_("مهلت ثبت نشده است"))
-            refund = getattr(item, "refund", None)
-            state = order_status.item_state(item, refund, obj.unpaid_expires_at, at)
-            tone = order_status.panel_tone(item, state)
-            rows.append(
-                {
-                    "item": item,
-                    "kind": kind,
-                    "text": text,
-                    "since": since,
-                    "tone": tone,
-                    "cancel_on": cancel_on,
-                    "stale": stale,
-                }
-            )
-        every = getattr(obj, "every_item", None)
-        return render_to_string(
-            "admin/orders/queue_items.html",
-            {
-                "queue_items": rows,
-                "next": _next_step(
-                    obj.items.all() if every is None else every, obj.unpaid_expires_at, at
-                ),
-            },
+        return render_to_string("admin/orders/queue_items.html", {"view": self._order_view(obj)})
+
+    @admin.display(description=_("کار بعدی"))
+    def next_action(self, obj: Order) -> str:
+        action = panel_steps.row_action(
+            self._order_view(obj).step,
+            obj.pk,
+            getattr(obj, "panel_rights", panel_steps.Rights()),
+            getattr(obj, "panel_back", ""),
+        )
+        return format_html(
+            '<a class="{}" href="{}">{}<span class="sr-only"> {} {}</span></a>',
+            "order-row-view" if action.quiet else "order-input-action order-row-action",
+            action.url,
+            action.label,
+            _("سفارش"),
+            to_panel_digits(obj.order_number),
         )
 
     def has_add_permission(self, request: HttpRequest) -> bool:
@@ -1461,11 +1491,7 @@ class OrderAdmin(ModelAdmin):
     @admin.display(description=_("شماره‌ی سفارش"), ordering="order_number")
     def number(self, obj: Order) -> str:
         return format_html(
-            '<span class="order-number">{}</span><span class="order-list-mobile">'
-            "<span>{}</span><strong>{}</strong></span>",
-            to_panel_digits(obj.order_number),
-            self.customer(obj),
-            self.amount(obj),
+            '<span class="order-number">{}</span>', to_panel_digits(obj.order_number)
         )
 
     @admin.display(description=_("مشتری"))
@@ -1474,7 +1500,7 @@ class OrderAdmin(ModelAdmin):
         return format_html(
             '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
             " order-customer--number" if who.isdigit() else "",
-            who,
+            panel_name(who),
         )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")
@@ -1546,180 +1572,6 @@ class OrderAdmin(ModelAdmin):
         if not rows:
             return str(_("برای این سفارش هنوز چیزی ثبت نشده است."))
         return format_html('<ol class="order-timeline">{}</ol>', rows)
-
-
-class DiscountForm(forms.ModelForm):
-    # In Meta, not __init__: a view-only operator's form has no fields, and the
-    # read-only page takes its labels and help from here too.
-    class Meta:
-        model = DiscountCode
-        fields = (
-            "code",
-            "kind",
-            "value",
-            "scope",
-            "products",
-            "max_uses",
-            "per_user_limit",
-            "min_order_amount",
-            "valid_from",
-            "valid_until",
-            "is_active",
-        )
-        labels = {"value": _("میزان تخفیف"), "scope": _("روی کدام محصولات")}
-        help_texts = {
-            "value": _("تخفیف درصدی به درصد، تخفیف ثابت به تومان."),
-            "max_uses": _(
-                "خالی = نامحدود. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی"
-                " محصولات مشمول تخفیفش پیش از تحویل لغو شوند، آن استفاده آزاد می‌شود."
-            ),
-            "per_user_limit": _("خالی = نامحدود"),
-            "min_order_amount": _(
-                "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. خالی = بدون حداقل"
-            ),
-            "valid_from": _("خالی = از همین حالا"),
-            "valid_until": _("خالی = بدون پایان"),
-            "is_active": _(
-                "برای از کار انداختن کد، این تیک را بردارید. کدی که در سفارشی به کار رفته پاک نمی‌شود،"
-                " چون سفارش به آن وابسته است."
-            ),
-        }
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        if "code" in self.fields:
-            self.fields["code"].widget.attrs.update(
-                {"dir": "ltr", "autocapitalize": "characters", "data-format": "code"}
-            )
-
-    def clean_code(self) -> str:
-        code = str(self.cleaned_data["code"]).strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{4,8}", code):
-            raise forms.ValidationError(_("کد باید ۴ تا ۸ حرف لاتین یا رقم باشد."))
-        return code
-
-    def clean(self) -> dict[str, Any]:
-        cleaned = super().clean() or {}
-        for name in ("value", "max_uses", "per_user_limit"):
-            if cleaned.get(name) is not None and cleaned[name] <= 0:
-                self.add_error(name, _("عددی بزرگ‌تر از صفر وارد کنید."))
-        value = cleaned.get("value")
-        if cleaned.get("kind") == DiscountCode.Kind.PERCENT and value is not None:
-            if value > 100:
-                self.add_error(
-                    "value",
-                    _(
-                        "درصد تخفیف بیشتر از ۱۰۰ نمی‌شود. برای تخفیف به تومان، نوع «مبلغ ثابت» را"
-                        " انتخاب کنید."
-                    ),
-                )
-            elif value == 100 and cleaned.get("scope") == DiscountCode.Scope.ALL:
-                # The shop places no order with a zero total (orders.services._price).
-                self.add_error(
-                    "value",
-                    _(
-                        "سفارش با مبلغ صفر ثبت نمی‌شود. درصد را کمتر کنید یا فقط بعضی محصولات را"
-                        " انتخاب کنید."
-                    ),
-                )
-        minimum = cleaned.get("min_order_amount")
-        if minimum is not None and minimum < 0:
-            self.add_error("min_order_amount", _("صفر یا عددی بزرگ‌تر وارد کنید."))
-        start, end = cleaned.get("valid_from"), cleaned.get("valid_until")
-        if start and end and start >= end:
-            self.add_error("valid_until", _("پایان اعتبار باید بعد از شروع باشد."))
-        if cleaned.get("scope") == DiscountCode.Scope.SELECTED and not cleaned.get("products"):
-            self.add_error("products", _("دست‌کم یک محصول انتخاب کنید."))
-        return cleaned
-
-
-class RedemptionInline(TabularInline):
-    model = DiscountRedemption
-    fields = ("order", "user", "discount_amount", "used", "released")
-    readonly_fields = fields
-    extra = 0
-    can_delete = False
-    # The row's own title repeated its order in a second form, above the column that shows it.
-    show_title = False
-
-    def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return False
-
-    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return False
-
-    def get_queryset(self, request: HttpRequest) -> QuerySet[DiscountRedemption]:
-        # Each row links its order and customer.
-        return super().get_queryset(request).select_related("order", "user")
-
-    @admin.display(description=_("مبلغ تخفیف"))
-    def discount_amount(self, obj: DiscountRedemption) -> str:
-        return panel_toman(obj.amount)
-
-    @admin.display(description=_("زمان استفاده"))
-    def used(self, obj: DiscountRedemption) -> str:
-        return panel_jalali(obj.created_at)
-
-    @admin.display(description=_("زمان آزاد شدن استفاده"))
-    def released(self, obj: DiscountRedemption) -> str:
-        return panel_jalali(obj.released_at) if obj.released_at else "—"
-
-
-@admin.register(DiscountCode)
-class DiscountAdmin(ModelAdmin):
-    form = DiscountForm
-    list_display = ("code", "discount_value", "is_active", "active_uses", "limit")
-    search_fields = ("code",)
-    list_filter = ("is_active", "kind", "scope")
-    filter_horizontal = ("products",)
-    exclude = ("used_count", "created_at")
-    readonly_fields = ("active_uses", "created")
-    inlines = (RedemptionInline,)
-
-    # A code not yet saved has no uses, creation time or redemptions to show.
-    def get_readonly_fields(self, request: HttpRequest, obj: Any = None) -> Any:
-        return super().get_readonly_fields(request, obj) if obj else ()
-
-    def get_inlines(self, request: HttpRequest, obj: Any) -> Any:
-        return super().get_inlines(request, obj) if obj else ()
-
-    @admin.display(description=_("تخفیف"))
-    def discount_value(self, obj: DiscountCode) -> str:
-        if obj.kind == DiscountCode.Kind.PERCENT:
-            return to_panel_digits(obj.value) + " " + _("درصد")
-        return panel_toman(obj.value)
-
-    @admin.display(description=_("تعداد استفاده، بدون سفارش‌های لغوشده"))
-    def active_uses(self, obj: DiscountCode) -> str:
-        return to_panel_digits(obj.used_count)
-
-    @admin.display(description=_("حداکثر تعداد استفاده"))
-    def limit(self, obj: DiscountCode) -> str:
-        return to_panel_digits(obj.max_uses) if obj.max_uses is not None else str(_("بدون محدودیت"))
-
-    @admin.display(description=_("زمان ایجاد"))
-    def created(self, obj: DiscountCode) -> str:
-        return panel_jalali(obj.created_at)
-
-    def save_model(self, request: HttpRequest, obj: DiscountCode, form: Any, change: bool) -> None:
-        # M2M inserts check product foreign keys after saving the code.
-        list(
-            Product.objects.select_for_update()
-            .filter(pk__in=form.cleaned_data["products"])
-            .order_by("pk")
-        )
-        if change:
-            obj.used_count = DiscountCode.objects.select_for_update().get(pk=obj.pk).used_count
-        super().save_model(request, obj, form, change)
-
-    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        # A code an order used stays with that order's record; one never used can go.
-        return (
-            obj is not None
-            and super().has_delete_permission(request, obj)
-            and not Order.objects.filter(discount_code=obj).exists()
-            and not DiscountRedemption.objects.filter(discount_code=obj).exists()
-        )
 
 
 _SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{4,20}$")

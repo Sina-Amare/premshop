@@ -11,11 +11,15 @@
     <ul class="offer__facts">
       <li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>
       {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
-      <li dir="ltr">{{ offer.price_display }}</li>
-      {% if offer.estimated_toman_display %}<li>{{ offer.estimated_toman_display }}</li>{% endif %}
-      <li>{{ offer.warranty_label }}</li>
-      <li>{{ offer.stock_label }}</li>
+      <li>{{ offer.warranty_short }}</li>
+      {% if offer.min_quantity > 1 %}<li class="offer__fact--limit">{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
+      {% if offer.supplier_freshness != "fresh" %}<li class="offer__fact--limit">{{ offer.freshness_label }}</li>{% endif %}
     </ul>
+    <p class="offer-page__price">
+      <bdi class="offer__amount" dir="ltr">{{ offer.price_display }}</bdi>
+      {% if offer.estimated_toman_display %}<span>{{ offer.estimated_toman_display }}</span>{% endif %}
+      {% if offer.is_listed %}<span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{{ offer.available|panel_count }} {% translate "موجود" %}{% else %}{{ offer.stock_label }}{% endif %}</span>{% endif %}
+    </p>
     <div class="offer-panel">{% include "admin/catalog/_offer_body.html" %}</div>
   </section>
 </div>

@@ -815,6 +815,8 @@ def test_every_aria_reference_has_a_target_after_a_failed_save(client, operator,
     ProductSpec.objects.create(product=product, title="ریجن", value="آمریکا")
     data = form_of(client, change_url(product))
     data["name"] = [""]
+    # The row «افزودن مشخصه» adds.
+    data["specs-TOTAL_FORMS"] = ["2"]
     data["specs-1-value"] = ["بدون عنوان"]
 
     body = client.post(change_url(product), data).content.decode()
@@ -1083,7 +1085,10 @@ def test_the_delete_confirmation_reads_as_persian(client, operator, catalogue):
     assert "آیا مطمئنید" not in body
     for leak in ("اشیا", "·", "کلیهٔ", "خواهند شد"):
         assert leak not in body, leak
-    assert re.search(r"محصولات: ۱\b", body)
+    # What goes with the product, in the shop's words and in Persian digits.
+    assert "حذف شود؟" in body
+    assert "۱ پلن با قیمت و تخفیف آن حذف می‌شود." in body
+    assert "حذف برگشت‌پذیر نیست." in body
 
 
 def test_deleting_a_product_lists_no_category_link_rows(client, operator, catalogue):
@@ -1102,10 +1107,11 @@ def test_the_bulk_delete_confirmation_reads_as_persian(client, operator, catalog
 
     for leak in ("موجودیت", "ذیل", "در خصوص", "اشیا"):
         assert leak not in body, leak
-    # One product is named in the singular, and a plural verb did not agree; the question
-    # is put to the operator, so it reads the same for one item or many people.
-    assert "این محصول را حذف می‌کنید؟" in body
+    # One product is named in the singular, and a plural verb did not agree: the question
+    # counts the products, so its verb is right for one and for many.
+    assert "۱ محصول حذف شود؟" in body
     assert "حذف شوند؟" not in body
+    assert re.search(r"محصولات: ۱\b", body)
 
 
 def test_the_actions_menu_reads_as_persian(client, operator, catalogue):
@@ -1266,7 +1272,7 @@ def test_the_english_product_form_is_english(client, english, catalogue):
     assert not [
         text for text in persian if text != category_name and not any(q in text for q in quoted)
     ], persian
-    assert "Delete product" in body
+    assert "Delete this product" in body
 
 
 def test_the_english_sidebar_and_path_are_english(client, english):
@@ -1285,11 +1291,11 @@ def test_the_english_sidebar_and_path_are_english(client, english):
         "Daily operations",
         "Shop",
         "Storefront &amp; settings",
-        "Messaging &amp; logs",
+        "Supply and prices",
+        "Reports and messages",
         "Products",
         "Plans and prices",
         "Categories",
-        "Accounts",
         "Users",
     } <= set(words), words
     assert not [word for word in words if PERSIAN_LETTER.search(word)], words
@@ -1644,12 +1650,16 @@ def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operat
     ]
 
 
-def test_a_ready_draft_says_so_and_a_live_product_says_nothing(client, operator, catalogue):
-    assert (
-        "محصول برای انتشار آماده است."
-        in client.get(change_url(catalogue["draft"])).content.decode()
-    )
-    assert "panel-readiness" not in client.get(change_url(catalogue["live"])).content.decode()
+def test_a_ready_draft_says_so_and_a_live_product_is_not_asked_to_publish(
+    client, operator, catalogue
+):
+    ready = "محصول برای انتشار آماده است."
+    assert ready in client.get(change_url(catalogue["draft"])).content.decode()
+
+    live = client.get(change_url(catalogue["live"])).content.decode()
+    guide = live[live.index('id="form-guide"') :].split("</section>", 1)[0]
+    assert ready not in live
+    assert "منتشرشده" in guide
 
 
 def page_link(body: str, label: str) -> str:

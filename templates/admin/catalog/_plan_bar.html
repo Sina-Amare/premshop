@@ -4,18 +4,20 @@
   <div class="plan-bar__plan">
     <h2 id="plan-bar-title">{% translate "انتخاب تأمین‌کننده برای" %} <bdi>{{ bar.product.name }}</bdi>{% translate "،" %} <bdi>{{ bar.plan.title }}</bdi></h2>
     <p>
-      {% translate "قیمت فروش" %}: {{ bar.plan.sale_price|panel_toman }}
+      {% blocktranslate with price=bar.plan.effective_price|panel_toman %}قیمت فروش: {{ price }}{% endblocktranslate %}
       <span aria-hidden="true">·</span>
       {% if bar.suppliers %}{% translate "وصل به" %} {% for name in bar.suppliers %}<bdi>{{ name }}</bdi>{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}{% else %}{% translate "بدون تأمین‌کننده" %}{% endif %}
+      <span aria-hidden="true">·</span>
+      {% if bar.remaining %}{% blocktranslate with count=bar.remaining|panel_count %}{{ count }} پلن دیگر بدون تأمین‌کننده است{% endblocktranslate %}{% else %}{% translate "پلن دیگری بدون تأمین‌کننده نمانده است" %}{% endif %}
     </p>
   </div>
   <div class="plan-bar__actions">
-    <a class="supplier-link-btn" href="{{ bar.product_url }}">{% translate "جزئیات محصول" %}</a>
+    {% if bar.product_url %}<a class="supplier-link-btn" href="{{ bar.product_url }}">{% translate "جزئیات محصول" %}</a>{% endif %}
     {% if bar.next_plan %}
-      <a class="supplier-link-btn" href="{{ bar.next_url }}" title="{{ bar.next_plan.product.name }}، {{ bar.next_plan.title }}">
+      <a class="supplier-link-btn" href="{{ bar.next_url }}">
         {% if bar.suppliers %}{% translate "پلن بعدی بدون تأمین‌کننده" %}{% else %}{% translate "رد کردن و پلن بعدی" %}{% endif %}
       </a>
     {% endif %}
-    <a class="supplier-link-btn" href="{{ bar.done_url }}">{% translate "پایان انتخاب" %}</a>
+    <a class="supplier-link-btn" href="{{ bar.done_url }}">{{ bar.done_label }}</a>
   </div>
 </section>

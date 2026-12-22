@@ -1,0 +1,15 @@
+{% load unfold %}
+{% comment %}
+The lines of one section. A label stands above its box and what a line groups stays side by
+side while there is room. The class names are Unfold's, which its scripts and the panel's own
+look for; the line that only holds a dragged row's place stays in the page, hidden.
+{% endcomment %}
+<div class="form-rows aligned">
+  {% for line in fieldset %}
+    <div class="{% fieldset_row_classes %}">
+      {% for field in line %}
+        {% include "admin/catalog/_field.html" %}
+      {% endfor %}
+    </div>
+  {% endfor %}
+</div>

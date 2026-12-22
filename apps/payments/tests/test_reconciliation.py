@@ -107,6 +107,7 @@ def test_the_payment_pages_name_a_staff_member_who_has_only_a_number(client, buy
     from django.urls import reverse
 
     from apps.accounts.models import User
+    from apps.core.formatting import to_latin_digits
 
     staff = User.objects.create_superuser(phone="09125550001")
     order, _ = paid_order(buyer, staff, [OrderLine(plan, 1)])
@@ -117,7 +118,8 @@ def test_the_payment_pages_name_a_staff_member_who_has_only_a_number(client, buy
         reverse("admin:orders_order_change", args=[order.pk]),
         reverse("admin:orders_order_reconciliation"),
     ):
-        assert "09125550001" in client.get(url).content.decode(), url
+        # Whichever digits the page writes a number in.
+        assert "09125550001" in to_latin_digits(client.get(url).content.decode()), url
 
 
 @pytest.mark.parametrize("name", ["report", "reconciliation"])
@@ -134,3 +136,33 @@ def test_the_bank_matching_day_lights_the_report_it_is_reached_from(rf, operator
         if item["active"]
     ]
     assert lit == ["گزارش سفارش‌ها"]
+
+
+def test_a_repeated_bank_reference_is_named_once_with_every_order_it_belongs_to(
+    client, buyer, plan, operator
+):
+    """One reference on several orders used to print the same long warning in every row."""
+    from django.urls import reverse
+
+    from apps.payments.selectors import reconciliation
+
+    orders = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(3)]
+    Payment.objects.update(bank_ref="BANK-77")
+    [repeated] = reconciliation(datetime.now(TEHRAN).date())["repeated"]
+    assert repeated["reference"] == "BANK-77"
+    assert repeated["orders"] == {order.pk: order.order_number for order in orders}
+
+    client.force_login(operator)
+    body = client.get(reverse("admin:orders_order_reconciliation")).content.decode()
+    assert body.count("تراکنش آن را در حساب بانکی بررسی کنید.") == 1
+    warning = body.split('class="order-reference-warning"', 1)[1].split("</ul>", 1)[0]
+    for order in orders:
+        assert reverse("admin:orders_order_change", args=[order.pk]) in warning
+    # Each payment still shows that its own number is one of them.
+    assert body.count(">تکراری</span>") == 3
+    Payment.objects.filter(order=orders[0]).update(bank_ref="BANK-78")
+    Payment.objects.filter(order=orders[1]).update(bank_ref="BANK-79")
+    assert (
+        "order-reference-warning"
+        not in client.get(reverse("admin:orders_order_reconciliation")).content.decode()
+    )

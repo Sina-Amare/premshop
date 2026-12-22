@@ -1,0 +1,24 @@
+{% load catalog_list fa i18n %}
+{% list_tools cl request as tools %}
+<form id="changelist-search" class="list-tools" method="get" role="search">
+  <div class="list-tools__main">
+    {% if cl.search_fields %}
+      <div class="list-tools__field list-tools__search">
+        <label for="searchbar">{% translate "جستجو" %}</label>
+        <input type="search" id="searchbar" name="q" value="{{ cl.query }}" dir="auto" autocomplete="off" spellcheck="false" placeholder="{% firstof cl.model_admin.search_hint '' %}">
+      </div>
+    {% endif %}
+    {% for item in tools.main %}{% include "admin/catalog/_list_filter.html" %}{% endfor %}
+    <button type="submit" data-list-apply class="order-input-action order-input-primary">{% if tools.main %}{% translate "اعمال" %}{% else %}{% translate "جستجو" %}{% endif %}</button>
+  </div>
+  {% if tools.more or tools.narrowed %}
+  <div class="list-tools__under">
+    {% if tools.more %}<details class="list-tools__more"{% if tools.more_chosen %} open{% endif %}>
+      <summary>{% translate "فیلترهای بیشتر" %}{% if tools.more_chosen %} <span class="list-tools__count">{{ tools.more_chosen|panel_digits }}</span>{% endif %}</summary>
+      <div class="list-tools__fields">{% for item in tools.more %}{% include "admin/catalog/_list_filter.html" %}{% endfor %}</div>
+    </details>{% endif %}
+    {% if tools.narrowed %}<a class="list-tools__clear" href="?{% if is_popup %}_popup=1{% endif %}">{% translate "پاک کردن جستجو و فیلترها" %}</a>{% endif %}
+  </div>
+  {% endif %}
+  {% for name, value in tools.kept %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+</form>

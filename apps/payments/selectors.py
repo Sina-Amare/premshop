@@ -82,9 +82,20 @@ def reconciliation(day: date, *, orders: QuerySet[Order] | None = None) -> dict[
         .select_related("order_item__order", "created_by", "executed_by")
         .defer("order_item__customer_input")
     ]
+    # Each repeated number once, however many of the day's rows carry it, with all its orders.
+    references = [row["payment"].bank_ref for row in payments if row["duplicates"]]
+    references += [row["refund"].bank_ref for row in refunds if row["duplicates"]]
+    repeated = {
+        reference_key(reference): {
+            "reference": reference,
+            "orders": index[reference_key(reference)],
+        }
+        for reference in references
+    }
     return {
         "payments": payments,
         "refunds": refunds,
+        "repeated": list(repeated.values()),
         "item_numbers": item_numbers({row["refund"].order_item.order_id for row in refunds}),
         "payment_total": sum((row["payment"].amount for row in payments), Decimal(0)),
         "owed_total": sum(

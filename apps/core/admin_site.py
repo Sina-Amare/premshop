@@ -37,7 +37,7 @@ class PanelSite(UnfoldAdminSite):
     empty_value_display = "—"
 
     def each_context(self, request: HttpRequest) -> dict[str, Any]:
-        from apps.core import email_log, sms_log
+        from apps.core import email_log, quota_notices, sms_log
 
         context = super().each_context(request)
         # Unfold derives the breadcrumbs from the Django app and model, but the panel's
@@ -95,6 +95,9 @@ class PanelSite(UnfoldAdminSite):
                 context["sms_quota"] = sms_state
             except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
                 context["sms_quota"] = {"error": True, "unavailable": True}
+        context["quota_notices"] = quota_notices.notices(
+            context.get("mail_quota"), context.get("sms_quota")
+        )
         return context
 
     def has_permission(self, request: HttpRequest) -> bool:

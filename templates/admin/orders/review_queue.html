@@ -1,25 +1,33 @@
 {% extends "admin/base_site.html" %}
 {% load fa i18n %}
-{% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
 {% block content %}
 <nav class="order-queue-tabs" aria-label="{{ title }}">
-  {% for value, label in statuses %}<a href="?status={{ value }}"{% if value == status %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  {% for tab in tabs %}<a href="?status={{ tab.value }}"{% if tab.value == status %} aria-current="page"{% endif %}{% if not tab.count %} data-empty{% endif %}>{{ tab.label }} <span>{{ tab.count|panel_digits }}</span></a>{% endfor %}
 </nav>
 {% if page.object_list %}
+  <p class="review-lead">{% if status == "pending" %}{% translate "قدیمی‌ترین نظر بالای فهرست است. نظر پس از انتشار در صفحه‌ی محصول دیده می‌شود." %}{% elif status == "published" %}{% translate "این نظرها در صفحه‌ی محصول دیده می‌شوند. جدیدترین بالای فهرست است." %}{% else %}{% translate "این نظرها در فروشگاه دیده نمی‌شوند و دوباره منتشر نمی‌شوند." %}{% endif %}</p>
   <ul class="review-queue">
     {% for review in page %}
-      <li>
-        <a href="{% url 'admin:orders_review_change' review.pk %}"><bdi>{{ review.order_item.plan.product.name }}</bdi></a>
-        <span>{{ review.rating|panel_digits }} {% translate "از" %} {{ 5|panel_digits }}</span>
-        <time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|panel_jalali }}</time>
+      <li id="review-{{ review.pk }}">
+        <div class="review-queue__head">
+          <a href="{% url 'admin:orders_review_change' review.pk %}?return_to={{ return_to|urlencode:'' }}"><bdi>{{ review.order_item.plan.product.name }}</bdi></a>
+          <span class="review-rating">{{ review.rating|panel_digits }} {% translate "از" %} {{ 5|panel_digits }}</span>
+          <time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|panel_jalali }}</time>
+        </div>
+        {% if review.text %}<p class="review-copy">{{ review.text|truncatechars:400|bdi }}</p>{% else %}<p class="review-copy" data-empty>{% translate "مشتری فقط امتیاز داده و متنی ننوشته است." %}</p>{% endif %}
+        {% if can_moderate and review.status != "hidden" %}{% include "admin/orders/_review_actions.html" %}{% endif %}
       </li>
     {% endfor %}
   </ul>
 {% else %}
-  <p class="order-queue-empty">{% translate "نظری در این فهرست نیست." %}</p>
+  <section class="order-queue-empty">
+    <p>{% translate "نظری در این فهرست نیست." %}</p>
+    <p>{% if status == "pending" %}{% translate "وقتی مشتری برای محصول تحویل‌گرفته‌اش نظر بنویسد، پیش از انتشار اینجا می‌آید." %}{% elif status == "published" %}{% translate "نظرهایی که منتشر می‌کنید اینجا می‌مانند و از همین‌جا می‌توانید پنهانشان کنید." %}{% else %}{% translate "نظرهایی که پنهان می‌کنید اینجا می‌مانند." %}{% endif %}</p>
+  </section>
 {% endif %}
 {% if page.has_other_pages %}
-  <nav class="order-queue-tabs" aria-label="{% translate "صفحه‌های بررسی نظرها" %}">
+  <nav class="order-queue-pagination" aria-label="{% translate "صفحه‌های بررسی نظرها" %}">
     {% if page.has_previous %}<a href="?status={{ status }}&amp;page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
     <span>{{ page.number|panel_digits }} {% translate "از" %} {{ page.paginator.num_pages|panel_digits }}</span>
     {% if page.has_next %}<a href="?status={{ status }}&amp;page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}

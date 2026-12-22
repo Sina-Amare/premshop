@@ -1,0 +1,46 @@
+{% extends "admin/change_form.html" %}{% load i18n fa order_tones %}
+{# Nothing writes Django's change log for orders: the order's own history is on the page. #}
+{% block object-tools-items %}{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
+{% comment %}An order is read and acted on, never edited, so its page is not a form of fields: the next step
+first, then each product with the customer's details and delivery, then the money, then what happened.
+Every control is a link or a small form of its own.{% endcomment %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div class="order-page">
+  <nav class="order-page__ways" aria-label="{% translate 'رفتن به سفارش‌های دیگر' %}">
+    <a href="{{ list_url }}">{% if from_list %}{% translate "بازگشت به فهرست سفارش‌ها" %}{% else %}{% translate "بازگشت" %}{% endif %}</a>
+    {% if next_order and not panel.done %}<a href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
+  </nav>
+
+  <section class="order-now" aria-labelledby="order-now-title">
+    {% if panel.line %}<p class="order-now__state">{% include "admin/orders/_state.html" with line=panel.line only %}{% if panel.line.deadline %}<span>{% translate "مهلت" %}: {{ panel.line.deadline|panel_moment }}</span>{% endif %}</p>{% endif %}
+    <h2 id="order-now-title">{{ panel.title }}</h2>
+    <p class="order-now__text">{{ panel.text }}</p>
+    {% if panel.actions or panel.done and next_order %}<div class="order-actions">
+      {% for action in panel.actions %}{% include "admin/orders/_action.html" %}{% endfor %}
+      {% if panel.done and next_order %}<a class="order-input-action order-input-primary" href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
+    </div>{% endif %}
+    <dl class="order-facts">
+      <div><dt>{% translate "مشتری" %}</dt><dd>{% if account_href %}<a href="{{ account_href }}"><bdi dir="ltr">{{ original.user|panel_name }}</bdi></a>{% else %}<bdi dir="ltr">{{ original.user|panel_name }}</bdi>{% endif %}</dd></div>
+      <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ original.created_at|panel_moment }}</dd></div>
+      <div><dt>{% translate "مسیر ثبت" %}</dt><dd>{{ original.get_channel_display }}</dd></div>
+      <div><dt>{% translate "جمع نهایی" %}</dt><dd>{{ original.total_amount|panel_toman }}</dd></div>
+    </dl>
+  </section>
+
+  {% if sections %}<section class="order-section" aria-labelledby="order-products-title">
+    <h2 id="order-products-title">{% translate "محصولات سفارش" %}</h2>
+    {% for section in sections %}{% include "admin/orders/_product.html" with many=sections.1 %}{% endfor %}
+  </section>{% endif %}
+
+  {% include "admin/orders/_money.html" %}
+
+  <section class="order-section order-history-rows" aria-labelledby="order-history-title">
+    <h2 id="order-history-title">{% translate "سابقه‌ی سفارش" %}</h2>
+    {{ order_timeline }}
+  </section>
+
+  {% include "admin/orders/_records.html" %}
+</div>
+{% endblock %}

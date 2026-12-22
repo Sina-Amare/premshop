@@ -1,5 +1,5 @@
 {% load i18n fa %}
-<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" aria-label='{% translate "نتیجه‌ها" %}'>
+<section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" aria-label='{% translate "نتیجه‌ها" %}'>
   <div class="offer-results__bar">
     <p class="offer-results__count" role="status">
       {% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% else %}{{ matched_count|panel_count }} {% translate "پیشنهاد" %}{% endif %}
@@ -9,7 +9,7 @@
         {% for chip in chips %}
           <li><a href="{{ chip.href }}" class="offer-chip" data-offer-nav><span class="sr-only">{% translate "حذف فیلتر" %}</span> <span dir="auto">{{ chip.label }}</span> <span class="material-symbols-outlined" aria-hidden="true">close</span></a></li>
         {% endfor %}
-        <li><a href="{{ clear_url }}" class="offer-chip offer-chip--clear" data-offer-nav>{% translate "پاک کردن همه" %}</a></li>
+        {% if chips|length > 1 %}<li><a href="{{ clear_url }}" class="offer-chip offer-chip--clear" data-offer-nav>{% translate "پاک کردن همه" %}</a></li>{% endif %}
       </ul>
     {% endif %}
   </div>
@@ -48,7 +48,7 @@
       {% if plan %}
         <p>{% blocktranslate with name=plan.product.name %}تأمین‌کننده‌ها پیشنهادی با این جستجو برای <bdi>{{ name }}</bdi> ندارند. نام کوتاه‌تر یا انگلیسی محصول را هم امتحان کنید.{% endblocktranslate %}</p>
       {% elif narrowed %}
-        <p>{% translate "پیشنهادی با این فیلترها پیدا نشد." %}</p>
+        <p>{% translate "پیشنهادی با این فیلترها پیدا نکردیم." %}</p>
       {% else %}
         <p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از بروزرسانی، پیشنهادها اینجا دیده می‌شوند." %}</p>
       {% endif %}

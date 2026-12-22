@@ -126,13 +126,15 @@ def test_waits_freeze_the_clock_without_inventing_a_deadline(client, operator, b
     )
     with time_machine.travel(now, tick=False):
         body = client.get(listing(), {"tab": "waiting"}).content.decode()
-        assert "در انتظار از" in body and "۰۲:۰۰:۰۰" in body and "متوقف" in body
+        assert ">همین حالا</span>" in body
+        assert "مهلت تحویل متوقف است، ۲ ساعت مانده" in body
         assert 'data-clock="overdue"' not in body
     with time_machine.travel(now + timedelta(days=2), tick=False):
         body = client.get(listing(), {"tab": "waiting"}).content.decode()
-        assert "۰۲:۰۰:۰۰" in body and 'data-clock="overdue"' not in body
+        # Two days on, the stopped clock still reads what was left when it stopped.
+        assert "متوقف است، ۲ ساعت مانده" in body and 'data-clock="overdue"' not in body
         detail = client.get(reverse("admin:orders_order_change", args=[paused.pk]))
-        assert "۰۲:۰۰:۰۰" in detail.content.decode()
+        assert "متوقف است، ۲ ساعت مانده" in detail.content.decode()
     assert first.items.get().due_at is None
     assert paused.items.get().due_at == now - timedelta(days=1) + timedelta(hours=2)
 
@@ -218,7 +220,7 @@ def test_deadline_boundaries_and_missing_deadlines(client, operator, buyer, plan
         missing = make_order(buyer, plan)
         response = client.get(listing())
         body = response.content.decode()
-        assert 'data-clock="overdue"' in body and "۰۰:۰۰:۰۰" in body
+        assert 'data-clock="overdue"' in body and "کمتر از یک دقیقه از مهلت گذشته" in body
         assert "مهلت ثبت نشده است" in body
         assert list(response.context["cl"].result_list)[-1] == missing
         paused = make_order(
@@ -230,7 +232,7 @@ def test_deadline_boundaries_and_missing_deadlines(client, operator, buyer, plan
             due_at=now - timedelta(hours=1),
         )
         body = client.get(listing(), {"tab": "waiting"}).content.decode()
-        assert "۰۱:۰۰:۰۰" in body and "از مهلت گذشته" in body
+        assert "مهلت تحویل متوقف است، ۱ ساعت از مهلت گذشته" in body
         assert 'data-clock="paused"' in body and 'data-clock="overdue"' not in body
         assert paused.items.get().due_at == now - timedelta(hours=1)
 

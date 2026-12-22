@@ -1,0 +1,44 @@
+{% load i18n fa %}
+{% comment %}The recorded cost and the selling price, approved together from one supplier's quote.{% endcomment %}
+<form method="post" action="{{ approve_url }}" class="watch-approval-form" novalidate>
+  {% csrf_token %}
+  {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+  <input type="hidden" name="approval_token" value="{{ approval_token }}">
+  <input type="hidden" name="ref_link_id" value="{{ chosen_eval.link.pk }}">
+  <p class="link-card__hint">
+    {% translate "مبنای هزینه" %}: <bdi>{{ chosen_eval.supplier.label }}</bdi>{% translate "،" %} <bdi dir="ltr">{{ approval_quote_display }}</bdi> {% translate "برابر با" %} <strong>{{ approval_estimate_display }}</strong>
+  </p>
+  {% if reference_choices %}
+    <nav class="offer-chips" aria-label='{% translate "تأمین‌کننده‌ی مبنای هزینه" %}'>
+      {% for choice in reference_choices %}<a class="offer-chip" href="{{ choice.url }}#watch-approval-heading"{% if choice.selected %} aria-current="true"{% endif %}><bdi>{{ choice.label }}</bdi></a>{% endfor %}
+    </nav>
+  {% endif %}
+  <div class="plan-price__fields">
+    <div class="offer-field">
+      <label for="approve-cost">{% translate "هزینه‌ی تأمین (تومان)" %}</label>
+      <input id="approve-cost" name="new_cost_price" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.cost }}">
+    </div>
+    <div class="offer-field">
+      <label for="approve-sale">{% translate "قیمت فروش (تومان)" %}</label>
+      <input id="approve-sale" name="new_sale_price" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.sale }}">
+    </div>
+  </div>
+  {% if plan.promo_price is not None %}
+    <fieldset class="plan-price__promo">
+      <legend>{% blocktranslate with promo=promo_price_display %}قیمت تخفیفی فعلی: {{ promo }}{% endblocktranslate %}</legend>
+      <label class="offer-check"><input type="radio" name="promo_action" value="keep"{% if price_form.promo_action == "keep" %} checked{% endif %}> <span>{% translate "نگه داشتن تخفیف فعلی" %}</span></label>
+      <label class="offer-check"><input type="radio" name="promo_action" value="clear"{% if price_form.promo_action == "clear" %} checked{% endif %}> <span>{% translate "حذف تخفیف فعلی" %}</span></label>
+      <label class="offer-check"><input type="radio" name="promo_action" value="update"{% if price_form.promo_action == "update" %} checked{% endif %}> <span>{% translate "تغییر قیمت تخفیفی" %}</span></label>
+      <div class="offer-field">
+        <label for="approve-promo">{% translate "قیمت تخفیفی جدید (تومان)" %}</label>
+        <input id="approve-promo" name="new_promo_price" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.promo }}">
+      </div>
+    </fieldset>
+  {% else %}
+    <input type="hidden" name="promo_action" value="keep">
+  {% endif %}
+  {% if asks_loss %}
+    <label class="offer-check"><input type="checkbox" name="confirm_loss"{% if price_form.confirm_loss %} checked{% endif %}> <span>{% translate "می‌دانم که این قیمت کمتر از هزینه است و با زیان می‌فروشم." %}</span></label>
+  {% endif %}
+  <div><button type="submit" class="supplier-btn supplier-btn--primary">{% translate "ثبت قیمت" %}</button></div>
+</form>

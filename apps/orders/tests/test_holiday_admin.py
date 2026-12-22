@@ -208,14 +208,14 @@ def test_a_paused_item_never_hides_a_refund_owed_or_details_to_chase(client, own
     cancel(refunded, owner)
     begin(owner)
     body = client.get(queue("all")).content.decode()
-    assert "را واریز کنید" in body and "تحویل بدهید" not in body
+    assert ">ثبت واریز<span" in body and ">تحویل<span" not in body
     finish(owner)
     other = User.objects.create_user("other@example.test")
     _, (asked, still) = paid_order(other, owner, [OrderLine(plan, 2)])
     act(services.request_input, asked, owner)
     begin(owner)
     body = client.get(queue("all")).content.decode()
-    assert "اطلاعات فعال‌سازی را در تلگرام پیگیری کنید" in body
+    assert ">پیگیری اطلاعات<span" in body
     still.refresh_from_db()
     assert still.sla_paused_at is not None
 
@@ -256,7 +256,8 @@ def test_the_delivery_link_and_page_agree_for_a_stopped_item(client, owner, buye
     OrderItem.objects.filter(pk=item.pk).update(sla_paused_at=timezone.now())
     order_body = client.get(order_url).content.decode()
     assert f"{link}>تحویل</a>" not in order_body
-    assert f"{link}>لغو و بازپرداخت</a>" in order_body
+    cancel_link = f'href="{url}#cancel" data-danger>لغو و بازپرداخت</a>'
+    assert cancel_link in order_body
     body = client.get(url).content.decode()
     assert "این محصول در صف تحویل نیست" not in body
     assert 'name="step" value="preview"' not in body

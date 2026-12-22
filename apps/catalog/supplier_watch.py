@@ -412,7 +412,9 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
             )
 
     offer_type_label = str(
-        supplier_feed.PRODUCT_TYPE_LABELS.get(item.product_type, item.product_type or "—")
+        supplier_feed.PRODUCT_TYPE_LABELS.get(
+            item.product_type, item.product_type or gettext("نامشخص")
+        )
     )
     if item.access_type and item.access_type in supplier_feed.ACCESS_TYPE_LABELS:
         access_label = str(supplier_feed.ACCESS_TYPE_LABELS[item.access_type])
@@ -423,14 +425,15 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         if plan.duration_days
         else gettext("بدون تاریخ پایان")
     )
-    offer_duration = (
-        supplier_feed._format_duration_human(item.duration_days, item.duration_label) or "—"
-    )
+    offer_duration = supplier_feed._format_duration_human(
+        item.duration_days, item.duration_label
+    ) or gettext("نامشخص")
     offer_warranty = str(
         supplier_feed.WARRANTY_LABELS.get(item.warranty_bucket, item.warranty_bucket)
     )
     if item.warranty_summary:
-        offer_warranty = f"{offer_warranty} · {item.warranty_summary}"
+        # On its own line and isolated: the supplier's Latin text would mix with ours.
+        offer_warranty = f"{offer_warranty}\n\u2068{item.warranty_summary}\u2069"
     offer_qty_text = f"{gettext('حداقل')} {formatting.to_panel_digits(item.min_quantity)}"
     if item.max_quantity is not None:
         offer_qty_text = f"{offer_qty_text} · {gettext('حداکثر')} {formatting.to_panel_digits(item.max_quantity)}"
@@ -459,7 +462,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         },
         {
             "label": gettext("تعداد در هر سفارش"),
-            "plan": f"۱ تا {formatting.to_panel_digits(plan.max_quantity)}",
+            "plan": f"{gettext('حداکثر')} {formatting.to_panel_digits(plan.max_quantity)}",
             "offer": offer_qty_text,
         },
     )
@@ -1554,6 +1557,10 @@ def add_plan_link(
         item = SupplierItem.objects.select_related("supplier").get(pk=supplier_item_id)
         if item.supplier_id != item_meta["supplier_id"]:
             raise WatchServiceError("item_changed", gettext("اطلاعات پیشنهاد تغییر کرده است."))
+        if not item.is_active:
+            raise WatchServiceError(
+                "offer_inactive", str(USABILITY_REASON_LABELS["offer_inactive"])
+            )
         Product.objects.select_for_update().get(pk=plan_meta["product_id"])
         plan = (
             Plan.objects.select_for_update(of=("self",)).select_related("product").get(pk=plan_id)

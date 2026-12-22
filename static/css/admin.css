@@ -542,11 +542,9 @@ html:has(input.action-select:checked) body {
   padding-block-end: 8rem;
 }
 
-/* Icon controls Unfold draws at 18px, under the 24px minimum target
-   (WCAG 2.5.8): the list's search button and its column sort links. */
-#searchbar-submit,
-#result_list thead a.toggle,
-#result_list thead a.sortremove {
+/* An icon control Unfold draws at 18px, under the 24px minimum target
+   (WCAG 2.5.8): the list's search button. */
+#searchbar-submit {
   min-inline-size: 24px;
   min-block-size: 24px;
   justify-content: center;

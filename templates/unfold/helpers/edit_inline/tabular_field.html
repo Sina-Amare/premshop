@@ -7,7 +7,7 @@ help are on screen where the header is hidden and for screen readers only
 where it shows (admin.css).
 {% endcomment %}
 <div class="flex flex-row gap-3 items-center">
-    {% if forloop.parentloop.counter == 1 and forloop.counter == 1 %}
+    {% if forloop.parentloop.counter == 1 and forloop.counter == 1 and inline_admin_formset.has_change_permission %}
         {% include "unfold/helpers/edit_inline/inline_drag.html" with tabular=1 %}
     {% endif %}
 

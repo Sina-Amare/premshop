@@ -1,10 +1,10 @@
 {% extends 'admin/base_site.html' %}
-{% load i18n fa %}
+{% load i18n %}
 {% comment %}
-Unfold's first page listed the same links as the sidebar. This one counts the
-order work first, each count linked to the queue tab that holds it, then the
-owner's linked-supplier watch summary, then the catalogue and bounded items
-needing attention; the recent actions stay beside it.
+Unfold's first page listed the same links as the sidebar. This one answers two questions for
+whoever signs in: what is waiting now, and where to do the thing they came for. Next to the
+work stand the steps left before the shop is ready (the owner's), then the shop in numbers;
+the bounded lists behind those numbers and the recent actions come after.
 {% endcomment %}
 
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
@@ -14,97 +14,30 @@ needing attention; the recent actions stay beside it.
 {% endblock %}
 
 {% block content %}
-<div class="flex flex-col lg:flex-row gap-6">
-    <div class="panel-dashboard grow">
-        {% if work %}
-        <section class="panel-work" aria-labelledby="panel-work-title">
-            <div class="panel-section-head">
-                <h2 id="panel-work-title">{% translate "کارهای باز" %}</h2>
-                {% if can_open_orders %}<a href="{% url 'admin:orders_order_changelist' %}" class="panel-section-link">{% translate "صف سفارش‌ها" %}</a>{% endif %}
-            </div>
-            <div class="panel-stats">{% for tile in work %}<a href="{{ tile.url }}" data-tone="{{ tile.tone }}"><span>{{ tile.label }}</span><strong>{{ tile.count|panel_digits }}</strong></a>{% endfor %}</div>
-        </section>
-        {% endif %}
-
-        {% if supply_watch %}
-        <section class="panel-dashboard-section" aria-labelledby="panel-supply-watch-title">
-            <div class="panel-section-head">
-                <h2 id="panel-supply-watch-title">{% translate "تأمین و قیمت‌گذاری" %}</h2>
-                <a href="{{ supply_watch.watch_url }}" class="panel-section-link">{% translate "مدیریت تأمین و قیمت" %}</a>
-            </div>
-            <div class="panel-stats">
-                <a href="{{ supply_watch.watch_url }}" data-tone="closed">
-                    <span>{% translate "پلن‌های متصل" %}</span>
-                    <strong>{{ supply_watch.linked|panel_digits }}</strong>
-                </a>
-                <a href="{{ supply_watch.watch_url }}?filter=attention" data-tone="{% if supply_watch.attention %}attention{% else %}closed{% endif %}">
-                    <span>{% translate "نیازمند بررسی" %}</span>
-                    <strong>{{ supply_watch.attention|panel_digits }}</strong>
-                </a>
-                <a href="{{ supply_watch.watch_url }}?filter=below_cost" data-tone="{% if supply_watch.below_cost %}problem{% else %}closed{% endif %}">
-                    <span>{% translate "زیان پیش از کد تخفیف" %}</span>
-                    <strong>{{ supply_watch.below_cost|panel_digits }}</strong>
-                </a>
-                <a href="{{ supply_watch.watch_url }}?alerts=unread#watch-alerts-heading" data-tone="{% if supply_watch.unread_alerts %}attention{% else %}closed{% endif %}">
-                    <span>{% translate "هشدارهای بررسی‌نشده" %}</span>
-                    <strong>{{ supply_watch.unread_alerts|panel_digits }}</strong>
-                </a>
-            </div>
-        </section>
-        {% endif %}
-
-        {% if attention %}
-        <section class="panel-dashboard-section" aria-labelledby="panel-catalog-title">
-            <div class="panel-section-head">
-                <h2 id="panel-catalog-title">{% translate "وضعیت فروشگاه" %}</h2>
-                {% if attention.can_add_product %}
-                    <a href="{% url 'admin:catalog_product_add' %}" class="panel-section-link">{% translate "افزودن محصول" %}</a>
-                {% endif %}
-            </div>
-            <div class="panel-stats">
-                <a href="{% url 'admin:catalog_product_changelist' %}?status__exact=active"><span>{% translate "محصول منتشرشده" %}</span><strong>{{ attention.published|panel_digits }}</strong></a>
-                <a href="{% url 'admin:catalog_plan_changelist' %}?promo=running"><span>{% translate "پلن با قیمت تخفیفی" %}</span><strong>{{ attention.on_sale|panel_digits }}</strong></a>
-                <a href="{% url 'admin:catalog_plan_changelist' %}?public_stock=out" data-tone="{% if attention.sold_out_total %}attention{% else %}closed{% endif %}"><span>{% translate "پلن ناموجود" %}</span><strong>{{ attention.sold_out_total|panel_digits }}</strong></a>
-                <a href="{% url 'admin:catalog_product_changelist' %}?status__exact=draft"><span>{% translate "پیش‌نویس" %}</span><strong>{{ attention.drafts_total|panel_digits }}</strong></a>
-            </div>
-        </section>
-
-        <section class="panel-attention">
-            <h2>{% translate "نیاز به رسیدگی" %}</h2>
-            {% if attention.sold_out %}
-                <div class="panel-attention__subhead">
-                    <h3>{% translate "پلن‌های ناموجود" %}</h3>
-                    {% if attention.sold_out_total > attention.sold_out|length %}
-                        <a href="{% url 'admin:catalog_plan_changelist' %}?public_stock=out">{% blocktranslate with total=attention.sold_out_total|panel_digits %}مشاهده‌ی همه‌ی {{ total }} مورد{% endblocktranslate %}</a>
-                    {% endif %}
-                </div>
-                <ul>{% for plan in attention.sold_out %}<li><a href="{% url 'admin:catalog_plan_change' plan.pk %}"><bdi>{{ plan.product.name }}</bdi>، <bdi>{{ plan.title }}</bdi></a></li>{% endfor %}</ul>
-            {% endif %}
-            {% if attention.ending %}
-                <div class="panel-attention__subhead">
-                    <h3>{% translate "قیمت‌های تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شوند" %}</h3>
-                    {% if attention.ending_total > attention.ending|length %}
-                        <a href="{% url 'admin:catalog_plan_changelist' %}?promo=ending">{% blocktranslate with total=attention.ending_total|panel_digits %}مشاهده‌ی همه‌ی {{ total }} مورد{% endblocktranslate %}</a>
-                    {% endif %}
-                </div>
-                <ul>{% for plan in attention.ending %}<li><a href="{% url 'admin:catalog_plan_change' plan.pk %}"><bdi>{{ plan.product.name }}</bdi>، <bdi>{{ plan.title }}</bdi></a><span>{{ plan.promo_ends_at|panel_when }}</span></li>{% endfor %}</ul>
-            {% endif %}
-            {% if attention.drafts %}
-                <div class="panel-attention__subhead">
-                    <h3>{% translate "پیش‌نویس‌ها" %}</h3>
-                    {% if attention.drafts_total > attention.drafts|length %}
-                        <a href="{% url 'admin:catalog_product_changelist' %}?status__exact=draft">{% blocktranslate with total=attention.drafts_total|panel_digits %}مشاهده‌ی همه‌ی {{ total }} پیش‌نویس{% endblocktranslate %}</a>
-                    {% endif %}
-                </div>
-                <ul class="panel-attention__grid">{% for product in attention.drafts %}<li><a href="{% url 'admin:catalog_product_change' product.pk %}"><bdi>{{ product.name }}</bdi></a></li>{% endfor %}</ul>
-            {% endif %}
-            {% if not attention.sold_out and not attention.ending and not attention.drafts %}
-                <p>{% translate "فعلاً موردی برای رسیدگی نیست." %}</p>
-            {% endif %}
-        </section>
-        {% endif %}
+<div class="panel-home">
+  {% if not work and not tasks and not attention %}
+  <p class="work-empty">{% translate "این حساب هنوز به هیچ بخشی دسترسی ندارد. دسترسی‌ها را مدیر فروشگاه از بخش حساب‌ها تعیین می‌کند." %}</p>
+  {% endif %}
+  <div class="panel-home__columns">
+    <div class="panel-home__main">
+      {% if work %}
+      <section class="home-section" aria-labelledby="panel-work-title">
+        <h2 id="panel-work-title">{% translate "کارهای منتظر رسیدگی" %}</h2>
+        {% include "admin/includes/work_list.html" with jobs=work.jobs %}
+      </section>
+      {% endif %}
+      {% if setup_steps %}{% include "admin/includes/home_setup.html" %}{% else %}{% include "admin/includes/home_tasks.html" %}{% endif %}
     </div>
-
-    {% include "unfold/helpers/history.html" %}
+    {% if setup_steps or attention %}
+    <div class="panel-home__side">
+      {% if setup_steps %}{% include "admin/includes/home_tasks.html" %}{% endif %}
+      {% if attention %}{% include "admin/includes/home_facts.html" %}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="panel-home__columns">
+    <div class="panel-home__main">{% if attention %}{% include "admin/includes/home_lists.html" %}{% endif %}</div>
+    <div class="panel-home__side">{% include "unfold/helpers/history.html" %}</div>
+  </div>
 </div>
 {% endblock %}

@@ -1,13 +1,11 @@
 {% load i18n fa %}
-{% if next %}<p class="order-next-line" data-tone="{{ next.tone }}">{{ next.text }}</p>{% endif %}
 <ul class="order-queue-items">
-{% for row in queue_items %}
+{% for line in view.shown %}
   <li>
-    <span class="order-queue-product"><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi></span>
-    <span class="order-status order-queue-state" data-tone="{{ row.tone }}" data-state="{{ row.item.status }}"{% if row.kind == "paused" and row.item.status == "QUEUED" %} data-icon="pause"{% endif %}>{{ row.item.get_status_display }}</span>
-    {% if row.text %}<span class="order-queue-time" data-clock="{{ row.kind }}">{{ row.text }}{% if row.since %} {{ row.since|panel_moment }}{% endif %}</span>{% endif %}
-    {% if row.item.renews %}<span class="order-queue-time" data-renews>{% translate "تمدید" %} {% translate "سفارش" %} {{ row.item.renews.order.order_number|panel_digits }}{% if row.item.renews.expires_at %}، {% translate "پایان اشتراک" %}: {{ row.item.renews.expires_at|panel_jalali }}{% endif %}</span>{% endif %}
-    {% if row.cancel_on %}<span class="order-queue-time" data-clock="{% if row.stale %}overdue{% else %}neutral{% endif %}">{% translate "لغو خودکار" %}: {{ row.cancel_on|panel_jalali }}</span>{% endif %}
+    <span class="order-queue-product"><bdi>{{ line.product }}</bdi> <span><bdi>{{ line.plan }}</bdi></span></span>
+    <span class="order-queue-now">{% include "admin/orders/_state.html" with line=line only %}
+    {% if line.item.renews %}<span class="order-queue-time" data-renews>{% translate "تمدید" %} {% translate "سفارش" %} {{ line.item.renews.order.order_number|panel_digits }}{% if line.item.renews.expires_at %}، {% translate "پایان اشتراک" %}: {{ line.item.renews.expires_at|panel_jalali }}{% endif %}</span>{% endif %}</span>
   </li>
 {% endfor %}
 </ul>
+{% if view.elsewhere %}<p class="order-queue-other">{% translate "محصول دیگر این سفارش" %}: <bdi>{{ view.elsewhere.product }}</bdi>، <span data-tone="{{ view.elsewhere.tone }}">{{ view.elsewhere.label }}</span></p>{% endif %}

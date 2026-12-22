@@ -8,17 +8,18 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.db.models import DateTimeField, Model, PositiveSmallIntegerField, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
-from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.core.email_log import fingerprint
-from apps.core.formatting import panel_decimal, panel_jalali, panel_moment, to_panel_digits
+from apps.core.formatting import panel_decimal, panel_moment, to_panel_digits
 from apps.core.models import MailAttempt, SmsAttempt
 from apps.core.sms_log import normalize_mobile, phone_fingerprint
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
+# An empty cell of a wide table; on a phone, where each value names itself, it is left out.
+NOTHING = format_html('<span class="is-nothing">{}</span>', "—")
 
 
 def detail_fields(model: type[Model], labels: dict[str, Any]) -> tuple[Any, ...]:
@@ -53,6 +54,7 @@ class MailAttemptAdmin(ModelAdmin):
     list_filter = ("status", "template")
     search_fields = ("recipient_hash",)
     palette_private = True
+    empty_text = _("هر ایمیلی که فروشگاه بفرستد، با نتیجه‌ی ارسالش اینجا ثبت می‌شود.")
     # The recipient's fingerprint and the raw exception class stay stored for debugging; an
     # admin can neither read nor act on them.
     fields = readonly_fields = tuple(
@@ -81,15 +83,11 @@ class MailAttemptAdmin(ModelAdmin):
 
     @admin.display(description=_("زمان درخواست"), ordering="created_at")
     def requested_at(self, obj: MailAttempt) -> str:
-        return format_html(
-            "{}<br><bdi>{}</bdi>",
-            panel_jalali(obj.created_at),
-            to_panel_digits(timezone.localtime(obj.created_at).strftime("%H:%M:%S")),
-        )
+        return panel_moment(obj.created_at, seconds=True)
 
     @admin.display(description=_("کد پاسخ SMTP"), ordering="smtp_code")
     def smtp_shown(self, obj: MailAttempt) -> str:
-        return "—" if obj.smtp_code is None else to_panel_digits(obj.smtp_code)
+        return NOTHING if obj.smtp_code is None else to_panel_digits(obj.smtp_code)
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
@@ -139,6 +137,7 @@ class SmsAttemptAdmin(ModelAdmin):
     list_filter = ("status", "delivery_state", "kind", "mode")
     search_fields = ("recipient_hash",)
     palette_private = True
+    empty_text = _("هر پیامکی که فروشگاه بفرستد، با نتیجه‌ی ارسالش اینجا ثبت می‌شود.")
     fields = readonly_fields = (
         "id_shown",
         "kind",
@@ -193,7 +192,7 @@ class SmsAttemptAdmin(ModelAdmin):
     @admin.display(description=_("وضعیت تحویل"), ordering="delivery_state")
     def delivery_pill(self, obj: SmsAttempt) -> str:
         if obj.delivery_state is None:
-            return "—"
+            return NOTHING
         tones: dict[int, str] = {
             SmsAttempt.DeliveryState.DELIVERED: "done",
             SmsAttempt.DeliveryState.PROCESSING: "progress",
@@ -212,11 +211,7 @@ class SmsAttemptAdmin(ModelAdmin):
 
     @admin.display(description=_("زمان درخواست"), ordering="created_at")
     def requested_at(self, obj: SmsAttempt) -> str:
-        return format_html(
-            "{}<br><bdi>{}</bdi>",
-            panel_jalali(obj.created_at),
-            to_panel_digits(timezone.localtime(obj.created_at).strftime("%H:%M:%S")),
-        )
+        return panel_moment(obj.created_at, seconds=True)
 
     @admin.display(description=_("هزینه (اعتبار)"), ordering="cost")
     def cost_shown(self, obj: SmsAttempt) -> str:
@@ -224,7 +219,7 @@ class SmsAttemptAdmin(ModelAdmin):
 
     @admin.display(description=_("کد پاسخ HTTP"), ordering="http_status")
     def http_shown(self, obj: SmsAttempt) -> str:
-        return "—" if obj.http_status is None else to_panel_digits(obj.http_status)
+        return NOTHING if obj.http_status is None else to_panel_digits(obj.http_status)
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

@@ -158,10 +158,7 @@ def test_snapshot_retains_adds_deletes_and_reorders_rows_without_saving(
     data = form_of(client, reverse("admin:catalog_product_change", args=[obj.pk]))
     data["specs-1-DELETE"] = "on"
     data["specs-0-sort_order"] = "4"
-    # Use an existing empty extra row for the new specification.
-    data.update(
-        {"specs-2-title": "New spec", "specs-2-value": "Unsaved value", "specs-2-sort_order": "3"}
-    )
+    add_row(data, "specs", title="New spec", value="Unsaved value", sort_order="3")
     prefix = add_row(data, "sections", kind="free", title="New content", body="New text")
     response = client.post(reverse("admin:catalog_product_preview", args=[obj.pk]), data)
     assert response.status_code == 200, response.content.decode()

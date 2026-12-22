@@ -1,0 +1,18 @@
+{% load admin_urls i18n %}
+{% comment %}
+An empty list has two different reasons, and they need different next steps: nothing has been
+recorded yet, or a search or a filter hides what is there. Unfold says "no results, reset your
+filters" for both. A list may explain what will appear in it with `empty_text`.
+{% endcomment %}
+{% url cl.opts|admin_urlname:"add" as add_url %}
+<div class="list-empty"{% if cl.search_fields or cl.has_filters %} data-joined{% endif %}>
+{% if cl.query or cl.has_active_filters or cl.get_filters_params %}
+<h2>{% translate "No results found" %}</h2>
+<p>{% translate "موردی با این جستجو یا فیلتر در فهرست نیست." %}</p>
+<p><a class="order-input-action" href="?{% if is_popup %}_popup=1{% endif %}">{% translate "حذف جستجو و فیلتر" %}</a></p>
+{% else %}
+<h2>{% translate "هنوز موردی ثبت نشده است" %}</h2>
+{% if cl.model_admin.empty_text %}<p>{{ cl.model_admin.empty_text }}</p>{% endif %}
+{% if has_add_permission and add_url %}<p><a class="order-input-action order-input-primary" href="{% add_preserved_filters add_url is_popup to_field %}">{% blocktranslate with name=cl.opts.verbose_name %}Add {{ name }}{% endblocktranslate %}</a></p>{% endif %}
+{% endif %}
+</div>

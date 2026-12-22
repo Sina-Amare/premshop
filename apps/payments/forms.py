@@ -129,6 +129,9 @@ class RefundTransferForm(ManualPaymentForm):
             for row in refunds
             if self.is_bound or row.status == Refund.Status.OWED
         ]
+        if len(self.fields["refund_ids"].choices) == 1:  # type: ignore[attr-defined]
+            # One transfer to record needs no choosing; the amount is still typed as a check.
+            self.initial["refund_ids"] = [self.fields["refund_ids"].choices[0][0]]  # type: ignore[attr-defined]
         now = timezone.localtime(timezone.now(), TEHRAN)
         self.initial.update(
             bank_date=panel_jalali(now, with_month_name=False), bank_time=now.strftime("%H:%M:%S")

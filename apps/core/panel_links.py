@@ -46,3 +46,20 @@ def with_return_to(url: str, return_to: str) -> str:
 def read_return_to(request: HttpRequest) -> str:
     """The checked ``return_to`` of this request, or an empty string."""
     return safe_panel_path(request.POST.get(RETURN_PARAM) or request.GET.get(RETURN_PARAM))
+
+
+def page_address(request: HttpRequest, *, anchor: str = "") -> str:
+    """This page's own address, for a page that has to lead back to it.
+
+    Its filters stay. Its own way back stays too, but only one step of it: two pages
+    that link to each other would otherwise wrap each address in the next one until it
+    was too long to read back.
+    """
+    params = [
+        pair
+        for pair in parse_qsl(request.GET.urlencode(), keep_blank_values=True)
+        if pair[0] != RETURN_PARAM
+    ]
+    address = f"{request.path}?{urlencode(params)}" if params else request.path
+    way_back = with_return_to(read_return_to(request), "")
+    return with_return_to(address, way_back) + (f"#{anchor}" if anchor else "")

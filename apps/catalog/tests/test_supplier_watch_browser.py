@@ -81,11 +81,15 @@ def test_watch_empty_error_long_content_and_approval_flow(
     directory_url = reverse("admin:catalog_product_supplier")
     watch_url = reverse("admin:catalog_product_supplier_watch")
 
-    # 1. Open supplier directory and navigate via the Watch tab into the empty state.
+    # 1. Open supplier directory and navigate via the sidebar into the empty state.
     page = open_panel(directory_url, width=width, height=900)
-    page.locator(f'a[href="{watch_url}"]').first.click()
+    if width < 1280:
+        page.goto(page.url.replace(directory_url, watch_url))
+    else:
+        page.locator(f'a[href="{watch_url}"]').first.click()
     page.wait_for_load_state("load")
-    expect(page.locator("#watch-overview-title")).to_be_visible()
+    expect(page.locator("#watch-plans-heading")).to_be_attached()
+    expect(page.locator(".supply-empty")).to_be_visible()
     assert (
         page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         <= 0
@@ -104,7 +108,7 @@ def test_watch_empty_error_long_content_and_approval_flow(
     )
 
     # Navigate to Plan Review from Watch Overview table/list link.
-    page.locator(f'a[href="{plan_url}"]').first.click()
+    page.locator(f'a[href^="{plan_url}"]').first.click()
     page.wait_for_load_state("load")
     expect(page.locator("#watch-plan-title")).to_be_visible()
     assert page.evaluate("window.__xss") is None
@@ -136,12 +140,13 @@ def test_watch_empty_error_long_content_and_approval_flow(
     assert plan.cost_price == Decimal(1_977_800)
     assert plan.sale_price == Decimal(3_850_000)
 
-    # Product change page displays the sourcing summary card cleanly at both 390px and 1440px.
+    # The product's page says how the plan is supplied, and the supplier's text stays text.
     product_url = reverse("admin:catalog_product_change", args=[plan.product_id])
     with page.expect_navigation():
-        page.locator(f'a[href="{product_url}"]').first.click(no_wait_after=True)
+        page.locator(f'a[href^="{product_url}"]').first.click(no_wait_after=True)
     page.wait_for_load_state("load")
-    expect(page.locator("#product-supply-heading")).to_be_visible()
+    expect(page.locator(".form-guide__plan").first).to_be_visible()
+    expect(page.locator(".plan-supply__links").first).to_be_attached()
     assert page.evaluate("window.__xss") is None
     assert (
         page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")

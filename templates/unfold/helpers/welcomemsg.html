@@ -25,7 +25,7 @@ model's own plural name, which the model's crumb already shows.
     <h1 class="overflow-hidden leading-5 text-important flex items-center whitespace-nowrap xl:text-base">
         {% header_title %}
 
-        {% if opts and title and title != opts.verbose_name_plural and not cl and not adminform and not original and not object %}
+        {% if opts and title and title != opts.verbose_name_plural and not cl and not original and not object and not adminform or add and title and opts %}
             <span class="material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
             <span class="align-middle inline-block leading-5 min-w-0 truncate tracking-tight">{{ title }}</span>
         {% endif %}

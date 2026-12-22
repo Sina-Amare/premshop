@@ -1,18 +1,15 @@
-{% load admin_urls i18n unfold %}
-{% comment %}Unfold's back link, with the arrow pointing back in RTL and a name for screen readers.{% endcomment %}
+{% load i18n panel_way %}
+{% comment %}
+Unfold's back link, with the arrow pointing back in RTL and a name for screen readers. It
+leads one step back (`way_back`): from a form to the page that opened it, or to the list with
+its filters still on; from an object's history or its delete page to that object.
+{% endcomment %}
 {% get_current_language_bidi as bidi %}
 
 {% if show_back_button %}
-    {% if object %}
-        {% admin_object_app_url object "changelist" as changelist_url %}
-
-        <a href="{% url changelist_url %}" class="block h-[18px] mr-3" title="{% trans "Go back" %}" aria-label="{% trans "Go back" %}">
-            <span class="material-symbols-outlined" aria-hidden="true">{% if bidi %}arrow_forward{% else %}arrow_back{% endif %}</span>
-        </a>
-    {% elif opts and adminform %}
-        {% url opts|admin_urlname:'changelist' as changelist_url %}
-
-        <a href="{% add_preserved_filters changelist_url %}" class="block h-[18px] mr-3" title="{% trans "Go back" %}" aria-label="{% trans "Go back" %}">
+    {% way_back as back %}
+    {% if back.url %}
+        <a href="{{ back.url }}" class="block h-[18px] mr-3" title="{{ back.label }}" aria-label="{{ back.label }}">
             <span class="material-symbols-outlined" aria-hidden="true">{% if bidi %}arrow_forward{% else %}arrow_back{% endif %}</span>
         </a>
     {% endif %}

@@ -1,0 +1,30 @@
+{% load i18n fa %}
+{% comment %}
+The items behind the facts, up to eight of each, so one of them opens without a list in between.
+A list with nothing in it is left out.
+{% endcomment %}
+{% if attention.sold_out or attention.ending or attention.drafts %}
+<div class="panel-attention">
+  {% if attention.sold_out %}<section aria-labelledby="home-sold-out-title">
+    <header class="home-list__head">
+      <h2 id="home-sold-out-title">{% translate "پلن‌های ناموجود" %}</h2>
+      {% if attention.sold_out_total > attention.sold_out|length %}<a href="{% url 'admin:catalog_plan_changelist' %}?public_stock=out">{% blocktranslate with total=attention.sold_out_total|panel_digits %}مشاهده‌ی همه‌ی {{ total }} مورد{% endblocktranslate %}</a>{% endif %}
+    </header>
+    <ul class="home-list">{% for plan in attention.sold_out %}<li><a href="{% url 'admin:catalog_plan_change' plan.pk %}"><bdi>{{ plan.product.name }}</bdi>{% translate "،" %} <bdi>{{ plan.title }}</bdi></a></li>{% endfor %}</ul>
+  </section>{% endif %}
+  {% if attention.ending %}<section aria-labelledby="home-ending-title">
+    <header class="home-list__head">
+      <h2 id="home-ending-title">{% translate "قیمت‌های تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شوند" %}</h2>
+      {% if attention.ending_total > attention.ending|length %}<a href="{% url 'admin:catalog_plan_changelist' %}?promo=ending">{% blocktranslate with total=attention.ending_total|panel_digits %}مشاهده‌ی همه‌ی {{ total }} مورد{% endblocktranslate %}</a>{% endif %}
+    </header>
+    <ul class="home-list home-list--single">{% for plan in attention.ending %}<li><a href="{% url 'admin:catalog_plan_change' plan.pk %}"><bdi>{{ plan.product.name }}</bdi>{% translate "،" %} <bdi>{{ plan.title }}</bdi></a><span>{{ plan.promo_ends_at|panel_when }}</span></li>{% endfor %}</ul>
+  </section>{% endif %}
+  {% if attention.drafts %}<section aria-labelledby="home-drafts-title">
+    <header class="home-list__head">
+      <h2 id="home-drafts-title">{% translate "پیش‌نویس‌ها" %}</h2>
+      {% if attention.drafts_total > attention.drafts|length %}<a href="{% url 'admin:catalog_product_changelist' %}?status__exact=draft">{% blocktranslate with total=attention.drafts_total|panel_digits %}مشاهده‌ی همه‌ی {{ total }} پیش‌نویس{% endblocktranslate %}</a>{% endif %}
+    </header>
+    <ul class="home-list">{% for product in attention.drafts %}<li><a href="{% url 'admin:catalog_product_change' product.pk %}"><bdi>{{ product.name }}</bdi></a></li>{% endfor %}</ul>
+  </section>{% endif %}
+</div>
+{% endif %}

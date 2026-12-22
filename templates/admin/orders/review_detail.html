@@ -1,37 +1,20 @@
 {% extends "admin/base_site.html" %}
 {% load fa i18n %}
-{% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
 {% block content %}
-<section class="order-history review-detail" aria-labelledby="review-product">
-  <header>
-    <h2 id="review-product"><bdi>{{ review.order_item.plan.product.name }}</bdi></h2>
-    <p>{{ review.rating|panel_digits }} {% translate "از" %} {{ 5|panel_digits }}</p>
-    <p><time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|panel_jalali }}</time></p>
-    <p class="panel-pill" data-tone="{% if review.status == 'pending' %}attention{% elif review.status == 'published' %}done{% else %}closed{% endif %}">{{ review.get_status_display }}</p>
-  </header>
-  {% if review.text %}<p class="review-copy">{{ review.text|bdi }}</p>{% endif %}
-  {% if can_moderate and review.status != "hidden" %}
-    <div class="review-actions">
-      {% if review.status == 'pending' %}
-        <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
-          {% csrf_token %}
-          <input type="hidden" name="expected_status" value="{{ review.status }}">
-          <button type="submit" name="decision" value="publish" class="order-input-action order-input-primary">{% translate "انتشار نظر" %}</button>
-        </form>
-      {% endif %}
-      <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
-        {% csrf_token %}
-        <input type="hidden" name="expected_status" value="{{ review.status }}">
-        <label for="review-hide-reason">{% translate "دلیل پنهان کردن نظر" %}</label>
-        <select id="review-hide-reason" name="reason" required>
-          <option value="">—</option>
-          {% for value, label in hide_reasons %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-        </select>
-        <p class="delivery-help">{% translate "نظر پنهان‌شده دوباره منتشر نمی‌شود." %}</p>
-        <button data-danger type="submit" name="decision" value="hide" class="order-input-action">{% translate "پنهان کردن نظر" %}</button>
-      </form>
-    </div>
-  {% endif %}
-  <a class="order-input-action" href="{% url 'admin:orders_review_history' review.pk %}">{% translate "تاریخچه‌ی تغییرات" %}</a>
+<div class="order-page">
+<nav class="order-page__ways" aria-label="{% translate 'مسیر برگشت' %}">
+  <a href="{{ list_url }}">{% translate "بازگشت به فهرست نظرها" %}</a>
+  <a href="{% url 'admin:orders_review_history' review.pk %}">{% translate "تاریخچه‌ی تغییرات" %}</a>
+</nav>
+<section class="review-detail" aria-labelledby="review-product">
+  <p class="order-now__state"><span class="panel-pill" data-tone="{% if review.status == 'pending' %}attention{% elif review.status == 'published' %}done{% else %}closed{% endif %}">{{ review.get_status_display }}</span>
+  <span class="review-rating">{{ review.rating|panel_digits }} {% translate "از" %} {{ 5|panel_digits }}</span>
+  <time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|panel_jalali }}</time></p>
+  <h2 id="review-product"><bdi>{{ review.order_item.plan.product.name }}</bdi></h2>
+  {% if review.text %}<p class="review-copy">{{ review.text|bdi }}</p>{% else %}<p class="review-copy" data-empty>{% translate "مشتری فقط امتیاز داده و متنی ننوشته است." %}</p>{% endif %}
+  {% if can_moderate and review.status != "hidden" %}{% include "admin/orders/_review_actions.html" with primary=True %}
+  {% elif review.status == "hidden" %}<p class="delivery-help">{% translate "نظر پنهان‌شده دوباره منتشر نمی‌شود." %}</p>{% endif %}
 </section>
+</div>
 {% endblock %}

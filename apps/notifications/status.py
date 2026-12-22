@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.models import User
-from apps.core import sms_log
+from apps.core import quota_notices, sms_log
 from apps.core import tasks as core_tasks
 from apps.core.models import MailAttempt, MailCycleReading, SmsAttempt, SmsCreditReading
 from apps.notifications.models import Notification
@@ -237,6 +237,11 @@ def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _near(used: Any, limit: Any) -> bool:
+    """Whether this one count is what the quota warning is about, by the warning's own 80%."""
+    return isinstance(used, int) and isinstance(limit, int) and used >= limit * 0.8
+
+
 def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
     counts = MailAttempt.objects.filter(created_at__gte=start).aggregate(
         total=Count("id"),
@@ -276,9 +281,12 @@ def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         "quota": quota,
         "health_tone": health_tone,
         "health_label": health_label,
+        "lines": quota_notices.mail_lines(quota),
         "readings": _email_readings(quota),
         "provider_remaining": provider_remaining,
         "shop_monthly_remaining": shop_monthly_remaining,
+        "daily_near": _near(quota.get("daily"), quota.get("daily_limit")),
+        "monthly_near": _near(shop_monthly, monthly_limit),
         "period_counts": counts,
         "recent": recent,
     }
@@ -345,6 +353,7 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         "quota": quota,
         "health_tone": health_tone,
         "health_label": health_label,
+        "lines": quota_notices.sms_lines(quota),
         "readings": _sms_readings(quota),
         "login_mode_label": mode_labels.get(quota.get("login_mode", ""), _("نامشخص")),
         "delivery_mode_label": mode_labels.get(quota.get("delivery_mode", ""), _("نامشخص")),

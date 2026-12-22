@@ -802,3 +802,35 @@ def test_older_in_flight_poll_finishing_after_click_does_not_clear_waiting_state
 
     while HUEY.dequeue() is not None:
         pass
+
+
+def test_the_figures_name_what_is_used_up_and_when_it_frees_up(client, settings):
+    """Colour marks the figure that is the problem, never the healthy one beside it."""
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-02"
+    settings.EMAIL_QUOTA_STARTING_USAGE = 1000
+    owner = User.objects.create_superuser("figures-owner@example.test")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    with travel(NOW, tick=False):
+        response = client.get(reverse("admin:notifications_messaging_status"))
+    section = response.content.decode().split('data-section="email"', 1)[1]
+    section = section.split('data-section="sms"', 1)[0]
+    figures = section.split('<dl class="figure-list">', 1)[1].split("</dl>", 1)[0].split("<div")
+    daily = next(row for row in figures if "۲۴ ساعت گذشته" in row)
+    monthly = next(row for row in figures if "ماه جاری" in row)
+    assert 'data-tone="problem"' in monthly and "باقی‌مانده: ۰" in monthly
+    assert "data-tone" not in daily
+    assert "سهمیه‌ی ماه بعد از" in section
+    assert "سهمیه‌ی ایمیل تمام شده است" in section
+
+
+def test_the_recent_rows_wait_behind_their_own_line(client):
+    owner = User.objects.create_superuser("recent-owner@example.test")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+    assert '<details class="status-fold">' not in client.get(url).content.decode()
+    MailAttempt.objects.create(
+        template="password_reset", recipient_hash="a" * 64, status=MailAttempt.Status.ACCEPTED
+    )
+    body = client.get(url).content.decode()
+    fold = body.split('<details class="status-fold">', 1)[1].split("</details>", 1)[0]
+    assert "آخرین گزارش‌های ایمیل" in fold and "کد بازیابی رمز عبور" in fold

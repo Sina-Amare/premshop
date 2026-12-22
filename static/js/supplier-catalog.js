@@ -67,31 +67,41 @@ document.addEventListener('DOMContentLoaded', () => {
   const rateInput = document.getElementById('supplier-usdt-rate');
   const rateHint = document.querySelector('[data-rate-status]');
   const rateServerError = document.querySelector('[data-rate-server-error]');
-  const defaultHint = i18n.rateHint || (rateHint ? rateHint.textContent : '');
+  const defaultHint = rateHint ? rateHint.textContent : '';
 
   if (rateInput) {
+    // Profit and loss follow the rate being typed, so they never argue with the estimate above.
+    const syncMargins = (rate) => {
+      for (const node of document.querySelectorAll('[data-supplier-margin]')) {
+        const cost = rate === null ? null : estimateTomanBigInt(node.dataset.usdPrice, rate);
+        node.hidden = cost === null;
+        if (cost === null) continue;
+        const margin = BigInt(node.dataset.planPrice || '0') - cost;
+        const isLoss = margin < 0n;
+        node.dataset.tone = isLoss ? 'problem' : 'done';
+        node.textContent =
+          `${isLoss ? i18n.loss : i18n.profit} ${formatPanelNumber(isLoss ? -margin : margin)} ${i18n.currency || ''}`.trim();
+      }
+    };
     const syncEstimates = () => {
       if (rateServerError) rateServerError.hidden = true;
       const estimateNodes = document.querySelectorAll('[data-supplier-estimate]');
       const parsed = parseRateInput(rateInput.value);
-      if (parsed.state === 'invalid') {
-        rateInput.setAttribute('aria-invalid', 'true');
-        if (rateHint) rateHint.textContent = i18n.invalidRate || '';
-        for (const node of estimateNodes) {
-          node.textContent = i18n.invalidRate || '';
-        }
-        return;
+      syncMargins(parsed.state === 'valid' ? parsed.value : null);
+      const invalid = parsed.state === 'invalid';
+      if (invalid) rateInput.setAttribute('aria-invalid', 'true');
+      else rateInput.removeAttribute('aria-invalid');
+      if (rateHint) {
+        rateHint.textContent = invalid ? i18n.invalidRate || '' : defaultHint;
+        rateHint.dataset.tone = invalid ? 'problem' : '';
       }
-      rateInput.removeAttribute('aria-invalid');
-      if (rateHint) rateHint.textContent = defaultHint;
-      if (parsed.state === 'empty') {
-        for (const node of estimateNodes) {
-          node.textContent = i18n.unset || '';
-        }
-        return;
-      }
+      // The field says what is wrong with the rate once; fifty rows need not repeat it.
       for (const node of estimateNodes) {
-        const est = estimateTomanBigInt(node.dataset.usdPrice, parsed.value);
+        const est =
+          parsed.state === 'valid'
+            ? estimateTomanBigInt(node.dataset.usdPrice, parsed.value)
+            : null;
+        node.hidden = est === null;
         if (est === null) continue;
         node.textContent = `${formatPanelNumber(est)} ${i18n.currency || ''}`.trim();
       }
@@ -167,7 +177,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const waitNote = document.querySelector('[data-supplier-wait-note]');
   const waitTimers = new WeakMap();
   const clearWaitMessaging = (btn, prevReason) => {
-    const scope = btn.closest('[data-dir-item], [data-dir-row]');
+    const scope = btn.closest('[data-dir-row]');
     if (!scope) return;
     const feedback = scope.querySelector('[data-supplier-feedback]');
     if (feedback) {
@@ -470,25 +480,23 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const opt of options) {
       if (opt.checkbox) opt.checkbox.addEventListener('change', syncCount);
     }
+    // Removing a supplier's filter above the list unticks its box without a change event.
+    document.addEventListener('supply:filters', syncCount);
   }
 
-  // Instant client-side search, status filter, sort, Cards/Table view toggle, and in-place retry on Directory.
+  // The directory: search, state and order without a new page, and a refresh inside one row.
   const dirRoot = document.querySelector('[data-supplier-directory]');
   if (dirRoot) {
     const dirTotal = Number.parseInt(dirRoot.dataset.dirTotal || '0', 10) || 0;
-    const statusBtns = [...dirRoot.querySelectorAll('[data-dir-status]')];
-    const statusTriggers = [...dirRoot.querySelectorAll('[data-dir-status-trigger]')];
-    const attentionTile = dirRoot.querySelector('[data-attention-tile]');
+    const statusLinks = [...dirRoot.querySelectorAll('[data-dir-status]')];
+    const dirForm = dirRoot.querySelector('[data-dir-form]');
     const dirSearch = dirRoot.querySelector('[data-dir-search]');
     const dirSort = dirRoot.querySelector('[data-dir-sort]');
-    const viewBtns = [...dirRoot.querySelectorAll('[data-dir-view]')];
-    const cardsWrap = dirRoot.querySelector('[data-dir-cards]');
     const tableWrap = dirRoot.querySelector('[data-dir-table-wrap]');
     const tbody = dirRoot.querySelector('[data-dir-tbody]');
     const dirCountNode = dirRoot.querySelector('[data-dir-results-count]');
     const dirEmptyNode = dirRoot.querySelector('[data-dir-empty]');
-    const dirResetBtn = dirRoot.querySelector('[data-dir-reset]');
-    const dirToolbar = dirRoot.querySelector('.supplier-dir-toolbar');
+    const dirResetLink = dirRoot.querySelector('[data-dir-reset]');
     let statusUrl = dirRoot.dataset.statusUrl || '';
 
     const extractEntry = (el) => ({
@@ -499,22 +507,17 @@ document.addEventListener('DOMContentLoaded', () => {
       items: Number.parseInt(el.dataset.items || '0', 10) || 0,
       fetched: Number.parseInt(el.dataset.fetched || '0', 10) || 0,
       nameKey: foldForMatch(el.dataset.name || ''),
-      hasError: el.dataset.error === '1' ? 1 : 0,
       order: Number.parseInt(el.dataset.order || '0', 10) || 0,
     });
 
-    const cardEntries = [...dirRoot.querySelectorAll('[data-dir-item]')].map(extractEntry);
     const rowEntries = [...dirRoot.querySelectorAll('[data-dir-row]')].map(extractEntry);
     const entriesByKey = new Map();
-    for (const entry of [...cardEntries, ...rowEntries]) {
-      if (!entry.key) continue;
-      if (!entriesByKey.has(entry.key)) entriesByKey.set(entry.key, []);
-      entriesByKey.get(entry.key).push(entry);
-    }
+    for (const entry of rowEntries) entriesByKey.set(entry.key, [entry]);
 
-    const VIEW_STORAGE_KEY = 'premshop_supplier_dir_view';
+    // The same order as `_directory_rows` in supplier_admin.py.
+    const STATUS_RANKS = { attention: 0, stale: 1, fresh: 2, manual: 3 };
     const ALLOWED_STATUSES = new Set(['all', 'fresh', 'attention', 'stale', 'manual']);
-    const ALLOWED_SORTS = new Set(['default', 'items_desc', 'recent', 'name', 'errors_first']);
+    const ALLOWED_SORTS = new Set(['default', 'items_desc', 'recent', 'name']);
     const initialStatus = ALLOWED_STATUSES.has(dirRoot.dataset.initialStatus || '')
       ? dirRoot.dataset.initialStatus
       : 'all';
@@ -525,14 +528,7 @@ document.addEventListener('DOMContentLoaded', () => {
       status: initialStatus,
       q: dirRoot.dataset.initialQ || (dirSearch ? dirSearch.value : ''),
       sort: initialSort,
-      view: 'cards',
     };
-    try {
-      const savedView = window.localStorage.getItem(VIEW_STORAGE_KEY);
-      if (savedView === 'table' || savedView === 'cards') dirState.view = savedView;
-    } catch {
-      // Ignore storage restrictions.
-    }
     const pinnedVisibleKeys = new Set();
 
     const syncDirUrlAndNextInputs = () => {
@@ -561,6 +557,12 @@ document.addEventListener('DOMContentLoaded', () => {
       for (const nextInput of dirRoot.querySelectorAll('form.supplier-refresh-form input[name="next"]')) {
         nextInput.value = nextUrl;
       }
+      for (const link of statusLinks) {
+        const target = new URL(url);
+        if (link.dataset.dirStatus === 'all') target.searchParams.delete('status');
+        else target.searchParams.set('status', link.dataset.dirStatus);
+        link.href = `${target.pathname}${target.search}`;
+      }
     };
 
     const compareDirEntries = (a, b, mode) => {
@@ -570,64 +572,42 @@ document.addEventListener('DOMContentLoaded', () => {
         const cmp = compareCodePoints(a.nameKey, b.nameKey);
         if (cmp !== 0) return cmp;
       }
-      if (mode === 'errors_first' && a.hasError !== b.hasError) return b.hasError - a.hasError;
+      if (mode === 'default' && a.status !== b.status) {
+        return STATUS_RANKS[a.status] - STATUS_RANKS[b.status];
+      }
       return a.order - b.order;
     };
 
-    const syncDirView = () => {
-      const isTable = dirState.view === 'table';
-      for (const btn of viewBtns) {
-        btn.setAttribute('aria-pressed', String(btn.dataset.dirView === dirState.view));
-      }
-      if (cardsWrap && tableWrap) {
-        const hasVisible = cardEntries.some((entry) => !entry.el.hidden);
-        cardsWrap.hidden = isTable || !hasVisible;
-        tableWrap.hidden = !isTable || !hasVisible;
-      }
-    };
-
-    let lastAppliedDirSort = 'default';
+    // The server has already sorted the rows it sent.
+    let lastAppliedDirSort = initialSort;
 
     const applyDirFilters = ({ syncUrl = true } = {}) => {
       const needle = foldForMatch(dirState.q.trim());
       const sortChanged = dirState.sort !== lastAppliedDirSort;
-      const filterAndOrder = (entries, parent) => {
-        const visible = [];
-        for (const entry of entries) {
-          const okStatus =
-            dirState.status === 'all' ||
-            entry.status === dirState.status ||
-            pinnedVisibleKeys.has(entry.key);
-          const okSearch = !needle || entry.blob.includes(needle);
-          const nextHidden = !(okStatus && okSearch);
-          if (entry.el.hidden !== nextHidden) entry.el.hidden = nextHidden;
-          if (!nextHidden) visible.push(entry);
-        }
-        if (sortChanged && parent) {
-          const ordered = [...entries].sort((a, b) => compareDirEntries(a, b, dirState.sort));
-          const frag = document.createDocumentFragment();
-          for (const entry of ordered) frag.appendChild(entry.el);
-          parent.appendChild(frag);
-        }
-        return visible.length;
-      };
-
-      const shown = filterAndOrder(cardEntries, cardsWrap);
-      filterAndOrder(rowEntries, tbody);
+      let shown = 0;
+      for (const entry of rowEntries) {
+        const okStatus =
+          dirState.status === 'all' ||
+          entry.status === dirState.status ||
+          pinnedVisibleKeys.has(entry.key);
+        const okSearch = !needle || entry.blob.includes(needle);
+        entry.el.hidden = !(okStatus && okSearch);
+        if (!entry.el.hidden) shown += 1;
+      }
+      if (sortChanged && tbody) {
+        const ordered = [...rowEntries].sort((a, b) => compareDirEntries(a, b, dirState.sort));
+        const frag = document.createDocumentFragment();
+        for (const entry of ordered) frag.appendChild(entry.el);
+        tbody.appendChild(frag);
+      }
       lastAppliedDirSort = dirState.sort;
 
-      for (const btn of statusBtns) {
-        if (btn.dataset.dirStatus === dirState.status) {
-          btn.setAttribute('aria-current', 'true');
+      for (const link of statusLinks) {
+        if (link.dataset.dirStatus === dirState.status) {
+          link.setAttribute('aria-current', 'page');
         } else {
-          btn.removeAttribute('aria-current');
+          link.removeAttribute('aria-current');
         }
-      }
-      for (const trigger of statusTriggers) {
-        trigger.setAttribute(
-          'aria-pressed',
-          String(trigger.dataset.dirStatusTrigger === dirState.status),
-        );
       }
       if (dirCountNode && i18n.dirShowingPattern) {
         dirCountNode.textContent = i18n.dirShowingPattern
@@ -635,28 +615,29 @@ document.addEventListener('DOMContentLoaded', () => {
           .replace('%(total)s', formatPanelNumber(BigInt(dirTotal)));
       }
       if (dirEmptyNode) dirEmptyNode.hidden = shown > 0;
-      syncDirView();
+      if (tableWrap) tableWrap.hidden = shown === 0;
       if (syncUrl) syncDirUrlAndNextInputs();
     };
 
-    const setDirStatus = (nextStatus, { scroll = false } = {}) => {
-      pinnedVisibleKeys.clear();
-      dirState.status = ALLOWED_STATUSES.has(nextStatus) ? nextStatus : 'all';
-      applyDirFilters();
-      if (scroll && dirToolbar) {
-        dirToolbar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    };
+    // A press with a modifier key still opens the link's own address in a new tab.
+    const isPlainPress = (event) =>
+      event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
 
-    for (const btn of statusBtns) {
-      btn.addEventListener('click', () => {
-        setDirStatus(btn.dataset.dirStatus || 'all');
+    for (const link of statusLinks) {
+      link.addEventListener('click', (event) => {
+        if (!isPlainPress(event)) return;
+        event.preventDefault();
+        pinnedVisibleKeys.clear();
+        const nextStatus = link.dataset.dirStatus || 'all';
+        dirState.status = ALLOWED_STATUSES.has(nextStatus) ? nextStatus : 'all';
+        applyDirFilters();
       });
     }
-    for (const trigger of statusTriggers) {
-      trigger.addEventListener('click', () => {
-        setDirStatus(trigger.dataset.dirStatusTrigger || 'attention', { scroll: true });
-      });
+    if (dirForm) {
+      // Typing already filters, so the button is only for a page without this script.
+      dirForm.addEventListener('submit', (event) => event.preventDefault());
+      const submitBtn = dirForm.querySelector('[data-dir-submit]');
+      if (submitBtn) submitBtn.hidden = true;
     }
     if (dirSearch) {
       dirSearch.addEventListener('input', () => {
@@ -671,20 +652,10 @@ document.addEventListener('DOMContentLoaded', () => {
         applyDirFilters();
       });
     }
-    for (const btn of viewBtns) {
-      btn.addEventListener('click', () => {
-        const nextView = btn.dataset.dirView === 'table' ? 'table' : 'cards';
-        dirState.view = nextView;
-        try {
-          window.localStorage.setItem(VIEW_STORAGE_KEY, nextView);
-        } catch {
-          // Ignore storage restrictions.
-        }
-        syncDirView();
-      });
-    }
-    if (dirResetBtn) {
-      dirResetBtn.addEventListener('click', () => {
+    if (dirResetLink) {
+      dirResetLink.addEventListener('click', (event) => {
+        if (!isPlainPress(event)) return;
+        event.preventDefault();
         pinnedVisibleKeys.clear();
         dirState.status = 'all';
         dirState.q = '';
@@ -692,6 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (dirSearch) dirSearch.value = '';
         if (dirSort) dirSort.value = 'default';
         applyDirFilters();
+        if (dirSearch) dirSearch.focus();
       });
     }
     applyDirFilters({ syncUrl: false });
@@ -703,12 +675,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const key = node.dataset.overviewCount;
         if (!key || overview[key] === undefined || overview[key] === null) continue;
         node.textContent = formatPanelNumber(BigInt(overview[key]));
-      }
-      if (attentionTile && overview.attention_count !== undefined) {
-        const hasAttention = Number(overview.attention_count) > 0;
-        attentionTile.classList.toggle('supplier-stat-card--out', hasAttention);
-        const val = attentionTile.querySelector('[data-overview-count="attention_count"]');
-        if (val) val.classList.toggle('supplier-stat--out', hasAttention);
       }
       const bulkForm = dirRoot.querySelector('[data-dir-bulk-retry-form]');
       if (bulkForm && overview.failed_connected_count !== undefined) {
@@ -732,66 +698,26 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const renderSupplierWallet = (entry, sup) => {
+      const cell = entry.el.querySelector('[data-supplier-wallet-cell]');
+      if (!cell) return;
       const balance = String(sup.wallet_balance_display || '');
-      const hasWalletErr = Boolean(sup.wallet_error_code);
-      const updated = String(sup.wallet_balance_updated_at_display || '');
-      const walletRow = entry.el.querySelector('[data-supplier-wallet-row]');
-      const walletCell = entry.el.querySelector('[data-supplier-wallet-cell]');
-      if (!walletCell) return;
-      walletCell.textContent = '';
-      if (entry.el.matches('[data-dir-row]')) {
-        if (balance) {
-          const val = document.createElement('span');
-          val.textContent = balance;
-          walletCell.append(val);
-          if (hasWalletErr) {
-            walletCell.append(document.createTextNode(' '));
-            const pill = document.createElement('span');
-            pill.className = 'panel-pill';
-            pill.dataset.tone = 'attention';
-            pill.dir = 'rtl';
-            pill.textContent = i18n.walletFailedLabel || '';
-            walletCell.append(pill);
-          }
-        } else if (hasWalletErr) {
-          const pill = document.createElement('span');
-          pill.className = 'panel-pill';
-          pill.dataset.tone = 'attention';
-          pill.dir = 'rtl';
-          pill.textContent = i18n.walletUnavailableLabel || '';
-          walletCell.append(pill);
-        } else {
-          walletCell.textContent = '-';
-        }
-        return;
-      }
-      if (walletRow) walletRow.hidden = !balance && !hasWalletErr;
+      cell.textContent = '';
       if (balance) {
-        const val = document.createElement('span');
+        const val = document.createElement('bdi');
         val.dir = 'ltr';
         val.textContent = balance;
-        walletCell.append(val);
-        if (hasWalletErr) {
-          walletCell.append(document.createTextNode(' '));
-          const pill = document.createElement('span');
-          pill.className = 'panel-pill';
-          pill.dataset.tone = 'attention';
-          pill.textContent = i18n.walletFailedLabel || '';
-          walletCell.append(pill);
+        cell.append(val, document.createTextNode(' '));
+      }
+      if (sup.wallet_error_code || !balance) {
+        const note = document.createElement('span');
+        note.className = 'offer__minor';
+        if (sup.wallet_error_code) {
+          note.dataset.tone = 'attention';
+          note.textContent = (balance ? i18n.walletFailedLabel : i18n.walletUnavailableLabel) || '';
+        } else {
+          note.textContent = i18n.walletUnsetLabel || '';
         }
-        if (updated) {
-          walletCell.append(document.createTextNode(' '));
-          const when = document.createElement('span');
-          when.className = 'supplier-sold';
-          when.textContent = updated;
-          walletCell.append(when);
-        }
-      } else if (hasWalletErr) {
-        const pill = document.createElement('span');
-        pill.className = 'panel-pill';
-        pill.dataset.tone = 'attention';
-        pill.textContent = i18n.walletUnavailableLabel || '';
-        walletCell.append(pill);
+        cell.append(note);
       }
     };
 
@@ -802,11 +728,9 @@ document.addEventListener('DOMContentLoaded', () => {
       wrap.textContent = '';
       for (const chip of chips) {
         if (!chip || !chip.label) continue;
-        const pill = document.createElement('span');
-        pill.className = 'panel-pill';
-        pill.dataset.tone = chip.tone || 'neutral';
-        pill.textContent = chip.label;
-        wrap.append(pill);
+        const fact = document.createElement('li');
+        fact.textContent = chip.label;
+        wrap.append(fact);
       }
       wrap.hidden = chips.length === 0;
     };
@@ -834,11 +758,9 @@ document.addEventListener('DOMContentLoaded', () => {
         entry.status = sup.status_bucket || entry.status;
         entry.items = Number(sup.item_count || 0);
         entry.fetched = Number(sup.fetched_ts || 0);
-        entry.hasError = sup.has_error ? 1 : 0;
         entry.el.dataset.status = entry.status;
         entry.el.dataset.items = String(entry.items);
         entry.el.dataset.fetched = String(entry.fetched);
-        entry.el.dataset.error = entry.hasError ? '1' : '0';
 
         if (dirState.status === 'attention' && prevStatus === 'attention' && entry.status !== 'attention') {
           pinnedVisibleKeys.add(sup.key);
@@ -846,8 +768,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const freshPill = entry.el.querySelector('[data-supplier-freshness-pill]');
         if (freshPill) {
-          freshPill.textContent = sup.freshness_label || '';
-          freshPill.dataset.tone = sup.freshness_tone || 'neutral';
+          freshPill.textContent = sup.state_label || '';
+          freshPill.dataset.tone = sup.state_tone || 'neutral';
         }
 
         const jobPill = entry.el.querySelector('[data-supplier-job-pill]');
@@ -867,22 +789,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const itemsCell = entry.el.querySelector('[data-supplier-items-cell]');
         if (itemsCell) {
-          const itemStr = sup.item_count_display || formatPanelNumber(BigInt(entry.items));
-          const avail = Number(sup.available_count || 0);
-          const availStr = sup.available_count_display || formatPanelNumber(BigInt(avail));
-          if (entry.el.matches('[data-dir-row]')) {
-            itemsCell.textContent = '';
-            itemsCell.append(document.createTextNode(itemStr));
-            if (avail > 0) {
-              const span = document.createElement('span');
-              span.className = 'supplier-sold';
-              span.textContent = ` (${availStr})`;
-              itemsCell.append(span);
-            }
-          } else {
-            const availPart = avail > 0 ? ` (${availStr} ${i18n.availUnit || ''})` : '';
-            itemsCell.textContent = `${itemStr} ${i18n.itemUnit || ''}${availPart}`.trim();
-          }
+          itemsCell.textContent = entry.items
+            ? (i18n.offersPattern || '')
+                .replace('%(available)s', sup.available_count_display || '')
+                .replace('%(total)s', sup.item_count_display || '')
+            : i18n.noOffers || '';
         }
 
         const fetchedCell = entry.el.querySelector('[data-supplier-fetched-cell]');
@@ -905,10 +816,6 @@ document.addEventListener('DOMContentLoaded', () => {
           if (attemptWrap && attemptVal) {
             attemptVal.textContent = sup.last_attempted_display || '';
             attemptWrap.hidden = !sup.last_attempted_display;
-          }
-          const successVal = recoveryBox.querySelector('[data-supplier-last-success-val]');
-          if (successVal && sup.fetched_at_display) {
-            successVal.textContent = sup.fetched_at_display;
           }
           const hintNode = recoveryBox.querySelector('[data-supplier-next-hint]');
           if (hintNode) {
@@ -970,7 +877,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Seed active suppliers already running on initial page load (when not owned by a batch).
     if (!trackedBatch) {
-      for (const entry of cardEntries) {
+      for (const entry of rowEntries) {
         const pill = entry.el.querySelector('[data-supplier-job-pill]');
         if (pill && !pill.hidden && entry.key) {
           const initialJobId = Number.parseInt(entry.el.dataset.activeJobId || '0', 10) || 0;

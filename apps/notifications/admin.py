@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Subquery
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed, HttpResponseRedirect
 from django.template.defaultfilters import linebreaksbr
 from django.template.response import TemplateResponse
@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
-from apps.core.admin import detail_fields
+from apps.core.admin import NOTHING, detail_fields
 from apps.core.formatting import panel_moment, to_latin_digits, to_panel_digits
 from apps.notifications import status as messaging_status
 from apps.notifications.models import ConfirmationSweep, Notification
@@ -23,6 +23,22 @@ from apps.notifications.models import ConfirmationSweep, Notification
 class NotificationAdmin(ModelAdmin):
     search_fields = ("=order__order_number", "recipient")
     palette_private = True
+    empty_text = _(
+        "پیام‌های هر سفارش، مثل تأیید پرداخت و تحویل، پس از ثبت سفارش در این فهرست می‌آید."
+    )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Notification]:
+        # Every waiting email shows when the quota lets it go; reading that with the rows
+        # keeps the list at one query however many are waiting.
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                quota_wait_until=Subquery(
+                    ConfirmationSweep.objects.filter(pk=1).values("quota_wait_until")[:1]
+                )
+            )
+        )
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Notification], search_term: str
@@ -30,15 +46,14 @@ class NotificationAdmin(ModelAdmin):
         return super().get_search_results(request, queryset, to_latin_digits(search_term))
 
     list_display = (
-        "order",
+        "order_shown",
         "template_name",
         "channel",
-        "status_pill",
         "recipient",
+        "status_pill",
         "attempts_shown",
         "next_send",
-        "last_error_class",
-        "smtp_shown",
+        "error_shown",
     )
     list_filter = ("status", "channel", "template_name")
     # The dedupe key is plumbing, and the message is read as text, not as the HTML source it
@@ -73,6 +88,10 @@ class NotificationAdmin(ModelAdmin):
     actions = None
     list_select_related = ("order",)
 
+    @admin.display(description=_("سفارش"), ordering="order")
+    def order_shown(self, obj: Notification) -> str:
+        return f"{_('سفارش')} {to_panel_digits(obj.order.order_number)}"
+
     # The five status tones, as a plain column: the panel's CSS hides every `status_label`
     # column on a phone.
     @admin.display(description=_("وضعیت"), ordering="status")
@@ -95,21 +114,32 @@ class NotificationAdmin(ModelAdmin):
     def attempts_shown(self, obj: Notification) -> str:
         return to_panel_digits(obj.attempts)
 
+    # One column for what went wrong: the two codes are empty on every message that was sent.
     @admin.display(
-        description=Notification._meta.get_field("smtp_code").verbose_name, ordering="smtp_code"
+        description=Notification._meta.get_field("last_error_class").verbose_name,
+        ordering="last_error_class",
     )
-    def smtp_shown(self, obj: Notification) -> str:
-        return to_panel_digits(obj.smtp_code) if obj.smtp_code else "—"
+    def error_shown(self, obj: Notification) -> str:
+        if not obj.last_error_class and not obj.smtp_code:
+            return NOTHING
+        if not obj.smtp_code:
+            return format_html("<bdi>{}</bdi>", obj.last_error_class)
+        return format_html(
+            "<bdi>{}</bdi> <small>{}: <bdi>{}</bdi></small>",
+            obj.last_error_class,
+            Notification._meta.get_field("smtp_code").verbose_name,
+            to_panel_digits(obj.smtp_code),
+        )
 
     @admin.display(description=_("تلاش بعدی"))
     def next_send(self, obj: Notification) -> str:
         due = obj.next_attempt_at
         if obj.status == Notification.Status.PENDING and obj.channel == Notification.Channel.EMAIL:
-            sweep = ConfirmationSweep.objects.filter(pk=1).first()
-            if sweep and sweep.quota_wait_until and sweep.quota_wait_until > timezone.now():
-                due = max(due, sweep.quota_wait_until) if due else sweep.quota_wait_until
+            wait = getattr(obj, "quota_wait_until", None)
+            if wait and wait > timezone.now():
+                due = max(due, wait) if due else wait
         if not due:
-            return "—"
+            return NOTHING
         return format_html('<span class="panel-date">{}</span>', panel_moment(due))
 
     def has_add_permission(self, request: HttpRequest) -> bool:

@@ -18,7 +18,8 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone, translation
 
-from apps.catalog.models import Plan, SupplierSnapshot
+from apps.catalog import supplier_feed, supplier_watch
+from apps.catalog.models import Plan, SupplierItem, SupplierSnapshot
 from apps.core import formatting
 from apps.core.models import MailAttempt, SmsAttempt
 from apps.orders import holiday
@@ -160,6 +161,9 @@ def shop(client, buyer, plan, operator) -> SimpleNamespace:
             },
         ],
     )
+    # The rows of the offers list, one of them supplying a plan, so its figures are read too.
+    supplier_feed.reconcile_legacy_snapshots_if_needed()
+    supplier_watch.add_plan_link(plan.pk, SupplierItem.objects.get(product_id="sup-29").pk)
     return SimpleNamespace(
         paid=paid,
         delivered_item=items[0],
@@ -203,6 +207,12 @@ def every_page(shop) -> list[tuple[str, dict[str, str]]]:
         (reverse("admin:index"), {}),
         (reverse("admin:catalog_product_supplier"), {}),
         (reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}), {}),
+        (reverse("admin:catalog_product_supplier_offers"), {}),
+        (reverse("admin:catalog_product_supplier_offers"), {"plan": str(shop.plan.pk), "q": ""}),
+        *(
+            (reverse("admin:catalog_product_supplier_offer", args=[pk]), {})
+            for pk in SupplierItem.objects.values_list("pk", flat=True)
+        ),
         (reverse("admin:notifications_messaging_status"), {}),
     ] + order_pages(shop)
     for model in sorted(admin.site._registry, key=lambda m: m._meta.label):
@@ -238,6 +248,7 @@ def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
         reverse("admin:accounts_user_changelist"): {},
         reverse("admin:catalog_product_supplier"): {},
         reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}): {},
+        reverse("admin:catalog_product_supplier_offers"): {},
         reverse("admin:notifications_messaging_status"): {},
         reverse("admin:core_smsattempt_changelist"): {},
     }
@@ -257,7 +268,7 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     assert "240,000 toman" in body, "two plans at the offer price, less a fifth"
     assert re.search(r"\b\d{1,2} (Azar|Dey|Bahman|Esfand|Aban) 14\d\d, \d\d:\d\d", body)
     codes = shown(client, reverse("admin:orders_discountcode_changelist"), "en")
-    assert "20 Percent" in codes and re.search(r">\s*200\s*<", codes)
+    assert "20 Percent" in codes and re.search(r">\s*1 \w+ 200 \w+\s*<", codes)
     plans = shown(client, reverse("admin:catalog_plan_changelist"), "en")
     assert re.search(r"\b\d+ d \d+ h\b", plans), "the offer's time left, days and hours"
     holiday_page = shown(client, reverse("admin:orders_order_holiday"), "en")
@@ -271,7 +282,12 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     )
     assert "15 toman" in supplier_page
     assert "0 toman" in supplier_page
-    assert "English supplier text stays verbatim." in supplier_page
+    offer = SupplierItem.objects.get(product_id="sup-29")
+    offer_page = shown(
+        client, reverse("admin:catalog_product_supplier_offer", args=[offer.pk]), "en"
+    )
+    assert "15 toman" in offer_page
+    assert "English supplier text stays verbatim." in offer_page
 
 
 def test_a_message_the_panel_shows_after_an_action_counts_in_latin_digits(client, shop):

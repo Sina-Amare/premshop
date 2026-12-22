@@ -8,25 +8,34 @@ number changes here, through support, because it is the account's way in.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
+from django.urls import reverse
 from django.utils.html import format_html
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
 
 from apps.accounts import services
 from apps.accounts.models import User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
+from apps.catalog.admin_form import CalmFormMixin
 from apps.core import ratelimit
+from apps.core.admin import NOTHING
 from apps.core.admin_delete import HideLinkRows
+from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.formatting import to_latin_digits, to_panel_digits
-from apps.core.templatetags.fa import panel_date, panel_when
+from apps.core.panel_links import page_address, with_return_to
+from apps.core.templatetags.fa import panel_count, panel_date, panel_when
+
+RECENT_ORDERS = 5
 
 
 class PanelLoginForm(AuthenticationForm):
@@ -112,30 +121,38 @@ class TelegramLinkedFilter(admin.SimpleListFilter):
 
 
 @admin.register(User)
-class UserAdmin(HideLinkRows):
+class UserAdmin(HideLinkRows, ReturnToAdminMixin, CalmFormMixin):
     form = UserForm
-    list_display = [
-        "number",
-        "email",
-        "telegram_shown",
-        "is_verified",
-        "joined",
-        "is_active",
-        "is_staff",
-    ]
-    # An account with no number would open only from a dash; its address opens it too.
-    list_display_links = ["number", "email"]
+    change_form_template = "admin/accounts/user/change_form.html"
+    list_display = ["number", "state", "order_count", "telegram_shown", "joined"]
+    list_display_links = ["number"]
     list_filter = ["is_verified", TelegramLinkedFilter, "is_active", "is_staff"]
     search_fields = ["phone", "email"]
-    search_help_text = _("شماره‌ی موبایل، ایمیل یا نام کاربری و شناسه‌ی تلگرام")
+    search_help_text = _("موبایل، ایمیل یا تلگرام")
     palette_private = True
     ordering = ["-date_joined"]
-    readonly_fields = ["email", "joined", "last_seen", "is_verified"]
+    readonly_fields = ["email", "telegram_shown", "joined", "last_seen", "is_verified"]
+    empty_text = _("هر کسی که با شماره‌ی موبایل وارد فروشگاه شود، اینجا دیده می‌شود.")
     fieldsets = (
-        (_("حساب کاربری"), {"fields": ("phone", "is_verified", "email")}),
-        (_("دسترسی"), {"fields": ("is_active", "is_staff")}),
-        (_("تاریخ‌ها"), {"fields": ("joined", "last_seen")}),
+        (
+            _("حساب کاربری"),
+            {
+                "classes": ("section-account",),
+                "fields": ("phone", ("is_verified", "email", "telegram_shown")),
+            },
+        ),
+        (_("دسترسی"), {"classes": ("section-access",), "fields": ("is_active", "is_staff")}),
+        (_("تاریخ‌ها"), {"classes": ("section-dates",), "fields": (("joined", "last_seen"),)}),
     )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[User]:
+        return super().get_queryset(request).annotate(orders_total=Count("orders"))
+
+    def get_list_display(self, request: HttpRequest) -> list[str]:
+        columns = list(super().get_list_display(request))
+        if not request.user.has_perm("orders.view_order"):
+            columns.remove("order_count")
+        return columns
 
     def save_model(self, request: HttpRequest, obj: User, form: Any, change: bool) -> None:
         changed = set(form.changed_data) & {"phone", "is_active", "is_staff"}
@@ -149,12 +166,41 @@ class UserAdmin(HideLinkRows):
         if changed:
             obj.save(update_fields=changed)
 
-    # The row's link: with no number, the account's own name, so the row can still be opened.
-    @admin.display(description=_("شماره‌ی موبایل"), ordering="phone")
+    # The row's link: the number, with the address under it. With no number the address, or
+    # the account's own name, is the link itself, so every row can be opened.
+    @admin.display(description=_("کاربر"), ordering="phone")
     def number(self, obj: User) -> str:
-        if obj.phone:
-            return to_panel_digits(obj.phone)
-        return "—" if obj.email else str(obj)
+        if not obj.phone:
+            return str(obj)
+        phone = to_panel_digits(obj.phone)
+        if not obj.email:
+            return phone
+        return format_html(
+            '{}<bdi class="user-email" dir="ltr" translate="no">{}</bdi>', phone, obj.email
+        )
+
+    @admin.display(description=_("وضعیت حساب"), ordering="is_active")
+    def state(self, obj: User) -> str:
+        """In words: a cross for «no panel access» read as a fault on every customer."""
+        notes = []
+        if obj.is_staff:
+            notes.append(gettext("دسترسی پنل"))
+        if not obj.phone:
+            notes.append(gettext("بدون شماره"))
+        elif not obj.is_verified:
+            notes.append(gettext("شماره تأیید نشده"))
+        if not obj.is_active:
+            return format_html(
+                '<span class="panel-pill" data-tone="closed">{}</span> {}',
+                gettext("غیرفعال"),
+                "، ".join(notes),
+            )
+        return "، ".join([gettext("فعال"), *notes])
+
+    @admin.display(description=_("سفارش‌ها"), ordering="orders_total")
+    def order_count(self, obj: User) -> str:
+        total = getattr(obj, "orders_total", 0)
+        return panel_count(total) if total else gettext("ندارد")
 
     @admin.display(description=_("تلگرام"), ordering="telegram_username")
     def telegram_shown(self, obj: User) -> str:
@@ -162,7 +208,7 @@ class UserAdmin(HideLinkRows):
             return format_html('<bdi dir="ltr">@{}</bdi>', obj.telegram_username)
         if obj.telegram_id is not None:
             return format_html('<bdi dir="ltr">{}</bdi>', to_panel_digits(obj.telegram_id))
-        return "—"
+        return NOTHING
 
     @admin.display(description=_("تاریخ عضویت"), ordering="date_joined")
     def joined(self, obj: User) -> str:
@@ -173,7 +219,7 @@ class UserAdmin(HideLinkRows):
     @admin.display(description=_("آخرین ورود"))
     def last_seen(self, obj: User) -> str:
         if obj.last_login is None:
-            return "—"
+            return gettext("هنوز وارد نشده است")
         return panel_when(obj.last_login)
 
     def render_change_form(
@@ -190,6 +236,14 @@ class UserAdmin(HideLinkRows):
         if obj is not None and request.method == "POST":
             saved = User.objects.get(pk=obj.pk)
             context.update(original=saved, subtitle=str(saved))
+        if obj is not None and request.user.has_perm("orders.view_order"):
+            here = page_address(request)
+            context["recent_orders"] = [
+                (order, with_return_to(reverse("admin:orders_order_change", args=[order.pk]), here))
+                for order in obj.orders.order_by("-created_at", "-pk")[:RECENT_ORDERS]
+            ]
+            context["order_total"] = getattr(obj, "orders_total", 0)
+            context["orders_url"] = _orders_of(context["original"])
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def get_search_results(
@@ -239,6 +293,14 @@ class UserAdmin(HideLinkRows):
         elif not request.user.is_superuser:
             fields.append("is_staff")
         return fields
+
+
+def _orders_of(user: User) -> str:
+    """The order list narrowed to one customer, where its own search can find them."""
+    name = user.phone or user.email
+    if not name:
+        return ""
+    return f"{reverse('admin:orders_order_changelist')}?{urlencode({'tab': 'all', 'q': name})}"
 
 
 def _out_of_reach(request: HttpRequest, obj: User | None) -> bool:

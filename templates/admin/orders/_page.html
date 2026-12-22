@@ -1,0 +1,9 @@
+{% extends "admin/base_site.html" %}{% load i18n fa %}
+{% comment %}The frame of every page opened from an order: the way back first, then the page's own work.{% endcomment %}
+{% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
+{% block content %}
+<div class="order-page">
+  <nav class="order-page__ways" aria-label="{% translate 'مسیر برگشت' %}"><a href="{{ order_href }}">{% translate "بازگشت به سفارش" %} {{ order.order_number|panel_digits }}</a></nav>
+  {% block page %}{% endblock %}
+</div>
+{% endblock %}

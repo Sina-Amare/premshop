@@ -181,13 +181,13 @@ def test_the_english_dashboard_counts_in_latin_digits_and_isolates_its_dates(cli
 
     def stats() -> tuple[str, str]:
         body = client.get(reverse("admin:index")).content.decode()
-        return body, re.search(r'<div class="panel-stats">(.*?)</div>', body, re.S)[1]
+        return body, "".join(re.findall(r'<dl class="home-facts".*?</dl>', body, re.S))
 
     _body, persian = stats()
     assert re.search("[۰-۹]", persian), "positive control: Persian counts in Persian"
     english(client)
     body, latin = stats()
-    assert not re.search("[۰-۹]", latin) and re.search(r"<strong>[0-9]+</strong>", latin)
+    assert not re.search("[۰-۹]", latin) and re.search(r"<dd[^>]*>[0-9]+</dd>", latin)
     recent = body.split('id="recent-actions-module"', 1)[1]
     assert re.search(r"<bdi>\d{1,2} [A-Z][a-z]+ \d{4}, \d\d:\d\d</bdi>", recent)
     assert not re.search("[۰-۹]", recent)
@@ -238,7 +238,7 @@ def test_the_no_access_notice_keeps_an_address_as_written_and_a_number_in_the_pa
 
 
 def test_the_english_orders_pages_count_in_latin_digits(client, operator):
-    """The queue tabs, the list's pager and the report's tiles are counts among English
+    """The queue tabs, the list's pager and the report's figures are counts among English
     words; they went through the Persian-digit filter and read «Awaiting payment ۰»."""
     english(client)
 
@@ -250,7 +250,7 @@ def test_the_english_orders_pages_count_in_latin_digits(client, operator):
 
     tabs = block("admin:orders_order_changelist", r'<nav class="order-queue-tabs".*?</nav>')
     pager = block("admin:orders_order_changelist", r'<div class="order-queue-pagination">.*?</div>')
-    tiles = block("admin:orders_order_report", r'<div class="panel-stats">.*?</div>')
-    assert re.search(r"<span>[0-9]+</span>", tabs) and re.search(r"<strong>[0-9]+</strong>", tiles)
-    for part in (tabs, pager, tiles):
+    money = block("admin:orders_order_report", r'<dl class="figure-list report-money">.*?</dl>')
+    assert re.search(r"<span>[0-9]+</span>", tabs) and re.search(r"<strong>[0-9]+</strong>", money)
+    for part in (tabs, pager, money):
         assert not re.search("[۰-۹]", part), part

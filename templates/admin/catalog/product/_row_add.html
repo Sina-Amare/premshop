@@ -1,0 +1,9 @@
+{% load unfold %}
+{% if inline_admin_formset.has_add_permission %}
+<div class="form-actions row-add">
+  <a href="#" class="add-row supplier-link-btn{% if inline_admin_formset.formset.total_form_count >= inline_admin_formset.formset.max_num %} hidden{% endif %}">
+    <span class="material-symbols-outlined" aria-hidden="true">add</span>
+    {{ inline_admin_formset.inline_formset_data|inline_add_button_text }}
+  </a>
+</div>
+{% endif %}

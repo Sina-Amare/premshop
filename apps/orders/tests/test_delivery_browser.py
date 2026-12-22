@@ -33,7 +33,7 @@ def test_operator_delivers_with_the_keyboard_alone(
         page.goto(live_server.url + detail)
         page.get_by_role("link", name="تحویل", exact=True).focus()
         page.keyboard.press("Enter")
-        expect(page.get_by_role("heading", name="مشتری", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="تحویل محصول: ")).to_be_visible()
         assert page.url.endswith(deliver)
         fits()
         page.get_by_label("عنوان ۱", exact=True).focus()

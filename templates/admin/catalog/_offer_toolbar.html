@@ -1,6 +1,7 @@
 {% load i18n fa %}
 <form method="get" action="{{ base_url }}" class="offer-toolbar" role="search" data-offer-filters>
   {% if plan %}<input type="hidden" name="plan" value="{{ plan.pk }}">{% endif %}
+  {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
   <div class="offer-toolbar__main">
     <div class="offer-field offer-field--search">
       <label for="supplier-q">{% translate "جستجو در پیشنهادها" %}</label>
@@ -9,7 +10,7 @@
     <div class="offer-field">
       <label for="supplier-section">{% translate "بخش" %}</label>
       <select id="supplier-section" name="section">
-        {% for key, label, count in section_options %}<option value="{{ key }}"{% if filters.section == key %} selected{% endif %}>{{ label }} ({{ count|panel_count }})</option>{% endfor %}
+        {% include "admin/catalog/_offer_section_options.html" %}
       </select>
     </div>
     <div class="offer-field">

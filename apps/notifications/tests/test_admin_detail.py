@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -188,6 +189,63 @@ def test_the_list_keeps_the_next_attempt_time_on_one_line(client, operator):
     )
     body = client.get(reverse("admin:notifications_notification_changelist")).content.decode()
     assert re.search(r'field-next_send[^>]*>\s*<span class="panel-date">', body)
+
+
+def test_the_list_costs_the_same_however_many_messages_wait(
+    client, operator, django_assert_num_queries
+):
+    """Each waiting email asked for the quota's wait again, one query a row."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.core.formatting import panel_moment
+    from apps.notifications.models import ConfirmationSweep
+
+    wait = timezone.now() + timedelta(hours=5)
+    ConfirmationSweep.objects.update_or_create(pk=1, defaults={"quota_wait_until": wait})
+    url = reverse("admin:notifications_notification_changelist")
+
+    def add(count: int) -> None:
+        for _ in range(count):
+            order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
+            Notification.objects.create(
+                order=order,
+                dedupe_key=f"order:{order.pk}:wait:email",
+                template_name=Notification.Template.values[0],
+                channel=Notification.Channel.EMAIL,
+                recipient="buyer@example.test",
+                next_attempt_at=timezone.now(),
+            )
+
+    add(2)
+    client.get(url)
+    with CaptureQueriesContext(connection) as few:
+        body = client.get(url).content.decode()
+    # The quota holds the email back, so the later of the two times is the true one.
+    assert body.count(panel_moment(wait)) == 2
+    add(6)
+    with django_assert_num_queries(len(few)):
+        client.get(url)
+
+
+def test_what_went_wrong_is_one_column_and_an_empty_cell_is_marked(client, operator):
+    order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
+    row = Notification.objects.create(
+        order=order,
+        dedupe_key=f"order:{order.pk}:error:email",
+        template_name=Notification.Template.values[0],
+        channel=Notification.Channel.EMAIL,
+        recipient="buyer@example.test",
+        next_attempt_at=timezone.now(),
+    )
+    url = reverse("admin:notifications_notification_changelist")
+    empty = re.compile(r'field-error_shown[^>]*>\s*<span class="is-nothing">—</span>')
+    assert empty.search(client.get(url).content.decode())
+    Notification.objects.filter(pk=row.pk).update(
+        status="failed", next_attempt_at=None, last_error_class="SMTPDataError", smtp_code=550
+    )
+    cell = client.get(url).content.decode().split("field-error_shown", 1)[1].split("</td>", 1)[0]
+    assert "<bdi>SMTPDataError</bdi>" in cell and "<bdi>۵۵۰</bdi>" in cell
 
 
 def test_a_mail_attempt_is_named_with_a_persian_number(client, operator):

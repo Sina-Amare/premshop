@@ -1,0 +1,84 @@
+{% load i18n fa %}
+{% comment %}One supplier in the directory. The script rewrites the marked parts while a refresh runs.{% endcomment %}
+<tr
+  id="supplier-{{ sup.key }}"
+  data-dir-row
+  data-supplier-key="{{ sup.key }}"
+  data-status="{{ sup.status_bucket }}"
+  data-search="{{ sup.search_blob }}"
+  data-items="{{ sup.item_count }}"
+  data-fetched="{{ sup.fetched_ts }}"
+  data-name="{{ sup.label }}"
+  data-order="{{ sup.index }}"
+  data-active-job-id="{{ sup.active_job_id }}"
+  {% if sup.is_hidden %}hidden{% endif %}
+>
+  <th scope="row" class="supply-table__name">
+    <div class="supplier-cell">
+      {% if sup.avatar_url %}
+        <img src="{{ sup.avatar_url }}" alt="" class="supplier-cell__avatar" width="36" height="36" loading="lazy">
+      {% else %}
+        <span class="supplier-cell__avatar" aria-hidden="true">{{ sup.monogram }}</span>
+      {% endif %}
+      <div>
+        <a href="{{ sup.detail_url }}"><bdi>{{ sup.label }}</bdi></a>
+        <ul class="offer__facts">
+          {% if sup.handle %}<li><bdi dir="ltr">{{ sup.handle }}</bdi></li>{% endif %}
+          {% if sup.external_id %}<li><bdi dir="ltr">{{ sup.external_id }}</bdi></li>{% endif %}
+          <li>{{ sup.kind_label }}</li>
+          {% if sup.api_connected %}<li>{{ sup.catalog_mode_label }}</li>{% endif %}
+        </ul>
+        {% if sup.notes %}<p class="supplier-cell__notes" dir="auto">{{ sup.notes }}</p>{% endif %}
+      </div>
+    </div>
+  </th>
+  <td class="supply-table__state">
+    <span class="panel-pill" data-tone="{{ sup.state_tone }}" data-supplier-freshness-pill>{{ sup.state_label }}</span>
+    <span class="panel-pill" data-tone="progress" data-supplier-job-pill{% if not sup.active_job_label %} hidden{% endif %}>{{ sup.active_job_label }}</span>
+    <div data-supplier-recovery{% if not sup.needs_recovery_box %} hidden{% endif %}>
+      <p class="offer__minor" data-tone="problem" data-supplier-error-text{% if not sup.last_error_message %} hidden{% endif %}>{{ sup.last_error_message }}</p>
+      <p class="offer__minor" data-supplier-next-hint{% if not sup.next_action_hint %} hidden{% endif %}>{{ sup.next_action_hint }}</p>
+      <p class="offer__minor" data-supplier-last-attempt{% if not sup.last_attempted_display %} hidden{% endif %}>{% translate "آخرین تلاش" %}: <span data-supplier-last-attempt-val>{{ sup.last_attempted_display }}</span></p>
+    </div>
+    <div class="supplier-inline-feedback-row">
+      <p class="supplier-inline-feedback" data-supplier-feedback role="status" aria-live="polite" hidden></p>
+      <button type="button" class="supplier-link-btn" data-supplier-row-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
+    </div>
+  </td>
+  <td>
+    <span class="supply-table__label">{% translate "پیشنهاد موجود" %}</span>
+    <span class="supply-table__figure" data-supplier-items-cell>{% if sup.item_count %}{% blocktranslate with available=sup.available_count|panel_digits total=sup.item_count|panel_digits %}{{ available }} از {{ total }}{% endblocktranslate %}{% else %}{% translate "بدون پیشنهاد" %}{% endif %}</span>
+  </td>
+  <td>
+    <span class="supply-table__label">{% translate "کیف پول" %}</span>
+    <span data-supplier-wallet-cell>
+      {% if sup.wallet_balance_display %}<bdi dir="ltr">{{ sup.wallet_balance_display }}</bdi>{% endif %}
+      {% if sup.wallet_error_code %}<span class="offer__minor" data-tone="attention">{% if sup.wallet_balance_display %}{% translate "آخرین بررسی ناموفق (موجودی قبلی)" %}{% else %}{% translate "در دسترس نیست" %}{% endif %}</span>
+      {% elif not sup.wallet_balance_display %}<span class="offer__minor">{% translate "ثبت نشده" %}</span>{% endif %}
+    </span>
+  </td>
+  <td>
+    <span class="supply-table__label">{% translate "آخرین دریافت" %}</span>
+    <span data-supplier-fetched-cell>{{ sup.fetched_at_display }}</span>
+    <ul class="offer__facts" data-supplier-diff-chips{% if not sup.diff_chips %} hidden{% endif %}>{% for chip in sup.diff_chips %}<li>{{ chip.label }}</li>{% endfor %}</ul>
+  </td>
+  <td class="supply-table__action">
+    <div class="supply-table__buttons" data-supplier-actions>
+      <a href="{{ sup.detail_url }}" class="supplier-btn supplier-btn--secondary">{% if sup.item_count %}{% translate "دیدن پیشنهادها" %}{% else %}{% translate "صفحه‌ی تأمین‌کننده" %}{% endif %}<span class="sr-only">: {{ sup.label }}</span></a>
+      {% if sup.api_connected %}
+        <a href="{{ sup.drop_review_url }}" class="supplier-link-btn" data-supplier-drop-link{% if sup.next_action_kind != "drop_review" %} hidden{% endif %}>{% translate "بررسی و تأیید کاهش" %}</a>
+        <form method="post" action="{{ sup.refresh_one_url }}" class="supplier-refresh-form" data-supplier-retry-form data-supplier-key="{{ sup.key }}"{% if sup.next_action_kind == "drop_review" %} hidden{% endif %}>
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ return_url }}">
+          <button
+            type="submit"
+            class="supply-table__refresh"
+            data-supplier-retry-btn
+            {% if sup.wait_reason %}data-wait-reason="{{ sup.wait_reason }}"{% endif %}
+            {% if sup.wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ sup.wait_seconds }}" disabled{% elif sup.active_job_status %}disabled{% endif %}
+          >{{ sup.next_action_label|default:_("بروزرسانی") }}</button>
+        </form>
+      {% endif %}
+    </div>
+  </td>
+</tr>

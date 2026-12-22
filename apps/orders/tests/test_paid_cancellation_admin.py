@@ -87,7 +87,8 @@ def test_cancelling_lists_the_owed_refund_on_the_order_page(buyer, plan, operato
     detail = reverse("admin:orders_order_change", args=[order.pk])
     assert response.status_code == 302 and response["Location"] == detail
     body = client.get(detail).content.decode()
-    assert f"{format_toman(200000)}، در انتظار واریز" in body
+    assert f"واریز بازپرداخت {format_toman(200000)}" in body
+    assert "در انتظار واریز" in body
     assert Refund.objects.get().order_item_id == item.pk
 
 
@@ -112,7 +113,7 @@ def test_the_order_page_offers_cancelling_only_to_staff_who_may_record_refunds(
 ):
     order, item = queued(buyer, plan, operator, telegram=True)
     page = reverse("admin:orders_order_change", args=[order.pk])
-    link = f'href="{delivery_url(item)}">لغو و بازپرداخت</a>'
+    link = f'href="{delivery_url(item)}#cancel" data-danger>لغو و بازپرداخت</a>'
     assert link in signed_in(operator).get(page).content.decode()
     user = clerk("view_order", "change_order", "change_orderitem")
     assert link not in signed_in(user).get(page).content.decode()
@@ -129,4 +130,4 @@ def test_a_cancellation_without_its_csrf_token_is_refused(buyer, plan, operator)
 def test_the_order_page_links_a_waiting_item_to_its_cancel_form(buyer, plan, operator):
     order, item = queued(buyer, plan, operator, telegram=True)
     body = signed_in(operator).get(reverse("admin:orders_order_change", args=[order.pk]))
-    assert f'href="{delivery_url(item)}"' in body.content.decode()
+    assert f'href="{delivery_url(item)}#cancel"' in body.content.decode()
