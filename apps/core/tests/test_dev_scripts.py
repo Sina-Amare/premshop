@@ -23,6 +23,25 @@ def _module(name: str):
 
 check = _module("check")
 ci = _module("ci")
+dependency_audit = _module("dependency_audit")
+
+
+@pytest.mark.parametrize("pillow_version", ["13.0.0", "13.1.0"])
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_dependency_audit_exception_is_version_specific(monkeypatch, pillow_version, returncode):
+    commands = []
+    monkeypatch.setattr(dependency_audit, "version", lambda _: pillow_version)
+    monkeypatch.setattr(
+        dependency_audit.subprocess,
+        "run",
+        lambda command, **kwargs: commands.append(command)
+        or SimpleNamespace(returncode=returncode),
+    )
+    assert dependency_audit.main() == returncode
+    expected = [sys.executable, "-m", "pip_audit", "--skip-editable"]
+    if pillow_version == "13.0.0":
+        expected.extend(["--ignore-vuln", "CVE-2026-137940"])
+    assert commands == [expected]
 
 
 @pytest.mark.parametrize(
