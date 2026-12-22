@@ -9,6 +9,8 @@
 .order-queue-time[data-clock=overdue]{color:var(--panel-problem-text);font-weight:600}
 
 /* The queue */
+.order-live-search-error{margin:8px 0 0;padding:8px 12px;border:1px solid var(--panel-problem-line);border-radius:8px;background:var(--panel-problem-bg);color:var(--panel-problem-text);font-size:13px;font-weight:500}
+.order-live-search-error[hidden]{display:none}
 .order-queue-as-of{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin:0;color:var(--panel-text);font-size:13px}
 .order-queue-as-of strong{font-weight:600;color:var(--panel-problem-text)}
 html body .order-queue-as-of a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent);font-weight:500}

@@ -15,7 +15,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.urls import reverse
-from django.utils.translation import gettext
+from django.utils.translation import gettext, pgettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_panel_digits
@@ -36,12 +36,14 @@ SOON = timedelta(hours=6)
 
 @dataclass(frozen=True)
 class Rights:
-    """What this account may finish. A control it could not finish is never drawn."""
+    """What this account may finish, and whether it may read what a refund comes to. A control
+    it could not finish is never drawn."""
 
     act: bool = False
     cancel: bool = False
     record_payment: bool = False
     execute_refunds: bool = False
+    see_refunds: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,7 +175,7 @@ def _since(moment: datetime, at: datetime) -> str:
     return gettext("از %(time)s پیش") % {"time": duration(seconds)}
 
 
-def item_line(item: OrderItem, unpaid_until: datetime, at: datetime) -> Line:
+def item_line(item: OrderItem, unpaid_until: datetime, at: datetime, *, sees_refunds: bool) -> Line:
     refund = getattr(item, "refund", None)
     state = order_status.item_state(item, refund, unpaid_until, at)
     # A late product is still queued, but «دیر شده» is the word that says what to do.
@@ -217,9 +219,12 @@ def item_line(item: OrderItem, unpaid_until: datetime, at: datetime) -> Line:
         if claimed is not None:
             facts["clock"] = _since(claimed, at)
     elif state == "refund_owed" and refund is not None:
-        facts["clock"] = gettext("بازپرداخت %(amount)s در انتظار واریز") % {
-            "amount": panel_toman(refund.amount)
-        }
+        # Whoever may not see refunds still has to know that money waits, only not how much.
+        facts["clock"] = (
+            gettext("بازپرداخت %(amount)s در انتظار واریز") % {"amount": panel_toman(refund.amount)}
+            if sees_refunds
+            else pgettext("one order", "بازپرداخت در انتظار واریز")
+        )
         facts["kind"] = "soon"
     return Line(
         item=item, state=state, label=label, tone=order_status.panel_tone(item, state), **facts
@@ -245,14 +250,19 @@ def next_step(lines: Iterable[Line]) -> Step | None:
     return Step(first, same[0], owed)
 
 
-def order_view(order: Order, at: datetime) -> View:
+def order_view(order: Order, at: datetime, *, sees_refunds: bool) -> View:
     """The order's products and next step. A tab lists one kind of product, while the step
     weighs all of them, which the list then prefetches as ``every_item``."""
-    shown = [item_line(item, order.unpaid_expires_at, at) for item in order.items.all()]
+
+    def read(items: Iterable[OrderItem]) -> list[Line]:
+        return [
+            item_line(item, order.unpaid_expires_at, at, sees_refunds=sees_refunds)
+            for item in items
+        ]
+
+    shown = read(order.items.all())
     every = getattr(order, "every_item", None)
-    lines = (
-        shown if every is None else [item_line(item, order.unpaid_expires_at, at) for item in every]
-    )
+    lines = shown if every is None else read(every)
     return View(shown, lines, next_step(lines))
 
 
@@ -362,6 +372,8 @@ def step_panel(
                 else []
             ),
         )
+    if step.state == "refund_owed" and not rights.see_refunds:
+        return Panel(pgettext("one order", "واریز بازپرداخت"), str(_NO_RIGHT), line)
     if step.state == "refund_owed":
         return Panel(
             gettext("واریز بازپرداخت %(owed)s") % {"owed": panel_toman(step.owed)},

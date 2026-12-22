@@ -10,12 +10,14 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
-from apps.catalog.models import PlanSupplierLink, SupplierSettings
+from apps.catalog.models import Plan, PlanSupplierLink, Product, SupplierItem, SupplierSettings
 from apps.catalog.tests.test_plan_matching import make_offer
 from apps.orders.tests.test_delivery import deliver, delivery_url, form_data, queued, staff_with
 from apps.orders.tests.test_input_clock import event_id
 from apps.orders.tests.test_input_clock import operator as operator
+from apps.orders.tests.test_paid_cancellation import cancel
 from apps.orders.tests.test_replacement import claim, item_action_url
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -87,16 +89,67 @@ def test_a_plan_without_an_offer_leads_the_owner_to_the_offers_and_back(
     assert back.path == delivery_url(item) and parse_qs(back.query)["return_to"] == [came_from]
 
 
-def test_staff_who_deliver_see_no_offer_and_the_link_goes_to_the_plans_supply(
-    client, buyer, plan, operator
+ASK_THE_OWNER = "محل خرید این محصول را از مدیر فروشگاه بپرسید."
+
+
+@pytest.mark.parametrize("address", ["", "https://supplier.example/listing"])
+def test_who_delivers_is_told_whom_to_ask_and_not_whether_there_is_an_address(
+    client, buyer, plan, operator, address
 ):
     _, item = queued(buyer, plan, operator)
     link_offers(plan, "Main offer 1M")
+    Plan.objects.filter(pk=plan.pk).update(supplier_url=address)
     client.force_login(staff_with(*DELIVERERS, "view_plan", "change_plan", "view_product"))
     box = supply_box(client.get(delivery_url(item)).content.decode())
-    assert "Main offer 1M" not in box and "supplier" not in box
-    assert "لینک تأمین‌کننده برای این پلن ثبت نشده است." in box
-    assert re.search(r'href="[^"]+#section-supply">ثبت لینک در صفحه‌ی پلن<', box)
+    assert "Main offer 1M" not in box and "supplier" not in box and "href" not in box
+    assert ASK_THE_OWNER in box
+    # The product's own note is written for whoever delivers, so it stands in place of the line.
+    Product.objects.filter(pk=plan.product_id).update(delivery_template="ایمیل و رمز")
+    box = supply_box(client.get(delivery_url(item)).content.decode())
+    assert "ایمیل و رمز" in box and ASK_THE_OWNER not in box and "supplier" not in box
+
+
+def test_the_suppliers_address_reaches_only_the_owner_whatever_the_page_is_for(
+    client, buyer, plan, operator
+):
+    _, item = queued(buyer, plan, operator)
+    address = "https://supplier.example/listing"
+    Plan.objects.filter(pk=plan.pk).update(supplier_url=address)
+    deliverer = staff_with(*DELIVERERS, "add_refund", "view_plan", "change_plan")
+
+    def pages(user):
+        client.force_login(user)
+        refused = {"expected_event_id": event_id(item), "note": ""}
+        action = "claim" if item.status == "DELIVERED" else "cancel"
+        yield client.get(delivery_url(item))
+        yield client.post(delivery_url(item), form_data(item, "preview"))
+        yield client.post(item_action_url(item, action), refused)
+
+    for state in ("QUEUED", "DELIVERED", "REPLACEMENT_REQUESTED", "CANCELLED"):
+        if state == "DELIVERED":
+            deliver(item, operator)
+        elif state == "REPLACEMENT_REQUESTED":
+            claim(item, operator)
+        elif state == "CANCELLED":
+            cancel(item, operator, "warranty_refund")
+        item.refresh_from_db()
+        assert item.status == state
+        for page in pages(operator):
+            assert address in page.content.decode(), state
+        for page in pages(deliverer):
+            assert page.status_code in (200, 400)
+            assert "supplier.example" not in page.content.decode(), state
+
+
+def test_an_offer_the_supplier_removed_never_reads_as_in_stock(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    link_offers(plan, "Main offer 1M")
+    client.force_login(operator)
+    assert "<dd>۴ موجود</dd>" in supply_box(client.get(delivery_url(item)).content.decode())
+    # A refresh marks the offer and leaves the stock it last had.
+    SupplierItem.objects.update(is_active=False, removed_at=timezone.now())
+    box = supply_box(client.get(delivery_url(item)).content.decode())
+    assert "۴ موجود" not in box and '<dd data-tone="problem">ناموجود</dd>' in box
 
 
 def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(

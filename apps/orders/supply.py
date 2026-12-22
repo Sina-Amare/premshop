@@ -84,10 +84,12 @@ def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
             if item.usd_equivalent_price is not None and rate is not None
             else None
         )
+        # An offer the supplier no longer lists still holds the last stock it had.
+        stock_status = item.stock_status if item.is_active else "out_of_stock"
         stock: Any = supplier_feed.STOCK_LABELS.get(
-            item.stock_status, supplier_feed.STOCK_LABELS["unknown"]
+            stock_status, supplier_feed.STOCK_LABELS["unknown"]
         )
-        if item.stock_status == "in_stock" and item.available is not None:
+        if stock_status == "in_stock" and item.available is not None:
             stock = gettext("%(count)s موجود") % {"count": to_panel_digits(f"{item.available:,}")}
         sources.append(
             Source(
@@ -104,7 +106,7 @@ def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
                 price=_quote_display(item),
                 estimate=panel_toman(estimate) if estimate is not None else "",
                 stock=str(stock),
-                stock_tone="problem" if item.stock_status == "out_of_stock" else "",
+                stock_tone="problem" if stock_status == "out_of_stock" else "",
                 state=str(state.label),
                 state_tone=state.tone,
             )

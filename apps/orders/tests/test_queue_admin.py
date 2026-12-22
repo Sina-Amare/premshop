@@ -336,3 +336,30 @@ def test_the_list_never_answers_a_question_about_a_secret_address(
     asked = {f"{field}__startswith": str(getattr(order, field))[:3]}
     assert client.get(listing(), asked).status_code == 400
     assert client.get(listing(), {"tab": "all", "q": str(order.order_number)}).status_code == 200
+
+
+@pytest.mark.parametrize("field", ["placement_email", "placement_phone"])
+def test_the_list_never_answers_a_question_about_a_contact_this_account_may_not_see(
+    client, buyer, plan, field
+):
+    """The page and its search keep a customer's contacts from an account that may not see
+    customers; a prefix in the address read them out letter by letter."""
+    order = make_order(buyer, plan)
+    Order.objects.filter(pk=order.pk).update(
+        placement_email="placed@example.test", placement_phone="09121110001"
+    )
+    order.refresh_from_db()
+    known = getattr(order, field)
+    helper = User.objects.create_user("helper@example.test", is_staff=True)
+    helper.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_order", "view_orderitem"])
+    )
+    client.force_login(helper)
+    for lookup, value in ((field, known), (f"{field}__startswith", known[:3])):
+        assert client.get(listing(), {"tab": "all", lookup: value}).status_code == 400
+    number = {"tab": "all", "q": str(order.order_number)}
+    assert list(client.get(listing(), number).context["cl"].result_list) == [order]
+
+    helper.user_permissions.add(Permission.objects.get(codename="view_user"))
+    found = client.get(listing(), {"tab": "all", f"{field}__startswith": known[:3]})
+    assert list(found.context["cl"].result_list) == [order]

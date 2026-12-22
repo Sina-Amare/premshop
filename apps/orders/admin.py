@@ -510,6 +510,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     # Never a filter in the address: each opens something outside the panel, and a prefix that
     # matches or does not would give one away character by character.
     SECRET_LOOKUPS = frozenset({"tracking_token", "submission_digest", "checkout_id"})
+    # The same for a customer's contacts, unless this account may see customers.
+    CONTACT_LOOKUPS = frozenset({"placement_email", "placement_phone"})
 
     change_form_template = "admin/orders/order/change_form.html"
     change_list_template = "admin/orders/order/change_list.html"
@@ -529,7 +531,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
         field = lookup.split("__", 1)[0]
-        return field not in self.SECRET_LOOKUPS and super().lookup_allowed(lookup, value, request)
+        if field in self.SECRET_LOOKUPS or (
+            field in self.CONTACT_LOOKUPS and not request.user.has_perm("accounts.view_user")
+        ):
+            return False
+        return super().lookup_allowed(lookup, value, request)
 
     def get_urls(self) -> Any:
         return [
@@ -620,7 +626,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "outcome": outcome,
         }
         if order is not None:
-            view = panel_steps.order_view(order, timezone.now())
+            view = panel_steps.order_view(
+                order,
+                timezone.now(),
+                sees_refunds=request.user.has_perm("payments.view_refund"),
+            )
             context.update(
                 order=order,
                 order_href=panel_steps.order_url(order.pk, ""),
@@ -1170,9 +1180,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             error, refused = refused["message"], None
         sources: list[supply.Source] = []
         linked = 0
-        # Suppliers are the owner's: everyone else keeps the plan's own supplier address.
+        supplier_url = ""
+        # Suppliers are the owner's, the plan's own supplier address among them.
         if request.user.is_superuser:
             sources, linked = supply.plan_sources(item.plan, here)
+            supplier_url = item.plan.supplier_url
         product = item.plan.product
         bank_ref = None
         if request.user.has_perm("payments.view_payment"):
@@ -1201,7 +1213,12 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
-                "line": panel_steps.item_line(item, order.unpaid_expires_at, timezone.now()),
+                "line": panel_steps.item_line(
+                    item,
+                    order.unpaid_expires_at,
+                    timezone.now(),
+                    sees_refunds=request.user.has_perm("payments.view_refund"),
+                ),
                 "here": here,
                 "refused": refused,
                 "sources": sources,
@@ -1209,8 +1226,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "sources_href": with_return_to(
                     reverse("admin:catalog_product_supplier_watch_plan", args=[item.plan_id]), here
                 ),
+                "supplier_url": supplier_url,
                 "has_supply": bool(
-                    can_deliver or sources or item.plan.supplier_url or product.delivery_template
+                    can_deliver or sources or supplier_url or product.delivery_template
                 ),
                 "offers_href": (
                     with_return_to(
@@ -1218,12 +1236,6 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                         here,
                     )
                     if request.user.is_superuser
-                    else ""
-                ),
-                "plan_href": (
-                    with_return_to(reverse("admin:catalog_plan_change", args=[item.plan_id]), here)
-                    + "#section-supply"
-                    if request.user.has_perm("catalog.change_plan")
                     else ""
                 ),
                 "line_titles": _LINE_TITLES,
@@ -1439,7 +1451,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             ["orders.change_order", "orders.change_orderitem"]
         )
         return panel_steps.Rights(
-            act=act, cancel=act and request.user.has_perm("payments.add_refund")
+            act=act,
+            cancel=act and request.user.has_perm("payments.add_refund"),
+            see_refunds=request.user.has_perm("payments.view_refund"),
         )
 
     def _sees_items(self, request: HttpRequest) -> bool:
@@ -1453,7 +1467,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         """The order from top to bottom: the next step, each product, the ways onward."""
         back = read_return_to(request)
         rights = self.panel_rights(request)
-        view = panel_steps.order_view(obj, timezone.now())
+        view = panel_steps.order_view(obj, timezone.now(), sees_refunds=rights.see_refunds)
         event_ids = (
             dict(
                 OrderItemEvent.objects.filter(order_item__order=obj)
@@ -1506,7 +1520,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 if owed and not owed_first and rights.execute_refunds
                 else None
             ),
-            "refund_rows": [row for row in sections if row.line.state == "refund_owed"],
+            "refund_rows": (
+                [row for row in sections if row.line.state == "refund_owed"]
+                if rights.see_refunds
+                else []
+            ),
             "return_to": back,
             "list_url": back or reverse("admin:orders_order_changelist"),
             "list_label": (
@@ -1600,7 +1618,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         # The state column and the action column of a row describe one moment.
         view = getattr(obj, "panel_view", None)
         if view is None:
-            view = obj.panel_view = panel_steps.order_view(obj, timezone.now())  # type: ignore[attr-defined]
+            rights = getattr(obj, "panel_rights", panel_steps.Rights())
+            view = panel_steps.order_view(obj, timezone.now(), sees_refunds=rights.see_refunds)
+            obj.panel_view = view  # type: ignore[attr-defined]
         return cast(panel_steps.View, view)
 
     @admin.display(description=_("محصول و وضعیت"))
@@ -1794,6 +1814,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
                 )
             )
             .select_related("supplier")
+            # The last raw answer and the logo are the heaviest columns, and no row shows them.
+            .defer("supplier__items", "supplier__avatar_data")
             .order_by("is_named_so", "usd_equivalent_price", "pk")[:PALETTE_OFFER_LIMIT]
         )
         offers_base = reverse("admin:catalog_product_supplier_offers")

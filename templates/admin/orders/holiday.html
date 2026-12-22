@@ -23,7 +23,7 @@
       <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% blocktranslate with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}</dd></div>
       <div><dt>{% translate "سفارش‌های جدید" %}</dt><dd>{% translate "ثبت سفارش بسته است" %}</dd></div>
       <div><dt>{% translate "پرداخت سفارش‌های قبلی" %}</dt><dd>{% translate "مهلت تحویل تا پایان تعطیلی شروع نمی‌شود" %}</dd></div>
-      <div><dt>{% translate "نزدیک‌ترین مهلت پس از پایان (تخمینی)" %}</dt><dd>{% if facts.earliest %}{{ facts.earliest|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ facts.earliest|time:"H:i"|panel_digits }}</span>{% else %}—{% endif %}</dd></div>
+      <div><dt>{% translate "نزدیک‌ترین مهلت پس از پایان (برآورد)" %}</dt><dd>{% if facts.earliest %}{{ facts.earliest|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ facts.earliest|time:"H:i"|panel_digits }}</span>{% else %}—{% endif %}</dd></div>
     {% else %}
       <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% blocktranslate with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}</dd></div>
       <div><dt>{% translate "نزدیک‌ترین مهلت" %}</dt><dd>{% if facts.earliest %}{{ facts.earliest|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ facts.earliest|time:"H:i"|panel_digits }}</span>{% else %}—{% endif %}</dd></div>

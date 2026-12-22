@@ -90,7 +90,7 @@ def test_ending_from_the_page_moves_the_deadlines_and_lists_the_holiday(client, 
     order = make_order(buyer, plan, due_at=timezone.now() + timedelta(hours=3))
     opened = begin(owner)
     body = client.get(page()).content.decode()
-    assert "تخمین" in body  # the new deadline is an estimate until the end is pressed
+    assert "(برآورد)" in body  # the new deadline is an estimate until the end is pressed
     review = client.post(page(), {"action": "end", "step": "review", "expected": opened.pk})
     review_body = review.content.decode()
     assert 'name="step" value="confirm"' in review_body
@@ -200,7 +200,7 @@ def test_a_paused_item_is_not_late_and_shows_its_stopped_time(client, owner, buy
     assert "در تعطیلی، " in body and 'data-clock="paused"' in body
     assert 'data-clock="overdue"' not in body
     # An order whose only work is paused asks nothing of the operator until the holiday ends.
-    assert 'class="order-next-line"' not in body
+    assert "order-row-view" in body and "order-row-action" not in body
 
 
 def test_a_paused_item_never_hides_a_refund_owed_or_details_to_chase(client, owner, buyer, plan):

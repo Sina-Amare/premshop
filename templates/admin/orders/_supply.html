@@ -1,4 +1,4 @@
-{% load i18n fa %}{% comment %}What to order for this product and from whom. The offers are the owner's to see; every other account has the plan's own supplier address and the notes.{% endcomment %}
+{% load i18n fa %}{% comment %}What to order for this product and from whom. The offers and the supplier's address are the owner's to see; every other account has the product's own notes, and is told whom to ask where there are none.{% endcomment %}
 <section aria-labelledby="delivery-supply-title">
   <h3 id="delivery-supply-title">{% translate "تأمین" %}</h3>
   {% if sources %}<ul class="delivery-sources">{% for source in sources %}
@@ -15,7 +15,7 @@
     {% if more_sources %}<p><a href="{{ sources_href }}">{% blocktranslate with shown=more_sources|panel_digits %}مشاهده‌ی {{ shown }} پیشنهاد دیگر این پلن{% endblocktranslate %}</a></p>{% endif %}
   {% elif offers_href %}<p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها به این پلن متصل نیست." %}</p>
   <p><a class="order-input-action" href="{{ offers_href }}">{% translate "انتخاب تأمین‌کننده" %}</a></p>
-  {% elif not item.plan.supplier_url %}<p>{% translate "لینک تأمین‌کننده برای این پلن ثبت نشده است." %}{% if plan_href %} <a href="{{ plan_href }}">{% translate "ثبت لینک در صفحه‌ی پلن" %}</a>{% endif %}</p>{% endif %}
-  {% if item.plan.supplier_url %}<p><a class="order-input-action" href="{{ item.plan.supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
+  {% elif not item.plan.product.delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}
+  {% if supplier_url %}<p><a class="order-input-action" href="{{ supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
   {% if item.plan.product.delivery_template %}<p class="delivery-template">{{ item.plan.product.delivery_template }}</p>{% endif %}
 </section>

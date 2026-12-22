@@ -3,6 +3,8 @@
 import json
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.accounts.models import User
@@ -346,6 +348,18 @@ def test_the_palette_puts_the_shops_own_things_before_the_suppliers_offers(
     assert links[-1] == f"{offers}chatgpt" and "chatgpt" in found[-1].title
     # A product's name is no support identifier.
     assert reverse("admin:orders_order_support_lookup") not in links
+
+
+def test_the_palettes_offers_never_load_their_suppliers_heaviest_columns(client, operator):
+    """Each offer brought its supplier's whole last answer and logo along."""
+    _offers(2)
+    with CaptureQueriesContext(connection) as queries:
+        found = _palette(client, "chatgpt")
+    assert [item.description for item in found].count("پیشنهاد تأمین‌کننده، Ranked") == 2
+    loaded = [query["sql"] for query in queries if '"catalog_suppliersnapshot"' in query["sql"]]
+    assert loaded
+    for column in ("items", "avatar_data"):
+        assert not any(f'"catalog_suppliersnapshot"."{column}"' in sql for sql in loaded)
 
 
 def test_the_palettes_rows_read_like_the_rest_of_the_panel(client, operator, plan):

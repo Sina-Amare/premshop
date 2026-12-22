@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from django.contrib.sessions.models import Session
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -131,5 +132,65 @@ def test_the_codes_sentences_follow_the_picker(browser, live_server, plan):
         expect(summary).to_contain_text("۲۰ درصد از قیمت این محصولات کم می‌کند")
         expect(summary).to_contain_text(plan.product.name)
         assert not DiscountCode.objects.exists()
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("why", ["signed out", "server error", "offline"])
+def test_a_summary_that_was_not_updated_says_so(browser, live_server, why):
+    """The answer to a signed-out browser is the login page. It was drawn inside the box, over
+    the code's form; and after an error the box kept the sentence of the old number."""
+    code = DiscountCode.objects.create(code="SAVE", kind="percent", value=10)
+    page = panel_page(browser, live_server, 1440)
+    address = reverse("admin:orders_discountcode_summary")
+    try:
+        page.goto(live_server.url + reverse("admin:orders_discountcode_change", args=[code.pk]))
+        box = page.locator(".code-summary [aria-live=polite]")
+        expect(box).to_contain_text("۱۰ درصد")
+        title = page.title()
+        if why == "signed out":
+            Session.objects.all().delete()
+        elif why == "server error":
+            page.route(f"**{address}", lambda route: route.fulfill(status=503, body="<h1>x</h1>"))
+        else:
+            page.route(f"**{address}", lambda route: route.abort())
+        value = page.locator("#id_value")
+        value.fill("25")
+        failed = (
+            "خلاصه به‌روز نشد. اتصال اینترنت را بررسی کنید. "
+            "اگر از پنل خارج شده‌اید، وارد شوید و این صفحه را دوباره باز کنید."
+        )
+        expect(box).to_have_text(failed)
+        expect(value).to_be_focused()
+        expect(value).to_have_value("25")
+        assert page.title() == title
+        assert box.locator("form, input, link, h1").count() == 0
+        if why == "signed out":
+            # A new sign-in changes the token every form carries, so signing in is not enough:
+            # the open form is refused until the page is opened again, as the line says.
+            owner = User.objects.get(email="layout@example.test")
+            owner.phone = "09121110001"
+            owner.set_password("CorrectHorse!2026")
+            owner.save()
+            other = page.context.new_page()
+            other.goto(live_server.url + reverse("admin:index"))
+            other.locator("input[name=username]").fill(owner.phone)
+            other.locator("input[name=password]").fill("CorrectHorse!2026")
+            other.locator("input[name=password]").press("Enter")
+            expect(other).to_have_url(live_server.url + reverse("admin:index"))
+            with page.expect_response(f"**{address}") as refused:
+                value.fill("30")
+            assert refused.value.status == 403
+            expect(box).to_have_text(failed)
+            page.reload()
+        else:
+            page.unroute(f"**{address}")
+        # The next change that gets its answer brings the sentences back.
+        value.fill("35")
+        expect(box).to_contain_text("۳۵ درصد")
+        page.locator("[name=_save]").first.click()
+        page.wait_for_url(live_server.url + reverse("admin:orders_discountcode_changelist"))
+        code.refresh_from_db()
+        assert code.value == 35
     finally:
         page.context.close()
