@@ -49,3 +49,31 @@ def test_the_home_tile_opens_only_the_plans_at_a_discounted_price(client, admin_
 
     assert f'href="{url}"' in home
     assert "On Sale" in body and "Full Price" not in body
+
+
+def test_home_attention_links_match_the_counted_plans(client, admin_user):
+    now = timezone.now()
+    for i in range(9):
+        make(
+            f"Ending {i}",
+            Product.Status.ACTIVE,
+            promo_price=Decimal("1000000"),
+            promo_ends_at=now + timedelta(hours=12),
+        )
+    make("Later Sale", Product.Status.ACTIVE, promo_price=Decimal("1000000"),
+         promo_ends_at=now + timedelta(days=3))  # fmt: skip
+    make("Zero Stock", Product.Status.ACTIVE, stock_quantity=0)
+    make("Unavailable Plan", Product.Status.ACTIVE, is_available=False)
+    make("Draft Plan", Product.Status.DRAFT, is_available=False)
+    client.force_login(admin_user)
+    plan_list = reverse("admin:catalog_plan_changelist")
+    home = client.get(reverse("admin:index"))
+    assert home.context["attention"]["ending_total"] == 9
+    assert len(home.context["attention"]["ending"]) == 8
+    assert home.context["attention"]["sold_out_total"] == 2
+    assert f'href="{plan_list}?promo=ending"' in home.content.decode()
+    assert f'href="{plan_list}?public_stock=out"' in home.content.decode()
+    ending = client.get(plan_list, {"promo": "ending"}).context["cl"].result_list
+    assert len(ending) == 9 and all(p.product.name.startswith("Ending") for p in ending)
+    stock = client.get(plan_list, {"public_stock": "out"}).context["cl"].result_list
+    assert {p.product.name for p in stock} == {"Zero Stock", "Unavailable Plan"}

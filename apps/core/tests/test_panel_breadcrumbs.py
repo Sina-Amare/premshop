@@ -1,4 +1,5 @@
 import re
+from html import unescape
 
 import pytest
 from django.conf import settings
@@ -13,8 +14,10 @@ pytestmark = pytest.mark.django_db
 CRUMB = re.compile(r'min-w-0 truncate tracking-tight">\s*(.*?)\s*</', re.S)
 
 
-def test_every_sidebar_page_names_its_sidebar_group_as_its_breadcrumbs_root(client):
+@pytest.mark.parametrize("language", ["fa", "en"])
+def test_every_sidebar_page_names_its_sidebar_group_as_its_breadcrumbs_root(client, language):
     client.force_login(User.objects.create_superuser("crumbs@example.test"))
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
     pages = 0
     for group in settings.UNFOLD["SIDEBAR"]["navigation"]:
         for item in group["items"]:
@@ -24,6 +27,6 @@ def test_every_sidebar_page_names_its_sidebar_group_as_its_breadcrumbs_root(clie
             # «خانه» is the panel's root, so its crumb is the panel's own name.
             home = str(item["link"]) == reverse("admin:index")
             expected = str(admin.site.index_title) if home else str(group["title"])
-            assert root and root[1] == expected, (item["link"], root and root[1])
+            assert root and unescape(root[1]) == expected, (item["link"], root and root[1])
             pages += 1
     assert pages >= 10, "positive control: the sidebar's pages were walked"

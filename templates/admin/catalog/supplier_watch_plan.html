@@ -75,9 +75,15 @@
     </div>
 
     {% if has_unverified_links %}
-      <div class="watch-banner watch-banner--attention" role="status">
-        {% translate "پیش از استفاده از قیمت و موجودی تأمین‌کننده، مطمئن شوید مشخصات آن با شرایط پلن یکی است و آن را تأیید کنید." %}
-      </div>
+      {% if supply.supply_state == "primary_usable" %}
+        <div class="watch-banner watch-banner--neutral" role="status">
+          {% translate "تأمین‌کننده‌ی اصلی فعال است. برای آماده بودن جایگزین‌ها، مشخصات آن‌ها را هم بررسی و تأیید کنید." %}
+        </div>
+      {% else %}
+        <div class="watch-banner watch-banner--attention" role="status">
+          {% translate "پیش از استفاده از قیمت و موجودی تأمین‌کننده، مطمئن شوید مشخصات آن با شرایط پلن یکی است و آن را تأیید کنید." %}
+        </div>
+      {% endif %}
     {% endif %}
 
     {% if link_cards %}

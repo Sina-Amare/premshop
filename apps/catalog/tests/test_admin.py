@@ -1270,8 +1270,7 @@ def test_the_english_product_form_is_english(client, english, catalogue):
 
 
 def test_the_english_sidebar_and_path_are_english(client, english):
-    """The sidebar's sections are written in settings and the path's first
-    step is the app's name. Both were plain strings the switch never reached."""
+    """The sidebar's group names also label the breadcrumb in English."""
     body = client.get(reverse("admin:catalog_product_changelist")).content.decode()
 
     start = body.index('id="nav-sidebar-apps"')
@@ -1282,12 +1281,20 @@ def test_the_english_sidebar_and_path_are_english(client, english):
         for word in re.findall(r"<(?:h2|span)\b[^>]*>\s*([^<]+?)\s*<", sidebar)
         if not re.fullmatch(r"[a-z0-9_]+", word)
     ]
-    assert {"Shop", "Products", "Plans and prices", "Categories", "Accounts", "Users"} <= set(
-        words
-    ), words
+    assert {
+        "Daily operations",
+        "Shop",
+        "Storefront &amp; settings",
+        "Messaging &amp; logs",
+        "Products",
+        "Plans and prices",
+        "Categories",
+        "Accounts",
+        "Users",
+    } <= set(words), words
     assert not [word for word in words if PERSIAN_LETTER.search(word)], words
     assert "Store management" in body
-    path = re.search(r'<a href="/admin/catalog/"[^>]*>\s*(.*?)\s*</a\s*>', body, re.S)
+    path = re.search(r'<span[^>]*min-w-0 truncate tracking-tight">\s*(.*?)\s*</span', body)
     assert path and path.group(1) == "Shop", path
 
 

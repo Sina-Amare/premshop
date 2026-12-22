@@ -5625,3 +5625,51 @@ msgstr "Detail"
 
 msgid "پس از ذخیره‌ی این پلن می‌توانید تأمین‌کننده به آن وصل کنید."
 msgstr "Save this plan first to link suppliers to it."
+
+msgid "%(count)s بررسی‌نشده"
+msgstr "%(count)s unread"
+
+msgid "ارسال و پیام‌ها"
+msgstr "Messaging & logs"
+
+msgid "افزودن محصول"
+msgstr "Add product"
+
+msgid "تأمین و قیمت‌گذاری"
+msgstr "Supply & pricing"
+
+msgid "تأمین‌کننده‌ی اصلی فعال است. برای آماده بودن جایگزین‌ها، مشخصات آن‌ها را هم بررسی و تأیید کنید."
+msgstr "The primary supplier is active. Review and confirm backup suppliers as well so they are ready if needed."
+
+msgid "تنظیمات پایش خودکار"
+msgstr "Automatic watch settings"
+
+msgid "هر %(interval)s دقیقه · هشدار افزایش %(hike)s٪ · هشدار کاهش %(drop)s٪"
+msgstr "Every %(interval)s min · alert on a %(hike)s%% rise or %(drop)s%% drop"
+
+msgid "عملیات روزانه"
+msgstr "Daily operations"
+
+msgid "مشاهده‌ی همه‌ی %(total)s مورد"
+msgstr "View all %(total)s items"
+
+msgid "مشاهده‌ی همه‌ی %(total)s پیش‌نویس"
+msgstr "View all %(total)s drafts"
+
+msgid "وضعیت فروشگاه"
+msgstr "Shop overview"
+
+msgid "ویترین و تنظیمات"
+msgstr "Storefront & settings"
+
+msgid "تا ۴۸ ساعت دیگر"
+msgstr "Ending within 48 hours"
+
+msgid "ناموجود، روی سایت"
+msgstr "Out of stock, published"
+
+msgid "هشدار بررسی‌نشده‌ای ندارید."
+msgstr "You have no unread alerts."
+
+msgid "بعدی"
+msgstr "Next"

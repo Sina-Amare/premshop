@@ -39,7 +39,7 @@ STEPS: list[tuple[str, list[str]]] = [
     ("css", [NPM, "run", "css"]),
     ("migrations", [PY, "manage.py", "makemigrations", "--check", "--dry-run"]),
     ("pytest", [PY, "-m", "pytest", "-q", "-n", "auto"]),
-    ("pip-audit", [PY, "-m", "pip_audit", "--skip-editable"]),
+    ("pip-audit", [PY, "scripts/dependency_audit.py"]),
     ("bandit", [PY, "-m", "bandit", "-q", "-r", "apps", "config", "-x", "*/tests/*"]),
 ]
 DOC_TESTS = [

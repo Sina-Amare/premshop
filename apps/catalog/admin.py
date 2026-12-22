@@ -516,14 +516,33 @@ class PromoFilter(admin.SimpleListFilter):
     parameter_name = "promo"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
-        return [("running", _("در جریان، روی سایت"))]
+        return [("running", _("در جریان، روی سایت")), ("ending", _("تا ۴۸ ساعت دیگر"))]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Plan]) -> QuerySet[Plan]:
-        if self.value() != "running":
+        if self.value() not in {"running", "ending"}:
             return queryset
         # Through effective_price, the one price rule, like the home page's count.
         live = queryset.filter(product__in=Product.objects.public()).select_related(None)
+        if self.value() == "ending":
+            from apps.catalog.dashboard import ENDING_SOON
+
+            live = live.filter(promo_ends_at__lte=timezone.now() + ENDING_SOON)
         return queryset.filter(pk__in=[plan.pk for plan in live if plan.promotion_is_active])
+
+
+class PublicStockFilter(admin.SimpleListFilter):
+    title = _("موجودی")
+    parameter_name = "public_stock"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
+        return [("out", _("ناموجود، روی سایت"))]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Plan]) -> QuerySet[Plan]:
+        if self.value() == "out":
+            return queryset.filter(product__in=Product.objects.public()).filter(
+                Q(is_available=False) | Q(stock_quantity=0)
+            )
+        return queryset
 
 
 class StalePriceFilter(admin.SimpleListFilter):
@@ -1605,7 +1624,13 @@ class PlanAdmin(PreviewAdminMixin):
         ),
         (_("ترتیب نمایش"), {"fields": ["sort_order"]}),
     ]
-    list_filter = ["is_available", "product__category", PromoFilter, StalePriceFilter]
+    list_filter = [
+        "is_available",
+        PublicStockFilter,
+        "product__category",
+        PromoFilter,
+        StalePriceFilter,
+    ]
     actions = ["confirm_prices"]
     search_fields = ["title"]
     list_select_related = ["product"]

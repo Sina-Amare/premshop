@@ -12,9 +12,13 @@ mixed name. The parent crumbs keep their width, the object's shrinks.
 {% get_current_language_bidi as bidi %}
 {% spaceless %}
     {% for part in parts %}
+        {% if forloop.first and part.link and request.panel_sidebar_group %}
+        <span class="align-middle inline-block leading-5 shrink-0 min-w-0 truncate tracking-tight">{{ request.panel_sidebar_group }}</span>
+        {% else %}
         <{% if part.link %}a href="{{ part.link }}"{% else %}span{% endif %}{% if part.title.pk %} dir="auto"{% endif %} class="align-middle inline-block leading-5{% if not forloop.last %} shrink-0{% endif %} min-w-0 truncate tracking-tight">
         {% if part.title.pk %}{{ part.title }}{% else %}{{ part.title|capfirst }}{% endif %}
         </{% if part.link %}a{% else %}span{% endif %} >
+        {% endif %}
 
         {% if not forloop.last %}
             <span class="material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
