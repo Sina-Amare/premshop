@@ -118,6 +118,66 @@ def test_a_refused_page_still_guards_what_nobody_touched(client, plan_form):
     assert plan.cost_price == Decimal("140000"), "the second save put the old cost back"
 
 
+def test_a_refused_page_shows_the_cost_the_next_save_keeps(client, plan_form):
+    """The old cost stood beside the typed price, so a sale at a loss read as a profit."""
+    plan, url, data, prefix = plan_form
+    Plan.objects.filter(pk=plan.pk).update(
+        sale_price=Decimal("250000"), cost_price=Decimal("210000")
+    )
+    data[f"{prefix}sale_price"] = ["190000"]
+
+    second = form_of_response(client.post(url, data), url)
+
+    assert second[f"{prefix}cost_price"] == ["210000"]
+    assert second[f"{prefix}sale_price"] == ["190000"], "what was typed stays in its own box"
+    # Told of the newer cost, the operator may replace it, with the older figure too.
+    second[f"{prefix}cost_price"] = data[f"{prefix}cost_price"]
+    assert client.post(url, second).status_code == 302
+    plan.refresh_from_db()
+    assert [f"{plan.cost_price:.0f}"] == data[f"{prefix}cost_price"]
+    assert plan.sale_price == Decimal("190000")
+
+
+def test_a_discount_above_a_price_lowered_meanwhile_is_no_dead_end(client, plan_form):
+    """Refused for a sale price that no box showed, on every save, whatever was typed."""
+    plan, url, data, prefix = plan_form
+    opened = data[f"{prefix}sale_price"]
+    lowered = plan.sale_price - 20_000
+    Plan.objects.filter(pk=plan.pk).update(sale_price=lowered)
+    data[f"{prefix}promo_price"] = [f"{plan.sale_price - 10_000:.0f}"]
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200
+    second = form_of_response(refused, url)
+    assert second[f"{prefix}sale_price"] == [f"{lowered:.0f}"]
+    second[f"{prefix}sale_price"] = opened
+    again = client.post(url, second)
+    assert again.status_code == 302, text_of(again)
+    plan.refresh_from_db()
+    assert [f"{plan.sale_price:.0f}"] == opened
+    assert plan.promo_price == plan.sale_price - 10_000
+
+
+def test_a_product_whose_notes_were_cleared_meanwhile_can_be_published(
+    client, operator, catalogue  # noqa: F811
+):
+    """The page asked for the notes on every save, above a box that still showed them."""
+    product = catalogue["draft"]
+    Product.objects.filter(pk=product.pk).update(usage_notes="با ایمیل خودتان وارد شوید.")
+    data = form_of(client, change_url(product))
+    Product.objects.filter(pk=product.pk).update(usage_notes="")
+
+    refused = client.post(change_url(product), data | {"status": ["active"]})
+
+    assert "usage_notes" in refused.context["adminform"].form.errors
+    second = form_of_response(refused, "")
+    assert second["usage_notes"] == [""]
+    second["usage_notes"] = data["usage_notes"]
+    again = client.post(change_url(product), second)
+    assert "usage_notes" not in (again.context["adminform"].form.errors if again.context else {})
+
+
 def test_a_price_nobody_else_changed_saves_as_before(client, plan_form):
     plan, url, data, prefix = plan_form
     data[f"{prefix}sale_price"] = ["190000"]
@@ -438,6 +498,20 @@ def test_a_number_left_alone_under_a_new_kind_is_not_swapped_for_a_newer_one(
     assert client.post(url, second).status_code == 302
     code.refresh_from_db()
     assert (code.kind, code.value) == ("percent", 50)
+
+
+def test_a_refused_code_shows_the_newer_number_and_kind(client, operator):  # noqa: F811
+    code = discount(kind="fixed", value=50)
+    url = reverse("admin:orders_discountcode_change", args=[code.pk])
+    data = form_of(client, url, "discountcode_form")
+    DiscountCode.objects.filter(pk=code.pk).update(kind="percent", value=40)
+
+    refused = client.post(url, data | {"max_uses": ["0"]})
+
+    assert refused.status_code == 200
+    second = FormFields.read(refused.content.decode(), "discountcode_form")
+    assert (second["kind"], second["value"]) == (["percent"], ["40"])
+    assert "۴۰ درصد" in text_of(refused), "the summary and the boxes say the same"
 
 
 def test_two_people_making_the_same_change_are_not_asked(client, operator):  # noqa: F811

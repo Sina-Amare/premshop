@@ -9,7 +9,8 @@ The form carries a signed mark of the values it was opened with. On save, under 
 row, each posted value is one of three: the one the form was opened with, so nobody touched it
 and the row keeps what it has now; a new one, on a value that has stayed the same since, which is
 saved; or a new one on a value that changed meanwhile, which is refused under its own field with
-the value it has now. Saving again after that keeps what was typed.
+the value it has now. Saving again after that keeps what was typed. A page refused for any reason
+shows the newer value also in the boxes left alone: it is what the next save keeps.
 
 A box the form was opened without, because of the state of the row or of who was looking, has no
 such mark. Empty, it is nobody's answer and the row keeps what it has. A page refused then does show
@@ -212,7 +213,7 @@ class KeepsNewerValues(forms.ModelForm):
     def _keep_newer(
         self, cleaned: dict[str, Any], opened: dict[str, str], now: models.Model
     ) -> None:
-        guarded, sent = self._guarded(), dict(cleaned)
+        guarded, sent, newer = self._guarded(), dict(cleaned), dict[str, Any]()
         # A mark for a box the refused page does not show would have that box read as cleared, once
         # the state of the row brings it back.
         answered = {name: opened[name] for name in guarded if name in opened}
@@ -223,8 +224,7 @@ class KeepsNewerValues(forms.ModelForm):
             if name not in opened:
                 if not cleaned[name]:
                     self._leave(cleaned, name, stored)
-                    self._show(name, stored)
-                    answered[name] = _mark(stored)
+                    answered[name], newer[name] = _mark(stored), stored
                 continue
             posted, was, current = _mark(cleaned[name]), opened[name], _mark(stored)
             if name in self.last_one_wins:
@@ -238,11 +238,15 @@ class KeepsNewerValues(forms.ModelForm):
             # A number left alone under a new unit is a new amount all the same.
             if posted == was and unit_sent == unit_was:
                 self._leave(cleaned, name, stored)
+                if current != was and name not in self.last_one_wins:
+                    answered[name], newer[name] = current, stored
             elif (current, unit_is) not in ((was, unit_was), (posted, unit_sent)):
                 self.add_error(name, ValidationError(self._changed_meanwhile(name, now), "changed"))
                 answered[name], self.typed_over[name] = current, sent[name]
                 if unit in opened:
                     answered[unit], self.typed_over[unit] = unit_is, sent.get(unit)
+        for name in newer.keys() - self.typed_over.keys():
+            self._show(name, newer[name])
         if answered != opened:
             self._answer(answered)
 
@@ -273,8 +277,8 @@ class KeepsNewerValues(forms.ModelForm):
         self.changed_data.append(name)
 
     def _answer(self, marks: dict[str, str]) -> None:
-        """The refused page has told the operator about these values, so its next save may
-        replace them. Everything else keeps the mark of the page's first opening."""
+        """The refused page shows or names these values, so its next save may replace them.
+        Everything else keeps the mark of the page's first opening."""
         data = cast(Any, self.data).copy()
         data[self.add_prefix(self.mark_name)] = self._sign(marks)
         self.data = data
