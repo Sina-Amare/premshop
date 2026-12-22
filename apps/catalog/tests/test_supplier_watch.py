@@ -1981,7 +1981,7 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     assert watch_url not in staff_body
 
 
-def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_user):
+def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_user, settings):
     supplier, _ = _make_supplier_and_item()
     now = timezone.now()
     SupplierAlert.objects.bulk_create(
@@ -2012,6 +2012,10 @@ def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_u
     assert unread.context["alerts_page"].has_next()
     next_page = client.get(watch_url, {"alerts": "unread", "alerts_page": 2})
     assert [entry["alert"].title for entry in next_page.context["recent_alerts"]] == ["Alert 100"]
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+    english = client.get(watch_url, {"alerts": "unread"})
+    assert english.status_code == 200
+    assert "Every 15 min · alert on a 3% rise or 5% drop" in english.content.decode()
 
 
 def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(client, owner_user):

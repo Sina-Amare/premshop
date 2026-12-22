@@ -5645,7 +5645,7 @@ msgid "تنظیمات پایش خودکار"
 msgstr "Automatic watch settings"
 
 msgid "هر %(interval)s دقیقه · هشدار افزایش %(hike)s٪ · هشدار کاهش %(drop)s٪"
-msgstr "Every %(interval)s min · alert on a %(hike)s% rise or %(drop)s% drop"
+msgstr "Every %(interval)s min · alert on a %(hike)s%% rise or %(drop)s%% drop"
 
 msgid "عملیات روزانه"
 msgstr "Daily operations"
