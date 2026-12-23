@@ -223,9 +223,16 @@ def clean_cache(settings: Any) -> Iterator[None]:
     Postgres service but no Redis, so any test that reaches the real backend passes
     on a developer machine and fails in the gate — which is exactly what happened
     for the first seventeen red runs of this project.
+
+    Both background programs have just left their trace, as in a shop that runs. A page that
+    says one of them is off is tested by clearing the cache.
     """
+    from apps.core import workers
+
     settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
     cache.clear()
+    workers.mark_seen(workers.ORDERS)
+    workers.mark_seen(workers.SUPPLIERS)
     yield
     cache.clear()
 

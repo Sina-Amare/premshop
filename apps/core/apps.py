@@ -9,6 +9,10 @@ class CoreConfig(AppConfig):
     verbose_name = _("فروشگاه")
 
     def ready(self) -> None:
+        from huey.contrib.djhuey import HUEY
+
+        from apps.core import workers
         from apps.core.staticfiles import serve_static_like_nginx
 
         serve_static_like_nginx()
+        workers.leave_traces(HUEY, workers.ORDERS)

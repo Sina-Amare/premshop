@@ -50,7 +50,7 @@ def test_the_steps_lead_from_suppliers_to_publishing(client, owner):
     assert list(found) == ["offers", "links", "drafts"]
     offers = found["offers"]
     assert offers.is_next and not offers.is_done
-    assert offers.left == "۱ پلن از ۲ تأمین‌کننده ندارد."
+    assert offers.left == "از ۲ پلن، ۱ پلن هنوز تأمین‌کننده ندارد."
     # The link lands on the plan itself, and the page names it before it is pressed.
     assert offers.following == plan_matching.next_plan_without_supplier() == bare
     # Finishing the plans leads back to this list and its next step.
@@ -59,7 +59,8 @@ def test_the_steps_lead_from_suppliers_to_publishing(client, owner):
     )
     assert client.get(offers.url).status_code == 200
     # One link waits: it opens on the page of its own plan, where the approval is given.
-    assert found["links"].left == "۱ اتصال از ۱ هنوز تأیید نشده است."
+    # All of them are left, so the total would only repeat the number.
+    assert found["links"].left == "۱ اتصال هنوز تأیید نشده است."
     assert found["links"].url == reverse(
         "admin:catalog_product_supplier_watch_plan", args=[linked.pk]
     )
@@ -92,21 +93,26 @@ def test_a_finished_step_is_marked_and_a_finished_setup_disappears(client, owner
     assert "تکمیل راه‌اندازی فروشگاه" not in response.content.decode()
 
 
-def test_one_silent_supplier_does_not_hold_back_the_plans(client, owner, monkeypatch):
+def test_a_list_that_never_came_does_not_hold_back_the_plans(client, owner, monkeypatch):
     _make_plan(slug="plan")
     monkeypatch.setattr(supplier_feed, "is_api_configured_for", lambda key: key in ("good", "bad"))
     SupplierSnapshot.objects.all().delete()
     _make_supplier_and_item(key="good", product_id="1")
-    _make_supplier_and_item(key="bad", product_id="2", last_error_code="timeout")
+    _make_supplier_and_item(key="bad", product_id="2", fetched_at=None)
     # A supplier that was only ever typed in by hand has no list to refresh.
     _make_supplier_and_item(key="manual", product_id="3", fetched_at=None)
 
     found = steps(home(client, owner))
-    assert found["suppliers"].left == "فهرست ۱ تأمین‌کننده از ۲ به‌روز نیست."
+    assert found["suppliers"].left == "فهرست ۱ تأمین‌کننده هنوز دریافت نشده است."
     assert not found["suppliers"].is_next and found["offers"].is_next
+    assert client.get(found["suppliers"].url).context["shown_count"] == 1
 
-    SupplierSnapshot.objects.update(fetched_at=timezone.now() - timedelta(days=3))
+    SupplierSnapshot.objects.update(fetched_at=None)
     assert steps(home(client, owner))["suppliers"].is_next
+
+    # Once each list came, the step is finished for good: growing old is daily work.
+    SupplierSnapshot.objects.update(fetched_at=timezone.now() - timedelta(days=3))
+    assert steps(home(client, owner))["suppliers"].is_done
 
 
 def test_the_steps_and_the_supply_figures_are_the_owners_alone(client):

@@ -1,0 +1,7 @@
+{% load i18n %}
+{% comment %}On a page that promises what the orders program does, while that program is off.{% endcomment %}
+<section role="status" class="site-notice" data-panel-notice="error">
+  {% include "admin/notice_cue.html" with tone="error" only %}
+  <p class="panel-notice__body"><strong>{% translate "کارهای خودکار فروشگاه متوقف است." %}</strong> {% translate "تا روشن نشود، پیام‌های سفارش فرستاده نمی‌شود و سفارش‌های پرداخت‌نشده لغو نمی‌شود." %}{% if not start_url %} {% translate "به مدیر فروشگاه خبر بدهید." %}{% endif %}</p>
+  {% if start_url %}<a class="site-notice__go" href="{{ start_url }}">{% translate "راهنمای روشن کردن" %}</a>{% endif %}
+</section>

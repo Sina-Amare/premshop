@@ -16,20 +16,21 @@ from django.utils import timezone
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import plan_matching, supplier_watch
+from apps.catalog import plan_matching, supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanWatchState,
     Product,
     SupplierAlert,
     SupplierSettings,
+    SupplierSnapshot,
 )
 from apps.catalog.supplier_watch_admin import linked_plan_rows
 from apps.core.formatting import to_panel_digits
 from apps.core.panel_links import with_return_to
 from apps.orders.admin import queue_overview
 from apps.orders.models import DiscountCode, Order, Review
-from apps.orders.work import Job, by_urgency, expiry_check, order_jobs
+from apps.orders.work import Job, by_urgency, expiry_check, order_jobs, stopped_jobs
 
 # Long enough to notice on a day off, short enough not to list every running offer.
 ENDING_SOON = timedelta(hours=48)
@@ -136,7 +137,11 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
         (
             "below_cost",
             supply["below_cost"],
-            ngettext("پلن با ضرر در قیمت فعلی", "پلن با ضرر در قیمت فعلی", supply["below_cost"]),
+            ngettext(
+                "پلن با قیمت فعلی ضرر می‌دهد",
+                "پلن با قیمت فعلی ضرر می‌دهد",
+                supply["below_cost"],
+            ),
             gettext("اصلاح قیمت"),
             f"{watch_url}?filter=below_cost",
             "problem",
@@ -178,13 +183,11 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
             "attention",
         ),
         (
+            # The name and the number of the list it opens, and only while a plan in it has a
+            # problem that no line above names.
             "attention",
-            supply["other_attention"],
-            ngettext(
-                "پلن متصل با مشکل موجودی یا سود",
-                "پلن متصل با مشکل موجودی یا سود",
-                supply["other_attention"],
-            ),
+            supply["attention"] if supply["other_attention"] else 0,
+            ngettext("پلن با مشکل تأمین یا سود", "پلن با مشکل تأمین یا سود", supply["attention"]),
             gettext("بررسی"),
             f"{watch_url}?filter=attention",
             "attention",
@@ -195,6 +198,22 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
         for key, count, text, action, url, tone in lines
         if count
     ]
+
+
+def _lists_job(suppliers: list[SupplierSnapshot]) -> Job | None:
+    """The lists that grew old or failed to refresh. One that never came at all is a step of the
+    setup, and while the program that reads them is off, the line about it says so for all."""
+    lists = supplier_watch.count_list_freshness(suppliers)
+    if lists.behind <= len(_unread(suppliers)) or supplier_feed.updates_are_off():
+        return None
+    return Job(
+        key="lists",
+        count=lists.behind,
+        text=ngettext("فهرست تأمین‌کننده قدیمی است", "فهرست تأمین‌کننده قدیمی است", lists.behind),
+        action=gettext("به‌روزرسانی"),
+        url=lists.url,
+        tone="attention",
+    )
 
 
 def _review_job() -> Job | None:
@@ -211,13 +230,22 @@ def _review_job() -> Job | None:
     )
 
 
-def _waiting_jobs(request: HttpRequest, supply: dict[str, Any] | None) -> list[Job] | None:
+def _waiting_jobs(
+    request: HttpRequest, supply: dict[str, Any] | None, suppliers: list[SupplierSnapshot]
+) -> list[Job] | None:
     """Everything waiting that this account may open; None when it may open none of it."""
     can_open_orders, can_open_reviews = _opens(request, Order), _opens(request, Review)
     if not (can_open_orders or can_open_reviews or _is_owner(request)):
         return None
     orders = (
-        order_jobs(queue_overview(request.user), expiry_check(timezone.now()))
+        [
+            *stopped_jobs(
+                request.user,
+                expiry_check(timezone.now()),
+                suppliers_off=_is_owner(request) and supplier_feed.updates_are_off(),
+            ),
+            *order_jobs(queue_overview(request.user)),
+        ]
         if can_open_orders
         else []
     )
@@ -225,41 +253,59 @@ def _waiting_jobs(request: HttpRequest, supply: dict[str, Any] | None) -> list[J
     paid = [job for job in orders if job.key != "unpaid"]
     unpaid = [job for job in orders if job.key == "unpaid"]
     supplied = _supply_jobs(supply) if supply else []
-    review = _review_job() if can_open_reviews else None
-    return by_urgency([*paid, *supplied, *([review] if review else []), *unpaid])
+    others = [_lists_job(suppliers), _review_job() if can_open_reviews else None]
+    return by_urgency([*paid, *supplied, *(job for job in others if job), *unpaid])
 
 
-def _supplier_step() -> SetupStep | None:
-    """Offers and prices are only as good as the day they were read."""
-    # The same answer as the suppliers' own page, so the link opens what was counted.
-    lists = supplier_watch.count_list_freshness()
-    if not lists.total:
+def _connected(suppliers: list[SupplierSnapshot]) -> list[SupplierSnapshot]:
+    """Those with a list to read: one entered by hand has none."""
+    return [one for one in suppliers if supplier_watch.list_status(one) != "manual"]
+
+
+def _unread(suppliers: list[SupplierSnapshot]) -> list[SupplierSnapshot]:
+    return [one for one in _connected(suppliers) if one.fetched_at is None]
+
+
+def _supplier_step(suppliers: list[SupplierSnapshot]) -> SetupStep | None:
+    """Every supplier's list has to come once. One that grows old later is daily work: as a step
+    it would open the setup again every few hours."""
+    connected, unread = _connected(suppliers), _unread(suppliers)
+    if not connected:
         return None
     return SetupStep(
         key="suppliers",
-        title=_("به‌روزرسانی فهرست تأمین‌کننده‌ها"),
+        title=_("دریافت فهرست تأمین‌کننده‌ها"),
         left=ngettext(
-            "فهرست %(left)s تأمین‌کننده از %(total)s به‌روز نیست.",
-            "فهرست %(left)s تأمین‌کننده از %(total)s به‌روز نیست.",
-            lists.behind,
+            "فهرست %(left)s تأمین‌کننده هنوز دریافت نشده است.",
+            "فهرست %(left)s تأمین‌کننده هنوز دریافت نشده است.",
+            len(unread),
         )
-        % {"left": to_panel_digits(lists.behind), "total": to_panel_digits(lists.total)},
+        % {"left": to_panel_digits(len(unread))},
         action=_("مشاهده‌ی تأمین‌کننده‌ها"),
-        url=lists.url,
-        is_done=not lists.behind,
-        can_wait=lists.behind < lists.total,
+        url=f"{reverse('admin:catalog_product_supplier')}?status=attention",
+        is_done=not unread,
+        can_wait=len(unread) < len(connected),
     )
 
 
-def _setup_steps(supply: dict[str, Any] | None, drafts: int) -> list[SetupStep]:
+def _left(left: int, total: int, some: str, every: str) -> str:
+    """«از ۴۳۹ پلن، ۴۳۸ پلن هنوز …», and without the total while it is the same number."""
+    return (some if left < total else every) % {
+        "left": to_panel_digits(left),
+        "total": to_panel_digits(total),
+    }
+
+
+def _setup_steps(
+    supply: dict[str, Any] | None, drafts: int, suppliers: list[SupplierSnapshot]
+) -> list[SetupStep]:
     """What is left before the shop runs on real suppliers and prices, in the order it is done.
 
     Empty once nothing is left: a finished checklist is noise on a page opened all day.
     """
     steps: list[SetupStep] = []
-    suppliers = _supplier_step()
-    if suppliers:
-        steps.append(suppliers)
+    if lists := _supplier_step(suppliers):
+        steps.append(lists)
     counts = Plan.objects.aggregate(
         plans=Count("pk"),
         without=Count("pk", filter=Q(pk__in=plan_matching.plans_without_supplier().values("pk"))),
@@ -272,12 +318,20 @@ def _setup_steps(supply: dict[str, Any] | None, drafts: int) -> list[SetupStep]:
             SetupStep(
                 key="offers",
                 title=_("انتخاب تأمین‌کننده برای پلن‌ها"),
-                left=ngettext(
-                    "%(left)s پلن از %(total)s تأمین‌کننده ندارد.",
-                    "%(left)s پلن از %(total)s تأمین‌کننده ندارد.",
+                left=_left(
                     without,
-                )
-                % {"left": to_panel_digits(without), "total": to_panel_digits(plans)},
+                    plans,
+                    ngettext(
+                        "از %(total)s پلن، %(left)s پلن هنوز تأمین‌کننده ندارد.",
+                        "از %(total)s پلن، %(left)s پلن هنوز تأمین‌کننده ندارد.",
+                        without,
+                    ),
+                    ngettext(
+                        "%(left)s پلن هنوز تأمین‌کننده ندارد.",
+                        "%(left)s پلن هنوز تأمین‌کننده ندارد.",
+                        without,
+                    ),
+                ),
                 action=_("انتخاب تأمین‌کننده"),
                 # Finishing the plans leads back here, to the next step of this list.
                 url=(
@@ -297,15 +351,20 @@ def _setup_steps(supply: dict[str, Any] | None, drafts: int) -> list[SetupStep]:
             SetupStep(
                 key="links",
                 title=_("تأیید اتصال پلن‌ها"),
-                left=ngettext(
-                    "%(left)s اتصال از %(total)s هنوز تأیید نشده است.",
-                    "%(left)s اتصال از %(total)s هنوز تأیید نشده است.",
+                left=_left(
                     supply["unverified"],
-                )
-                % {
-                    "left": to_panel_digits(supply["unverified"]),
-                    "total": to_panel_digits(supply["links"]),
-                },
+                    supply["links"],
+                    ngettext(
+                        "از %(total)s اتصال، %(left)s اتصال هنوز تأیید نشده است.",
+                        "از %(total)s اتصال، %(left)s اتصال هنوز تأیید نشده است.",
+                        supply["unverified"],
+                    ),
+                    ngettext(
+                        "%(left)s اتصال هنوز تأیید نشده است.",
+                        "%(left)s اتصال هنوز تأیید نشده است.",
+                        supply["unverified"],
+                    ),
+                ),
                 action=_("بررسی و تأیید"),
                 url=supply["unverified_url"],
                 is_done=supply["unverified"] == 0,
@@ -334,7 +393,7 @@ def _setup_steps(supply: dict[str, Any] | None, drafts: int) -> list[SetupStep]:
     return [replace(step, is_next=step is current) for step in steps]
 
 
-def _frequent_tasks(request: HttpRequest) -> list[dict[str, Any]]:
+def frequent_tasks(request: HttpRequest) -> list[dict[str, Any]]:
     """What an operator comes here to do, each line the page that does it."""
     user = request.user
     orders = _opens(request, Order)
@@ -346,7 +405,7 @@ def _frequent_tasks(request: HttpRequest) -> list[dict[str, Any]]:
         ),
         (
             _is_owner(request),
-            _("اتصال پیشنهاد تأمین‌کننده به پلن"),
+            _("انتخاب تأمین‌کننده برای پلن‌ها"),
             reverse("admin:catalog_product_supplier_offers"),
         ),
         (
@@ -410,7 +469,7 @@ def _catalogue_facts() -> dict[str, Any]:
         (plan for plan in on_sale if plan.promo_ends_at and plan.promo_ends_at <= soon),
         key=lambda plan: plan.promo_ends_at or soon,
     )
-    drafts = Product.objects.filter(status=Product.Status.DRAFT).only("id", "name")
+    drafts = Product.objects.filter(status=Product.Status.DRAFT).only("id", "name", "updated_at")
     return {
         "published": products["published"],
         "on_sale": len(on_sale),
@@ -418,14 +477,22 @@ def _catalogue_facts() -> dict[str, Any]:
         "sold_out_total": len(sold_out_all),
         "ending": ending_all[:DASHBOARD_LIST_LIMIT],
         "ending_total": len(ending_all),
-        "drafts": list(drafts.order_by("name")[:DASHBOARD_LIST_LIMIT]),
+        # The ones worked on last, to go on with; by name the same eight stood there for good.
+        "drafts": list(drafts.order_by("-updated_at", "-pk")[:DASHBOARD_LIST_LIMIT]),
         "drafts_total": products["drafts"],
     }
 
 
 def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[str, Any]:
-    supply = _owner_supply_overview() if _is_owner(request) else None
-    jobs = _waiting_jobs(request, supply)
+    is_owner = _is_owner(request)
+    supply = _owner_supply_overview() if is_owner else None
+    # Without the last raw answer and the logo of each, which a count never reads.
+    suppliers = (
+        list(SupplierSnapshot.objects.only("id", "key", "fetched_at", "last_error_code"))
+        if is_owner
+        else []
+    )
+    jobs = _waiting_jobs(request, supply, suppliers)
     # A section of its own even with nothing in it: «nothing is waiting» is the answer
     # the operator came for.
     context["work"] = None if jobs is None else {"jobs": jobs}
@@ -434,9 +501,9 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
         _catalogue_facts() if _opens(request, Product) and _opens(request, Plan) else {}
     )
     context["setup_steps"] = (
-        _setup_steps(supply, context["attention"].get("drafts_total", 0))
-        if _is_owner(request)
+        _setup_steps(supply, context["attention"].get("drafts_total", 0), suppliers)
+        if is_owner
         else []
     )
-    context["tasks"] = _frequent_tasks(request)
+    context["tasks"] = frequent_tasks(request)
     return context

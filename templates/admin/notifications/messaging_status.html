@@ -2,18 +2,15 @@
 {% load i18n fa %}
 {% block content %}
 <div class="report-page">
+{% include "admin/notifications/_background.html" %}
+
+{% if email_section or sms_section or notifications_section %}
 <section aria-labelledby="messaging-status-title">
-  <h2 id="messaging-status-title" class="sr-only">{% translate "وضعیت ارسال‌ها" %}</h2>
-    <div class="status-controls">
-      <nav class="report-periods" aria-label="{% translate 'دوره‌ی گزارش' %}">{% for key, label in periods %}<a href="?period={{ key }}"{% if key == period %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-      <form method="post" action="{{ request.path }}">
-        {% csrf_token %}
-        <input type="hidden" name="period" value="{{ period }}">
-        <button type="submit" class="order-input-action status-refresh-btn">{% translate "به‌روزرسانی وضعیت" %}</button>
-      </form>
-    </div>
-  <p class="report-lead">{% blocktranslate with day=start|panel_jalali %}دوره‌ی گزارش از {{ day }} تا امروز است.{% endblocktranslate %}</p>
+  <h2 id="messaging-status-title" class="sr-only">{% translate "دوره‌ی گزارش" %}</h2>
+  <nav class="order-queue-tabs" aria-label="{% translate 'دوره‌ی گزارش' %}">{% for key, label in periods %}<a href="?period={{ key }}"{% if key == period %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  <p class="report-lead">{% if period == "today" %}{{ start|panel_jalali }}{% else %}{% blocktranslate with day=start|panel_jalali %}از {{ day }} تا امروز{% endblocktranslate %}{% endif %}</p>
 </section>
+{% endif %}
 
 {% if email_section %}
 <section class="panel-section status-section" data-section="email" aria-labelledby="status-email-title">
@@ -22,19 +19,18 @@
       <h2 id="status-email-title">{% translate "وضعیت ایمیل (SMTP2GO)" %}</h2>
       <span class="panel-pill" data-tone="{{ email_section.health_tone }}">{{ email_section.health_label }}</span>
     </div>
-    <div class="status-section__meta">
-      {% if email_section.quota.provider_read_at %}<span>{% blocktranslate with when=email_section.quota.provider_read_at|panel_when %}آخرین به‌روزرسانی: {{ when }}{% endblocktranslate %}</span>{% endif %}
-      <a href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی کامل ایمیل‌ها" %}</a>
-    </div>
+    <a class="status-section__all" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>
   </header>
 
+  {% if email_section.off %}<p class="report-lead">{{ email_section.off }}</p>{% endif %}
   {% for line in email_section.lines %}<p class="report-result" data-tone="{{ line.status_tone }}">{{ line.text }}</p>{% endfor %}
   {% if not email_section.quota.unavailable %}
-  {% if email_section.readings %}
-  <ul class="status-readings" aria-label="{% translate 'وضعیت خواندن سرویس ایمیل' %}">
-    {% for item in email_section.readings %}<li><span>{{ item.label }}:</span> <span class="panel-pill" data-tone="{{ item.tone }}">{{ item.state }}</span></li>{% endfor %}
-  </ul>
-  {% endif %}
+  {% with reading=email_section.reading %}{% if reading %}
+  <div class="status-reading">
+    <p>{% if reading.doubt %}<strong>{{ reading.doubt }}</strong>{% else %}{% blocktranslate with when=reading.read_at|panel_moment %}آخرین شمارش SMTP2GO: <bdi>{{ when }}</bdi>{% endblocktranslate %}{% endif %}</p>
+    {% include "admin/notifications/_refresh.html" %}
+  </div>
+  {% endif %}{% endwith %}
 
   <dl class="figure-list">
     <div{% if email_section.quota.daily_remaining == 0 %} data-tone="problem"{% elif email_section.daily_near %} data-tone="attention"{% endif %}>
@@ -45,14 +41,14 @@
       <dt>{% if email_section.quota.monthly_start %}{% blocktranslate with start=email_section.quota.monthly_start|panel_date %}ماه جاری (از {{ start }}){% endblocktranslate %}{% else %}{% translate "ماه جاری (فروشگاه)" %}{% endif %}</dt>
       <dd><strong>{{ email_section.quota.monthly|panel_digits }} {% translate "از" %} {{ email_section.quota.monthly_limit|panel_digits }}</strong> <small>{% blocktranslate with rem=email_section.shop_monthly_remaining|panel_digits %}باقی‌مانده: {{ rem }}{% endblocktranslate %}</small></dd>
     </div>
-    <div{% if email_section.quota.provider_error or email_section.quota.provider_full %} data-tone="problem"{% endif %}>
+    <div{% if email_section.quota.provider_full %} data-tone="problem"{% endif %}>
       <dt>{% translate "سهمیه‌ی SMTP2GO" %}</dt>
-      <dd>{% if not email_section.quota.provider_enabled %}<strong>{% translate "غیرفعال" %}</strong> <small>{% translate "کلید سرویس تنظیم نشده است" %}</small>
+      <dd>{% if not email_section.quota.provider_enabled %}<strong>{% translate "خوانده نمی‌شود" %}</strong> <small>{% translate "کلید SMTP2GO روی سرور ثبت نشده است" %}</small>
       {% elif email_section.quota.provider_read_at %}<strong><bdi>{{ email_section.quota.provider_used|panel_digits }}</bdi> {% translate "از" %} {{ email_section.quota.provider_allowance|panel_digits }}</strong> <small>{% blocktranslate with rem=email_section.provider_remaining|panel_digits %}باقی‌مانده: {{ rem }}{% endblocktranslate %}</small>
       {% else %}<strong>{% translate "خوانده نشده" %}</strong> <small>{% translate "در انتظار نخستین گزارش" %}</small>{% endif %}</dd>
     </div>
     <div>
-      <dt>{% translate "تلاش‌های ایمیل در دوره" %}</dt>
+      <dt>{% translate "ایمیل‌های این دوره" %}</dt>
       <dd><strong>{{ email_section.period_counts.accepted|panel_digits }} {% translate "پذیرفته‌شده" %}</strong> <small{% if email_section.period_counts.problem %} data-tone="problem"{% endif %}>{% blocktranslate with total=email_section.period_counts.total|panel_digits failed=email_section.period_counts.rejected|panel_digits uncertain=email_section.period_counts.uncertain|panel_digits blocked=email_section.period_counts.blocked|panel_digits %}کل: {{ total }}، ناموفق: {{ failed }}، نامشخص: {{ uncertain }}، مسدود: {{ blocked }}{% endblocktranslate %}</small></dd>
     </div>
   </dl>
@@ -60,7 +56,7 @@
   {% endif %}
 
   {% if email_section.recent %}
-  <details class="status-fold"><summary><h3 class="status-subhead">{% translate "آخرین گزارش‌های ایمیل" %}</h3></summary>
+  <details class="status-fold"><summary><h3 class="status-subhead">{% translate "آخرین ایمیل‌ها" %}</h3></summary>
   <div class="report-scroll"><table class="report-table status-recent">
     <thead><tr><th scope="col">{% translate "زمان درخواست" %}</th><th scope="col">{% translate "نتیجه" %}</th><th scope="col">{% translate "نوع ایمیل" %}</th><th scope="col">{% translate "کد پاسخ SMTP" %}</th></tr></thead>
     <tbody>{% for row in email_section.recent %}<tr>
@@ -70,9 +66,9 @@
       <td data-label="{% translate 'کد پاسخ SMTP' %}" class="is-labelled">{% if row.obj.smtp_code is not None %}{{ row.obj.smtp_code|panel_digits }}{% else %}—{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% if email_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال ایمیل‌ها است.{% endblocktranslate %} <a href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی کامل ایمیل‌ها" %}</a></p>{% endif %}
+  {% if email_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}فقط {{ shown }} ایمیل آخر را می‌بینید.{% endblocktranslate %} <a href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a></p>{% endif %}
   </details>
-  {% else %}<p class="report-note">{% translate "در این دوره ایمیلی ثبت نشده است." %}</p>{% endif %}
+  {% else %}<p class="report-note">{% translate "در این دوره ایمیلی فرستاده نشده است." %}</p>{% endif %}
 </section>
 {% endif %}
 
@@ -83,46 +79,49 @@
       <h2 id="status-sms-title">{% translate "وضعیت پیامک (SMS.ir)" %}</h2>
       <span class="panel-pill" data-tone="{{ sms_section.health_tone }}">{{ sms_section.health_label }}</span>
     </div>
-    <div class="status-section__meta">
-      {% if sms_section.quota.provider_read_at %}<span>{% blocktranslate with when=sms_section.quota.provider_read_at|panel_when %}آخرین به‌روزرسانی: {{ when }}{% endblocktranslate %}</span>{% endif %}
-      <a href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی کامل پیامک‌ها" %}</a>
-    </div>
+    <a class="status-section__all" href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی ارسال پیامک‌ها" %}</a>
   </header>
 
+  {% if sms_section.off %}<p class="report-lead">{{ sms_section.off }}</p>{% endif %}
   {% for line in sms_section.lines %}<p class="report-result" data-tone="{{ line.status_tone }}">{{ line.text }}</p>{% endfor %}
   {% if not sms_section.quota.unavailable %}
-  {% if sms_section.readings %}
-  <ul class="status-readings" aria-label="{% translate 'وضعیت خواندن سرویس پیامک' %}">
-    {% for item in sms_section.readings %}<li><span>{{ item.label }}:</span> <span class="panel-pill" data-tone="{{ item.tone }}">{{ item.state }}</span></li>{% endfor %}
-  </ul>
-  {% endif %}
+  {% with reading=sms_section.reading %}{% if reading %}
+  <div class="status-reading">
+    <p>{% if reading.doubt %}<strong>{{ reading.doubt }}</strong>{% else %}{% blocktranslate with when=reading.read_at|panel_moment %}آخرین وضعیت SMS.ir: <bdi>{{ when }}</bdi>{% endblocktranslate %}{% endif %}</p>
+    {% include "admin/notifications/_refresh.html" %}
+  </div>
+  {% endif %}{% endwith %}
 
   <dl class="figure-list">
-    <div{% if sms_section.quota.provider_error %} data-tone="problem"{% elif sms_section.quota.low_credit %} data-tone="attention"{% endif %}>
+    <div{% if sms_section.quota.provider_error == "empty" %} data-tone="problem"{% elif sms_section.quota.low_credit %} data-tone="attention"{% endif %}>
       <dt>{% translate "اعتبار باقی‌مانده‌ی SMS.ir" %}</dt>
-      <dd>{% if not sms_section.quota.provider_enabled %}<strong>{% translate "غیرفعال" %}</strong> <small>{% translate "سرویس پیامک در حالت آزمایشی است" %}</small>
+      <dd>{% if not sms_section.quota.provider_enabled %}<strong>{% translate "خوانده نمی‌شود" %}</strong>
       {% elif sms_section.quota.provider_read_at %}<strong><bdi>{{ sms_section.quota.credit|panel_decimal }}</bdi> {% translate "پیامک" %}</strong> <small>{% blocktranslate with limit=sms_section.quota.credit_low_threshold|panel_decimal %}هشدار زیر {{ limit }} پیامک{% endblocktranslate %}</small>
       {% else %}<strong>{% translate "خوانده نشده" %}</strong> <small>{% translate "در انتظار نخستین گزارش" %}</small>{% endif %}</dd>
     </div>
     <div{% if sms_section.quota.daily_exhausted %} data-tone="problem"{% elif sms_section.quota.daily_warning or sms_section.quota.daily_unavailable %} data-tone="attention"{% endif %}>
-      <dt>{% translate "سقف دوره‌ی ۲۴ ساعته (فروشگاه)" %}</dt>
+      <dt>{% translate "سهمیه‌ی ۲۴ ساعته‌ی فروشگاه" %}</dt>
       <dd>{% if sms_section.quota.daily_unavailable %}<strong>{% translate "در دسترس نیست" %}</strong> <small>{% translate "شمارش دوره‌ی فعلی در دسترس نیست" %}</small>
       {% else %}<strong>{{ sms_section.quota.daily_used|panel_digits }} {% translate "از" %} {{ sms_section.quota.daily_limit|panel_digits }}</strong> <small>{% blocktranslate with rem=sms_section.quota.daily_remaining|panel_digits %}باقی‌مانده در دوره‌ی فعلی: {{ rem }}{% endblocktranslate %}</small>{% endif %}</dd>
     </div>
     <div>
-      <dt>{% translate "پذیرفته‌شده در دوره" %}</dt>
-      <dd><strong>{{ sms_section.period_counts.accepted|panel_digits }} {% translate "پیامک" %}</strong> <small>{% blocktranslate with delivered=sms_section.period_counts.delivered|panel_digits transit=sms_section.period_counts.in_transit|panel_digits cost=sms_section.period_counts.cost_total|panel_decimal %}رسیده به گوشی: {{ delivered }}، در مسیر: {{ transit }}، هزینه: {{ cost }} اعتبار{% endblocktranslate %}</small></dd>
+      <dt>{% translate "پیامک‌های این دوره" %}</dt>
+      <dd><strong>{{ sms_section.period_counts.accepted|panel_digits }} {% translate "پذیرفته‌شده" %}</strong> <small>{% blocktranslate with delivered=sms_section.period_counts.delivered|panel_digits transit=sms_section.period_counts.in_transit|panel_digits cost=sms_section.period_counts.cost_total|panel_decimal %}رسیده به گوشی: {{ delivered }}، در مسیر: {{ transit }}، هزینه: {{ cost }} اعتبار{% endblocktranslate %}</small></dd>
     </div>
     <div{% if sms_section.period_counts.problem %} data-tone="problem"{% endif %}>
-      <dt>{% translate "ناموفق، نامشخص، لیست سیاه یا مسدود" %}</dt>
-      <dd><strong>{{ sms_section.period_counts.problem|panel_digits }} {% translate "مورد" %}</strong> <small>{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits uncertain=sms_section.period_counts.uncertain|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }}، نامشخص: {{ uncertain }}، لیست سیاه: {{ blacklisted }}، مسدود: {{ blocked }}{% endblocktranslate %}</small></dd>
+      <dt>{% translate "پیامک‌های مشکل‌دار" %}</dt>
+      <dd><strong>{{ sms_section.period_counts.problem|panel_digits }} {% translate "پیامک" %}</strong> <small>{% blocktranslate with failed=sms_section.period_counts.failed_total|panel_digits uncertain=sms_section.period_counts.uncertain|panel_digits blacklisted=sms_section.period_counts.blacklisted|panel_digits blocked=sms_section.period_counts.blocked|panel_digits %}ناموفق: {{ failed }}، نامشخص: {{ uncertain }}، لیست سیاه: {{ blacklisted }}، مسدود: {{ blocked }}{% endblocktranslate %}</small></dd>
     </div>
+    {% if sms_section.reports %}<div>
+      <dt>{% translate "گزارش‌های SMS.ir" %}</dt>
+      <dd class="status-reports">{% for item in sms_section.reports %}<small>{{ item.label }}: {{ item.state }}</small>{% endfor %}</dd>
+    </div>{% endif %}
   </dl>
-  <p class="report-note">{% blocktranslate with login_mode=sms_section.login_mode_label delivery_mode=sms_section.delivery_mode_label %}روش ارسال فعال: کد ورود با {{ login_mode }}، کد تحویل با {{ delivery_mode }}.{% endblocktranslate %}</p>
+  {% if not sms_section.off %}<p class="report-note">{% if sms_section.login_mode_label == sms_section.delivery_mode_label %}{% blocktranslate with mode=sms_section.login_mode_label|panel_noun|lower %}کد ورود و کد تحویل با {{ mode }} فرستاده می‌شود.{% endblocktranslate %}{% else %}{% blocktranslate with login_mode=sms_section.login_mode_label|panel_noun|lower delivery_mode=sms_section.delivery_mode_label|panel_noun|lower %}کد ورود با {{ login_mode }} و کد تحویل با {{ delivery_mode }} فرستاده می‌شود.{% endblocktranslate %}{% endif %}</p>{% endif %}
   {% endif %}
 
   {% if sms_section.recent %}
-  <details class="status-fold"><summary><h3 class="status-subhead">{% translate "آخرین گزارش‌های پیامک" %}</h3></summary>
+  <details class="status-fold"><summary><h3 class="status-subhead">{% translate "آخرین پیامک‌ها" %}</h3></summary>
   <div class="report-scroll"><table class="report-table status-recent">
     <thead><tr><th scope="col">{% translate "زمان درخواست" %}</th><th scope="col">{% translate "نتیجه" %}</th><th scope="col">{% translate "وضعیت تحویل" %}</th><th scope="col">{% translate "نوع پیامک" %}</th><th scope="col">{% translate "روش ارسال" %}</th><th scope="col">{% translate "هزینه (اعتبار)" %}</th></tr></thead>
     <tbody>{% for row in sms_section.recent %}<tr>
@@ -134,9 +133,9 @@
       <td data-label="{% translate 'هزینه (اعتبار)' %}" class="is-labelled">{{ row.obj.cost|panel_decimal }}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% if sms_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال پیامک‌ها است.{% endblocktranslate %} <a href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی کامل پیامک‌ها" %}</a></p>{% endif %}
+  {% if sms_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}فقط {{ shown }} پیامک آخر را می‌بینید.{% endblocktranslate %} <a href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی ارسال پیامک‌ها" %}</a></p>{% endif %}
   </details>
-  {% else %}<p class="report-note">{% translate "در این دوره پیامکی ثبت نشده است." %}</p>{% endif %}
+  {% else %}<p class="report-note">{% translate "در این دوره پیامکی فرستاده نشده است." %}</p>{% endif %}
 </section>
 {% endif %}
 
@@ -144,15 +143,13 @@
 <section class="panel-section status-section" data-section="notifications" aria-labelledby="status-notif-title">
   <header class="panel-section__head">
     <h2 id="status-notif-title">{% translate "وضعیت پیام‌های سفارش" %}</h2>
-    <div class="status-section__meta">
-      <a href="{% url 'admin:notifications_notification_changelist' %}">{% translate "همه‌ی پیام‌های سفارش" %}</a>
-    </div>
+    <a class="status-section__all" href="{% url 'admin:notifications_notification_changelist' %}">{% translate "پیام‌های سفارش" %}</a>
   </header>
-  <dl class="figure-list figure-list--counts">
-    <div><dt>{% translate "ارسال‌شده در تلگرام" %}</dt><dd><strong>{{ notifications_section.counts.telegram_sent|panel_digits }}</strong></dd></div>
-    <div><dt>{% translate "ارسال‌شده با ایمیل" %}</dt><dd><strong>{{ notifications_section.counts.email_sent|panel_digits }}</strong></dd></div>
-    <div><dt>{% translate "در انتظار ارسال" %}</dt><dd><strong>{{ notifications_section.counts.pending|panel_digits }}</strong></dd></div>
-    <div{% if notifications_section.counts.failed %} data-tone="problem"{% endif %}><dt>{% translate "ناموفق" %}</dt><dd><strong>{{ notifications_section.counts.failed|panel_digits }}</strong></dd></div>
+  <dl class="figure-list">
+    {% for row in notifications_section.rows %}<div{% if row.tone %} data-tone="{{ row.tone }}"{% endif %}>
+      <dt>{{ row.label }}</dt>
+      <dd>{% if row.count %}<a href="{% url 'admin:notifications_notification_changelist' %}?{{ row.query }}"><strong>{% blocktranslate count n=row.count with shown=row.count|panel_count %}{{ shown }} پیام{% plural %}{{ shown }} پیام{% endblocktranslate %}</strong></a>{% else %}<strong>{{ 0|panel_digits }}</strong>{% endif %}{% if row.late %} <small data-tone="attention">{% blocktranslate count n=row.late with late=row.late|panel_count %}{{ late }} پیام دیر شده است{% plural %}{{ late }} پیام دیر شده است{% endblocktranslate %}</small>{% endif %}</dd>
+    </div>{% endfor %}
   </dl>
 </section>
 {% endif %}

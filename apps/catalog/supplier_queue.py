@@ -16,6 +16,8 @@ from django.db import close_old_connections
 from huey import crontab
 from huey.utils import load_class
 
+from apps.core import workers
+
 
 def _build_supplier_huey() -> Any:
     raw = getattr(settings, "SUPPLIER_HUEY", None)
@@ -35,6 +37,7 @@ def _build_supplier_huey() -> Any:
 
 
 SUPPLIER_HUEY = _build_supplier_huey()
+workers.leave_traces(SUPPLIER_HUEY, workers.SUPPLIERS)
 
 
 def _close_db(fn: Callable[..., Any]) -> Callable[..., Any]:

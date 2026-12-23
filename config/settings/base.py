@@ -987,6 +987,9 @@ UNFOLD = {
     # Cobalt is shared with the storefront. Unfold's own default ramp is violet, and
     # "R G B" triples are converted to rgb() for it (unfold/utils.convert_color).
     "COLORS": {
+        # The dark end of the greys, taken from the panel's own tokens (--panel-surface, a line
+        # between two rows, --panel-line): Unfold's bluer ones stood beside them on every page.
+        "base": {"700": "57 67 84", "800": "44 53 69", "900": "24 29 38"},
         "primary": {
             "50": "237 242 255",
             "100": "220 230 253",

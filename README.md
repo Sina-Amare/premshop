@@ -42,23 +42,29 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 
 ## Getting started
 
-Prerequisites: Python 3.14, [uv](https://docs.astral.sh/uv/), Node.js 20+, PostgreSQL 15 and Redis 7. Full setup and troubleshooting: [development](docs/development.md).
+Prerequisites: Python 3.14, [uv](https://docs.astral.sh/uv/), Node.js 20+, PostgreSQL 15 and Redis 7. Details: [development](docs/development.md).
 
 ```bash
 cp .env.example .env                     # fill SECRET_KEY, DATABASE_URL, FIELD_ENCRYPTION_KEY and EMAIL_*
 uv sync
 npm ci && npm run css
 uv run python manage.py migrate
-uv run python manage.py seed_catalog     # 12 sample products for local development
-uv run python manage.py runserver        # http://127.0.0.1:8000
-uv run python manage.py run_huey         # background worker, in a second terminal
+uv run python manage.py seed_catalog     # 12 sample products
+```
+
+Then, each in its own terminal:
+
+```bash
+uv run python manage.py runserver          # http://127.0.0.1:8000
+uv run python manage.py run_huey           # orders and messages
+uv run python manage.py run_supplier_huey  # supplier refreshes
 ```
 
 ## Testing
 
 ```bash
-uv run python scripts/check.py           # full local gate mirroring CI (except Docker image jobs)
-uv run python scripts/check.py --docs    # fast documentation guards for Markdown-only changes
+uv run python scripts/check.py           # full gate, as CI (except Docker image jobs)
+uv run python scripts/check.py --docs    # documentation guards only
 uv run python -m pytest apps/orders -q   # one application's tests
 ```
 
@@ -72,7 +78,7 @@ uv run python -m pytest apps/orders -q   # one application's tests
 | [Design language](docs/design-language.md) | Quality floor, colour and status tones, Persian typography, layout, motion and owner decisions |
 | [Persian voice](docs/persian-voice.md) | Writing method, owner rewrites, register rules, glossary and editorial review guide |
 | [Runbooks](docs/runbooks/deploy.md) | Numbered procedures for deploy, rollback and restore |
-| [Decision records](docs/decisions/README.md) | Append-only architecture decision records (`0001`–`0033`) |
+| [Decision records](docs/decisions/README.md) | Append-only architecture decision records (`0001`–`0034`) |
 
 ## Repository layout
 
