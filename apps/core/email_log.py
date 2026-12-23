@@ -160,6 +160,11 @@ def _provider_status(cursor: Any, now: datetime, month_start: datetime | None) -
     }
 
 
+def reaches_customers() -> bool:
+    """False while mail is only printed or kept, as on a developer's machine."""
+    return bool(settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend")
+
+
 def usage() -> dict[str, Any]:
     now = timezone.now()
     with _cursor() as cursor:

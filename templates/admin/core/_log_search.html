@@ -16,10 +16,10 @@ same bar. The query is written from request.GET, which the admin has cleared of 
           {% include "unfold/helpers/shortcut.html" with shortcut="/" %}
         </span>
       </div>
-      <button type="submit" class="order-input-action order-input-primary">{% translate "جستجو" %}</button>
+      <button type="submit" class="order-input-action">{% translate "جستجو" %}</button>
     </div>
+    <p id="log-search-help" class="list-tools-note">{{ help }}</p>
   </form>
   {% include "admin/includes/list_tools.html" with filters_only=1 %}
 </div>
-<p id="log-search-help" class="list-tools-note">{{ help }}</p>
-{% if cl.query %}<p class="list-tools-note">{{ narrowed }} <a class="list-tools__reset" href="{{ all_url }}">{% translate "نمایش همه" %}</a></p>{% endif %}
+{% if cl.query %}<p class="list-tools-note">{{ narrowed }} <a class="list-tools__reset" href="{{ all_url }}">{% translate "پاک کردن جستجو" %}</a></p>{% endif %}

@@ -14,7 +14,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.cart.services import renewable
 from apps.catalog.models import Product
-from apps.core import support, telegram
+from apps.core import support, telegram, workers
 from apps.core import telegram_emoji as emoji
 from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
@@ -483,6 +483,9 @@ def send_due_notifications() -> int:
     ConfirmationSweep.objects.get_or_create(pk=1)
     sent = 0
     while True:
+        # Many messages and a mail service that does not answer take longer than a program may
+        # stay silent, and the panel would call it off while it works.
+        workers.mark_seen(workers.ORDERS)
         # Each result commits before the next SMTP call; a crash may duplicate only its current row.
         with transaction.atomic():
             sweep = ConfirmationSweep.objects.select_for_update().get(pk=1)
@@ -586,6 +589,7 @@ def send_due_telegram() -> int:
         return 0
     sent = 0
     while True:
+        workers.mark_seen(workers.ORDERS)
         with transaction.atomic():
             row = (
                 Notification.objects.select_for_update(skip_locked=True, of=("self",))

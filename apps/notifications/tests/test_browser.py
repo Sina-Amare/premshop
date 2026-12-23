@@ -41,7 +41,7 @@ def test_confirmation_long_content_and_panel_states(
         context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/admin/notifications/notification/")
         expect(page).to_have_url(live_server.url + "/admin/notifications/notification/")
-        expect(page.get_by_role("heading", name="هنوز موردی ثبت نشده است")).to_be_visible()
+        expect(page.get_by_role("heading", name="هنوز پیامی فرستاده نشده است")).to_be_visible()
         page.screenshot(
             path=str(tmp_path / f"confirmation-panel-empty-{width}.png"), full_page=True
         )
@@ -129,7 +129,7 @@ def test_notification_panel_types_and_states(
         expect(
             page.locator('#nav-sidebar-inner a[href="/admin/notifications/notification/"]')
         ).to_contain_text("پیام‌های سفارش")
-        expect(page.get_by_role("heading", name="هنوز موردی ثبت نشده است")).to_be_visible()
+        expect(page.get_by_role("heading", name="هنوز پیامی فرستاده نشده است")).to_be_visible()
         page.screenshot(path=str(tmp_path / f"messages-empty-{width}.png"), full_page=True)
         from apps.orders.tests.test_delivery import queued
 
@@ -141,6 +141,7 @@ def test_notification_panel_types_and_states(
             next_attempt_at=None,
             last_error_class="SMTPDataError",
             smtp_code=550,
+            text_body="جزئیات سفارش:\nhttps://premshop.ir/account/orders/1002/",
         )
         page.reload()
         expect(page.locator("#result_list")).to_contain_text("تأیید پرداخت")
@@ -162,6 +163,11 @@ def test_notification_panel_types_and_states(
         row = Notification.objects.get(order=order, template_name="payment_confirmed")
         page.goto(panel + f"{row.pk}/change/")
         expect(page.locator("#content")).to_contain_text("SMTPDataError")
+        # A web address in the text ran past the edge of a phone, where the page cuts it off.
+        edges = page.locator(".message-text").evaluate(
+            "e => [e, e.closest('.field-line')].map(n => n.getBoundingClientRect().left)"
+        )
+        assert edges[0] >= edges[1], edges
         assert not page.locator('input[name="_save"]').count()
         assert not page.locator("a.deletelink").count()
         page.screenshot(path=str(tmp_path / f"message-readonly-{width}.png"), full_page=True)

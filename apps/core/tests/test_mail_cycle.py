@@ -94,7 +94,7 @@ def test_independent_provider_error_states(client, monkeypatch, start, used, ela
         response = client.get(reverse("admin:core_mailattempt_changelist"))
         assert response.status_code == 200
         assert response.context["mail_quota"]["error"] is bool(error)
-        expected = "error" if error else "info"
+        expected = "warning" if error else "info"
         assert f'data-mail-quota data-panel-notice="{expected}"' in response.content.decode()
 
 

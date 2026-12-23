@@ -12,21 +12,22 @@ from apps.core.quota_notices import mail_lines, notices, sms_lines
 
 MAIL = {"daily": 170, "daily_limit": 200, "monthly": 800, "monthly_limit": 1000}
 SMS = {"daily_used": 300, "daily_limit": 300}
+BOTH = ("mail", "sms")
 
 
 def drawn(mail=None, sms=None) -> list[str]:
     return [
         render_to_string("admin/quota_notice.html", {"notice": notice})
-        for notice in notices(mail, sms)
+        for notice in notices(mail, sms, readings=BOTH)
     ]
 
 
 def test_healthy_sending_says_nothing_unless_the_page_asks():
-    assert notices(MAIL, SMS) == []
-    [notice] = notices({**MAIL, "show_reading": True}, None)
+    assert notices(MAIL, SMS, readings=BOTH) == []
+    [notice] = notices({**MAIL, "show_reading": True}, None, readings=BOTH)
     assert notice.tone == "info" and "ایمیل‌ها مثل همیشه فرستاده می‌شود." in notice.lines[0].text
     # An account that may not see a quota has none in its context.
-    assert notices(None, None) == []
+    assert notices(None, None, readings=BOTH) == []
 
 
 @pytest.mark.django_db
@@ -35,11 +36,73 @@ def test_several_failures_stay_one_notice_and_what_stops_sending_reads_first():
     [html] = drawn(sms={**quota, "report_error": "archive_failed"})
     assert html.count('role="status"') == 1 and 'data-panel-notice="error"' in html
     assert html.count('class="panel-notice__body"') == 1
-    exhausted = "<strong>سقف روزانه‌ی پیامک فروشگاه پر شده است."
+    exhausted = "<strong>سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است."
     assert exhausted in html
     for text in ("وضعیت SMS.ir به‌روز نیست.", "نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم."):
         assert html.index(exhausted) < html.index(text)
     assert f'href="{reverse("admin:notifications_messaging_status")}"' in html
+
+
+@pytest.mark.parametrize(
+    "mail,sms",
+    [
+        ({**MAIL, "error": True, "provider_error": "stale"}, None),
+        ({**MAIL, "error": True, "provider_error": "gap"}, None),
+        (None, {**SMS, "error": True, "provider_error": "failed"}),
+        (None, {**SMS, "warning": True, "report_error": "archive_stale"}),
+    ],
+)
+def test_a_count_that_could_not_be_read_is_told_only_where_messages_are_looked_after(mail, sms):
+    """It stood in red on the page of a plan's suppliers, though every message was going out."""
+    [notice] = notices(mail, sms, readings=BOTH)
+    assert notice.tone == "warning"
+    assert notices(mail, sms, readings=()) == []
+
+
+def test_what_stops_or_soon_stops_messages_is_told_on_every_page():
+    near = {**MAIL, "warning": True, "error": True, "provider_error": "stale"}
+    [notice] = notices(near, None, readings=())
+    assert [line.text for line in notice.lines] == ["بیشتر سهمیه‌ی ایمیل مصرف شده است."]
+    [notice] = notices(None, {**SMS, "error": True, "provider_error": "empty"}, readings=())
+    assert notice.tone == "error" and notice.lines[0].stops_sending
+
+
+def test_a_log_says_nothing_of_the_other_providers_count():
+    """The list of emails warned about SMS.ir, and the list of text messages about SMTP2GO."""
+    mail = {**MAIL, "error": True, "provider_error": "stale"}
+    sms = {**SMS, "error": True, "provider_error": "stale"}
+    for key, own, other in (("mail", "SMTP2GO", "SMS.ir"), ("sms", "SMS.ir", "SMTP2GO")):
+        [notice] = notices(mail, sms, readings={key})
+        assert own in notice.lines[0].text and other not in notice.lines[0].text
+
+
+@pytest.mark.django_db
+def test_an_old_reading_shows_on_the_first_page_and_in_its_own_log_alone(client, settings):
+    from datetime import UTC, datetime
+
+    from django.core.cache import cache
+
+    # The shop counts its own mail, so every mail goes out; only SMTP2GO was never read.
+    settings.EMAIL_QUOTA_RESET_DATE = datetime.now(UTC).date().replace(day=1).isoformat()
+    settings.SMTP2GO_API_KEY = "test-smtp-key"  # noqa: S105
+    client.force_login(User.objects.create_superuser("owner@example.test"))
+
+    def page(name):
+        return client.get(reverse(f"admin:{name}")).content.decode()
+
+    old = "شمارش SMTP2GO به‌روز نیست."
+    shown = ("index", "core_mailattempt_changelist", "notifications_notification_changelist")
+    for name in shown:
+        assert old in page(name), name
+    for name in ("core_smsattempt_changelist", "catalog_product_changelist"):
+        assert old not in page(name), name
+    # Nothing reads the counts while the program is off, and these pages say that instead.
+    cache.clear()
+    for name in shown:
+        assert "data-mail-quota" not in page(name), name
+    # Without the date only security mail goes out, and that belongs on every page.
+    settings.EMAIL_QUOTA_RESET_DATE = ""
+    assert "فقط ایمیل‌های امنیتی را می‌فرستیم" in page("catalog_product_changelist")
 
 
 @pytest.mark.django_db
@@ -62,7 +125,7 @@ def test_mail_and_sms_are_told_apart():
         ({"provider_error": "failed"}, "نتوانستیم شمارش SMTP2GO را بخوانیم"),
         ({"provider_error": "stale"}, "شمارش SMTP2GO به‌روز نیست"),
         ({"reserve": True, "warning": True}, "نگه داشته‌ایم"),
-        ({"warning": True}, "به سقف سهمیه نزدیک شده است"),
+        ({"warning": True}, "بیشتر سهمیه‌ی ایمیل مصرف شده است"),
     ],
 )
 def test_every_mail_problem_has_its_sentence(state, words):
@@ -73,13 +136,13 @@ def test_every_mail_problem_has_its_sentence(state, words):
     "state,words",
     [
         ({"unavailable": True}, "در دسترس نیست"),
-        ({"daily_exhausted": True}, "سقف روزانه"),
+        ({"daily_exhausted": True}, "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است"),
         ({"provider_error": "empty"}, "اعتبار SMS.ir تمام شده است"),
         ({"provider_error": "failed"}, "نتوانستیم وضعیت SMS.ir را بخوانیم"),
         ({"provider_error": "stale"}, "وضعیت SMS.ir به‌روز نیست"),
         ({"low_credit": True}, "اعتبار SMS.ir کم شده است"),
         ({"daily_warning": True}, "بالا رفته است"),
-        ({"daily_unavailable": True}, "شمارش سقف ۲۴ ساعته"),
+        ({"daily_unavailable": True}, "شمارش پیامک‌های ۲۴ ساعت گذشته"),
         ({"report_error": "failed"}, "گزارش تحویل SMS.ir را بخوانیم"),
         ({"report_error": "stale"}, "گزارش تحویل SMS.ir به‌روز نیست"),
         ({"report_error": "archive_failed"}, "آرشیو گزارش‌های SMS.ir را بخوانیم"),

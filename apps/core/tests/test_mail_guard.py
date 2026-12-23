@@ -332,6 +332,6 @@ def test_the_notice_says_which_counts_are_near_their_limit():
     from apps.core.quota_notices import notices
 
     quota = {"warning": True, "daily": 160, "daily_limit": 200, "monthly": 171}
-    [notice] = notices({**quota, "monthly_limit": 1000}, None)
+    [notice] = notices({**quota, "monthly_limit": 1000}, None, readings=False)
     assert (notice.kind, notice.tone) == ("mail", "warning")
     assert notice.figures == "۲۴ ساعت گذشته: ۱۶۰ از ۲۰۰، ماه جاری: ۱۷۱ از ۱۰۰۰."
