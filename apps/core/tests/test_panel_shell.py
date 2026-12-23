@@ -18,6 +18,7 @@ from django.utils import translation
 
 from apps.accounts.models import User
 from apps.catalog.models import Category, Product
+from apps.core.admin_site import names
 from apps.orders import holiday
 
 pytestmark = pytest.mark.django_db
@@ -44,6 +45,24 @@ def test_the_palette_does_not_serve_one_language_in_the_other(client, operator):
 
     assert "Claude Pro" in persian and "Claude Pro" in english
     assert "محصول" in persian and "محصول" not in english
+
+
+@pytest.mark.parametrize(
+    ("typed", "page"),
+    [
+        ("تامين كننده", "تأمین‌کننده‌ها"),
+        ("تائید", "تأیید اتصال پلن‌ها"),
+        ("درامد", "درآمد"),
+        ("صفحۀ اصلی", "صفحه‌ی اصلی"),
+        ("سوال", "سؤال‌ها"),
+        ("۴۸", "48"),
+        ("سفارشات", "سفارش‌ها"),
+        ("سفارشا", "سفارش‌ها"),
+        ("پلنها", "پلن‌ها و قیمت‌ها"),
+    ],
+)
+def test_the_palette_knows_a_page_in_every_spelling(typed, page):
+    assert names(typed, page)
 
 
 def test_a_custom_page_ends_its_breadcrumbs_with_its_own_title(client, operator):
@@ -91,10 +110,16 @@ def test_a_lists_tab_carries_the_sections_name(client, operator, language):
 
 def test_the_holiday_banner_does_not_link_to_the_page_it_is_on(client, operator):
     holiday.start(actor=operator, expected_latest=None)
-    elsewhere = client.get(reverse("admin:index")).content.decode()
-    on_page = client.get(reverse("admin:orders_order_holiday")).content.decode()
-    assert "holiday-banner-link" in elsewhere, "positive control: the link is drawn elsewhere"
-    assert "data-holiday-banner" in on_page and "holiday-banner-link" not in on_page
+
+    def banner(name):
+        body = client.get(reverse(name)).content.decode()
+        found = re.search(r"<section[^>]* data-holiday-banner.*?</section>", body, re.S)
+        return found[0] if found else ""
+
+    # Every notice above a page ends in a link of this class, so only the banner is read.
+    link = 'class="site-notice__go"'
+    assert link in banner("admin:index"), "positive control: the link is drawn elsewhere"
+    assert link not in banner("admin:orders_order_holiday")
 
 
 SHOP_CHROME = ("v-search", "v-footer", "/account/")
@@ -172,18 +197,18 @@ def test_the_sign_in_page_carries_the_icons_its_hints_draw(client):
     assert 'id="i-alert"' in client.get(reverse("admin:login")).content.decode()
 
 
-def test_the_report_intro_names_money_only_to_staff_who_see_it(client, operator):
+def test_the_report_names_money_only_to_staff_who_see_it(client, operator):
     from django.contrib.auth.models import Permission
 
-    def lead() -> str:
+    def report() -> str:
         body = client.get(reverse("admin:orders_order_report")).content.decode()
-        return re.search(r'<p class="report-lead">(.*?)</p>', body, re.S)[1]
+        return body.split('<div class="report-page">', 1)[1]
 
-    assert "پول" in lead(), "positive control: the owner sees the money section"
+    assert "پول" in report(), "positive control: the owner sees the money section"
     reader = User.objects.create_user("reader@example.test", "x", is_staff=True)
     reader.user_permissions.add(Permission.objects.get(codename="view_order"))
     client.force_login(reader)
-    assert "پول" not in lead()
+    assert "پول" not in report()
 
 
 def english(client) -> None:
@@ -310,6 +335,27 @@ def test_unfolds_template_is_the_one_our_copy_follows(name):
     assert (Path(settings.BASE_DIR) / "templates" / name).is_file()
 
 
+# `theme` in Unfold's app.js, the data of the whole page. static/js/admin-experience.js wraps it: it
+# drops `themeBindings['x-resize.window']`, which closed the menu at every change of the page's size,
+# and answers for `sidebarOpen` and `sidebarToggle` itself.
+UNFOLD_THEME = "d6f3b2de0ad2ae18f32a8b167b70345aced5f4a86a931c47da9cd79e5d848652"
+
+
+def test_unfolds_menu_is_the_one_our_script_takes_over():
+    import hashlib
+    from pathlib import Path
+
+    import unfold
+
+    script = Path(unfold.__file__).parent / "static" / "unfold" / "js" / "app.js"
+    theme = re.search(r"^function theme\(.*?^\}", script.read_text(encoding="utf-8"), re.S | re.M)
+    assert theme, "the wrapper in static/js/admin-experience.js finds nothing to wrap"
+    digest = hashlib.sha256(theme[0].encode()).hexdigest()
+    assert (
+        digest == UNFOLD_THEME
+    ), f"compare it with the wrapper in static/js/admin-experience.js, then pin {digest}"
+
+
 def test_every_daily_page_has_one_main_and_a_link_to_it(client, operator):
     for name in (
         "admin:index",
@@ -413,7 +459,7 @@ def test_an_account_with_the_catalogue_alone_starts_with_its_first_task(client):
     client.force_login(account)
     body = client.get(reverse("admin:index")).content.decode()
     # Nothing waits for it and it may add nothing: no empty first column, the drafts come up.
-    assert '<div class="panel-home__main">' not in body
+    assert "panel-work-title" not in body and "home-setup-title" not in body
     assert "home-drafts-title" in body and "panel-catalog-title" in body
 
 

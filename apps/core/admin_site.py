@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -31,13 +32,14 @@ from apps.core.panel_dates import (
     PanelSplitDateTimeField,
     PanelSplitDateTimeWidget,
 )
+from apps.core.panel_files import PanelFileInput
 from apps.core.sessions import login_session
 from apps.core.templatetags.fa import panel_name
 
 PASSWORD_BACKEND = "django.contrib.auth.backends.ModelBackend"  # noqa: S105  # nosec B105
 PALETTE_MODEL_LIMIT = 6
-# What the operator most often types is a product's name or an order's number, so these come
-# first; the panel's sections follow them, and every other kind of record comes after that.
+# What the operator most often types is a product's name or an order's number, so these records
+# come first; every other kind comes after them.
 PALETTE_FIRST = ("catalog.product", "catalog.plan", "orders.order", "accounts.user")
 # The field that holds the name of a record: the one whose name begins with the words typed
 # stands before one that only mentions them, or was found by a near spelling.
@@ -46,12 +48,47 @@ PALETTE_NAMES = {"catalog.product": "name", "catalog.plan": "product__name"}
 PALETTE_NUMBERS = {"orders.order": "order_number"}
 # The number column is a 32 bit integer: a longer run of digits is a phone or a bank reference.
 PALETTE_NUMBER_LENGTH = 9
-_FOLDED = str.maketrans({"ي": "ی", "ك": "ک", "\u200c": " "})
+# What else a page is called by somebody who does not know its name in the menu.
+PALETTE_WORDS = {
+    "index": "داشبورد صفحه‌ی اصلی dashboard",
+    "payments_payment_changelist": "تراکنش واریز بازپرداخت",
+    "orders_review_changelist": "دیدگاه کامنت",
+    "accounts_user_changelist": "مشتری مشتریان خریدار customers",
+    "catalog_product_changelist": "کالا سرویس",
+    "catalog_category_changelist": "دسته بندی",
+    "orders_discountcode_changelist": "کوپن",
+    "catalog_product_supplier_watch": "ضرر زیان موجودی",
+    "catalog_banner_changelist": "اسلایدر",
+    "cms_page_changelist": "قوانین",
+    "orders_order_report": "فروش درآمد آمار",
+    "notifications_messaging_status": "ایمیل پیامک",
+}
+# Core may not import the shop's own folding, so the names of pages have this small one.
+_FOLDED = str.maketrans(
+    {
+        **dict.fromkeys("أإآ", "ا"),
+        **dict.fromkeys("يىئ", "ی"),
+        "ؤ": "و",
+        "ۀ": "ه",
+        "ك": "ک",
+        "\u200c": " ",
+    }
+)
+# A plural as people type it, half typed too: «نظرات» for «نظرها», «پلنها» for «پلن‌ها».
+_PLURAL = re.compile(r"(?<=...)(?:ات?|ها?)$")
 
 
-def _folded(text: object) -> str:
-    """One spelling for the two keyboards and the half-space, so «پلن ها» finds «پلن‌ها»."""
-    return " ".join(str(text).translate(_FOLDED).lower().split())
+def _words(text: object) -> list[str]:
+    return to_latin_digits(str(text).translate(_FOLDED).lower()).split()
+
+
+def names(typed: str, text: object) -> bool:
+    """Whether every word typed begins a word of the text, in one spelling for the two keyboards,
+    the half-space, the hamza, the digits and the plural: «تامین کننده» finds «تأمین‌کننده‌ها»."""
+    typed_words, words = [_PLURAL.sub("", word) for word in _words(typed)], _words(text)
+    return bool(typed_words) and all(
+        any(word.startswith(part) for word in words) for part in typed_words
+    )
 
 
 @dataclass
@@ -59,16 +96,43 @@ class PanelSearchResult(SearchResult):
     is_private: bool = False
     # A shortcut the operator asked for by name; it stands above everything found.
     leads: bool = False
+    # A page named by the term that the menu does not hold; it follows the menu's own.
+    is_page: bool = False
+
+
+# Where the count a provider keeps of its own messages is shown. Order messages go by email.
+PROVIDER_COUNTS = {
+    "index": {"mail", "sms"},
+    "core_mailattempt_changelist": {"mail"},
+    "core_smsattempt_changelist": {"sms"},
+    "notifications_notification_changelist": {"mail"},
+}
+# The first page and the lists of orders have a line of their own about a program that is off.
+# These promise what it does: a message to the customer, an unpaid order that is cancelled.
+PROMISES_THE_PROGRAM = {
+    "orders_order_change",
+    "orders_order_deliver",
+    "orders_order_item_action",
+    "orders_order_execute_refunds",
+    "orders_order_record_manual_payment",
+    "notifications_notification_changelist",
+    "core_mailattempt_changelist",
+}
 
 
 class PanelSite(UnfoldAdminSite):
     # Django's «-» beside the panel's own «—» read as two kinds of empty.
     empty_value_display = "—"
+    # The first page has one name, in the menu and at the top of the page.
+    index_title = _("خانه")
 
     def each_context(self, request: HttpRequest) -> dict[str, Any]:
-        from apps.core import email_log, quota_notices, sms_log
+        from apps.core import email_log, quota_notices, sms_log, workers
 
         context = super().each_context(request)
+        # Every page starts at the same edge. Unfold centres all but the wide lists in a frame of
+        # 96rem, so on a wide screen the page jumped sideways from a list to one of its rows.
+        context["is_fullwidth"] = "1"
         # Unfold derives the breadcrumbs from the Django app and model, but the panel's
         # sections span both: the supply pages hang off the product admin. The path shows
         # the same permitted active item as the sidebar, so the two never disagree.
@@ -85,6 +149,13 @@ class PanelSite(UnfoldAdminSite):
         request.panel_sidebar_item = (  # type: ignore[attr-defined]
             {"title": item["title"], "link": str(item["link"])} if item else None
         )
+        place = (request.resolver_match and request.resolver_match.url_name) or ""
+        counts = PROVIDER_COUNTS.get(place, set())
+        if (counts or place in PROMISES_THE_PROGRAM) and workers.is_off(workers.ORDERS):
+            # Nothing reads the counts either, so the line about the program says it all.
+            counts = set()
+            if place in PROMISES_THE_PROGRAM:
+                context["stopped_work"] = {"start_url": workers.start_url(request.user)}
         # The counts belong to the mail history, so they show to whoever may read it.
         if request.user.is_staff and request.user.has_perm("core.view_mailattempt"):
             try:
@@ -109,8 +180,8 @@ class PanelSite(UnfoldAdminSite):
                         provider_full=provider_full,
                         error=exhausted or provider_full or bool(totals.get("provider_error")),
                         show_reading=totals.get("provider_enabled")
-                        and request.resolver_match is not None
-                        and request.resolver_match.url_name == "core_mailattempt_changelist",
+                        and place == "core_mailattempt_changelist"
+                        and "mail" in counts,
                     )
             except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
                 context["mail_quota"] = {"error": True, "unavailable": True}
@@ -118,14 +189,15 @@ class PanelSite(UnfoldAdminSite):
             try:
                 sms_state = sms_log.usage()
                 sms_state["show_reading"] = (
-                    request.resolver_match is not None
-                    and request.resolver_match.url_name == "core_smsattempt_changelist"
+                    sms_state.get("provider_enabled")
+                    and place == "core_smsattempt_changelist"
+                    and "sms" in counts
                 )
                 context["sms_quota"] = sms_state
             except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
                 context["sms_quota"] = {"error": True, "unavailable": True}
         context["quota_notices"] = quota_notices.notices(
-            context.get("mail_quota"), context.get("sms_quota")
+            context.get("mail_quota"), context.get("sms_quota"), readings=counts
         )
         return context
 
@@ -170,9 +242,10 @@ class PanelSite(UnfoldAdminSite):
     ) -> TemplateResponse | HttpResponse:
         """Uncached, permission-checked palette search with SQL-level per-model limits.
 
-        In the order an operator looks for things: the order whose number was typed, products
-        and their plans, other orders, customers, the panel's sections, the remaining records,
-        and last what `search_callback` adds (a few supplier offers and the way to all of them).
+        In the order an operator looks for things: the order whose number was typed, the pages
+        of the panel with that name, products and their plans, other orders, customers, the pages
+        that list such records, the remaining records, and last what `search_callback` adds (a
+        few supplier offers and the way to all of them).
         """
         started = time.time()
         raw_term = request.GET.get("s", "").strip()[:120]
@@ -192,15 +265,20 @@ class PanelSite(UnfoldAdminSite):
                 str(item["link"]): item.get("icon") for group in menu for item in group["items"]
             }
             found = self._found_by_model(request, raw_term, allowed, icons)
-        results = [item for item in extras if getattr(item, "leads", False)]
-        for key in ("", *PALETTE_FIRST):
+        pages, listings = self._search_sections(menu, app_list, raw_term)
+        leads = [item for item in extras if getattr(item, "leads", False)]
+        tasks = [item for item in extras if getattr(item, "is_page", False)]
+        named: dict[str, SearchResult] = {}
+        for item in (*leads, *found.pop("", []), *pages, *tasks):
+            # A page found in two ways is named once, where it stands first.
+            named.setdefault(item.link, item)
+        results = list(named.values())
+        for key in PALETTE_FIRST:
             results.extend(found.pop(key, []))
-        shown = {item.link for item in results}
-        sections = self._search_sections(menu, app_list, raw_term)
-        results.extend(item for item in sections if item.link not in shown)
+        results.extend(item for item in listings if item.link not in named)
         for rest in found.values():
             results.extend(rest)
-        results.extend(item for item in extras if not getattr(item, "leads", False))
+        results.extend(item for item in extras if item not in leads and item not in tasks)
         per_page = 100
         paginator = Paginator(results, per_page)
         results_page = paginator.get_page(request.GET.get("page"))
@@ -222,31 +300,43 @@ class PanelSite(UnfoldAdminSite):
 
     def _search_sections(
         self, menu: list[dict[str, Any]], app_list: list[dict[str, Any]], search_term: str
-    ) -> list[SearchResult]:
-        """The pages of the sidebar by name, or by the name of the records they list.
+    ) -> tuple[list[SearchResult], list[SearchResult]]:
+        """The pages of the sidebar that the term names, and those whose records it names.
 
         Unfold searched the models alone, so «تعطیلی», «گزارش» or «تأمین و سود» found nothing
         and the pages it did find had other names than in the menu.
         """
-        term = _folded(search_term)
+        pages: list[SearchResult] = []
+        listings: list[SearchResult] = []
+        others = {reverse(f"{self.name}:{page}"): words for page, words in PALETTE_WORDS.items()}
         records: dict[str, str] = {
             str(model["admin_url"]): f"{model['name']} {model['object_name']}"
             for app in app_list
             for model in app["models"]
             if model.get("admin_url")
         }
-        return [
-            SearchResult(
-                title=capfirst(str(item["title"])),
-                description=str(group["title"]),
-                link=str(item["link"]),
-                icon=item.get("icon"),
-            )
-            for group in menu
-            for item in group["items"]
-            if item["has_permission"]
-            and term in _folded(f"{item['title']} | {records.get(str(item['link']), '')}")
-        ]
+        for group in menu:
+            for item in group["items"]:
+                link = str(item["link"])
+                if not item["has_permission"]:
+                    continue
+                if names(search_term, f"{item['title']} {others.get(link, '')}"):
+                    found = pages
+                elif names(search_term, records.get(link, "")):
+                    found = listings
+                else:
+                    continue
+                found.append(
+                    SearchResult(
+                        title=capfirst(str(item["title"])),
+                        description=str(group["title"]),
+                        link=link,
+                        icon=item.get("icon"),
+                    )
+                )
+        # As with the records: the name that begins with the word typed stands first.
+        pages.sort(key=lambda page: not names(search_term, _words(page.title)[0]))
+        return pages, listings
 
     def _found_by_model(
         self,
@@ -356,4 +446,6 @@ class PanelAdminConfig(DefaultAppConfig):
             overrides[models.DateTimeField] = dict[str, Any](
                 form_class=PanelSplitDateTimeField, widget=PanelSplitDateTimeWidget
             )
+            overrides[models.FileField] = {"widget": PanelFileInput}
+            overrides[models.ImageField] = {"widget": PanelFileInput}
         admin.site = sites.site = PanelSite()

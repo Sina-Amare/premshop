@@ -182,7 +182,9 @@
     if (unseen(field) || ['hidden', 'radio', 'checkbox', 'submit', 'button'].includes(field.type)) continue;
     const s = css(field);
     measure.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-    const room = field.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    // Not clientWidth: newer browsers leave a field's padding out of it, older ones do not.
+    const room = field.offsetWidth - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight']
+      .reduce((sum, side) => sum + parseFloat(s[side]), 0);
     for (const text of [field.placeholder, field.value]) {
       if (text && measure.measureText(text).width > room + 1) found.push(`field too narrow for «${text.slice(0, 24)}»: ${name(field)}`);
     }

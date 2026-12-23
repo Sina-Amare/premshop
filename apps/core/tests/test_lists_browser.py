@@ -97,6 +97,26 @@ def test_a_press_beside_the_tick_ticks_and_never_opens_the_row(
     assert box.is_checked() and page.url == before
 
 
+@pytest.mark.parametrize("width", [DESKTOP, PHONE])
+@pytest.mark.parametrize("path", [PRODUCTS, USERS])
+def test_the_last_row_is_read_above_the_bar_of_the_ticked_rows(
+    open_panel: Open, shop: None, path: str, width: int
+):
+    """The page keeps as much room at its end as the bar takes, on a phone too."""
+    page = open_panel(path, width, 420)
+    page.locator(".list-select-all").click()
+    bar = page.locator(".bulk-bar")
+    expect(bar).to_be_visible()
+
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+
+    last = page.locator("#result_list tbody tr").last.bounding_box()
+    over = bar.bounding_box()
+    assert last and over and last["y"] + last["height"] <= over["y"], (last, over)
+    assert over["y"] + over["height"] <= 420 and over["x"] >= 0
+    assert over["x"] + over["width"] <= width
+
+
 # --- Filtering ----------------------------------------------------------------------
 
 
@@ -301,7 +321,7 @@ def test_no_list_is_wider_than_its_page_and_every_row_is_whole(
                     e => e.getClientRects().length && getComputedStyle(e).position !== 'absolute'
                 );
                 return {
-                    page: document.documentElement.scrollWidth - innerWidth,
+                    page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                     frame: frame.scrollWidth - frame.clientWidth,
                     cut: cells.filter(e => {
                         const b = e.getBoundingClientRect();
@@ -311,7 +331,40 @@ def test_no_list_is_wider_than_its_page_and_every_row_is_whole(
                 };
             }""")
         assert seen["cells"] >= 8, (path, seen)
-        assert (seen["page"], seen["frame"], seen["cut"]) == (0, 0, 0), (path, seen)
+        # Less than nothing is the room kept for the scroll bar.
+        assert seen["page"] <= 0 and (seen["frame"], seen["cut"]) == (0, 0), (path, seen)
+
+
+@pytest.mark.parametrize("width", [912, 1024, 1280, 1366, 1440])
+def test_a_long_name_keeps_its_row_as_tall_as_the_next_one(
+    open_panel: Open, shop: None, width: int
+):
+    """The columns were laid out for the window and not for the room beside the open menu, and a
+    long name broke over three lines."""
+    Product.objects.filter(slug="product-1").update(
+        name="Claude Pro Max Ultra " * 7, slug="claude-pro-max-ultra-" * 7
+    )
+    page = open_panel(PRODUCTS, width)
+    for path in (PRODUCTS, PLANS):
+        page.goto(urlsplit(page.url)._replace(path=path).geturl())
+        tall = page.locator("#result_list tbody tr").evaluate_all(
+            "all => all.map(e => e.getBoundingClientRect().height)"
+        )
+        assert len(tall) == 4 and max(tall) - min(tall) <= 1, (path, tall)
+        frame = page.locator(".list-frame").first
+        assert frame.evaluate("e => e.scrollWidth <= e.clientWidth"), path
+
+
+def test_a_picture_that_is_missing_leaves_the_letter_of_the_name(open_panel: Open, shop: None):
+    """Its white square was the brightest thing of the dark list."""
+    Product.objects.filter(slug="product-1").update(image="products/none.svg")
+    page = open_panel(PRODUCTS)
+    mark = page.locator("#result_list .row-mark:has(img)")
+
+    mark.locator("img").evaluate("img => img.complete || new Promise(r => img.onerror = r)")
+
+    assert mark.locator("img").evaluate("img => img.getBoundingClientRect().width") == 0
+    assert mark.evaluate("e => getComputedStyle(e, '::before').content") == '"P"'
 
 
 def test_the_way_to_what_is_missing_opens_the_form_at_its_top(open_panel: Open, shop: None):

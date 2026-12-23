@@ -22,9 +22,9 @@ whose search is a form of its own (the mail and SMS logs) includes this with `fi
     {% for item in tools.main %}{% include "admin/includes/list_filter.html" %}{% endfor %}
     {% if tools.sort %}{% include "admin/includes/list_filter.html" with item=tools.sort only %}{% endif %}
     {% if cl.search_fields and not filters_only %}
-      <button type="submit" class="order-input-action order-input-primary">{% translate "جستجو" %}</button>
+      <button type="submit" class="order-input-action">{% translate "جستجو" %}</button>
     {% else %}
-      <noscript><button type="submit" class="order-input-action order-input-primary">{% translate "اعمال" %}</button></noscript>
+      <noscript><button type="submit" class="order-input-action">{% translate "اعمال" %}</button></noscript>
     {% endif %}
   </div>
   {% if tools.more %}

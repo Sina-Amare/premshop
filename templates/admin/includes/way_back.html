@@ -1,0 +1,6 @@
+{% load panel_way %}
+{% comment %}
+The first line of a page opened from another one: from a form to the page that opened it, or to
+its list with the filters still on; from an object's history or delete page to that object.
+{% endcomment %}
+{% way_back as back %}{% if back.url %}<p class="panel-back"><a href="{{ back.url }}">{{ back.label }}</a></p>{% endif %}

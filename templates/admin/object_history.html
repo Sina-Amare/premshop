@@ -53,7 +53,7 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
                         {% if i == action_list.paginator.ELLIPSIS %}
                             {{ action_list.paginator.ELLIPSIS }}
                         {% elif i == action_list.number %}
-                            <span class="font-medium text-primary-600">{{ i|panel_digits }}</span>
+                            <span class="font-medium" aria-current="page">{{ i|panel_digits }}</span>
                         {% else %}
                             <a href="?{{ page_var }}={{ i }}" {% if i == action_list.paginator.num_pages %} class="end" {% endif %}>{{ i|panel_digits }}</a>
                         {% endif %}
@@ -64,7 +64,9 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
             {% blocktranslate with total=action_list.paginator.count|panel_digits %}{{ total }} مورد{% endblocktranslate %}
         </div>
     {% else %}
-        {% trans 'This object doesn’t have a change history. It probably wasn’t added via this admin site.' as message %}
-        {% include "unfold/helpers/messages/info.html" with message=message %}
+        <div class="list-empty">
+            <h2>{% translate "هنوز تغییری ثبت نشده است" %}</h2>
+            <p>{% translate "از ذخیره‌ی بعدی، هر تغییر با زمان و نام کاربر اینجا می‌آید." %}</p>
+        </div>
     {% endif %}
 {% endblock %}

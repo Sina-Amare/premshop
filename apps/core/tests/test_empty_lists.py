@@ -25,16 +25,16 @@ def owner(client) -> User:
 
 
 @pytest.mark.parametrize(
-    "name,explains",
+    "name,title,explains",
     [
-        ("core_mailattempt", "هر ایمیلی که فروشگاه بفرستد"),
-        ("core_smsattempt", "هر پیامکی که فروشگاه بفرستد"),
-        ("notifications_notification", "پیام‌های هر سفارش"),
+        ("core_mailattempt", "هنوز ایمیلی فرستاده نشده است", "هر ایمیلی که فروشگاه بفرستد"),
+        ("core_smsattempt", "هنوز پیامکی فرستاده نشده است", "هر پیامکی که فروشگاه بفرستد"),
+        ("notifications_notification", "هنوز پیامی فرستاده نشده است", "پیام‌های هر سفارش"),
     ],
 )
-def test_an_empty_log_says_what_will_appear_in_it(client, owner, name, explains):
+def test_an_empty_log_says_what_will_appear_in_it(client, owner, name, title, explains):
     body = client.get(reverse(f"admin:{name}_changelist")).content.decode()
-    assert NOTHING_YET in body and explains in body
+    assert title in body and explains in body
     # There is no filter to clear and nothing an operator could add by hand.
     assert HIDDEN not in body and CLEAR not in body
 
@@ -58,7 +58,8 @@ def test_a_filter_that_hides_everything_offers_the_way_back(client, owner, name,
     url = reverse(f"admin:{name}_changelist")
     body = client.get(f"{url}?{filtered}").content.decode()
     assert HIDDEN in body and f'href="?">{CLEAR}</a>' in body
-    assert NOTHING_YET not in body
+    # What the log says while it holds nothing at all.
+    assert "فرستاده نشده است" not in body
 
 
 @pytest.mark.parametrize(
