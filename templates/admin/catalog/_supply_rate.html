@@ -48,7 +48,7 @@
       >
       {% if other.error %}<p role="alert" class="supply-field-error" id="{{ other.name }}-error">{{ other.error }}</p>{% endif %}
     {% endfor %}
-    {% if other_rates %}<p id="supplier-other-rates-hint" class="supplier-rate-hint">{% translate "قیمت بعضی پیشنهادها به این ارزهاست. تا نرخشان را ثبت نکنید، به تومان حساب نمی‌شود." %}</p>{% endif %}
+    {% if other_rates %}<p id="supplier-other-rates-hint" class="supplier-rate-hint">{% translate "قیمت بعضی پیشنهادها به این ارزهاست و تا نرخشان را ثبت نکنید، به تومان حساب نمی‌شود. قیمت یک تتر را به همان ارز بنویسید، نه قیمت آن ارز را به تومان." %}</p>{% endif %}
     <button type="submit"{% if rate_action %} name="action" value="{{ rate_action }}"{% endif %} class="supplier-btn supplier-btn--primary">{% translate "ذخیره‌ی نرخ" %}</button>
   </form>
 </details>

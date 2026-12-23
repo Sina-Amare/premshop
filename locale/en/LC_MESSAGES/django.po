@@ -9218,7 +9218,7 @@ msgid "جزئیات آخرین خطا"
 msgstr "Details of the last error"
 
 msgid "زمان ثبت نرخ تتر"
-msgstr "Tether rate saved at"
+msgstr "USDT rate saved at"
 
 msgid "ضرر پذیرفته‌شده تا"
 msgstr "Loss accepted up to"
@@ -9232,8 +9232,8 @@ msgstr "List not received"
 msgid "قیمت با تخفیف کمتر از قیمت تأمین (%(cost)s) است. تخفیف را اصلاح یا حذف کنید، یا اگر عمداً با ضرر می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
 msgstr "The discounted price is below the cost (%(cost)s). Correct or remove the discount, or tick the box below the prices if you mean to sell at a loss."
 
-msgid "قیمت بعضی پیشنهادها به این ارزهاست. تا نرخشان را ثبت نکنید، به تومان حساب نمی‌شود."
-msgstr "Some offers are priced in these currencies. Until you save their rates, those prices are not converted to toman."
+msgid "قیمت بعضی پیشنهادها به این ارزهاست و تا نرخشان را ثبت نکنید، به تومان حساب نمی‌شود. قیمت یک تتر را به همان ارز بنویسید، نه قیمت آن ارز را به تومان."
+msgstr "Some offers are priced in these currencies and have no price in toman until you save their rate. Enter the price of one USDT in that currency, not the price of that currency in toman."
 
 msgid "قیمت تأمین از قیمتی که مشتری می‌پردازد بیشتر است."
 msgstr "The cost is higher than what the customer pays."
@@ -9248,7 +9248,7 @@ msgid "قیمت فروش کمتر از قیمت تأمین (%(cost)s) است. ق
 msgstr "The sale price is below the cost (%(cost)s). Raise it, or tick the box below the prices if you mean to sell at a loss."
 
 msgid "قیمت هر تتر (%(currency)s)"
-msgstr "Price of one Tether (%(currency)s)"
+msgstr "Price of one USDT (%(currency)s)"
 
 msgid "متن پیشنهاد عوض شده"
 msgstr "Offer text changed"
@@ -9275,7 +9275,7 @@ msgid "مشاهده‌ی پلن‌های متوقف"
 msgstr "View the stopped plans"
 
 msgid "نرخ تتر پاک شد. تا نرخ جدید را ثبت نکنید، قیمت تأمین پلن‌ها عوض نمی‌شود."
-msgstr "The Tether rate was removed. The cost of plans stays as it is until you save a new rate."
+msgstr "The USDT rate was removed. The cost of plans stays as it is until you save a new rate."
 
 msgid "نرخ را با عدد وارد کنید، مثل ۸۱.۵."
 msgstr "Enter the rate as a number, such as 81.5."
