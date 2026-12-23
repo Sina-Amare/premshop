@@ -12,8 +12,8 @@
   {% if plan_bar %}{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}{% endif %}
   <div class="supply-head">
     <p class="supply-head__state">
-      {% blocktranslate with items=total_items|panel_count suppliers=supplier_count|panel_digits %}{{ items }} پیشنهاد از {{ suppliers }} تأمین‌کننده{% endblocktranslate %}
-      {% if stale_count %}<span aria-hidden="true">·</span> <a href="{{ stale_url }}">{% blocktranslate with count=stale_count|panel_digits %}فهرست {{ count }} تأمین‌کننده قدیمی است{% endblocktranslate %}</a>{% endif %}
+      <span>{% blocktranslate with items=total_items|panel_count suppliers=supplier_count|panel_digits %}{{ items }} پیشنهاد از {{ suppliers }} تأمین‌کننده{% endblocktranslate %}</span>
+      {% if stale_count %}<a href="{{ stale_url }}">{% blocktranslate with count=stale_count|panel_digits %}فهرست {{ count }} تأمین‌کننده قدیمی است{% endblocktranslate %}</a>{% endif %}
     </p>
     {% include "admin/catalog/_refresh_all.html" %}
     {% include "admin/catalog/_supply_rate.html" %}

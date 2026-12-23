@@ -1,7 +1,8 @@
 /* The offers list: one toolbar, one line per offer, and the offer's own panel under it. */
 .supply-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
 .supply-head>:is(.supply-rate,.supply-head__actions){margin-inline-start:auto}
-.supply-head__state{margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
+/* A gap sets the facts apart; a dot between them was left hanging where the line broke. */
+.supply-head__state{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
 .supply-head__state a{color:var(--panel-accent);display:inline-flex;align-items:center;min-block-size:44px}
 .supply-head__state a:hover{text-decoration:underline;text-underline-offset:4px}
 .supply-head__actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}

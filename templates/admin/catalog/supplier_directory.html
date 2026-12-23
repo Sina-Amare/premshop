@@ -18,8 +18,7 @@
     <p class="supply-head__state">
       {% if suppliers %}
         <span><span data-overview-count="total_available">{{ overview.total_available|panel_count }}</span> {% translate "پیشنهاد موجود از" %} <span data-overview-count="total_offers">{{ overview.total_offers|panel_count }}</span></span>
-        <span data-overview-wallet-card{% if not overview.wallet_totals_display %} hidden{% endif %}><span aria-hidden="true">·</span> {% translate "کیف پول‌ها" %}: <bdi dir="ltr" data-overview-wallet-total>{{ overview.wallet_totals_display }}</bdi></span>
-        <span aria-hidden="true">·</span>
+        <span data-overview-wallet-card{% if not overview.wallet_totals_display %} hidden{% endif %}>{% translate "کیف پول‌ها" %}: <bdi dir="ltr" data-overview-wallet-total>{{ overview.wallet_totals_display }}</bdi></span>
       {% endif %}
       <a href="{{ changes_url }}">{% translate "تغییرات پیشنهادها" %}</a>
     </p>
