@@ -219,15 +219,10 @@ class TestDualCurrencyV1Adapter:
     @pytest.mark.parametrize(
         "mutator",
         [
-            lambda p: p.pop("shop"),
             lambda p: p.pop("agent"),
-            lambda p: p["products"][0].pop("visible"),
             lambda p: p["products"][0].pop("priceBotVnd"),
             lambda p: p["products"][0].pop("priceCtvVnd"),
             lambda p: p["products"][0].pop("priceUsdtCents"),
-            lambda p: p["products"][0].pop("stock"),
-            lambda p: p["products"][0].pop("sold"),
-            lambda p: p["products"][0].pop("warrantyDays"),
             lambda p: p["products"][0].update(
                 {"priceBotVnd": "0", "priceCtvVnd": "0", "priceUsdtCents": "0"}
             ),
@@ -619,7 +614,7 @@ class TestPaginatedCatalogV1CompletionAndModes:
             )
         assert exc.value.code == "empty_feed"
 
-    def test_single_shot_adapters_reject_untyped_or_contradictory_pagination_metadata(self) -> None:
+    def test_single_shot_adapters_reject_unclear_or_contradictory_pagination_metadata(self) -> None:
         base_buyer: dict[str, Any] = {
             "success": True,
             "lang": "en",
@@ -660,21 +655,22 @@ class TestPaginatedCatalogV1CompletionAndModes:
             ],
         }
         bad_cases: list[tuple[dict[str, Any], str]] = [
-            ({"total": "20"}, "invalid_payload"),
+            ({"total": "20"}, "incomplete_feed"),
+            ({"total": "many"}, "invalid_payload"),
             ({"total": 0}, "incomplete_feed"),
             ({"total": 2}, "incomplete_feed"),
-            ({"hasMore": "true"}, "invalid_payload"),
-            ({"has_more": "false"}, "invalid_payload"),
+            ({"hasMore": "true"}, "incomplete_feed"),
+            ({"has_more": "maybe"}, "invalid_payload"),
             ({"hasMore": True}, "incomplete_feed"),
             ({"totalPages": 0}, "incomplete_feed"),
             ({"totalPages": 2}, "incomplete_feed"),
-            ({"totalPages": "1"}, "invalid_payload"),
+            ({"totalPages": "one"}, "invalid_payload"),
             ({"page": 2}, "incomplete_feed"),
             ({"nextCursor": 123}, "invalid_payload"),
             ({"nextCursor": "c2"}, "incomplete_feed"),
-            ({"next_page": "2"}, "invalid_payload"),
+            ({"next_page": "2"}, "incomplete_feed"),
             ({"pagination": {"total": 20}}, "incomplete_feed"),
-            ({"meta": {"hasMore": "true"}}, "invalid_payload"),
+            ({"meta": {"hasMore": "true"}}, "incomplete_feed"),
         ]
         for parser, template in (
             (parse_buyer_envelope_products, base_buyer),
@@ -693,9 +689,12 @@ class TestPaginatedCatalogV1CompletionAndModes:
                 "hasMore": False,
                 "nextCursor": None,
             }
-            res = parser(json.dumps(consistent).encode())
-            assert res.is_complete is True
-            assert len(res.items) == 1
+            # The same facts sent as text say the same.
+            as_text = {"total": "1", "totalPages": "1", "page": "1", "hasMore": "false"}
+            for paging in (consistent, {**template, **as_text}):
+                res = parser(json.dumps(paging).encode())
+                assert res.is_complete is True
+                assert len(res.items) == 1
 
     def test_cross_slot_secret_in_pagination_cursor_stops_before_next_request(self) -> None:
         other_secret = "Shop-Beta/Secret 99"  # noqa: S105

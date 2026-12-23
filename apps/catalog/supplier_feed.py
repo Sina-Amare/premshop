@@ -20,7 +20,7 @@ import sys
 import time
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -62,7 +62,6 @@ from apps.catalog.supplier_adapters import (
     BALANCE_FETCH_TIMEOUT_SECONDS,
     MAX_PRICE_USD,
     MAX_RESPONSE_BYTES,
-    MAX_SOLD_OR_STOCK,
     TOTAL_FETCH_DEADLINE_SECONDS,
     USD_EQUIVALENT_CURRENCIES,
     AdapterCatalogResult,
@@ -118,11 +117,6 @@ _USD_BOUND_RE = re.compile(
 )
 _SUPPLIER_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
-_PAGINATION_KEYS = ("nextCursor", "next_cursor", "nextPage", "next_page")
-_HAS_MORE_KEYS = ("hasMore", "has_more")
-_TOTAL_PAGES_KEYS = ("totalPages", "total_pages")
-_TOTAL_COUNT_KEYS = ("total", "totalCount", "total_count")
-
 ERROR_MESSAGES: dict[str, Any] = {
     "not_configured": _("آدرس یا کلید API تأمین‌کننده در تنظیمات سرور ثبت نشده است."),
     "auth_failed": _("کلید API تأمین‌کننده پذیرفته نشد. تنظیمات سرور را بررسی کنید."),
@@ -147,9 +141,121 @@ ERROR_MESSAGES: dict[str, Any] = {
     "cooldown": _("به‌تازگی درخواست به‌روزرسانی فرستاده شده است. چند ثانیه صبر کنید."),
     "queue_unavailable": _("فعلاً به‌روزرسانی ممکن نیست. چند لحظه بعد دوباره امتحان کنید."),
     "worker_interrupted": _("پردازشگر به‌روزرسانی ناتمام متوقف شد. دوباره امتحان کنید."),
-    "watch_paused": _("بررسی خودکار خاموش شده بود و این درخواست لغو شد."),
+    # Only refreshes from before the switch for automatic checks was taken away still carry it.
+    "watch_paused": _("این به‌روزرسانی قدیمی لغو شده بود، چون آن زمان بررسی خودکار خاموش بود."),
     "invalid_config": _("تنظیمات اتصال این تأمین‌کننده معتبر نیست."),
 }
+
+# The exact reason behind a code above: what happened, whose side it is on and what to do next.
+# A number stands for every status that begins with it.
+ERROR_DETAILS: dict[str, Any] = {
+    "http:3": _(
+        "سرویس تأمین‌کننده ما را به آدرس دیگری فرستاد (کد %(status)s) و برای محافظت از کلید به آنجا "
+        "نرفتیم. آدرس جدید را از تأمین‌کننده بگیرید و در تنظیمات سرور ثبت کنید."
+    ),
+    "http:401": _(
+        "سرویس تأمین‌کننده کلید API ما را نپذیرفت (کد %(status)s). کلید را در تنظیمات سرور بررسی "
+        "کنید."
+    ),
+    "http:403": _(
+        "سرویس تأمین‌کننده به ما اجازه‌ی دسترسی نداد (کد %(status)s). کلید API را در تنظیمات سرور "
+        "بررسی کنید و اگر درست است، از تأمین‌کننده بپرسید آی‌پی سرور ما را بسته است یا نه."
+    ),
+    "http:404": _(
+        "آدرسی که در تنظیمات سرور ثبت شده، در سرویس تأمین‌کننده نیست (کد %(status)s). آدرس درست "
+        "را از تأمین‌کننده بگیرید."
+    ),
+    "http:4": _(
+        "سرویس تأمین‌کننده درخواست ما را رد کرد (کد %(status)s). آدرس و کلید API را در تنظیمات سرور "
+        "بررسی کنید."
+    ),
+    "http:5": _(
+        "سرویس تأمین‌کننده خراب است یا جواب نمی‌دهد (کد %(status)s) و مشکل از سمت ما نیست. اگر ادامه "
+        "داشت، به تأمین‌کننده خبر بدهید."
+    ),
+    "dns": _(
+        "سرور تأمین‌کننده را با آدرس تنظیمات سرور پیدا نکردیم. آدرس را بررسی کنید و اگر درست "
+        "است، به تأمین‌کننده خبر بدهید."
+    ),
+    "refused": _(
+        "سرور تأمین‌کننده اتصال ما را نپذیرفت و احتمالاً سرویسش خاموش است. اگر ادامه داشت، به "
+        "تأمین‌کننده خبر بدهید."
+    ),
+    "reset": _(
+        "سرور تأمین‌کننده اتصال را پیش از جواب دادن قطع کرد. اگر ادامه داشت، به تأمین‌کننده خبر "
+        "بدهید."
+    ),
+    "tls": _(
+        "اتصال امن با سرور تأمین‌کننده برقرار نشد و معمولاً گواهی امنیتی سایت او مشکل دارد. به "
+        "تأمین‌کننده خبر بدهید."
+    ),
+    "network": _(
+        "سرور ما نتوانست به سرور تأمین‌کننده برسد. اتصال اینترنت سرور خودمان را بررسی کنید."
+    ),
+    "timeout": _(
+        "سرویس تأمین‌کننده در زمان مجاز جواب نداد. کمی بعد دوباره امتحان کنید و اگر ادامه داشت، به "
+        "تأمین‌کننده خبر بدهید."
+    ),
+    "cut": _(
+        "جواب سرویس تأمین‌کننده نصفه رسید. کمی بعد دوباره امتحان کنید و اگر ادامه داشت، به "
+        "تأمین‌کننده خبر بدهید."
+    ),
+    "not_http": _("جواب سرور تأمین‌کننده خوانا نبود. مشکل از سمت اوست، به او خبر بدهید."),
+    "encoding": _(
+        "سرویس تأمین‌کننده جواب را با فشرده‌سازی ناشناخته فرستاد و باز نشد. به تأمین‌کننده خبر بدهید."
+    ),
+    "html": _(
+        "سرویس تأمین‌کننده به جای فهرست محصولات یک صفحه‌ی وب فرستاد. آدرس را در تنظیمات سرور بررسی "
+        "کنید و اگر درست است، به تأمین‌کننده خبر بدهید."
+    ),
+    "not_json": _(
+        "جواب سرویس تأمین‌کننده به شکل درست (JSON) نبود. آدرس را در تنظیمات سرور بررسی کنید و اگر "
+        "درست است، به تأمین‌کننده خبر بدهید."
+    ),
+    "no_list": _(
+        "در جواب سرویس تأمین‌کننده فهرست محصولات نبود. آدرس و نوع اتصال را در تنظیمات سرور بررسی "
+        "کنید."
+    ),
+    "not_success": _(
+        "سرویس تأمین‌کننده جواب داد که درخواست ما ناموفق بوده است. کلید API و آدرس را در تنظیمات سرور "
+        "بررسی کنید."
+    ),
+    "paging": _(
+        "صفحه‌های فهرست تأمین‌کننده با هم جور نبود و معلوم نشد همه‌ی محصولات رسیده باشد. کمی بعد "
+        "دوباره امتحان کنید و اگر ادامه داشت، به تأمین‌کننده خبر بدهید."
+    ),
+    "count": _(
+        "تعدادی که تأمین‌کننده برای فهرستش نوشته با محصولاتی که فرستاده یکی نیست. کمی بعد دوباره "
+        "امتحان کنید و اگر ادامه داشت، به تأمین‌کننده خبر بدهید."
+    ),
+    "too_large": _(
+        "فهرست تأمین‌کننده بزرگ‌تر از اندازه‌ای بود که برنامه می‌خواند. این اندازه را باید "
+        "برنامه‌نویس بیشتر کند."
+    ),
+    "field": _(
+        "تأمین‌کننده در فهرستش «%(field)s» را درست نفرستاده بود و بدون آن قیمت‌ها قابل اعتماد نیست. "
+        "به تأمین‌کننده خبر بدهید."
+    ),
+    "skipped": _(
+        "از %(total)s محصول فهرست تأمین‌کننده %(count)s تا را نتوانستیم بخوانیم، چون «%(field)s» درست نبود. به "
+        "تأمین‌کننده خبر بدهید."
+    ),
+    "repeated": _(
+        "از %(total)s محصول فهرست تأمین‌کننده %(count)s تا تکراری بود و معلوم نشد چیزی جا نمانده "
+        "باشد. کمی بعد دوباره امتحان کنید."
+    ),
+}
+_FIELD_LABELS: dict[str, Any] = {
+    "id": _("شناسه"),
+    "name": _("نام"),
+    "price": _("قیمت"),
+    "currency": _("ارز"),
+    "exchange_rate": _("نرخ ارز"),
+    "agent": _("نوع همکاری"),
+    "variants": _("پلن‌ها"),
+    "plans": _("پلن‌ها"),
+}
+_ERROR_FIELDS = ("last_error_code", "last_error_detail", "last_error_at")
 
 # Approximate topic sections derived from product names and upstream categories (in display order).
 # A name fits one line beside a picture and a count, where every section stands in one board.
@@ -756,9 +862,10 @@ class WarrantyInfo:
 
 
 class SupplierFeedError(Exception):
-    def __init__(self, code: str, *, wait_seconds: int | None = None) -> None:
+    def __init__(self, code: str, *, wait_seconds: int | None = None, detail: str = "") -> None:
         self.code = code
         self.wait_seconds = wait_seconds
+        self.detail = detail
         super().__init__(code)
 
 
@@ -799,6 +906,37 @@ def error_message(code: str, *, wait_seconds: int | None = None) -> str:
             wait_text = f"{formatting.to_panel_digits(wait_seconds)} {unit}"
         return f"{base} ({gettext('زمان انتظار')}: {wait_text})"
     return base
+
+
+def explain_error(code: str, detail: str = "", *, wait_seconds: int | None = None) -> str:
+    """The sentence for the operator: the exact reason where it is known, else the general one."""
+    reason, _space, about = detail.partition(" ")
+    kind, _colon, value = reason.partition(":")
+    values: dict[str, Any] = {}
+    if kind == "http":
+        values["status"] = formatting.to_panel_digits(value)
+        template = ERROR_DETAILS.get(reason) or ERROR_DETAILS.get(reason[:6])
+    elif kind == "skipped":
+        count, _slash, total = value.partition("/")
+        values = {
+            "count": formatting.to_panel_digits(count),
+            "total": formatting.to_panel_digits(total),
+        }
+        template = ERROR_DETAILS["repeated" if about == "repeated" else "skipped"]
+        value = about.removeprefix("field:")
+    else:
+        template = ERROR_DETAILS.get(kind)
+    if code == "rate_limited" or template is None:
+        return error_message(code, wait_seconds=wait_seconds)
+    values["field"] = _FIELD_LABELS.get(value, value)
+    return str(template) % values
+
+
+def snapshot_error(row: SupplierSnapshot, *, wait_seconds: int | None = None) -> str:
+    """Why the last refresh of this supplier failed, or nothing."""
+    if not row.last_error_code:
+        return ""
+    return explain_error(row.last_error_code, row.last_error_detail, wait_seconds=wait_seconds)
 
 
 def _subprocess_env() -> dict[str, str]:
@@ -860,7 +998,7 @@ def fetch_upstream_products(
             proc.communicate(timeout=2)
         except subprocess.TimeoutExpired:
             pass
-        return UpstreamResponse(error_code="timeout")
+        return UpstreamResponse(error_code="timeout", detail="timeout")
     except OSError:
         proc.kill()
         try:
@@ -882,7 +1020,12 @@ def fetch_upstream_products(
     status = int(result.get("status") or 0)
     retry_after = str(result.get("retry_after") or "")
     if error_code:
-        return UpstreamResponse(status=status, retry_after=retry_after, error_code=error_code)
+        return UpstreamResponse(
+            status=status,
+            retry_after=retry_after,
+            error_code=error_code,
+            detail=str(result.get("detail") or ""),
+        )
     body_b64 = result.get("body_b64")
     if not isinstance(body_b64, str):
         return UpstreamResponse(status=status, error_code="upstream_error")
@@ -922,312 +1065,10 @@ def parse_retry_after(header_value: str, *, now: datetime | None = None) -> int:
     return min(delta, MAX_RETRY_AFTER_SECONDS)
 
 
-def _canonical_decimal_str(raw: Any, *, max_value: Decimal, max_places: int = 4) -> str:
-    if isinstance(raw, bool) or raw is None:
-        raise SupplierFeedError("invalid_payload")
-    if isinstance(raw, Decimal):
-        val = raw
-    elif isinstance(raw, int):
-        val = Decimal(raw)
-    elif isinstance(raw, str):
-        text = raw.strip()
-        if not text or len(text) > 64:
-            raise SupplierFeedError("invalid_payload")
-        try:
-            val = Decimal(text)
-        except InvalidOperation:
-            raise SupplierFeedError("invalid_payload") from None
-    else:
-        raise SupplierFeedError("invalid_payload")
-    if not val.is_finite() or val < 0 or val > max_value:
-        raise SupplierFeedError("invalid_payload")
-    sign, digits, exponent = val.as_tuple()
-    if sign or not isinstance(exponent, int):
-        raise SupplierFeedError("invalid_payload")
-    if not digits or all(d == 0 for d in digits):
-        return "0"
-    trimmed = list(digits)
-    while trimmed and trimmed[-1] == 0:
-        trimmed.pop()
-        exponent += 1
-    while len(trimmed) > 1 and trimmed[0] == 0:
-        trimmed.pop(0)
-    if -exponent > max_places:
-        raise SupplierFeedError("invalid_payload")
-    rendered = format(Decimal((0, tuple(trimmed), exponent)), "f")
-    if "." in rendered:
-        rendered = rendered.rstrip("0").rstrip(".")
-    return rendered
-
-
-def _opt_nonneg_int(raw: Any, *, max_value: int = MAX_SOLD_OR_STOCK) -> int | None:
-    if raw is None:
-        return None
-    if isinstance(raw, bool) or not isinstance(raw, int):
-        raise SupplierFeedError("invalid_payload")
-    if raw < 0 or raw > max_value:
-        raise SupplierFeedError("invalid_payload")
-    return raw
-
-
-def _validate_safe_text(value: str) -> str:
-    """Reject NUL bytes and lone surrogates that PostgreSQL JSONB or UTF-8 encoders reject."""
-    if "\x00" in value:
-        raise SupplierFeedError("invalid_payload")
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        raise SupplierFeedError("invalid_payload") from None
-    return value
-
-
-def _parse_json_int(raw: str) -> int:
-    if len(raw) > 64:
-        raise SupplierFeedError("invalid_payload")
-    return int(raw)
-
-
-def _parse_json_float(raw: str) -> Decimal:
-    if len(raw) > 64:
-        raise SupplierFeedError("invalid_payload")
-    return Decimal(raw)
-
-
-def _reject_json_constant(_raw: str) -> Any:
-    raise SupplierFeedError("invalid_payload")
-
-
-def _whitelist_promotions(raw: Any) -> list[dict[str, Any]]:
-    if raw is None:
-        return []
-    if not isinstance(raw, list) or len(raw) > 50:
-        raise SupplierFeedError("invalid_payload")
-    out: list[dict[str, Any]] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            raise SupplierFeedError("invalid_payload")
-        promo_type = entry.get("type")
-        if not isinstance(promo_type, str) or not promo_type.strip() or len(promo_type) > 64:
-            raise SupplierFeedError("invalid_payload")
-        item: dict[str, Any] = {"type": _validate_safe_text(promo_type.strip())}
-        if "minQty" in entry and entry["minQty"] is not None:
-            item["min_qty"] = _opt_nonneg_int(entry["minQty"])
-        if "percent" in entry and entry["percent"] is not None:
-            item["percent"] = _canonical_decimal_str(entry["percent"], max_value=Decimal("100"))
-        if "bonusQty" in entry and entry["bonusQty"] is not None:
-            item["bonus_qty"] = _opt_nonneg_int(entry["bonusQty"])
-        if "unitUsdPrice" in entry and entry["unitUsdPrice"] is not None:
-            item["unit_usd_price"] = _canonical_decimal_str(
-                entry["unitUsdPrice"], max_value=MAX_PRICE_USD
-            )
-        out.append(item)
-    return out
-
-
-def _whitelist_requirements(raw: Any) -> dict[str, Any]:
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
-        raise SupplierFeedError("invalid_payload")
-    out: dict[str, Any] = {}
-    for src, dst in (
-        ("customerEmail", "customer_email"),
-        ("customerAccounts", "customer_accounts"),
-        ("slotMonths", "slot_months"),
-    ):
-        if src in raw:
-            if not isinstance(raw[src], bool):
-                raise SupplierFeedError("invalid_payload")
-            if raw[src]:
-                out[dst] = True
-    if "quantityFixed" in raw and raw["quantityFixed"] is not None:
-        qty = _opt_nonneg_int(raw["quantityFixed"], max_value=10_000)
-        if qty is None or qty < 1:
-            raise SupplierFeedError("invalid_payload")
-        out["quantity_fixed"] = qty
-    if "allowedMonths" in raw and raw["allowedMonths"] is not None:
-        months = raw["allowedMonths"]
-        if not isinstance(months, list) or len(months) > 36:
-            raise SupplierFeedError("invalid_payload")
-        cleaned: list[int] = []
-        for month in months:
-            if isinstance(month, bool) or not isinstance(month, int) or not (1 <= month <= 120):
-                raise SupplierFeedError("invalid_payload")
-            cleaned.append(month)
-        out["allowed_months"] = cleaned
-    return out
-
-
-def _contains_secret(node: Any, secret: str) -> bool:
-    """Iteratively check decoded fields before JSON serialization so escaped keys cannot hide."""
-    if not secret:
-        return False
-    stack: list[tuple[Any, int]] = [(node, 0)]
-    visited = 0
-    while stack:
-        current, depth = stack.pop()
-        visited += 1
-        if depth > 64 or visited > 250_000:
-            raise SupplierFeedError("invalid_payload")
-        if isinstance(current, str):
-            if secret in current:
-                return True
-        elif isinstance(current, dict):
-            for key, val in current.items():
-                if isinstance(key, str) and secret in key:
-                    return True
-                stack.append((val, depth + 1))
-        elif isinstance(current, list):
-            for item in current:
-                stack.append((item, depth + 1))
-    return False
-
-
-def validate_products_payload(
-    raw_body: bytes, *, api_key: str = ""
-) -> tuple[list[dict[str, Any]], str, str]:
-    """Validate and whitelist the complete supplier response into JSON-safe primitives."""
-    try:
-        envelope = json.loads(
-            raw_body.decode("utf-8"),
-            parse_int=_parse_json_int,
-            parse_float=_parse_json_float,
-            parse_constant=_reject_json_constant,
-        )
-    except UnicodeDecodeError, json.JSONDecodeError, InvalidOperation, ValueError, RecursionError:
-        raise SupplierFeedError("invalid_payload") from None
-
-    if not isinstance(envelope, dict) or envelope.get("success") is not True:
-        raise SupplierFeedError("invalid_payload")
-
-    currency = envelope.get("walletCurrency")
-    if currency != "USD":
-        raise SupplierFeedError("invalid_payload")
-
-    source_lang = envelope.get("lang", "")
-    if not isinstance(source_lang, str) or len(source_lang) > 16:
-        raise SupplierFeedError("invalid_payload")
-    source_lang = _validate_safe_text(source_lang)
-
-    products = envelope.get("products")
-    if not isinstance(products, list):
-        raise SupplierFeedError("invalid_payload")
-
-    # Reject any sign of truncated/paginated output.
-    for key in _PAGINATION_KEYS:
-        if envelope.get(key):
-            raise SupplierFeedError("incomplete_feed")
-    for key in _HAS_MORE_KEYS:
-        if envelope.get(key) is True:
-            raise SupplierFeedError("incomplete_feed")
-    for key in _TOTAL_PAGES_KEYS:
-        val = envelope.get(key)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 1:
-            raise SupplierFeedError("incomplete_feed")
-    for key in _TOTAL_COUNT_KEYS:
-        val = envelope.get(key)
-        if isinstance(val, int) and not isinstance(val, bool) and val > len(products):
-            raise SupplierFeedError("incomplete_feed")
-
-    if len(products) == 0:
-        raise SupplierFeedError("empty_feed")
-
-    if api_key and _contains_secret(envelope, api_key):
-        raise SupplierFeedError("secret_echoed")
-
-    seen_ids: set[str] = set()
-    cleaned_items: list[dict[str, Any]] = []
-    for source_index, raw_item in enumerate(products):
-        if not isinstance(raw_item, dict):
-            raise SupplierFeedError("invalid_payload")
-        raw_id = raw_item.get("productId")
-        if not isinstance(raw_id, str) or not raw_id.strip() or len(raw_id.strip()) > 128:
-            raise SupplierFeedError("invalid_payload")
-        product_id = _validate_safe_text(raw_id.strip())
-        if product_id in seen_ids:
-            raise SupplierFeedError("invalid_payload")
-        seen_ids.add(product_id)
-
-        raw_name = raw_item.get("name")
-        if not isinstance(raw_name, str) or not raw_name.strip() or len(raw_name.strip()) > 500:
-            raise SupplierFeedError("invalid_payload")
-        name = _validate_safe_text(raw_name.strip())
-
-        raw_desc = raw_item.get("description", "")
-        if raw_desc is None:
-            description = ""
-        elif isinstance(raw_desc, str) and len(raw_desc) <= 20_000:
-            description = _validate_safe_text(raw_desc)
-        else:
-            raise SupplierFeedError("invalid_payload")
-
-        raw_type = raw_item.get("productType")
-        if not isinstance(raw_type, str) or not raw_type.strip() or len(raw_type.strip()) > 64:
-            raise SupplierFeedError("invalid_payload")
-        product_type = _validate_safe_text(raw_type.strip())
-
-        price = raw_item.get("price")
-        if not isinstance(price, dict) or price.get("currency") != currency:
-            raise SupplierFeedError("invalid_payload")
-        price_amount = _canonical_decimal_str(price.get("amount"), max_value=MAX_PRICE_USD)
-
-        availability = raw_item.get("availability")
-        if not isinstance(availability, dict):
-            raise SupplierFeedError("invalid_payload")
-        if "available" not in availability:
-            stock_status = "unknown"
-            available: int | None = None
-        else:
-            raw_avail = availability["available"]
-            if raw_avail is None:
-                stock_status = "manual"
-                available = None
-            elif isinstance(raw_avail, bool) or not isinstance(raw_avail, int):
-                raise SupplierFeedError("invalid_payload")
-            elif raw_avail < 0 or raw_avail > MAX_SOLD_OR_STOCK:
-                raise SupplierFeedError("invalid_payload")
-            elif raw_avail == 0:
-                stock_status = "out_of_stock"
-                available = 0
-            else:
-                stock_status = "in_stock"
-                available = raw_avail
-
-        sold = _opt_nonneg_int(availability.get("sold", 0))
-        if sold is None:
-            sold = 0
-
-        promotions = _whitelist_promotions(raw_item.get("promotions"))
-        requirements = _whitelist_requirements(raw_item.get("purchaseRequirements"))
-
-        cleaned_items.append(
-            {
-                "product_id": product_id,
-                "source_index": source_index,
-                "name": name,
-                "description": description,
-                "product_type": product_type,
-                "price_amount": price_amount,
-                "price_currency": currency,
-                "stock_status": stock_status,
-                "available": available,
-                "sold": sold,
-                "promotions": promotions,
-                "purchase_requirements": requirements,
-            }
-        )
-
-    # Verify the normalized payload is strictly JSON-serializable before touching PostgreSQL.
-    if api_key and _contains_secret(cleaned_items, api_key):
-        raise SupplierFeedError("secret_echoed")
-    try:
-        serialized = json.dumps(cleaned_items, allow_nan=False)
-    except TypeError, ValueError:
-        raise SupplierFeedError("invalid_payload") from None
-    if api_key and api_key in serialized:
-        raise SupplierFeedError("secret_echoed")
-
-    return cleaned_items, currency, source_lang.strip()
+def _note_failure(row: SupplierSnapshot, code: str, at: datetime, *, detail: str = "") -> None:
+    row.last_error_code = code
+    row.last_error_detail = detail[:80]
+    row.last_error_at = at
 
 
 def _clear_claim(row: SupplierSnapshot) -> None:
@@ -1578,8 +1419,7 @@ def update_supplier_profile(
                 "source_lang",
                 "fetched_at",
                 "last_attempted_at",
-                "last_error_code",
-                "last_error_at",
+                *_ERROR_FIELDS,
                 "retry_after_until",
                 "refresh_token",
                 "refresh_expires_at",
@@ -1712,8 +1552,13 @@ def get_shared_usdt_rate() -> int | None:
     return int(row.usdt_rate_toman) if row.usdt_rate_toman is not None else None
 
 
-def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
-    """Persist the shared USDT rate and mirror it to `SupplierSnapshot` for rollback safety."""
+def save_shared_usdt_rate(
+    rate_toman: int | None, *, other_rates: Mapping[str, Decimal] | None = None
+) -> SupplierSettings:
+    """Persist the shared USDT rate and mirror it to `SupplierSnapshot` for rollback safety.
+
+    ``other_rates`` are those of the currencies beside the dollar, by code. None leaves them.
+    """
     value = Decimal(rate_toman) if rate_toman is not None else None
     with transaction.atomic():
         row = _get_or_create_locked_settings()
@@ -1725,51 +1570,52 @@ def save_shared_usdt_rate(rate_toman: int | None) -> SupplierSettings:
         row.usdt_rate_toman = value
         row.mirrored_usdt_rate_toman = value
         row.mirrored_rate_synced = True
-        row.save(
-            update_fields=[
-                "usdt_rate_toman",
-                "mirrored_usdt_rate_toman",
-                "mirrored_rate_synced",
-                "updated_at",
-            ]
-        )
+        row.usdt_rate_at = timezone.now() if value is not None else None
+        if other_rates is not None:
+            _apply_currency_rates(row, other_rates)
+        row.save()
         SupplierSnapshot.objects.update(usdt_rate_toman=value, rate_mirrored=True)
         from apps.catalog import supplier_watch
 
-        supplier_watch.evaluate_linked_plans_after_rate_change(settings_row=row)
+        supplier_watch.settle_after_rate_change()
         return row
+
+
+def currency_rates(row: SupplierSettings | None = None) -> dict[str, Decimal]:
+    """Units of another currency for one Tether, where the operator has set them."""
+    row = row or SupplierSettings.objects.filter(id=1).first()
+    return {code: Decimal(rate) for code, rate in ((row and row.currency_rates) or {}).items()}
+
+
+def _apply_currency_rates(row: SupplierSettings, rates: Mapping[str, Decimal]) -> None:
+    before = currency_rates(row)
+    row.currency_rates = {code: str(rate) for code, rate in rates.items()}
+    for code in {*before, *rates}:
+        if before.get(code) == rates.get(code):
+            continue
+        # Without a rate the dollar price is the supplier's own again, from its next list.
+        SupplierItem.objects.filter(price_currency=code).update(
+            usd_equivalent_price=F("price_amount") / rates[code] if code in rates else None
+        )
+
+
+def foreign_currencies() -> list[str]:
+    """The currencies of current offers that a Tether rate alone does not turn into toman."""
+    return sorted(
+        SupplierItem.objects.filter(is_active=True)
+        .exclude(price_currency__in=USD_EQUIVALENT_CURRENCIES)
+        .order_by()
+        .values_list("price_currency", flat=True)
+        .distinct()
+    )
 
 
 def save_usdt_rate(rate_toman: int | None, *, key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     """Compatibility wrapper updating the shared rate and ensuring `key` exists."""
-    value = Decimal(rate_toman) if rate_toman is not None else None
     with transaction.atomic():
-        settings_row = _get_or_create_locked_settings()
-        if not SupplierSnapshot.objects.filter(key=key).exists():
-            try:
-                with transaction.atomic():
-                    SupplierSnapshot.objects.create(
-                        key=key, usdt_rate_toman=value, rate_mirrored=True
-                    )
-            except IntegrityError:
-                pass
-        list(
-            SupplierSnapshot.objects.select_for_update(no_key=True)
-            .order_by("id")
-            .values_list("pk", flat=True)
-        )
-        settings_row.usdt_rate_toman = value
-        settings_row.mirrored_usdt_rate_toman = value
-        settings_row.mirrored_rate_synced = True
-        settings_row.save(
-            update_fields=[
-                "usdt_rate_toman",
-                "mirrored_usdt_rate_toman",
-                "mirrored_rate_synced",
-                "updated_at",
-            ]
-        )
-        SupplierSnapshot.objects.update(usdt_rate_toman=value, rate_mirrored=True)
+        _get_or_create_locked_settings()
+        SupplierSnapshot.objects.get_or_create(key=key)
+        save_shared_usdt_rate(rate_toman)
         return SupplierSnapshot.objects.get(key=key)
 
 
@@ -1890,8 +1736,7 @@ def reconcile_legacy_snapshots_if_needed() -> int:
                 continue
             _sync_normalized_items_under_lock(
                 row,
-                normalized,
-                catalog_mode="full",
+                AdapterCatalogResult(normalized, "full", is_complete=True, currency=row.currency),
                 finished=row.fetched_at,
                 refresh_job=None,
                 record_changes=False,
@@ -1958,9 +1803,8 @@ def _legacy_usd_items(items: list[NormalizedSupplierItem]) -> list[dict[str, Any
 
 def _sync_normalized_items_under_lock(
     row: SupplierSnapshot,
-    items: list[NormalizedSupplierItem],
+    fetched: AdapterCatalogResult,
     *,
-    catalog_mode: str,
     finished: datetime,
     refresh_job: SupplierRefreshJob | None,
     record_changes: bool = True,
@@ -2054,8 +1898,9 @@ def _sync_normalized_items_under_lock(
     ]
 
     pending_new_changes: list[tuple[str, SupplierItemChange]] = []
+    rates = currency_rates()
 
-    for item in items:
+    for item in fetched.items:
         incoming_ids.add(item.product_id)
         sec_key = classify_item_section(item.name, item.upstream_category)
         warranty = resolve_warranty(
@@ -2069,11 +1914,14 @@ def _sync_normalized_items_under_lock(
         name_sort_key = fold_for_match(item.name)[:1000]
         search_text = fold_for_match(f"{item.name} {item.product_id} {item.description}")
         price_dec = Decimal(item.price_amount).quantize(Decimal("0.0001"))
-        usd_dec = (
-            Decimal(item.usd_equivalent_price).quantize(Decimal("0.0001"))
-            if item.usd_equivalent_price is not None
-            else None
-        )
+        usd_dec = None
+        if item.price_currency in rates:
+            # The operator's rate decides, also where the supplier names a dollar price.
+            usd_dec = (price_dec / rates[item.price_currency]).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+        elif item.usd_equivalent_price is not None:
+            usd_dec = Decimal(item.usd_equivalent_price).quantize(Decimal("0.0001"))
         sec_dec = (
             Decimal(item.secondary_price_amount).quantize(Decimal("0.0001"))
             if item.secondary_price_amount is not None
@@ -2336,12 +2184,26 @@ def _sync_normalized_items_under_lock(
         if not existing.is_active or product_id in incoming_ids:
             continue
         old_stock = existing.stock_status
-        if catalog_mode == "in_stock_only":
+        is_sold_out = product_id in fetched.sold_out_ids
+        if not is_sold_out and (fetched.has_gaps or product_id in fetched.unread_ids):
+            # It is on the list, or may be, and could not be read: not gone, only not known. One
+            # that had none left has none until a list says otherwise.
+            if old_stock != "out_of_stock" and (
+                old_stock != "unknown" or existing.available is not None
+            ):
+                existing.stock_status = "unknown"
+                existing.available = None
+                existing.stock_inferred_oos = False
+                to_update.append(existing)
+        elif is_sold_out or fetched.catalog_mode == "in_stock_only":
             # Missing from an in-stock-only feed never proves removal: keep item active as inferred OOS.
-            if existing.stock_status != "out_of_stock" or not existing.stock_inferred_oos:
+            if (
+                existing.stock_status != "out_of_stock"
+                or existing.stock_inferred_oos == is_sold_out
+            ):
                 existing.stock_status = "out_of_stock"
                 existing.available = 0
-                existing.stock_inferred_oos = True
+                existing.stock_inferred_oos = not is_sold_out
                 existing.restocked_at = None
                 to_update.append(existing)
                 if log_diffs and old_stock != "out_of_stock":
@@ -2361,7 +2223,7 @@ def _sync_normalized_items_under_lock(
                             new_currency=existing.price_currency,
                             old_stock_status=old_stock,
                             new_stock_status="out_of_stock",
-                            inferred=True,
+                            inferred=not is_sold_out,
                             detected_at=finished,
                         )
                     )
@@ -2421,6 +2283,7 @@ def _sync_normalized_items_under_lock(
     diff_summary: dict[str, Any] = {
         "baseline": is_baseline,
         **counts,
+        "skipped": fetched.skipped,
         "highlights": [found for _, _, found in highlights[:DIFF_HIGHLIGHT_LIMIT]],
     }
     return active_count, diff_summary
@@ -2439,6 +2302,7 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
     str,
     int | None,
     str,
+    str,
 ]:
     """Execute Phase 2 network fetch and adapter validation outside any DB lock."""
     adapter = get_adapter(conn.adapter)
@@ -2448,7 +2312,7 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
 
     catalog_result: AdapterCatalogResult | None = None
     balance_result: WalletBalanceResult | None = None
-    err_code = ""
+    err_code = err_detail = ""
     retry_wait: int | None = None
     wallet_error_code = ""
 
@@ -2464,14 +2328,14 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
             err_code = "incomplete_feed"
             catalog_result = None
     except SupplierAdapterError as exc:
-        err_code = exc.code
+        err_code, err_detail = exc.code, exc.detail
         if err_code == "rate_limited":
             retry_wait = parse_retry_after(exc.retry_after)
         logger.warning(
-            "Supplier refresh failed key=%s code=%s status=%s",
+            "Supplier refresh failed key=%s code=%s detail=%s",
             conn.profile_key,
             err_code,
-            exc.status,
+            err_detail,
         )
 
     if not err_code and catalog_result is not None and conn.balance_url:
@@ -2492,7 +2356,7 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
                 wallet_error_code,
             )
 
-    return catalog_result, balance_result, err_code, retry_wait, wallet_error_code
+    return catalog_result, balance_result, err_code, retry_wait, wallet_error_code, err_detail
 
 
 def _publish_refresh_result_under_lock(
@@ -2502,6 +2366,7 @@ def _publish_refresh_result_under_lock(
     catalog_result: AdapterCatalogResult | None,
     balance_result: WalletBalanceResult | None,
     err_code: str,
+    err_detail: str = "",
     retry_wait: int | None,
     wallet_error_code: str,
     allow_drop: bool,
@@ -2536,28 +2401,24 @@ def _publish_refresh_result_under_lock(
             if row.refresh_token == claim_token:
                 # Clear the still-matching expired claim and mark latest refresh unverified.
                 _clear_claim(row)
-                row.last_error_code = "claim_expired"
-                row.last_error_at = finished
+                _note_failure(row, "claim_expired", finished)
                 row.save(
                     update_fields=[
                         "refresh_token",
                         "refresh_expires_at",
-                        "last_error_code",
-                        "last_error_at",
+                        *_ERROR_FIELDS,
                     ]
                 )
             _fail_job("claim_expired")
             pending_error = SupplierFeedError("claim_expired")
         elif err_code:
-            row.last_error_code = err_code
-            row.last_error_at = finished
+            _note_failure(row, err_code, finished, detail=err_detail)
             if retry_wait is not None:
                 row.retry_after_until = finished + timedelta(seconds=retry_wait)
             _clear_claim(row)
             row.save(
                 update_fields=[
-                    "last_error_code",
-                    "last_error_at",
+                    *_ERROR_FIELDS,
                     "retry_after_until",
                     "refresh_token",
                     "refresh_expires_at",
@@ -2576,7 +2437,7 @@ def _publish_refresh_result_under_lock(
             if err_code == "rate_limited" and retry_wait is not None:
                 pending_error = SupplierRateLimitError(retry_wait)
             else:
-                pending_error = SupplierFeedError(err_code)
+                pending_error = SupplierFeedError(err_code, detail=err_detail)
         elif catalog_result is None or not catalog_result.is_complete:
             _fail_job("incomplete_feed")
             pending_error = SupplierFeedError("incomplete_feed")
@@ -2585,13 +2446,11 @@ def _publish_refresh_result_under_lock(
             try:
                 verify_items_json_safe(incoming, all_configured_secret_tokens())
             except SupplierAdapterError as exc:
-                row.last_error_code = exc.code
-                row.last_error_at = finished
+                _note_failure(row, exc.code, finished, detail=exc.detail)
                 _clear_claim(row)
                 row.save(
                     update_fields=[
-                        "last_error_code",
-                        "last_error_at",
+                        *_ERROR_FIELDS,
                         "refresh_token",
                         "refresh_expires_at",
                     ]
@@ -2606,7 +2465,7 @@ def _publish_refresh_result_under_lock(
                     refresh_job=job,
                     finished=finished,
                 )
-                pending_error = SupplierFeedError(exc.code)
+                pending_error = SupplierFeedError(exc.code, detail=exc.detail)
                 return published, pending_error
             if catalog_result.catalog_mode == "in_stock_only":
                 baseline_count = SupplierItem.objects.filter(
@@ -2630,15 +2489,14 @@ def _publish_refresh_result_under_lock(
             elif (
                 not (allow_drop or drop_token_valid)
                 and baseline_count >= MAX_ITEM_COUNT_DROP_FLOOR
-                and 2 * len(incoming) < baseline_count
+                and 2 * (len(incoming) + catalog_result.skipped + len(catalog_result.sold_out_ids))
+                < baseline_count
             ):
-                row.last_error_code = "suspicious_drop"
-                row.last_error_at = finished
+                _note_failure(row, "suspicious_drop", finished)
                 _clear_claim(row)
                 row.save(
                     update_fields=[
-                        "last_error_code",
-                        "last_error_at",
+                        *_ERROR_FIELDS,
                         "refresh_token",
                         "refresh_expires_at",
                     ]
@@ -2657,8 +2515,7 @@ def _publish_refresh_result_under_lock(
             else:
                 active_count, diff_summary = _sync_normalized_items_under_lock(
                     row,
-                    incoming,
-                    catalog_mode=catalog_result.catalog_mode,
+                    catalog_result,
                     finished=finished,
                     refresh_job=job,
                     record_changes=True,
@@ -2673,7 +2530,7 @@ def _publish_refresh_result_under_lock(
                 row.fetched_at = finished
                 row.items_synced_at = finished
                 row.last_diff_summary = diff_summary
-                row.last_error_code = ""
+                row.last_error_code = row.last_error_detail = ""
                 row.last_error_at = None
                 row.retry_after_until = None
                 if balance_result is not None:
@@ -2698,8 +2555,7 @@ def _publish_refresh_result_under_lock(
                         "fetched_at",
                         "items_synced_at",
                         "last_diff_summary",
-                        "last_error_code",
-                        "last_error_at",
+                        *_ERROR_FIELDS,
                         "retry_after_until",
                         "wallet_balance_amount",
                         "wallet_balance_currency",
@@ -2810,15 +2666,13 @@ def enqueue_supplier_refresh(
                 if locked_row is not None and locked_row.refresh_token == token:
                     _clear_claim(locked_row)
                     locked_row.last_attempted_at = prev_attempted_at
-                    locked_row.last_error_code = "queue_unavailable"
-                    locked_row.last_error_at = failed_at
+                    _note_failure(locked_row, "queue_unavailable", failed_at)
                     locked_row.save(
                         update_fields=[
                             "refresh_token",
                             "refresh_expires_at",
                             "last_attempted_at",
-                            "last_error_code",
-                            "last_error_at",
+                            *_ERROR_FIELDS,
                         ]
                     )
                 if locked_job is not None:
@@ -2942,14 +2796,12 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
         ):
             if row.refresh_token == job.token:
                 _clear_claim(row)
-                row.last_error_code = "claim_expired"
-                row.last_error_at = now
+                _note_failure(row, "claim_expired", now)
                 row.save(
                     update_fields=[
                         "refresh_token",
                         "refresh_expires_at",
-                        "last_error_code",
-                        "last_error_at",
+                        *_ERROR_FIELDS,
                     ]
                 )
             job.status = SupplierRefreshJob.Status.FAILED
@@ -2957,21 +2809,6 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
             job.finished_at = now
             job.save(update_fields=["status", "error_code", "finished_at"])
             return None
-        if job.trigger == SupplierRefreshJob.Trigger.SCHEDULED:
-            watch_on = (
-                SupplierSettings.objects.filter(id=1)
-                .values_list("watch_enabled", flat=True)
-                .first()
-            )
-            if not watch_on:
-                if row.refresh_token == job.token:
-                    _clear_claim(row)
-                    row.save(update_fields=["refresh_token", "refresh_expires_at"])
-                job.status = SupplierRefreshJob.Status.FAILED
-                job.error_code = "watch_paused"
-                job.finished_at = now
-                job.save(update_fields=["status", "error_code", "finished_at"])
-                return None
         claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
         row.refresh_expires_at = claim_expires_at
         row.save(update_fields=["refresh_expires_at"])
@@ -2998,8 +2835,8 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
         )
         return None
 
-    catalog_result, balance_result, err_code, retry_wait, wallet_err = _fetch_catalog_and_balance(
-        conn, claim_expires_at=claim_expires_at
+    catalog_result, balance_result, err_code, retry_wait, wallet_err, err_detail = (
+        _fetch_catalog_and_balance(conn, claim_expires_at=claim_expires_at)
     )
     published, _ = _publish_refresh_result_under_lock(
         key=supplier_key,
@@ -3007,6 +2844,7 @@ def run_supplier_refresh_job(job_id: int) -> SupplierSnapshot | None:
         catalog_result=catalog_result,
         balance_result=balance_result,
         err_code=err_code,
+        err_detail=err_detail,
         retry_wait=retry_wait,
         wallet_error_code=wallet_err,
         allow_drop=False,
@@ -3093,14 +2931,12 @@ def reconcile_stalled_jobs() -> int:
                 job.save(update_fields=["status", "error_code", "finished_at"])
                 if row.refresh_token == job.token:
                     _clear_claim(row)
-                    row.last_error_code = "worker_interrupted"
-                    row.last_error_at = now
+                    _note_failure(row, "worker_interrupted", now)
                     row.save(
                         update_fields=[
                             "refresh_token",
                             "refresh_expires_at",
-                            "last_error_code",
-                            "last_error_at",
+                            *_ERROR_FIELDS,
                         ]
                     )
                     from apps.catalog import supplier_watch
@@ -3157,14 +2993,13 @@ def reconcile_stalled_jobs() -> int:
             if still_tracked:
                 continue
             _clear_claim(row)
-            row.last_error_code = row.last_error_code or "worker_interrupted"
-            row.last_error_at = row.last_error_at or now
+            if not row.last_error_code:
+                _note_failure(row, "worker_interrupted", row.last_error_at or now)
             row.save(
                 update_fields=[
                     "refresh_token",
                     "refresh_expires_at",
-                    "last_error_code",
-                    "last_error_at",
+                    *_ERROR_FIELDS,
                 ]
             )
             recovered += 1
@@ -3227,8 +3062,8 @@ def refresh_snapshot(
         row.last_attempted_at = now
         row.save(update_fields=["refresh_token", "refresh_expires_at", "last_attempted_at"])
 
-    catalog_result, balance_result, err_code, retry_wait, wallet_err = _fetch_catalog_and_balance(
-        conn, claim_expires_at=claim_expires_at
+    catalog_result, balance_result, err_code, retry_wait, wallet_err, err_detail = (
+        _fetch_catalog_and_balance(conn, claim_expires_at=claim_expires_at)
     )
     published, pending_error = _publish_refresh_result_under_lock(
         key=key,
@@ -3236,6 +3071,7 @@ def refresh_snapshot(
         catalog_result=catalog_result,
         balance_result=balance_result,
         err_code=err_code,
+        err_detail=err_detail,
         retry_wait=retry_wait,
         wallet_error_code=wallet_err,
         allow_drop=allow_drop,
@@ -3892,6 +3728,21 @@ def parse_toman_rate(raw: str) -> int | None:
     return value
 
 
+def parse_currency_rate(raw: str) -> Decimal | None:
+    """Parse how many units of another currency one Tether is, with at most four decimals.
+
+    A comma only parts thousands: read as nothing at all it would make 815 of «81,5».
+    """
+    cleaned = raw.strip().translate(_ALL_DIGITS_TO_LATIN)
+    if not cleaned:
+        return None
+    if not re.fullmatch(
+        r"([0-9]{1,7}|[0-9]{1,3}([,٬][0-9]{3}){1,2})([.٫/][0-9]{1,4})?", cleaned
+    ) or not (value := Decimal(re.sub(r"[٫/]", ".", re.sub(r"[,٬]", "", cleaned)))):
+        raise ValidationError(_("نرخ را با عدد وارد کنید، مثل ۸۱.۵."))
+    return value
+
+
 def estimate_toman(price_str: str, rate_toman: int | None) -> int | None:
     """Exact Decimal half-up multiplication matching browser BigInt arithmetic."""
     if rate_toman is None:
@@ -3939,6 +3790,7 @@ def _warranty_filter_q(warranty: str) -> Q:
     return Q(warranty_bucket=warranty)
 
 
+ENDLESS_LABELS = frozenset({"lifetime", "perpetual"})
 _PLAIN_LENGTH_RE = re.compile(r"(\d{1,4})\s*(d|days?|m|months?|y|years?)", re.IGNORECASE)
 
 
@@ -3962,7 +3814,7 @@ def _format_duration_human(duration_days: int | None, duration_label: str) -> st
     label = duration_label.strip()
     if match := _PLAIN_LENGTH_RE.fullmatch(label):
         return length_label(int(match[1]), match[2][0].lower())
-    if label.lower() in {"lifetime", "perpetual"}:
+    if label.lower() in ENDLESS_LABELS:
         return gettext("بدون پایان")
     if label.lower() == "not specified":
         return ""
@@ -4160,6 +4012,7 @@ def query_supplier_items(
     max_usd: Decimal | None = None,
     fresh_only: bool = False,
     linked: str = "all",
+    only: Iterable[int] | None = None,
     sort: str = "cheapest_available",
     group_by_section: bool = False,
     now: datetime | None = None,
@@ -4212,6 +4065,9 @@ def query_supplier_items(
         base_qs = base_qs.filter(price_currency__in=USD_EQUIVALENT_CURRENCIES)
     elif clean_currency and clean_currency != "all":
         base_qs = base_qs.filter(price_currency=clean_currency.upper())
+
+    if only is not None:
+        base_qs = base_qs.filter(pk__in=only)
 
     if min_usd is not None:
         base_qs = base_qs.filter(usd_equivalent_price__gte=min_usd)
@@ -4278,7 +4134,7 @@ def query_supplier_items(
     if sort == "match" and closeness is not None:
         ranks: dict[int, list[int]] = {}
         named = SupplierItem.objects.filter(pk__in=qs.values("pk")).only(
-            "name", "upstream_category", "duration_days"
+            "name", "upstream_category", "duration_days", "duration_label"
         )
         for item in named:
             ranks.setdefault(closeness(item), []).append(item.pk)
@@ -4291,34 +4147,29 @@ def query_supplier_items(
         )
         match_prefix = ("_closeness",)
 
+    # A price of zero is a supplier's trial entry, not the cheapest offer.
+    is_priced = Q(usd_equivalent_price__gt=0)
     if sort in {"cheapest_available", "match"}:
         qs = qs.annotate(
             _offer_tier=Case(
                 When(
-                    is_verified_fresh
-                    & Q(stock_status="in_stock")
-                    & Q(usd_equivalent_price__isnull=False),
+                    is_verified_fresh & Q(stock_status="in_stock") & is_priced,
                     then=Value(0),
                 ),
                 When(
-                    is_verified_fresh
-                    & Q(stock_status="manual")
-                    & Q(usd_equivalent_price__isnull=False),
+                    is_verified_fresh & Q(stock_status="manual") & is_priced,
                     then=Value(1),
                 ),
                 When(
-                    ~is_verified_fresh
-                    & Q(stock_status__in=["in_stock", "manual"])
-                    & Q(usd_equivalent_price__isnull=False),
+                    ~is_verified_fresh & Q(stock_status__in=["in_stock", "manual"]) & is_priced,
                     then=Value(2),
                 ),
                 When(
-                    Q(stock_status="unknown") & Q(usd_equivalent_price__isnull=False),
+                    Q(stock_status="unknown") & is_priced,
                     then=Value(3),
                 ),
                 When(
-                    Q(stock_status__in=["in_stock", "manual", "unknown"])
-                    & Q(usd_equivalent_price__isnull=True),
+                    Q(stock_status__in=["in_stock", "manual", "unknown"]) & ~is_priced,
                     then=Value(4),
                 ),
                 default=Value(5),
@@ -4337,8 +4188,8 @@ def query_supplier_items(
     elif sort == "price_asc":
         qs = qs.annotate(
             _usd_missing=Case(
-                When(usd_equivalent_price__isnull=True, then=Value(1)),
-                default=Value(0),
+                When(is_priced, then=Value(0)),
+                default=Value(1),
                 output_field=IntegerField(),
             )
         ).order_by(
@@ -4352,8 +4203,8 @@ def query_supplier_items(
     elif sort == "price_desc":
         qs = qs.annotate(
             _usd_missing=Case(
-                When(usd_equivalent_price__isnull=True, then=Value(1)),
-                default=Value(0),
+                When(is_priced, then=Value(0)),
+                default=Value(1),
                 output_field=IntegerField(),
             )
         ).order_by(

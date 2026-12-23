@@ -50,6 +50,11 @@ def shop_language() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def no_wait_before_a_supplier_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("apps.catalog.supplier_adapters.base.pause", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
 def staff_sign_in_at_the_panel(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test client's sign-in files a staff account's session under the panel's cookie, as
     the panel's own sign-in does, and anyone else's under the shop's, as a code does: staff

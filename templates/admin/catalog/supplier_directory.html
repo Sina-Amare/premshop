@@ -22,6 +22,7 @@
       {% endif %}
       <a href="{{ changes_url }}">{% translate "تغییرات پیشنهادها" %}</a>
     </p>
+    <a class="supplier-btn supplier-btn--secondary" href="{% url "admin:catalog_product_supplier_offers" %}">{% translate "مقایسه‌ی همه‌ی پیشنهادها" %}</a>
     {% include "admin/catalog/_refresh_all.html" with has_active_jobs=False %}
     {% include "admin/catalog/_supply_rate.html" %}
   </div>

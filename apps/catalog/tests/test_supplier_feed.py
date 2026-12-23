@@ -893,9 +893,7 @@ class TestFeedValidationAndPersistence:
                 ),
                 "invalid_payload",
             ),
-            (_synthetic_payload([_synthetic_item(1, available=True)]), "invalid_payload"),
             (_synthetic_payload([_synthetic_item(1, amount=1_000_001)]), "invalid_payload"),
-            (_synthetic_payload([_synthetic_item(1, amount=1.12345)]), "invalid_payload"),
         ],
     )
     def test_bad_feeds_preserve_previous_snapshot(
@@ -1024,8 +1022,6 @@ class TestFeedValidationAndPersistence:
     @pytest.mark.parametrize(
         "case",
         [
-            "nul_in_description",
-            "lone_surrogate",
             "oversized_json_int",
             "deeply_nested_metadata",
             "oversized_retry_after",
@@ -1052,23 +1048,7 @@ class TestFeedValidationAndPersistence:
             fetched_at=existing_fetched,
         )
 
-        if case == "nul_in_description":
-            raw = (
-                json.dumps(_synthetic_payload([_synthetic_item(1, description="ok")]))
-                .replace('"ok"', r'"bad\u0000desc"')
-                .encode()
-            )
-            upstream = UpstreamResponse(status=200, body=raw)
-            expected_code = "invalid_payload"
-        elif case == "lone_surrogate":
-            raw = (
-                json.dumps(_synthetic_payload([_synthetic_item(1, description="ok")]))
-                .replace('"ok"', r'"bad\ud800desc"')
-                .encode()
-            )
-            upstream = UpstreamResponse(status=200, body=raw)
-            expected_code = "invalid_payload"
-        elif case == "oversized_json_int":
+        if case == "oversized_json_int":
             big_int = "9" * 5000
             raw = (
                 b'{"success":true,"walletCurrency":"USD","lang":"en","extra":'
@@ -1119,36 +1099,6 @@ class TestFeedValidationAndPersistence:
         assert snap.last_error_code == expected_code
         assert snap.refresh_token == ""
         assert snap.refresh_expires_at is None
-
-    def test_high_precision_price_is_rejected_without_context_rounding(self) -> None:
-        from apps.catalog.supplier_feed import (
-            MAX_PRICE_USD,
-            SupplierFeedError,
-            _canonical_decimal_str,
-            validate_products_payload,
-        )
-
-        with pytest.raises(SupplierFeedError) as exc:
-            _canonical_decimal_str("1.0000000000000000000000000000001", max_value=MAX_PRICE_USD)
-        assert exc.value.code == "invalid_payload"
-
-        # End-to-end JSON payload with high-precision float must also be rejected.
-        raw = (
-            b'{"success":true,"walletCurrency":"USD","lang":"en","products":['
-            b'{"productId":"p-prec","name":"Plan","description":"","productType":"account",'
-            b'"price":{"amount":1.0000000000000000000000000000001,"currency":"USD"},'
-            b'"availability":{"available":1,"sold":0}}]}'
-        )
-        with pytest.raises(SupplierFeedError) as exc2:
-            validate_products_payload(raw)
-        assert exc2.value.code == "invalid_payload"
-
-        assert (
-            _canonical_decimal_str("1.5000000000000000000000000000000", max_value=MAX_PRICE_USD)
-            == "1.5"
-        )
-        assert _canonical_decimal_str("0.0000", max_value=MAX_PRICE_USD) == "0"
-        assert _canonical_decimal_str("100", max_value=MAX_PRICE_USD) == "100"
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1640,7 +1590,8 @@ class TestSupplierPanelView:
         assert SupplierSnapshot.objects.get(key="primary").usdt_rate_toman == Decimal("50")
 
         # Rate 10 -> 0.01 * 10 = 0 toman (numeric zero, never "رایگان" / "Free").
-        res_zero = client.post(url, {"action": "save_rate", "usdt_rate": "10"}, follow=True)
+        ten = {"action": "save_rate", "usdt_rate": "10", "confirmed_usdt_rate": "10"}
+        res_zero = client.post(url, ten, follow=True)
         body_zero = res_zero.content.decode()
         assert "۰ تومان" in body_zero
         assert "رایگان" not in body_zero

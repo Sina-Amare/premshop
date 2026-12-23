@@ -134,22 +134,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const rateBox = document.querySelector('details[data-supply-rate]');
   if (rateBox && rateInput) {
     const floats = window.matchMedia('(min-width: 768px)');
+    const rates = [...rateBox.querySelectorAll('input[type="text"]')];
     const closeIfUntouched = () => {
-      if (
-        rateBox.open &&
-        floats.matches &&
-        rateInput.value === rateInput.defaultValue &&
-        !rateInput.hasAttribute('aria-invalid')
-      ) {
-        rateBox.open = false;
-      }
+      const untouched = rates.every(
+        (input) => input.value === input.defaultValue && !input.hasAttribute('aria-invalid'),
+      );
+      if (rateBox.open && floats.matches && untouched) rateBox.open = false;
     };
     rateBox.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !rateBox.open) return;
       event.preventDefault();
-      if (rateInput.value !== rateInput.defaultValue) {
-        rateInput.value = rateInput.defaultValue;
-        rateInput.dispatchEvent(new Event('input', { bubbles: true }));
+      for (const input of rates) {
+        if (input.value === input.defaultValue) continue;
+        input.value = input.defaultValue;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
       }
       rateBox.open = false;
       rateBox.querySelector('summary').focus();

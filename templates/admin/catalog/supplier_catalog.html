@@ -50,7 +50,7 @@
       <p class="supplier-action-note" data-supplier-wait-note>{{ wait_message }}</p>
     {% endif %}
 
-    <details class="panel-fold panel-fold--inline supply-tools"{% if profile_error or rate_error %} open{% endif %}>
+    <details class="panel-fold panel-fold--inline supply-tools"{% if profile_error or rate_refused %} open{% endif %}>
     <summary>{% translate "ابزارها" %}</summary>
     <div class="supplier-profile__more">
     {% include "admin/catalog/_supply_rate.html" with rate_action="save_rate" %}
@@ -163,7 +163,10 @@
     </div>
   {% endif %}
 
-  <header class="panel-section__head"><h2>{% translate "پیشنهادها" %}</h2></header>
+  <header class="panel-section__head">
+    <h2>{% translate "پیشنهادها" %}</h2>
+    {% if stats.total %}<a class="supplier-link-btn" href="{{ offers_url }}?supplier={{ supplier_key|urlencode }}">{% translate "باز کردن در «همه‌ی پیشنهادها»" %}</a>{% endif %}
+  </header>
   {% if stats.total %}
     {% include "admin/catalog/_offer_toolbar.html" %}
     <p class="sr-only" role="status" data-offer-announce></p>
