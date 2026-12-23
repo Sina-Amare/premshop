@@ -400,7 +400,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supply-table--suppliers [data-supplier-fetched-cell]{white-space:nowrap}
 .supply-table--suppliers [data-supplier-diff-chips]{max-inline-size:max(10rem,100cqi - 55.5rem)}
 .supply-table__mode{display:block;line-height:24px;white-space:nowrap}
-.supply-table--suppliers .supply-table__again{padding-inline-start:0}
+.supply-table--suppliers .supply-table__again{min-inline-size:6.5rem;padding-inline-start:0}
 .supply-table__wallet bdi{white-space:nowrap}
 /* A list that is being refreshed says that alone, in a column as wide as its longest state: the rows
    stay where they are when a refresh begins and ends. */
@@ -416,6 +416,8 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .supply-table__wallet{inline-size:1%;min-inline-size:5.5rem}
   .supply-table__wallet .offer__minor{display:block}
 }
+/* What is known of a supplier keeps its one line; the changes in its list take what room is left. */
+@container(min-width:66rem) and (max-width:80rem){.supply-table--suppliers:not(:has(.supply-table__wallet)) .supply-table__name{inline-size:23.5rem}}
 .supply-table--suppliers .supply-table__message td{padding-block:0 12px;padding-inline-start:64px;font-size:13px;line-height:1.8;color:var(--panel-text)}
 .supply-table__message p{margin:0}
 .supply-table__message [data-tone="problem"]{color:var(--panel-problem-text)}

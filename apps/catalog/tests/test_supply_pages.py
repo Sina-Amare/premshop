@@ -1239,6 +1239,31 @@ def test_what_is_known_of_a_supplier_takes_one_line_under_its_name(
 
 @pytest.mark.browser
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("width", [1024, 1440])
+def test_a_refresh_leaves_the_columns_of_the_suppliers_where_they_are(
+    open_panel: Callable[..., Page], settings: Any, width: int
+) -> None:
+    """A state or a button with a longer word pushed every column of the list aside."""
+    settings.SUPPLIER_CONNECTIONS = _connections("shop0", "shop1")
+    for number in range(2):
+        _make_supplier_and_item(key=f"shop{number}", product_id=f"p{number}")
+    page = open_panel(DIRECTORY, width=width)
+    edges = """() => [...document.querySelectorAll('.supply-table--suppliers thead th')]
+        .map((head) => Math.round(head.getBoundingClientRect().left))"""
+    before = page.evaluate(edges)
+
+    waiting, failed = SupplierSnapshot.objects.order_by("key")
+    SupplierRefreshJob.objects.create(supplier=waiting, token="t-1")  # noqa: S106
+    failed.last_error_code, failed.last_error_at = "timeout", timezone.now()
+    failed.save(update_fields=["last_error_code", "last_error_at"])
+    page.reload()
+    expect(page.locator("[data-supplier-job-pill]:visible")).to_have_text("در صف دریافت")
+    expect(page.get_by_role("button", name="تلاش دوباره", exact=True)).to_be_visible()
+    assert page.evaluate(edges) == before
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
 def test_the_picture_box_of_a_supplier_is_the_panels_own(open_panel: Callable[..., Page]) -> None:
     """The browser's «Choose File» stood in a Persian form, in the browser's language."""
     page = open_panel(DIRECTORY, width=1440)
