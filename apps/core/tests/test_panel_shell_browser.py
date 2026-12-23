@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
@@ -520,8 +521,11 @@ def test_every_part_of_the_first_page_opens_what_it_says(open_panel, product, wi
 
 
 @pytest.mark.parametrize("width", [390, 1000, 1440, 1920])
-def test_every_line_of_work_has_its_action_in_one_column(open_panel, product, width):
+def test_every_line_of_work_has_its_action_in_one_column(open_panel, product, settings, width):
     """The long line about a stopped program pushed its action onto a second line."""
+    # An order encrypts the details of its product, so the test brings its own key.
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
     Product.objects.update(status=Product.Status.ACTIVE)
     buyer = User.objects.create_user("buyer@example.test")
     place_order(user=buyer, lines=[OrderLine(product.plans.get(), 1)])

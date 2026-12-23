@@ -1033,6 +1033,14 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
         page = context.new_page()
         page.set_default_timeout(5_000)
         page.clock.install()
+        page.add_init_script("""
+            const own = window.fetch;
+            window.__waiting = 0;
+            window.fetch = (...call) => {
+                window.__waiting += 1;
+                return own(...call).finally(() => { window.__waiting -= 1; });
+            };
+        """)
 
         poll_count = 0
         finish_batch_a = False
@@ -1087,6 +1095,9 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
         start_ms = page.evaluate("() => Date.now()")
         for _ in range(600):
             page.clock.run_for(5_500)
+            # An answer takes real time. The page's own clock ran past it on a busy machine, and
+            # three polls it took for lost stopped the rest.
+            page.wait_for_function("window.__waiting === 0")
             elapsed_ms = page.evaluate("() => Date.now()") - start_ms
             if poll_count >= 220 and elapsed_ms >= 20 * 60_000:
                 break
