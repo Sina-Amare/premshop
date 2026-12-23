@@ -1,0 +1,15 @@
+{% load i18n %}
+{% comment %}Who used the code, and in which order. Django's tabular inline with no rows was a bare
+header; here it says that nobody has used the code yet.{% endcomment %}
+{% with formset=inline_admin_formset.formset %}
+<section class="form-section code-uses" id="{{ formset.prefix }}-group" aria-labelledby="{{ formset.prefix }}-title">
+  {{ formset.management_form }}
+  <h2 id="{{ formset.prefix }}-title">{{ inline_admin_formset.opts.verbose_name_plural|capfirst }}</h2>
+  {% if formset.forms %}
+  <div class="code-uses__scroll" tabindex="0" role="region" aria-labelledby="{{ formset.prefix }}-title"><table>
+    <thead><tr>{% for field in inline_admin_formset.fields %}{% if not field.widget.is_hidden %}<th scope="col">{{ field.label|capfirst }}</th>{% endif %}{% endfor %}</tr></thead>
+    <tbody>{% for form in inline_admin_formset %}{% if form.original %}<tr>{% for fieldset in form %}{% for line in fieldset %}{% for field in line %}<td>{{ field.contents }}</td>{% endfor %}{% endfor %}{% endfor %}</tr>{% endif %}{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>{% translate "هنوز کسی از این کد استفاده نکرده است." %}</p>{% endif %}
+</section>
+{% endwith %}

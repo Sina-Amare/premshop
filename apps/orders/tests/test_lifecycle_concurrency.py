@@ -3,7 +3,6 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from threading import Barrier, Event, local
-from types import SimpleNamespace
 
 import pytest
 from django.contrib import admin
@@ -16,6 +15,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan, Product
+from apps.catalog.tests.test_admin import form_of
 from apps.orders import services
 from apps.orders.models import DiscountCode, DiscountRedemption, Order, OrderItemEvent
 from apps.orders.services import OrderLine
@@ -226,22 +226,21 @@ def test_admin_and_checkout_use_the_same_lock_order(buyer, plan, monkeypatch, ed
             if editor == "delete_bulk":
                 data.update(action="delete_selected", _selected_action=[str(plan.product_id)])
             return client.post(url, data).status_code == 200
+        if editor == "discount":
+            # The whole page: its form takes the products, before the code.
+            client = Client()
+            client.force_login(operator)
+            url = reverse("admin:orders_discountcode_change", args=[code.pk])
+            data = form_of(client, url, "discountcode_form")
+            data |= {"value": ["200"], "products": [str(plan.product_id)]}
+            return client.post(url, data).status_code == 302
         request = RequestFactory().post("/")
         request.user = operator
         with transaction.atomic():
             product = Product.objects.get(pk=plan.product_id)
-            if editor == "product":
-                admin.site._registry[Product].get_form(request, product, change=True)
-                product.name = "نام جدید"
-                product.save()
-            else:
-                edited_code = DiscountCode.objects.get(pk=code.pk)
-                edited_code.value = 200
-                form = SimpleNamespace(
-                    cleaned_data={"products": Product.objects.filter(pk=product.pk)}
-                )
-                admin.site._registry[DiscountCode].save_model(request, edited_code, form, True)
-                edited_code.products.add(product)
+            admin.site._registry[Product].get_form(request, product, change=True)
+            product.name = "نام جدید"
+            product.save()
         return True
 
     with ThreadPoolExecutor(max_workers=2) as pool:

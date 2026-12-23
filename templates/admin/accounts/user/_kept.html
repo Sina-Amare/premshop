@@ -1,9 +1,9 @@
 {% load i18n %}{# A customer with orders stays: the orders are the shop's purchase record. #}
 <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
-    <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">{% if one %}{% translate "این حساب کاربری حذف نمی‌شود، چون این موردها به آن وابسته‌اند و باید در سابقه‌ی فروش بمانند:" %}{% else %}{% translate "این حساب‌های کاربری حذف نمی‌شوند، چون این موردها به آن‌ها وابسته‌اند و باید در سابقه‌ی فروش بمانند:" %}{% endif %}</p>
+    <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">{% if one %}{% translate "این حساب کاربری حذف نمی‌شود، چون این موارد به آن وابسته است و باید در سابقه‌ی فروش بماند:" %}{% else %}{% translate "این حساب‌های کاربری حذف نمی‌شود، چون این موارد به آن‌ها وابسته است و باید در سابقه‌ی فروش بماند:" %}{% endif %}</p>
     <div class="border-base-200 border-t p-4 dark:border-base-800">
         <ul class="leading-relaxed">{% for obj in blockers %}<li>{{ obj }}</li>{% endfor %}</ul>
     </div>
-    <p class="border-base-200 border-t p-4 dark:border-base-800">{% if one %}{% translate "به‌جای حذف، تیک «فعال» را در صفحه‌ی همین کاربر بردارید تا دیگر نتواند وارد شود." %}{% else %}{% translate "به‌جای حذف، تیک «فعال» را در صفحه‌ی هر کاربر بردارید تا دیگر نتواند وارد شود." %}{% endif %}</p>
+    <p class="border-base-200 border-t p-4 dark:border-base-800">{% if one %}{% translate "به‌جای حذف، حساب را در صفحه‌ی همین کاربر غیرفعال کنید تا دیگر نتواند وارد شود." %}{% else %}{% translate "به‌جای حذف، هر حساب را در صفحه‌ی کاربر خودش غیرفعال کنید تا دیگر نتواند وارد شود." %}{% endif %}</p>
     <p class="border-base-200 border-t p-4 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-400" href="{% url 'admin:accounts_user_changelist' %}">{% translate "بازگشت به کاربران" %}</a></p>
 </div>

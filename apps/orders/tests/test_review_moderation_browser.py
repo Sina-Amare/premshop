@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from django.test import Client
 from django.urls import reverse
@@ -23,7 +25,10 @@ def test_moderation_from_the_panel_home_through_history(
     home = reverse("admin:index")
 
     def check(name, url, locator):
-        expect(page).to_have_url(live_server.url + url)
+        # The address may also carry the list it was opened from.
+        expect(page).to_have_url(
+            re.compile(re.escape(live_server.url + url) + r"([?&]return_to=.*)?$")
+        )
         expect(locator).to_be_visible()
         page.evaluate("document.fonts.ready")
         assert page.locator("html").get_attribute("dir") == "rtl"
@@ -34,7 +39,7 @@ def test_moderation_from_the_panel_home_through_history(
         page.goto(live_server.url + home)
         home_tile = page.get_by_role("link", name=HOME_LABEL, exact=False)
         expect(home_tile).to_have_count(0)
-        check("home-empty", home, page.get_by_role("heading", name="نیاز به رسیدگی"))
+        check("home-empty", home, page.get_by_role("heading", name="کارهای منتظر رسیدگی"))
         page.goto(live_server.url + queue)
         check("queue-empty", queue, page.get_by_text("نظری در این فهرست نیست.", exact=True))
 
@@ -46,17 +51,13 @@ def test_moderation_from_the_panel_home_through_history(
         page.goto(live_server.url + home)
         check("home-pending", home, home_tile)
         expect(home_tile).to_contain_text("۱")
-        # The review makes eight work tiles: none sits alone on a row, and each row's
-        # counts share one line however its labels wrap.
-        rows: dict[float, list[float]] = {}
-        for tile, count in page.locator(".panel-work .panel-stats strong").evaluate_all(
-            "els => els.map(el => [el.parentElement.getBoundingClientRect().top,"
-            " el.getBoundingClientRect().top])"
-        ):
-            rows.setdefault(tile, []).append(count)
-        assert sum(map(len, rows.values())) == 8, rows
-        assert all(len(counts) > 1 for counts in rows.values()), rows
-        assert all(max(counts) - min(counts) < 1 for counts in rows.values()), rows
+        # Every line of the work is one full-width target, tall enough for a thumb.
+        lines = page.locator(".work-line")
+        expect(lines).not_to_have_count(0)
+        boxes = lines.evaluate_all(
+            "els => els.map(el => [el.offsetHeight, el.offsetWidth / el.closest('ul').clientWidth])"
+        )
+        assert all(height >= 44 and share > 0.98 for height, share in boxes), boxes
         home_tile.press("Enter")
         link = page.get_by_role("link", name=product_name)
         check("queue-pending", queue, link)
@@ -67,13 +68,16 @@ def test_moderation_from_the_panel_home_through_history(
             page.locator(".review-copy").evaluate("(node) => getComputedStyle(node).direction")
             == "rtl"
         )
-        # The irreversible hide form stands apart from the publish button, not on its row.
+        # The irreversible hide form waits closed, and opens apart from the publish button.
         hide = page.get_by_role("button", name="پنهان کردن نظر")
+        expect(hide).to_be_hidden()
+        page.locator(".review-hide > summary").focus()
+        page.keyboard.press("Enter")
         assert (
             hide.bounding_box()["y"]
             >= publish.bounding_box()["y"] + publish.bounding_box()["height"]
         )
-        page.get_by_role("link", name="تاریخچه‌ی تغییرات").press("Enter")
+        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
         history = panel_url("history", row)
         check(
             "history-empty",
@@ -85,12 +89,13 @@ def test_moderation_from_the_panel_home_through_history(
         stale = context.new_page()
         stale.goto(live_server.url + detail)
         publish.press("Enter")
-        check("detail-published", detail, page.get_by_text("نظر منتشر شد.", exact=True))
+        # A decision goes back to the list the review was opened from, where the next one waits.
+        check("queue-decided", queue, page.get_by_text("نظر منتشر شد.", exact=True))
         published_queue = queue + "?status=published"
         page.goto(live_server.url + published_queue)
         check("queue-published", published_queue, link)
         link.press("Enter")
-        expect(page).to_have_url(live_server.url + detail)
+        check("detail-published", detail, page.get_by_text("منتشرشده", exact=True))
         stale.get_by_role("button", name="انتشار نظر").press("Enter")
         expect(
             stale.get_by_text("وضعیت نظر تغییر کرده است. صفحه را دوباره باز کنید.")
@@ -99,15 +104,19 @@ def test_moderation_from_the_panel_home_through_history(
         stale.screenshot(path=str(tmp_path / f"detail-stale-{width}.png"), full_page=True)
         stale.close()
 
+        page.locator(".review-hide > summary").focus()
+        page.keyboard.press("Enter")
         reason = page.get_by_label("دلیل پنهان کردن نظر")
         reason.focus()
         reason.press("End")
         expect(reason).to_have_value("private_information")
         hide = page.get_by_role("button", name="پنهان کردن نظر")
         hide.press("Enter")
-        check("detail-hidden", detail, page.get_by_text("نظر پنهان شد.", exact=True))
+        check("queue-hidden-one", published_queue, page.get_by_text("نظر پنهان شد.", exact=True))
+        page.goto(live_server.url + detail)
+        check("detail-hidden", detail, page.get_by_text("نظر پنهان‌شده دوباره منتشر نمی‌شود."))
         expect(hide).to_have_count(0)
-        page.get_by_role("link", name="تاریخچه‌ی تغییرات").press("Enter")
+        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
         check("history", history, page.get_by_text("اطلاعات شخصی یا رمز ورود", exact=False))
         assert page.locator(".panel-history-scroll").evaluate(
             "(node) => node.scrollWidth <= node.clientWidth + 1"

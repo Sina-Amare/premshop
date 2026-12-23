@@ -1,26 +1,4 @@
 document.addEventListener('DOMContentLoaded', () => {
-  const jumps = document.querySelector('.panel-section-jumps');
-  if (!jumps) return;
-  const sections = [...document.querySelectorAll('#product_form > .flex > fieldset, #product_form [id$="-group"]')];
-  for (const [index, section] of sections.entries()) {
-    const heading = section.querySelector('h2, h3, legend, summary');
-    if (!heading) continue;
-    section.id ||= `product-section-${index}`;
-    section.tabIndex = -1;
-    const link = document.createElement('a');
-    link.href = `#${section.id}`;
-    link.textContent = heading.textContent.trim();
-    link.addEventListener('click', () => {
-      const details = section.matches('details') ? section : section.querySelector('details');
-      if (details) details.open = true;
-    });
-    jumps.append(link);
-  }
-  jumps.hidden = !jumps.childElementCount;
-});
-
-
-document.addEventListener('DOMContentLoaded', () => {
   const panel = document.querySelector('.snapshot-panel');
   if (!panel) return;
   const form = document.querySelector('#content-main > form');
@@ -115,42 +93,76 @@ document.addEventListener('DOMContentLoaded', () => {
       (event.data.backward ? buttons.at(-1) : buttons[0]).focus();
     }
   });
+  // Each field's way to its place in the preview stands beside its label and
+  // shows itself once the pointer or the keyboard is on that field; forty of them at once were
+  // the loudest thing on the form. Where the value is used is said once per section, not again
+  // under every field that shares the place. The spec table has one of each for all its cells.
+  const destinationOf = (control) => {
+    if (!control.name || control.type === 'hidden' || control.name.includes('__prefix__')) return null;
+    const match = /^(plans|specs|sections|questions)-(\d+)-(.+?)(?:_[01])?$/.exec(control.name);
+    const model = form.id.replace('_form','');
+    const name = match ? match[3] : control.name.replace(/_[01]$/,'');
+    const field = `${match ? match[1] : model}.${name}`;
+    const placement = placements[field];
+    if (!placement) return null;
+    const label = control.labels?.[0]?.textContent.trim().replace(/[\s:*]+$/,'') || control.closest('table')?.querySelectorAll('thead th')[control.closest('td')?.cellIndex]?.textContent.trim() || placement[1];
+    return {
+      field, explanation: placement[1], stays: placement[2], group: match?.[1],
+      target: placement[0] && {key:placement[0],field:name,label,row:match ? `${match[1]}-${match[2]}` : model==='plan'?'plan':null},
+    };
+  };
+  const previewButton = (control, destination) => {
+    const button = document.createElement('button');button.type='button';button.className='field-preview';
+    button.textContent=text.see;button.dataset.snapshotField=control.name;button.setAttribute('aria-label',`${text.open}: ${destination.target.label}`);button.title=destination.explanation;
+    button.addEventListener('click',()=>open(button,destination.target));
+    return button;
+  };
+  const explain = (container, field, words) => {
+    const note = document.createElement('p');note.className='placement-note';note.dataset.placementField = field;
+    note.textContent=words;container.append(note);
+  };
   const guide = () => {
-    const specs = form.querySelector('#specs-group');
-    if (specs && !specs.querySelector('#spec-placement-note')) {
-      const note=document.createElement('p');note.id='spec-placement-note';note.className='placement-note';
-      note.textContent=placements['specs.title'][1]+' · '+placements['specs.is_key'][1];specs.prepend(note);
-    }
     for (const control of form.querySelectorAll('input[name],textarea[name],select[name]')) {
-      if (processed.has(control) || control.name.includes('__prefix__') || control.type === 'hidden') continue;
-      const match = /^(plans|specs|sections|questions)-(\d+)-(.+?)(?:_[01])?$/.exec(control.name);
-      const model = form.id.replace('_form','');
-      const field = match ? `${match[1]}.${match[3]}` : `${model}.${control.name.replace(/_[01]$/,'')}`;
-      const placement = placements[field];
-      if (!placement) continue;
+      if (processed.has(control)) continue;
+      const destination = destinationOf(control);
+      if (!destination) continue;
       processed.add(control);
-      if (match?.[1] === 'specs') {
+      if (destination.group === 'specs') {
+        const specs = form.querySelector('#specs-group');
+        if (!specs.querySelector('#spec-placement-note')) {
+          const note = document.createElement('p');note.id='spec-placement-note';note.className='placement-note';
+          note.textContent=placements['specs.title'][1]+' · '+placements['specs.is_key'][1];
+          specs.querySelector('h2').after(note);note.append(previewButton(control, destination));
+        }
         control.setAttribute('aria-describedby',`${control.getAttribute('aria-describedby') || ''} spec-placement-note`.trim());
+        continue;
       }
-      const line=control.closest('.field-line');
-      const fieldContainer = line?.querySelector(':scope > .grow') || control.closest('td,.field-box') || control.parentElement;
-      if ([...fieldContainer.querySelectorAll(':scope > .placement-note')].some(note => note.dataset.placementField === field)) continue;
-      const note = document.createElement('div');note.className='placement-note';
-      note.dataset.placementField = field;
-      if (match?.[1] !== 'specs') {const explanation = document.createElement('p');explanation.textContent=placement[1];note.append(explanation);}
-      if (placement[0]) {
-        const label = control.labels?.[0]?.textContent.trim() || control.closest('table')?.querySelectorAll('thead th')[control.closest('td')?.cellIndex]?.textContent.trim() || placement[1];
-        const button = document.createElement('button');button.type='button';button.textContent=text.open;button.dataset.snapshotField=control.name;button.setAttribute('aria-label',`${text.open}: ${label}`);
-        button.addEventListener('click',()=>open(button,{key:placement[0],field:match ? match[3] : control.name.replace(/_[01]$/,''),label,row:match ? `${match[1]}-${match[2]}` : model==='plan'?'plan':null}));
-        note.append(button);
+      const line = control.closest('.field-line');
+      // A date and its time are two boxes of one field.
+      if (!line || line.querySelector('.field-preview,.placement-note')) continue;
+      // Last in the line, so Tab reaches the box first and a new form still opens in it; the
+      // stylesheet stands it at the end of the label.
+      if (destination.target) line.append(previewButton(control, destination));
+      const section = control.closest('.form-section') || form;
+      section.explained ||= new Set([...section.querySelectorAll('[id$="_helptext"]')].map(help => help.textContent.trim()));
+      if (destination.stays && !section.explained.has(destination.explanation)) {
+        section.explained.add(destination.explanation);
+        explain(line.querySelector(':scope > .grow') || line, destination.field, destination.explanation);
       }
-      fieldContainer.append(note);
     }
   };
+  // With the preview open beside the form, it follows the field being edited. On a phone the
+  // two stand one above the other, where following would only move the page.
+  form.addEventListener('focusin', event => {
+    if (panel.hidden || narrow.matches || !event.target.matches('input,textarea,select')) return;
+    const destination = destinationOf(event.target);
+    if (!destination?.target || !ready) return;
+    target = destination.target;highlight();
+  });
   form.addEventListener('input',stale);form.addEventListener('change',stale);
   let pending = false;
   new MutationObserver(mutations=>{
-    if (mutations.every(m=>[...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===3 || n.classList?.contains('placement-note')))) return;
+    if (mutations.every(m=>[...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===3 || n.classList?.contains('placement-note') || n.classList?.contains('field-preview')))) return;
     if (pending) return;
     pending=true;queueMicrotask(()=>{pending=false;guide();stale();});
   }).observe(form,{childList:true,subtree:true});
@@ -196,10 +208,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // On a phone a list reads as cards, so each cell carries its column's name for the CSS to show.
 const labelResultTables = (root = document) => {
   for (const table of root.querySelectorAll('#result_list')) {
-    // The title alone: a sortable header also holds its sort icons, whose names are text.
+    // The title alone: a sortable header also holds its sort icons, whose names are text, and
+    // the head of the ticks says what it ticks, which names no cell under it.
     const heads = [...table.querySelectorAll('thead th')].map((th) => {
       const title = th.cloneNode(true);
-      title.querySelectorAll('.material-symbols-outlined').forEach((icon) => icon.remove());
+      title.querySelectorAll('.material-symbols-outlined, .list-select-all').forEach((part) => part.remove());
       return title.textContent.trim();
     });
     for (const row of table.querySelectorAll('tbody tr')) {
@@ -210,6 +223,103 @@ const labelResultTables = (root = document) => {
   }
 };
 document.addEventListener('DOMContentLoaded', () => labelResultTables(document));
+
+// The sidebar is longer than a laptop's screen, and it opened at its top on every page: the
+// current page's row was often out of sight. On a phone the list has no height until its
+// drawer opens, so the row is brought into view the first time the list has one.
+document.addEventListener('DOMContentLoaded', () => {
+  const list = document.getElementById('nav-sidebar-apps');
+  const row = list?.querySelector('a[aria-current="page"]');
+  if (!row || !window.ResizeObserver) return;
+  const watch = new ResizeObserver(() => {
+    if (!list.clientHeight) return;
+    watch.disconnect();
+    const above = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (above < 0 || above + row.offsetHeight > list.clientHeight) {
+      list.scrollTop += above - (list.clientHeight - row.offsetHeight) / 2;
+    }
+  });
+  watch.observe(list);
+});
+
+// Below 1280px the sidebar is a drawer over the page (templates/admin/nav_sidebar.html). While it is
+// open the page behind it takes neither a press nor the focus and does not scroll; the focus goes
+// into the drawer and comes back to the menu button. Above that width it is part of the layout.
+(() => {
+  const drawer = matchMedia('(max-width:1279px)');
+  let held = false;
+  const visible = (element) => !!element && element.getClientRects().length > 0;
+  window.panelDrawer = (open) => {
+    const hold = open && drawer.matches;
+    if (hold === held) return;
+    held = hold;
+    document.documentElement.classList.toggle('panel-drawer-open', hold);
+    const page = document.getElementById('main');
+    if (page) page.inert = hold;
+    // Alpine shows the drawer a moment after this runs, and a hidden button takes no focus.
+    const focus = (tries) => {
+      if (held !== hold) return;
+      const target = document.querySelector(hold ? '.panel-drawer-close' : '.panel-menu-toggle');
+      if (visible(target)) target.focus({preventScroll: true});
+      else if (tries) requestAnimationFrame(() => focus(tries - 1));
+    };
+    requestAnimationFrame(() => focus(20));
+  };
+  // Only a press opens the drawer. A window that narrows (a tablet turned upright) must not pull
+  // the focus out of the field being typed in; one that widens lets go of the page.
+  drawer.addEventListener('change', () => window.panelDrawer(false));
+  // In the capture phase, so an open menu or search inside the drawer is still open when this looks.
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !held) return;
+    const inside = document.querySelector('#nav-sidebar [aria-haspopup="true"][aria-expanded="true"]');
+    if (inside || visible(document.getElementById('search-input-command'))) return;
+    event.preventDefault();
+    document.querySelector('.panel-drawer-close')?.click();
+  }, true);
+})();
+
+// A link to a form that waits closed opens it. Newer browsers do this on their own.
+const openLinkedPart = () => {
+  const part = document.getElementById(location.hash.slice(1));
+  const closed = part?.closest('details:not([open])');
+  if (!closed) return;
+  closed.open = true;
+  part.scrollIntoView({block: 'nearest'});
+};
+document.addEventListener('DOMContentLoaded', openLinkedPart);
+addEventListener('hashchange', openLinkedPart);
+
+// «ذخیره شد» is printed at the top of the page. A page that opens further down, at the row or
+// the section the operator came back to, takes it there and has it read out there.
+window.panelMessagesAt = (place) => {
+  const list = document.querySelector('[data-panel-messages]');
+  if (!list) return;
+  const region = document.createElement('div');
+  region.className = 'panel-messages-here';
+  region.setAttribute('role', 'status');
+  place.prepend(region);
+  // A region that arrives with its text is not read out; one that was there and changes is.
+  setTimeout(() => {
+    region.append(list);
+    place.scrollIntoView({block: 'start', behavior: 'instant'});
+  }, 60);
+};
+document.addEventListener('DOMContentLoaded', () => {
+  const place = document.getElementById(location.hash.slice(1));
+  if (place?.matches('[data-offer],.plan-supplier,#plan-suppliers,#watch-alerts-list,.form-section,.review-queue>li')) window.panelMessagesAt(place);
+});
+
+// On a phone the tabs of a list scroll sideways, and the open one could be out of sight.
+const showOpenTab = () => {
+  const tabs = document.querySelector('.order-queue-tabs');
+  const open = tabs?.querySelector('[aria-current="page"]');
+  if (!open) return;
+  const [frame, tab] = [tabs.getBoundingClientRect(), open.getBoundingClientRect()];
+  if (tab.left < frame.left || tab.right > frame.right) {
+    tabs.scrollLeft += tab.left + tab.width / 2 - (frame.left + frame.width / 2);
+  }
+};
+document.addEventListener('DOMContentLoaded', showOpenTab);
 
 // Orders queue live search pilot: updates tabs, counts, freshness, results/empty state, and
 // pagination together while keeping #searchbar focused and URL state in sync.
@@ -222,13 +332,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const isPersian = document.documentElement.lang.startsWith('fa');
   const clearBtn = document.createElement('button');
   clearBtn.type = 'button';
-  clearBtn.className = 'order-search-clear';
+  clearBtn.className = 'list-search-clear order-search-clear';
   clearBtn.setAttribute('aria-label', isPersian ? 'پاک کردن جستجو' : 'Clear search');
   clearBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
   clearBtn.hidden = !input.value.trim();
   const wrapper = input.parentElement;
   if (wrapper) {
-    const shortcut = wrapper.querySelector('kbd')?.closest('div, span');
+    const shortcut = wrapper.querySelector('kbd');
     if (shortcut) shortcut.before(clearBtn);
     else wrapper.append(clearBtn);
   }
@@ -244,6 +354,12 @@ document.addEventListener('DOMContentLoaded', () => {
   errorBanner.setAttribute('aria-live', 'assertive');
   errorBanner.hidden = true;
   form.after(errorBanner);
+
+  // The count arrives with the new rows, and a region that arrives with its text is not read out.
+  const found = document.createElement('p');
+  found.className = 'sr-only';
+  found.setAttribute('role', 'status');
+  form.after(found);
 
   const showLiveError = () => {
     errorBanner.textContent = isPersian
@@ -271,6 +387,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const swapRegions = (doc) => {
     for (const attr of [
+      'data-orders-live-expiry',
       'data-orders-live-tabs',
       'data-orders-live-meta',
       'data-orders-live-results',
@@ -279,10 +396,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const current = document.querySelector(`[${attr}]`);
       const fresh = doc.querySelector(`[${attr}]`);
       if (current && fresh) {
+        // A notice that was opened stays open.
+        if (current.querySelector('details[open]')) fresh.querySelector('details')?.setAttribute('open', '');
         current.replaceWith(fresh);
       }
     }
     labelResultTables(document);
+    showOpenTab();
+    found.textContent = document.querySelector('.list-count, .order-queue-empty > p')?.textContent.trim() || '';
   };
 
   const fetchAndSwap = async (targetUrl, { pushHistory = false } = {}) => {
@@ -384,4 +505,24 @@ document.addEventListener('DOMContentLoaded', () => {
       icon.setAttribute('aria-hidden', 'true');
     }
   }
+});
+
+// A page made by sending a form (a preview, a confirmation, a refusal) leaves an ordinary address in
+// the history: coming back to it opens the page again instead of the browser's «send this form
+// again?». The mark holds another address where the page was sent to one that cannot be opened.
+document.addEventListener('DOMContentLoaded', () => {
+  const page = document.querySelector('[data-posted]');
+  if (page) history.replaceState(null, '', page.dataset.posted || location.href);
+});
+
+// A refused form comes back as a whole page that starts at its top, with the reason far below. The
+// mark is on that reason, or on the first box it is about: the reader starts there. In an order's own
+// forms Django marks each refused box itself, so the first of those is where the correcting starts.
+document.addEventListener('DOMContentLoaded', () => {
+  const target =
+    document.querySelector('[data-focus-on-load]') ||
+    document.querySelector('.order-payment-form [aria-invalid="true"]');
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center' });
 });

@@ -1572,7 +1572,7 @@ class TestSupplierPanelView:
         from django.urls import reverse
 
         from apps.accounts.models import User
-        from apps.catalog.models import SupplierSnapshot
+        from apps.catalog.models import SupplierItem, SupplierSnapshot
         from apps.core.admin_site import PASSWORD_BACKEND
 
         owner = User.objects.create_superuser("owner-rate@example.test", phone="09120000115")
@@ -1621,7 +1621,13 @@ class TestSupplierPanelView:
         body = res.content.decode()
         assert "۱۵ تومان" in body
         assert "<script>window.__xss=1</script>" not in body
-        assert "&lt;script&gt;window.__xss=1&lt;/script&gt;" in body
+        # The supplier's text is read on the offer's own page, where it is text and not markup.
+        offer = SupplierItem.objects.get(product_id="p-29")
+        offer_body = client.get(
+            reverse("admin:catalog_product_supplier_offer", kwargs={"item_id": offer.pk})
+        ).content.decode()
+        assert "<script>window.__xss=1</script>" not in offer_body
+        assert "&lt;script&gt;window.__xss=1&lt;/script&gt;" in offer_body
 
         # Malformed grouping (1,5), internal space (1 5), oversized paste, or missing field must leave rate=50 intact.
         for bad_value in ("1,5", "1 5", "9" * 5000):
@@ -1847,7 +1853,11 @@ class TestSupplierPanelView:
         assert snap.item_count == 24
         assert snap.last_error_code == "suspicious_drop"
 
-    def test_section_navigation_preserves_literal_all_search(self, client: Any) -> None:
+    def test_a_search_for_the_word_all_is_a_search_and_not_the_absence_of_one(
+        self, client: Any
+    ) -> None:
+        from urllib.parse import quote
+
         from django.urls import reverse
 
         from apps.accounts.models import User
@@ -1881,8 +1891,13 @@ class TestSupplierPanelView:
         url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
         resp = client.get(f"{url}?q=all")
         assert resp.status_code == 200
+        assert resp.context["filters"]["q"] == "all"
+        assert resp.context["matched_count"] == 1
+        # The search stays in the box beside the sections, and the way back to it keeps it too.
         body = resp.content.decode()
-        assert "q=all&amp;section=chatgpt" in body or "section=chatgpt&amp;q=all" in body
+        assert 'name="q" value="all"' in body
+        assert 'value="chatgpt"' in body
+        assert quote(f"{url}?q=all", safe="") in body
 
     def test_directory_add_edit_avatar_and_non_primary_cannot_call_primary_api(
         self, client: Any, settings: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -2466,7 +2481,7 @@ class TestMultiSupplierPanelViews:
         ids_p2 = {it["product_id"] for it in p2.context["offers"]}
         assert ids_p1.isdisjoint(ids_p2)
         assert len(ids_p1 | ids_p2) == 65
-        assert "تأییدنشده (خطای آخرین بروزرسانی)" in p1.content.decode()
+        assert "تأییدنشده (خطای آخرین به‌روزرسانی)" in p1.content.decode()
 
 
 class TestExpandedCategoriesAndMigration:
@@ -2929,7 +2944,9 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         assert resp.status_code == 200
         assert resp.context["matched_count"] == 1
         assert [o["product_id"] for o in resp.context["offers"]] == ["usd-5"]
-        assert "AI Tools" in resp.content.decode()
+        # The supplier's own category is one of the details, a press away on the offer itself.
+        details = client.get(resp.context["offers"][0]["action"]["url"])
+        assert "AI Tools" in details.content.decode()
 
         # Persian decimal separator (۱۲٫۵) and valid grouping filter accurately.
         fa_resp = client.get(
@@ -2937,7 +2954,7 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
             {"min_usd": "۷٫۵", "max_usd": "۱۲٫۵"},
         )
         assert fa_resp.status_code == 200
-        assert not fa_resp.context["price_filter_error"]
+        assert not fa_resp.context["errors"]
         assert {o["product_id"] for o in fa_resp.context["offers"]} == {
             "usdt-8-stale",
             "usdt-12-oos",
@@ -2945,9 +2962,9 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
 
         # Invalid grouping (1,5) or malformed bounds must show validation error and NEVER widen.
         for bad_params, bad_field, echoed in (
-            ({"max_usd": "1,5"}, "max_usd_invalid", "1,5"),
-            ({"max_usd": "$"}, "max_usd_invalid", "$"),
-            ({"min_usd": "not-a-number", "max_usd": "-5"}, "min_usd_invalid", "not-a-number"),
+            ({"max_usd": "1,5"}, "max_usd", "1,5"),
+            ({"max_usd": "$"}, "max_usd", "$"),
+            ({"min_usd": "not-a-number", "max_usd": "-5"}, "min_usd", "not-a-number"),
         ):
             bad_resp = client.get(
                 reverse("admin:catalog_product_supplier_offers"),
@@ -2956,8 +2973,7 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
             assert bad_resp.status_code == 200
             assert bad_resp.context["matched_count"] == 0
             assert bad_resp.context["offers"] == []
-            assert bad_resp.context["price_filter_error"]
-            assert bad_resp.context[bad_field] is True
+            assert bad_resp.context["errors"][bad_field]
             body = bad_resp.content.decode()
             assert "data-price-filter-error" in body
             assert 'aria-invalid="true"' in body
@@ -3156,12 +3172,14 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
             reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "dedup-shop"})
         )
         assert detail_resp.status_code == 200
-        assert [k for k, _ in detail_resp.context["type_options"]] == ["all", "account", "slot"]
+        detail_options = detail_resp.context["options"]
+        assert [k for k, _ in detail_options["type"]] == ["all", "account", "slot"]
 
         offers_resp = client.get(reverse("admin:catalog_product_supplier_offers"))
         assert offers_resp.status_code == 200
-        assert [k for k, _ in offers_resp.context["type_options"]] == ["all", "account", "slot"]
-        assert [k for k, _ in offers_resp.context["currency_options"]] == [
+        offers_options = offers_resp.context["options"]
+        assert [k for k, _ in offers_options["type"]] == ["all", "account", "slot"]
+        assert [k for k, _ in offers_options["currency"]] == [
             "all",
             "usd_group",
             "USD",
@@ -3345,9 +3363,11 @@ class TestSupplierDirectoryRecovery:
         from decimal import Decimal
 
         from django.urls import reverse
+        from django.utils.html import escape
 
         from apps.accounts.models import User
         from apps.catalog.models import SupplierItem, SupplierRefreshJob, SupplierSnapshot
+        from apps.core.panel_links import with_return_to
 
         self._configure_two_suppliers(settings)
         owner = User.objects.create_superuser("recovery-states@example.test")
@@ -3424,10 +3444,13 @@ class TestSupplierDirectoryRecovery:
         assert by_key["shop_b"]["drop_review_url"].endswith("#supplier-drop-review")
         assert SupplierItem.objects.filter(supplier=snap_drop, is_active=True).count() == 1
 
-        # Directory page exposes clickable Needs review tile and drop-review anchor link.
+        # The directory has its own tab for what needs review, and a link to the drop review.
         body = client.get(reverse("admin:catalog_product_supplier")).content.decode()
-        assert 'data-dir-status-trigger="attention"' in body
-        assert by_key["shop_b"]["drop_review_url"] in body
+        assert 'data-dir-status="attention"' in body
+        # That link knows the way back to the supplier's row in this list.
+        row_url = f"{reverse('admin:catalog_product_supplier')}#supplier-shop_b"
+        review_url = with_return_to(by_key["shop_b"]["drop_review_url"], row_url)
+        assert review_url.endswith("#supplier-drop-review") and escape(review_url) in body
         assert "بررسی و تأیید کاهش" in body
 
     def test_status_endpoint_reads_consistent_job_snapshot_wallet_and_diff_chips(

@@ -55,22 +55,19 @@ def test_order_panel_empty_populated_and_long_history(
         page.goto(live_server.url + detail)
         page.evaluate("document.fonts.ready")
         assert page.url.endswith(detail)
-        assert "سابقه‌ی سفارش" in page.locator("body").inner_text()
+        assert "تاریخچه‌ی سفارش" in page.locator("body").inner_text()
         assert "سرویس نمونه" in page.locator("body").inner_text()
         assert "never-render-this@example.test" not in page.content()
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.fonts.check('600 16px Estedad')")
         assert not page.locator('[name="_save"]').count()
         if width == 390:
-            row = page.locator("#items-group .form-row").first
-            assert row.evaluate("el => getComputedStyle(el).display") == "grid"
-            for label in (
-                "محصول و پلن زمان خرید",
-                "قیمت فروش زمان خرید",
-                "قیمت تأمین زمان خرید",
-                "وضعیت",
-            ):
-                assert page.locator(".panel-cell-label", has_text=label).first.is_visible()
+            # Every product is a block of its own with its state, and the money follows them.
+            assert page.locator(".order-product").count() == 3
+            for product in page.locator(".order-product").all():
+                assert product.locator(".order-status").is_visible()
+            for label in ("مبلغ و پرداخت", "قیمت تأمین زمان خرید", "جمع نهایی"):
+                assert page.locator(".order-money", has_text=label).first.is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"detail-{width}.png"), full_page=True)
         page.goto(live_server.url + listing)
@@ -117,7 +114,8 @@ def test_the_order_list_and_page_keep_figures_whole_and_above_the_type_floor(
         for selector in (
             ".order-timeline__meta",
             ".order-timeline__head > span:last-child",
-            ".order-items .panel-cell-label",
+            ".order-facts dt",
+            ".order-ledger small",
         ):
             size = page.locator(selector).first.evaluate(
                 "el => parseFloat(getComputedStyle(el).fontSize)"
@@ -144,7 +142,7 @@ def test_discount_editor_errors_creation_and_read_only_usage(
     try:
         url = reverse("admin:orders_discountcode_add")
         page.goto(live_server.url + url)
-        assert page.url.endswith(url) and "کدهای تخفیف" in page.locator("h1").first.inner_text()
+        assert page.url.endswith(url) and "کد تخفیف" in page.locator("h1").first.inner_text()
         assert page.locator("#discountcode_form").is_visible()
         page.locator("#id_code").fill("save")
         page.select_option("#id_kind", "fixed")
@@ -152,7 +150,11 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         page.locator("#id_value").fill("0")
         page.locator('[name="_save"]').click()
         expect(page.get_by_text("عددی بزرگ‌تر از صفر وارد کنید.", exact=True)).to_be_visible()
-        expect(page.get_by_text("دست‌کم یک محصول انتخاب کنید.", exact=True)).to_be_visible()
+        # Named in the list of errors at the top, and at the field itself.
+        products = page.locator(".errorlist").get_by_text(
+            "دست‌کم یک محصول انتخاب کنید.", exact=True
+        )
+        expect(products).to_be_visible()
         text = page.locator("body").inner_text()
         assert "Choose" not in text and "Remove all" not in text
         assert "محصولات قابل انتخاب" in text and "محصولات انتخاب‌شده" in text

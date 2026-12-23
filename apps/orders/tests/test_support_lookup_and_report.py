@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.core.formatting import format_toman, to_persian_digits
@@ -162,3 +165,11 @@ def test_lookup_names_an_account_without_changing_the_digits_of_its_address(clie
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     body = lookup(client, phone_order.support_identifier.support_token).content.decode()
     assert "09125557788" in body and "۰۹۱۲۵۵۵۷۷۸۸" not in body
+
+
+def test_the_report_calls_a_late_order_late_as_the_list_does(client, operator, buyer, plan):
+    order, _items = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    order.items.update(due_at=timezone.now() - timedelta(minutes=5))
+    body = client.get(reverse("admin:orders_order_report"), {"period": "all"}).content.decode()
+    assert 'data-tone="problem" data-state="QUEUED">دیر شده</span>' in body
+    assert 'data-tone="problem" data-state="QUEUED">در صف تحویل</span>' not in body

@@ -1,0 +1,21 @@
+{% load i18n fa %}{% comment %}What to order for this product and from whom. The offers and the supplier's address are the owner's to see; every other account has the product's own notes, and is told whom to ask where there are none.{% endcomment %}
+<section aria-labelledby="delivery-supply-title">
+  <h3 id="delivery-supply-title">{% translate "تأمین" %}</h3>
+  {% if sources %}<ul class="delivery-sources">{% for source in sources %}
+    <li>
+      <p class="delivery-sources__state"><span>{{ source.role }}</span> <span class="order-status" data-tone="{{ source.state_tone }}">{{ source.state }}</span></p>
+      <p class="delivery-sources__offer"><a href="{{ source.offer_url }}"><bdi>{{ source.offer }}</bdi></a></p>
+      <dl class="order-facts">
+        <div><dt>{% translate "تأمین‌کننده" %}</dt><dd><a href="{{ source.supplier_url }}"><bdi>{{ source.supplier }}</bdi></a>{% if source.handle_url %}{% translate "،" %} <a href="{{ source.handle_url }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ source.handle }}</bdi></a>{% endif %}</dd></div>
+        <div><dt>{% translate "قیمت" %}</dt><dd>{{ source.price }}{% if source.estimate %} ({% blocktranslate with amount=source.estimate %}حدود {{ amount }}{% endblocktranslate %}){% endif %}</dd></div>
+        <div><dt>{% translate "موجودی" %}</dt><dd{% if source.stock_tone %} data-tone="{{ source.stock_tone }}"{% endif %}>{{ source.stock }}</dd></div>
+        {% if source.offer_id %}<div><dt>{% translate "شناسه‌ی محصول نزد تأمین‌کننده" %}</dt><dd><code class="delivery-sources__id" dir="ltr">{{ source.offer_id }}</code></dd></div>{% endif %}
+      </dl>
+    </li>{% endfor %}</ul>
+    {% if more_sources %}<p><a href="{{ sources_href }}">{% blocktranslate with shown=more_sources|panel_digits %}مشاهده‌ی {{ shown }} پیشنهاد دیگر این پلن{% endblocktranslate %}</a></p>{% endif %}
+  {% elif offers_href %}<p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها به این پلن متصل نیست." %}</p>
+  <p><a class="order-input-action" href="{{ offers_href }}">{% translate "انتخاب تأمین‌کننده" %}</a></p>
+  {% elif not item.plan.product.delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}
+  {% if supplier_url %}<p><a class="order-input-action" href="{{ supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
+  {% if item.plan.product.delivery_template %}<p class="delivery-template">{{ item.plan.product.delivery_template }}</p>{% endif %}
+</section>

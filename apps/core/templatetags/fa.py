@@ -36,6 +36,12 @@ def panel_digits(value: object) -> str:
     return formatting.to_panel_digits(value)
 
 
+@register.filter(name="panel_count")
+def panel_count(value: int) -> str:
+    """A count in the panel's digits, its thousands apart: «۴,۰۴۲»."""
+    return formatting.panel_toman(int(value), with_unit=False)
+
+
 @register.filter(name="panel_decimal")
 def panel_decimal(value: Decimal | int | float | None) -> str:
     return formatting.panel_decimal(value)
@@ -59,11 +65,26 @@ def panel_name(value: object) -> str:
     return formatting.to_panel_digits(text) if re.fullmatch(r"09[0-9]{9}", text) else text
 
 
+@register.filter(name="name_direction")
+def name_direction(value: object) -> str:
+    """The `dir` of a record's name. A name of several parts reads the way the page does;
+    `auto` would read it from its first letter, which an isolated Latin part turns around."""
+    if not str(value).startswith("\u2068"):
+        return "auto"
+    return "ltr" if formatting.panel_is_english() else "rtl"
+
+
 def _isolated(text: str) -> str:
     """The text as one run: right to left beside Persian words, plain beside English ones."""
     if formatting.panel_is_english():
         return format_html("<bdi>{}</bdi>", text)
     return format_html('<bdi dir="rtl">{}</bdi>', text)
+
+
+@register.filter
+def panel_noun(name: object) -> str:
+    """A model's name inside a sentence, without the capital its English label has."""
+    return formatting.panel_noun(name)
 
 
 @register.filter(name="panel_date")

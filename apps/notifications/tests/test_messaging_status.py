@@ -244,7 +244,7 @@ def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_sta
         pending = HUEY.pending()
         assert [task.name for task in pending] == ["read_sms_status"]
         sms_body = sms_resp.content.decode()
-        assert "در صف پس‌زمینه ثبت شد" in sms_body
+        assert "درخواست به‌روزرسانی ثبت شد." in sms_body
         assert "در انتظار به‌روزرسانی" in sms_body
 
         # Immediate second SMS refresh hits SMS cooldown and does not enqueue another task.
@@ -276,7 +276,7 @@ def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_sta
         partial = client.post(url, follow=True)
         assert sync_calls == []
         assert [task.name for task in HUEY.pending()] == ["read_sms_status"]
-        assert "فقط بخشی از درخواست‌های به‌روزرسانی در صف ثبت شد" in partial.content.decode()
+        assert "فقط بخشی از درخواست‌های به‌روزرسانی ثبت شد" in partial.content.decode()
 
 
 def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client, settings):
@@ -684,7 +684,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
             resp_post = client.post(url, follow=True)
     assert resp_post.status_code == 200
     assert enqueued == []
-    assert "ثبت درخواست به‌روزرسانی در صف ناموفق بود" in resp_post.content.decode()
+    assert "درخواست به‌روزرسانی ثبت نشد" in resp_post.content.decode()
 
     # 3. Enqueue fails AND cooldown cleanup cache.delete also fails: clean error, no 500/503.
     with monkeypatch.context() as mp:
@@ -694,7 +694,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
         with travel(NOW, tick=False):
             resp_del = client.post(url, follow=True)
     assert resp_del.status_code == 200
-    assert "ثبت درخواست به‌روزرسانی در صف ناموفق بود" in resp_del.content.decode()
+    assert "درخواست به‌روزرسانی ثبت نشد" in resp_del.content.decode()
 
     # 4. Enqueue succeeds, then pending-marker cache.set fails: still reports queued cleanly.
     with monkeypatch.context() as mp:
@@ -703,7 +703,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
             resp_set = client.post(url, follow=True)
     assert resp_set.status_code == 200
     assert enqueued == ["email", "sms"]
-    assert "در صف پس‌زمینه ثبت شد" in resp_set.content.decode()
+    assert "درخواست به‌روزرسانی ثبت شد." in resp_set.content.decode()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -802,3 +802,35 @@ def test_older_in_flight_poll_finishing_after_click_does_not_clear_waiting_state
 
     while HUEY.dequeue() is not None:
         pass
+
+
+def test_the_figures_name_what_is_used_up_and_when_it_frees_up(client, settings):
+    """Colour marks the figure that is the problem, never the healthy one beside it."""
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-02"
+    settings.EMAIL_QUOTA_STARTING_USAGE = 1000
+    owner = User.objects.create_superuser("figures-owner@example.test")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    with travel(NOW, tick=False):
+        response = client.get(reverse("admin:notifications_messaging_status"))
+    section = response.content.decode().split('data-section="email"', 1)[1]
+    section = section.split('data-section="sms"', 1)[0]
+    figures = section.split('<dl class="figure-list">', 1)[1].split("</dl>", 1)[0].split("<div")
+    daily = next(row for row in figures if "۲۴ ساعت گذشته" in row)
+    monthly = next(row for row in figures if "ماه جاری" in row)
+    assert 'data-tone="problem"' in monthly and "باقی‌مانده: ۰" in monthly
+    assert "data-tone" not in daily
+    assert "سهمیه‌ی ماه بعد از" in section
+    assert "سهمیه‌ی ایمیل تمام شده است" in section
+
+
+def test_the_recent_rows_wait_behind_their_own_line(client):
+    owner = User.objects.create_superuser("recent-owner@example.test")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    url = reverse("admin:notifications_messaging_status")
+    assert '<details class="status-fold">' not in client.get(url).content.decode()
+    MailAttempt.objects.create(
+        template="password_reset", recipient_hash="a" * 64, status=MailAttempt.Status.ACCEPTED
+    )
+    body = client.get(url).content.decode()
+    fold = body.split('<details class="status-fold">', 1)[1].split("</details>", 1)[0]
+    assert "آخرین گزارش‌های ایمیل" in fold and "کد بازیابی رمز عبور" in fold

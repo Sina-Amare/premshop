@@ -28,7 +28,7 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
 
                 <tbody>
                     {% for action in action_list %}
-                        <tr class="data-row {% cycle '' 'bg-base-50 dark:bg-white/[.02]' %} *:border-t *:border-base-200 *:font-normal *:px-3 *:py-2 *:dark:border-base-800">
+                        <tr class="data-row *:border-t *:border-base-200 *:font-normal *:px-3 *:py-2 *:dark:border-base-800">
                             <td class="h-[45px] whitespace-nowrap">
                                 {{ action.action_time|panel_when }}
                             </td>

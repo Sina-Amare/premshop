@@ -13,6 +13,7 @@ from django.core.validators import RegexValidator
 from django.db import connection, models
 from django.db.models import F, Q
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog.models import MoneyField
@@ -178,7 +179,7 @@ class Order(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"سفارش {to_panel_digits(self.order_number)}"
+        return gettext("سفارش %(number)s") % {"number": to_panel_digits(self.order_number)}
 
 
 class OrderSupportIdentifier(models.Model):
@@ -379,7 +380,7 @@ class Review(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"نظر {to_panel_digits(self.pk)}"
+        return gettext("نظر %(number)s") % {"number": to_panel_digits(self.pk)}
 
 
 class CredentialAccessLog(models.Model):

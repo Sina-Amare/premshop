@@ -1,0 +1,12 @@
+{% load i18n panel_lists %}
+{% comment %}The bar under a list: its pages, or the save of its order. A list that needs neither has none.{% endcomment %}
+{% list_pager cl as pager %}
+{% if pager %}
+<div class="list-bar">{% include "admin/includes/list_pages.html" with name=cl.opts.verbose_name_plural %}</div>
+{% elif cl.formset and cl.can_reorder %}
+<div class="list-bar list-bar--order" data-order-bar>
+  <button type="submit" name="_save" value="1" form="changelist-form" class="order-input-action order-input-primary">{% translate "ذخیره" %}</button>
+  <a class="order-input-action" href="{{ request.get_full_path }}" data-order-unsaved hidden>{% translate "انصراف" %}</a>
+  <p role="status"><span data-order-unsaved hidden>{% translate "ترتیب عوض شده و هنوز ذخیره نشده است." %}</span></p>
+</div>
+{% endif %}

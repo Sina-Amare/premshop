@@ -5,14 +5,14 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import timedelta
-from decimal import Decimal
+from itertools import groupby
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import (
     Http404,
     HttpRequest,
@@ -28,28 +28,30 @@ from django.utils.cache import patch_cache_control
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import supplier_feed, supplier_watch
+from apps.catalog import supplier_feed
 from apps.catalog.models import (
-    Plan,
     PlanSupplierLink,
-    Product,
     SupplierItem,
+    SupplierItemChange,
     SupplierRefreshJob,
     SupplierSnapshot,
 )
 from apps.core import formatting
+from apps.core.admin_return import place_name
+from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
 
 PAGE_SIZE = 60
-INSTANT_FILTER_LIMIT = 1_000
+# A rate that moves further than this in one save is more often a missing zero than a market.
+LARGE_RATE_CHANGE_PERCENT = 30
 
 SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
-    ("supplier", _("ترتیب تأمین‌کننده در هر بخش")),
+    ("supplier", _("ترتیب تأمین‌کننده")),
     ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
     ("sold", _("بیشترین فروش")),
     ("price_asc", _("ارزان‌ترین")),
     ("price_desc", _("گران‌ترین")),
     ("stock", _("بیشترین موجودی")),
-    ("name", _("نام محصول")),
+    ("name", _("نام پیشنهاد")),
 )
 OFFER_SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
@@ -57,16 +59,18 @@ OFFER_SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("price_desc", _("گران‌ترین")),
     ("sold", _("بیشترین فروش")),
     ("stock", _("بیشترین موجودی")),
-    ("name", _("نام محصول")),
+    ("name", _("نام پیشنهاد")),
     ("supplier", _("ترتیب تأمین‌کننده")),
 )
 SORT_KEYS = {key for key, _ in SORT_OPTIONS}
+# Only while a plan is being given a supplier: there the plan says what a good offer is.
+MATCH_SORT_OPTION: tuple[str, Any] = ("match", _("نزدیک‌ترین به این پلن"))
 
 STOCK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("all", _("همه‌ی وضعیت‌های موجودی")),
-    ("available", _("فقط در دسترس (موجود یا دستی)")),
+    ("available", _("فقط در دسترس (موجود یا تحویل دستی)")),
     ("in_stock", _("موجود با تعداد مشخص")),
-    ("manual", _("سفارشی / دستی")),
+    ("manual", _("تحویل دستی")),
     ("out_of_stock", _("ناموجود")),
     ("unknown", _("موجودی نامشخص")),
 )
@@ -79,7 +83,7 @@ CHANGE_KIND_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("currency_changed", _("تغییر واحد پول")),
     ("restocked", _("بازگشت به موجودی")),
     ("out_of_stock", _("ناموجود شد")),
-    ("added", _("محصول جدید")),
+    ("added", _("پیشنهاد جدید")),
     ("removed", _("حذف‌شده از فهرست")),
 )
 CHANGE_KIND_KEYS = {key for key, _ in CHANGE_KIND_OPTIONS}
@@ -93,7 +97,7 @@ CHANGE_DAYS_OPTIONS: tuple[tuple[str, Any], ...] = (
 )
 CHANGE_DAYS_KEYS = {key for key, _ in CHANGE_DAYS_OPTIONS}
 
-FILTER_QUERY_KEYS = ("section", "q", "stock", "warranty", "type", "sort")
+FILTER_QUERY_KEYS = ("section", "q", "stock", "warranty", "type", "linked", "sort", "page")
 _FILTER_DEFAULTS = {
     "section": "all",
     "q": "",
@@ -123,7 +127,7 @@ STOCK_TONES: dict[str, str] = {
 FRESHNESS_LABELS: dict[str, Any] = {
     "fresh": _("به‌روز"),
     "stale": _("قدیمی (بیش از ۶ ساعت)"),
-    "unverified": _("تأییدنشده (خطای آخرین بروزرسانی)"),
+    "unverified": _("تأییدنشده (خطای آخرین به‌روزرسانی)"),
     "never": _("دریافت‌نشده"),
 }
 FRESHNESS_TONES: dict[str, str] = {
@@ -146,10 +150,10 @@ CHANGE_TONES: dict[str, str] = {
 }
 
 JOB_STATUS_LABELS: dict[str, Any] = {
-    "queued": _("در صف بروزرسانی"),
+    "queued": _("در صف به‌روزرسانی"),
     "running": _("در حال دریافت فهرست"),
-    "succeeded": _("بروزرسانی انجام شد"),
-    "failed": _("بروزرسانی ناموفق"),
+    "succeeded": _("به‌روزرسانی انجام شد"),
+    "failed": _("به‌روزرسانی ناموفق"),
 }
 
 
@@ -183,23 +187,20 @@ def _with_batch_param(url: str, batch_id: str) -> str:
     if not cleaned:
         return url
     parts = urlsplit(url)
-    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=False) if k != "batch"]
+    # An empty search stays in the address: while a plan is in hand it means «every offer».
+    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "batch"]
     params.append(("batch", cleaned))
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
 def _safe_return_url(raw: str, *, fallback: str) -> str:
-    candidate = (raw or "").strip()
-    if not candidate:
-        return fallback
-    parsed = urlsplit(candidate)
-    if parsed.scheme or parsed.netloc or not candidate.startswith("/"):
-        return fallback
-    dir_prefix = reverse("admin:catalog_product_supplier")
-    sup_prefix = reverse("admin:catalog_product_supplier_offers").rsplit("offers/", 1)[0]
-    if parsed.path.startswith(dir_prefix) or parsed.path.startswith(sup_prefix):
-        return candidate
-    return fallback
+    """A supply page's own address, or the fallback."""
+    candidate = safe_panel_path(raw)
+    supply_pages = (
+        reverse("admin:catalog_product_supplier"),
+        reverse("admin:catalog_product_supplier_offers").removesuffix("offers/"),
+    )
+    return candidate if candidate.startswith(supply_pages) else fallback
 
 
 def _read_filters(request: HttpRequest, *, default_sort: str = "supplier") -> dict[str, str]:
@@ -244,9 +245,8 @@ def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpRe
         )
         if cleaned:
             params[key] = cleaned
-    if params:
-        return redirect(f"{base}?{urlencode(params)}")
-    return redirect(base)
+    address = f"{base}?{urlencode(params)}" if params else base
+    return redirect(with_return_to(address, read_return_to(request)))
 
 
 def _avatar_url(snapshot: SupplierSnapshot | None) -> str:
@@ -263,72 +263,39 @@ def _item_avatar_url(supplier_key: str, sha256: str) -> str:
     return f"{base}?v={sha256[:12]}"
 
 
-def _supplier_nav_tabs(active: str) -> list[dict[str, Any]]:
-    return [
-        {
-            "key": "directory",
-            "label": _("فهرست تأمین‌کننده‌ها"),
-            "href": reverse("admin:catalog_product_supplier"),
-            "active": active == "directory",
-        },
-        {
-            "key": "offers",
-            "label": _("همه‌ی پیشنهادها"),
-            "href": reverse("admin:catalog_product_supplier_offers"),
-            "active": active == "offers",
-        },
-        {
-            "key": "changes",
-            "label": _("تغییرات اخیر"),
-            "href": reverse("admin:catalog_product_supplier_changes"),
-            "active": active == "changes",
-        },
-        {
-            "key": "watch",
-            "label": _("پایش و قیمت‌گذاری"),
-            "href": reverse("admin:catalog_product_supplier_watch"),
-            "active": active == "watch",
-        },
-    ]
-
-
 def _rate_i18n_payload() -> dict[str, Any]:
     return {
         "currency": gettext("تومان"),
-        "unset": gettext("نرخ تتر را وارد کنید"),
-        "invalidRate": gettext("نرخ تتر معتبر نیست"),
-        "rateHint": gettext(
-            "این نرخ مشترک روی همه‌ی تأمین‌کننده‌ها اعمال می‌شود و با تایپ عدد تخمین دلاری/تتری در لحظه به‌روز می‌شود. خالی گذاشتن و ذخیره، نرخ را پاک می‌کند."
-        ),
-        "showingPattern": gettext("نمایش %(shown)s از %(total)s محصول"),
+        "invalidRate": gettext("نرخ تتر را به تومان و بدون اعشار وارد کنید، مثل ۹۵,۰۰۰."),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
-        "batchProgressPattern": gettext("در حال بروزرسانی · %(done)s از %(total)s انجام شد"),
-        "pollErrorText": gettext("بررسی خودکار وضعیت متوقف شد."),
-        "pollRetryLabel": gettext("بررسی دوباره"),
-        "pickerAllLabel": gettext("همه‌ی تأمین‌کننده‌ها"),
+        "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
+        "refreshDoneMessage": gettext("به‌روزرسانی تمام شد."),
+        "pollErrorText": gettext("به‌روزرسانی خودکار این صفحه متوقف شد. صفحه را دوباره باز کنید."),
+        "pickerAllLabel": gettext("همه"),
         "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
-        "itemUnit": gettext("محصول"),
-        "availUnit": gettext("در دسترس"),
+        "showOffersPattern": gettext("نمایش %(count)s پیشنهاد"),
+        "offersPattern": gettext("%(available)s از %(total)s"),
+        "noOffers": gettext("بدون پیشنهاد"),
+        "linkFailed": gettext(
+            "پاسخ درستی از سرور نرسید. صفحه را دوباره باز کنید و ببینید تغییر ثبت شده است یا نه."
+        ),
+        "listFailed": gettext("پاسخ درستی از سرور نرسید و فهرست زیر تغییر نکرده است."),
+        "profit": gettext("سود"),
+        "loss": gettext("ضرر"),
         "copied": gettext("کپی شد"),
         "copyLabel": gettext("کپی شناسه"),
         "copySummaryLabel": gettext("کپی خلاصه"),
-        "retryLabel": gettext("تلاش مجدد"),
-        "refreshLabel": gettext("بروزرسانی"),
-        "dropReviewLabel": gettext("بررسی و تأیید کاهش"),
-        "lastAttemptLabel": gettext("آخرین تلاش"),
-        "lastSuccessLabel": gettext("پیشنهادهای فعلی از"),
-        "retryDoneMessage": gettext("بروزرسانی انجام شد."),
+        "retryLabel": gettext("تلاش دوباره"),
+        "refreshLabel": gettext("به‌روزرسانی"),
+        "retryDoneMessage": gettext("به‌روزرسانی انجام شد."),
         "retryFailedMessage": gettext(
-            "تلاش مجدد ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شوند."
+            "تلاش دوباره ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شود."
         ),
-        "retryNetworkError": gettext("ارتباط با سرور برای شروع بروزرسانی برقرار نشد."),
-        "retryAfterPattern": gettext("امکان تلاش مجدد از %(when)s"),
-        "retryCountdownPattern": gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر."),
-        "retryReadyHint": gettext(
-            "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
-        ),
+        "retryNetworkError": gettext("ارتباط با سرور برای شروع به‌روزرسانی برقرار نشد."),
+        "retryReadyHint": gettext("پیشنهادهای قبلی همچنان نمایش داده می‌شود."),
         "walletFailedLabel": gettext("آخرین بررسی ناموفق (موجودی قبلی)"),
         "walletUnavailableLabel": gettext("در دسترس نیست"),
+        "walletUnsetLabel": gettext("ثبت نشده"),
         "english": formatting.panel_is_english(),
         "maxRate": supplier_feed.SupplierSnapshot.MAX_USDT_RATE_TOMAN,
     }
@@ -372,8 +339,7 @@ def _format_requirements(reqs: dict[str, Any]) -> list[str]:
         chips.append(f"{gettext('تعداد ثابت')}: {qty}")
     allowed = reqs.get("allowed_months")
     if isinstance(allowed, list) and allowed:
-        sep = "، " if not formatting.panel_is_english() else ", "
-        months = sep.join(formatting.to_panel_digits(m) for m in allowed)
+        months = formatting.panel_join(formatting.to_panel_digits(m) for m in allowed)
         chips.append(f"{gettext('ماه‌های مجاز')}: {months}")
     return chips
 
@@ -444,101 +410,6 @@ def _decorate_item(item: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def _build_groups(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for item in items:
-        grouped.setdefault(item["section_key"], []).append(item)
-    groups: list[dict[str, Any]] = []
-    ordered_keys = sorted(grouped.keys(), key=lambda key: supplier_feed.SECTION_ORDER.get(key, 999))
-    for key in ordered_keys:
-        sec_items = grouped[key]
-        usd_prices = [
-            Decimal(str(it["usd_equivalent_price"]))
-            for it in sec_items
-            if it.get("usd_equivalent_price")
-        ]
-        in_stock = sum(1 for it in sec_items if it["stock_status"] in ("in_stock", "manual"))
-        min_p = min(usd_prices) if usd_prices else None
-        max_p = max(usd_prices) if usd_prices else None
-        groups.append(
-            {
-                "key": key,
-                "label": supplier_feed.section_label_for(key),
-                "count": len(sec_items),
-                "available_count": in_stock,
-                "min_price_display": (
-                    supplier_feed.format_usd_display(str(min_p)) if min_p is not None else ""
-                ),
-                "max_price_display": (
-                    supplier_feed.format_usd_display(str(max_p)) if max_p is not None else ""
-                ),
-                "same_price_bounds": min_p == max_p,
-                "items": sec_items,
-            }
-        )
-    return groups
-
-
-def _watch_link_context_for_items(
-    item_ids: Sequence[int],
-) -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]]:
-    """Fetch bounded Plan choices and existing links for visible offer rows in O(1) queries."""
-    plans = list(
-        Plan.objects.select_related("product")
-        .filter(product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE])
-        .only("id", "title", "sort_order", "product__name")
-        .order_by("product__name", "sort_order", "id")[:200]
-    )
-    if not plans:
-        plans = list(
-            Plan.objects.select_related("product")
-            .only("id", "title", "sort_order", "product__name")
-            .order_by("product__name", "sort_order", "id")[:50]
-        )
-    plan_choices = [{"id": p.pk, "label": f"{p.product.name} · {p.title}"} for p in plans]
-    linked_by_item: dict[int, list[dict[str, Any]]] = {}
-    if item_ids:
-        links = (
-            PlanSupplierLink.objects.filter(supplier_item_id__in=item_ids)
-            .select_related("plan", "plan__product", "supplier_item")
-            .prefetch_related("plan__product__specs", "plan__product__sections")
-            .order_by("priority", "id")
-        )
-        for lnk in links:
-            verification_label = ""
-            if lnk.verified_at is None:
-                verification_label = gettext("در انتظار تأیید")
-            elif lnk.verified_offer_fingerprint != supplier_watch.compute_offer_fingerprint(
-                lnk.supplier_item
-            ) or lnk.verified_promise_fingerprint != supplier_watch.compute_promise_fingerprint(
-                lnk.plan
-            ):
-                verification_label = gettext("نیاز به تأیید دوباره")
-            role_label = (
-                gettext("اصلی")
-                if lnk.priority == 1
-                else gettext("جایگزین %(num)s")
-                % {"num": formatting.to_panel_digits(lnk.priority - 1)}
-            )
-            linked_by_item.setdefault(lnk.supplier_item_id, []).append(
-                {
-                    "plan_id": lnk.plan_id,
-                    "product_name": lnk.plan.product.name,
-                    "plan_title": lnk.plan.title,
-                    "role_label": role_label,
-                    "verification_label": verification_label,
-                    "plan_url": (
-                        reverse(
-                            "admin:catalog_product_supplier_watch_plan",
-                            kwargs={"plan_id": lnk.plan_id},
-                        )
-                        + f"#link-{lnk.pk}"
-                    ),
-                }
-            )
-    return plan_choices, linked_by_item
-
-
 def _active_jobs_by_supplier() -> dict[int, SupplierRefreshJob]:
     jobs = SupplierRefreshJob.objects.filter(
         status__in=[SupplierRefreshJob.Status.QUEUED, SupplierRefreshJob.Status.RUNNING]
@@ -567,8 +438,63 @@ def supplier_avatar_view(
     return _private(response)
 
 
-_DIR_STATUS_KEYS = {"all", "fresh", "attention", "stale", "manual"}
-_DIR_SORT_KEYS = {"default", "items_desc", "recent", "name", "errors_first"}
+DIRECTORY_TABS: tuple[tuple[str, Any, str], ...] = (
+    ("all", _("همه"), "total_suppliers"),
+    ("attention", _("نیازمند بررسی"), "attention_count"),
+    ("stale", _("قدیمی"), "stale_count"),
+    ("fresh", _("به‌روز"), "fresh_count"),
+    ("manual", _("ثبت دستی"), "manual_count"),
+)
+_DIR_STATUS_KEYS = {key for key, _label, _count in DIRECTORY_TABS}
+DIRECTORY_SORTS: tuple[tuple[str, Any], ...] = (
+    ("default", _("مشکل‌دارها اول")),
+    ("name", _("نام")),
+    ("items_desc", _("بیشترین پیشنهاد")),
+    ("recent", _("جدیدترین به‌روزرسانی")),
+)
+_DIR_SORT_KEYS = {key for key, _label in DIRECTORY_SORTS}
+# The order of «مشکل‌دارها اول»; the script on the page reads the rank from each row.
+_DIR_BUCKET_RANKS = {"attention": 0, "stale": 1, "fresh": 2, "manual": 3}
+
+
+def _directory_state(
+    snapshot: SupplierSnapshot, *, api_connected: bool, freshness: str
+) -> dict[str, str]:
+    """One supplier's group in the directory, and the state its row shows."""
+    if not api_connected:
+        bucket, label, tone = "manual", _("ثبت دستی"), "neutral"
+    elif snapshot.last_error_code:
+        bucket, label, tone = "attention", _("خطای دریافت"), "problem"
+    elif freshness == "never":
+        bucket, label, tone = "attention", _("دریافت‌نشده"), "attention"
+    elif freshness == "stale":
+        bucket, label, tone = "stale", _("قدیمی"), "attention"
+    else:
+        bucket, label, tone = "fresh", _("به‌روز"), "done"
+    return {"status_bucket": bucket, "state_label": str(label), "state_tone": tone}
+
+
+def _directory_rows(cards: list[dict[str, Any]], *, status: str, query: str, sort: str) -> int:
+    """Sort the suppliers and mark the ones outside the filter; the number that stays visible.
+
+    Every row is sent, so the script can filter while the operator types, and the page still
+    answers its address without the script.
+    """
+    needle = supplier_feed.fold_for_match(query)
+    for card in cards:
+        card["rank"] = _DIR_BUCKET_RANKS[card["status_bucket"]]
+        card["is_hidden"] = (status != "all" and card["status_bucket"] != status) or (
+            bool(needle) and needle not in card["search_blob"]
+        )
+    if sort == "name":
+        cards.sort(key=lambda card: supplier_feed.fold_for_match(card["label"]))
+    elif sort == "items_desc":
+        cards.sort(key=lambda card: -card["item_count"])
+    elif sort == "recent":
+        cards.sort(key=lambda card: -card["fetched_ts"])
+    else:
+        cards.sort(key=lambda card: card["rank"])
+    return sum(1 for card in cards if not card["is_hidden"])
 
 
 def _wants_json(request: HttpRequest) -> bool:
@@ -652,36 +578,36 @@ def _supplier_recovery_meta(
         next_action_kind = "drop_review"
         next_action_label = str(_("بررسی و تأیید کاهش"))
         next_action_hint = str(
-            _("فهرست قبلی همچنان فعال است. کاهش محصول‌ها را بررسی و در صورت صحت تأیید کنید.")
+            _(
+                "فهرست قبلی همچنان فعال است. کاهش محصولات را بررسی کنید و اگر درست است، تأییدش "
+                "کنید."
+            )
         )
     elif wait_reason == "rate_limited" and wait_seconds is not None:
         recovery_kind = "rate_limited"
         next_action_kind = "wait"
-        next_action_label = str(_("تلاش مجدد"))
-        next_action_hint = gettext("محدودیت نرخ تأمین‌کننده؛ امکان تلاش مجدد در %(when)s.") % {
-            "when": retry_after_display
-        }
+        next_action_label = str(_("تلاش دوباره"))
+        next_action_hint = gettext(
+            "تأمین‌کننده تعداد درخواست‌ها را محدود کرده است. از %(when)s می‌توانید دوباره "
+            "امتحان کنید."
+        ) % {"when": retry_after_display}
     elif wait_reason == "cooldown" and wait_seconds is not None:
         recovery_kind = "cooldown"
         next_action_kind = "wait"
         next_action_label = (
-            str(_("تلاش مجدد"))
+            str(_("تلاش دوباره"))
             if snapshot.last_error_code or snapshot.fetched_at is None
-            else str(_("بروزرسانی"))
+            else str(_("به‌روزرسانی"))
         )
-        next_action_hint = gettext("امکان تلاش مجدد تا %(seconds)s ثانیه‌ی دیگر.") % {
+        next_action_hint = gettext("%(seconds)s ثانیه‌ی دیگر دوباره امتحان کنید.") % {
             "seconds": formatting.to_panel_digits(wait_seconds)
         }
     elif snapshot.last_error_code or snapshot.fetched_at is None:
         recovery_kind = "retryable_error"
         next_action_kind = "retry"
-        next_action_label = str(_("تلاش مجدد"))
+        next_action_label = str(_("تلاش دوباره"))
         next_action_hint = (
-            str(
-                _(
-                    "پیشنهادهای قبلی همچنان فعال‌اند؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید."
-                )
-            )
+            str(_("پیشنهادهای قبلی همچنان نمایش داده می‌شود."))
             if snapshot.fetched_at
             else str(
                 _("هنوز فهرستی دریافت نشده؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید.")
@@ -690,7 +616,7 @@ def _supplier_recovery_meta(
     else:
         recovery_kind = "ok"
         next_action_kind = "refresh"
-        next_action_label = str(_("بروزرسانی"))
+        next_action_label = str(_("به‌روزرسانی"))
         next_action_hint = ""
 
     return {
@@ -728,14 +654,6 @@ def _supplier_card_data(
     freshness = supplier_feed.supplier_freshness_state(snapshot, now=now)
     item_count = int(getattr(snapshot, "_active_count", snapshot.item_count) or 0)
     avail_count = int(getattr(snapshot, "_avail_count", 0) or 0)
-    if not api_connected:
-        status_bucket = "manual"
-    elif snapshot.last_error_code or freshness == "never":
-        status_bucket = "attention"
-    elif freshness == "stale":
-        status_bucket = "stale"
-    else:
-        status_bucket = "fresh"
     detail_url = reverse(
         "admin:catalog_product_supplier_detail", kwargs={"supplier_key": snapshot.key}
     )
@@ -770,7 +688,7 @@ def _supplier_card_data(
         "freshness": freshness,
         "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
         "freshness_tone": FRESHNESS_TONES.get(freshness, "neutral"),
-        "status_bucket": status_bucket,
+        **_directory_state(snapshot, api_connected=api_connected, freshness=freshness),
         "has_error": bool(snapshot.last_error_code),
         "search_blob": supplier_feed.fold_for_match(
             f"{snapshot.label} {snapshot.key} {snapshot.handle} {snapshot.external_id} {snapshot.notes}"
@@ -809,12 +727,13 @@ def _status_url_and_batch(request: HttpRequest) -> tuple[str, dict[str, Any] | N
 
 
 def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
-    """List all owner-managed suppliers with balances, freshness, diff chips, and Refresh All."""
+    """Every supplier in one table: state, offers, wallet and last update, problems first."""
+    from apps.catalog import supplier_offers_admin
+
     _require_owner(request)
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
 
-    supplier_feed.reconcile_legacy_rate_if_needed()
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     form_error = ""
@@ -889,9 +808,6 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         if key not in existing_keys
     ]
     saved_rate = supplier_feed.get_shared_usdt_rate()
-    rate_input_value = (
-        formatting.panel_toman(saved_rate, with_unit=False) if saved_rate is not None else ""
-    )
     status_url, batch_summary = _status_url_and_batch(request)
     dir_url = reverse("admin:catalog_product_supplier")
     dir_status = request.GET.get("status", "all").strip()
@@ -932,13 +848,39 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     has_active_jobs = bool(active_jobs) or bool(
         batch_summary and (batch_summary["queued"] + batch_summary["running"] > 0)
     )
+    shown_count = _directory_rows(cards, status=dir_status, query=dir_q, sort=dir_sort)
+    for card in cards:
+        # A supplier's page leads back to its row, in the list as it is filtered here.
+        row_url = f"{return_url}#supplier-{card['key']}"
+        for key in ("detail_url", "drop_review_url"):
+            card[key] = with_return_to(card[key], row_url)
+
+    def tab_url(status: str) -> str:
+        params = {key: value for key, value in dir_params.items() if key != "status"}
+        if status != "all":
+            params["status"] = status
+        return f"{dir_url}?{urlencode(params)}" if params else dir_url
+
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
-        "title": _("فهرست تأمین‌کننده‌ها"),
-        "nav_tabs": _supplier_nav_tabs("directory"),
+        "title": _("تأمین‌کننده‌ها"),
         "suppliers": cards,
         "supplier_count": len(cards),
+        "shown_count": shown_count,
+        "tabs": [
+            {
+                "key": key,
+                "label": label,
+                "count_key": count_key,
+                "count": overview[count_key],
+                "href": tab_url(key),
+                "active": key == dir_status,
+            }
+            for key, label, count_key in DIRECTORY_TABS
+        ],
+        "sort_options": DIRECTORY_SORTS,
+        "dir_url": dir_url,
         "overview": overview,
         "pending_slots": pending_slots,
         "configured_count": len(configured_keys),
@@ -947,13 +889,14 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "status_url": status_url,
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
         "retry_failed_url": reverse("admin:catalog_product_supplier_retry_failed"),
-        "rate_url": reverse("admin:catalog_product_supplier_rate"),
-        "offers_url": reverse("admin:catalog_product_supplier_offers"),
+        **supplier_offers_admin.rate_context(
+            int(saved_rate) if saved_rate is not None else None,
+            next_url=return_url,
+            request=request,
+        ),
         "changes_url": reverse("admin:catalog_product_supplier_changes"),
         "return_url": return_url,
         "dir_filters": {"status": dir_status, "q": dir_q, "sort": dir_sort},
-        "rate_input_value": rate_input_value,
-        "saved_rate": saved_rate,
         "kind_choices": SupplierSnapshot.Kind.choices,
         "form_values": form_values,
         "form_error": form_error,
@@ -963,8 +906,36 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     return _private(render(request, "admin/catalog/supplier_directory.html", context))
 
 
+def _save_rate(request: HttpRequest, rate: int | None) -> None:
+    """Save the rate every estimate follows, and say what it was: 29,000 typed for 290,000 is
+    seen only beside the old number."""
+    before = supplier_feed.get_shared_usdt_rate()
+    supplier_feed.save_shared_usdt_rate(rate)
+    if rate is None:
+        messages.success(request, _("نرخ مشترک تتر پاک شد."))
+        return
+    after = supplier_feed.format_estimate_toman(rate)
+    if before is None or before == rate:
+        messages.success(request, gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.") % {"rate": after})
+        return
+    values = {"old": supplier_feed.format_estimate_toman(before), "new": after}
+    if abs(rate - before) * 100 > before * LARGE_RATE_CHANGE_PERCENT:
+        messages.warning(
+            request,
+            gettext(
+                "نرخ تتر از %(old)s به %(new)s تغییر کرد. این تغییر بیشتر از ۳۰٪ است. "
+                "اگر اشتباه وارد شده، نرخ را دوباره ویرایش کنید."
+            )
+            % values,
+        )
+        return
+    messages.success(request, gettext("نرخ تتر از %(old)s به %(new)s تغییر کرد.") % values)
+
+
 def supplier_shared_rate_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
     """Update the shared shop USDT-to-toman rate across all suppliers."""
+    from apps.catalog import supplier_offers_admin
+
     _require_owner(request)
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
@@ -976,17 +947,13 @@ def supplier_shared_rate_view(admin_instance: Any, request: HttpRequest) -> Http
     try:
         parsed_rate = supplier_feed.parse_toman_rate(request.POST["usdt_rate"])
     except ValidationError as exc:
-        messages.error(request, " ".join(exc.messages))
+        # The box stands on several pages, so the page that comes next opens it again.
+        request.session[supplier_offers_admin.REFUSED_RATE] = {
+            "value": request.POST["usdt_rate"][:40],
+            "error": " ".join(exc.messages),
+        }
         return redirect(target)
-    supplier_feed.save_shared_usdt_rate(parsed_rate)
-    if parsed_rate is None:
-        messages.success(request, _("نرخ مشترک تتر پاک شد."))
-    else:
-        messages.success(
-            request,
-            gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.")
-            % {"rate": supplier_feed.format_estimate_toman(parsed_rate)},
-        )
+    _save_rate(request, parsed_rate)
     return redirect(target)
 
 
@@ -1004,14 +971,18 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
     if queued:
         messages.success(
             request,
-            gettext("بروزرسانی %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            gettext(
+                "درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
+                "می‌شود."
+            )
             % {"count": formatting.to_panel_digits(len(queued))},
         )
     if skipped:
         messages.warning(
             request,
             gettext(
-                "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+                "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
+                "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
             )
             % {"count": formatting.to_panel_digits(len(skipped))},
         )
@@ -1027,19 +998,23 @@ def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> Htt
     target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
     batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
     if not queued and not skipped:
-        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش مجدد وجود ندارد."))
+        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش دوباره وجود ندارد."))
         return redirect(target)
     if queued:
         messages.success(
             request,
-            gettext("تلاش مجدد برای %(count)s تأمین‌کننده در صف پس‌زمینه ثبت شد.")
+            gettext(
+                "تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
+                "می‌شود."
+            )
             % {"count": formatting.to_panel_digits(len(queued))},
         )
     if skipped:
         messages.warning(
             request,
             gettext(
-                "%(count)s تأمین‌کننده فعلاً قابل صف‌گذاری نبود (در حال اجرا یا محدودیت زمانی)."
+                "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
+                "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
             )
             % {"count": formatting.to_panel_digits(len(skipped))},
         )
@@ -1056,14 +1031,6 @@ def _serialize_status_supplier(
     freshness = supplier_feed.supplier_freshness_state(snap, now=now)
     item_count = int(getattr(snap, "_active_count", snap.item_count) or 0)
     avail_count = int(getattr(snap, "_avail_count", 0) or 0)
-    if not api_connected:
-        status_bucket = "manual"
-    elif snap.last_error_code or freshness == "never":
-        status_bucket = "attention"
-    elif freshness == "stale":
-        status_bucket = "stale"
-    else:
-        status_bucket = "fresh"
     active_job = (
         job
         if job is not None
@@ -1103,7 +1070,7 @@ def _serialize_status_supplier(
         "freshness": freshness,
         "freshness_label": str(FRESHNESS_LABELS.get(freshness, "")),
         "freshness_tone": FRESHNESS_TONES.get(freshness, "neutral"),
-        "status_bucket": status_bucket,
+        **_directory_state(snap, api_connected=api_connected, freshness=freshness),
         "has_error": bool(snap.last_error_code),
         "api_connected": api_connected,
         "last_error_code": snap.last_error_code,
@@ -1259,9 +1226,17 @@ def supplier_refresh_one_view(
             )
         )
 
+    snapshot = (
+        SupplierSnapshot.objects.only("key", "display_name", "handle")
+        .filter(key=supplier_key)
+        .first()
+    )
     messages.success(
         request,
-        gettext("بروزرسانی تأمین‌کننده در صف پس‌زمینه ثبت شد."),
+        gettext(
+            "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را دوباره باز کنید."
+        )
+        % {"supplier": f"\u2068{snapshot.label if snapshot else supplier_key}\u2069"},
     )
     return redirect(target)
 
@@ -1367,11 +1342,12 @@ def supplier_catalog_view(
     admin_instance: Any, request: HttpRequest, *, supplier_key: str = supplier_feed.SNAPSHOT_KEY
 ) -> HttpResponse:
     """Render one supplier's catalog or handle queued refresh, shared rate, and profile edits."""
+    from apps.catalog import supplier_offers_admin
+
     _require_owner(request)
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
 
-    supplier_feed.reconcile_legacy_rate_if_needed()
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     snapshot = supplier_feed.get_snapshot(key=supplier_key)
@@ -1404,8 +1380,8 @@ def supplier_catalog_view(
                 if job.status == SupplierRefreshJob.Status.SUCCEEDED:
                     messages.success(
                         request,
-                        gettext("فهرست تأمین‌کننده با %(count)s محصول بروزرسانی شد.")
-                        % {"count": job.item_count},
+                        gettext("فهرست تأمین‌کننده با %(count)s پیشنهاد به‌روزرسانی شد.")
+                        % {"count": formatting.to_panel_digits(job.item_count)},
                     )
                 elif job.status == SupplierRefreshJob.Status.FAILED:
                     messages.error(
@@ -1415,7 +1391,7 @@ def supplier_catalog_view(
                 else:
                     messages.success(
                         request,
-                        _("درخواست بروزرسانی در صف پس‌زمینه ثبت شد و به‌زودی اعمال می‌شود."),
+                        _("درخواست به‌روزرسانی ثبت شد و تا چند دقیقه‌ی دیگر انجام می‌شود."),
                     )
             return _redirect_with_filters(request, supplier_key=supplier_key)
         if action == "save_rate":
@@ -1429,15 +1405,7 @@ def supplier_catalog_view(
                     rate_error = " ".join(exc.messages)
                     rate_input_override = raw_rate
                 else:
-                    supplier_feed.save_shared_usdt_rate(parsed_rate)
-                    if parsed_rate is None:
-                        messages.success(request, _("نرخ مشترک تتر پاک شد."))
-                    else:
-                        messages.success(
-                            request,
-                            gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.")
-                            % {"rate": supplier_feed.format_estimate_toman(parsed_rate)},
-                        )
+                    _save_rate(request, parsed_rate)
                     return _redirect_with_filters(request, supplier_key=supplier_key)
         elif action == "update_profile":
             profile_values = {
@@ -1471,10 +1439,7 @@ def supplier_catalog_view(
     now = timezone.now()
     snapshot = supplier_feed.get_snapshot(key=supplier_key)
     saved_rate = supplier_feed.get_shared_usdt_rate()
-    filters = _read_filters(request, default_sort="supplier")
-
     stats = {"total": 0, "in_stock": 0, "manual": 0, "out_of_stock": 0}
-    product_types: list[str] = []
     if snapshot is not None:
         agg = SupplierItem.objects.filter(supplier=snapshot, is_active=True).aggregate(
             total=Count("id"),
@@ -1483,98 +1448,20 @@ def supplier_catalog_view(
             out_of_stock=Count("id", filter=Q(stock_status="out_of_stock")),
         )
         stats = {k: int(v or 0) for k, v in agg.items()}
-        product_types = sorted(
-            {
-                str(pt)
-                for pt in SupplierItem.objects.filter(supplier=snapshot, is_active=True)
-                .exclude(product_type="")
-                .order_by("product_type")
-                .values_list("product_type", flat=True)
-                .distinct()
-            }
-        )
 
-    type_options = [
-        ("all", _("همه‌ی نوع‌ها")),
-        *[(pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt))) for pt in product_types],
-    ]
-
-    qs, section_counts = supplier_feed.query_supplier_items(
-        supplier_keys=[supplier_key],
-        section=filters["section"],
-        q=filters["q"],
-        stock=filters["stock"],
-        warranty=filters["warranty"],
-        product_type=filters["type"],
-        sort=filters["sort"],
-        group_by_section=True,
-        now=now,
-    )
-
-    has_narrowing_filter = any(
-        [
-            filters["section"] != "all",
-            bool(filters["q"]),
-            filters["stock"] != "all",
-            filters["warranty"] != "all",
-            filters["type"] != "all",
-        ]
-    )
-    use_instant = stats["total"] <= INSTANT_FILTER_LIMIT and not has_narrowing_filter
-    page_obj = None
-    if use_instant:
-        raw_objs = list(qs)
-        matched_count = len(raw_objs)
-    else:
-        paginator = Paginator(qs, PAGE_SIZE)
-        page_obj = paginator.get_page(request.GET.get("page"))
-        raw_objs = list(page_obj.object_list)
-        matched_count = paginator.count
-
-    watch_plan_choices, linked_by_item = _watch_link_context_for_items([obj.pk for obj in raw_objs])
-    filtered_items = []
-    for obj in raw_objs:
-        decorated = _decorate_item(
-            supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now)
-        )
-        item_links = linked_by_item.get(obj.pk, [])
-        linked_ids = {lp["plan_id"] for lp in item_links}
-        decorated["linked_plans"] = item_links
-        decorated["available_watch_plans"] = [
-            p for p in watch_plan_choices if p["id"] not in linked_ids
-        ]
-        filtered_items.append(decorated)
-
-    base_params = {
-        k: v
-        for k, v in filters.items()
-        if k != "section" and v and v != _FILTER_DEFAULTS.get(k, "")
-    }
     base_url = reverse(
         "admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key}
     )
-    section_pills: list[dict[str, Any]] = [
-        {
-            "key": "all",
-            "label": str(_("همه‌ی بخش‌ها")),
-            "count": sum(section_counts.values()),
-            "active": filters["section"] == "all",
-            "href": f"{base_url}?{urlencode(base_params)}" if base_params else base_url,
-        }
-    ]
-    for sec_key, sec_label in supplier_feed.SECTION_LABELS.items():
-        count = section_counts.get(sec_key, 0)
-        if count == 0 and filters["section"] != sec_key:
-            continue
-        sec_params = {**base_params, "section": sec_key}
-        section_pills.append(
-            {
-                "key": sec_key,
-                "label": str(sec_label),
-                "count": count,
-                "active": filters["section"] == sec_key,
-                "href": f"{base_url}?{urlencode(sec_params)}",
-            }
+    listing = supplier_offers_admin.build_offer_list(
+        request,
+        base_url=base_url,
+        filters=supplier_offers_admin.read_offer_filters(request, default_sort="supplier"),
+        rate=saved_rate,
+        supplier=snapshot or SupplierSnapshot(key=supplier_key),
+    )
+    if supplier_offers_admin.wants_fragment(request):
+        return supplier_offers_admin.fragment(
+            request, "admin/catalog/_offer_list_fragment.html", listing
         )
 
     wait_seconds: int | None = None
@@ -1603,7 +1490,6 @@ def supplier_catalog_view(
         if rate_input_override is not None
         else (formatting.panel_toman(saved_rate, with_unit=False) if saved_rate is not None else "")
     )
-    has_active_filters = has_narrowing_filter or filters["sort"] != "supplier"
     last_error_code = snapshot.last_error_code if snapshot is not None else ""
     last_error_message = (
         supplier_feed.error_message(
@@ -1625,15 +1511,14 @@ def supplier_catalog_view(
             "notes": snapshot.notes if snapshot is not None else "",
         }
 
-    pagination_base = urlencode(
-        {k: v for k, v in filters.items() if v and v != _FILTER_DEFAULTS.get(k, "")}
-    )
     status_url, batch_summary = _status_url_and_batch(request)
+    # The list, the plan or the order this supplier was opened from, else the list of suppliers.
+    back_url = read_return_to(request) or reverse("admin:catalog_product_supplier")
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
-        "title": supplier_label,
-        "nav_tabs": _supplier_nav_tabs(""),
+        # Isolated, so the marks around a Latin name stay on their own side in a Persian line.
+        "title": f"\u2068{supplier_label}\u2069",
         "supplier_key": supplier_key,
         "supplier_label": supplier_label,
         "supplier_kind_label": (
@@ -1644,7 +1529,8 @@ def supplier_catalog_view(
         "supplier_avatar_url": _avatar_url(snapshot),
         "supplier_monogram": snapshot.monogram if snapshot is not None else "SP",
         "directory_url": reverse("admin:catalog_product_supplier"),
-        "detail_url": base_url,
+        "back_url": back_url,
+        "back_label": gettext("بازگشت به %(place)s") % {"place": place_name(back_url)},
         "status_url": status_url,
         "batch_summary": batch_summary,
         "changes_url": f"{reverse('admin:catalog_product_supplier_changes')}?{urlencode({'supplier': supplier_key})}",
@@ -1687,27 +1573,7 @@ def supplier_catalog_view(
             str(JOB_STATUS_LABELS.get(active_job.status, "")) if active_job is not None else ""
         ),
         "stats": stats,
-        "filters": filters,
-        "has_active_filters": has_active_filters,
-        "is_full_snapshot": use_instant,
-        "page_obj": page_obj,
-        "pagination_base": pagination_base,
-        "section_pills": section_pills,
-        "groups": _build_groups(filtered_items),
-        "matched_count": matched_count,
-        "sort_options": SORT_OPTIONS,
-        "stock_options": STOCK_FILTER_OPTIONS,
-        "warranty_options": [
-            ("all", _("همه‌ی وضعیت‌های گارانتی")),
-            *[
-                (
-                    key,
-                    _("۲۸ روز و بیشتر (شامل مشروط‌ها)") if key == "days_28_plus" else label,
-                )
-                for key, label in supplier_feed.WARRANTY_BUCKETS
-            ],
-        ],
-        "type_options": type_options,
+        **listing,
         "configured": configured,
         "wait_reason": wait_reason,
         "wait_seconds": wait_seconds or 0,
@@ -1722,278 +1588,88 @@ def supplier_catalog_view(
         "rate_input_value": rate_input_value,
         "rate_error": rate_error,
         "saved_rate": saved_rate,
-        "watch_plan_choices": watch_plan_choices,
-        "watch_link_create_url": reverse("admin:catalog_product_supplier_watch_link_create"),
         "supplier_i18n": _rate_i18n_payload(),
     }
     return _private(render(request, "admin/catalog/supplier_catalog.html", context))
 
 
-def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
-    """Owner-only cross-supplier price-sorted offer list (paginated, Apply Filters)."""
-    _require_owner(request)
-    if request.method != "GET":
-        return HttpResponseNotAllowed(["GET"])
-
-    supplier_feed.reconcile_legacy_rate_if_needed()
-    supplier_feed.reconcile_legacy_snapshots_if_needed()
-
-    now = timezone.now()
-    all_suppliers = list(
-        SupplierSnapshot.objects.only(
-            "id", "key", "display_name", "handle", "fetched_at", "last_error_code", "sort_order"
-        ).order_by("sort_order", "id")
-    )
-    valid_keys = {sup.key for sup in all_suppliers}
-    selected_suppliers = [key for key in request.GET.getlist("supplier") if key in valid_keys]
-    filters = _read_filters(request, default_sort="cheapest_available")
-
-    distinct_currencies = sorted(
-        {
-            str(cur).strip().upper()
-            for cur in SupplierItem.objects.filter(is_active=True)
-            .exclude(price_currency="")
-            .order_by("price_currency")
-            .values_list("price_currency", flat=True)
-            .distinct()
-        }
-    )
-    currency_options: list[tuple[str, Any]] = [("all", _("همه‌ی واحدهای پول"))]
-    if any(c in supplier_feed.USD_EQUIVALENT_CURRENCIES for c in distinct_currencies):
-        currency_options.append(("usd_group", _("دلار و تتر (USD / USDT)")))
-    for code in distinct_currencies:
-        currency_options.append((code, code))
-    valid_currency_keys = {k for k, _ in currency_options}
-    raw_currency = request.GET.get("currency", "all").strip()
-    currency_filter = (
-        raw_currency
-        if raw_currency in valid_currency_keys
-        else (raw_currency.upper() if raw_currency.upper() in valid_currency_keys else "all")
-    )
-    raw_min_usd = supplier_feed.sanitize_query_text(request.GET.get("min_usd", ""), max_len=32)
-    raw_max_usd = supplier_feed.sanitize_query_text(request.GET.get("max_usd", ""), max_len=32)
-    min_usd_dec: Decimal | None = None
-    max_usd_dec: Decimal | None = None
-    min_usd_invalid = False
-    max_usd_invalid = False
-    price_errors: list[str] = []
-    try:
-        min_usd_dec = supplier_feed.parse_usd_bound(raw_min_usd)
-    except ValidationError as exc:
-        min_usd_invalid = True
-        price_errors.extend(exc.messages)
-    try:
-        max_usd_dec = supplier_feed.parse_usd_bound(raw_max_usd)
-    except ValidationError as exc:
-        max_usd_invalid = True
-        for msg in exc.messages:
-            if msg not in price_errors:
-                price_errors.append(msg)
-    price_filter_error = " ".join(price_errors)
-    fresh_only = request.GET.get("fresh", "").strip() == "1"
-    filters["currency"] = currency_filter
-    filters["min_usd"] = (
-        raw_min_usd
-        if min_usd_invalid
-        else (supplier_feed._trim_decimal_str(min_usd_dec) if min_usd_dec is not None else "")
-    )
-    filters["max_usd"] = (
-        raw_max_usd
-        if max_usd_invalid
-        else (supplier_feed._trim_decimal_str(max_usd_dec) if max_usd_dec is not None else "")
-    )
-    filters["fresh"] = "1" if fresh_only else ""
-
-    product_types = sorted(
-        {
-            str(pt)
-            for pt in SupplierItem.objects.filter(is_active=True)
-            .exclude(product_type="")
-            .order_by("product_type")
-            .values_list("product_type", flat=True)
-            .distinct()
-        }
-    )
-    type_options = [
-        ("all", _("همه‌ی نوع‌ها")),
-        *[(pt, str(supplier_feed.PRODUCT_TYPE_LABELS.get(pt, pt))) for pt in product_types],
-    ]
-
-    if price_filter_error:
-        qs = SupplierItem.objects.none()
-        section_counts: dict[str, int] = {}
-    else:
-        qs, section_counts = supplier_feed.query_supplier_items(
-            supplier_keys=selected_suppliers if selected_suppliers else None,
-            section=filters["section"],
-            q=filters["q"],
-            stock=filters["stock"],
-            warranty=filters["warranty"],
-            product_type=filters["type"],
-            currency=currency_filter,
-            min_usd=min_usd_dec,
-            max_usd=max_usd_dec,
-            fresh_only=fresh_only,
-            sort=filters["sort"],
-            now=now,
-        )
-    paginator = Paginator(qs, PAGE_SIZE)
-    page_obj = paginator.get_page(request.GET.get("page"))
-    saved_rate = supplier_feed.get_shared_usdt_rate()
-    page_objs = list(page_obj.object_list)
-    watch_plan_choices, linked_by_item = _watch_link_context_for_items(
-        [obj.pk for obj in page_objs]
-    )
-    offers = []
-    for obj in page_objs:
-        decorated = _decorate_item(
-            supplier_feed.serialize_supplier_item(obj, rate_toman=saved_rate, now=now)
-        )
-        item_links = linked_by_item.get(obj.pk, [])
-        linked_ids = {lp["plan_id"] for lp in item_links}
-        decorated["linked_plans"] = item_links
-        decorated["available_watch_plans"] = [
-            p for p in watch_plan_choices if p["id"] not in linked_ids
-        ]
-        offers.append(decorated)
-
-    base_url = reverse("admin:catalog_product_supplier_offers")
-    base_params_list: list[tuple[str, str]] = [("supplier", key) for key in selected_suppliers]
-    offer_defaults = {
-        **_FILTER_DEFAULTS,
-        "sort": "cheapest_available",
-        "currency": "all",
-        "min_usd": "",
-        "max_usd": "",
-        "fresh": "",
+def _change_percent(row: SupplierItemChange) -> dict[str, str] | None:
+    """How far a price moved, only between two prices in one currency."""
+    old, new = row.old_price_amount, row.new_price_amount
+    if old is None or new is None or old == new or old <= 0:
+        return None
+    if row.old_currency != row.new_currency:
+        return None
+    share = round(abs(new - old) * 100 / old)
+    pattern = gettext("%(share)s٪ کمتر") if new < old else gettext("%(share)s٪ بیشتر")
+    return {
+        "label": pattern % {"share": formatting.to_panel_digits(share)},
+        "tone": "done" if new < old else "problem",
     }
-    for k, v in filters.items():
-        if k == "section":
-            continue
-        if v and v != offer_defaults.get(k, ""):
-            base_params_list.append((k, v))
 
-    section_pills: list[dict[str, Any]] = [
-        {
-            "key": "all",
-            "label": str(_("همه‌ی بخش‌ها")),
-            "count": sum(section_counts.values()),
-            "active": filters["section"] == "all",
-            "href": (f"{base_url}?{urlencode(base_params_list)}" if base_params_list else base_url),
-        }
-    ]
-    for sec_key, sec_label in supplier_feed.SECTION_LABELS.items():
-        count = section_counts.get(sec_key, 0)
-        if count == 0 and filters["section"] != sec_key:
-            continue
-        pill_params = [*base_params_list, ("section", sec_key)]
-        section_pills.append(
+
+def _linked_plans_of_changes(rows: Sequence[SupplierItemChange]) -> dict[tuple[int, str], Any]:
+    """The plans supplied by the offers on this page of changes, in one query."""
+    found: dict[tuple[int, str], list[PlanSupplierLink]] = {}
+    if not rows:
+        return found
+    links = (
+        PlanSupplierLink.objects.filter(
+            supplier_item__supplier_id__in={row.supplier_id for row in rows},
+            supplier_item__product_id__in={row.product_id for row in rows},
+        )
+        .select_related("plan__product")
+        .annotate(
+            _supplier_id=F("supplier_item__supplier_id"), _product_id=F("supplier_item__product_id")
+        )
+        .order_by("plan__product__name", "plan__sort_order", "id")
+    )
+    for link in links:
+        found.setdefault((link._supplier_id, link._product_id), []).append(link)
+    return found
+
+
+def _listed_offers_of_changes(rows: Sequence[SupplierItemChange]) -> set[tuple[int, str]]:
+    """Which offers on this page of changes the offers list still shows, in one query."""
+    if not rows:
+        return set()
+    return set(
+        SupplierItem.objects.filter(
+            is_active=True,
+            supplier_id__in={row.supplier_id for row in rows},
+            product_id__in={row.product_id for row in rows},
+        ).values_list("supplier_id", "product_id")
+    )
+
+
+def _change_chips(
+    params: list[tuple[str, str]], base_url: str, labels: dict[str, str]
+) -> list[dict[str, str]]:
+    """The filters in use, each with the address that drops only it."""
+    chips = []
+    for pair in params:
+        rest = [other for other in params if other != pair]
+        key, value = pair
+        chips.append(
             {
-                "key": sec_key,
-                "label": str(sec_label),
-                "count": count,
-                "active": filters["section"] == sec_key,
-                "href": f"{base_url}?{urlencode(pill_params)}",
+                "label": labels.get(f"{key}:{value}", value),
+                "href": f"{base_url}?{urlencode(rest)}" if rest else base_url,
             }
         )
+    return chips
 
-    full_params_list = list(base_params_list)
-    if filters["section"] != "all":
-        full_params_list.append(("section", filters["section"]))
-    pagination_base = urlencode(full_params_list)
 
-    supplier_choices = [
-        {
-            "key": sup.key,
-            "label": sup.label,
-            "handle": sup.handle,
-            "search_blob": supplier_feed.fold_for_match(f"{sup.label} {sup.key} {sup.handle}"),
-            "selected": sup.key in selected_suppliers,
-            "freshness": supplier_feed.supplier_freshness_state(sup, now=now),
-            "freshness_label": str(
-                FRESHNESS_LABELS.get(supplier_feed.supplier_freshness_state(sup, now=now), "")
-            ),
-        }
-        for sup in all_suppliers
-    ]
-    selected_supplier_chips = [
-        {"key": ch["key"], "label": ch["label"]} for ch in supplier_choices if ch["selected"]
-    ]
-    active_jobs = _active_jobs_by_supplier()
-    status_url, batch_summary = _status_url_and_batch(request)
-    has_active_jobs = bool(active_jobs) or bool(
-        batch_summary and (batch_summary["queued"] + batch_summary["running"] > 0)
-    )
-    has_active_filters = bool(
-        selected_suppliers
-        or filters["section"] != "all"
-        or filters["q"]
-        or filters["stock"] != "all"
-        or filters["warranty"] != "all"
-        or filters["type"] != "all"
-        or filters["currency"] != "all"
-        or filters["min_usd"]
-        or filters["max_usd"]
-        or fresh_only
-        or filters["sort"] != "cheapest_available"
-    )
-    rate_input_value = (
-        formatting.panel_toman(saved_rate, with_unit=False) if saved_rate is not None else ""
-    )
-    total_active = SupplierItem.objects.filter(is_active=True).count()
-
-    context = {
-        **admin_instance.admin_site.each_context(request),
-        "opts": admin_instance.opts,
-        "title": _("همه‌ی پیشنهادهای تأمین‌کننده‌ها"),
-        "nav_tabs": _supplier_nav_tabs("offers"),
-        "offers": offers,
-        "page_obj": page_obj,
-        "matched_count": paginator.count,
-        "total_items": total_active,
-        "pagination_base": pagination_base,
-        "base_url": base_url,
-        "rate_url": reverse("admin:catalog_product_supplier_rate"),
-        "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
-        "status_url": status_url,
-        "batch_summary": batch_summary,
-        "return_url": f"{base_url}?{pagination_base}" if pagination_base else base_url,
-        "configured_count": len(supplier_feed.list_configured_keys()),
-        "has_active_jobs": has_active_jobs,
-        "supplier_choices": supplier_choices,
-        "selected_suppliers": selected_suppliers,
-        "selected_supplier_chips": selected_supplier_chips,
-        "section_pills": section_pills,
-        "filters": filters,
-        "price_filter_error": price_filter_error,
-        "min_usd_invalid": min_usd_invalid,
-        "max_usd_invalid": max_usd_invalid,
-        "has_active_filters": has_active_filters,
-        "sort_options": OFFER_SORT_OPTIONS,
-        "stock_options": STOCK_FILTER_OPTIONS,
-        "currency_options": currency_options,
-        "warranty_options": [
-            ("all", _("همه‌ی وضعیت‌های گارانتی")),
-            *[
-                (
-                    key,
-                    _("۲۸ روز و بیشتر (شامل مشروط‌ها)") if key == "days_28_plus" else label,
-                )
-                for key, label in supplier_feed.WARRANTY_BUCKETS
-            ],
-        ],
-        "type_options": type_options,
-        "rate_input_value": rate_input_value,
-        "saved_rate": saved_rate,
-        "watch_plan_choices": watch_plan_choices,
-        "watch_link_create_url": reverse("admin:catalog_product_supplier_watch_link_create"),
-        "supplier_i18n": _rate_i18n_payload(),
-    }
-    return _private(render(request, "admin/catalog/supplier_offers.html", context))
+def _day_label(day: Any, today: Any) -> str:
+    date = formatting.panel_jalali(day)
+    if day == today:
+        return gettext("امروز، %(date)s") % {"date": date}
+    if day == today - timedelta(days=1):
+        return gettext("دیروز، %(date)s") % {"date": date}
+    return date
 
 
 def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
-    """Owner-only paginated recent price, currency, stock, and catalog changes."""
+    """What changed in the suppliers' lists, by day: prices, stock, new and removed offers."""
     _require_owner(request)
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
@@ -2004,7 +1680,9 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         )
     )
     valid_keys = {sup.key for sup in all_suppliers}
-    selected_suppliers = [key for key in request.GET.getlist("supplier") if key in valid_keys]
+    selected_suppliers = [
+        key for key in dict.fromkeys(request.GET.getlist("supplier")) if key in valid_keys
+    ]
     kind = request.GET.get("kind", "all").strip()
     if kind not in CHANGE_KIND_KEYS:
         kind = "all"
@@ -2018,131 +1696,185 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     days_raw = request.GET.get("days", "all").strip()
     if days_raw not in CHANGE_DAYS_KEYS:
         days_raw = "all"
-    days_int = int(days_raw) if days_raw != "all" else None
     q = supplier_feed.clamp_search_query(request.GET.get("q", ""))
     product_id = supplier_feed.sanitize_query_text(request.GET.get("product_id", ""), max_len=128)
+    linked_only = request.GET.get("linked", "").strip() == "1"
 
     qs = supplier_feed.query_supplier_changes(
         supplier_keys=selected_suppliers if selected_suppliers else None,
         kind=kind,
         section=section,
-        days=days_int,
+        days=int(days_raw) if days_raw != "all" else None,
         q=q,
         product_id=product_id,
     )
+    if linked_only:
+        qs = qs.filter(
+            Exists(
+                PlanSupplierLink.objects.filter(
+                    supplier_item__supplier_id=OuterRef("supplier_id"),
+                    supplier_item__product_id=OuterRef("product_id"),
+                )
+            )
+        )
     paginator = Paginator(qs, PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
 
+    params: list[tuple[str, str]] = [("supplier", key) for key in selected_suppliers]
+    for key, value in (("kind", kind), ("section", section), ("days", days_raw)):
+        if value != "all":
+            params.append((key, value))
+    if q:
+        params.append(("q", q))
+    if product_id:
+        params.append(("product_id", product_id))
+    if linked_only:
+        params.append(("linked", "1"))
+    # One offer's changes are opened from that offer, and lead back to it.
+    return_to = read_return_to(request)
+    base_url = reverse("admin:catalog_product_supplier_changes")
+    here = [*params, ("page", str(page_obj.number))] if page_obj.number > 1 else params
+    list_url = f"{base_url}?{urlencode(here)}" if here else base_url
+
+    rows = list(page_obj.object_list)
+    linked_plans = _linked_plans_of_changes(rows)
+    listed_offers = _listed_offers_of_changes(rows)
+    offers_url = reverse("admin:catalog_product_supplier_offers")
+
+    def price(amount: Any, currency: str) -> str:
+        if amount is None:
+            return ""
+        return supplier_feed.format_currency_amount(
+            supplier_feed._trim_decimal_str(amount), currency or "USD"
+        )
+
     changes: list[dict[str, Any]] = []
-    for row in page_obj.object_list:
-        old_price = (
-            supplier_feed.format_currency_amount(
-                supplier_feed._trim_decimal_str(row.old_price_amount),
-                row.old_currency or "USD",
-            )
-            if row.old_price_amount is not None
-            else ""
-        )
-        new_price = (
-            supplier_feed.format_currency_amount(
-                supplier_feed._trim_decimal_str(row.new_price_amount),
-                row.new_currency or "USD",
-            )
-            if row.new_price_amount is not None
-            else ""
-        )
+    for row in rows:
+        old_price = price(row.old_price_amount, row.old_currency)
+        new_price = price(row.new_price_amount, row.new_currency)
+        old_stock = supplier_feed.STOCK_LABELS.get(row.old_stock_status, row.old_stock_status)
+        new_stock = supplier_feed.STOCK_LABELS.get(row.new_stock_status, row.new_stock_status)
+        local = timezone.localtime(row.detected_at)
         changes.append(
             {
                 "id": row.pk,
-                "supplier_key": row.supplier.key,
                 "supplier_label": row.supplier.label,
-                "supplier_avatar_url": _avatar_url(row.supplier),
-                "supplier_monogram": row.supplier.monogram,
-                "supplier_detail_url": reverse(
-                    "admin:catalog_product_supplier_detail",
-                    kwargs={"supplier_key": row.supplier.key},
+                "supplier_detail_url": with_return_to(
+                    reverse(
+                        "admin:catalog_product_supplier_detail",
+                        kwargs={"supplier_key": row.supplier.key},
+                    ),
+                    list_url,
                 ),
                 "product_id": row.product_id,
                 "item_name": row.item_name,
-                "brand_logo": supplier_feed.resolve_brand_logo(row.item_name),
                 "section_label": supplier_feed.section_label_for(row.section_key),
                 "kind": row.kind,
                 "kind_label": str(supplier_feed.CHANGE_KIND_LABELS.get(row.kind, row.kind)),
                 "kind_tone": CHANGE_TONES.get(row.kind, "neutral"),
-                "old_price_display": old_price,
-                "new_price_display": new_price,
-                "old_stock_label": (
-                    str(supplier_feed.STOCK_LABELS.get(row.old_stock_status, row.old_stock_status))
-                    if row.old_stock_status
-                    else ""
-                ),
-                "new_stock_label": (
-                    str(supplier_feed.STOCK_LABELS.get(row.new_stock_status, row.new_stock_status))
-                    if row.new_stock_status
-                    else ""
-                ),
+                # Isolated, so a price keeps its own order inside a Persian sentence.
+                "old_price_display": f"\u2066{old_price}\u2069" if old_price else "",
+                "new_price_display": f"\u2066{new_price}\u2069" if new_price else "",
+                "price_moved": bool(old_price and new_price and old_price != new_price),
+                "price_change": _change_percent(row),
+                "stock_moved": bool(old_stock and new_stock and old_stock != new_stock),
+                "old_stock_label": old_stock,
+                "new_stock_label": new_stock,
                 "inferred": row.inferred,
-                "detected_at": row.detected_at,
+                "day": local.date(),
+                "clock": formatting.to_panel_digits(local.strftime("%H:%M")),
+                # A removed offer is not in the offers list, and a link there would find nothing.
                 "item_offer_url": (
-                    f"{reverse('admin:catalog_product_supplier_offers')}?"
-                    f"{urlencode({'supplier': row.supplier.key, 'q': row.product_id})}"
+                    f"{offers_url}?{urlencode({'supplier': row.supplier.key, 'q': row.product_id})}"
+                    if (row.supplier_id, row.product_id) in listed_offers
+                    else ""
                 ),
+                "plans": [
+                    {
+                        "product": link.plan.product.name,
+                        "plan": link.plan.title,
+                        "url": with_return_to(
+                            reverse(
+                                "admin:catalog_product_supplier_watch_plan",
+                                kwargs={"plan_id": link.plan_id},
+                            ),
+                            list_url,
+                        ),
+                    }
+                    for link in linked_plans.get((row.supplier_id, row.product_id), [])
+                ],
             }
         )
 
-    params_list: list[tuple[str, str]] = [("supplier", key) for key in selected_suppliers]
-    if kind != "all":
-        params_list.append(("kind", kind))
-    if section != "all":
-        params_list.append(("section", section))
-    if days_raw != "all":
-        params_list.append(("days", days_raw))
-    if q:
-        params_list.append(("q", q))
-    if product_id:
-        params_list.append(("product_id", product_id))
-    base_url = reverse("admin:catalog_product_supplier_changes")
-
-    supplier_choices = [
-        {
-            "key": sup.key,
-            "label": sup.label,
-            "handle": sup.handle,
-            "search_blob": supplier_feed.fold_for_match(f"{sup.label} {sup.key} {sup.handle}"),
-            "selected": sup.key in selected_suppliers,
-        }
+    section_options = [
+        ("all", _("همه‌ی بخش‌ها")),
+        *[(k, v) for k, v in supplier_feed.SECTION_LABELS.items()],
+    ]
+    chip_labels = {
+        f"supplier:{sup.key}": gettext("تأمین‌کننده: %(value)s") % {"value": sup.label}
         for sup in all_suppliers
-    ]
-    selected_supplier_chips = [
-        {"key": ch["key"], "label": ch["label"]} for ch in supplier_choices if ch["selected"]
-    ]
+    }
+    chip_labels |= {
+        f"kind:{key}": gettext("نوع تغییر: %(value)s") % {"value": label}
+        for key, label in CHANGE_KIND_OPTIONS
+    }
+    chip_labels |= {
+        f"days:{key}": gettext("زمان: %(value)s") % {"value": label}
+        for key, label in CHANGE_DAYS_OPTIONS
+    }
+    chip_labels |= {
+        f"section:{section}": gettext("بخش: %(value)s")
+        % {"value": supplier_feed.section_label_for(section)},
+        f"q:{q}": gettext("جستجو: %(value)s") % {"value": q},
+        f"product_id:{product_id}": gettext("شناسه: %(value)s") % {"value": product_id},
+        "linked:1": gettext("فقط پیشنهادهای متصل به پلن"),
+    }
+    today = timezone.localdate()
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
-        "title": _("تغییرات اخیر تأمین‌کننده‌ها"),
-        "nav_tabs": _supplier_nav_tabs("changes"),
+        "title": _("تغییرات پیشنهادها"),
         "changes": changes,
+        "days": [
+            {"label": _day_label(day, today), "changes": list(group)}
+            for day, group in groupby(changes, key=lambda change: change["day"])
+        ],
         "page_obj": page_obj,
         "matched_count": paginator.count,
-        "pagination_base": urlencode(params_list),
+        "page_base": (
+            f"{with_return_to(f'{base_url}?{urlencode(params)}', return_to)}"
+            f"{'&' if params or return_to else '?'}page="
+        ),
         "base_url": base_url,
-        "supplier_choices": supplier_choices,
-        "selected_suppliers": selected_suppliers,
-        "selected_supplier_chips": selected_supplier_chips,
+        "clear_url": with_return_to(base_url, return_to),
+        "return_to": return_to,
+        "back_label": gettext("بازگشت به %(place)s") % {"place": place_name(return_to)},
+        "suppliers_url": reverse("admin:catalog_product_supplier"),
+        "supplier_choices": [
+            {
+                "key": sup.key,
+                "label": sup.label,
+                "search_blob": supplier_feed.fold_for_match(f"{sup.label} {sup.key} {sup.handle}"),
+                "selected": sup.key in selected_suppliers,
+            }
+            for sup in all_suppliers
+        ],
+        "selected_count": len(selected_suppliers),
         "kind_options": CHANGE_KIND_OPTIONS,
         "days_options": CHANGE_DAYS_OPTIONS,
-        "section_options": [
-            ("all", _("همه‌ی بخش‌ها")),
-            *[(k, v) for k, v in supplier_feed.SECTION_LABELS.items()],
-        ],
+        "section_options": section_options,
         "filters": {
             "kind": kind,
             "section": section,
             "days": days_raw,
             "q": q,
             "product_id": product_id,
+            "linked": linked_only,
         },
-        "has_active_filters": bool(params_list),
+        "chips": [
+            {**chip, "href": with_return_to(chip["href"], return_to)}
+            for chip in _change_chips(params, base_url, chip_labels)
+        ],
         "supplier_i18n": _rate_i18n_payload(),
     }
     return _private(render(request, "admin/catalog/supplier_changes.html", context))

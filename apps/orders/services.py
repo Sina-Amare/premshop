@@ -53,6 +53,8 @@ from apps.orders.models import (
 from apps.payments.models import Payment, Refund
 
 MAX_AMOUNT = Decimal("999999999999")
+# The longest message searched for a support identifier. Both forms ask for all the customer wrote.
+SUPPORT_TEXT_LIMIT = 2000
 logger = logging.getLogger(__name__)
 
 
@@ -67,7 +69,7 @@ def _support_reader(actor: User) -> None:
 
 def parse_support_token(typed: str) -> str | None:
     """The identifier in what the operator typed or pasted, as stored; None when none is."""
-    if len(typed) > 64:
+    if len(typed) > SUPPORT_TEXT_LIMIT:
         return None
     pasted = to_latin_digits(typed).upper()
     token = re.sub(r"[\s-]", "", pasted)
@@ -195,7 +197,8 @@ def delivery_content(
     # Its warranty ends at expires_at; without one, its retention deadline could not be set.
     if warranty == Product.Warranty.FULL_PERIOD and expires_at is None:
         raise ValidationError(
-            gettext_lazy("برای ثبت گارانتی تا پایان دوره، تاریخ پایان اشتراک را وارد کنید.")
+            gettext_lazy("برای ثبت گارانتی تا پایان دوره، تاریخ پایان اشتراک را وارد کنید."),
+            code="expires_on",
         )
     kept = tuple(
         DeliveryLine(line.title.strip(), line.value.strip())
@@ -213,7 +216,7 @@ def delivery_content(
     ):
         raise ValidationError(gettext_lazy("متن اطلاعات تحویل را کوتاه‌تر کنید."))
     if expires_at is not None and expires_at < timezone.localdate():
-        raise ValidationError(gettext_lazy("تاریخ پایان اشتراک گذشته است."))
+        raise ValidationError(gettext_lazy("تاریخ پایان اشتراک گذشته است."), code="expires_on")
     return DeliveryContent(kept, note.strip(), expires_at)
 
 
@@ -283,7 +286,7 @@ def replace_delivery(
     """A10a: a new current set; every earlier set stays, and delivered_at keeps the first."""
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
     content = delivery_content(lines, note, expires_at, item.product_snapshot.get("warranty"))
-    invalid_cost = gettext_lazy("هزینه‌ی تأمین اضافه معتبر نیست.")
+    invalid_cost = gettext_lazy("قیمت تأمین محصول جدید معتبر نیست.")
     _whole_toman(extra_cost, invalid_cost)
     _expect_page(
         item,
@@ -1160,7 +1163,7 @@ def _price(
         if plan.stock_quantity == 0:
             raise ValidationError(
                 "محصول «%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
-                params={"plan": str(plan)},
+                params={"plan": plan.name_in_shop},
             )
         if plan.stock_quantity is not None and plan.stock_quantity < line.quantity:
             raise ValidationError(

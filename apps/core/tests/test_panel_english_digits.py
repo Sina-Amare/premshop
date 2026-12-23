@@ -18,7 +18,8 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone, translation
 
-from apps.catalog.models import Plan, SupplierSnapshot
+from apps.catalog import supplier_feed, supplier_watch
+from apps.catalog.models import Plan, SupplierItem, SupplierSnapshot
 from apps.core import formatting
 from apps.core.models import MailAttempt, SmsAttempt
 from apps.orders import holiday
@@ -40,6 +41,8 @@ from apps.payments.tests.test_refund_execution import execute
 pytestmark = pytest.mark.django_db
 
 PERSIAN_DIGIT = re.compile("[۰-۹]")
+# What the code writes around a number or between two names. A name the shop typed has none here.
+PERSIAN_SIGN = re.compile(r"[،٪]|سفارش [0-9۰-۹]|نظر [0-9۰-۹]")
 # What the operator typed (a page's text in its editor) is theirs, whatever digits it holds.
 NOT_FORMATTED = re.compile(r"<(script|style|textarea)\b.*?</\1>", re.S)
 
@@ -160,6 +163,9 @@ def shop(client, buyer, plan, operator) -> SimpleNamespace:
             },
         ],
     )
+    # The rows of the offers list, one of them supplying a plan, so its figures are read too.
+    supplier_feed.reconcile_legacy_snapshots_if_needed()
+    supplier_watch.add_plan_link(plan.pk, SupplierItem.objects.get(product_id="sup-29").pk)
     return SimpleNamespace(
         paid=paid,
         delivered_item=items[0],
@@ -203,6 +209,12 @@ def every_page(shop) -> list[tuple[str, dict[str, str]]]:
         (reverse("admin:index"), {}),
         (reverse("admin:catalog_product_supplier"), {}),
         (reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}), {}),
+        (reverse("admin:catalog_product_supplier_offers"), {}),
+        (reverse("admin:catalog_product_supplier_offers"), {"plan": str(shop.plan.pk), "q": ""}),
+        *(
+            (reverse("admin:catalog_product_supplier_offer", args=[pk]), {})
+            for pk in SupplierItem.objects.values_list("pk", flat=True)
+        ),
         (reverse("admin:notifications_messaging_status"), {}),
     ] + order_pages(shop)
     for model in sorted(admin.site._registry, key=lambda m: m._meta.label):
@@ -224,6 +236,19 @@ def test_no_english_panel_page_carries_a_persian_digit(client, shop):
         pytest.fail("Persian digits in the English panel:\n" + "\n".join(found), pytrace=False)
 
 
+def test_no_english_panel_page_carries_a_persian_comma_percent_or_record_name(client, shop):
+    """«Order 1002، product 1» and the crumb «سفارش 1002» stood on English pages."""
+    found = []
+    for url, query in every_page(shop):
+        # An example of the shop's own words is quoted in its own direction, and stays Persian.
+        body = re.sub("\u2068[^\u2069]*\u2069", "", shown(client, url, "en", **query))
+        for hit in PERSIAN_SIGN.finditer(body):
+            found.append(
+                f"{url} {query or ''}: {body[max(0, hit.start() - 50) : hit.end() + 20]!r}"
+            )
+    assert not found, "\n".join(found[:20])
+
+
 def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
     order_page = reverse("admin:orders_order_change", args=[shop.paid.pk])
     pages = {
@@ -238,6 +263,7 @@ def test_the_persian_panel_keeps_its_persian_digits_and_words(client, shop):
         reverse("admin:accounts_user_changelist"): {},
         reverse("admin:catalog_product_supplier"): {},
         reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}): {},
+        reverse("admin:catalog_product_supplier_offers"): {},
         reverse("admin:notifications_messaging_status"): {},
         reverse("admin:core_smsattempt_changelist"): {},
     }
@@ -257,7 +283,7 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     assert "240,000 toman" in body, "two plans at the offer price, less a fifth"
     assert re.search(r"\b\d{1,2} (Azar|Dey|Bahman|Esfand|Aban) 14\d\d, \d\d:\d\d", body)
     codes = shown(client, reverse("admin:orders_discountcode_changelist"), "en")
-    assert "20 Percent" in codes and re.search(r">\s*200\s*<", codes)
+    assert "20 Percent" in codes and re.search(r">\s*1 \w+ 200 \w+\s*<", codes)
     plans = shown(client, reverse("admin:catalog_plan_changelist"), "en")
     assert re.search(r"\b\d+ d \d+ h\b", plans), "the offer's time left, days and hours"
     holiday_page = shown(client, reverse("admin:orders_order_holiday"), "en")
@@ -271,7 +297,12 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     )
     assert "15 toman" in supplier_page
     assert "0 toman" in supplier_page
-    assert "English supplier text stays verbatim." in supplier_page
+    offer = SupplierItem.objects.get(product_id="sup-29")
+    offer_page = shown(
+        client, reverse("admin:catalog_product_supplier_offer", args=[offer.pk]), "en"
+    )
+    assert "15 toman" in offer_page
+    assert "English supplier text stays verbatim." in offer_page
 
 
 def test_a_message_the_panel_shows_after_an_action_counts_in_latin_digits(client, shop):
@@ -281,7 +312,7 @@ def test_a_message_the_panel_shows_after_an_action_counts_in_latin_digits(client
         {"action": "confirm_prices", "_selected_action": [shop.plan.pk]},
         follow=True,
     ).content.decode()
-    assert "Prices of 1 plans confirmed." in NOT_FORMATTED.sub("", page)
+    assert "Plans with a confirmed price: 1." in NOT_FORMATTED.sub("", page)
     assert not persian_digits_in(NOT_FORMATTED.sub("", page))
 
 
@@ -295,10 +326,14 @@ def test_the_panel_helpers_follow_the_panel_language():
         assert formatting.panel_moment(MOMENT) == "۱۵ آذر ۱۴۰۵، ۱۲:۰۵"
         assert formatting.panel_moment(MOMENT, seconds=True) == "۱۵ آذر ۱۴۰۵، ۱۲:۰۵:۰۰"
         assert formatting.panel_toman(200000) == "۲۰۰,۰۰۰ تومان"
-        assert formatting.panel_toman(0) == "رایگان"
+        # «رایگان» is what the shop calls a price; here it stood for a cost nobody had written.
+        assert formatting.panel_toman(0) == "۰ تومان"
+        assert formatting.panel_toman(0, with_unit=False) == "۰"
         assert formatting.format_countdown(3 * 86400 + 5 * 3600 + 59) == "۳ روز و ۵ ساعت"
         assert formatting.format_countdown(3 * 86400) == "۳ روز"
         assert formatting.format_countdown(3725) == "۰۱:۰۲:۰۵"
+        assert formatting.panel_join(["الف", "ب"]) == "الف، ب"
+        assert formatting.panel_percent(formatting.to_panel_digits(30)) == "۳۰٪"
     with translation.override("en"):
         assert formatting.panel_jalali(MOMENT) == "15 Azar 1405"
         assert formatting.panel_jalali(MOMENT, with_month_name=False) == "1405/09/15"
@@ -306,10 +341,14 @@ def test_the_panel_helpers_follow_the_panel_language():
         assert formatting.panel_moment(MOMENT, seconds=True) == "15 Azar 1405, 12:05:00"
         assert formatting.panel_toman(200000) == "200,000 toman"
         assert formatting.panel_toman(200000, with_unit=False) == "200,000"
-        assert formatting.panel_toman(0) == "Free"
+        assert formatting.panel_toman(0) == "0 toman"
         assert formatting.format_countdown(3 * 86400 + 5 * 3600 + 59) == "3 d 5 h"
         assert formatting.format_countdown(3 * 86400) == "3 d"
         assert formatting.format_countdown(3725) == "01:02:05"
+        assert formatting.panel_join(["a", "b"]) == "a, b"
+        assert formatting.panel_noun("Discount code") == "discount code"
+        assert formatting.panel_noun("SMS send record") == "SMS send record"
+        assert formatting.panel_percent(formatting.to_panel_digits(30)) == "30%"
         assert formatting.to_panel_digits("۱۲") == "۱۲", "text is passed through, never converted"
 
 

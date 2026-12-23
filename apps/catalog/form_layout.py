@@ -1,0 +1,177 @@
+"""How the catalogue's forms are laid out: sections in working order, rarely used ones folded.
+
+A fieldset names its section with a ``section-…`` class, which is also the anchor the steps
+link to, and asks to be folded with ``folded``. A folded section says on its closed line what
+it holds, so nothing has to be opened to learn that it is empty.
+
+Nothing here may import ``unfold.admin``: the template tags read this module, and Django
+loads those while that one is still importing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from django.utils.text import Truncator
+from django.utils.translation import gettext
+
+from apps.catalog.models import Plan
+from apps.core.formatting import (
+    panel_jalali,
+    panel_join,
+    panel_moment,
+    panel_toman,
+    to_panel_digits,
+)
+
+SECTION_PREFIX = "section-"
+
+
+@dataclass(frozen=True)
+class FormBlock:
+    """One section of a form: a fieldset, or the rows of an inline."""
+
+    anchor: str
+    fieldset: Any = None
+    inline: Any = None
+    # The heading's id, its own also where the section has no anchor: four sections of the plan
+    # form were all announced by the name of the first.
+    title_id: str = ""
+
+
+@dataclass(frozen=True)
+class Fold:
+    """Whether a section can be closed, whether it arrives open, and its closed line."""
+
+    foldable: bool
+    is_open: bool
+    note: str
+
+
+def section_of(fieldset: Any) -> str:
+    tokens = str(fieldset.classes or "").split()
+    return next((token for token in tokens if token.startswith(SECTION_PREFIX)), "")
+
+
+def form_blocks(context: dict[str, Any], order: tuple[str, ...]) -> list[FormBlock]:
+    """The form's sections in `order`; whatever it does not name keeps its place at the end."""
+    blocks = [
+        FormBlock(
+            anchor=section_of(fieldset),
+            fieldset=fieldset,
+            title_id=f"{section_of(fieldset) or f'section-{place}'}-title",
+        )
+        for place, fieldset in enumerate(context["adminform"], start=1)
+    ]
+    blocks += [
+        FormBlock(anchor=f"{inline.formset.prefix}-group", inline=inline)
+        for inline in context["inline_admin_formsets"]
+    ]
+    places = {anchor: place for place, anchor in enumerate(order)}
+    return sorted(blocks, key=lambda block: places.get(block.anchor, len(places)))
+
+
+def _filled(form: Any, name: str) -> str:
+    """What the form holds for `name`: the submitted text after a refused save."""
+    value = form[name].value() if name in form.fields else getattr(form.instance, name, "")
+    return str(value or "").strip()
+
+
+def _promo_note(form: Any) -> str:
+    plan: Plan = form.instance
+    if plan.promo_price is None:
+        return gettext("بدون تخفیف")
+    note = panel_toman(plan.promo_price)
+    if plan.promo_ends_at:
+        until = gettext("تا %(when)s") % {"when": panel_moment(plan.promo_ends_at)}
+        return panel_join((note, until))
+    return panel_join((note, gettext("بدون پایان")))
+
+
+def _activation_note(form: Any) -> str:
+    plan: Plan = form.instance
+    if plan.input_type == Plan.InputType.UNREVIEWED:
+        return gettext("هنوز مشخص نشده است")
+    note = plan.get_input_type_display()
+    return panel_join((note, gettext("تلگرام لازم است"))) if plan.telegram_required else note
+
+
+def _terms_note(form: Any) -> str:
+    product: Any = form.instance
+    parts = [
+        (
+            gettext("یادداشت بازگشت وجه دارد")
+            if _filled(form, "refund_note")
+            else gettext("بدون استثنا در بازگشت وجه")
+        )
+    ]
+    if product.facts_checked_on:
+        parts.append(
+            gettext("آخرین بررسی %(date)s") % {"date": panel_jalali(product.facts_checked_on)}
+        )
+    return panel_join(parts)
+
+
+def _aliases_note(form: Any) -> str:
+    aliases = [line.strip() for line in _filled(form, "aliases").splitlines() if line.strip()]
+    if not aliases:
+        return gettext("هنوز نامی ننوشته‌اید")
+    return Truncator(panel_join(aliases)).chars(70)
+
+
+def _seo_note(form: Any) -> str:
+    written = _filled(form, "seo_title")
+    if not written and not _filled(form, "seo_description"):
+        return gettext("خودکار، از نام و معرفی")
+    return Truncator(written or gettext("توضیح اختصاصی دارد")).chars(70)
+
+
+FOLD_NOTES: dict[str, Callable[[Any], str]] = {
+    "section-promo": _promo_note,
+    "section-activation": _activation_note,
+    "section-terms": _terms_note,
+    "section-aliases": _aliases_note,
+    "section-seo": _seo_note,
+}
+
+
+def _needs_an_answer(section: str, form: Any) -> bool:
+    """Activation details have no default anyone may rely on: they are asked at once."""
+    return section == "section-activation" and form.instance.input_type == Plan.InputType.UNREVIEWED
+
+
+def fold(fieldset: Any) -> Fold:
+    form = fieldset.form
+    if "folded" not in str(fieldset.classes or "").split():
+        return Fold(foldable=False, is_open=True, note="")
+    section = section_of(fieldset)
+    names = [
+        name
+        for line in fieldset.fields
+        for name in (line if isinstance(line, list | tuple) else [line])
+    ]
+    refused = any(name in form.errors for name in names) if form.is_bound else False
+    note = FOLD_NOTES.get(section)
+    return Fold(
+        foldable=True,
+        is_open=refused or _needs_an_answer(section, form),
+        note=note(form) if note else "",
+    )
+
+
+def plan_facts(plan: Plan) -> list[str]:
+    """The line beside a plan's name: what it sells for and whether it can be bought."""
+    facts = [panel_toman(plan.effective_price)]
+    if not plan.is_available:
+        facts.append(gettext("فروش متوقف است"))
+    elif plan.stock_quantity is None:
+        facts.append(gettext("موجودی نامحدود"))
+    elif plan.stock_quantity == 0:
+        facts.append(gettext("موجودی تمام شده است"))
+    else:
+        facts.append(
+            gettext("%(available)s تا مانده") % {"available": to_panel_digits(plan.stock_quantity)}
+        )
+    return facts

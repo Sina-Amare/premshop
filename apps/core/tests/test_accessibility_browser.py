@@ -127,8 +127,20 @@ def context_for(browser, live_server, width: int, user: User | None):
     return context
 
 
+def settle_save_bar(page) -> None:
+    """The panel's save bar stays at the foot of the window while the page moves under it.
+    Whatever happens to lie half under one of its buttons at that moment counts as a small
+    target, so the bar is read in its own place at the end of the form, and so is what it
+    covered. That a focused field never hides under it is checked by
+    apps/catalog/tests/test_admin_browser.py."""
+    page.locator(".save-bar").evaluate_all(
+        "bars => bars.forEach(bar => bar.style.setProperty('position', 'static', 'important'))"
+    )
+
+
 def axe(page) -> list[dict]:
     assert page.evaluate(STYLED), f"a stylesheet on {page.url} did not load"
+    settle_save_bar(page)
     add_axe(page)
     result = page.evaluate(RUN_AXE)
     # A run that checked no rule would report no violation either.
@@ -226,6 +238,57 @@ def test_no_key_page_has_a_serious_accessibility_violation(browser, live_server,
             for rule, name, where in stale
         ]
     )
+
+
+def broken(page: Page) -> list[tuple[str, str, str]]:
+    return [
+        (violation["id"], str(node["target"]), node["failureSummary"])
+        for violation in page.evaluate(RUN_AXE)["violations"]
+        if violation["impact"] in SERIOUS
+        for node in violation["nodes"]
+    ]
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_the_search_and_the_account_menu_pass_while_they_are_open(browser, live_server, shop, dark):
+    owner = User.objects.create_superuser("owner@example.test")
+    context = context_for(browser, live_server, 1440, owner)
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server.url}/admin/catalog/product/")
+        page.evaluate("dark => document.documentElement.classList.toggle('dark', dark)", dark)
+        add_axe(page)
+
+        search = page.locator(".panel-search-trigger")
+        search.press("Enter")
+        box = page.locator("#search-input-command")
+        page.wait_for_function("() => document.activeElement.id === 'search-input-command'")
+        box.press_sequentially("chatgpt")
+        page.locator("#command-results a").first.wait_for()
+        assert page.get_by_role("dialog", name="جستجو").is_visible()
+        # A row under the pointer is painted as chosen, and its grey is another grey.
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(300)
+        assert broken(page) == []
+        # Escape empties the box and closes it, and the keyboard is where it was.
+        while box.is_visible():
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+        assert search.evaluate("node => node === document.activeElement")
+        # Opened again, it takes what is typed: «a» on the page itself opens an empty form.
+        page.keyboard.press("Control+k")
+        page.wait_for_timeout(200)
+        page.keyboard.type("a")
+        assert box.input_value() == "a"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+        page.locator(".panel-user-toggle").press("Enter")
+        page.locator("#user-links").wait_for()
+        page.wait_for_timeout(300)
+        assert broken(page) == []
+    finally:
+        context.close()
 
 
 def contrast(first: str, second: str) -> float:

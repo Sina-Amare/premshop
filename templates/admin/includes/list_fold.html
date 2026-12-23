@@ -1,0 +1,3 @@
+{% load fa i18n %}
+{# A phone's one control for the filters and the order of a list. It stands before them in .list-tools__main (static/js/admin-lists.js). #}
+<button type="button" class="list-tools__fold" aria-expanded="false" data-list-fold>{% if not filters %}{% translate "مرتب‌سازی" %}{% elif sorts %}{% translate "فیلتر و مرتب‌سازی" %}{% else %}{% translate "فیلترها" %}{% endif %}{% if chosen %} <span class="list-tools__count">{{ chosen|panel_digits }}</span>{% endif %}</button>

@@ -1,0 +1,116 @@
+{% load i18n fa %}
+{% comment %}One supplier of a plan: its state, the comparison to confirm, and its place in the order.{% endcomment %}
+<article id="link-{{ card.link.pk }}" class="link-card plan-supplier{% if card.is_just_linked %} watch-link-card--just-linked{% endif %}">
+  <header class="link-card__head">
+    <h3>{{ card.role_label }}</h3>
+    <span class="panel-pill" data-tone="{{ card.state_tone }}">{{ card.state_label }}</span>
+    {% if card.is_just_linked %}<span class="panel-pill" data-tone="progress">{% translate "به‌تازگی اضافه شد" %}</span>{% endif %}
+  </header>
+  <p class="plan-supplier__offer"><a href="{{ card.offer_url }}"><bdi>{{ card.item.name }}</bdi></a></p>
+  <ul class="offer__facts">
+    <li><a href="{{ card.supplier_url }}" class="offer__supplier"><bdi>{{ card.supplier.label }}</bdi></a></li>
+    <li><bdi dir="ltr">{{ card.price_display }}</bdi></li>
+    {% if card.estimate_display %}<li>{{ card.estimate_display }}</li>{% endif %}
+    {% if card.item.is_active and card.eval.reading.available is not None %}<li>{% translate "موجودی" %}: {{ card.eval.reading.available|panel_count }}</li>{% endif %}
+    <li>{% translate "آخرین دریافت" %}: {% if card.eval.reading.fetched_at %}{{ card.eval.reading.fetched_at|panel_when }}{% else %}{% translate "دریافت‌نشده" %}{% endif %}</li>
+  </ul>
+  {% if card.blockers %}
+    <div class="link-card__reasons">
+      <h4>{% translate "مانع تأیید" %}</h4>
+      <ul class="link-card__issues">{% for message in card.blockers %}<li data-tone="problem">{{ message }}</li>{% endfor %}</ul>
+      <p class="link-card__hint">{% translate "تا موارد بالا برطرف نشود، تأیید ممکن نیست. شرایط پلن را در جزئیات محصول تغییر دهید یا پیشنهاد دیگری انتخاب کنید." %}</p>
+      <div class="link-card__actions">
+        <a class="supplier-link-btn" href="{{ delivery_url }}">{% translate "تحویل و گارانتی محصول" %}</a>
+        <a class="supplier-link-btn" href="{{ plan_edit_url }}">{% translate "ویرایش پلن" %}</a>
+      </div>
+    </div>
+  {% endif %}
+  {% if card.issues or card.error_message or card.changed_fields %}
+    <ul class="link-card__issues">
+      {% for message in card.issues %}<li>{{ message }}</li>{% endfor %}
+      {% if card.changed_fields %}<li>{% translate "تغییر از زمان تأیید" %}: {{ card.changed_fields|join:_("، ") }}</li>{% endif %}
+      {% if card.error_message %}<li>{{ card.error_message }}</li>{% endif %}
+    </ul>
+  {% endif %}
+  {% if card.cautions or card.wallet_error_message %}
+    <div class="link-card__reasons">
+      <h4>{% translate "برای اطلاع" %}</h4>
+      <ul class="link-card__issues" data-tone="quiet">
+        {% for message in card.cautions %}<li>{{ message }}</li>{% endfor %}
+        {% if card.wallet_error_message %}<li>{% translate "خطای کیف پول" %}: {{ card.wallet_error_message }}</li>{% endif %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if card.verified and card.link.verification_note %}<p class="link-card__hint">{% translate "یادداشت تأیید" %}: <span dir="auto">{{ card.link.verification_note }}</span></p>{% endif %}
+
+  <details class="panel-fold link-card__compare"{% if not card.verified and not card.blockers %} open{% endif %}>
+    <summary>{% translate "مقایسه‌ی پلن و پیشنهاد" %}</summary>
+    <div class="plan-supplier__compare">
+      <div class="link-card__scroll">
+        <table>
+          <thead><tr><th scope="col">{% translate "ویژگی" %}</th><th scope="col">{% translate "پلن فروشگاه" %}</th><th scope="col">{% translate "این پیشنهاد" %}</th></tr></thead>
+          <tbody>
+            {% for row in card.eval.comparison.rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ row.plan }}</td><td dir="auto">{{ row.offer }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if card.description %}
+        <details class="panel-fold link-card__compare">
+          <summary>{% translate "توضیح تأمین‌کننده" %}</summary>
+          <div class="supplier-desc" dir="auto">{{ card.description }}</div>
+        </details>
+      {% endif %}
+      {% if not card.blockers %}
+      <form method="post" action="{{ card.verify_url }}" class="watch-verify-form">
+        {% csrf_token %}
+        {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+        <input type="hidden" name="expected_offer_fingerprint" value="{{ card.eval.current_offer_fingerprint }}">
+        <input type="hidden" name="expected_promise_fingerprint" value="{{ card.eval.current_promise_fingerprint }}">
+        {% if not card.verified and plan.input_type == "unreviewed" %}
+          <p class="link-card__hint watch-verify-form__before" data-tone="attention">{% translate "نوع اطلاعات فعال‌سازی این پلن هنوز مشخص نیست. پس از تعیین آن باید دوباره تأیید کنید." %} <a href="{{ plan_edit_url }}">{% translate "تعیین در صفحه‌ی پلن" %}</a></p>
+        {% endif %}
+        <div class="offer-field">
+          <label for="verify-note-{{ card.link.pk }}">{% translate "یادداشت تأیید (اختیاری)" %}</label>
+          <input id="verify-note-{{ card.link.pk }}" name="verification_note" type="text" maxlength="240" value="{{ card.link.verification_note }}" placeholder='{% translate "مثلاً پوشش گارانتی یا شرط تحویل بررسی شد" %}'>
+        </div>
+        {% if card.item.stock_status == "manual" %}
+          <label class="offer-check"><input type="checkbox" name="allow_manual_as_ready"{% if card.link.allow_manual_as_ready %} checked{% endif %}> <span>{% translate "این پیشنهاد با وجود تحویل دستی، آماده حساب شود" %}</span></label>
+        {% endif %}
+        <button type="submit" class="supplier-btn {% if card.verified %}supplier-btn--secondary{% else %}supplier-btn--primary{% endif %}">{% if card.verified %}{% translate "تأیید دوباره" %}{% else %}{% translate "تأیید هم‌خوانی مشخصات" %}{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+
+  <div class="link-card__actions">
+    {% if card.refresh_state and card.offers_refresh %}
+      <span class="supply-waiting">{{ card.refresh_state }}</span>
+    {% elif card.refresh_url and card.offers_refresh %}
+      <form method="post" action="{{ card.refresh_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ plan_url }}">
+        <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "به‌روزرسانی تأمین‌کننده" %}<span class="sr-only">: {{ card.supplier.label }}</span></button>
+      </form>
+    {% endif %}
+    {% if not card.is_primary %}
+      <form method="post" action="{{ card.primary_url }}">
+        {% csrf_token %}
+        {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+        <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "انتخاب به‌عنوان اصلی" %}<span class="sr-only">: {{ card.supplier.label }}</span></button>
+      </form>
+    {% endif %}
+    {% if card.can_move_up or card.can_move_down %}
+      <form method="post" action="{{ card.move_url }}">
+        {% csrf_token %}
+        {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+        {% if card.can_move_up %}<button type="submit" name="direction" value="up" class="supplier-btn supplier-btn--secondary">{% translate "اولویت بالاتر" %}</button>{% endif %}
+        {% if card.can_move_down %}<button type="submit" name="direction" value="down" class="supplier-btn supplier-btn--secondary">{% translate "اولویت پایین‌تر" %}</button>{% endif %}
+      </form>
+    {% endif %}
+    <form method="post" action="{{ card.remove_url }}">
+      {% csrf_token %}
+      {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+      <button type="submit" class="link-card__text link-card__remove">{% translate "حذف اتصال" %}<span class="sr-only">: {{ card.supplier.label }}</span></button>
+    </form>
+  </div>
+</article>

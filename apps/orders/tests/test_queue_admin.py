@@ -1,7 +1,9 @@
 from datetime import timedelta
+from urllib.parse import parse_qsl
 
 import pytest
 import time_machine
+from django.contrib import admin
 from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -35,6 +37,22 @@ def make_order(buyer, plan, status="QUEUED", **times):
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
     OrderItem.objects.filter(order=order).update(status=status, **times)
     return order
+
+
+def test_a_page_past_the_end_stays_on_its_tab(client, operator, buyer, plan, monkeypatch):
+    """The last order of a page was delivered, and «p=3» in the address answered with the first
+    page of another tab."""
+    monkeypatch.setattr(admin.site._registry[Order], "list_per_page", 2)
+    now = timezone.now()
+    made = [make_order(buyer, plan, "AWAITING_INPUT", input_requested_at=now) for _ in range(3)]
+
+    response = client.get(listing(), {"tab": "waiting", "p": "9"})
+
+    assert response.status_code == 200
+    changelist = response.context["cl"]
+    assert response.context["queue_tab"] == "waiting"
+    assert changelist.page_num == 2 and len(changelist.result_list) == 1
+    assert set(changelist.result_list) <= set(made)
 
 
 def test_tabs_counts_urgency_search_and_mixed_orders(client, operator, buyer, plan):
@@ -126,13 +144,15 @@ def test_waits_freeze_the_clock_without_inventing_a_deadline(client, operator, b
     )
     with time_machine.travel(now, tick=False):
         body = client.get(listing(), {"tab": "waiting"}).content.decode()
-        assert "در انتظار از" in body and "۰۲:۰۰:۰۰" in body and "متوقف" in body
+        assert ">همین حالا</span>" in body
+        assert "مهلت تحویل متوقف است، ۲ ساعت مانده" in body
         assert 'data-clock="overdue"' not in body
     with time_machine.travel(now + timedelta(days=2), tick=False):
         body = client.get(listing(), {"tab": "waiting"}).content.decode()
-        assert "۰۲:۰۰:۰۰" in body and 'data-clock="overdue"' not in body
+        # Two days on, the stopped clock still reads what was left when it stopped.
+        assert "متوقف است، ۲ ساعت مانده" in body and 'data-clock="overdue"' not in body
         detail = client.get(reverse("admin:orders_order_change", args=[paused.pk]))
-        assert "۰۲:۰۰:۰۰" in detail.content.decode()
+        assert "متوقف است، ۲ ساعت مانده" in detail.content.decode()
     assert first.items.get().due_at is None
     assert paused.items.get().due_at == now - timedelta(days=1) + timedelta(hours=2)
 
@@ -199,6 +219,31 @@ def test_five_and_fifteen_orders_cost_the_same_queries(
     assert few == many
 
 
+def test_a_tab_pressed_during_a_search_shows_what_it_counts(client, operator, buyer, plan):
+    """A search looks everywhere, so its tabs are the way to narrow it: each counted what the
+    search found there, and pressing it changed nothing."""
+    queued, waiting = (make_order(buyer, plan, status) for status in ("QUEUED", "AWAITING_INPUT"))
+    make_order(User.objects.create_user("other@example.test"), plan)
+    response = client.get(listing(), {"tab": "waiting", "q": buyer.email})
+    assert response.context["queue_tab"] == "all"
+    assert {*response.context["cl"].result_list} == {queued, waiting}
+    tabs = {tab["name"]: tab for tab in response.context["queue_tabs"]}
+    assert tabs["queued"]["count"] == 1
+    narrowed = client.get(listing() + tabs["queued"]["url"])
+    assert narrowed.context["queue_tab"] == "queued"
+    assert [*narrowed.context["cl"].result_list] == [queued]
+    tabs = {tab["name"]: tab for tab in narrowed.context["queue_tabs"]}
+    assert tabs["waiting"]["count"] == 1
+    everywhere = client.get(listing() + tabs["all"]["url"])
+    assert everywhere.context["queue_tab"] == "all"
+    assert everywhere.context["cl"].result_count == 2
+    # The form keeps the tab of the last words. New ones are not lost in it.
+    kept = dict(parse_qsl(tabs["queued"]["url"].removeprefix("?")))
+    anew = client.get(listing(), {**kept, "q": str(waiting.order_number)})
+    assert anew.context["queue_tab"] == "all"
+    assert [*anew.context["cl"].result_list] == [waiting]
+
+
 def test_pagination_preserves_search_and_tab(client, operator, buyer, plan):
     for _ in range(26):
         make_order(buyer, plan)
@@ -218,7 +263,7 @@ def test_deadline_boundaries_and_missing_deadlines(client, operator, buyer, plan
         missing = make_order(buyer, plan)
         response = client.get(listing())
         body = response.content.decode()
-        assert 'data-clock="overdue"' in body and "۰۰:۰۰:۰۰" in body
+        assert 'data-clock="overdue"' in body and "کمتر از یک دقیقه از مهلت گذشته" in body
         assert "مهلت ثبت نشده است" in body
         assert list(response.context["cl"].result_list)[-1] == missing
         paused = make_order(
@@ -230,7 +275,7 @@ def test_deadline_boundaries_and_missing_deadlines(client, operator, buyer, plan
             due_at=now - timedelta(hours=1),
         )
         body = client.get(listing(), {"tab": "waiting"}).content.decode()
-        assert "۰۱:۰۰:۰۰" in body and "از مهلت گذشته" in body
+        assert "مهلت تحویل متوقف است، ۱ ساعت از مهلت گذشته" in body
         assert 'data-clock="paused"' in body and 'data-clock="overdue"' not in body
         assert paused.items.get().due_at == now - timedelta(hours=1)
 
@@ -279,3 +324,42 @@ def test_second_page_five_and_fifteen_rows_cost_the_same_queries(
     many, response = queries_for(listing(), params)
     assert len(response.context["cl"].result_list) == 15
     assert many == few
+
+
+@pytest.mark.parametrize("field", ["tracking_token", "submission_digest", "checkout_id"])
+def test_the_list_never_answers_a_question_about_a_secret_address(
+    client, operator, buyer, plan, field
+):
+    """A prefix that matched or did not would give away, character by character, the address
+    that opens a customer's order without a password."""
+    order = make_order(buyer, plan)
+    asked = {f"{field}__startswith": str(getattr(order, field))[:3]}
+    assert client.get(listing(), asked).status_code == 400
+    assert client.get(listing(), {"tab": "all", "q": str(order.order_number)}).status_code == 200
+
+
+@pytest.mark.parametrize("field", ["placement_email", "placement_phone"])
+def test_the_list_never_answers_a_question_about_a_contact_this_account_may_not_see(
+    client, buyer, plan, field
+):
+    """The page and its search keep a customer's contacts from an account that may not see
+    customers; a prefix in the address read them out letter by letter."""
+    order = make_order(buyer, plan)
+    Order.objects.filter(pk=order.pk).update(
+        placement_email="placed@example.test", placement_phone="09121110001"
+    )
+    order.refresh_from_db()
+    known = getattr(order, field)
+    helper = User.objects.create_user("helper@example.test", is_staff=True)
+    helper.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_order", "view_orderitem"])
+    )
+    client.force_login(helper)
+    for lookup, value in ((field, known), (f"{field}__startswith", known[:3])):
+        assert client.get(listing(), {"tab": "all", lookup: value}).status_code == 400
+    number = {"tab": "all", "q": str(order.order_number)}
+    assert list(client.get(listing(), number).context["cl"].result_list) == [order]
+
+    helper.user_permissions.add(Permission.objects.get(codename="view_user"))
+    found = client.get(listing(), {"tab": "all", f"{field}__startswith": known[:3]})
+    assert list(found.context["cl"].result_list) == [order]

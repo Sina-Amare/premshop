@@ -1369,7 +1369,7 @@ class TestAuditRegressionsBatchD:
         from django.contrib.auth import BACKEND_SESSION_KEY
         from django.test import RequestFactory
 
-        from apps.catalog import supplier_admin
+        from apps.catalog import supplier_admin, supplier_offers_admin
         from apps.catalog.models import Product
 
         rf = RequestFactory()
@@ -1380,7 +1380,11 @@ class TestAuditRegressionsBatchD:
                 "/admin/catalog/product/supplier/primary/",
                 {"supplier_key": "primary"},
             ),
-            (supplier_admin.supplier_offers_view, "/admin/catalog/product/suppliers/offers/", {}),
+            (
+                supplier_offers_admin.supplier_offers_view,
+                "/admin/catalog/product/suppliers/offers/",
+                {},
+            ),
             (
                 supplier_admin.supplier_changes_view,
                 "/admin/catalog/product/suppliers/changes/",

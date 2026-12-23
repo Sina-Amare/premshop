@@ -1,0 +1,13 @@
+{% extends "admin/catalog/change_form.html" %}{% load i18n static %}
+{% comment %}What the code does, in words, beside the numbers. It follows the form while it is typed
+(htmx, which the panel already loads) and without a script shows what is saved.{% endcomment %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-orders.css' %}">
+    <script src="{% static 'js/discount-code.js' %}" defer></script>
+{% endblock %}
+{% block form_top %}{{ block.super }}
+<section class="code-summary" aria-labelledby="code-summary-title">
+  <h2 id="code-summary-title">{% translate "اثر این کد" %}{% if code_state %} <span class="panel-pill" data-tone="{{ code_state.1 }}">{{ code_state.0 }}</span>{% endif %}</h2>
+  <div aria-live="polite"{% if has_change_permission or has_add_permission %} hx-post="{% url 'admin:orders_discountcode_summary' %}" hx-trigger="input from:#discountcode_form delay:600ms, change from:#discountcode_form delay:300ms" hx-include="#discountcode_form" data-failed="{% translate 'خلاصه به‌روز نشد. اتصال اینترنت را بررسی کنید. اگر از پنل خارج شده‌اید، وارد شوید و این صفحه را دوباره باز کنید.' %}"{% endif %}>{% include "admin/orders/discountcode/_summary.html" %}</div>
+</section>
+{% endblock %}

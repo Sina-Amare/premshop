@@ -128,7 +128,8 @@ def test_adobe_like_unavailable_product_explains_its_missing_content_in_panel(
     product.save()
     response = admin_client.get(reverse("admin:catalog_product_change", args=[product.pk]))
     assert response.status_code == 200
-    assert response.context["readiness"] == product.publish_problems()
+    listed = [gap.message for step in response.context["guide"].steps for gap in step.gaps]
+    assert sorted(listed) == sorted(product.publish_problems())
     body = response.content.decode()
     assert "صفحه‌ی این محصول نمایش داده نمی‌شود" in body
     for reason in product.publish_problems():

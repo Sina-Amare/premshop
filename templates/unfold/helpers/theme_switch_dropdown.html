@@ -2,16 +2,17 @@
 {% comment %}
 The theme menu on the sign-in page. Unfold's trigger was an <a> with no href, no
 name and an 18px target, and its menu opened off the left edge of an RTL screen.
-The trigger is a named button that reports whether the menu is open, the
+The trigger is a button with its name beside the icon, one that reports whether the menu is open, the
 choices are buttons, Escape closes it, and the menu opens inward (admin.css).
 {% endcomment %}
 
 {% if not theme %}
     <div class="relative" x-data="{ openTheme: false }" x-on:keydown.escape="if (openTheme) { openTheme = false; $refs.themeToggle.focus() }">
-        <button type="button" x-ref="themeToggle" class="panel-theme-toggle block cursor-pointer leading-none hover:text-base-700 dark:hover:text-base-200"
+        <button type="button" x-ref="themeToggle" class="panel-theme-toggle cursor-pointer leading-none hover:text-base-700 dark:hover:text-base-200"
                 aria-label="{% translate 'ظاهر پنل' %}" aria-haspopup="true" aria-expanded="false" x-bind:aria-expanded="openTheme"
                 x-on:click="openTheme = !openTheme">
-            <span class="material-symbols-outlined">
+            <span>{% translate "ظاهر پنل" %}</span>
+            <span class="material-symbols-outlined" aria-hidden="true">
                 <span x-text="adminTheme == 'dark' && 'dark_mode' || adminTheme == 'light' && 'light_mode' || 'computer'"></span>
             </span>
         </button>

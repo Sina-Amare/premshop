@@ -15,11 +15,13 @@ from typing import Any
 
 from django.contrib.auth import password_validation
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 
-from apps.core.formatting import to_persian_digits
+from apps.core.formatting import to_panel_digits
 
-_MOBILE_FORMAT = "شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود."
-_MOBILE_PREFIX = "پیش‌شماره‌ی موبایل درست نیست."
+_MOBILE_FORMAT = _("شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.")
+_MOBILE_PREFIX = _("پیش‌شماره‌ی موبایل درست نیست.")
 # Allocated Iranian mobile prefixes (0900-0905, 091x, 0920-0923, 093x, 0941, 0990-0996, 0998-0999);
 # keep in sync with static/js/input-format.js.
 # shortcut: operator prefix list is hardcoded, update when CRA allocates a new 09xx block.
@@ -65,25 +67,21 @@ def phone_search_term(term: str) -> str:
 class MinimumLengthValidator(password_validation.MinimumLengthValidator):
     def validate(self, password: str, user: Any = None) -> None:
         if len(password) < self.min_length:
-            raise ValidationError(
-                f"رمز عبور باید حداقل {to_persian_digits(self.min_length)} کاراکتر باشد.",
-                code="password_too_short",
-            )
+            raise ValidationError(self.get_help_text(), code="password_too_short")
 
     def get_help_text(self) -> str:
-        return f"رمز عبور باید حداقل {to_persian_digits(self.min_length)} کاراکتر باشد."
+        return gettext("رمز عبور باید حداقل %(count)s کاراکتر باشد.") % {
+            "count": to_panel_digits(self.min_length)
+        }
 
 
 class NumericPasswordValidator(password_validation.NumericPasswordValidator):
     def validate(self, password: str, user: Any = None) -> None:
         if password.isdigit():
-            raise ValidationError(
-                "رمز عبور نباید فقط عدد باشد.",
-                code="password_entirely_numeric",
-            )
+            raise ValidationError(self.get_help_text(), code="password_entirely_numeric")
 
     def get_help_text(self) -> str:
-        return "رمز عبور نباید فقط عدد باشد."
+        return gettext("رمز عبور نباید فقط عدد باشد.")
 
 
 class CommonPasswordValidator(password_validation.CommonPasswordValidator):
@@ -92,11 +90,11 @@ class CommonPasswordValidator(password_validation.CommonPasswordValidator):
             super().validate(password, user)
         except ValidationError as exc:
             raise ValidationError(
-                "این رمز عبور رایج است. رمز دیگری انتخاب کنید.", code=exc.code
+                gettext("این رمز عبور رایج است. رمز دیگری انتخاب کنید."), code=exc.code
             ) from None
 
     def get_help_text(self) -> str:
-        return "رمز عبور نباید رایج باشد."
+        return gettext("رمز عبور نباید رایج باشد.")
 
 
 class UserAttributeSimilarityValidator(password_validation.UserAttributeSimilarityValidator):
@@ -105,8 +103,8 @@ class UserAttributeSimilarityValidator(password_validation.UserAttributeSimilari
             super().validate(password, user)
         except ValidationError as exc:
             raise ValidationError(
-                "رمزی انتخاب کنید که شبیه شماره‌ی موبایل یا ایمیلتان نباشد.", code=exc.code
+                gettext("رمزی انتخاب کنید که شبیه شماره‌ی موبایل یا ایمیلتان نباشد."), code=exc.code
             ) from None
 
     def get_help_text(self) -> str:
-        return "رمز عبور نباید شبیه شماره‌ی موبایل یا ایمیل شما باشد."
+        return gettext("رمز عبور نباید شبیه شماره‌ی موبایل یا ایمیل شما باشد.")

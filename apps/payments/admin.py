@@ -1,32 +1,43 @@
 import re
+from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
+from apps.core.admin import NOTHING
+from apps.core.admin_lists import ListPageMixin
+from apps.core.admin_return import MissingRecordMixin
 from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
+    input_jalali,
     panel_jalali,
+    panel_join,
     panel_moment,
     panel_toman,
+    panel_weekday,
     to_latin_digits,
     to_panel_digits,
 )
+from apps.core.panel_links import page_address, with_return_to
+from apps.core.templatetags.fa import panel_name
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order
+from apps.orders.panel_steps import Rights
 from apps.orders.services import can_pay_order
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
@@ -103,14 +114,15 @@ class PaymentOrderAdmin(OrderAdmin):
             except ValidationError as error:
                 form.add_error(None, error)
             else:
-                self.message_user(request, _("پرداخت ثبت شد."))
+                self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                return redirect("admin:orders_order_change", order.pk)
+                return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
             {
                 **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
                 "title": _("ثبت پرداخت خارج از درگاه"),
                 "opts": self.opts,
                 "order": order,
@@ -123,6 +135,13 @@ class PaymentOrderAdmin(OrderAdmin):
                 ),
             },
             status=400 if form.is_bound else 200,
+        )
+
+    def panel_rights(self, request: HttpRequest) -> Rights:
+        return replace(
+            super().panel_rights(request),
+            record_payment=self.can_record_payment(request),
+            execute_refunds=self.can_execute_refunds(request),
         )
 
     def can_execute_refunds(self, request: HttpRequest) -> bool:
@@ -171,16 +190,20 @@ class PaymentOrderAdmin(OrderAdmin):
                     },
                 )
             except ValidationError as error:
-                form.add_error(None, error)
+                # The box that is wrong says so itself.
+                form.add_error(
+                    "amount" if getattr(error, "code", None) == "amount_mismatch" else None, error
+                )
             else:
-                self.message_user(request, _("واریز بازپرداخت ثبت شد."))
+                self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                return redirect("admin:orders_order_change", order.pk)
+                return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
             {
                 **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
                 "opts": self.opts,
                 "order": order,
                 "title": _("ثبت واریز بازپرداخت"),
@@ -200,15 +223,16 @@ class PaymentOrderAdmin(OrderAdmin):
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
         form = ReconciliationForm(
-            request.GET
-            if "day" in request.GET
-            else {"day": panel_jalali(timezone.localdate(), with_month_name=False)}
+            request.GET if "day" in request.GET else {"day": input_jalali(timezone.localdate())}
         )
-        report = (
-            reconciliation(form.cleaned_data["day"], orders=self.viewable_orders(request))
-            if form.is_valid()
-            else {}
-        )
+        report: dict[str, Any] = {}
+        if form.is_valid():
+            day = form.cleaned_data["day"]
+            report = {
+                **reconciliation(day, orders=self.viewable_orders(request)),
+                "day_name": f"{panel_weekday(day)} {panel_jalali(day)}",
+                "day_links": _day_links(day),
+            }
         return render(
             request,
             "admin/orders/reconciliation.html",
@@ -217,6 +241,8 @@ class PaymentOrderAdmin(OrderAdmin):
                 "opts": self.opts,
                 "title": _("تطبیق یک روز با حساب بانکی"),
                 "form": form,
+                # An order opened from this day leads back to this day.
+                "here": page_address(request),
                 **report,
             },
             status=400 if form.errors else 200,
@@ -232,10 +258,6 @@ class PaymentOrderAdmin(OrderAdmin):
         obj: Order | None = None,
     ) -> Any:
         if obj:
-            context["can_execute_refunds"] = (
-                self.can_execute_refunds(request)
-                and Refund.objects.filter(order_item__order=obj, status=Refund.Status.OWED).exists()
-            )
             if request.user.has_perm("payments.view_refund"):
                 context["refund_history"] = Refund.objects.filter(
                     order_item__order=obj, status=Refund.Status.EXECUTED
@@ -244,6 +266,20 @@ class PaymentOrderAdmin(OrderAdmin):
             if request.user.has_perm("payments.view_payment"):
                 context["payment_history"] = obj.payments.select_related("matched_by")
         return super().render_change_form(request, context, add, change, form_url, obj)
+
+
+def _day_links(day: date) -> list[dict[str, Any]]:
+    """The days beside the chosen one, so that yesterday is a press and not a date to type."""
+    today = timezone.localdate()
+    days = [(_("روز قبل"), day - timedelta(days=1))]
+    if day != today:
+        days.append((_("امروز"), today))
+    if day < today:
+        days.append((_("روز بعد"), day + timedelta(days=1)))
+    return [
+        {"label": label, "url": f"?{urlencode({'day': input_jalali(other)})}"}
+        for label, other in days
+    ]
 
 
 _PAYMENT_TONES: dict[str, str] = {
@@ -259,17 +295,35 @@ def _can_open_orders(user: Any) -> bool:
     return bool(user.has_perm("orders.view_order") or user.has_perm("orders.change_order"))
 
 
+def _order_link(payment: Payment, back: str = "") -> str:
+    url = reverse("admin:orders_order_change", args=[payment.order_id])
+    return format_html(
+        '<a class="order-number" href="{}">{}</a>',
+        with_return_to(url, back),
+        to_panel_digits(payment.order.order_number),
+    )
+
+
+def _customer_link(payment: Payment, back: str = "") -> str:
+    url = reverse("admin:accounts_user_change", args=[payment.order.user_id])
+    who = panel_name(payment.order.user)
+    return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', with_return_to(url, back), who)
+
+
 @admin.register(Payment)
-class PaymentAdmin(ModelAdmin):
+class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     """Read-only, permission-scoped lookup of recorded payments."""
 
+    list_before_template = "admin/payments/list_lead.html"
     list_filter = ("status", "method")
+    empty_text = _(
+        "پرداخت هر سفارش با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از درگاه را از صفحه‌ی"
+        " همان سفارش ثبت کنید."
+    )
     search_fields = ("bank_ref",)
-    search_help_text = _("شماره‌ی پیگیری بانک، شماره‌ی سفارش یا مبلغ به تومان")
+    search_help_text = _("شماره‌ی پیگیری، سفارش یا مبلغ")
     list_select_related = ("order", "order__user", "matched_by")
     ordering = ("-created_at", "-pk")
-    list_per_page = 30
-    list_fullwidth = True
     actions = None
     palette_private = True
 
@@ -282,12 +336,23 @@ class PaymentAdmin(ModelAdmin):
     def has_delete_permission(self, request: HttpRequest, obj: Payment | None = None) -> bool:
         return False
 
-    def get_list_display(self, request: HttpRequest) -> tuple[str, ...]:
-        columns: list[str] = [
-            "order_linked" if _can_open_orders(request.user) else "order_plain",
+    def get_list_display(self, request: HttpRequest) -> tuple[Any, ...]:
+        # An order or a customer opened from here leads back to this search, filter and page.
+        back = page_address(request)
+
+        @admin.display(description=_("سفارش"), ordering="order__order_number")
+        def order_linked(obj: Payment) -> str:
+            return _order_link(obj, back)
+
+        @admin.display(description=_("مشتری"), ordering="order__user__phone")
+        def customer_linked(obj: Payment) -> str:
+            return _customer_link(obj, back)
+
+        columns: list[Any] = [
+            order_linked if _can_open_orders(request.user) else "order_plain",
         ]
         if request.user.has_perm("accounts.view_user"):
-            columns.append("customer_linked")
+            columns.append(customer_linked)
         columns.extend(["amount_shown", "method", "status_pill", "bank_ref_shown", "recorded_at"])
         return tuple(columns)
 
@@ -315,25 +380,18 @@ class PaymentAdmin(ModelAdmin):
 
     @admin.display(description=_("سفارش"), ordering="order__order_number")
     def order_linked(self, obj: Payment) -> str:
-        url = reverse("admin:orders_order_change", args=[obj.order_id])
-        return format_html(
-            '<a class="order-number" href="{}">#{}</a>',
-            url,
-            to_panel_digits(obj.order.order_number),
-        )
+        return _order_link(obj)
 
     @admin.display(description=_("سفارش"), ordering="order__order_number")
     def order_plain(self, obj: Payment) -> str:
         return format_html(
-            '<span class="order-number">#{}</span>',
+            '<span class="order-number">{}</span>',
             to_panel_digits(obj.order.order_number),
         )
 
     @admin.display(description=_("مشتری"), ordering="order__user__phone")
     def customer_linked(self, obj: Payment) -> str:
-        who = str(obj.order.user)
-        url = reverse("admin:accounts_user_change", args=[obj.order.user_id])
-        return format_html('<a href="{}"><bdi dir="ltr">{}</bdi></a>', url, who)
+        return _customer_link(obj)
 
     @admin.display(description=_("مبلغ"), ordering="amount")
     def amount_shown(self, obj: Payment) -> str:
@@ -351,7 +409,7 @@ class PaymentAdmin(ModelAdmin):
     @admin.display(description=_("شماره‌ی پیگیری بانک"), ordering="bank_ref")
     def bank_ref_shown(self, obj: Payment) -> str:
         if not obj.bank_ref:
-            return "—"
+            return NOTHING
         return format_html('<bdi class="order-bank-reference" dir="ltr">{}</bdi>', obj.bank_ref)
 
     @admin.display(description=_("زمان ثبت"), ordering="created_at")
@@ -402,7 +460,7 @@ class PaymentAdmin(ModelAdmin):
         self, request: HttpRequest, obj: Payment, default_description: str
     ) -> PanelSearchResult:
         ref = obj.bank_ref or f"#{to_panel_digits(obj.order.order_number)}"
-        title = f"{ref} · {panel_toman(obj.amount)}"
+        title = panel_join((ref, panel_toman(obj.amount)))
         if _can_open_orders(request.user):
             link = reverse("admin:orders_order_change", args=[obj.order_id])
         else:

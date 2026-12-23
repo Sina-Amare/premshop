@@ -152,6 +152,9 @@ def test_operator_matches_in_existing_panel_without_javascript(
     )
     try:
         page.goto(live_server.url + detail)
+        # Looked up now and then, so it waits closed and opens from the keyboard.
+        page.locator("#order-support > summary").focus()
+        page.keyboard.press("Enter")
         expect(page.get_by_label(label, exact=True)).to_be_visible()
         assert order.support_identifier.support_token not in page.content()
         assert page.url.endswith(detail)
@@ -164,14 +167,19 @@ def test_operator_matches_in_existing_panel_without_javascript(
             page.get_by_label(label, exact=True).fill(support_token)
             page.get_by_role("button", name=check, exact=True).focus()
             page.keyboard.press("Enter")
-            expect(page.locator(".order-history [role=status]")).to_have_text(message)
+            expect(page.locator(".order-page [role=status]")).to_have_text(message)
             assert page.url.endswith(match)
             assert (
                 order.support_identifier.support_token not in page.content()
                 and order.support_identifier.grouped_token not in page.content()
             )
             capture(page, "support-panel-" + state, width, tmp_path)
-            page.get_by_role("link", name=back, exact=True).click()
+            if state == "match":
+                page.get_by_role("link", name=back).click()
+            else:
+                # Another identifier is one press away, with its field already open.
+                page.locator('a[href$="#support-token"]').click()
+                expect(page.get_by_label(label, exact=True)).to_be_visible()
     finally:
         context.close()
 
@@ -202,10 +210,11 @@ def test_enter_in_the_identifier_field_compares_instead_of_revealing_input(
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("admin:orders_order_change", args=[order.pk]))
+        page.locator("#order-support > summary").click()
         field = page.get_by_label("شناسه‌ی پشتیبانی سفارش", exact=True)
         field.fill(identifier.grouped_token)
         field.press("Enter")
-        expect(page.locator(".order-history [role=status]")).to_have_text(
+        expect(page.locator(".order-page [role=status]")).to_have_text(
             "شناسه با این سفارش مطابقت دارد."
         )
         assert page.url.endswith(reverse("admin:orders_order_support_match", args=[order.pk]))

@@ -17,6 +17,8 @@ from apps.accounts.models import User
 from apps.catalog.models import Product
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
+from apps.core.tests.test_panel_session import browser_cookies
+from apps.orders.clock import TEHRAN
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -102,20 +104,26 @@ def test_a_date_typed_in_persian_digits_is_saved_in_latin(open_panel, product):
     page = open_panel(f"/admin/catalog/plan/{plan.pk}/change/")
     date = page.locator("#id_promo_ends_at_0")
     date.click()
-    page.keyboard.type("۲۰۲۷-۰۳-۲۱")
-    expect(date).to_have_value("2027-03-21")
+    # The box takes Jalali dates now, with either separator, and writes them the panel's way.
+    page.keyboard.type("۱۴۰۵-۱۲-۲۹")
+    expect(date).to_have_value("1405/12/29")
     time = page.locator("#id_promo_ends_at_1")
     time.click()
     page.keyboard.type("۱۲:۳۰:۰۰")
     expect(time).to_have_value("12:30:00")
+    page.locator("#id_promo_price").fill("1000")
+    page.locator('[name="_save"]').click()
+    page.wait_for_url("**/admin/catalog/plan/")
+    plan.refresh_from_db()
+    assert plan.promo_ends_at.astimezone(TEHRAN).isoformat() == "2027-03-20T12:30:00+03:30"
 
 
 def test_the_two_halves_of_a_date_field_and_the_list_search_have_names(open_panel):
     page = open_panel("/admin/orders/discountcode/add/")
     label = page.locator(".field-valid_from label").inner_text().strip().rstrip("*").strip()
-    for suffix in ("_0", "_1"):
+    for suffix, part in (("_0", "تاریخ"), ("_1", "ساعت")):
         name = page.locator(f"#id_valid_from{suffix}").get_attribute("aria-label") or ""
-        assert name.startswith(label) and len(name) > len(label), name
+        assert name == f"{part} {label}"
     page.goto(page.url.split("/orders/")[0] + "/orders/discountcode/")
     assert page.locator("#searchbar").get_attribute("aria-label")
 
@@ -171,14 +179,16 @@ def test_the_transfer_widget_and_the_calendar_run_the_way_the_page_reads(open_pa
     page = open_panel("/admin/orders/discountcode/add/")
     assert after(page, ".selector-add") == '"arrow_back"'
     assert after(page, ".selector-remove") == '"arrow_forward"'
-    page.locator("a[id^='calendarlink']").first.click()
+    page.locator("[data-box-open]").first.click()
 
     def left_of(name):
-        return page.evaluate(
-            "n => document.querySelector(`.calendarnav-${n}`).getBoundingClientRect().left", name
-        )
+        box = page.locator(".date-panel").get_by_role("button", name=name).bounding_box()
+        assert box
+        return box["x"]
 
-    assert left_of("previous") > left_of("next"), "previous month sits on the right"
+    assert left_of("ماه قبل") > left_of("ماه بعد"), "previous month sits on the right"
+    days = [page.locator(".date-panel thead th").nth(n).bounding_box()["x"] for n in (0, 6)]
+    assert days[0] > days[1], "the week starts with Saturday on the right"
 
     phone = open_panel("/admin/orders/discountcode/add/", 390)
     assert after(phone, ".selector-add") == '"arrow_downward"'
@@ -225,6 +235,23 @@ def test_a_history_table_shows_its_fade_where_it_scrolls(open_panel, product):
         "getComputedStyle(document.querySelector('.panel-history-scroll')).animationName"
     )
     assert name == "panel-scroll-fade"
+
+
+@pytest.mark.parametrize("width", [390, 320])
+def test_a_history_is_read_whole_on_a_phone(open_panel, product, width):
+    """The table was cut off sideways, in the middle of what had been changed."""
+    LogEntry.objects.create(
+        user=User.objects.get(email="operator@example.test"),
+        content_type=ContentType.objects.get_for_model(Product),
+        object_id=product.pk,
+        object_repr=str(product),
+        action_flag=CHANGE,
+        change_message="قیمت فروش، قیمت تخفیفی و پایان تخفیف پلن یک‌ماهه تغییر کرد. " * 3,
+    )
+    page = open_panel(f"/admin/catalog/product/{product.pk}/history/", width)
+    assert page.locator(".panel-history-scroll").evaluate("e => e.scrollWidth <= e.clientWidth")
+    change = page.locator(".panel-history tbody td").last.bounding_box()
+    assert change and change["x"] >= 0 and change["x"] + change["width"] <= width, change
 
 
 def test_the_main_button_of_a_custom_page_is_filled_not_outlined(open_panel):
@@ -401,3 +428,255 @@ def test_palette_clear_resets_results_selection_and_discards_pending_response(op
     assert final_state["currentIndex"] == 0
     assert final_state["totalItems"] == 0
     assert not errors, errors
+
+
+def staff_actions(operator, products) -> None:
+    kind = ContentType.objects.get_for_model(Product)
+    for edited in products:
+        LogEntry.objects.create(
+            user=operator,
+            content_type=kind,
+            object_id=edited.pk,
+            object_repr=str(edited),
+            action_flag=CHANGE,
+            change_message="[]",
+        )
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_every_part_of_the_first_page_opens_what_it_says(open_panel, product, width):
+    """The recent rows' overlay had no frame of its own and lay over the whole page: a press on
+    a job opened the last thing that had been edited."""
+    staff_actions(User.objects.get(email="operator@example.test"), [product] * 7)
+    page = open_panel("/admin/", width)
+    expect(page.locator(".recent-list li").first).to_be_visible()
+    wrong = page.evaluate("""() => [...document.querySelectorAll('.panel-home a[href]')]
+        .filter(link => link.checkVisibility()).filter(link => {
+            link.scrollIntoView({block: 'center'});
+            const box = link.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return !link.contains(hit);
+        }).map(link => link.textContent.trim())""")
+    assert not wrong, wrong
+
+    job = page.locator(".home-links a").first
+    address = job.get_attribute("href")
+    job.click()
+    page.wait_for_url(f"**{address}")
+
+
+def test_the_phone_menu_holds_the_page_and_gives_it_back(open_panel):
+    """The open menu had nothing under it: a press beside it reached the button below, Escape
+    did nothing, and Tab went on through the page nobody could see."""
+    page = open_panel("/admin/", 390)
+    scrim, menu = page.locator(".panel-scrim"), page.locator("#nav-sidebar")
+    toggle = page.get_by_role("button", name="منو", exact=True)
+    expect(scrim).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(menu).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    page.wait_for_function("document.activeElement.closest('#nav-sidebar')")
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        assert page.evaluate(
+            "!document.activeElement.closest('#main')"
+        ), "Tab went into the page behind the menu"
+
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(toggle).to_be_focused()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+    toggle.click()
+    expect(scrim).to_be_visible()
+    before = page.url
+    page.mouse.click(20, 400)
+    expect(menu).to_be_hidden()
+    assert page.url == before
+
+
+def test_a_wide_page_is_never_under_the_menus_backdrop(open_panel):
+    page = open_panel("/admin/", 1440)
+    expect(page.locator("#nav-sidebar")).to_be_visible()
+    expect(page.locator(".panel-scrim")).to_be_hidden()
+    assert not page.evaluate("document.querySelector('#main').inert")
+
+    # Opened as a drawer, then the window is widened: the page is free again.
+    narrow = open_panel("/admin/", 1000)
+    narrow.get_by_role("button", name="منو", exact=True).click()
+    expect(narrow.locator(".panel-scrim")).to_be_visible()
+    narrow.set_viewport_size({"width": 1440, "height": 900})
+    expect(narrow.locator(".panel-scrim")).to_be_hidden()
+    narrow.wait_for_function("!document.querySelector('#main').inert")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_first_tab_skips_the_menu(open_panel, product, width):
+    """Twenty-nine presses of Tab stood between the address bar and the first order."""
+    page = open_panel("/admin/catalog/product/", width)
+    assert page.locator("main").count() == 1
+    page.keyboard.press("Tab")
+    skip = page.locator(".panel-skip")
+    expect(skip).to_be_focused()
+    expect(skip).to_be_in_viewport()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Tab")
+    assert page.evaluate("!!document.activeElement.closest('#content')")
+
+
+def test_every_field_is_large_enough_that_a_phone_does_not_zoom(open_panel, product):
+    """iOS zooms into a field whose text is under 16px and never zooms back out."""
+    plan = product.plans.first()
+    for path in (
+        "/admin/catalog/product/",
+        f"/admin/catalog/product/{product.pk}/change/",
+        f"/admin/catalog/plan/{plan.pk}/change/",
+        "/admin/orders/order/?tab=all",
+        "/admin/orders/order/support/",
+        "/admin/orders/discountcode/add/",
+    ):
+        page = open_panel(path, 390)
+        found = page.evaluate("""() => {
+            const fields = [...document.querySelectorAll('#main :is(input,select,textarea)')].filter(
+                e => !['hidden', 'checkbox', 'radio', 'submit', 'file', 'color'].includes(e.type));
+            return [fields.length, fields.filter(e => parseFloat(getComputedStyle(e).fontSize) < 16)
+                .map(e => e.name || e.id), document.documentElement.scrollWidth];
+        }""")
+        assert found[0] and not found[1], (path, found)
+        assert found[2] <= 390, path
+        page.context.close()
+
+
+def test_a_select_has_one_arrow_at_its_end(open_panel, product):
+    page = open_panel(f"/admin/catalog/product/{product.pk}/change/")
+    looks = page.evaluate("""() => [...document.querySelectorAll('#content select:not([multiple])')]
+        .filter(e => e.checkVisibility()).map(e => {
+            const style = getComputedStyle(e);
+            const glyph = e.parentElement.querySelector(':scope > select + .material-symbols-outlined');
+            return [style.backgroundImage.startsWith('url('), style.backgroundPositionX,
+                style.paddingInlineEnd, !!glyph && glyph.checkVisibility()];
+        })""")
+    assert looks and {tuple(look) for look in looks} == {(True, looks[0][1], "36px", False)}
+    # The start of the box in a page read from the right is its right: the arrow is on the left.
+    assert looks[0][1] == "12px"
+
+
+def test_a_page_with_its_own_way_back_has_no_second_arrow(open_panel, product):
+    arrow = ".panel-topbar-back"
+    page = open_panel(f"/admin/catalog/product/{product.pk}/change/")
+    expect(page.locator(arrow)).to_be_visible()
+    opened = open_panel(
+        f"/admin/catalog/product/{product.pk}/change/?return_to=/admin/catalog/plan/"
+    )
+    expect(opened.locator(".panel-way-back a")).to_have_text("بازگشت به پلن‌ها")
+    expect(opened.locator(arrow)).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_every_page_can_be_read_with_no_script(browser, live_server, client, product, width):
+    """Unfold hides the whole page until its script runs; most pages stayed blank without it."""
+    operator = User.objects.create_superuser("noscript@example.test")
+    client.force_login(operator)
+    context = browser.new_context(
+        viewport={"width": width, "height": 900}, java_script_enabled=False
+    )
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        for path in (
+            "/admin/",
+            f"/admin/catalog/product/{product.pk}/change/",
+            "/admin/orders/discountcode/add/",
+            "/admin/orders/order/holiday/",
+            "/admin/orders/order/reconciliation/",
+            "/admin/catalog/product/suppliers/",
+        ):
+            page.goto(live_server.url + path)
+            expect(page.locator("#content")).to_be_visible()
+            menu = page.locator("#nav-sidebar")
+            if width == 1440:
+                expect(menu).to_be_visible()
+            else:
+                expect(menu).to_be_hidden()
+            expect(page.locator(".panel-scrim")).to_be_hidden()
+    finally:
+        context.close()
+
+
+def test_a_touch_screen_is_not_told_about_keys(browser, live_server, client, product):
+    operator = User.objects.create_superuser("touch@example.test")
+    client.force_login(operator)
+    context = browser.new_context(
+        viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True
+    )
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + "/admin/")
+        page.get_by_role("button", name="منو", exact=True).tap()
+        search = page.locator("#nav-sidebar .panel-search-trigger")
+        expect(search).to_be_visible()
+        expect(page.locator("#nav-sidebar .panel-key-hint")).to_be_hidden()
+        search.tap()
+        expect(page.locator("#search-input-command")).to_be_visible()
+        for hint in page.locator(".panel-key-hint").all():
+            expect(hint).to_be_hidden()
+        page.locator("#search-input-command").fill("Claude")
+        expect(page.locator("#command-results-note")).to_contain_text("نتیجه")
+    finally:
+        context.close()
+
+    desk = open_page_with_keys(browser, live_server, client)
+    expect(desk.locator("#nav-sidebar .panel-key-hint")).to_be_visible()
+    desk.context.close()
+
+
+def open_page_with_keys(browser, live_server, client):
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    page.goto(live_server.url + "/admin/")
+    return page
+
+
+def test_enter_in_the_search_opens_the_first_result(open_panel, product):
+    """A whole number or name and Enter did nothing until an arrow key had marked a row."""
+    page = open_panel("/admin/")
+    page.keyboard.press("Control+k")
+    search = page.locator("#search-input-command")
+    search.fill("Claude")
+    first = page.locator("#command-results-list a").first
+    expect(first).to_be_visible()
+    wanted = first.get_attribute("href")
+    assert wanted == reverse("admin:catalog_product_change", args=[product.pk])
+    # What stands there answers an older question: Enter must not open it.
+    page.route("**/admin/search/**", lambda route: None)
+    search.fill("Claude Pro یک")
+    search.press("Enter")
+    assert page.url.endswith("/admin/")
+    page.unroute("**/admin/search/**")
+    search.fill("Claude")
+    page.wait_for_function(
+        "document.querySelector('#command-results-list')?.dataset.term === 'Claude'"
+    )
+    search.press("Enter")
+    page.wait_for_url(f"**{wanted}")
+
+
+def test_a_window_that_narrows_leaves_the_focus_where_the_operator_types(open_panel):
+    """A tablet turned upright opened and shut the drawer in one breath, and the focus went to
+    the menu button."""
+    page = open_panel("/admin/orders/order/", 1440)
+    page.locator("#searchbar").focus()
+    page.set_viewport_size({"width": 900, "height": 1200})
+    expect(page.locator("#nav-sidebar")).to_be_hidden()
+    page.wait_for_timeout(400)
+    expect(page.locator("#searchbar")).to_be_focused()
+    page.locator(".panel-menu-toggle").click()
+    expect(page.locator(".panel-drawer-close")).to_be_focused()
+    page.set_viewport_size({"width": 1440, "height": 800})
+    expect(page.locator("#main")).not_to_have_attribute("inert", "")
+    expect(page.locator(".panel-scrim")).to_be_hidden()

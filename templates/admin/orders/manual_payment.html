@@ -1,28 +1,26 @@
-{% extends "admin/base_site.html" %}
-{% load i18n fa %}
-{% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
-{% block content %}
-<section class="order-history" aria-labelledby="manual-payment-title">
-  <header><h2 id="manual-payment-title">{{ title }} · {% translate "سفارش" %} {{ order.order_number|panel_digits }}</h2></header>
+{% extends "admin/orders/_page.html" %}{% load i18n fa %}
+{% block extrahead %}{{ block.super }}{{ form.media }}{% endblock %}
+{% block page %}
+<section class="order-now order-now--plain" aria-labelledby="manual-payment-title"{% if request.method == "POST" %} data-posted{% endif %}>
+  <h2 id="manual-payment-title">{{ title }}</h2>
   {% if refund_transfer %}
-  {% if has_refunds or form.is_bound %}<p>{% translate "اول مبلغ را از حساب بانکی واریز کنید، بعد مشخصات واریز را اینجا ثبت کنید. اطلاعات ثبت‌شده را نمی‌توان تغییر داد." %}</p>{% endif %}
+  {% if has_refunds or form.is_bound %}<p class="order-now__text">{% translate "اول مبلغ را از حساب بانکی واریز کنید، بعد مشخصات واریز را اینجا ثبت کنید. اطلاعات ثبت‌شده را نمی‌توان تغییر داد." %}</p>{% endif %}
   {% else %}
-  <p>{% translate "جمع نهایی سفارش" %}: {{ order.total_amount|panel_toman }}</p>
-  {% if not unpayable %}<p>{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>
-<p>{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}</p>{% endif %}
+  <p class="order-money-due">{% translate "جمع نهایی سفارش" %}: <strong>{{ order.total_amount|panel_toman }}</strong></p>
+  {% if not unpayable %}<p class="order-now__text">{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}
+{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}</p>{% endif %}
   {% endif %}
-  {% if unpayable %}<p role="status">{{ unpayable }}</p>
+  {% if unpayable %}<p role="status" class="order-now__text">{{ unpayable }}</p>
   {% elif not refund_transfer or has_refunds or form.is_bound %}
-  <form method="post" class="order-payment-form" novalidate>
-    {% csrf_token %}
-    {% if form.errors %}<div role="alert" class="delivery-error">{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
+  <form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
+    {% csrf_token %}{% include "admin/orders/_back.html" %}
+    {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
     {% for field in form %}
-      {% if field.name == 'refund_ids' %}<fieldset><legend>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
-      {% else %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endif %}
+      {% if field.name == 'refund_ids' %}<fieldset><legend data-required>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
+      {% else %}<div><label for="{{ field.id_for_label }}" data-required>{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endif %}
     {% endfor %}
     <button type="submit" class="order-input-action order-input-primary">{{ title }}</button>
   </form>
-  {% else %}<p>{% translate "بازپرداختی در انتظار واریز نیست." %}</p>{% endif %}
-  <a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "بازگشت به سفارش" %}</a>
+  {% else %}<p class="order-now__text">{% translate "بازپرداختی در انتظار واریز نیست." %}</p>{% endif %}
 </section>
 {% endblock %}

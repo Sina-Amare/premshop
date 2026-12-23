@@ -8,7 +8,7 @@ import datetime
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from playwright.sync_api import expect
 
@@ -20,6 +20,29 @@ pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 def _detail_url(key: str = "primary") -> str:
     return reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": key})
+
+
+def _offer(page, name: str):
+    """The row of one offer, by a part of its name."""
+    return page.locator("article.offer").filter(has=page.locator(".offer__name", has_text=name))
+
+
+def _open(offer):
+    """Opens an offer's panel in its row and gives the panel back."""
+    offer.locator(".offer__name a").click()
+    panel = offer.locator("[data-offer-panel]")
+    expect(panel).to_be_visible()
+    return panel
+
+
+def _names(page) -> list[str]:
+    # Not the inner text: rows below the fold are not laid out until they are scrolled to.
+    return page.locator("article.offer .offer__name").all_text_contents()
+
+
+def _open_rate(page) -> None:
+    page.locator(".supply-rate > summary").click()
+    expect(page.locator("#supplier-usdt-rate")).to_be_visible()
 
 
 def _seed_snapshot(*, rate: Decimal | None = None) -> SupplierSnapshot:
@@ -94,10 +117,10 @@ def test_directory_opens_supplier_catalog_and_escapes_hostile_profile_text(open_
 
     page = open_panel(reverse("admin:catalog_product_supplier"))
     assert page.evaluate("window.__xss") is None
-    card = page.locator("article.supplier-dir-card").first
-    expect(card).to_contain_text("<script>window.__xss=9</script> Bot One")
-    expect(card).to_contain_text("@example_supplier_bot")
-    card.locator("a.supplier-btn--primary").click()
+    row = page.locator("tr[data-dir-row]").first
+    expect(row).to_contain_text("<script>window.__xss=9</script> Bot One")
+    expect(row).to_contain_text("@example_supplier_bot")
+    row.locator(".supply-table__action a.supplier-btn").click()
     page.wait_for_load_state("load")
     assert _detail_url() in page.url
     assert page.evaluate("window.__xss") is None
@@ -109,21 +132,34 @@ def test_hostile_supplier_text_cannot_execute_script_in_real_unfold_shell(open_p
     page = open_panel(_detail_url())
 
     assert page.evaluate("window.__xss") is None
-    # Expand the hostile item's details and confirm literal text renders without executing.
-    hostile_row = page.locator("article.supplier-item", has_text="hostile-item")
-    expect(hostile_row).to_be_visible()
-    hostile_row.locator("details.supplier-details summary").click()
-    expect(hostile_row.locator(".supplier-desc")).to_contain_text("<script>window.__xss=4</script>")
+    # Open the hostile offer's panel and confirm literal text renders without executing.
+    hostile = _offer(page, "hostile-item")
+    expect(hostile.locator(".offer__name")).to_contain_text("<script>window.__xss=2</script>")
+    panel = _open(hostile)
+    expect(panel.locator(".offer-panel__description")).to_contain_text(
+        "<script>window.__xss=4</script>"
+    )
+    expect(panel.locator("code.supplier-id")).to_have_text('<img src=x onerror="window.__xss=1">')
+    assert page.evaluate("window.__xss") is None
+
+    # The same text on the offer's own page, where its name is the heading and the tab's title.
+    page.goto(hostile.locator(".offer__name a").evaluate("(a) => a.href"))
+    expect(page.locator("#offer-page-title")).to_contain_text("<script>window.__xss=2</script>")
+    assert "<script>window.__xss=2</script> hostile-item" in page.title()
     assert page.evaluate("window.__xss") is None
 
 
 def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     _seed_snapshot(rate=None)
     page = open_panel(_detail_url())
+    _open_rate(page)
 
     rate_input = page.locator("#supplier-usdt-rate")
     est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
     est_01 = page.locator('[data-supplier-estimate][data-usd-price="0.01"]')
+    # Without a rate the rows say nothing, and the rate's own control asks for it.
+    expect(est_29).to_be_hidden()
+    expect(page.locator(".supply-rate > summary")).to_contain_text("ثبت نشده")
 
     # Typing 50 verifies exact $0.29 * 50 = 15 (not 14 from binary float drift).
     rate_input.fill("50")
@@ -134,13 +170,16 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     expect(est_01).to_have_text("۰ تومان")
     assert "رایگان" not in est_01.inner_text()
 
-    # Malformed grouping (1,5) and internal spaces (1 5) must both be rejected.
+    # Malformed grouping (1,5) and internal spaces (1 5) must both be rejected: the field
+    # says so, and no row keeps an estimate from the rate before.
     for bad_input in ("1,5", "1 5"):
         rate_input.fill(bad_input)
         expect(rate_input).to_have_attribute("aria-invalid", "true")
-        assert "۴" not in est_29.inner_text()
+        expect(page.locator("[data-rate-status]")).to_contain_text("به تومان و بدون اعشار")
+        expect(est_29).to_be_hidden()
 
-    # Submitting an invalid rate shows the server error; correcting it clears that notice and restores helper text.
+    # Submitting an invalid rate shows the server error beside the open field; correcting it
+    # clears that notice and restores helper text.
     page.locator('button[name="action"][value="save_rate"]').click()
     page.wait_for_load_state("load")
     server_err = page.locator("[data-rate-server-error]")
@@ -149,7 +188,7 @@ def test_live_bigint_toman_parity_and_malformed_rate_handling(open_panel):
     est_29 = page.locator('[data-supplier-estimate][data-usd-price="0.29"]')
     rate_input.fill("۵۰")
     expect(server_err).to_be_hidden()
-    expect(page.locator("[data-rate-status]")).not_to_contain_text("فقط با عدد صحیح")
+    expect(page.locator("[data-rate-status]")).not_to_contain_text("به تومان و بدون اعشار")
     expect(est_29).to_have_text("۱۵ تومان")
     page.locator('button[name="action"][value="save_rate"]').click()
     page.wait_for_load_state("load")
@@ -176,10 +215,9 @@ def test_responsive_layout_has_no_horizontal_overflow_and_meets_touch_floor(
     if dark:
         page.evaluate("() => document.documentElement.classList.add('dark')")
 
-    first_details = page.locator("details.supplier-details").first
-    summary = first_details.locator("summary")
-    summary.click()
-    expect(first_details.locator("code.supplier-id")).to_be_visible()
+    # The first offer's description holds one long unbroken address.
+    panel = _open(_offer(page, "ChatGPT Plus 1 Month"))
+    expect(panel.locator("code.supplier-id")).to_be_visible()
 
     overflow = page.evaluate(
         "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -187,17 +225,25 @@ def test_responsive_layout_has_no_horizontal_overflow_and_meets_touch_floor(
     assert overflow <= 1, f"horizontal overflow of {overflow}px at width={width}, dark={dark}"
 
     if width <= 390:
+        # A phone keeps the rate behind «ابزارها».
+        page.locator(".supply-tools > summary").click()
         for selector in (
-            ".supplier-section-pill",
-            "details.supplier-details > summary",
-            "[data-supplier-copy]",
+            "#supplier-q",
+            "#supplier-section",
+            ".supply-tools > summary",
+            ".supply-rate > summary",
+            ".offer-more > summary",
+            ".offer__connect",
+            "[data-plan-search] input[type=search]",
+            "[data-plan-search] button",
+            "[data-offer-close]",
         ):
             loc = page.locator(selector).first
-            if loc.is_visible():
-                box = loc.bounding_box()
-                assert (
-                    box is not None and box["height"] >= 44
-                ), f"{selector} height {box} below 44px floor at width={width}"
+            expect(loc).to_be_visible()
+            box = loc.bounding_box()
+            assert (
+                box is not None and box["height"] >= 44
+            ), f"{selector} height {box} below 44px floor at width={width}"
 
 
 def test_lan_http_without_clipboard_hides_copy_button_and_keeps_manual_id_selection(
@@ -223,11 +269,11 @@ def test_lan_http_without_clipboard_hides_copy_button_and_keeps_manual_id_select
         page = context.new_page()
         page.goto(live_server.url + _detail_url())
 
-        first_details = page.locator("details.supplier-details").first
-        first_details.locator("summary").click()
-        code = first_details.locator("code.supplier-id")
+        panel = _open(_offer(page, "ChatGPT Plus 1 Month"))
+        code = panel.locator("code.supplier-id")
         expect(code).to_be_visible()
-        expect(first_details.locator("[data-supplier-copy]")).to_be_hidden()
+        expect(panel.locator("[data-supplier-copy]")).to_be_hidden()
+        expect(panel.locator("[data-supplier-copy-summary]")).to_be_hidden()
 
         # Verify manual selection selects the full ID cleanly.
         selected = code.evaluate("""(el) => {
@@ -257,7 +303,7 @@ def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
     snap.save(update_fields=["last_attempted_at", "last_error_code", "last_error_at"])
 
     page = open_panel(_detail_url())
-    refresh_btn = page.locator('form.supplier-refresh-form button[value="refresh"]')
+    refresh_btn = page.locator('.supplier-profile > form button[value="refresh"]')
     confirm_btn = page.locator('form.supplier-drop-confirm button[value="refresh"]')
     expect(refresh_btn).to_be_disabled()
     expect(confirm_btn).to_be_disabled()
@@ -267,54 +313,68 @@ def test_cooldown_and_drop_confirm_buttons_unlock_automatically_without_reload(
     expect(confirm_btn).to_be_enabled(timeout=4500)
 
 
-def test_instant_client_filtering_sorting_and_section_switching_without_page_reload(open_panel):
+def test_filtering_sorting_and_sections_answer_from_the_server_without_a_page_reload(open_panel):
     _seed_snapshot(rate=Decimal("90000"))
     page = open_panel(_detail_url())
     page.evaluate("() => { window.__noReloadToken = 42; }")
+    offers = page.locator("article.offer")
+    status = page.locator(".offer-results__count")
+    expect(offers).to_have_count(3)
 
-    # Section pill click filters immediately without reloading the document.
-    page.locator('[data-section-pill="ai_api_credits"]').click()
-    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
-    expect(page.locator("article.supplier-item:visible")).to_contain_text("Claude API")
+    # Choosing a section filters at once and puts the section in the address.
+    page.locator("#supplier-section").select_option("ai_api_credits")
+    expect(offers).to_have_count(1)
+    expect(offers).to_contain_text("Claude API")
     assert page.evaluate("window.__noReloadToken") == 42
     assert "section=ai_api_credits" in page.url
 
-    # Return to all sections and live-search as user types.
-    page.locator('[data-section-pill="all"]').click()
-    expect(page.locator("article.supplier-item:visible")).to_have_count(3)
+    # Return to all sections and search while typing.
+    page.locator("#supplier-section").select_option("all")
+    expect(offers).to_have_count(3)
     page.locator("#supplier-q").fill("hostile")
-    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
-    expect(page.locator("article.supplier-item:visible")).to_contain_text("hostile-item")
+    expect(offers).to_have_count(1)
+    expect(offers).to_contain_text("hostile-item")
+    assert "q=hostile" in page.url and "section=" not in page.url
     assert page.evaluate("window.__noReloadToken") == 42
 
-    # Warranty 28+ filter works instantly and includes conditional 28D offers.
+    # Warranty 28+ includes conditional 28D offers, and the closed filters count what is used.
     page.locator("#supplier-q").fill("")
+    expect(offers).to_have_count(3)
+    page.locator(".offer-more > summary").click()
     page.locator("#supplier-warranty").select_option("days_28_plus")
-    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
-    expect(page.locator("article.supplier-item:visible")).to_contain_text("ChatGPT Plus")
+    expect(offers).to_have_count(1)
+    expect(offers).to_contain_text("ChatGPT Plus")
+    expect(page.locator("[data-extra-count-label]")).to_have_text("۱")
     assert page.evaluate("window.__noReloadToken") == 42
 
-    # Reset clears all active filters without a page reload.
-    page.locator("[data-supplier-reset]").first.click()
-    expect(page.locator("article.supplier-item:visible")).to_have_count(3)
+    # Each filter in use can be taken off, and the control it came from follows.
+    page.locator(".offer-chip").first.click()
+    expect(offers).to_have_count(3)
+    expect(page.locator("#supplier-warranty")).to_have_value("all")
+    expect(page.locator("[data-extra-count-label]")).to_be_hidden()
+    assert page.url.endswith(_detail_url())
     assert page.evaluate("window.__noReloadToken") == 42
 
-    # Polite live status region announces match and zero-match updates while focus stays on search.
-    status = page.locator("[data-supplier-results-count]")
-    expect(status).to_have_attribute("role", "status")
-    expect(status).to_have_attribute("aria-live", "polite")
+    # A live region announces match and zero-match updates while focus stays on search.
+    announced = page.locator("[data-offer-announce]")
+    expect(announced).to_have_attribute("role", "status")
     search = page.locator("#supplier-q")
     search.focus()
     search.fill("zzz-no-match")
-    expect(page.locator("article.supplier-item:visible")).to_have_count(0)
-    expect(page.locator("[data-supplier-empty-filter]")).to_be_visible()
+    expect(offers).to_have_count(0)
+    expect(page.locator(".supply-empty")).to_be_visible()
     expect(status).to_contain_text("۰")
-    assert (
-        page.evaluate("() => document.activeElement && document.activeElement.id") == "supplier-q"
-    )
+    expect(announced).to_contain_text("۰")
+    expect(search).to_be_focused()
+
+    # The way out of an empty list is one press away, in the list itself.
+    page.locator(".supply-empty a").click()
+    expect(offers).to_have_count(3)
+    expect(search).to_have_value("")
+    assert page.evaluate("window.__noReloadToken") == 42
 
 
-def test_instant_search_and_name_sort_match_server_reload_on_unicode_folding(open_panel):
+def test_live_search_and_name_sort_match_a_reload_on_unicode_folding(open_panel):
     SupplierSnapshot.objects.create(
         key="primary",
         display_name="Unicode Parity Bot",
@@ -323,88 +383,65 @@ def test_instant_search_and_name_sort_match_server_reload_on_unicode_folding(ope
         fetched_at=timezone.now(),
         items=[
             {
-                "product_id": "u-strasz",
-                "source_index": 0,
-                "name": "Strasz Plan",
-                "description": "Item A",
+                "product_id": product_id,
+                "source_index": index,
+                "name": name,
+                "description": "",
                 "product_type": "account",
-                "price_amount": "5",
+                "price_amount": price,
                 "price_currency": "USD",
                 "stock_status": "in_stock",
                 "available": 2,
                 "sold": 1,
                 "promotions": [],
                 "purchase_requirements": {},
-            },
-            {
-                "product_id": "u-strasse",
-                "source_index": 1,
-                "name": "Stra\u00dfe Plan",
-                "description": "Item B",
-                "product_type": "account",
-                "price_amount": "6",
-                "price_currency": "USD",
-                "stock_status": "in_stock",
-                "available": 2,
-                "sold": 1,
-                "promotions": [],
-                "purchase_requirements": {},
-            },
+            }
+            for index, (product_id, name, price) in enumerate(
+                [("u-strasz", "Strasz Plan", "5"), ("u-strasse", "Stra\u00dfe Plan", "6")]
+            )
         ],
     )
     page = open_panel(_detail_url())
+    offers = page.locator("article.offer")
 
     # Searching "strasse" must match "Straße" both live AND after reloading the synced URL.
     page.locator("#supplier-q").fill("strasse")
-    expect(page.locator("article.supplier-item:visible")).to_have_count(1)
-    live_ids = page.locator("article.supplier-item:visible").evaluate_all(
-        "(els) => els.map((e) => e.dataset.id)"
-    )
-    assert live_ids == ["u-strasse"]
-
+    expect(offers).to_have_count(1)
+    assert _names(page) == ["Stra\u00dfe Plan"]
     page.reload(wait_until="load")
-    reloaded_ids = page.locator("article.supplier-item:visible").evaluate_all(
-        "(els) => els.map((e) => e.dataset.id)"
-    )
-    assert reloaded_ids == live_ids
+    assert _names(page) == ["Stra\u00dfe Plan"]
+    expect(page.locator("#supplier-q")).to_have_value("strasse")
 
-    # Name sort order must agree between instant JS and server reload.
+    # Name sort order must agree between the live answer and a reload.
     page = open_panel(_detail_url())
     page.locator("#supplier-sort").select_option("name")
-    live_order = page.locator("article.supplier-item:visible").evaluate_all(
-        "(els) => els.map((e) => e.dataset.id)"
-    )
-    assert live_order == ["u-strasse", "u-strasz"]
-
+    expect(page.locator("article.offer").first).to_contain_text("Stra\u00dfe Plan")
+    assert _names(page) == ["Stra\u00dfe Plan", "Strasz Plan"]
     page.reload(wait_until="load")
-    reloaded_order = page.locator("article.supplier-item:visible").evaluate_all(
-        "(els) => els.map((e) => e.dataset.id)"
-    )
-    assert reloaded_order == live_order
+    assert _names(page) == ["Stra\u00dfe Plan", "Strasz Plan"]
 
 
-def test_filtered_deep_link_does_not_auto_navigate_on_keyboard_select(open_panel):
+def test_a_keyboard_choice_on_a_filtered_link_keeps_the_page_the_focus_and_the_draft(open_panel):
     _seed_snapshot(rate=Decimal("90000"))
-    page = open_panel(f"{_detail_url()}?section=chatgpt")
+    page = open_panel(f"{_detail_url()}?section=chatgpt&stock=in_stock")
     page.evaluate("() => { window.__deepLinkMarker = 77; }")
 
-    # Typing draft search text and using ArrowDown on a select must NOT navigate away.
-    page.locator("#supplier-q").fill("draft")
+    # The arrow answers at once with the search still being typed: nothing typed is lost, the
+    # page is not left, and the list box keeps the focus for the next arrow.
+    page.locator("#supplier-q").fill("plus")
+    page.locator(".offer-more > summary").click()
     stock_select = page.locator("#supplier-stock")
     stock_select.focus()
     stock_select.press("ArrowDown")
-    page.wait_for_timeout(150)
+    page.wait_for_url("**stock=manual**")
     assert page.evaluate("window.__deepLinkMarker") == 77
-    assert (
-        page.evaluate("() => document.activeElement && document.activeElement.id")
-        == "supplier-stock"
-    )
-
-    # Submitting via the explicit Apply Filters button navigates cleanly.
-    page.locator("button.supplier-filter-submit").click()
-    page.wait_for_load_state("load")
-    assert "q=draft" in page.url
-    assert "stock=" in page.url
+    expect(stock_select).to_be_focused()
+    assert "q=plus" in page.url and "section=chatgpt" in page.url
+    stock_select.press("ArrowUp")
+    page.wait_for_url("**stock=in_stock**")
+    expect(page.locator("article.offer")).to_have_count(1)
+    expect(stock_select).to_be_focused()
+    assert page.evaluate("window.__deepLinkMarker") == 77
 
 
 def test_english_drop_confirmation_warning_has_no_overflow_at_320px(browser, live_server, settings):
@@ -440,13 +477,11 @@ def test_english_drop_confirmation_warning_has_no_overflow_at_320px(browser, liv
         context.close()
 
 
-def test_long_search_clamps_by_unicode_code_points_matching_server_reload(
+def test_long_search_clamps_by_unicode_code_points_live_and_after_a_reload(
     live_server,
     browser,
 ):
-    """Queries over 120 code points clamp identically in Chromium and Django before reload."""
-    from urllib.parse import parse_qs, urlparse
-
+    """A search over 120 code points finds the same offers while typing and after a reload."""
     from django.test import Client
 
     from apps.accounts.models import User
@@ -462,9 +497,9 @@ def test_long_search_clamps_by_unicode_code_points_matching_server_reload(
         fetched_at=timezone.now(),
         items=[
             {
-                "product_id": "long-ascii",
-                "source_index": 0,
-                "name": f"Plan {ascii_120}",
+                "product_id": product_id,
+                "source_index": index,
+                "name": f"Plan {name}",
                 "description": "",
                 "product_type": "account",
                 "price_amount": "5.00",
@@ -474,21 +509,10 @@ def test_long_search_clamps_by_unicode_code_points_matching_server_reload(
                 "sold": 1,
                 "promotions": [],
                 "purchase_requirements": {},
-            },
-            {
-                "product_id": "long-astral",
-                "source_index": 1,
-                "name": f"Plan {astral_120}",
-                "description": "",
-                "product_type": "account",
-                "price_amount": "6.00",
-                "price_currency": "USD",
-                "stock_status": "in_stock",
-                "available": 2,
-                "sold": 1,
-                "promotions": [],
-                "purchase_requirements": {},
-            },
+            }
+            for index, (product_id, name) in enumerate(
+                [("long-ascii", ascii_120), ("long-astral", astral_120)]
+            )
         ],
     )
     operator = User.objects.create_superuser("operator-longq@example.test")
@@ -499,38 +523,22 @@ def test_long_search_clamps_by_unicode_code_points_matching_server_reload(
     try:
         context.add_cookies(browser_cookies(client, live_server.url))
         page = context.new_page()
-        page.goto(live_server.url + _detail_url())
-
-        # 121-char ASCII query: trailing 'z' must be dropped before matching and URL sync.
-        page.fill("#supplier-q", ascii_120 + "z")
-        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
-        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_hidden()
-        assert parse_qs(urlparse(page.url).query).get("q") == [ascii_120]
-
-        page.reload()
-        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
-        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_hidden()
-
-        # 121-codepoint query containing a non-BMP emoji (122 UTF-16 units) must keep all
-        # 120 code points intact, including the emoji at index 119.
-        page.goto(live_server.url + _detail_url())
-        page.fill("#supplier-q", astral_120 + "z")
-        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_visible()
-        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_hidden()
-        assert parse_qs(urlparse(page.url).query).get("q") == [astral_120]
-
-        page.reload()
-        expect(page.locator('article.supplier-item[data-id="long-astral"]')).to_be_visible()
-        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_hidden()
-
-        # Trailing spaces exposed after clamping at 120 code points are trimmed identically.
-        padded_118 = ("a" * 118) + (" " * 10) + "z"
-        page.goto(live_server.url + _detail_url())
-        page.fill("#supplier-q", padded_118)
-        assert parse_qs(urlparse(page.url).query).get("q") == ["a" * 118]
-        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
-        page.reload()
-        expect(page.locator('article.supplier-item[data-id="long-ascii"]')).to_be_visible()
+        for typed, found, kept in (
+            # The 121st character is dropped before matching.
+            (ascii_120 + "z", ascii_120, ascii_120),
+            # An emoji is two UTF-16 units and one code point, so all 120 points survive.
+            (astral_120 + "z", astral_120, astral_120),
+            # Spaces left at the end by the cut are trimmed.
+            (("a" * 118) + (" " * 10) + "z", ascii_120, "a" * 118),
+        ):
+            page.goto(live_server.url + _detail_url())
+            expect(page.locator("article.offer")).to_have_count(2)
+            page.fill("#supplier-q", typed)
+            expect(page.locator("article.offer")).to_have_count(1)
+            assert _names(page) == [f"Plan {found}"]
+            page.reload()
+            assert _names(page) == [f"Plan {found}"]
+            expect(page.locator("#supplier-q")).to_have_value(kept)
     finally:
         context.close()
 
@@ -635,20 +643,23 @@ def test_multi_supplier_offers_and_changes_responsive(
         page = context.new_page()
 
         page.goto(live_server.url + reverse("admin:catalog_product_supplier_offers"))
-        rows = page.locator("article.supplier-item")
+        rows = page.locator("article.offer")
         expect(rows).to_have_count(3)
-        # Fresh $5 must outrank unverified $3, and VND-only must not carry a Toman estimate node.
-        titles = rows.locator("h3.supplier-item__name").all_inner_texts()
-        assert titles == [
+        # A list nobody searched starts with what sells; a search starts with the cheapest that
+        # can be trusted. Fresh $5 must outrank unverified $3, and VND-only must not carry a
+        # Toman estimate node.
+        page.locator("#supplier-sort").select_option("cheapest_available")
+        page.wait_for_url("**sort=cheapest_available**")
+        assert _names(page) == [
             "ChatGPT Fresh Offer",
             "ChatGPT Unverified Offer",
             "ChatGPT Local Offer",
         ]
         assert rows.nth(2).locator("[data-supplier-estimate]").count() == 0
         expected_unverified = (
-            "Unverified (last refresh failed)"
+            "Not confirmed (the last refresh failed)"
             if lang == "en"
-            else "تأییدنشده (خطای آخرین بروزرسانی)"
+            else "تأییدنشده (خطای آخرین به‌روزرسانی)"
         )
         expect(rows.nth(1)).to_contain_text(expected_unverified)
         overflow_offers = page.evaluate(
@@ -657,20 +668,21 @@ def test_multi_supplier_offers_and_changes_responsive(
         assert overflow_offers <= 1, f"offers overflow {overflow_offers}px ({width}, {lang})"
 
         page.goto(live_server.url + reverse("admin:catalog_product_supplier_changes"))
-        expect(page.locator("article.supplier-change-row")).to_have_count(1)
+        expect(page.locator("li.change-row")).to_have_count(1)
         overflow_changes = page.evaluate(
             "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
         )
         assert overflow_changes <= 1, f"changes overflow {overflow_changes}px ({width}, {lang})"
         if width <= 390:
-            box = page.locator(".supplier-tab").first.bounding_box()
-            assert box is not None and box["height"] >= 44
+            for control in ("#changes-q", "#changes-kind", ".offer-toolbar .supplier-btn"):
+                box = page.locator(control).first.bounding_box()
+                assert box is not None and box["height"] >= 44, control
     finally:
         context.close()
 
 
-def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_panel, monkeypatch):
-    from apps.catalog import supplier_admin
+def test_live_and_paginated_sort_parity_across_nfc_names_and_sections(open_panel, monkeypatch):
+    from apps.catalog import supplier_offers_admin
     from apps.catalog.models import SupplierItem
 
     now = timezone.now()
@@ -682,33 +694,26 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
         fetched_at=now,
         items_synced_at=now,
     )
-    rows = [
-        ("nfd-first", 0, "ChatGPT Cafe\u0301", "9.00", "chatgpt"),
-        ("nfc-second", 1, "ChatGPT Caf\u00e9", "2.00", "chatgpt"),
-        ("turkish-dot-i", 2, "\u0130stanbul Claude", "5.00", "claude"),
-        ("accent-e", 3, "\u00c9clair Claude", "4.00", "claude"),
-        (
-            "greek-upper",
-            4,
-            "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3 Tool",
-            "1.00",
-            "other",
-        ),
-        (
-            "greek-final",
-            5,
-            "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c2 Tool",
-            "3.00",
-            "other",
-        ),
-    ]
-    for pid, idx, name, price, sec in rows:
+    cafe_nfd, cafe_nfc = "ChatGPT Cafe\u0301", "ChatGPT Caf\u00e9"
+    istanbul, eclair = "\u0130stanbul Claude", "\u00c9clair Claude"
+    greek_upper = "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3 Tool"
+    greek_final = "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c2 Tool"
+    for idx, (name, price, sec) in enumerate(
+        [
+            (cafe_nfd, "9.00", "chatgpt"),
+            (cafe_nfc, "2.00", "chatgpt"),
+            (istanbul, "5.00", "claude"),
+            (eclair, "4.00", "claude"),
+            (greek_upper, "1.00", "other"),
+            (greek_final, "3.00", "other"),
+        ]
+    ):
         SupplierItem.objects.create(
             supplier=snap,
-            product_id=pid,
+            product_id=f"parity-{idx}",
             source_index=idx,
             name=name,
-            search_text=f"{name.lower()} {pid}",
+            search_text=f"{name.lower()} parity-{idx}",
             product_type="account",
             price_amount=Decimal(price),
             price_currency="USD",
@@ -718,55 +723,37 @@ def test_instant_and_paginated_sort_parity_across_nfc_names_and_sections(open_pa
             section_key=sec,
         )
 
-    # 1. Instant mode: check NFC, Turkish dotted I, Greek final sigma, and section price_asc order.
+    # 1. On one page: NFC, Turkish dotted I, Greek final sigma, and price order inside sections.
+    by_name = [cafe_nfd, cafe_nfc, istanbul, eclair, greek_upper, greek_final]
+    by_price = [cafe_nfc, cafe_nfd, eclair, istanbul, greek_upper, greek_final]
     page = open_panel(_detail_url())
-    page.locator("#supplier-sort").select_option("name")
-    instant_name = page.locator("article.supplier-item:visible").evaluate_all(
-        "(els) => els.map((e) => e.dataset.id)"
-    )
-    assert instant_name == [
-        "nfd-first",
-        "nfc-second",
-        "turkish-dot-i",
-        "accent-e",
-        "greek-upper",
-        "greek-final",
-    ]
+    for sort_key, expected in (("name", by_name), ("price_asc", by_price)):
+        page.locator("#supplier-sort").select_option(sort_key)
+        page.wait_for_url(f"**sort={sort_key}**")
+        expect(page.locator(".offer-results")).to_have_attribute("data-sort", sort_key)
+        assert _names(page) == expected
 
-    page.locator("#supplier-sort").select_option("price_asc")
-    instant_price = page.locator("article.supplier-item:visible").evaluate_all(
-        "(els) => els.map((e) => e.dataset.id)"
-    )
-    assert instant_price == [
-        "nfc-second",
-        "nfd-first",
-        "accent-e",
-        "turkish-dot-i",
-        "greek-upper",
-        "greek-final",
-    ]
-
-    # 2. Force server-paginated mode (PAGE_SIZE=2, INSTANT_FILTER_LIMIT=1) and verify exact
-    #    same cross-page sequence for both `name` and `price_asc`.
-    monkeypatch.setattr(supplier_admin, "INSTANT_FILTER_LIMIT", 1)
-    monkeypatch.setattr(supplier_admin, "PAGE_SIZE", 2)
-
-    for sort_key, expected in (("name", instant_name), ("price_asc", instant_price)):
-        collected: list[str] = []
-        for page_num in (1, 2, 3):
-            p = open_panel(f"{_detail_url()}?sort={sort_key}&page={page_num}")
-            collected.extend(
-                p.locator("article.supplier-item:visible").evaluate_all(
-                    "(els) => els.map((e) => e.dataset.id)"
-                )
-            )
+    # 2. On pages of two, turned without leaving the page, the sequence is the same.
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 2)
+    for sort_key, expected in (("name", by_name), ("price_asc", by_price)):
+        page = open_panel(f"{_detail_url()}?sort={sort_key}")
+        page.evaluate("() => { window.__samePage = true; }")
+        collected = _names(page)
+        for number in (2, 3):
+            page.locator('.supplier-pagination a[rel="next"]').click()
+            page.wait_for_url(f"**page={number}**")
+            expect(page.locator(".offer-results")).to_be_focused()
+            collected += _names(page)
         assert collected == expected
+        assert page.evaluate("window.__samePage")
+        # The browser's own back button turns the page back.
+        page.go_back()
+        page.wait_for_url("**page=2**")
+        expect(page.locator("article.offer").first).to_contain_text(expected[2])
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_directory_32_supplier_scale_search_status_filter_and_table_toggle(
-    open_panel, settings, width: int
-):
+def test_directory_32_supplier_scale_search_and_status_filter(open_panel, settings, width: int):
     from apps.catalog.models import SupplierItem
 
     now = timezone.now()
@@ -841,41 +828,35 @@ def test_directory_32_supplier_scale_search_status_filter_and_table_toggle(
 
     page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
     page.evaluate("() => { window.__dirToken = 99; }")
-    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(32)
-    expect(page.locator(".supplier-stat-wallet")).to_contain_text("$10.00")
-    expect(page.locator(".supplier-stat-wallet")).to_contain_text("50,000 VND")
+    rows = page.locator("tr[data-dir-row]:visible")
+    expect(rows).to_have_count(32)
+    expect(page.locator("[data-overview-wallet-total]")).to_contain_text("$10.00")
+    expect(page.locator("[data-overview-wallet-total]")).to_contain_text("50,000 VND")
 
-    overflow_cards = page.evaluate(
+    overflow = page.evaluate(
         "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
     )
-    assert overflow_cards <= 1, f"directory cards overflow {overflow_cards}px at width={width}"
+    assert overflow <= 1, f"directory overflow {overflow}px at width={width}"
+    # A failed supplier is a problem to solve, so it stands before the ones that work.
+    expect(rows.first).to_have_attribute("data-status", "attention")
 
     # Instant search filters without reloading.
     page.locator("#supplier-dir-q").fill("vendor_17")
-    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(1)
+    expect(rows).to_have_count(1)
     assert page.evaluate("window.__dirToken") == 99
 
-    # Status pill filters attention rows cleanly.
+    # A status tab filters without reloading and says so in the address.
     page.locator("#supplier-dir-q").fill("")
     page.locator('[data-dir-status="attention"]').click()
-    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(2)
-    page.locator('[data-dir-status="all"]').click()
-    expect(page.locator("article.supplier-dir-card:visible")).to_have_count(32)
+    expect(rows).to_have_count(2)
+    assert page.evaluate("window.__dirToken") == 99
+    assert "status=attention" in page.url
 
-    # Toggle to Compact Table view, check 0px page overflow, and verify localStorage persistence.
-    page.locator('[data-dir-view="table"]').click()
-    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
-    expect(page.locator("[data-dir-cards]")).to_be_hidden()
-    expect(page.locator("tr[data-dir-row]:visible")).to_have_count(32)
-    overflow_table = page.evaluate(
-        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
-    )
-    assert overflow_table <= 1, f"directory table overflow {overflow_table}px at width={width}"
-
+    # The address holds the filter, so a reload shows the same rows.
     page.reload(wait_until="load")
-    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
-    page.locator('[data-dir-view="cards"]').click()
-    expect(page.locator("[data-dir-cards]")).to_be_visible()
+    expect(rows).to_have_count(2)
+    page.locator('[data-dir-status="all"]').click()
+    expect(rows).to_have_count(32)
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -971,17 +952,34 @@ def test_offers_and_changes_searchable_picker_and_pre_pagination_filters(open_pa
     expect(picker.locator("[data-picker-option]:visible")).to_have_count(1)
     picker.locator("[data-picker-select-all]").click()
     expect(picker.locator("[data-picker-count]")).to_contain_text("۱")
+    expect(page.locator("article.offer")).to_have_count(2)
+    # The picker stays open and as it was, so a second supplier can be added.
+    expect(picker).to_have_attribute("open", "")
+    expect(picker.locator("[data-picker-option]:visible")).to_have_count(1)
 
+    page.locator(".offer-more > summary").click()
     page.locator("#supplier-currency").select_option("usd_group")
     page.locator("#supplier-min-usd").fill("4")
     page.locator("#supplier-max-usd").fill("10")
     page.locator('input[name="fresh"]').check()
-    page.locator('form.supplier-filters button[type="submit"]').click()
-    page.wait_for_load_state("load")
 
-    expect(page.locator("article.supplier-item")).to_have_count(1)
-    expect(page.locator("article.supplier-item")).to_contain_text("ChatGPT Plus Fresh")
-    expect(page.locator(".supplier-picker__selected")).to_contain_text("Picker Shop 01")
+    offers = page.locator("article.offer")
+    expect(offers).to_have_count(1)
+    expect(offers).to_contain_text("ChatGPT Plus Fresh")
+    page.wait_for_url("**fresh=1**")
+    for part in ("supplier=pick01", "currency=usd_group", "min_usd=4", "max_usd=10"):
+        assert part in page.url
+    # Every filter in use is named above the results, the supplier by its name.
+    chips = page.locator(".offer-chips")
+    expect(chips).to_contain_text("Picker Shop 01")
+    expect(chips).to_contain_text("قیمت: از ۴ دلار")
+    page.locator(".offer-chip", has_text="Picker Shop 01").click()
+    expect(picker.locator("[data-picker-count]")).to_have_text("همه")
+    page.wait_for_url(lambda url: "supplier=" not in url)
+    overflow_offers = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow_offers <= 1, f"open filters overflow {overflow_offers}px at width={width}"
 
     # Changes page also uses collapsible picker with 0px overflow.
     page = open_panel(reverse("admin:catalog_product_supplier_changes"), width=width)
@@ -1152,7 +1150,7 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
 
         banner = page.locator("[data-supplier-job-banner]")
         expect(banner).to_have_attribute("data-tone", "attention")
-        expect(banner).to_contain_text("بررسی خودکار وضعیت متوقف شد")
+        expect(banner).to_contain_text("به‌روزرسانی خودکار این صفحه متوقف شد")
         expect(retry_btn).to_be_visible()
 
         SupplierRefreshJob.objects.filter(pk=job_b.pk).update(
@@ -1383,8 +1381,9 @@ def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(op
             """)
         page.goto(page.url, wait_until="load")
 
-        usd_card = page.locator("article.supplier-item", has_text="GPT Pro | Official 1M")
-        usd_card.locator("details.supplier-details summary").click()
+        _open_rate(page)
+        usd_card = _offer(page, "GPT Pro | Official 1M")
+        _open(usd_card)
         copy_btn = usd_card.locator("[data-supplier-copy-summary]")
         expect(copy_btn).to_be_visible()
 
@@ -1396,6 +1395,8 @@ def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(op
         assert "GPT Pro | Official 1M" in copied
 
         # 2. Unsaved rate edit (120,000): copied summary must match visible ۱,۲۰۰,۰۰۰ تومان.
+        # The untouched box closed at the first press beside it; a changed one stays.
+        _open_rate(page)
         page.locator("#supplier-usdt-rate").fill("120,000")
         expect(usd_card.locator("[data-supplier-estimate]")).to_have_text("۱,۲۰۰,۰۰۰ تومان")
         copy_btn.click()
@@ -1419,8 +1420,8 @@ def test_copy_summary_matches_live_visible_estimate_across_unsaved_rate_edits(op
         assert "معتبر نیست" not in copied_invalid
 
         # 5. Non-USD item copies native VND price cleanly.
-        vnd_card = page.locator("article.supplier-item", has_text="Spotify Local VND")
-        vnd_card.locator("details.supplier-details summary").click()
+        vnd_card = _offer(page, "Spotify Local VND")
+        _open(vnd_card)
         vnd_card.locator("[data-supplier-copy-summary]").click()
         copied_vnd = page.evaluate("window.__copied.at(-1)")
         assert "120,000 VND" in copied_vnd
@@ -1520,30 +1521,30 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
 
     page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
     page.evaluate("window.__dirStayed = true")
-    # 1. Click Needs review tile to open attention filter.
-    page.locator("[data-attention-tile]").click()
-    expect(page.locator('[data-dir-status="attention"]')).to_have_attribute("aria-current", "true")
-    expect(page.locator('[data-dir-item][data-supplier-key="sup_ok"]')).to_be_hidden()
-    expect(page.locator('[data-dir-item][data-supplier-key="sup_a"]')).to_be_visible()
-    expect(page.locator('[data-dir-item][data-supplier-key="sup_b"]')).to_be_visible()
+    # 1. Open the tab of what needs review.
+    page.locator('[data-dir-status="attention"]').click()
+    expect(page.locator('[data-dir-status="attention"]')).to_have_attribute("aria-current", "page")
+    expect(page.locator('[data-dir-row][data-supplier-key="sup_ok"]')).to_be_hidden()
+    expect(page.locator('[data-dir-row][data-supplier-key="sup_a"]')).to_be_visible()
+    expect(page.locator('[data-dir-row][data-supplier-key="sup_b"]')).to_be_visible()
 
     # 2. Verify rate-limit disabled button and suspicious-drop review link.
-    rl_card = page.locator('[data-dir-item][data-supplier-key="sup_rl"]')
+    rl_card = page.locator('[data-dir-row][data-supplier-key="sup_rl"]')
     expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
-    expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text("محدودیت نرخ")
+    expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text(
+        "تعداد درخواست‌ها را محدود"
+    )
 
-    drop_card = page.locator('[data-dir-item][data-supplier-key="sup_drop"]')
+    drop_card = page.locator('[data-dir-row][data-supplier-key="sup_drop"]')
     drop_link = drop_card.locator("[data-supplier-drop-link]")
     expect(drop_link).to_be_visible()
     assert (drop_link.get_attribute("href") or "").endswith("#supplier-drop-review")
     expect(drop_card.locator("[data-supplier-retry-form]")).to_be_hidden()
 
-    # 3. Switch to Table view and verify table recovery details + retry only sup_a.
-    page.locator('[data-dir-view="table"]').click()
-    expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
+    # 3. Each failed supplier says what went wrong; retry only sup_a.
     row_a = page.locator('[data-dir-row][data-supplier-key="sup_a"]')
     row_b = page.locator('[data-dir-row][data-supplier-key="sup_b"]')
-    expect(row_a.locator("[data-supplier-retry-btn]")).to_have_text("تلاش مجدد")
+    expect(row_a.locator("[data-supplier-retry-btn]")).to_have_text("تلاش دوباره")
     expect(row_b.locator("[data-supplier-error-text]")).to_be_visible()
 
     row_a.locator("[data-supplier-retry-btn]").click()
@@ -1551,7 +1552,7 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
     expect(row_a.locator("[data-supplier-job-pill]")).to_contain_text("در صف")
     assert page.evaluate("window.__dirStayed === true"), "retrying reloaded the directory"
     expect(page.locator("[data-dir-table-wrap]")).to_be_visible()
-    expect(page.locator('[data-dir-status="attention"]')).to_have_attribute("aria-current", "true")
+    expect(page.locator('[data-dir-status="attention"]')).to_have_attribute("aria-current", "page")
 
     assert SupplierRefreshJob.objects.filter(supplier=snap_a).count() == 1
     assert SupplierRefreshJob.objects.filter(supplier=snap_b).count() == 0
@@ -1576,7 +1577,7 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
         ]
     )
 
-    expect(row_a.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+    expect(row_a.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
     # sup_b stays untouched in failure state with its original error visible.
     expect(row_b.locator("[data-supplier-error-text]")).to_be_visible()
     expect(row_b.locator("[data-supplier-job-pill]")).to_be_hidden()
@@ -1717,7 +1718,7 @@ def test_single_retry_tracks_exact_job_ignores_late_status_and_survives_bulk_fin
         page.evaluate("window.__noReload = true")
 
         # Start individual retry on solo_shop while the bulk batch is running.
-        solo_card = page.locator('[data-dir-item][data-supplier-key="solo_shop"]')
+        solo_card = page.locator('[data-dir-row][data-supplier-key="solo_shop"]')
         solo_card.locator("[data-supplier-retry-btn]").click()
         expect(solo_card.locator("[data-supplier-job-pill]")).to_be_visible()
 
@@ -1756,7 +1757,9 @@ def test_single_retry_tracks_exact_job_ignores_late_status_and_survives_bulk_fin
             ]
         )
 
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text(
+            "به‌روزرسانی انجام شد"
+        )
         assert page.evaluate("window.__noReload === true")
     finally:
         context.close()
@@ -1851,7 +1854,7 @@ def test_simultaneous_bulk_and_single_retry_completion_preserves_feedback_withou
         page.evaluate("window.__noReloadSamePoll = true")
 
         # Start individual retry on solo_same while the bulk batch is running.
-        solo_card = page.locator('[data-dir-item][data-supplier-key="solo_same"]')
+        solo_card = page.locator('[data-dir-row][data-supplier-key="solo_same"]')
         solo_card.locator("[data-supplier-retry-btn]").click()
         expect(solo_card.locator("[data-supplier-job-pill]")).to_be_visible()
 
@@ -1882,14 +1885,18 @@ def test_simultaneous_bulk_and_single_retry_completion_preserves_feedback_withou
 
         # Next status response finishes both together: ?batch= is stripped in place with no reload
         # and the single retry's completion feedback remains visible.
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text(
+            "به‌روزرسانی انجام شد"
+        )
         page.wait_for_function(
             "() => !window.location.search.includes('batch=')",
             timeout=6_000,
         )
         assert page.evaluate("window.__noReloadSamePoll === true")
         expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
-        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(solo_card.locator("[data-supplier-feedback]")).to_contain_text(
+            "به‌روزرسانی انجام شد"
+        )
     finally:
         context.close()
 
@@ -1992,16 +1999,20 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
 
         page.goto(live_server.url + reverse("admin:catalog_product_supplier"), wait_until="load")
         # 1. Rate-limited supplier unlocks after 2s and clears the stale rate-limit message.
-        rl_card = page.locator('[data-dir-item][data-supplier-key="rl_shop"]')
+        rl_card = page.locator('[data-dir-row][data-supplier-key="rl_shop"]')
         expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
-        expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text("محدودیت نرخ")
+        expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text(
+            "تعداد درخواست‌ها را محدود"
+        )
         page.clock.run_for(3_000)
         expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_enabled()
-        expect(rl_card.locator("[data-supplier-next-hint]")).not_to_contain_text("محدودیت نرخ")
+        expect(rl_card.locator("[data-supplier-next-hint]")).not_to_contain_text(
+            "تعداد درخواست‌ها را محدود"
+        )
         expect(rl_card.locator("[data-supplier-error-text]")).to_be_hidden()
 
         # 2. Idle page starts retry on wallet_shop, then 3 status polls fail -> recovery control appears.
-        w_card = page.locator('[data-dir-item][data-supplier-key="wallet_shop"]')
+        w_card = page.locator('[data-dir-row][data-supplier-key="wallet_shop"]')
         expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("$10.00")
         expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("آخرین بررسی ناموفق")
         expect(page.locator("[data-overview-wallet-total]")).to_have_text("$10.00")
@@ -2037,7 +2048,7 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
 
         fail_status["enabled"] = False
         row_recheck.click()
-        expect(w_card.locator("[data-supplier-feedback]")).to_contain_text("بروزرسانی انجام شد")
+        expect(w_card.locator("[data-supplier-feedback]")).to_contain_text("به‌روزرسانی انجام شد")
         # Must NOT have created a second refresh job.
         assert SupplierRefreshJob.objects.filter(supplier=snap_w).count() == 1
         # Wallet balance, cleared wallet error, wallet total KPI, and diff chips are all refreshed.
@@ -2050,3 +2061,143 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
         expect(w_card.locator("[data-supplier-diff-chips]")).to_contain_text("کاهش قیمت")
     finally:
         context.close()
+
+
+def _directory(open_panel, *, width: int = 1440, count: int = 4, **query):
+    now = timezone.now()
+    for number in range(count):
+        SupplierSnapshot.objects.create(
+            key=f"shop{number}",
+            display_name=f"Shop {number}",
+            handle=f"@shop_{number}",
+            notes="Answers in the evening.",
+            item_count=3,
+            fetched_at=now,
+        )
+    return open_panel(reverse("admin:catalog_product_supplier"), width=width)
+
+
+def test_saving_the_rate_leads_back_to_the_directory_as_it_is_filtered_now(open_panel):
+    page = _directory(open_panel)
+    rows = page.locator("[data-dir-row]:visible")
+    page.locator("[data-dir-search]").fill("Shop 2")
+    expect(rows).to_have_count(1)
+    _open_rate(page)
+    page.locator("#supplier-usdt-rate").fill("123000")
+    page.locator("#supplier-usdt-rate").press("Enter")
+    page.wait_for_load_state("load")
+    expect(page.locator(".supply-rate > summary")).to_contain_text("۱۲۳,۰۰۰")
+    assert "q=Shop+2" in page.url or "q=Shop%202" in page.url
+    expect(rows).to_have_count(1)
+    expect(page.locator("[data-dir-search]")).to_have_value("Shop 2")
+
+
+def test_a_phone_shows_the_suppliers_before_the_tools(open_panel):
+    page = _directory(open_panel, width=390)
+    tools = page.locator(".supply-tools")
+    first = page.locator("[data-dir-row]").first
+    places = [
+        page.locator(selector).first.bounding_box()["y"]
+        for selector in ("[data-dir-search]", ".supply-tools > summary", "[data-dir-row]")
+    ]
+    assert places == sorted(places), places
+    expect(first).to_be_in_viewport()
+    # Name, state, what it has and when it was read; the rest is one press away in the row.
+    expect(first.locator("[data-supplier-items-cell]")).to_be_visible()
+    expect(first.locator(".supplier-cell__notes")).to_be_hidden()
+    expect(first.locator(".supply-table__action")).to_be_hidden()
+    first.locator(".supplier-more > summary").click()
+    expect(first.locator(".supplier-cell__notes")).to_be_visible()
+    expect(first.locator(".supply-table__action")).to_be_visible()
+    # Nothing left the page: every tool is behind one word.
+    expect(page.locator(".supply-rate")).to_be_hidden()
+    tools.locator("> summary").click()
+    expect(page.locator(".supply-rate")).to_be_visible()
+    expect(page.locator("#supplier-add > summary")).to_be_visible()
+    page.locator("#supplier-add > summary").click()
+    expect(page.locator("#new-sup-name")).to_be_visible()
+    overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    assert page.evaluate(overflow) <= 1
+
+
+def test_a_wide_directory_needs_no_press_to_show_its_tools_and_facts(open_panel):
+    page = _directory(open_panel)
+    expect(page.locator(".supply-rate > summary")).to_be_visible()
+    expect(page.locator("#supplier-add > summary")).to_be_visible()
+    expect(page.locator(".supplier-cell__notes").first).to_be_visible()
+    expect(page.locator(".supply-tools > summary")).to_be_hidden()
+    expect(page.locator(".supplier-more > summary").first).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_a_phone_keeps_the_supplier_tools_in_reach_and_inside_the_page(
+    open_panel, width: int
+) -> None:
+    snap = _seed_snapshot(rate=Decimal("90000"))
+    snap.last_diff_summary = {"price_drops": 1, "out_of_stock": 1, "removed": 2}
+    snap.save(update_fields=["last_diff_summary"])
+    page = open_panel(_detail_url(), width=width)
+    overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    assert page.evaluate(overflow) <= 1
+    expect(page.locator("#supplier-q")).to_be_in_viewport()
+    expect(page.locator(".supply-rate")).to_be_hidden()
+    page.locator(".supply-tools > summary").click()
+    expect(page.locator(".supply-rate > summary")).to_be_visible()
+    expect(page.locator(".supplier-profile-drawer .panel-pill")).to_have_count(3)
+    page.locator(".supplier-profile-drawer > summary").first.click()
+    page.locator(".supply-rate > summary").click()
+    assert page.evaluate(overflow) <= 1
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        reverse_lazy("admin:catalog_product_supplier"),
+        reverse_lazy("admin:catalog_product_supplier_offers"),
+        reverse_lazy("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"}),
+    ],
+)
+def test_a_refused_rate_is_explained_on_a_phone_without_a_search_for_it(open_panel, url) -> None:
+    _seed_snapshot(rate=Decimal("90000"))
+    page = open_panel(str(url), width=390)
+    page.locator(".supply-tools > summary").click()
+    _open_rate(page)
+    page.locator("#supplier-usdt-rate").fill("abc")
+    page.locator("#supplier-usdt-rate").press("Enter")
+    page.wait_for_load_state("load")
+    expect(page.locator("[data-rate-server-error]")).to_be_visible()
+    expect(page.locator("#supplier-usdt-rate")).to_have_value("abc")
+    expect(page.locator("#supplier-usdt-rate")).to_be_focused()
+
+
+def test_the_filters_of_the_changes_apply_themselves_and_keep_the_focus(open_panel) -> None:
+    _directory(open_panel, count=3).close()
+    page = open_panel(reverse("admin:catalog_product_supplier_changes"))
+    kind, days = page.locator("#changes-kind"), page.locator("#changes-days")
+
+    # Chosen with the mouse: at once, and the address says only what was chosen.
+    kind.focus()
+    kind.select_option("price_drop")
+    page.wait_for_url("**/changes/?kind=price_drop")
+    expect(kind).to_be_focused()
+    expect(kind).to_have_value("price_drop")
+
+    # Stepped through with the arrows: when the list is left, not at every step.
+    page.evaluate("() => { window.__here = true; }")
+    kind.press("ArrowDown")
+    kind.press("ArrowDown")
+    assert page.evaluate("() => window.__here === true")
+    chosen = kind.input_value()
+    assert chosen != "price_drop"
+    kind.press("Tab")
+    page.wait_for_url(f"**/changes/?kind={chosen}")
+    expect(days).to_be_focused()
+
+    # Suppliers are ticked one after another and apply together when their list closes.
+    picker = page.locator("[data-supplier-picker]")
+    picker.locator("summary").click()
+    picker.get_by_role("checkbox", name="Shop 0").check()
+    picker.get_by_role("checkbox", name="Shop 2").check()
+    assert "supplier=" not in page.url
+    picker.locator("summary").click()
+    page.wait_for_url("**supplier=shop0&supplier=shop2**")

@@ -33,10 +33,10 @@ def test_order_admin_is_read_only_searchable_and_never_discloses_input(
     assert response.status_code == 200
     text = response.content.decode()
     assert "private-target@example.test" not in text and "customer_input" not in text
-    assert "سرویس نمونه" in text and "سابقه‌ی سفارش" in text
+    assert "سرویس نمونه" in text and "تاریخچه‌ی سفارش" in text
     assert 'name="_save"' not in text
     assert 'class="order-timeline"' in text
-    assert "مشخصات سفارش" in text and "مبلغ‌های سفارش" in text
+    assert "محصولات سفارش" in text and "مبلغ و پرداخت" in text
     assert buyer.email in text
     assert client.post(detail, {"total_amount": 1}).status_code == 403
     assert client.get(reverse("admin:orders_order_add")).status_code == 403
@@ -181,7 +181,7 @@ def test_the_support_match_result_is_a_toned_box_under_a_header(client, buyer, t
     )
 
     text = response.content.decode()
-    assert '<header><h1 id="support-match-title">' in text
+    assert '<h2 id="support-match-title">' in text
     assert f'class="report-result" role="status" data-tone="{tone}"' in text
 
 

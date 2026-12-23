@@ -1,7 +1,8 @@
 {% load i18n %}
 {% comment %}
 Unfold's sidebar search box. It was a <div> with a click handler: no Tab, no
-Enter. It is a button now, and it opens the same palette Ctrl+K does.
+Enter. It is a button now, and it opens the same palette Ctrl+K does. The key is not shown on
+a touch screen, and the words name what is looked for most: orders and products.
 {% endcomment %}
 
 {% if sidebar_show_search %}
@@ -10,14 +11,16 @@ Enter. It is a button now, and it opens the same palette Ctrl+K does.
             <span class="material-symbols-outlined md-18 text-base-400">manage_search</span>
 
             <span class="block grow font-medium min-w-0 overflow-hidden p-2 text-font-subtle-light truncate dark:text-font-subtle-dark">
-                {% trans 'Search apps and models...' %}
+                {% translate "جستجوی سفارش، محصول و…" %}
             </span>
 
+            <span class="panel-key-hint">
             {% if 'Macintosh' in request.META.HTTP_USER_AGENT %}
                 {% include "unfold/helpers/shortcut.html" with icon="keyboard_command_key" shortcut="k" %}
             {% else %}
                 {% include "unfold/helpers/shortcut.html" with icon="keyboard_control_key" shortcut="k" %}
             {% endif %}
+            </span>
         </button>
     </div>
 {% endif %}

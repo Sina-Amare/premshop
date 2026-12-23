@@ -58,7 +58,7 @@ def test_saved_customer_and_panel_conditions_are_readable(
                     "el => el.clientWidth >= el.parentElement.clientWidth * 0.9"
                 )
             else:
-                page.locator(".saved-product > summary").click()
+                page.locator("#saved-conditions > summary").click()
             for summary in page.locator(".saved-policy > summary").all():
                 summary.click()
             expect(page.locator(".saved-product")).to_contain_text("گارانتی ثبت‌شده")
@@ -93,7 +93,9 @@ def test_older_conditions_render_without_policy_disclosures(
             expect(page).to_have_url(live_server.url + path)
             expect(page.locator(".saved-product")).to_have_count(1)
             page.locator(
-                "#order-conditions > summary" if role == "customer" else ".saved-product > summary"
+                "#order-conditions > summary"
+                if role == "customer"
+                else "#saved-conditions > summary"
             ).click()
             assert page.locator("[data-saved-policy]").count() == 0
             assert "توضیح کامل زمان خرید" not in page.content()

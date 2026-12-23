@@ -80,7 +80,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | Search normalisation (index and query) | `catalog.search.normalize_for_search` ([ADR-0025](decisions/0025-catalog-implementation.md)) |
 | Outgoing templated email | `core.email.send_templated_email` ([ADR-0023](decisions/0023-email-templates.md)) |
 | Operator Markdown to safe HTML | `core.richtext.render_markdown` ([ADR-0027](decisions/0027-operator-text-restricted-markdown.md)) |
-| Persian/panel digits, toman and Jalali dates | `core.formatting` (`{% load fa %}`) |
+| Persian/panel digits, toman and Jalali dates | `core.formatting` (`{% load fa %}`), `core.panel_dates` |
 | Whole-toman money columns | `MoneyField()` in `apps/catalog/models.py` |
 | Customer support coordinates and site-wide promises | `core.support.details()` and `apps/catalog/promises.py` |
 
@@ -90,7 +90,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 - **Sign-in (`/login/`) and split sessions:** Unified mobile login/registration via 6-digit SMS code (300/day shop budget, per-number and per-IP limits) or queued linked-Telegram code ([ADR-0031](decisions/0031-sign-in-by-phone.md)). Codes live hashed in Redis for 10 minutes and spend atomically on delete. Staff use passwords on a separate panel session cookie scoped to the panel path; storefront requests strip any staff session ([ADR-0033](decisions/0033-panel-and-shop-sessions.md)).
 - **Cart (`/cart/`) and checkout (`/checkout/`):** Guest carts merge into account carts on `user_logged_in`, capping quantities at plan limits without holding stock. Checkout supports inline sign-in, issues a 15-minute signed quote, and places orders idempotently via `checkout_id` + `submission_digest`, locking buyer, cart, stock and discount code in one transaction (`PENDING_PAYMENT`, 24-hour expiry, one live unpaid order per buyer; refused while a holiday is open).
 - **Customer pages (`/account/`, `/account/orders/<number>/`, `/track/<token>/`):** Owner-scoped order groups, unpaid cancellation, HTML/PNG invoice, support identifier management, customer input submission, email/SMS code-gated credential reveal, warranty claims, single review submission per delivered item, same-plan renewal into the cart, and rate-limited `no-store`/`no-referrer` public tracking.
-- **Operator panel (`ADMIN_PATH`, `/admin/` in dev):** Persian RTL `django-unfold` (with an English switch using Latin digits via `panel_*` helpers): catalogue/banner/legal editors with live previews, searched order queues (unpaid, queued, waiting, claims, renewals, owed refunds, all), logged reveals, manual payment and refund recording, daily reconciliation, review moderation and the holiday switch.
+- **Operator panel (`ADMIN_PATH`, `/admin/` in dev):** Persian RTL `django-unfold` with an English switch ([ADR-0034](decisions/0034-panel-organised-by-task.md)): catalogue/banner/legal editors with previews, searched order queues (unpaid, queued, waiting, claims, renewals, owed refunds, all), logged reveals, manual payment and refund recording, daily reconciliation, review moderation and the holiday switch.
 
 ## Background jobs
 

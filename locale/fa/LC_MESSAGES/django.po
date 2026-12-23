@@ -58,7 +58,7 @@ msgid "Clear selection"
 msgstr "برداشتن انتخاب"
 
 msgid "Click here to select the objects across all pages"
-msgstr "انتخاب همه‌ی موردها در همه‌ی صفحه‌ها"
+msgstr "انتخاب همه‌ی موارد در همه‌ی صفحه‌ها"
 
 msgid "Click to cancel"
 msgstr "برای لغو کلیک کنید"
@@ -136,7 +136,7 @@ msgid "Nothing matched your search"
 msgstr "چیزی پیدا نکردیم"
 
 msgid "Objects"
-msgstr "موردها"
+msgstr "موارد"
 
 msgid "Old password"
 msgstr "رمز عبور فعلی"
@@ -385,7 +385,7 @@ msgid "Reset my password"
 msgstr "بازنشانی رمز عبور من"
 
 msgid "Select all objects on this page for an action"
-msgstr "انتخاب همه‌ی موردهای این صفحه"
+msgstr "انتخاب همه‌ی موارد این صفحه"
 
 msgid "Your password has been set.  You may go ahead and log in now."
 msgstr "رمز عبورتان ثبت شد. حالا می‌توانید وارد شوید."
@@ -495,7 +495,7 @@ msgid "The {name} “{obj}” was changed successfully."
 msgstr "تغییرات {name} «{obj}» ذخیره شد."
 
 msgid "The {name} “{obj}” was added successfully. You may edit it again below."
-msgstr "{name} «{obj}» افزوده شد."
+msgstr "{name} «{obj}» اضافه شد."
 
 msgid "The {name} “{obj}” was changed successfully. You may edit it again below."
 msgstr "تغییرات {name} «{obj}» ذخیره شد."
@@ -728,7 +728,7 @@ msgid "Successfully deleted %(count)d %(items)s."
 msgstr "%(count)d مورد از %(items)s حذف شد."
 
 msgid "Items must be selected in order to perform actions on them. No items have been changed."
-msgstr "اول موردهایی را که می‌خواهید انتخاب کنید. چیزی تغییر نکرد."
+msgstr "اول مواردی را که می‌خواهید انتخاب کنید. چیزی تغییر نکرد."
 
 msgid "No action selected."
 msgstr "کاری انتخاب نکرده‌اید."
@@ -760,3 +760,35 @@ msgstr "نظر به‌دلیل توهین یا هرزنامه پنهان شد."
 
 msgid "Review hidden for personal information or a sign-in secret."
 msgstr "نظر به‌دلیل اطلاعات شخصی یا رمز ورود پنهان شد."
+
+msgid "انقضای نشانه‌ی بروزرسانی"
+msgstr "انقضای نشانه‌ی به‌روزرسانی"
+
+msgid "بروزرسانی"
+msgstr "به‌روزرسانی"
+
+msgid "خطای پیاپی بروزرسانی تأمین‌کننده"
+msgstr "خطای پیاپی به‌روزرسانی تأمین‌کننده"
+
+msgid "درخواست بروزرسانی تأمین‌کننده"
+msgstr "درخواست به‌روزرسانی تأمین‌کننده"
+
+msgid "درخواست‌های بروزرسانی تأمین‌کننده"
+msgstr "درخواست‌های به‌روزرسانی تأمین‌کننده"
+
+msgid "رفع خطای بروزرسانی تأمین‌کننده"
+msgstr "رفع خطای به‌روزرسانی تأمین‌کننده"
+
+msgid "منشأ بروزرسانی"
+msgstr "منشأ به‌روزرسانی"
+
+msgid "نشانه‌ی بروزرسانی"
+msgstr "نشانه‌ی به‌روزرسانی"
+
+msgid "0 of %(cnt)s selected"
+msgstr "0 از %(cnt)s انتخاب شده"
+
+msgid "%(total_count)s selected"
+msgid_plural "All %(total_count)s selected"
+msgstr[0] "%(total_count)s انتخاب شده"
+msgstr[1] "هر %(total_count)s انتخاب شده"

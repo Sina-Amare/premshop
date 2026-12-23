@@ -236,7 +236,11 @@ def test_the_renewal_tab_holds_only_renewals_still_to_deliver(client, operator, 
 def expiry_offered(client, operator, item):
     client.force_login(operator)
     page = client.get(reverse("admin:orders_order_deliver", args=[item.order_id, item.pk]))
-    return page.context["form"].initial["expires_on"]
+    box = page.context["form"]["expires_on"]
+    # What the operator reads in the box, not only the date behind it.
+    shown = box.field.widget.format_value(box.value())
+    assert f'value="{shown}"' in page.content.decode()
+    return to_persian_digits(shown)
 
 
 def test_delivering_a_renewal_continues_from_the_old_end_date(client, operator, renewal):

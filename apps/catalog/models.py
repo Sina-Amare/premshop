@@ -50,7 +50,7 @@ from PIL import Image, ImageOps
 
 from apps.catalog.search import normalize_for_search
 from apps.core.content import PLACEHOLDER
-from apps.core.formatting import to_panel_digits, to_persian_digits
+from apps.core.formatting import panel_join, to_panel_digits, to_persian_digits
 
 # How close a misspelling has to be before the shop offers it as the answer.
 # Measured against every seeded product: real misspellings of a product name
@@ -1012,7 +1012,8 @@ class Product(ChecksNameTheirField, models.Model):
 
     def clean(self) -> None:
         errors: dict[str, list[Any]] = {}
-        if not self.slug:
+        # Without a name there is nothing to say about its spelling.
+        if not self.slug and self.name:
             self.slug = latin_slug(self.name)
             if not self.slug:
                 errors["slug"] = [
@@ -1094,32 +1095,38 @@ class Product(ChecksNameTheirField, models.Model):
         return problems
 
     def publish_problems(self) -> list[str]:
-        """Every reason this product may not go live, in Persian; empty when it may.
+        """Every reason this product may not go live, in Persian; empty when it may."""
+        return [message for _row, _field, message in self.publish_findings()]
+
+    def publish_findings(self) -> list[tuple[models.Model, str, str]]:
+        """Each reason with the row and the field that fixes it, so the form can link there.
 
         The rows under it are read as stored, which is what the bulk action and
-        the readiness list on the product form need. The form itself asks the
-        same questions of what the operator submitted: `clean()` above for this
-        row, the admin's inline formsets for the rows under it.
+        the steps on the product form need. The form itself asks the same
+        questions of what the operator submitted: `clean()` above for this row,
+        the admin's inline formsets for the rows under it. A missing plan belongs
+        to no field, so it names the relation, «plans».
         """
-        problems = list(self.fact_problems().values())
-        if not any(plan.is_available for plan in self.plans.all()):
-            problems.append(str(NO_AVAILABLE_PLAN))
-        # Checkout refuses a plan whose activation details nobody decided.
-        problems += [
-            gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.")
-            % {"plan": f"\u2068{plan.title}\u2069"}
-            for plan in self.plans.all()
-            if plan.is_available and plan.input_type == Plan.InputType.UNREVIEWED
+        found: list[tuple[models.Model, str, str]] = [
+            (self, field, message) for field, message in self.fact_problems().items()
         ]
-        rows = [
+        if not any(plan.is_available for plan in self.plans.all()):
+            found.append((self, "plans", str(NO_AVAILABLE_PLAN)))
+        # Checkout refuses a plan whose activation details nobody decided.
+        found += [
+            (plan, "input_type", unreviewed_input(plan))
+            for plan in self.plans.all()
+            if plan.lacks_input_decision
+        ]
+        rows: list[models.Model] = [
             self,
             *self.specs.all(),
             *self.plans.all(),
             *self.sections.all(),
             *self.questions.all(),
         ]
-        problems += [message for row in rows for _field, message in placeholders_in(row)]
-        return problems
+        found += [(row, field, message) for row in rows for field, message in placeholders_in(row)]
+        return found
 
     @property
     def delivery_display(self) -> str:
@@ -1179,6 +1186,13 @@ class Product(ChecksNameTheirField, models.Model):
 
 
 NO_AVAILABLE_PLAN = _("هیچ پلن موجودی ندارد.")
+
+
+def unreviewed_input(plan: Plan) -> str:
+    """What stops a plan from being sold: checkout refuses one nobody decided the details of."""
+    return gettext("نوع اطلاعات فعال‌سازی پلن «%(plan)s» را مشخص کنید.") % {
+        "plan": f"\u2068{plan.title}\u2069"
+    }
 
 
 def placeholders_in(row: models.Model) -> list[tuple[str, str]]:
@@ -1474,10 +1488,10 @@ class Plan(ChecksNameTheirField, PageRow):
         ]
 
     def __str__(self) -> str:
-        # «۱ ماهه، Claude Pro». The name is isolated: unisolated, a Latin name
-        # beside Persian is reordered by the bidi algorithm, and the em dash
-        # that used to stand between them read «۱ — Claude Pro ماهه».
-        return f"{self.title}، \u2068{self.product}\u2069"
+        # «Claude Pro، ۱ ماهه», the order every page of the panel names a plan in. The
+        # product's name is isolated: beside Persian the bidi algorithm moves a Latin name,
+        # and the two halves of the line change places.
+        return panel_join((f"\u2068{self.product}\u2069", self.title))
 
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
@@ -1533,6 +1547,11 @@ class Plan(ChecksNameTheirField, PageRow):
         if errors:
             raise ValidationError(errors)
 
+    @property
+    def lacks_input_decision(self) -> bool:
+        """On sale, but nobody has said what the customer hands over for it."""
+        return self.is_available and self.input_type == self.InputType.UNREVIEWED
+
     def validate_input_configuration(self) -> None:
         if (
             self.input_type
@@ -1544,8 +1563,14 @@ class Plan(ChecksNameTheirField, PageRow):
             raise ValidationError(
                 "محصول «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید. برای ادامه‌ی"
                 " خرید، آن را از سبد خرید حذف کنید.",
-                params={"plan": str(self)},
+                params={"plan": self.name_in_shop},
             )
+
+    @property
+    def name_in_shop(self) -> str:
+        """«۱ ماهه، Claude Pro», as the shop's own messages name it to a customer. The panel's
+        history held a plan this way round too (promise_history.py)."""
+        return f"{self.title}، \u2068{self.product}\u2069"
 
     @property
     def activation_input_label(self) -> str:

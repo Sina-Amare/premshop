@@ -1,0 +1,59 @@
+{% load i18n fa %}
+{% comment %}Alerts the automatic check has raised, and whether each reached Telegram.{% endcomment %}
+<details class="panel-fold" id="watch-alerts"{% if alerts_open %} open{% endif %}>
+  <summary>
+    <h2 id="watch-alerts-heading">{% translate "هشدارها" %}</h2>
+    <span class="panel-fold__state">{% if unread_alerts %}{% blocktranslate with count=unread_alerts|panel_digits %}{{ count }} بررسی‌نشده{% endblocktranslate %}{% else %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% endif %}</span>
+  </summary>
+  <div class="supply-fold__body" id="watch-alerts-list">
+    <nav class="order-queue-tabs" aria-label='{% translate "نمایش هشدارها" %}'>
+      <a href="{{ alerts_unread_url }}#watch-alerts-heading"{% if unread_only %} aria-current="page"{% endif %}>{% translate "بررسی‌نشده" %} <span>{{ unread_alerts|panel_digits }}</span></a>
+      <a href="{{ alerts_all_url }}#watch-alerts-heading"{% if not unread_only %} aria-current="page"{% endif %}>{% translate "همه" %}</a>
+    </nav>
+    {% if recent_alerts %}
+      <ul class="watch-alerts">
+        {% for entry in recent_alerts %}
+          <li>
+            <div class="watch-alerts__about">
+              <p class="watch-alerts__title" dir="auto">{{ entry.title }}</p>
+              <ul class="offer__facts">
+                <li>{{ entry.alert.created_at|panel_when }}</li>
+                {% if entry.is_urgent %}<li class="offer__fact--limit">{{ entry.severity_label }}</li>{% endif %}
+                <li>{% translate "تلگرام" %}: {{ entry.status_label }}{% if entry.alert.total_attempts > 1 %} ({% blocktranslate with count=entry.alert.total_attempts|panel_digits %}{{ count }} تلاش{% endblocktranslate %}){% endif %}</li>
+                {% if entry.alert.delivery_uncertain %}<li class="offer__fact--limit">{% translate "رسیدن پیام قبلی قطعی نیست" %}</li>{% endif %}
+                {% if entry.alert.last_error and entry.alert.last_error != "telegram_not_configured" %}<li>{% translate "کد خطا" %}: <bdi dir="ltr">{{ entry.alert.last_error }}</bdi></li>{% endif %}
+                {% if entry.alert.acknowledged_at %}<li>{% translate "بررسی‌شده" %}</li>{% endif %}
+              </ul>
+            </div>
+            <div class="watch-alerts__actions">
+              {% if entry.plan_url %}<a href="{{ entry.plan_url }}" class="supplier-link-btn">{% translate "صفحه‌ی پلن" %}</a>{% endif %}
+              {% if entry.can_retry %}
+                <form method="post" action="{{ entry.retry_url }}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ alerts_list_url }}#watch-alerts-list">
+                  <button type="submit" class="supplier-link-btn">{% translate "ارسال دوباره به تلگرام" %}</button>
+                </form>
+              {% endif %}
+              {% if not entry.alert.acknowledged_at %}
+                <form method="post" action="{{ entry.ack_url }}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ alerts_list_url }}#watch-alerts-list">
+                  <button type="submit" class="supplier-link-btn">{% translate "ثبت به‌عنوان بررسی‌شده" %}<span class="sr-only">: {{ entry.title }}</span></button>
+                </form>
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. وقتی بررسی خودکار روشن باشد، تغییر قیمت و ناموجود شدن پیشنهادهای متصل اینجا ثبت می‌شود." %}{% endif %}</p>
+    {% endif %}
+    {% if alerts_page.has_other_pages %}
+      <nav class="supplier-pagination" aria-label='{% translate "صفحه‌بندی هشدارها" %}'>
+        {% if alerts_page.has_previous %}<a class="supplier-link-btn" rel="prev" href="{{ alerts_page_base }}{{ alerts_page.previous_page_number }}#watch-alerts-heading">{% translate "صفحه‌ی قبلی" %}</a>{% endif %}
+        <span class="supplier-page-indicator">{% blocktranslate with cur=alerts_page.number|panel_digits total=alerts_page.paginator.num_pages|panel_digits %}صفحه‌ی {{ cur }} از {{ total }}{% endblocktranslate %}</span>
+        {% if alerts_page.has_next %}<a class="supplier-link-btn" rel="next" href="{{ alerts_page_base }}{{ alerts_page.next_page_number }}#watch-alerts-heading">{% translate "صفحه‌ی بعدی" %}</a>{% endif %}
+      </nav>
+    {% endif %}
+  </div>
+</details>

@@ -78,11 +78,22 @@ def test_mail_panel_states_and_private_address_search(
             quota = page.locator("[data-mail-quota]")
             tone = "error" if state in ("exhausted", "unavailable") else "warning"
             assert_panel_notice(quota, tone)
-            expect(page.get_by_text("کد بازیابی رمز عبور", exact=True).first).to_be_visible()
+            # In the row: the filter above the list offers the same words.
+            row = page.locator("#result_list tbody").first
+            expect(row.get_by_text("کد بازیابی رمز عبور", exact=True)).to_be_visible()
             expect(page.locator(".field-requested_at").first).to_contain_text(
                 format_jalali(datetime.now(UTC))
             )
-            assert page.locator(".field-status_pill").first.evaluate("el => el.clientWidth >= 140")
+            # The column of the table is as wide as its longest result; a card on a phone gives each
+            # result the width it needs, on one line and with nothing cut.
+            if width == 1440:
+                assert page.locator("td.field-status_pill").first.evaluate(
+                    "el => el.clientWidth >= 140"
+                )
+            for one in page.locator("td.field-status_pill .panel-pill").all():
+                assert one.evaluate(
+                    "el => el.scrollWidth <= el.clientWidth + 1 && el.clientHeight < 36"
+                ), one.inner_text()
             pill = page.locator('.panel-pill[data-tone="problem"]:visible').first
             assert pill.evaluate("el => getComputedStyle(el, '::before').maskImage").endswith(
                 '#panel-problem-icon")'

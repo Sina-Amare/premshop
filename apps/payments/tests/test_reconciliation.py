@@ -1,5 +1,7 @@
+import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 import time_machine
@@ -117,7 +119,7 @@ def test_the_payment_pages_name_a_staff_member_who_has_only_a_number(client, buy
         reverse("admin:orders_order_change", args=[order.pk]),
         reverse("admin:orders_order_reconciliation"),
     ):
-        assert "09125550001" in client.get(url).content.decode(), url
+        assert "۰۹۱۲۵۵۵۰۰۰۱" in client.get(url).content.decode(), url
 
 
 @pytest.mark.parametrize("name", ["report", "reconciliation"])
@@ -134,3 +136,71 @@ def test_the_bank_matching_day_lights_the_report_it_is_reached_from(rf, operator
         if item["active"]
     ]
     assert lit == ["گزارش سفارش‌ها"]
+
+
+def test_a_repeated_bank_reference_is_named_once_with_every_order_it_belongs_to(
+    client, buyer, plan, operator
+):
+    """One reference on several orders used to print the same long warning in every row."""
+    from django.urls import reverse
+
+    from apps.payments.selectors import reconciliation
+
+    orders = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(3)]
+    Payment.objects.update(bank_ref="BANK-77")
+    [repeated] = reconciliation(datetime.now(TEHRAN).date())["repeated"]
+    assert repeated["reference"] == "BANK-77"
+    assert repeated["orders"] == {order.pk: order.order_number for order in orders}
+
+    client.force_login(operator)
+    body = client.get(reverse("admin:orders_order_reconciliation")).content.decode()
+    assert body.count("تراکنش آن را در حساب بانکی بررسی کنید.") == 1
+    warning = body.split('class="order-reference-warning"', 1)[1].split("</ul>", 1)[0]
+    for order in orders:
+        assert reverse("admin:orders_order_change", args=[order.pk]) in warning
+    # Each payment still shows that its own number is one of them.
+    assert body.count(">تکراری</span>") == 3
+    Payment.objects.filter(order=orders[0]).update(bank_ref="BANK-78")
+    Payment.objects.filter(order=orders[1]).update(bank_ref="BANK-79")
+    assert (
+        "order-reference-warning"
+        not in client.get(reverse("admin:orders_order_reconciliation")).content.decode()
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "query", "place"),
+    [
+        ("payments_payment_changelist", "?q=BANK-77&status__exact=verified", "پرداخت‌ها"),
+        ("orders_order_reconciliation", "?day=today", "تطبیق یک روز با حساب بانکی"),
+        ("orders_order_report", "?range=today", "گزارش سفارش‌ها"),
+    ],
+)
+def test_an_order_opened_from_a_page_about_money_leads_back_to_it(
+    client, buyer, plan, operator, name, query, place
+):
+    """Every one of these led to the whole list of orders, and the search was gone."""
+    from urllib.parse import parse_qs, urlencode, urlsplit
+
+    from django.urls import reverse
+    from django.utils.html import escape
+
+    from apps.core.formatting import input_jalali
+
+    orders = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(2)]
+    Payment.objects.update(bank_ref="BANK-77")
+    client.force_login(operator)
+    if query == "?day=today":
+        query = "?" + urlencode({"day": input_jalali(datetime.now(TEHRAN).date())})
+    page = reverse(f"admin:{name}") + query
+    order_url = reverse("admin:orders_order_change", args=[orders[0].pk])
+
+    body = unescape(client.get(page).content.decode())
+    links = re.findall(rf'href="({re.escape(order_url)}[^"]*)"', body)
+    assert links, "positive control: the page links to the order"
+    assert {parse_qs(urlsplit(link).query)["return_to"][0] for link in links} == {page}
+
+    order_page = client.get(links[0]).content.decode()
+    assert f'<a href="{escape(page)}">بازگشت به {place}</a>' in order_page
+    plain = client.get(order_url).content.decode()
+    assert "بازگشت به فهرست سفارش‌ها</a>" in plain

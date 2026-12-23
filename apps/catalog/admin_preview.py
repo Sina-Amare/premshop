@@ -70,9 +70,14 @@ class PreviewAdminMixin(ModelAdmin):
                 f"admin:catalog_{self.opts.model_name}_{'preview' if obj else 'add_preview'}",
                 args=[obj.pk] if obj else [],
             )
-        context["field_placements"] = field_placements(self.opts.model_name)
+        placements = field_placements(self.opts.model_name)
+        if obj is None:
+            # The warning is about the address people already have, and a new page has none.
+            placements.pop(f"{self.opts.model_name}.slug", None)
+        context["field_placements"] = placements
         context["snapshot_text"] = {
             "open": _("دیدن در پیش‌نمایش"),
+            "see": _("پیش‌نمایش"),
             "stale": _("برای دیدن تغییرات فرم، پیش‌نمایش را به‌روز کنید."),
             "busy": _("در حال آماده کردن پیش‌نمایش…"),
             "fresh": _("پیش‌نمایش به‌روز است. هنوز چیزی ذخیره نشده."),

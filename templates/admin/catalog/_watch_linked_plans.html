@@ -1,0 +1,61 @@
+{% load i18n fa %}
+{% comment %}Linked plans with the three figures an operator compares: price, cost and profit.{% endcomment %}
+<div class="supply-table-box">
+  <table class="supply-table">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "پلن" %}</th>
+        <th scope="col">{% translate "وضعیت" %}</th>
+        <th scope="col">{% translate "قیمت فعلی" %}</th>
+        <th scope="col">{% translate "قیمت تأمین هر عدد" %}</th>
+        <th scope="col">{% translate "سود هر فروش" %}</th>
+        <th scope="col"><span class="sr-only">{% translate "بررسی و قیمت‌گذاری" %}</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in plan_rows %}
+        <tr id="plan-{{ row.plan.pk }}">
+          <th scope="row" class="supply-table__name">
+            <a href="{{ row.review_url }}"><bdi>{{ row.product.name }}</bdi>{% translate "،" %} <bdi>{{ row.plan.title }}</bdi></a>
+            <ul class="offer__facts">
+              <li><bdi>{{ row.primary_supplier_label }}</bdi></li>
+              {% if row.backup_total %}<li>{% blocktranslate with ready=row.ready_backup_count|panel_digits total=row.backup_total|panel_digits %}جایگزین آماده: {{ ready }} از {{ total }}{% endblocktranslate %}</li>{% endif %}
+              {% if row.product.status != "active" %}<li>{{ row.product.get_status_display }}</li>{% endif %}
+              {% if not row.plan.is_available %}<li>{% translate "فروش متوقف" %}</li>{% endif %}
+            </ul>
+          </th>
+          <td class="supply-table__state">
+            <span class="panel-pill" data-tone="{{ row.state_tone }}">{{ row.state_label }}</span>
+            {% for issue in row.issues %}<p class="offer__minor" data-tone="{{ issue.tone }}">{{ issue.text }}</p>{% endfor %}
+            {% if row.primary_wallet_warning %}<p class="offer__minor" data-tone="attention">{% translate "خطای بررسی کیف پول" %}</p>{% endif %}
+          </td>
+          <td>
+            <span class="supply-table__label">{% translate "قیمت فعلی" %}</span>
+            <span class="supply-table__figure">{{ row.pre_code_display }}</span>
+            {% if row.margin.promo_active %}<span class="offer__minor">{% translate "بدون تخفیف" %}: {{ row.sale_price_display }}</span>{% endif %}
+          </td>
+          <td>
+            <span class="supply-table__label">{% translate "قیمت تأمین هر عدد" %}</span>
+            <span class="supply-table__figure">{{ row.cost_display }}</span>
+            {% if row.cost_is_known %}
+              <span class="offer__minor"><bdi dir="ltr">{{ row.driving_quote_display }}</bdi></span>
+            {% else %}
+              <span class="offer__minor">{% translate "آخرین قیمت تأمین ثبت‌شده" %}</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="supply-table__label">{% translate "سود هر فروش" %}</span>
+            {% if row.margin_display %}
+              <span class="supply-table__figure"{% if row.margin_is_loss %} data-tone="problem"{% endif %}>{% if row.margin_is_loss %}{% translate "ضرر" %} {% endif %}{{ row.margin_display }}</span>
+              {% if row.margin_percent_display %}<span class="offer__minor">{% blocktranslate with share=row.margin_percent_display %}{{ share }} از قیمت{% endblocktranslate %}</span>{% endif %}
+            {% else %}
+              <span class="offer__minor">{% translate "حساب نشده" %}</span>
+            {% endif %}
+            {% if row.margin_note %}<span class="offer__minor supply-table__note">{{ row.margin_note }}</span>{% endif %}
+          </td>
+          <td class="supply-table__action"><a href="{{ row.review_url }}" class="supplier-btn supplier-btn--secondary">{% translate "بررسی و قیمت‌گذاری" %}<span class="sr-only">: {{ row.product.name }}{% translate "،" %} {{ row.plan.title }}</span></a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

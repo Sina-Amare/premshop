@@ -28,20 +28,38 @@ PANEL_CODE = [
     "apps/core/apps.py",
     "apps/core/models.py",
     "apps/core/admin.py",
+    "apps/core/admin_lists.py",
+    "apps/core/email_log.py",
+    "apps/core/templatetags/panel_lists.py",
+    "apps/core/templatetags/panel_way.py",
+    "apps/core/admin_return.py",
+    "apps/core/admin_site.py",
+    "apps/core/form_snapshot.py",
+    "apps/core/panel_dates.py",
     "apps/core/sms_log.py",
+    "apps/core/quota_notices.py",
     "apps/core/errors.py",
     "apps/core/formatting.py",
     "apps/catalog/models.py",
     "apps/catalog/admin.py",
+    "apps/catalog/admin_form.py",
+    "apps/catalog/admin_guide.py",
+    "apps/catalog/admin_lists.py",
     "apps/catalog/admin_preview.py",
+    "apps/catalog/delete_page.py",
+    "apps/catalog/form_layout.py",
     "apps/catalog/supplier_feed.py",
     "apps/catalog/supplier_admin.py",
+    "apps/catalog/supplier_offers_admin.py",
+    "apps/catalog/plan_matching.py",
     "apps/catalog/supplier_watch.py",
     "apps/catalog/supplier_watch_admin.py",
     "apps/catalog/placements.py",
+    "apps/catalog/promise_history.py",
     "apps/catalog/dashboard.py",
     "apps/accounts/admin.py",
     "apps/accounts/models.py",
+    "apps/accounts/validators.py",
     "apps/cms/apps.py",
     "apps/cms/models.py",
     "apps/cms/admin.py",
@@ -51,11 +69,17 @@ PANEL_CODE = [
     "apps/orders/apps.py",
     "apps/orders/models.py",
     "apps/orders/admin.py",
+    "apps/orders/discount_admin.py",
+    "apps/orders/discount_words.py",
     "apps/orders/report.py",
+    "apps/orders/work.py",
+    "apps/orders/panel_steps.py",
+    "apps/orders/supply.py",
     "apps/orders/holiday.py",
     "apps/orders/review_admin.py",
     "apps/orders/review_moderation.py",
     "apps/orders/services.py",
+    "apps/payments/apps.py",
     "apps/payments/models.py",
     "apps/payments/admin.py",
     "apps/payments/forms.py",
@@ -82,28 +106,32 @@ def compile_messages():
 
 
 def persian_msgids() -> set[str]:
-    """Every Persian string the panel's own code and templates translate."""
+    """Every Persian string the panel's own code and templates translate, a counted one with
+    its plural after a NUL, as the catalogue keys it."""
     found = set()
+    texts = {"_": 1, "gettext": 1, "gettext_lazy": 1, "ngettext": 2, "ngettext_lazy": 2}
     for rel in PANEL_CODE:
         for node in ast.walk(ast.parse((ROOT / rel).read_text(encoding="utf-8"))):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id in {"_", "gettext", "gettext_lazy"}
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
-                and isinstance(node.args[0].value, str)
-            ):
-                found.add(node.args[0].value)
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+                continue
+            said = [
+                arg.value
+                for arg in node.args[: texts.get(node.func.id, 0)]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+            ]
+            if said and len(said) == texts[node.func.id]:
+                found.add("\0".join(said))
     for folder in PANEL_TEMPLATES:
         root = ROOT / folder
         for path in [root] if root.is_file() else root.rglob("*.html"):
             text = path.read_text(encoding="utf-8")
-            found.update(re.findall(r'{%\s*(?:translate|trans)\s+"([^"]+)"', text))
+            for _quote, words in re.findall(r"{%\s*(?:translate|trans)\s+([\"'])(.+?)\1", text):
+                found.add(words)
             for body in re.findall(
                 r"{%\s*blocktranslate[^%]*%}(.*?){%\s*endblocktranslate", text, re.S
             ):
-                found.add(re.sub(r"{{\s*(\w+)\s*}}", r"%(\1)s", body))
+                counted = re.sub(r"{%\s*plural\s*%}", "\0", body)
+                found.add(re.sub(r"{{\s*(\w+)\s*}}", r"%(\1)s", counted))
     return {msgid for msgid in found if PERSIAN.search(msgid)}
 
 
@@ -171,15 +199,17 @@ def test_every_persian_string_in_the_panel_has_its_english():
         "شرایط لغو و بازگشت وجه",
         "تحویل تا %(hours)s ساعت پس از تأیید پرداخت",
     } <= wanted, "positive control: the walk reached the shared conditions partial"
+    assert any("\0" in msgid for msgid in wanted), "positive control: the walk found a plural"
     missing = sorted(wanted - english.keys())
     assert not missing, f"add these to locale/en/LC_MESSAGES/django.po: {missing}"
 
 
 def test_the_english_never_carries_a_persian_word_of_its_own():
     """Quoted Persian is allowed: the aliases hint shows what customers type,
-    and the delivery hints quote the sentence the shop prints."""
+    the delivery hints quote the sentence the shop prints, and the usage notes hint
+    quotes the words that leave the note out."""
     english = compile_messages().parse_po(ROOT / "locale" / "en" / "LC_MESSAGES" / "django.po")
-    quoted = ("چت جی‌پی‌تی", "را می‌پرسیم", "تا … ساعت")
+    quoted = ("چت جی‌پی‌تی", "را می‌پرسیم", "تا … ساعت", "موضوعیت ندارد")
 
     leaks = [
         f"{msgid} -> {msgstr}"

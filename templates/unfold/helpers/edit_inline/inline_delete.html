@@ -1,0 +1,12 @@
+{% load i18n unfold %}
+{% comment %}
+Takes a row away: a stored one with the next save, a new one at once. Unfold's was a bare red
+bin around a checkbox kept out of the page, so the keyboard could not reach it.
+{% endcomment %}
+{% if inline_admin_formset.formset.can_delete and inline_admin_formset.has_delete_permission %}
+  {% if inline_admin_form.original %}
+    <label class="row-delete">{{ inline_admin_form.deletion_field.field|add_css_class:"delete" }}<span>{% translate "Delete" %}</span></label>
+  {% else %}
+    <button type="button" class="row-delete delete-template">{% translate "Delete" %}</button>
+  {% endif %}
+{% endif %}

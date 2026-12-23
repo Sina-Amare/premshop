@@ -41,7 +41,7 @@ def test_confirmation_long_content_and_panel_states(
         context.add_cookies(browser_cookies(client, live_server.url))
         page.goto(live_server.url + "/admin/notifications/notification/")
         expect(page).to_have_url(live_server.url + "/admin/notifications/notification/")
-        expect(page.get_by_role("heading", name="چیزی پیدا نکردیم")).to_be_visible()
+        expect(page.get_by_role("heading", name="هنوز موردی ثبت نشده است")).to_be_visible()
         page.screenshot(
             path=str(tmp_path / f"confirmation-panel-empty-{width}.png"), full_page=True
         )
@@ -129,7 +129,7 @@ def test_notification_panel_types_and_states(
         expect(
             page.locator('#nav-sidebar-inner a[href="/admin/notifications/notification/"]')
         ).to_contain_text("پیام‌های سفارش")
-        expect(page.get_by_role("heading", name="چیزی پیدا نکردیم")).to_be_visible()
+        expect(page.get_by_role("heading", name="هنوز موردی ثبت نشده است")).to_be_visible()
         page.screenshot(path=str(tmp_path / f"messages-empty-{width}.png"), full_page=True)
         from apps.orders.tests.test_delivery import queued
 
@@ -154,6 +154,11 @@ def test_notification_panel_types_and_states(
         expect(page.locator("#result_list tbody tr")).to_have_count(1)
         expect(page.locator("#result_list")).to_contain_text("تأیید پرداخت")
         page.screenshot(path=str(tmp_path / f"messages-filtered-{width}.png"), full_page=True)
+        # A filter that hides everything says so and offers the way back; the list is not empty.
+        page.goto(panel + "?channel__exact=telegram")
+        expect(page.get_by_role("heading", name="چیزی پیدا نکردیم")).to_be_visible()
+        page.get_by_role("link", name="پاک کردن جستجو و فیلترها").click()
+        expect(page.locator("#result_list tbody tr")).not_to_have_count(0)
         row = Notification.objects.get(order=order, template_name="payment_confirmed")
         page.goto(panel + f"{row.pk}/change/")
         expect(page.locator("#content")).to_contain_text("SMTPDataError")

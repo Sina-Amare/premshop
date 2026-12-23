@@ -506,6 +506,7 @@ def test_a_sold_out_line_is_to_be_removed_not_reduced(client, buyer, plan, cart)
     client.force_login(buyer)
     body = client.get(reverse("checkout")).content.decode()
     assert "فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید." in body
+    assert f"«{plan.title}، \u2068{plan.product}\u2069»" in body
     assert "کمتر کنید" not in body
 
 

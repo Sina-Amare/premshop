@@ -25,6 +25,7 @@ import time_machine
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import SUCCESS, get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone, translation
@@ -40,8 +41,11 @@ from apps.catalog.models import (
     ProductSection,
     ProductSpec,
 )
+from apps.cms.models import Page
 from apps.core import ratelimit
+from apps.core.formatting import to_persian_digits
 from apps.core.tests.test_panel_session import panel_session
+from apps.orders.models import DiscountCode
 
 pytestmark = pytest.mark.django_db
 
@@ -208,9 +212,9 @@ def test_every_status_keeps_its_own_colour(client, operator, catalogue):
     body = client.get(reverse("admin:catalog_product_changelist")).content.decode()
 
     for slug, status, colour in [
-        # The five status tones: on sale is done, a draft is work in hand, unavailable a problem.
+        # The status tones: on sale is done, a draft is at rest, unavailable a problem.
         ("live", Product.Status.ACTIVE, "done"),
-        ("draft", Product.Status.DRAFT, "progress"),
+        ("draft", Product.Status.DRAFT, "closed"),
         ("gone", Product.Status.UNAVAILABLE, "problem"),
     ]:
         cell = re.search(
@@ -218,7 +222,7 @@ def test_every_status_keeps_its_own_colour(client, operator, catalogue):
         )
         assert cell, f"no status cell in the row of {slug}"
         badge = re.search(
-            rf'<span class="panel-pill" data-tone="([a-z]+)">\s*{status.label}\s*</span>',
+            rf'<span class="panel-pill" data-tone="([a-z]+)"[^>]*>\s*{status.label}\s*</span>',
             cell.group(1),
         )
         assert badge, f"the status cell of {slug} does not read {status.label}"
@@ -232,7 +236,8 @@ def test_draft_is_not_amber(client, operator, catalogue):
     body = client.get(reverse("admin:catalog_product_changelist")).content.decode()
 
     draft_row = row_of(body, "draft")
-    assert 'class="panel-pill" data-tone="progress"' in draft_row
+    assert 'class="panel-pill" data-tone="closed" data-icon="draft"' in draft_row
+    assert 'data-tone="progress"' not in draft_row
     assert 'data-tone="attention"' not in draft_row
     assert "orange" not in draft_row
 
@@ -424,6 +429,119 @@ def test_unpublishing_takes_it_off_the_site(client, operator, catalogue):
 
     assert live.status == Product.Status.DRAFT
     assert live not in Product.objects.public()
+
+
+def test_the_form_says_what_a_change_of_status_did(client, operator, catalogue):
+    """«تغییرات محصول ذخیره شد.» was the answer to putting a product on sale too."""
+    draft = catalogue["draft"]
+    url = change_url(draft)
+
+    def save(status: str) -> list[Any]:
+        data = form_of(client, url) | {"status": [status], "_continue": ["1"]}
+        response = client.post(url, data)
+        assert response.status_code == 302
+        return list(get_messages(response.wsgi_request))
+
+    published = save("active")[-1]
+    assert published.level == SUCCESS
+    assert "منتشر شد." in published.message and "draft" in published.message
+    assert f'href="{draft.get_absolute_url()}"' in published.message
+    assert "تغییرات محصول" in save("active")[-1].message, "nothing moved this time"
+    assert "ناموجود شد" in save("unavailable")[-1].message
+    assert "از فروشگاه برداشته شد." in save("draft")[-1].message
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_a_new_product_opens_on_its_own_page_and_says_what_is_left(
+    client, operator, catalogue, missing
+):
+    """It opened the first page of an alphabetical list of 224, where the new draft was not."""
+    add = reverse("admin:catalog_product_add")
+    page = client.get(add).content.decode()
+    assert "_continue" not in page, "«save» already stays on the product"
+    data = form_of(client, add) | {
+        "name": ["Notion Business"],
+        "slug": ["notion-business"],
+        "category": [str(catalogue["live"].category_id)],
+        "delivery_type": [Product.DeliveryType.READY_ACCOUNT],
+        "plans-0-title": ["۱ ماهه"],
+        "plans-0-cost_price": ["100000"],
+        "plans-0-sale_price": ["200000"],
+        "plans-0-input_type": ["none"],
+        "plans-0-telegram_required": ["False"],
+        "plans-0-max_quantity": ["1"],
+        "short_description": ["" if missing else "اکانت آماده‌ی اختصاصی."],
+        "aliases": ["نوشن"],
+        "usage_notes": ["موضوعیت ندارد"],
+        "_save": ["1"],
+    }
+
+    response = client.post(add, data)
+
+    assert response.status_code == 302, re.findall(
+        r'<ul class="errorlist.*?</ul>', response.content.decode(), re.S
+    )
+    made = Product.objects.get(slug="notion-business")
+    assert (response.status_code, response.url) == (302, change_url(made))
+    said = [m.message for m in get_messages(response.wsgi_request)]
+    assert "اضافه شد." in said[0]
+    left = len(made.publish_findings())
+    assert bool(left) is missing
+    assert ("مورد مانده است" in said[0]) is missing
+    if missing:
+        assert f"{to_persian_digits(left)} مورد مانده است" in said[0]
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ({"stock_quantity": ["-3"]}, "عدد منفی پذیرفته نیست."),
+        ({"sale_price": ["0"]}, "قیمت فروش باید بیشتر از صفر باشد."),
+        ({"sale_price": ["1" * 16]}, "عدد خیلی بزرگ است."),
+        ({"cost_price": ["10.5"]}, "عدد را بدون اعشار بنویسید."),
+    ],
+)
+def test_a_wrong_number_is_answered_in_plain_words(client, operator, catalogue, typed, said):
+    plan = catalogue["live"].plans.get()
+    url = reverse("admin:catalog_plan_change", args=[plan.pk])
+    data = form_of(client, url, "plan_form") | typed | {"_save": ["1"]}
+
+    body = client.post(url, data).content.decode()
+
+    errors = re.search(r'<ul class="errorlist"[^>]*>(.*?)</ul>', body, re.S)
+    assert errors is not None
+    assert re.sub(r"<[^>]+>", "", errors[1]).strip() == said, "one message, and no other"
+
+
+def test_the_help_of_a_switch_speaks_of_a_switch(client, operator, catalogue):
+    """«تیک» was the word for a box; the panel draws every yes and no as a switch. Help also
+    stands under a value that can only be read, as on the operator's own account."""
+    customer = User.objects.create_user("customer@example.test")
+    page, _ = Page.objects.get_or_create(slug="terms", defaults={"title": "قوانین", "body": "متن"})
+    code = DiscountCode.objects.create(code="OFF20", kind=DiscountCode.Kind.PERCENT, value=20)
+    plan = catalogue["live"].plans.get()
+    for name, pk in [
+        ("catalog_product", catalogue["live"].pk),
+        ("catalog_plan", plan.pk),
+        ("cms_page", page.pk),
+        ("orders_discountcode", code.pk),
+        ("accounts_user", operator.pk),
+        ("accounts_user", customer.pk),
+    ]:
+        body = client.get(reverse(f"admin:{name}_change", args=[pk])).content.decode()
+        assert "_helptext" in body, f"positive control: {name} explains its fields"
+        assert not re.findall(r"بدون تیک|تیک بزنید|برداشتن تیک|این تیک", body), (name, pk)
+
+
+def test_a_product_without_a_name_is_only_asked_for_its_name(client, operator, catalogue):
+    """The slug's own message said the name was not Latin, about a name nobody had typed."""
+    add = reverse("admin:catalog_product_add")
+    data = form_of(client, add) | {"name": [""], "slug": [""], "_save": ["1"]}
+
+    body = client.post(add, data).content.decode()
+
+    assert "نام محصول لاتین نیست" not in body
+    assert 'href="#id_name"' in body
 
 
 def test_publishing_is_in_the_products_history(client, operator, catalogue):
@@ -652,6 +770,19 @@ def test_a_price_change_keeps_the_old_and_the_new_price(client, operator, catalo
     assert line == f"قیمت فروش از ۲۰۰,۰۰۰ تومان به ۲۵۰,۰۰۰ تومان در پلن «{plan}» تغییر کرد.", line
 
 
+def test_a_cost_of_zero_is_a_figure_in_the_history(client, operator, catalogue):
+    """«رایگان» is the shop's word for a price. A cost nobody wrote down is not a gift."""
+    product = catalogue["live"]
+    product.plans.update(cost_price=0)
+    data = form_of(client, change_url(product))
+    data[f"{plan_prefix(data, product.plans.get())}-cost_price"] = ["700"]
+
+    assert client.post(change_url(product), data).status_code == 302
+
+    [line] = [entry.get_change_message() for entry in history_of(product)]
+    assert "قیمت تأمین از ۰ تومان به ۷۰۰ تومان" in line, line
+
+
 def test_a_history_line_separates_its_fields_like_persian(client, operator, catalogue):
     """Django's Persian joins the fields with «،» and no space after it."""
     product = catalogue["live"]
@@ -815,6 +946,8 @@ def test_every_aria_reference_has_a_target_after_a_failed_save(client, operator,
     ProductSpec.objects.create(product=product, title="ریجن", value="آمریکا")
     data = form_of(client, change_url(product))
     data["name"] = [""]
+    # The row «افزودن مشخصه» adds.
+    data["specs-TOTAL_FORMS"] = ["2"]
     data["specs-1-value"] = ["بدون عنوان"]
 
     body = client.post(change_url(product), data).content.decode()
@@ -1083,7 +1216,10 @@ def test_the_delete_confirmation_reads_as_persian(client, operator, catalogue):
     assert "آیا مطمئنید" not in body
     for leak in ("اشیا", "·", "کلیهٔ", "خواهند شد"):
         assert leak not in body, leak
-    assert re.search(r"محصولات: ۱\b", body)
+    # What goes with the product, in the shop's words and in Persian digits.
+    assert "حذف شود؟" in body
+    assert "۱ پلن با قیمت و تخفیف آن حذف می‌شود." in body
+    assert "حذف برگشت‌پذیر نیست." in body
 
 
 def test_deleting_a_product_lists_no_category_link_rows(client, operator, catalogue):
@@ -1102,10 +1238,11 @@ def test_the_bulk_delete_confirmation_reads_as_persian(client, operator, catalog
 
     for leak in ("موجودیت", "ذیل", "در خصوص", "اشیا"):
         assert leak not in body, leak
-    # One product is named in the singular, and a plural verb did not agree; the question
-    # is put to the operator, so it reads the same for one item or many people.
-    assert "این محصول را حذف می‌کنید؟" in body
+    # One product is named in the singular, and a plural verb did not agree: the question
+    # counts the products, so its verb is right for one and for many.
+    assert "۱ محصول حذف شود؟" in body
     assert "حذف شوند؟" not in body
+    assert re.search(r"محصولات: ۱\b", body)
 
 
 def test_the_actions_menu_reads_as_persian(client, operator, catalogue):
@@ -1266,7 +1403,7 @@ def test_the_english_product_form_is_english(client, english, catalogue):
     assert not [
         text for text in persian if text != category_name and not any(q in text for q in quoted)
     ], persian
-    assert "Delete product" in body
+    assert "Delete this product" in body
 
 
 def test_the_english_sidebar_and_path_are_english(client, english):
@@ -1285,11 +1422,11 @@ def test_the_english_sidebar_and_path_are_english(client, english):
         "Daily operations",
         "Shop",
         "Storefront &amp; settings",
-        "Messaging &amp; logs",
+        "Supply and prices",
+        "Reports and messages",
         "Products",
         "Plans and prices",
         "Categories",
-        "Accounts",
         "Users",
     } <= set(words), words
     assert not [word for word in words if PERSIAN_LETTER.search(word)], words
@@ -1441,6 +1578,184 @@ def test_publishing_from_the_form_reads_the_rows_it_does_not_show(client, catalo
     assert "هنوز جای خالی" in str(response.context["adminform"].form.non_field_errors())
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
+
+
+def test_a_plan_nobody_decided_stops_an_operator_who_cannot_open_the_plans(client, catalogue):
+    """Their form has no plans on it, so the message stands above the form."""
+    draft = catalogue["draft"]
+    Plan.objects.filter(product=draft).update(input_type="unreviewed", telegram_required=None)
+    staff = User.objects.create_user(phone="09125550033")
+    staff.is_staff = True
+    staff.save()
+    staff.user_permissions.add(
+        *Permission.objects.filter(codename__in=("view_product", "change_product"))
+    )
+    client.force_login(staff)
+    url = change_url(draft)
+
+    response = client.post(url, form_of(client, url) | {"status": ["active"], "_save": ["1"]})
+
+    assert response.status_code == 200
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.DRAFT
+    assert "نوع اطلاعات فعال‌سازی پلن" in response.content.decode()
+
+
+def reasons_on(response: Any) -> list[str]:
+    """Every reason the steps of a refused product page list."""
+    return [gap.message for step in response.context["guide"].steps for gap in step.gaps]
+
+
+@pytest.mark.parametrize("sees", [(), ("view_plan",)], ids=["no_plans", "plans_to_look_at"])
+@pytest.mark.parametrize("plans", ["none", "off"])
+def test_no_plan_on_sale_stops_an_operator_who_may_not_change_the_plans(
+    client, catalogue, sees, plans
+):
+    """With no plans on the page nobody asked for one, and a page with nothing to buy went live."""
+    draft = catalogue["draft"]
+    if plans == "none":
+        draft.plans.all().delete()
+    else:
+        draft.plans.update(is_available=False)
+    staff = User.objects.create_user("editor@example.test", "x", is_staff=True)
+    staff.user_permissions.set(
+        Permission.objects.filter(codename__in=("view_product", "change_product", *sees))
+    )
+    client.force_login(staff)
+    data = form_of(client, change_url(draft)) | {"status": ["active"]}
+
+    response = client.post(change_url(draft), data)
+
+    assert response.status_code == 200, "a product with nothing to buy was published"
+    assert reasons_on(response) == ["برای انتشار، حداقل یک پلن با وضعیت «موجود» لازم است."]
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.DRAFT
+
+
+def test_plans_an_operator_only_looks_at_give_each_reason_once(client, catalogue):
+    draft = catalogue["draft"]
+    staff = User.objects.create_user("editor@example.test", "x", is_staff=True)
+    staff.user_permissions.set(
+        Permission.objects.filter(codename__in=("view_product", "change_product", "view_plan"))
+    )
+    client.force_login(staff)
+    data = form_of(client, change_url(draft)) | {"status": ["active"]}
+    draft.plans.update(input_type="unreviewed", telegram_required=None)
+    Plan.objects.create(product=draft, title="۳ ماهه", cost_price=100, sale_price=300000)
+
+    response = client.post(change_url(draft), data)
+
+    assert response.status_code == 200
+    assert reasons_on(response) == [
+        f"نوع اطلاعات فعال‌سازی پلن «\u2068{title}\u2069» را مشخص کنید."
+        for title in ("۱ ماهه", "۳ ماهه")
+    ]
+
+
+INCOMPLETE_ROWS = {
+    "plans": (
+        {
+            "title": "۳ ماهه",
+            "cost_price": "100",
+            "sale_price": "300000",
+            "max_quantity": "1",
+            "is_available": "on",
+            "input_type": "unreviewed",
+            "telegram_required": "",
+        },
+        "نوع اطلاعات فعال‌سازی پلن",
+        {"input_type": "none", "telegram_required": "False"},
+    ),
+    "specs": (
+        {"title": "ریجن", "value": "[تصمیم مالک، تصمیم ۴]"},
+        "هنوز جای خالی",
+        {"value": "جهانی"},
+    ),
+    "sections": (
+        {"kind": "before_buying", "body": "ظرف [تصمیم مالک، تصمیم ۴] روز"},
+        "هنوز جای خالی",
+        {"body": "ظرف ۷ روز"},
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("stored", "label", "group"),
+    [
+        ("draft", "پیش‌نویس", "plans"),
+        ("draft", "پیش‌نویس", "specs"),
+        ("draft", "پیش‌نویس", "sections"),
+        ("gone", "ناموجود", "plans"),
+    ],
+)
+def test_a_row_added_in_another_tab_is_asked_before_the_product_goes_live(
+    client, operator, catalogue, stored, label, group
+):
+    """It went live unasked. The refused page has no box of it, so the sentence says how to
+    reach it, and doing just that ends in a published product."""
+    product = catalogue[stored]
+    status, url = product.status, change_url(product)
+    row, said, finished = INCOMPLETE_ROWS[group]
+    page, other_tab = form_of(client, url), form_of(client, url)
+    add_row(other_tab, group, **row)
+    assert client.post(url, other_tab).status_code == 302
+    page |= {"status": ["active"], "usage_notes": ["متن تازه"]}
+
+    refused = client.post(url, page)
+
+    assert refused.status_code == 200, "an incomplete row went live"
+    product.refresh_from_db()
+    assert product.status == status
+    body = refused.content.decode()
+    section = body.split(f'id="{group}-group"', 1)[1].split("</fieldset>", 1)[0]
+    assert "۱ ردیف ناقص از زمان باز کردن فرم" in section and said in section
+    assert f"محصول را با وضعیت «{label}» ذخیره کنید و صفحه‌اش را دوباره باز کنید" in section
+    page = FormFields.read(body, "product_form")
+    page["status"] = [status]
+    assert client.post(url, page).status_code == 302
+    page = form_of(client, url)
+    assert page["usage_notes"] == ["متن تازه"]
+    added = int(page[f"{group}-INITIAL_FORMS"][0]) - 1
+    page |= {f"{group}-{added}-{name}": [value] for name, value in finished.items()}
+    page["status"] = ["active"]
+    answer = client.post(url, page)
+    assert answer.status_code == 302, reasons_on(answer)
+    product.refresh_from_db()
+    assert product.status == Product.Status.ACTIVE
+
+
+def test_two_rows_added_in_another_tab_are_not_spoken_of_as_one(client, operator, catalogue):
+    draft = catalogue["draft"]
+    page, other_tab = (form_of(client, change_url(draft)) for _ in range(2))
+    for title in ("ریجن", "تعداد دستگاه"):
+        add_row(other_tab, "specs", title=title, value="[تصمیم مالک، تصمیم ۴]")
+    assert client.post(change_url(draft), other_tab).status_code == 302
+
+    refused = client.post(change_url(draft), page | {"status": ["active"]})
+
+    assert refused.status_code == 200
+    [said] = [reason for reason in reasons_on(refused) if "از زمان باز کردن فرم" in reason]
+    assert said.startswith("۲ ردیف ناقص ")
+    assert said.endswith("صفحه‌اش را دوباره باز کنید تا موارد ناقص را کامل کنید.")
+
+
+def test_a_ready_plan_added_in_another_tab_is_a_plan_on_sale(client, operator, catalogue):
+    draft = catalogue["draft"]
+    draft.plans.update(is_available=False)
+    data = form_of(client, change_url(draft)) | {"status": ["active"]}
+    Plan.objects.create(
+        product=draft,
+        title="۳ ماهه",
+        cost_price=100,
+        sale_price=300000,
+        input_type="none",
+        telegram_required=False,
+    )
+
+    assert client.post(change_url(draft), data).status_code == 302
+
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.ACTIVE
 
 
 def test_a_draft_keeps_its_placeholders(client, operator, catalogue):
@@ -1644,12 +1959,16 @@ def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operat
     ]
 
 
-def test_a_ready_draft_says_so_and_a_live_product_says_nothing(client, operator, catalogue):
-    assert (
-        "محصول برای انتشار آماده است."
-        in client.get(change_url(catalogue["draft"])).content.decode()
-    )
-    assert "panel-readiness" not in client.get(change_url(catalogue["live"])).content.decode()
+def test_a_ready_draft_says_so_and_a_live_product_is_not_asked_to_publish(
+    client, operator, catalogue
+):
+    ready = "محصول برای انتشار آماده است."
+    assert ready in client.get(change_url(catalogue["draft"])).content.decode()
+
+    live = client.get(change_url(catalogue["live"])).content.decode()
+    guide = live[live.index('id="form-guide"') :].split("</section>", 1)[0]
+    assert ready not in live
+    assert "منتشرشده" in guide
 
 
 def page_link(body: str, label: str) -> str:

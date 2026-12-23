@@ -1,0 +1,37 @@
+{% extends "admin/change_form.html" %}
+{% comment %}
+Every form of the catalogue: product, plan, category, banner. The sections stand in the order
+the work happens (apps/catalog/admin_form.py); a product also has its steps beside them.
+Enter in a box presses the first submit button of the form, seen or not. The one at the end of
+the form, for a phone, stands before the save bar, so an unseen one that only saves comes
+before it.
+{% endcomment %}
+{% load admin_urls fa i18n panel_way static %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-catalog.css' %}">
+    <script src="{% static 'js/admin-catalog.js' %}" defer></script>
+{% endblock %}
+{% block nav-global-side %}{% endblock %}
+{% block field_sets %}
+  {% if has_change_permission %}{{ adminform.form.form_mark|default_if_none:"" }}{% endif %}{# apps/core/form_snapshot.py #}
+  {% if original and not has_change_permission %}<p class="form-viewing">{% translate "این حساب فقط اجازه‌ی دیدن دارد." %}</p>{% endif %}
+  {% for block in form_blocks %}
+    {% if block.fieldset %}
+      {% include "admin/catalog/_fieldset.html" with fieldset=block.fieldset anchor=block.anchor title_id=block.title_id %}
+    {% else %}
+      {% include block.inline.opts.template with inline_admin_formset=block.inline %}
+    {% endif %}
+  {% endfor %}
+{% endblock %}
+{% block inline_field_sets %}{% endblock %}
+{% block after_related_objects %}{{ block.super }}
+  {% if original and not is_popup and has_change_permission or original and not is_popup and has_delete_permission %}
+    <p class="form-end">
+      {% if has_add_permission and has_change_permission %}<button type="submit" hidden></button><button type="submit" name="_addanother" class="order-input-action form-end__spare">{% translate "Save and add another" %}</button>{% endif %}
+      {% if has_delete_permission %}
+      {% url opts|admin_urlname:'delete' original.pk|admin_urlquote as delete_url %}
+      <a class="form-end__delete" href="{% keep_way delete_url %}">{% blocktranslate with name=opts.verbose_name|panel_noun %}حذف این {{ name }}{% endblocktranslate %}</a>
+      {% endif %}
+    </p>
+  {% endif %}
+{% endblock %}

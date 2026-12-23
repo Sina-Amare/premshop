@@ -1,48 +1,40 @@
 {% extends "admin/change_list.html" %}{% load fa i18n %}
-{% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
 {% block content %}{% load i18n %}
-<div class="order-queue-bar" data-orders-live-tabs>
-  <nav class="order-queue-tabs" aria-label="{% translate 'صف سفارش‌ها' %}">
-    {% for tab in queue_tabs %}<a href="{{ tab.url }}"{% if tab.name == queue_tab %} aria-current="page"{% endif %}>{{ tab.label }}{% if tab.count != None %} <span>{{ tab.count|panel_digits }}</span>{% endif %}</a>{% endfor %}
-  </nav>
-  <a class="order-support-shortcut" href="{% url 'admin:orders_order_support_lookup' %}">
-    <span class="material-symbols-outlined" aria-hidden="true">person_search</span>
-    <span>{% translate "جستجوی شناسه‌ی پشتیبانی" %}</span>
-  </a>
-</div>
+{% comment %}While unpaid orders are not cancelled, their stock is held and nothing else says so: one line above the work, open for the details. A healthy check is a quiet line under the list.{% endcomment %}
+<div data-orders-live-expiry>{% if expiry_stale %}<details class="order-expiry" data-panel-notice="error">
+  <summary>{% include "admin/notice_cue.html" with tone="error" only %}<span class="panel-notice__body">{% translate "لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند" %}</span></summary>
+  <p>{% translate "لغو خودکار سفارش‌های پرداخت‌نشده بیش از ۳ دقیقه است که اجرا نشده و موجودی آن‌ها آزاد نمی‌شود. کارهای زمان‌بندی‌شده‌ی سرور را بررسی کنید." %}</p>
+  <p>{% translate "آخرین بررسی مهلت پرداخت" %}: {% if expiry_last %}{{ expiry_last|panel_moment }}{% else %}{% translate "هنوز اجرا نشده است" %}{% endif %}{% translate "،" %} {% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}</p>
+</details>{% endif %}</div>
+<nav class="order-queue-tabs" aria-label="{% translate 'صف سفارش‌ها' %}" data-orders-live-tabs>
+  {% for tab in queue_tabs %}<a href="{{ tab.url }}"{% if tab.name == queue_tab %} aria-current="page"{% endif %}{% if tab.count == 0 %} data-empty{% endif %}>{{ tab.label }}{% if tab.count != None %} <span>{{ tab.count|panel_digits }}</span>{% endif %}</a>{% endfor %}
+</nav>
+{{ block.super }}
+{% endblock %}
+{% block search %}{{ block.super }}
 <div data-orders-live-meta>
   <p class="order-queue-as-of">
-    <span>{% translate "آخرین به‌روزرسانی صفحه" %}: {{ queue_as_of|panel_moment:"s" }}</span>
-    <span aria-hidden="true">·</span>
+    {% if queue_late %}<strong data-tone="problem">{% blocktranslate with count=queue_late|panel_digits %}مهلت تحویل {{ count }} سفارش گذشته است.{% endblocktranslate %}</strong>{% endif %}
+    <span>{% translate "آخرین به‌روزرسانی صفحه" %}: {{ queue_as_of|panel_moment }}</span>
     <a href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a>
-    {% if not expiry_stale %}
-      <span aria-hidden="true">·</span>
-      <span>{% translate "آخرین بررسی مهلت پرداخت" %}: {{ expiry_state.last_success_at|panel_moment }}</span>
-      {% if expiry_backlog %}
-        <span aria-hidden="true">·</span>
-        <span>{% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}</span>
-      {% endif %}
-    {% endif %}
   </p>
-  {% comment %}The expiry check speaks up only when it needs the operator: when it has stopped running. A healthy check clears its own backlog within minutes.{% endcomment %}
-  {% if expiry_stale %}<section class="order-expiry" data-tone="problem" data-panel-notice="error" aria-label="{% translate 'بررسی مهلت پرداخت' %}">
-    {% include "admin/notice_cue.html" with tone="error" only %}
-    <div class="panel-notice__body">
-    <p>{% translate "آخرین بررسی مهلت پرداخت" %}: {% if expiry_state %}{{ expiry_state.last_success_at|panel_jalali }}، {% translate "ساعت" %} {{ expiry_state.last_success_at|time:"H:i"|panel_digits }}{% else %}{% translate "هنوز اجرا نشده است" %}{% endif %}</p>
-    <p>{% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}</p>
-    {% if expiry_stale %}<p role="status">{% translate "لغو خودکار سفارش‌های پرداخت‌نشده بیش از ۳ دقیقه است که اجرا نشده و موجودی آن‌ها آزاد نمی‌شود. کارهای زمان‌بندی‌شده‌ی سرور را بررسی کنید." %}</p>{% endif %}
-    </div>
-  </section>{% endif %}
+  {% if queue_hint %}<p class="order-queue-hint">{{ queue_hint }}</p>{% endif %}
 </div>
-{{ block.super }}
 {% endblock %}
 {% block result_list %}
 <div data-orders-live-results>
-{% if cl.result_count %}{{ block.super }}{% else %}
+{% if cl.result_count %}{{ block.super }}{% else %}{% include "admin/includes/list_head.html" %}
 <section class="order-queue-empty">
-  <p>{% if cl.query %}{% translate "سفارشی پیدا نکردیم." %}{% else %}{% translate "فعلاً سفارشی در این فهرست نیست." %}{% endif %}</p>
-  {% if cl.query %}<a href="?tab={{ request.GET.tab|default:'queued'|urlencode }}" data-orders-clear-search>{% translate "پاک کردن جستجو" %}</a>{% else %}<a href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a>{% endif %}
+  <p>{% if cl.query %}{% translate "سفارشی پیدا نکردیم." %}{% else %}{{ queue_empty }}{% endif %}</p>
+  {% if cl.query %}<p>{% translate "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید." %}</p>
+  <a class="order-input-action" href="?tab={{ request.GET.tab|default:'queued'|urlencode }}" data-orders-clear-search>{% translate "پاک کردن جستجو" %}</a>
+  {% elif queue_busy %}<p>{% translate "سفارش‌های دیگر اینجا است:" %}</p>
+  <p class="order-queue-empty__links">{% for tab in queue_busy %}<a class="order-input-action" href="{{ tab.url }}">{{ tab.label }} ({{ tab.count|panel_digits }})</a>{% endfor %}</p>
+  {% else %}<a class="order-input-action" href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a>{% endif %}
 </section>
 {% endif %}
+{% if expiry_last and not expiry_stale %}<p class="order-expiry-ok">{% translate "آخرین بررسی مهلت پرداخت" %}: {{ expiry_last|panel_moment }}{% if expiry_backlog %}{% translate "،" %} {% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}{% endif %}</p>{% endif %}
 </div>
 {% endblock %}
+{% block pagination %}<div class="order-queue-pagination" data-orders-live-pagination>{{ block.super }}</div>{% endblock %}

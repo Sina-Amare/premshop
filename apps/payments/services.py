@@ -23,6 +23,7 @@ from apps.accounts.models import User
 from apps.accounts.otp import normalize_email
 from apps.cart.models import Cart, CartItem
 from apps.catalog.inputs import normalize_customer_input
+from apps.core.formatting import panel_toman
 from apps.orders import holiday
 from apps.orders.models import Order, OrderItem
 from apps.orders.selectors import current_unpaid_order
@@ -188,9 +189,15 @@ def execute_refunds(
         or not amount.is_finite()
         or amount <= 0
         or amount != amount.to_integral_value()
-        or amount != sum(refund.amount for refund in refunds)
     ):
         raise ValidationError(_("مبلغ واریز باید برابر جمع بازپرداخت‌های انتخابی باشد."))
+    total = sum(refund.amount for refund in refunds)
+    if amount != total:
+        raise ValidationError(
+            _("جمع بازپرداخت‌های انتخاب‌شده %(total)s است، ولی مبلغ واردشده %(amount)s است."),
+            code="amount_mismatch",
+            params={"total": panel_toman(total), "amount": panel_toman(amount)},
+        )
     # The bank-time field displays seconds, not the database's fractional seconds.
     if executed_at < max(refund.created_at for refund in refunds).replace(microsecond=0):
         raise ValidationError(_("زمان واریز نمی‌تواند پیش از ثبت بدهی بازپرداخت باشد."))

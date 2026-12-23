@@ -1,0 +1,21 @@
+{% load i18n %}{% comment %}The decisions a review's status allows. Publishing is one press; hiding is final, so its reason is asked for first and it stays closed until then.{% endcomment %}
+<div class="review-actions">
+  {% if review.status == "pending" %}<form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
+    {% csrf_token %}{% include "admin/orders/_back.html" %}
+    <input type="hidden" name="expected_status" value="{{ review.status }}">
+    <button type="submit" name="decision" value="publish" class="order-input-action{% if primary %} order-input-primary{% endif %}">{% translate "انتشار نظر" %}</button>
+  </form>{% endif %}
+  <details class="review-hide"><summary>{% translate "پنهان کردن" %}</summary>
+    <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
+      {% csrf_token %}{% include "admin/orders/_back.html" %}
+      <input type="hidden" name="expected_status" value="{{ review.status }}">
+      <label for="review-hide-reason-{{ review.pk }}">{% translate "دلیل پنهان کردن نظر" %}</label>
+      <select id="review-hide-reason-{{ review.pk }}" name="reason" required>
+        <option value="">{% translate "انتخاب دلیل" %}</option>
+        {% for value, label in hide_reasons %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select>
+      <button data-danger type="submit" name="decision" value="hide" class="order-input-action">{% translate "پنهان کردن نظر" %}</button>
+      <p class="delivery-help">{% translate "نظر پنهان‌شده دوباره منتشر نمی‌شود." %}</p>
+    </form>
+  </details>
+</div>

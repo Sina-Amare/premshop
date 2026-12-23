@@ -23,7 +23,7 @@ PROVIDER_MAX_AGE = timedelta(minutes=15)
 
 
 class MailQuotaExceeded(Exception):
-    message = _("ظرفیت ارسال ایمیل پر شده است. بعداً دوباره ایمیل بفرستید.")
+    message = _("سهمیه‌ی ارسال ایمیل تمام شده است. بعداً دوباره ایمیل بفرستید.")
 
 
 def fingerprint(address: str) -> str:

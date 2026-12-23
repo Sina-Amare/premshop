@@ -1,0 +1,87 @@
+{% load catalog_form i18n unfold %}
+{% comment %}
+The rows under a product: its plans, its page sections and its questions.
+
+Unfold's stacked inline with the same hooks for its scripts (.formset, .form-group,
+.empty-form, .form-row, x-sort) and another shape. A plan shows its price and stock and folds
+the rest; a stored section or question is one line until it is opened. A new row, or one the
+save refused, arrives open.
+{% endcomment %}
+{% with formset=inline_admin_formset.formset opts=inline_admin_formset.opts %}
+<div id="{{ formset.prefix }}-group" class="form-section" data-inline-type="stacked">
+  <fieldset class="module" aria-labelledby="{{ formset.prefix }}-heading">
+    <h2 id="{{ formset.prefix }}-heading">{{ opts.verbose_name_plural|capfirst }}</h2>
+    {% if opts.template_before %}{% include opts.template_before %}{% endif %}
+    <div class="formset-wrapper">
+      {{ formset.management_form }}
+      {% if inline_admin_formset.has_change_permission %}{% for form in formset.initial_forms %}{{ form.form_mark|default_if_none:"" }}{% endfor %}{% endif %}{# apps/core/form_snapshot.py #}
+      {% include "unfold/helpers/edit_inline/inline_errors.html" %}
+      <div{% if opts.ordering_field %} data-ordering-field="{{ opts.ordering_field }}" x-on:end="sortRecords" x-sort.ghost{% endif %}>
+        <div id="{{ formset.prefix }}-data" class="formset group/formset-parent row-list{% if inline_admin_formset.forms|length == 0 %} empty{% endif %}" data-inline-formset="{{ inline_admin_formset.inline_formset_data }}"{% if opts.ordering_field %} data-ordering-field="{{ opts.ordering_field }}" x-sort.ghost x-sort:config="{preventOnFilter: false, filter: '.template', onMove: moveRecords, onEnd: sortRecords}"{% endif %}>
+          {% for inline_admin_form in inline_admin_formset %}
+            <div x-sort:item class="form-group has-[.delete:checked]:[&>.form-delete]:block relative group/parent {% if inline_admin_form.original or inline_admin_form.show_url %}original{% else %}template{% endif %}{% if forloop.last and inline_admin_formset.has_add_permission %} empty-form{% endif %}{% if forloop.revcounter == 2 and inline_admin_formset.has_add_permission %} last{% endif %}">
+              <div class="form-row row-card">
+                {% if opts.rows_fold %}
+                  <div class="row-card__tools">
+                    {% if inline_admin_formset.has_change_permission %}{% include "unfold/helpers/edit_inline/inline_drag.html" with stacked=1 %}{% endif %}
+                    {% include "unfold/helpers/edit_inline/inline_delete.html" %}
+                  </div>
+                  <details class="row-card__fold"{% if not inline_admin_form.original or inline_admin_form.errors %} open{% endif %}>
+                    <summary>
+                      {% if inline_admin_form.original %}
+                        <span class="row-card__name" dir="auto">{{ inline_admin_form.original|row_name }}</span>
+                        {% with note=inline_admin_form.original|row_note %}{% if note %}<span class="row-card__fact">{{ note }}</span>{% endif %}{% endwith %}
+                      {% else %}
+                        <span class="row-card__name">{{ opts.verbose_name|capfirst }} <span class="stacked-counter">{{ forloop.counter }}</span></span>
+                      {% endif %}
+                    </summary>
+                    {% for fieldset in inline_admin_form %}{% include "admin/catalog/_field_rows.html" %}{% endfor %}
+                  </details>
+                {% else %}
+                  <div class="row-card__head">
+                    {% if inline_admin_formset.has_change_permission %}{% include "unfold/helpers/edit_inline/inline_drag.html" with stacked=1 %}{% endif %}
+                    <h3>
+                      {% if inline_admin_form.original %}
+                        <span class="row-card__name" dir="auto">{{ inline_admin_form.original.title }}</span>
+                        {% plan_facts inline_admin_form.original as facts %}{% for fact in facts %}<span class="row-card__fact">{{ fact }}</span>{% endfor %}
+                      {% else %}
+                        <span class="row-card__name">{{ opts.verbose_name|capfirst }} <span class="stacked-counter">{{ forloop.counter }}</span></span>
+                      {% endif %}
+                    </h3>
+                    {% include "unfold/helpers/edit_inline/inline_delete.html" %}
+                  </div>
+                  {% for fieldset in inline_admin_form %}
+                    {% fold fieldset as state %}
+                    {% if state.foldable %}
+                      <details class="form-fold row-card__part {{ fieldset.classes }}"{% if state.is_open %} open{% endif %}>
+                        <summary><h4>{{ fieldset.name }}</h4>{% if state.note %}<span class="form-fold__note" dir="auto">{{ state.note }}</span>{% endif %}</summary>
+                        {% include "admin/catalog/_field_rows.html" %}
+                      </details>
+                    {% else %}
+                      <div class="row-card__part {{ fieldset.classes }}">
+                        {% if fieldset.name %}<h4>{{ fieldset.name }}</h4>{% endif %}
+                        {% if "section-supply" in fieldset.classes and request.user.is_superuser %}
+                          <div class="plan-supply">{% plan_supply inline_admin_form.original "plans-group" %}</div>
+                        {% endif %}
+                        {% include "admin/catalog/_field_rows.html" %}
+                      </div>
+                    {% endif %}
+                  {% endfor %}
+                {% endif %}
+              </div>
+              {% if inline_admin_form.original %}
+                <div class="hidden form-delete">{% include "unfold/helpers/edit_inline/inline_delete_undo.html" %}</div>
+              {% endif %}
+              {% if inline_admin_form.needs_explicit_pk_field %}{{ inline_admin_form.pk_field.field }}{% endif %}
+              {% if inline_admin_form.fk_field %}{{ inline_admin_form.fk_field.field }}{% endif %}
+            </div>
+          {% endfor %}
+          {% if inline_admin_formset.forms|length == 0 and not inline_admin_formset.has_add_permission %}<p class="form-section__lead">{% translate "هنوز چیزی اینجا نوشته نشده است." %}</p>{% endif %}
+          {% include "admin/catalog/product/_row_add.html" %}
+        </div>
+      </div>
+    </div>
+    {% if opts.template_after %}{% include opts.template_after %}{% endif %}
+  </fieldset>
+</div>
+{% endwith %}

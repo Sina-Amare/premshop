@@ -1,0 +1,21 @@
+{% extends "admin/catalog/change_form.html" %}{% load fa i18n static %}
+{% comment %}A customer's account. Support opens it to see what they bought or to move them to a
+new number, so the last orders stand above the fields.{% endcomment %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-orders.css' %}">
+{% endblock %}
+{% block form_top %}{{ block.super }}
+{% if recent_orders is not None %}
+<section class="account-orders" aria-labelledby="account-orders-title">
+  <h2 id="account-orders-title">{% translate "سفارش‌ها" %}</h2>
+  {% if order_total %}
+  <ul>
+    {% for order, address in recent_orders %}
+    <li><a href="{{ address }}">{% blocktranslate with number=order.order_number|panel_digits %}سفارش {{ number }}{% endblocktranslate %}</a><span>{{ order.created_at|panel_jalali }}</span><span>{{ order.total_amount|panel_toman }}</span></li>
+    {% endfor %}
+  </ul>
+  {% if order_total > recent_orders|length and orders_url %}<p><a href="{{ orders_url }}">{% blocktranslate with total=order_total|panel_digits %}همه‌ی {{ total }} سفارش{% endblocktranslate %}</a></p>{% endif %}
+  {% else %}<p>{% translate "هنوز سفارشی ثبت نکرده است." %}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

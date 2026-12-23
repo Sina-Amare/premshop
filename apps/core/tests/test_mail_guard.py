@@ -328,16 +328,10 @@ def test_panel_list_does_not_expose_attempts_to_customers_or_unprivileged_staff(
     assert client.post(url, {"recipient": "buyer@example.test"}).status_code == 403
 
 
-def test_the_quota_table_has_a_header_row_only_when_there_are_two_columns():
-    from django.template.loader import render_to_string
+def test_the_notice_says_which_counts_are_near_their_limit():
+    from apps.core.quota_notices import notices
 
-    counts = {"daily": 3, "daily_limit": 200, "monthly": 171, "monthly_limit": 1000}
-
-    def page(**extra):
-        return render_to_string(
-            "admin/mail_quota_notice.html", {"mail_quota": {**counts, **extra}, "tone": "info"}
-        )
-
-    assert "<thead>" not in page()
-    both = page(provider_enabled=True, provider_read_at="now", provider_used=170)
-    assert "<thead>" in both and "SMTP2GO" in both
+    quota = {"warning": True, "daily": 160, "daily_limit": 200, "monthly": 171}
+    [notice] = notices({**quota, "monthly_limit": 1000}, None)
+    assert (notice.kind, notice.tone) == ("mail", "warning")
+    assert notice.figures == "۲۴ ساعت گذشته: ۱۶۰ از ۲۰۰، ماه جاری: ۱۷۱ از ۱۰۰۰."

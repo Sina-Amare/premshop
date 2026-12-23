@@ -9,6 +9,9 @@ Jalali date — Jalali never enters the database.
 
 from __future__ import annotations
 
+import re
+from calendar import monthrange
+from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -18,8 +21,11 @@ from django.utils.translation import gettext
 
 PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
 _LATIN_TO_PERSIAN = str.maketrans("0123456789", PERSIAN_DIGITS)
-_PERSIAN_TO_LATIN = str.maketrans(PERSIAN_DIGITS, "0123456789")
+# An Arabic keyboard types its own ten digits, which look almost the same.
+_PERSIAN_TO_LATIN = str.maketrans(PERSIAN_DIGITS + "٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
 
+# From Monday, as date.weekday() counts.
+WEEKDAYS = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
 JALALI_MONTHS = (
     "فروردین",
     "اردیبهشت",
@@ -68,8 +74,25 @@ def to_panel_digits(value: object) -> str:
     return str(value) if panel_is_english() else to_persian_digits(value)
 
 
+def panel_join(parts: Iterable[object]) -> str:
+    """Words in a row, with the comma of the panel's language between them."""
+    return (", " if panel_is_english() else "، ").join(str(part) for part in parts)
+
+
+def panel_noun(name: object) -> str:
+    """A model's name inside a sentence. An English label starts with a capital; the same name
+    in the middle of a line does not («Delete this product»)."""
+    text = str(name)
+    return text[0].lower() + text[1:] if panel_is_english() and text[1:2].islower() else text
+
+
+def panel_percent(value: object) -> str:
+    """A share with the percent sign of the panel's language: «۳۰٪» or «30%»."""
+    return f"{to_panel_digits(value)}{'%' if panel_is_english() else '٪'}"
+
+
 def to_latin_digits(value: str) -> str:
-    """Normalise user input: Persian digits typed into a form become Latin."""
+    """Normalise user input: Persian or Arabic digits typed into a form become Latin."""
     return value.translate(_PERSIAN_TO_LATIN)
 
 
@@ -95,12 +118,12 @@ def format_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
 
 
 def panel_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:
-    """format_toman for the operator panel: its English side writes «200,000 toman»."""
-    if not panel_is_english():
-        return format_toman(amount, with_unit=with_unit)
-    if with_unit and int(amount) == 0:
-        return gettext("رایگان")
-    rendered = f"{int(amount):,}"
+    """A toman amount in the operator panel: «۲۰۰,۰۰۰ تومان», on its English side «200,000 toman».
+
+    Zero stays a figure: a profit or a cost of nothing is not «رایگان», the shop's word for
+    a price.
+    """
+    rendered = to_panel_digits(f"{int(amount):,}")
     return f"{rendered} {gettext('تومان')}" if with_unit else rendered
 
 
@@ -155,6 +178,58 @@ def to_jalali(value: datetime | date) -> jdatetime.date:
     return jdatetime.date.fromgregorian(date=value)
 
 
+_TYPED_DATE = re.compile(r"(\d{4})([/.-])(\d{1,2})\2(\d{1,2})")
+# What a paste from a chat or a sheet brings along: spaces, half-spaces and direction marks.
+_UNSEEN = re.compile(r"[\s\u200c-\u200f\u202a-\u202e\u2066-\u2069]+")
+
+
+def is_jalali_year(year: int) -> bool:
+    return 1300 <= year < 1500
+
+
+class NoSuchDay(ValueError):
+    """A date written the right way, of a day its month does not have. `last` is the one it has."""
+
+    def __init__(self, last: str) -> None:
+        super().__init__("no such day")
+        self.last = last
+
+
+def _last_day(year: int, month: int) -> int:
+    if not is_jalali_year(year):
+        return monthrange(year, month)[1]
+    if month < 7:
+        return 31
+    return 30 if month < 12 or jdatetime.date(year, 1, 1).isleap() else 29
+
+
+def parse_panel_date(text: str) -> date:
+    """The day a date box of the panel holds, typed as 1405/10/30, 1405-10-30 or 2027-01-20.
+
+    The year says which calendar was meant: the two never overlap. A year in neither range is a
+    typing mistake and raises ValueError, as an impossible day does (NoSuchDay). Read as
+    Gregorian, «1405» was stored as a day of the year 784 of the Jalali calendar, and a
+    discount that was meant to end in winter had already ended.
+    """
+    found = _TYPED_DATE.fullmatch(_UNSEEN.sub("", to_latin_digits(text)))
+    if found is None:
+        raise ValueError("not a date")
+    year, month, day = int(found[1]), int(found[3]), int(found[4])
+    if not is_jalali_year(year) and not 1900 <= year < 2200:
+        raise ValueError("a year of neither calendar")
+    if 1 <= month <= 12 and day > (last := _last_day(year, month)):
+        raise NoSuchDay(f"{year}/{month:02d}/{last:02d}")
+    if is_jalali_year(year):
+        return jdatetime.date(year, month, day).togregorian()
+    return date(year, month, day)
+
+
+def input_jalali(value: datetime | date) -> str:
+    """A day as a box holds it, «1405/10/30»: Jalali, with the Latin digits of every input."""
+    jalali = to_jalali(value)
+    return f"{jalali.year}/{jalali.month:02d}/{jalali.day:02d}"
+
+
 def format_jalali(value: datetime | date | None, *, with_month_name: bool = True) -> str:
     """Render a Jalali date for display, e.g. «۱۰ شهریور ۱۴۰۵» or «۱۴۰۵/۰۶/۱۰»."""
     if value is None:
@@ -175,11 +250,16 @@ def panel_jalali(value: datetime | date | None, *, with_month_name: bool = True)
     return f"{jalali.year}/{jalali.month:02d}/{jalali.day:02d}"
 
 
+def panel_weekday(value: date) -> str:
+    """The day's name, «سه‌شنبه» or «Tuesday». Django's own Persian names break in two words."""
+    return value.strftime("%A") if panel_is_english() else WEEKDAYS[value.weekday()]
+
+
 def panel_moment(value: datetime, *, seconds: bool = False) -> str:
     """A date and its Tehran time, «۱۵ آذر ۱۴۰۵، ۱۲:۱۱» or «15 Azar 1405, 12:11»."""
     local = timezone.localtime(value) if timezone.is_aware(value) else value
     clock = to_panel_digits(local.strftime("%H:%M:%S" if seconds else "%H:%M"))
-    return f"{panel_jalali(local)}{', ' if panel_is_english() else '، '}{clock}"
+    return panel_join((panel_jalali(local), clock))
 
 
 def panel_decimal(value: Decimal | int | float | None) -> str:

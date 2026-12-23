@@ -1,0 +1,12 @@
+{% comment %}
+The specs, a table of short rows: Unfold's tabular inline under the heading every section of
+this form has.
+{% endcomment %}
+<div id="{{ inline_admin_formset.formset.prefix }}-group" class="form-section" data-inline-type="tabular">
+  <fieldset class="module" aria-labelledby="{{ inline_admin_formset.formset.prefix }}-heading">
+    <h2 id="{{ inline_admin_formset.formset.prefix }}-heading">{{ inline_admin_formset.opts.verbose_name_plural|capfirst }}</h2>
+    {% include "unfold/helpers/edit_inline/tabular_table.html" %}
+    {% if inline_admin_formset.has_change_permission %}{% for form in inline_admin_formset.formset.initial_forms %}{{ form.form_mark|default_if_none:"" }}{% endfor %}{% endif %}{# apps/core/form_snapshot.py #}
+    {% if inline_admin_formset.opts.template_after %}{% include inline_admin_formset.opts.template_after %}{% endif %}
+  </fieldset>
+</div>

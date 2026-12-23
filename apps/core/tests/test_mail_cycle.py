@@ -123,20 +123,14 @@ def test_local_count_wins_and_previous_cycle_does_not_carry(monkeypatch, setting
         assert send("payment_confirmed") == 1
 
 
-def test_the_provider_count_keeps_its_place_after_the_latin_name():
-    # Persian digits right after "SMTP2GO:" join its left-to-right run and land on the
-    # wrong side of the name and its colon; isolated, the count reads after them.
-    from django.template.loader import render_to_string
-
-    now = datetime.now(UTC)
-    quota = {
-        **dict.fromkeys(("daily", "monthly"), 0),
-        **dict.fromkeys(("daily_reset", "monthly_reset", "provider_read_at"), now),
-        "daily_limit": 200,
-        "monthly_limit": 1000,
-        "provider_enabled": True,
-        "provider_used": 28,
-        "provider_allowance": 1000,
-    }
-    html = render_to_string("admin/mail_quota_notice.html", {"tone": "info", "mail_quota": quota})
-    assert '<th scope="col">SMTP2GO</th>' in html and "<bdi>۲۸</bdi>" in html
+def test_the_provider_count_keeps_its_place_beside_the_latin_name(client, monkeypatch):
+    # Persian digits right after a Latin name join its left-to-right run and land on the wrong
+    # side of it; isolated, the count keeps its place on the messaging status page.
+    respond(monkeypatch, used=28)
+    mail_cycle.poll()
+    client.force_login(
+        User.objects.create_superuser("quota-owner@example.test"), backend=PASSWORD_BACKEND
+    )
+    body = client.get(reverse("admin:notifications_messaging_status")).content.decode()
+    provider = body.split("سهمیه‌ی SMTP2GO</dt>", 1)[1].split("</div>", 1)[0]
+    assert "<bdi>۲۸</bdi>" in provider

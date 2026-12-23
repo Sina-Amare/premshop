@@ -66,6 +66,9 @@ def test_operator_replaces_then_rejects_a_claim_with_the_keyboard_alone(
         assert NEW_VALUE not in page.content()
 
         open_claim("دوباره مسدود شد")
+        # The rare way out waits closed under the form, and opens from the keyboard.
+        page.locator("summary", has_text="درخواست پذیرفتنی نیست").focus()
+        page.keyboard.press("Enter")
         page.get_by_label("دلیل رد درخواست", exact=True).focus()
         page.keyboard.type(REJECTION)
         page.keyboard.press("Tab")
@@ -88,13 +91,15 @@ def test_operator_records_a_supply_delay_with_the_keyboard_alone(
     context, page = keyboard_page(browser, live_server, operator, width)
     try:
         page.goto(live_server.url + reverse("admin:orders_order_deliver", args=[order.pk, item.pk]))
+        page.locator("summary", has_text="تأمین دیرتر از مهلت می‌رسد").focus()
+        page.keyboard.press("Enter")
         page.get_by_label("چند ساعت دیرتر (۱ تا ۷۲)", exact=True).focus()
         page.keyboard.type("۲۴")
         page.keyboard.press("Tab")
         page.keyboard.type(DELAY)
         page.keyboard.press("Tab")
         page.keyboard.press("Enter")
-        expect(page.get_by_label("چند ساعت دیرتر (۱ تا ۷۲)", exact=True)).to_be_empty()
+        expect(page.locator("#delay-hours")).to_have_value("")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     finally:
         context.close()

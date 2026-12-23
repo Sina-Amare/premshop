@@ -1,0 +1,11 @@
+{% load fa i18n %}
+{# The pages of a list: `pager` comes from panel_lists, `name` is what the list holds. #}
+<nav class="list-pages" aria-label="{% blocktranslate %}صفحه‌های {{ name }}{% endblocktranslate %}">
+  {% if pager.paged %}<a class="list-pages__step" href="{{ pager.paged }}">{% translate "نمایش صفحه‌به‌صفحه" %}</a>{% endif %}
+  {% if pager.previous %}<a class="list-pages__step" rel="prev" href="{{ pager.previous }}">{% translate "صفحه‌ی قبلی" %}</a>{% endif %}
+  {% if pager.numbers %}<ul>
+    {% for item in pager.numbers %}<li{% if not item.gap %} data-page-number{% endif %}>{% if item.gap %}<span aria-hidden="true">…</span>{% elif item.n == pager.now %}<span aria-current="page">{{ item.n|panel_digits }}</span>{% else %}<a href="{{ item.url }}">{{ item.n|panel_digits }}</a>{% endif %}</li>{% endfor %}
+  </ul>{% endif %}
+  {% if pager.next %}<a class="list-pages__step" rel="next" href="{{ pager.next }}">{% translate "صفحه‌ی بعدی" %}</a>{% endif %}
+  {% if pager.all %}<a class="list-pages__step" href="{{ pager.all }}">{% translate "نمایش همه" %}</a>{% endif %}
+</nav>

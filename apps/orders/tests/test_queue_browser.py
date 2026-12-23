@@ -44,7 +44,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         page.goto(live_server.url + listing)
         check("empty", "در صف تحویل")
         assert page.locator("#result_list tbody tr").count() == 0
-        expect(page.get_by_text("فعلاً سفارشی در این فهرست نیست.", exact=True)).to_be_visible()
+        expect(page.get_by_text("سفارشی در صف تحویل نیست.", exact=False)).to_be_visible()
         plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
         plan.save(update_fields=["title"])
         now = timezone.now()
@@ -68,9 +68,10 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         )
         waiting.focus()
         page.keyboard.press("Enter")
-        check("waiting", "در انتظار از")
-        expect(page.get_by_text("متوقف", exact=False).first).to_be_visible()
-        expect(page.get_by_text("۰۲:۰۰:۰۰", exact=False).first).to_be_visible()
+        check("waiting", "پیگیری اطلاعات")
+        expect(
+            page.get_by_text("مهلت تحویل متوقف است، ۲ ساعت مانده", exact=False).first
+        ).to_be_visible()
         assert page.locator('.order-queue-time[data-clock="overdue"]').count() == 0
         unpaid = page.get_by_role("navigation", name="صف سفارش‌ها").get_by_role(
             "link", name="منتظر پرداخت"
@@ -147,8 +148,9 @@ def test_orders_live_search_updates_whole_queue_without_reload_or_losing_focus(
         # Tabs, counts, freshness link, pagination, and URL update together without reloading.
         expect(page.locator('.order-queue-tabs a[href*="tab=queued"] span')).to_have_text("۱")
         expect(page.locator('.order-queue-tabs a[href*="tab=unpaid"] span')).to_have_text("۰")
-        expect(page.locator(".order-queue-pagination")).to_contain_text("۱ سفارش")
-        expect(page.locator(".order-queue-as-of a")).to_have_attribute(
+        expect(page.locator(".list-count")).to_contain_text("۱ سفارش")
+        expect(page.locator("p.sr-only[role=status]")).to_have_text("۱ سفارش")
+        expect(page.locator(".order-queue-as-of a", has_text="به‌روزرسانی")).to_have_attribute(
             "href", f"{listing}?q={first.order_number}"
         )
         assert f"q={first.order_number}" in page.url
@@ -204,6 +206,12 @@ def test_orders_live_search_shows_failure_and_enter_falls_back_to_form_submit(
         error_notice = page.locator("[data-orders-live-error]")
         expect(error_notice).to_be_visible()
         expect(error_notice).to_contain_text("جستجوی زنده انجام نشد")
+        # It says the rows under it are old, so it stands apart like every other failure.
+        look = error_notice.evaluate("""node => {
+            const style = getComputedStyle(node);
+            return [style.backgroundColor, style.borderTopWidth];
+        }""")
+        assert look[0] != "rgba(0, 0, 0, 0)" and look[1] == "1px"
 
         # Pressing Enter falls back to normal GET form submission and loads the matching row.
         with page.expect_navigation(wait_until="load"):
@@ -211,5 +219,41 @@ def test_orders_live_search_shows_failure_and_enter_falls_back_to_form_submit(
         assert f"q={target.order_number}" in page.url
         expect(page.locator("#result_list tbody tr")).to_have_count(1)
         assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_a_click_on_a_column_heading_sorts_by_it(browser, live_server, buyer, plan):
+    """The row's own link was stretched over the heading row too, so a press on «جمع نهایی»
+    landed on the first column's link and sorted by the wrong thing."""
+    operator = User.objects.create_superuser("sorting@example.test")
+    client = Client()
+    client.force_login(operator)
+    make_order(buyer, plan)
+    make_order(buyer, plan)
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        for name in ("orders_order", "accounts_user", "catalog_plan"):
+            page.goto(live_server.url + reverse(f"admin:{name}_changelist") + "?tab=all")
+            covered = page.evaluate("""() => {
+                const links = [...document.querySelectorAll('#result_list thead th a.panel-sort')];
+                return [links.length, links.filter(link => {
+                    link.scrollIntoView({block: 'center', inline: 'center'});
+                    const box = link.getBoundingClientRect();
+                    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                    return !link.contains(hit);
+                }).map(link => link.textContent.trim())];
+            }""")
+            assert covered[0] and not covered[1], (name, covered)
+
+        page.goto(live_server.url + reverse("admin:orders_order_changelist") + "?tab=all")
+        heading = page.locator("#result_list thead th a.panel-sort", has_text="جمع نهایی")
+        wanted = heading.get_attribute("href")
+        box = heading.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_url(f"**{wanted}")
+        assert "o=" in wanted
     finally:
         context.close()

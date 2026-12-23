@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 import pytest
@@ -25,61 +26,72 @@ def queue(client, operator, tab="all"):
     return client.get(url, {"tab": tab}).content.decode()
 
 
-def next_line(tone, words):
-    return f'<p class="order-next-line" data-tone="{tone}">{words}</p>'
+def row_control(body):
+    """The one control at the end of the first row, by its word: a button where work waits, a
+    quiet link where none does."""
+    kind, word = re.search(
+        r'<a class="[^"]*(order-row-action|order-row-view)[^"]*"[^>]*>(?:<[^>]+>)*([^<]+)', body
+    ).groups()
+    return kind, word.strip()
 
 
 # A pill shows the operator's own word for the item, so its colour follows that word: an item
-# cancelled with a refund owed reads «لغو شده» in red, and the refund is the amber next step.
+# cancelled with a refund owed reads «لغو شده» in red, and the refund is the amber text beside it.
 @pytest.mark.parametrize(
-    "state, tone, line_tone, line",
+    "state, tone, kind, word",
     [
-        ("queued", "progress", "progress", "تحویل بدهید"),
-        ("unpaid", "attention", "attention", "پرداخت را در تلگرام پیگیری کنید"),
-        ("waiting", "attention", "attention", "اطلاعات فعال‌سازی را در تلگرام پیگیری کنید"),
-        ("claimed", "progress", "progress", "درخواست تعویض را بررسی کنید"),
-        ("owed", "problem", "attention", "بازپرداخت ۲۰۰,۰۰۰ تومان را واریز کنید"),
-        ("delivered", "done", None, None),
-        ("cancelled", "problem", None, None),
-        ("overdue", "closed", None, None),
+        ("queued", "progress", "order-row-action", "تحویل"),
+        ("unpaid", "attention", "order-row-action", "پیگیری پرداخت"),
+        ("waiting", "attention", "order-row-action", "پیگیری اطلاعات"),
+        ("claimed", "progress", "order-row-action", "رسیدگی به تعویض"),
+        ("owed", "problem", "order-row-action", "ثبت واریز"),
+        ("delivered", "done", "order-row-view", "مشاهده"),
+        ("cancelled", "problem", "order-row-view", "مشاهده"),
+        ("overdue", "closed", "order-row-view", "مشاهده"),
     ],
 )
 def test_the_queue_gives_each_item_its_tone_and_each_order_its_next_step(
-    client, buyer, plan, operator, state, tone, line_tone, line
+    client, buyer, plan, operator, state, tone, kind, word
 ):
     order = order_for_state(buyer, plan, operator, state)
     item = order.items.get()
     body = queue(client, operator)
     pill = f'data-tone="{tone}" data-state="{item.status}">{item.get_status_display()}</span>'
-    assert f'class="order-status order-queue-state" {pill}' in body
-    if line:
-        assert next_line(line_tone, line) in body
-    else:
-        assert 'class="order-next-line"' not in body
+    # Once per row: the state was a pill and a second sentence under it.
+    assert body.count(f'<span class="order-status" {pill}') == 1
+    assert row_control(body) == (kind, word)
+    if state == "owed":
+        assert 'data-clock="soon">بازپرداخت ۲۰۰,۰۰۰ تومان در انتظار واریز</span>' in body
 
 
 def test_a_late_item_is_a_problem_and_the_first_thing_to_do(client, buyer, plan, operator):
     order = order_for_state(buyer, plan, operator, "queued")
     order.items.update(due_at=timezone.now() - timedelta(minutes=5))
     body = queue(client, operator)
-    assert next_line("problem", "دیر شده: تحویل بدهید") in body
+    assert 'data-tone="problem" data-state="QUEUED">دیر شده</span>' in body
+    assert 'data-clock="overdue">۵ دقیقه از مهلت گذشته</span>' in body
+    assert row_control(body) == ("order-row-action", "تحویل")
 
 
 def test_a_tab_shows_its_own_items_but_the_next_step_weighs_them_all(client, buyer, plan, operator):
     order_for_state(buyer, plan, operator, "mixed")  # one unit awaits details, one is queued
     body = queue(client, operator, "waiting")
     assert f'data-state="{OrderItem.Status.QUEUED.value}"' not in body
-    assert next_line("progress", "تحویل بدهید") in body
+    assert "محصول دیگر این سفارش" in body
+    assert row_control(body) == ("order-row-action", "تحویل")
 
 
-def test_the_claims_tab_still_puts_a_late_delivery_first(client, buyer, plan, operator):
+def test_the_claims_tab_does_its_own_errand_and_names_the_late_item(client, buyer, plan, operator):
+    """The row answers the claim it is listed for; the order's page still starts with the delay."""
     _, items = paid_order(buyer, operator, [OrderLine(plan, 2)])
     deliver(items[0], operator)
     claim(items[0], operator)
     OrderItem.objects.filter(pk=items[1].pk).update(due_at=timezone.now() - timedelta(minutes=5))
     body = queue(client, operator, "claims")
     assert f'data-state="{OrderItem.Status.QUEUED.value}"' not in body
-    assert next_line("problem", "دیر شده: تحویل بدهید") in body
+    assert '<span data-tone="problem">دیر شده</span>' in body
+    assert row_control(body) == ("order-row-action", "رسیدگی به تعویض")
+    assert row_control(queue(client, operator)) == ("order-row-action", "تحویل")
 
 
 def test_the_order_page_shows_each_items_status_in_its_tone(client, buyer, plan, operator):
@@ -87,7 +99,7 @@ def test_the_order_page_shows_each_items_status_in_its_tone(client, buyer, plan,
     client.force_login(operator)
     body = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
     assert '<span class="order-status" data-tone="attention">' in body
-    assert next_line("attention", "بازپرداخت ۲۰۰,۰۰۰ تومان را واریز کنید") in body
+    assert "واریز بازپرداخت ۲۰۰,۰۰۰ تومان" in body and "ثبت واریز بازپرداخت</a>" in body
     # The payment's history reads in its tone, and each move in the order's history carries
     # the tone of the status it reached.
     assert '<span class="order-status" data-tone="done">تأییدشده</span>' in body

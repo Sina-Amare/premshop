@@ -441,7 +441,7 @@ def test_operator_opens_a_claim_and_replaces_through_the_panel(client, buyer, pl
     )
     assert response.status_code == 302 and response["Location"] == delivery_url(item)
     page = client.get(delivery_url(item)).content.decode()
-    assert CLAIM in page and "هزینه‌ی تأمین اضافه" in page
+    assert CLAIM in page and "قیمت تأمین محصول جدید" in page
     assert f'action="{item_action_url(item, "reject")}"' in page
     preview = client.post(
         delivery_url(item), form_data(item, "preview", actual_cost=to_persian_digits(15000))

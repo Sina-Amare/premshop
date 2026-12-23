@@ -64,10 +64,10 @@ body {
   letter-spacing: 0;
 }
 
-/* Figures line up in a column only if they are tabular. Vazirmatn's ۱ and ۳
-   differ in width by over 2x, which makes any price column ragged without
-   this — the same rule the storefront applies to every price. */
-table, .tabular-nums, input[type="number"] {
+/* Figures of one width are for Latin digits in a number box. Vazirmatn's ۰ and ۱ are narrow, and
+   in slots of one width a Persian price reads as separate letters, so no list, amount or date
+   of the panel asks for them (docs/design-language.md). */
+.tabular-nums, input[type="number"] {
   font-variant-numeric: tabular-nums;
 }
 
@@ -159,12 +159,6 @@ html[dir="rtl"] .selector-remove:after { content: "arrow_forward"; }
   html[dir] .selector-remove:after { content: "arrow_upward"; }
 }
 
-/* The calendar's month buttons follow its weekday grid: previous on the right. */
-html[dir="rtl"] .calendarnav-previous { left: auto; right: 0; margin-left: 0; margin-right: 0.5rem; }
-html[dir="rtl"] .calendarnav-next { right: auto; left: 0; margin-right: 0; margin-left: 0.5rem; }
-html[dir="rtl"] .calendarnav-previous:after { content: "navigate_next"; }
-html[dir="rtl"] .calendarnav-next:after { content: "navigate_before"; }
-
 /* Unfold's resize handle sits at right: -3px, the outer edge of a sidebar docked right. */
 .panel-resize { right: -3px; }
 [dir="rtl"] .panel-resize { right: auto; left: -3px; }
@@ -181,9 +175,6 @@ html[dir="rtl"] .calendarnav-next:after { content: "navigate_before"; }
 .panel-recent-line > :first-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-recent-line > :last-child { flex: none; white-space: nowrap; }
 
-/* The gap after a page number is on its inline end, so the count's hyphen is not flush. */
-.panel-page-num { padding-inline-end: 1rem; }
-.panel-page-num--last { padding-inline-end: 0.5rem; }
 [dir="rtl"] .text-right { text-align: left; }
 /* The responsive variants are separate class names, so the rules above do not
    reach them. Unfold writes `text-right lg:text-left` on the list's header
@@ -245,37 +236,6 @@ html[dir="rtl"] .calendarnav-next:after { content: "navigate_before"; }
   }
 }
 
-/* --- The date and time shortcuts ------------------------------------------ */
-/* Django injects «امروز |» and «اکنون |» into the date and time inputs and
-   Unfold pins them with `right: 1px`. In LTR that is the trailing end of the
-   field, past the text. In RTL the trailing end is the left, so the pin put
-   them on top of the first characters — the calendar glyph sat over the «ت»
-   of «تاریخ» and over the day in «۲۰۲۶-۱۰-۱۷».
-
-   Moved to the real trailing end and the field padded to match, so the text
-   can never run under them. Measured: the widest of the two is 42px. */
-[dir="rtl"] .datetimeshortcuts {
-  right: auto;
-  left: 1px;
-}
-[dir="rtl"] input.vDateField,
-[dir="rtl"] input.vTimeField {
-  padding-left: 3.5rem;
-}
-
-/* A date and a time are Latin, ordered runs. Left to themselves in an RTL
-   field the bidi algorithm moves the pieces around — a value typed as
-   2026-10-17 can render with the year adrift. */
-input.vDateField,
-input.vTimeField {
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-[dir="rtl"] input.vDateField,
-[dir="rtl"] input.vTimeField {
-  text-align: left;
-}
-
 /* --- The dashboard rows are rows, not words ------------------------------- */
 /* Unfold wraps only the model's name in the <a>, so the hover highlight
    covers the whole row while the click target is the width of the text.
@@ -288,7 +248,9 @@ input.vTimeField {
 #content .module table tr {
   position: relative;
 }
-#content .module table th > a::after {
+/* Body rows only. The names of the columns are links too: with the overlay on them, the last
+   sortable name covered the whole header row and every other name sorted by it. */
+#content .module table tbody th > a::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -299,7 +261,7 @@ input.vTimeField {
   z-index: 1;
 }
 /* A row that is entirely clickable should say so under the cursor. */
-#content .module table tr:hover {
+#content .module table tbody tr:hover {
   cursor: pointer;
 }
 
@@ -348,7 +310,6 @@ input.vTimeField {
   line-height: 1.5rem;
   padding-inline: 0.5rem;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .dark .panel-time {
   border-color: rgb(217 119 6 / 0.45);
@@ -387,7 +348,6 @@ input.vTimeField {
   margin-block-start: 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The history table and its pages. Unfold aligned both to the physical left. */
@@ -400,38 +360,7 @@ input.vTimeField {
 }
 
 /* --- Tables on a phone ---------------------------------------------------- */
-.app-core.model-mailattempt #result_list .field-status_pill {
-  min-width: 9rem;
-  color: var(--panel-ink);
-}
-.app-core.model-mailattempt #result_list .field-template {
-  min-width: 6rem;
-}
-
-/* At 390px the product table is 561px in a 356px frame and three columns
-   show: the name, its status and the first digits of a price. The status
-   and price move under the name, where they are always on screen, and their
-   own columns go. */
-.panel-narrow {
-  display: none;
-}
-@media (max-width: 47.99rem) {
-  .panel-narrow {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
-    margin-block-start: 0.25rem;
-  }
-  #result_list .column-status_label,
-  #result_list .field-status_label,
-  #result_list .column-price_range,
-  #result_list .field-price_range {
-    display: none;
-  }
-}
-
-/* What is left can still be wider than the screen, and nothing said so. The
+/* A table can be wider than the screen, and nothing said so. The
    far edge fades while there is more to scroll to and stops fading at the
    end. Where scroll-driven animations are not supported the edge simply does
    not fade; nothing depends on it. */
@@ -516,11 +445,10 @@ input.vTimeField {
 }
 
 /* --- Where the keyboard is ------------------------------------------------- */
-/* Unfold draws its switches and the list's search button with
-   `focus:outline-none` and nothing in its place, so Tab moved through the
-   product form's toggles without a mark. Unlayered, this beats the utility. */
-#content input[type="checkbox"]:focus-visible,
-#searchbar-submit:focus-visible {
+/* Unfold draws its switches with `focus:outline-none` and nothing in its place,
+   so Tab moved through the product form's toggles without a mark. Unlayered,
+   this beats the utility. */
+#content input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--panel-accent);
   outline-offset: 2px;
 }
@@ -542,16 +470,6 @@ html:has(input.action-select:checked) body {
   padding-block-end: 8rem;
 }
 
-/* Icon controls Unfold draws at 18px, under the 24px minimum target
-   (WCAG 2.5.8): the list's search button and its column sort links. */
-#searchbar-submit,
-#result_list thead a.toggle,
-#result_list thead a.sortremove {
-  min-inline-size: 24px;
-  min-block-size: 24px;
-  justify-content: center;
-}
-
 /* The header's menu button, the sign-in page's theme button and the drawer's
    close button were bare 18px glyphs; a thumb needs a target around them. */
 .panel-menu-toggle,
@@ -561,8 +479,8 @@ html:has(input.action-select:checked) body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-inline-size: 36px;
-  min-block-size: 36px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
   block-size: auto;
 }
 
@@ -571,8 +489,8 @@ html:has(input.action-select:checked) body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-inline-size: 36px;
-  min-block-size: 36px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
 }
 
 /* The account menu's trigger and the sidebar's search are buttons now: a button
@@ -611,16 +529,6 @@ html .errorlist > *::before,
 html .timezonewarning::before {
   content: "warning" / "";
 }
-html .datetimeshortcuts a:first-child::after,
-html .datetimeshortcuts button:first-child::after {
-  content: "update" / "";
-}
-html .calendarnav-previous::after {
-  content: "navigate_before" / "";
-}
-html .calendarnav-next::after {
-  content: "navigate_next" / "";
-}
 
 /* --- The dashboard's recent actions --------------------------------------- */
 /* The timeline's thread is drawn 17px from the physical left, through the
@@ -635,6 +543,42 @@ html .calendarnav-next::after {
    readable width and the table scrolls instead. */
 .panel-history td:last-child {
   min-inline-size: 14rem;
+}
+/* Narrower than that the table was cut in the middle of what was changed: when and who share a
+   line and the change is written under them in full. */
+@media (max-width: 37.5rem) {
+  .panel-history-scroll:not(.review-history) :is(.panel-history, tbody) {
+    display: block;
+  }
+  .panel-history-scroll:not(.review-history) thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .panel-history-scroll:not(.review-history) tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-block: 0.5rem;
+  }
+  .panel-history-scroll:not(.review-history) tbody tr + tr {
+    border-block-start: 1px solid var(--panel-line);
+  }
+  html body .panel-history-scroll:not(.review-history) tbody td {
+    block-size: auto;
+    min-inline-size: 0;
+    padding-block: 0.25rem;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .panel-history-scroll:not(.review-history) tbody td:nth-child(2) {
+    padding-inline-start: 0;
+    color: var(--panel-text);
+  }
+  .panel-history-scroll:not(.review-history) tbody td:last-child {
+    grid-column: 1 / -1;
+  }
 }
 
 /* --- The product form's content guidance ----------------------------------- */

@@ -1,0 +1,19 @@
+{% load i18n fa %}
+{% comment %}
+What is left before the shop runs on real suppliers and prices, in the order it is done. Only
+the first unfinished step carries the accent, filled when no other work is waiting above it.
+{% endcomment %}
+<section class="home-section" aria-labelledby="home-setup-title">
+  <h2 id="home-setup-title">{% translate "تکمیل راه‌اندازی فروشگاه" %}</h2>
+  <ol class="setup-list">
+    {% for step in setup_steps %}<li class="setup-step" data-step="{{ step.key }}" data-state="{% if step.is_done %}done{% elif step.is_next %}next{% else %}later{% endif %}">
+      <span class="setup-step__mark" aria-hidden="true">{% if step.is_done %}{% include "storefront/icon.html" with name="check" only %}{% else %}{{ forloop.counter|panel_digits }}{% endif %}</span>
+      <div class="setup-step__body">
+        <h3>{{ step.title }}</h3>
+        <p>{% if step.is_done %}{% translate "انجام شده" %}{% else %}{{ step.left }}{% if step.following %} {% translate "پلن بعدی:" %} <bdi>{{ step.following.product.name }}</bdi>{% translate "،" %} <bdi>{{ step.following.title }}</bdi>{% endif %}{% endif %}</p>
+      </div>
+      {% if not step.is_done %}<a class="setup-step__go" href="{{ step.url }}">{{ step.action }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>

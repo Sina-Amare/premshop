@@ -1,5 +1,6 @@
 """The holiday in the panel: its page, its banner, and the queue and delivery pages during one."""
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -12,9 +13,10 @@ from apps.orders import holiday, services
 from apps.orders.admin import queue_overview
 from apps.orders.models import Holiday, OrderItem
 from apps.orders.services import OrderLine, place_order
-from apps.orders.tests.test_delivery import delivery_url, form_data, queued
+from apps.orders.tests.test_delivery import deliver, delivery_url, form_data, queued
 from apps.orders.tests.test_input_clock import act, event_id, purchase
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
+from apps.orders.tests.test_replacement import claim
 
 pytestmark = pytest.mark.django_db
 
@@ -88,7 +90,7 @@ def test_ending_from_the_page_moves_the_deadlines_and_lists_the_holiday(client, 
     order = make_order(buyer, plan, due_at=timezone.now() + timedelta(hours=3))
     opened = begin(owner)
     body = client.get(page()).content.decode()
-    assert "تخمین" in body  # the new deadline is an estimate until the end is pressed
+    assert "(برآورد)" in body  # the new deadline is an estimate until the end is pressed
     review = client.post(page(), {"action": "end", "step": "review", "expected": opened.pk})
     review_body = review.content.decode()
     assert 'name="step" value="confirm"' in review_body
@@ -198,7 +200,7 @@ def test_a_paused_item_is_not_late_and_shows_its_stopped_time(client, owner, buy
     assert "در تعطیلی، " in body and 'data-clock="paused"' in body
     assert 'data-clock="overdue"' not in body
     # An order whose only work is paused asks nothing of the operator until the holiday ends.
-    assert 'class="order-next-line"' not in body
+    assert "order-row-view" in body and "order-row-action" not in body
 
 
 def test_a_paused_item_never_hides_a_refund_owed_or_details_to_chase(client, owner, buyer, plan):
@@ -208,14 +210,14 @@ def test_a_paused_item_never_hides_a_refund_owed_or_details_to_chase(client, own
     cancel(refunded, owner)
     begin(owner)
     body = client.get(queue("all")).content.decode()
-    assert "را واریز کنید" in body and "تحویل بدهید" not in body
+    assert ">ثبت واریز<span" in body and ">تحویل<span" not in body
     finish(owner)
     other = User.objects.create_user("other@example.test")
     _, (asked, still) = paid_order(other, owner, [OrderLine(plan, 2)])
     act(services.request_input, asked, owner)
     begin(owner)
     body = client.get(queue("all")).content.decode()
-    assert "اطلاعات فعال‌سازی را در تلگرام پیگیری کنید" in body
+    assert ">پیگیری اطلاعات<span" in body
     still.refresh_from_db()
     assert still.sla_paused_at is not None
 
@@ -256,7 +258,8 @@ def test_the_delivery_link_and_page_agree_for_a_stopped_item(client, owner, buye
     OrderItem.objects.filter(pk=item.pk).update(sla_paused_at=timezone.now())
     order_body = client.get(order_url).content.decode()
     assert f"{link}>تحویل</a>" not in order_body
-    assert f"{link}>لغو و بازپرداخت</a>" in order_body
+    cancel_link = f'href="{url}#cancel" data-danger>لغو و بازپرداخت</a>'
+    assert cancel_link in order_body
     body = client.get(url).content.decode()
     assert "این محصول در صف تحویل نیست" not in body
     assert 'name="step" value="preview"' not in body
@@ -276,6 +279,27 @@ def test_during_a_holiday_a_paused_item_is_delivered_from_its_page(client, owner
     assert client.post(delivery_url(item), form_data(item, "confirm")).status_code == 302
     item.refresh_from_db()
     assert item.status == "DELIVERED" and item.sla_paused_at is None
+
+
+def test_in_a_holiday_each_product_of_an_order_keeps_its_delivery_button(
+    client, owner, buyer, plan
+):
+    plan.telegram_required, plan.input_type, plan.max_quantity = False, "none", 2
+    plan.save()
+    order, items = paid_order(buyer, owner, [OrderLine(plan, 2)])
+    begin(owner)
+    order_url = reverse("admin:orders_order_change", args=[order.pk])
+
+    def deliveries(item):
+        link = rf'href="{delivery_url(item)}(?:\?[^"#]*)?"[^>]*>تحویل</a>'
+        return len(re.findall(link, client.get(order_url).content.decode()))
+
+    assert [deliveries(item) for item in items] == [1, 1]
+    # Beside a claim, which comes first, the waiting product can still be delivered.
+    deliver(items[0], owner)
+    claim(items[0], owner)
+    body = client.get(order_url).content.decode()
+    assert "تعویض یا رد درخواست" in body and deliveries(items[1]) == 1
 
 
 def test_a_page_opened_before_the_holiday_is_out_of_date_at_preview_and_confirm(

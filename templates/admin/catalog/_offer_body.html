@@ -1,0 +1,79 @@
+{% load i18n fa %}
+{% comment %}One offer's plans and text, inside a row of the list or on its own page.{% endcomment %}
+{% if error %}<p class="offer-panel__error" role="alert" tabindex="-1" data-panel-focus>{{ error }}</p>{% endif %}
+{% if notice %}<p class="offer-panel__notice" role="status" tabindex="-1" data-panel-focus><span class="material-symbols-outlined" aria-hidden="true">check_circle</span> {{ notice }}</p>{% endif %}
+{% if lead %}
+  <p class="offer-panel__ways" data-panel-ways>
+    <a class="supplier-btn {% if not lead.can_be_confirmed and not lead.others_url or lead.verified %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ lead.product_url }}"><span>{% translate "جزئیات محصول" %}{% if cards|length > 1 %} <bdi>{{ lead.product.name }}</bdi>{% endif %}</span></a>
+    {% if plan_bar.suppliers and plan_bar.next_plan %}<a class="supplier-btn supplier-btn--secondary" href="{{ plan_bar.next_url }}">{% translate "پلن بعدی بدون تأمین‌کننده" %}</a>
+    {% elif in_row and not plan_bar %}<button type="button" class="supplier-btn supplier-btn--secondary" data-offer-next>{% translate "پیشنهاد بعدی" %}</button>{% endif %}
+  </p>
+{% endif %}
+<div class="offer-panel__columns{% if not cards and not choosing %} offer-panel__columns--reading{% endif %}">
+  <div class="offer-panel__plans">
+    {% if not offer.is_listed %}
+      <p class="offer-panel__gone">{% translate "این پیشنهاد دیگر در فهرست تأمین‌کننده نیست و به پلن متصل نمی‌شود." %}{% if cards %} {% translate "برای پلن زیر پیشنهاد دیگری انتخاب کنید." %}{% endif %}</p>
+    {% elif offers_plan %}
+      <form method="post" action="{{ link_create_url }}" class="offer-panel__direct" data-supply-post>
+        {% csrf_token %}
+        <input type="hidden" name="supplier_item_id" value="{{ item.pk }}">
+        <input type="hidden" name="plan_id" value="{{ plan_bar.plan.pk }}">
+        <input type="hidden" name="plan_mode" value="{{ plan_bar.plan.pk }}">
+        <input type="hidden" name="offer_page" value="1">
+        <input type="hidden" name="next" value="{{ list_url }}">
+        {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+        <button type="submit" class="supplier-btn supplier-btn--primary"><span>{% translate "اتصال به" %} <bdi>{{ plan_bar.product.name }}</bdi>{% translate "،" %} <bdi>{{ plan_bar.plan.title }}</bdi></span></button>
+        <a href="{{ add_url }}" class="offer-panel__add" data-offer-swap>{% translate "اتصال به پلن دیگر" %}</a>
+      </form>
+      {% if name_differs %}<p class="offer-panel__hint">{% translate "نام این پیشنهاد با نام محصول یکسان نیست." %}</p>{% endif %}
+      {% if length_differs %}<p class="offer-panel__hint">{% translate "مدت این پیشنهاد با مدت پلن یکسان نیست." %}</p>{% endif %}
+    {% endif %}
+    {% if choosing %}
+      <section class="plan-picker">
+        <h{{ level|default:4 }} class="offer-panel__title">{% if cards %}{% translate "اتصال به پلن دیگر" %}{% else %}{% translate "این پیشنهاد برای کدام پلن فروشگاه است؟" %}{% endif %}</h{{ level|default:4 }}>
+        <form method="get" action="{% url 'admin:catalog_product_supplier_offer' item_id=item.pk %}" class="plan-picker__search" data-plan-search>
+          {% if plan_bar %}<input type="hidden" name="plan" value="{{ plan_bar.plan.pk }}">{% endif %}
+          <input type="hidden" name="next" value="{{ list_url }}">
+          {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+          <input type="hidden" name="add" value="1">
+          <label class="sr-only" for="plan-q-{{ item.pk }}">{% translate "جستجوی محصول فروشگاه" %}</label>
+          <input id="plan-q-{{ item.pk }}" type="search" name="plan_q" value="{{ plan_q }}" dir="auto" autocomplete="off"{% if not choices and not plan_q %} aria-describedby="plan-none-{{ item.pk }}"{% endif %} placeholder='{% translate "جستجوی محصول فروشگاه" %}'>
+          <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "جستجو" %}</button>
+        </form>
+        {% include "admin/catalog/_plan_choices.html" %}
+      </section>
+    {% endif %}
+    {% if cost_note %}<p class="offer-panel__hint">{{ cost_note }}</p>{% endif %}
+    {% for card in cards %}{% include "admin/catalog/_offer_link_card.html" %}{% endfor %}
+    {% if offer.is_listed and not offers_plan and not choosing %}
+      <p class="offer-panel__next"><a href="{{ add_url }}" class="offer-panel__add" data-offer-swap>{% translate "اتصال به پلن دیگر" %}</a></p>
+    {% endif %}
+  </div>
+  <aside class="offer-panel__text" aria-label='{% translate "مشخصات پیشنهاد" %}'>
+    <h{{ level|default:4 }} class="offer-panel__title">{% translate "توضیحات تأمین‌کننده" %}</h{{ level|default:4 }}>
+    {% if offer.description %}<div class="offer-panel__description" dir="auto" tabindex="0">{{ offer.description }}</div>{% else %}<p class="offer-panel__none">{% translate "تأمین‌کننده توضیحی ننوشته است." %}</p>{% endif %}
+    <dl class="offer-panel__facts">
+      {% if offer.warranty_summary %}<div><dt>{% translate "متن گارانتی" %}</dt><dd><bdi>{{ offer.warranty_summary }}</bdi></dd></div>{% endif %}
+      {% if offer.access_type %}<div><dt>{% translate "نوع دسترسی" %}</dt><dd><bdi>{{ offer.access_type_label }}</bdi></dd></div>{% endif %}
+      {% if offer.upstream_category %}<div><dt>{% translate "دسته‌بندی تأمین‌کننده" %}</dt><dd><bdi>{{ offer.upstream_category }}</bdi></dd></div>{% endif %}
+      {% if offer.requirement_chips %}<div><dt>{% translate "لازم برای سفارش" %}</dt><dd>{% for chip in offer.requirement_chips %}{{ chip }}{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}</dd></div>{% endif %}
+      {% if offer.promotion_chips %}<div><dt>{% translate "شرایط خرید عمده" %}</dt><dd>{% for chip in offer.promotion_chips %}<bdi>{{ chip }}</bdi>{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}
+      {% if offer.secondary_price_display %}<div><dt>{% translate "قیمت دوم" %}</dt><dd><bdi dir="ltr">{{ offer.secondary_price_display }}</bdi></dd></div>{% endif %}
+      {% if offer.stock_inferred_oos %}<div><dt>{% translate "موجودی" %}</dt><dd>{% translate "در آخرین فهرست موجودی نبود" %}</dd></div>{% endif %}
+      <div><dt>{% translate "شناسه نزد تأمین‌کننده" %}</dt><dd><code class="supplier-id" dir="ltr">{{ offer.product_id }}</code></dd></div>
+    </dl>
+    <div class="offer-panel__tools">
+      <button type="button" class="supplier-copy-btn" data-supplier-copy="{{ offer.product_id }}" hidden>{% translate "کپی شناسه" %}</button>
+      <button
+        type="button"
+        class="supplier-copy-btn"
+        data-supplier-copy-summary="{{ offer.copy_summary }}"
+        data-copy-summary-prefix="{{ offer.copy_summary_prefix }}"
+        data-copy-summary-suffix="{{ offer.copy_summary_suffix }}"
+        data-copy-usd-price="{{ offer.usd_equivalent_price }}"
+        hidden
+      >{% translate "کپی خلاصه" %}</button>
+      <a href="{{ offer.history_url }}" class="supplier-link-btn">{% translate "تغییرات این پیشنهاد" %}</a>
+    </div>
+  </aside>
+</div>

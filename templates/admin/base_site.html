@@ -1,5 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% load i18n fa holiday_tags %}
+{% comment %}Without JavaScript Unfold leaves the whole page hidden; every page of the panel says no to that here.{% endcomment %}
+{% block blockbots %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
 {% block messages %}
 {% include "admin/notice_icons.html" %}
 {{ block.super }}
@@ -7,18 +9,10 @@
 {% if holiday %}
 <section role="status" class="holiday-banner" data-holiday-banner data-panel-notice="info">
 {% include "admin/notice_cue.html" with holiday=True only %}
-<p class="panel-notice__body">{% blocktranslate with day=holiday.started_at|panel_date hour=holiday.started_at|time:"H:i"|panel_digits %}فروشگاه از {{ day }}، ساعت {{ hour }} در تعطیلی است و مهلت تحویل سفارش‌ها نمی‌گذرد.{% endblocktranslate %}</p>
+<p class="panel-notice__body">{% blocktranslate with day=holiday.started_at|panel_date hour=holiday.started_at|time:"H:i"|panel_digits %}فروشگاه از {{ day }}، ساعت {{ hour }} تعطیل است: سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد.{% endblocktranslate %}</p>
 {% if perms.orders.change_holiday and request.resolver_match.url_name != "orders_order_holiday" %}<a class="holiday-banner-link" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
 </section>
 {% endif %}
-{% if request.resolver_match.url_name != "notifications_messaging_status" %}
-{% if mail_quota.error %}{% include "admin/mail_quota_notice.html" with tone="error" %}
-{% elif mail_quota.warning %}{% include "admin/mail_quota_notice.html" with tone="warning" %}
-{% elif mail_quota.show_reading %}{% include "admin/mail_quota_notice.html" with tone="info" %}
-{% endif %}
-{% if sms_quota.error %}{% include "admin/sms_quota_notice.html" with tone="error" %}
-{% elif sms_quota.warning %}{% include "admin/sms_quota_notice.html" with tone="warning" %}
-{% elif sms_quota.show_reading %}{% include "admin/sms_quota_notice.html" with tone="info" %}
-{% endif %}
-{% endif %}
+{# The messaging status page says the same with the figures behind it. #}
+{% if request.resolver_match.url_name != "notifications_messaging_status" %}{% for notice in quota_notices %}{% include "admin/quota_notice.html" with notice=notice only %}{% endfor %}{% endif %}
 {% endblock %}

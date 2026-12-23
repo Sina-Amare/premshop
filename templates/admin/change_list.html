@@ -1,0 +1,32 @@
+{% extends "admin/change_list.html" %}
+{% comment %}
+Every list of the panel, in one order: a line about the list where it has one, the search and the
+filters with their names, the count with the filters that are on, the rows, and a bar that holds
+the pages or the save button. Unfold kept the filters in a drawer behind a button and wrote the
+count under the rows and in the breadcrumb.
+{% endcomment %}
+{% load i18n static unfold_list %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-lists.css' %}">
+    <script src="{% static 'js/admin-lists.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+  <div id="content-main">
+    {% if cl.formset and cl.formset.errors %}{% include "unfold/helpers/messages/errornote.html" with errors=cl.formset.errors %}{{ cl.formset.non_form_errors }}{% endif %}
+    {# The bulk actions bind to this class (static/admin/js/actions.js); without it nothing is counted. #}
+    <div class="module result-list-wrapper" id="changelist" x-data="{ changeListWidth: 0 }" x-resize="changeListWidth = $width">
+      {% if cl.model_admin.list_before_template and not is_popup %}{% include cl.model_admin.list_before_template %}{% endif %}
+      {% block search %}{% if cl.search_fields or cl.has_filters %}{% include "admin/includes/list_tools.html" %}{% endif %}{% endblock %}
+      <form id="changelist-form" class="group" method="post" novalidate>
+        {% csrf_token %}
+        {{ cl.formset.management_form }}
+        {% block result_list %}
+          {% include "admin/includes/list_head.html" %}
+          {% include "unfold/helpers/change_list_actions.html" %}
+          {% unfold_result_list cl %}
+        {% endblock %}
+      </form>
+    </div>
+  </div>
+{% endblock %}
+{% block pagination %}{% include "admin/includes/list_bar.html" %}{% endblock %}

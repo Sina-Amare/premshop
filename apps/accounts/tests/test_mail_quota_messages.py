@@ -11,9 +11,9 @@ def test_account_feedback_distinguishes_refused_mail_from_success(level, tone, r
     markup = render_to_string(
         "accounts/_account_base.html",
         {
-            "messages": [Message(level, "ظرفیت ارسال ایمیل پر شده است.")],
+            "messages": [Message(level, "سهمیه‌ی ارسال ایمیل تمام شده است.")],
             "csrf_token": "fixture",
         },
     )
     assert f'data-notice="{tone}" role="{role}"' in markup
-    assert "ظرفیت ارسال ایمیل پر شده است." in markup
+    assert "سهمیه‌ی ارسال ایمیل تمام شده است." in markup

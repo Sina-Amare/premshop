@@ -20,7 +20,7 @@ import html
 import json
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -84,24 +84,8 @@ CATALOG_FAILURE_CODES = frozenset(
     }
 )
 
-READING_LABELS: dict[str, Any] = {
-    "fresh_in_stock": _("موجود"),
-    "fresh_manual": _("سفارشی / دستی"),
-    "confirmed_oos": _("ناموجود"),
-    "inferred_oos": _("احتمالاً ناموجود"),
-    "unknown": _("موجودی نامشخص"),
-}
-
-READING_TONES: dict[str, str] = {
-    "fresh_in_stock": "done",
-    "fresh_manual": "progress",
-    "confirmed_oos": "problem",
-    "inferred_oos": "attention",
-    "unknown": "attention",
-}
-
 USABILITY_REASON_LABELS: dict[str, Any] = {
-    "catalog_unverified": _("آخرین بروزرسانی تأمین‌کننده ناموفق بوده است."),
+    "catalog_unverified": _("آخرین به‌روزرسانی تأمین‌کننده ناموفق بوده است."),
     "catalog_stale": _("فهرست تأمین‌کننده قدیمی شده است."),
     "catalog_never_fetched": _("فهرست این تأمین‌کننده هنوز دریافت نشده است."),
     "offer_inactive": _("این پیشنهاد از فهرست تأمین‌کننده حذف شده است."),
@@ -118,21 +102,6 @@ USABILITY_REASON_LABELS: dict[str, Any] = {
     "offer_drifted": _("مشخصات پیشنهاد تأمین‌کننده پس از تأیید تغییر کرده است."),
     "promise_drifted": _("شرایط محصول یا پلن فروشگاه پس از تأیید تغییر کرده است."),
     "incompatible_delivery": _("نوع تحویل یا اطلاعات موردنیاز این پیشنهاد با پلن یکی نیست."),
-}
-
-SUPPLY_STATE_LABELS: dict[str, Any] = dict(PlanWatchState.SupplyState.choices)
-SUPPLY_STATE_TONES: dict[str, str] = {
-    PlanWatchState.SupplyState.PRIMARY_USABLE: "done",
-    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY: "attention",
-    PlanWatchState.SupplyState.ALL_SUPPLY_OOS: "problem",
-    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP: "attention",
-}
-
-MARGIN_STATE_LABELS: dict[str, Any] = dict(PlanWatchState.MarginState.choices)
-MARGIN_STATE_TONES: dict[str, str] = {
-    PlanWatchState.MarginState.HEALTHY: "done",
-    PlanWatchState.MarginState.BELOW_COST_PRE_CODE: "problem",
-    PlanWatchState.MarginState.UNKNOWN: "neutral",
 }
 
 
@@ -182,6 +151,58 @@ class LinkUsability:
     verification_status: str
     current_offer_fingerprint: str
     current_promise_fingerprint: str
+
+
+@dataclass(frozen=True)
+class LinkState:
+    """What a link says about itself, in the same words and tone on every page."""
+
+    key: str
+    label: Any
+    tone: str
+
+    @property
+    def can_be_confirmed(self) -> bool:
+        """Whether confirming the comparison is the next step for this link."""
+        return self.key in {"unverified", "drifted"}
+
+    @property
+    def needs_another_offer(self) -> bool:
+        """Whether this offer cannot serve the plan at all, so confirming it is refused."""
+        return self.key in {"mismatch", "removed"}
+
+
+@dataclass(frozen=True)
+class ListFreshness:
+    """How many suppliers' lists are not up to date, and the page that shows only those."""
+
+    total: int
+    failed: int
+    stale: int
+
+    @property
+    def behind(self) -> int:
+        return self.failed + self.stale
+
+    @property
+    def url(self) -> str:
+        """The suppliers' page on the tab that holds what was counted, or whole for both kinds."""
+        tab = ""
+        if self.failed and not self.stale:
+            tab = "?status=attention"
+        elif self.stale and not self.failed:
+            tab = "?status=stale"
+        return f"{reverse('admin:catalog_product_supplier')}{tab}"
+
+
+@dataclass(frozen=True)
+class CostEstimate:
+    """Cost and profit from an offer that is not ready: said beside its reason, never alone."""
+
+    cost: int
+    margin: int
+    # False when the list itself is old: then the figure is the last one known, not today's.
+    is_current: bool
 
 
 @dataclass(frozen=True)
@@ -245,7 +266,40 @@ class ApprovalResult:
 
 
 def watch_stale_after(interval_minutes: int) -> timedelta:
+    """The strict limit: a price is approved, and a missed automatic check noticed, by this one.
+
+    What a page says about a list follows `list_status` and its six hours instead.
+    """
     return timedelta(minutes=max(45, int(interval_minutes) * 3))
+
+
+def list_status(supplier: SupplierSnapshot, *, now: datetime | None = None) -> str:
+    """The panel's one answer to «is this supplier's list up to date».
+
+    ``manual``: entered by hand, so there is no list that could grow old. ``attention``: the
+    last refresh failed, or there never was one. ``stale``: older than six hours. ``fresh``.
+    The keys are those of the suppliers' own tabs, so a count can link to what it counted.
+    """
+    if not supplier_feed.is_api_configured_for(supplier.key):
+        return "manual"
+    freshness = supplier_feed.supplier_freshness_state(supplier, now=now)
+    return "attention" if freshness in {"never", "unverified"} else freshness
+
+
+def count_list_freshness(
+    suppliers: Iterable[SupplierSnapshot] | None = None, *, now: datetime | None = None
+) -> ListFreshness:
+    """The suppliers whose list is not up to date, counted the same on every page."""
+    ref = now or timezone.now()
+    if suppliers is None:
+        # The rows also hold the last raw answer and the logo, which a count never reads.
+        suppliers = SupplierSnapshot.objects.only("id", "key", "fetched_at", "last_error_code")
+    found = [list_status(supplier, now=ref) for supplier in suppliers]
+    return ListFreshness(
+        total=sum(status != "manual" for status in found),
+        failed=found.count("attention"),
+        stale=found.count("stale"),
+    )
 
 
 def get_watch_settings() -> SupplierSettings:
@@ -411,9 +465,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
                 )
             )
 
-    offer_type_label = str(
-        supplier_feed.PRODUCT_TYPE_LABELS.get(item.product_type, item.product_type or "—")
-    )
+    offer_type_label = supplier_feed.product_type_label(item.product_type) or gettext("نامشخص")
     if item.access_type and item.access_type in supplier_feed.ACCESS_TYPE_LABELS:
         access_label = str(supplier_feed.ACCESS_TYPE_LABELS[item.access_type])
         if access_label != offer_type_label:
@@ -423,14 +475,15 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         if plan.duration_days
         else gettext("بدون تاریخ پایان")
     )
-    offer_duration = (
-        supplier_feed._format_duration_human(item.duration_days, item.duration_label) or "—"
-    )
+    offer_duration = supplier_feed._format_duration_human(
+        item.duration_days, item.duration_label
+    ) or gettext("نامشخص")
     offer_warranty = str(
         supplier_feed.WARRANTY_LABELS.get(item.warranty_bucket, item.warranty_bucket)
     )
     if item.warranty_summary:
-        offer_warranty = f"{offer_warranty} · {item.warranty_summary}"
+        # On its own line and isolated: the supplier's Latin text would mix with ours.
+        offer_warranty = f"{offer_warranty}\n\u2068{item.warranty_summary}\u2069"
     offer_qty_text = f"{gettext('حداقل')} {formatting.to_panel_digits(item.min_quantity)}"
     if item.max_quantity is not None:
         offer_qty_text = f"{offer_qty_text} · {gettext('حداکثر')} {formatting.to_panel_digits(item.max_quantity)}"
@@ -459,7 +512,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         },
         {
             "label": gettext("تعداد در هر سفارش"),
-            "plan": f"۱ تا {formatting.to_panel_digits(plan.max_quantity)}",
+            "plan": f"{gettext('حداکثر')} {formatting.to_panel_digits(plan.max_quantity)}",
             "offer": offer_qty_text,
         },
     )
@@ -470,16 +523,22 @@ def classify_offer_reading(
     item: SupplierItem,
     supplier: SupplierSnapshot,
     *,
-    watch_interval_minutes: int,
+    watch_interval_minutes: int | None = None,
     now: datetime | None = None,
     ignore_staleness: bool = False,
 ) -> OfferReading:
     """Classify one linked offer into five distinct reading states.
 
+    Without an interval a list is old after the six hours every page goes by. The price
+    approval and the automatic check pass theirs, which is stricter.
     Wallet-only failures (`wallet_error_code`) never degrade catalog freshness.
     """
     ref = now or timezone.now()
-    stale_window = watch_stale_after(watch_interval_minutes)
+    stale_window = (
+        supplier_feed.STALE_AFTER
+        if watch_interval_minutes is None
+        else watch_stale_after(watch_interval_minutes)
+    )
     has_wallet_warning = bool(supplier.wallet_error_code)
     age_minutes = (
         max(0, int((ref - supplier.fetched_at).total_seconds() // 60))
@@ -553,7 +612,7 @@ def evaluate_link_usability(
     link: PlanSupplierLink,
     plan: Plan,
     *,
-    watch_interval_minutes: int,
+    watch_interval_minutes: int | None = None,
     now: datetime | None = None,
     ignore_staleness: bool = False,
 ) -> LinkUsability:
@@ -623,11 +682,72 @@ def evaluate_link_usability(
     )
 
 
+NO_SUPPLIER = LinkState("none", _("بدون تأمین‌کننده"), "attention")
+BACKUP_READY = LinkState("backup_ready", _("جایگزین آماده"), "attention")
+MISMATCH_CODES = frozenset(
+    {"incompatible_min_quantity", "incompatible_max_quantity", "incompatible_delivery"}
+)
+# Why a confirmed offer cannot be bought now, short enough for a pill.
+_BLOCKED_LABELS: dict[str, tuple[Any, str]] = {
+    "confirmed_oos": (_("ناموجود"), "problem"),
+    "inferred_oos": (_("احتمالاً ناموجود"), "problem"),
+    "insufficient_quantity": (_("موجودی کمتر از سقف خرید پلن"), "problem"),
+    "stock_unknown": (_("موجودی نامشخص"), "attention"),
+    "manual_not_opted_in": (_("تحویل دستی پذیرفته نشده"), "attention"),
+}
+
+
+def link_state(ev: LinkUsability) -> LinkState:
+    """The one state of a link between an offer and a plan, for every page that names it.
+
+    What cannot be confirmed comes first: asking for a confirmation that the page then refuses
+    sends the operator in a circle. A list that is only old comes last, since a refresh and
+    nothing else settles it.
+    """
+    if MISMATCH_CODES.intersection(ev.reasons):
+        return LinkState("mismatch", _("با پلن هم‌خوان نیست"), "problem")
+    if "offer_inactive" in ev.reasons:
+        return LinkState("removed", _("حذف‌شده از تأمین‌کننده"), "problem")
+    if ev.verification_status == "unverified":
+        return LinkState("unverified", _("در انتظار تأیید"), "attention")
+    if ev.verification_status != "verified":
+        return LinkState("drifted", _("نیاز به تأیید دوباره"), "attention")
+    for code, (label, tone) in _BLOCKED_LABELS.items():
+        if code in ev.reasons:
+            return LinkState("blocked", label, tone)
+    if ev.reasons:
+        return LinkState("old_list", _("تأییدشده، فهرست قدیمی است"), "attention")
+    return LinkState("ready", _("آماده"), "done")
+
+
+def profit_basis(ev: LinkUsability) -> str:
+    """What a profit over this offer's price is worth, for every page that shows one: "counted",
+    an "estimate" while only a confirmation or a refresh is missing, or "none" where the offer
+    cannot supply the plan."""
+    key = link_state(ev).key
+    if key == "ready":
+        return "counted"
+    # An unconfirmed offer keeps the state «در انتظار تأیید» even when it is out of stock.
+    is_out_of_stock = {"confirmed_oos", "inferred_oos"}.intersection(ev.reasons)
+    if key in {"unverified", "drifted", "old_list"} and not is_out_of_stock:
+        return "estimate"
+    return "none"
+
+
+def plan_state(supply: PlanSupplySummary) -> LinkState:
+    """The state of a plan's supply: its main supplier's, unless a backup can step in."""
+    if supply.primary_eval is None:
+        return NO_SUPPLIER
+    if not supply.primary_eval.usable and supply.ready_backups:
+        return BACKUP_READY
+    return link_state(supply.primary_eval)
+
+
 def evaluate_plan_supply(
     plan: Plan,
     links: Sequence[PlanSupplierLink],
     *,
-    watch_interval_minutes: int,
+    watch_interval_minutes: int | None = None,
     now: datetime | None = None,
     ignore_staleness: bool = False,
 ) -> PlanSupplySummary:
@@ -698,7 +818,7 @@ def evaluate_plan_supply(
             primary_eval=primary_eval,
             ready_backups=(),
             margin_driving_eval=None,
-            blocking_summary=gettext("تأمین‌کننده‌ی اصلی و همه‌ی جایگزین‌ها ناموجود هستند."),
+            blocking_summary=gettext("تأمین‌کننده‌ی اصلی و جایگزین‌ها موجودی ندارند."),
         )
 
     return PlanSupplySummary(
@@ -877,6 +997,52 @@ def evaluate_plan_margin(
     )
 
 
+def estimate_before_ready(
+    plan: Plan,
+    supply: PlanSupplySummary,
+    *,
+    usdt_rate_toman: int | None,
+    at: datetime | None = None,
+) -> CostEstimate | None:
+    """What the main supplier's price would leave, while only a confirmation or a refresh of
+    its list is missing. An offer that does not fit or is out of stock has nothing to estimate.
+
+    Alerts and the price approval never read this figure.
+    """
+    ev = supply.primary_eval
+    if ev is None or usdt_rate_toman is None or supply.margin_driving_eval is not None:
+        return None
+    if ev.item.usd_equivalent_price is None or profit_basis(ev) != "estimate":
+        return None
+    cost = supplier_feed.estimate_toman(str(ev.item.usd_equivalent_price), usdt_rate_toman)
+    if cost is None:
+        return None
+    price = pricing.effective_price(plan, at=at or timezone.now())
+    return CostEstimate(
+        cost=cost, margin=int(price) - cost, is_current=ev.reading.freshness == "fresh"
+    )
+
+
+def highest_counted_cost(
+    chosen: LinkUsability | None,
+    *summaries: PlanSupplySummary,
+    usdt_rate_toman: int | None,
+) -> tuple[LinkUsability, int] | None:
+    """The highest cost a price based on ``chosen`` is weighed against, and whose cost it is.
+
+    A price form may stand on a backup while a page or an alert counts with another supplier:
+    the main one, whose list is too old only for the approval, or the first ready backup.
+    """
+    found: list[tuple[LinkUsability, int]] = []
+    for ev in (chosen, *(summary.margin_driving_eval for summary in summaries)):
+        if ev is None or ev.item.usd_equivalent_price is None or usdt_rate_toman is None:
+            continue
+        cost = supplier_feed.estimate_toman(str(ev.item.usd_equivalent_price), usdt_rate_toman)
+        if cost is not None:
+            found.append((ev, cost))
+    return max(found, key=lambda pair: pair[1], default=None)
+
+
 def _plan_review_url(plan_id: int) -> str:
     path = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
     return settings.SITE_URL.rstrip("/") + path
@@ -972,9 +1138,10 @@ def _evaluate_plan_state_locked(
     emit_alerts: bool = True,
 ) -> int:
     """Evaluate Plan supply, margin, price moves, and drift under active locks."""
-    supply = evaluate_plan_supply(
-        plan, links, watch_interval_minutes=settings_row.watch_interval_minutes, now=now
-    )
+    # A missed automatic check is news after three of its own intervals. With the check off
+    # nothing is missed, and a list is old when the panel's pages say so.
+    interval = settings_row.watch_interval_minutes if settings_row.watch_enabled else None
+    supply = evaluate_plan_supply(plan, links, watch_interval_minutes=interval, now=now)
     usdt_rate = (
         int(settings_row.usdt_rate_toman) if settings_row.usdt_rate_toman is not None else None
     )
@@ -998,7 +1165,7 @@ def _evaluate_plan_state_locked(
         non_stale_supply = evaluate_plan_supply(
             plan,
             links,
-            watch_interval_minutes=settings_row.watch_interval_minutes,
+            watch_interval_minutes=interval,
             now=now,
             ignore_staleness=True,
         )
@@ -1047,7 +1214,7 @@ def _evaluate_plan_state_locked(
                     ),
                     PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP: (
                         SupplierAlert.Kind.NO_CONFIRMED_BACKUP,
-                        f"بدون تأمین‌کننده‌ی تأییدشده: {plan_label}",
+                        f"بدون تأمین‌کننده‌ی آماده: {plan_label}",
                     ),
                 }
                 alert_kind, title = kind_map[supply.supply_state]
@@ -1091,13 +1258,13 @@ def _evaluate_plan_state_locked(
             seq = watch_state.margin_episode_seq
             drv = supply.margin_driving_eval
             loss = margin.estimated_cost - int(margin.pre_code_price)
-            title = f"فروش زیر هزینه‌ی تخمینی: {plan_label}"
+            title = f"فروش زیر قیمت تأمین: {plan_label}"
             detail_lines = [
                 f"منبع قیمت: {drv.supplier.label} ({'اصلی' if drv.link.priority == 1 else 'جایگزین'})",
                 f"قیمت فعلی مشتری (پیش از کد تخفیف): {formatting.format_toman(margin.pre_code_price)}",
                 f"قیمت لیست: {formatting.format_toman(plan.sale_price)}",
-                f"هزینه‌ی تخمینی تأمین: {formatting.format_toman(margin.estimated_cost)}",
-                f"زیان در هر فروش: {formatting.format_toman(loss)}",
+                f"قیمت تأمین تخمینی: {formatting.format_toman(margin.estimated_cost)}",
+                f"ضرر در هر فروش: {formatting.format_toman(loss)}",
             ]
             body = _format_alert_body(headline=title, lines=detail_lines, panel_url=panel_url)
             created += (
@@ -1217,7 +1384,7 @@ def _evaluate_plan_state_locked(
                 ]
                 if margin.estimated_cost is not None:
                     detail_lines.append(
-                        f"هزینه‌ی تخمینی جدید: {formatting.format_toman(margin.estimated_cost)}"
+                        f"قیمت تأمین تخمینی جدید: {formatting.format_toman(margin.estimated_cost)}"
                     )
                 body = _format_alert_body(headline=title, lines=detail_lines, panel_url=panel_url)
                 alert = _record_alert(
@@ -1366,11 +1533,11 @@ def evaluate_supplier_after_refresh(
             )
         if was_alerted and has_active_monitored_plan:
             ep = int((prev_failed_at or finished).timestamp())
-            title = f"رفع خطای بروزرسانی تأمین‌کننده: {supplier.label}"
+            title = f"رفع خطای به‌روزرسانی تأمین‌کننده: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
-                    f"فهرست با {formatting.to_persian_digits(supplier.item_count)} پیشنهاد بروزرسانی شد."
+                    f"فهرست با {formatting.to_persian_digits(supplier.item_count)} پیشنهاد به‌روزرسانی شد."
                 ],
                 panel_url=_watch_overview_url(),
             )
@@ -1408,7 +1575,7 @@ def evaluate_supplier_after_refresh(
         )
         if should_alert:
             ep = int(supplier.first_failed_at.timestamp())
-            title = f"خطای پیاپی بروزرسانی تأمین‌کننده: {supplier.label}"
+            title = f"خطای پیاپی به‌روزرسانی تأمین‌کننده: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
@@ -1495,17 +1662,17 @@ def save_watch_settings(
     if not (MIN_WATCH_INTERVAL_MINUTES <= watch_interval_minutes <= MAX_WATCH_INTERVAL_MINUTES):
         raise WatchServiceError(
             "invalid_interval",
-            gettext("بازه‌ی پایش باید بین ۵ تا ۱۲۰ دقیقه باشد."),
+            gettext("فاصله‌ی بررسی‌ها باید بین ۵ تا ۱۲۰ دقیقه باشد."),
         )
     if not (MIN_ALERT_THRESHOLD_PERCENT <= hike_threshold_percent <= MAX_ALERT_THRESHOLD_PERCENT):
         raise WatchServiceError(
             "invalid_hike_threshold",
-            gettext("آستانه‌ی هشدار افزایش قیمت باید بین ۱ تا ۵۰ درصد باشد."),
+            gettext("هشدار افزایش قیمت باید بین ۱ تا ۵۰ درصد باشد."),
         )
     if not (MIN_ALERT_THRESHOLD_PERCENT <= drop_threshold_percent <= MAX_ALERT_THRESHOLD_PERCENT):
         raise WatchServiceError(
             "invalid_drop_threshold",
-            gettext("آستانه‌ی هشدار کاهش قیمت باید بین ۱ تا ۵۰ درصد باشد."),
+            gettext("هشدار کاهش قیمت باید بین ۱ تا ۵۰ درصد باشد."),
         )
     now = timezone.now()
     with transaction.atomic():
@@ -1554,6 +1721,10 @@ def add_plan_link(
         item = SupplierItem.objects.select_related("supplier").get(pk=supplier_item_id)
         if item.supplier_id != item_meta["supplier_id"]:
             raise WatchServiceError("item_changed", gettext("اطلاعات پیشنهاد تغییر کرده است."))
+        if not item.is_active:
+            raise WatchServiceError(
+                "offer_inactive", str(USABILITY_REASON_LABELS["offer_inactive"])
+            )
         Product.objects.select_for_update().get(pk=plan_meta["product_id"])
         plan = (
             Plan.objects.select_for_update(of=("self",)).select_related("product").get(pk=plan_id)
@@ -1914,14 +2085,42 @@ def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None
         raise ApprovalValidationError("missing_amount", gettext("مبلغ را وارد کنید."))
     if not cleaned.isascii() or not cleaned.isdigit() or len(cleaned) > 12:
         raise ApprovalValidationError(
-            "invalid_amount", gettext("مبلغ را فقط با عدد صحیح به تومان وارد کنید.")
+            "invalid_amount", gettext("مبلغ را به تومان و بدون اعشار وارد کنید.")
         )
     try:
         return Decimal(cleaned)
     except InvalidOperation:
         raise ApprovalValidationError(
-            "invalid_amount", gettext("مبلغ را فقط با عدد صحیح به تومان وارد کنید.")
+            "invalid_amount", gettext("مبلغ را به تومان و بدون اعشار وارد کنید.")
         ) from None
+
+
+# What an approval writes into the product's and the plan's history about the supplier. The owner
+# reads it on the plan's supply page; everybody else's history leaves these lines out.
+APPROVED_OFFER = "پیشنهاد مرجع:"
+APPROVED_QUOTE = "نقل‌قول تأمین‌کننده:"
+APPROVED_COST = "قیمت تأمین"
+APPROVED_LOSS = "تأیید آگاهانه‌ی فروش زیر قیمت تأمین"
+
+
+def public_change_message(raw: str, *, with_cost: bool) -> str:
+    """A history entry as somebody other than the owner may read it: which supplier, at what
+    quote and rate, is the owner's; the cost is for whoever may change it (ADR-0014)."""
+    try:
+        message = json.loads(raw)
+    except ValueError:
+        return raw
+    if not isinstance(message, list):
+        return raw
+    hidden: tuple[str, ...] = (APPROVED_OFFER, APPROVED_QUOTE)
+    if not with_cost:
+        hidden += (APPROVED_COST, APPROVED_LOSS)
+    for entry in message:
+        changed = entry.get("changed") if isinstance(entry, dict) else None
+        if isinstance(changed, dict) and isinstance(changed.get("fields"), list):
+            # The key stays even when empty: LogEntry.get_change_message reads it.
+            changed["fields"] = [f for f in changed["fields"] if not str(f).startswith(hidden)]
+    return json.dumps(message, ensure_ascii=False)
 
 
 def _log_price_approval_audit(
@@ -1944,20 +2143,20 @@ def _log_price_approval_audit(
         quote_disp = supplier_feed.format_currency_amount(
             str(item.price_amount), item.price_currency
         )
-        old_promo_disp = "خالی" if old_promo is None else formatting.format_toman(old_promo)
+        old_promo_disp = "خالی" if old_promo is None else formatting.panel_toman(old_promo)
         new_promo_disp = (
-            "خالی" if plan.promo_price is None else formatting.format_toman(plan.promo_price)
+            "خالی" if plan.promo_price is None else formatting.panel_toman(plan.promo_price)
         )
         fields: list[str] = [
-            f"پیشنهاد مرجع: {supplier.key} ({supplier.label}) · {item.product_id} — {item.name[:80]}",
-            f"نقل‌قول تأمین‌کننده: {quote_disp} · نرخ تتر: {formatting.format_toman(usdt_rate_toman)} · تخمین: {formatting.format_toman(estimated_cost)}",
-            f"قیمت تأمین از {formatting.format_toman(old_cost)} به {formatting.format_toman(plan.cost_price)}",
-            f"قیمت فروش از {formatting.format_toman(old_sale)} به {formatting.format_toman(plan.sale_price)}",
+            f"{APPROVED_OFFER} {supplier.key} ({supplier.label}) · {item.product_id} — {item.name[:80]}",
+            f"{APPROVED_QUOTE} {quote_disp} · نرخ تتر: {formatting.panel_toman(usdt_rate_toman)} · برآورد: {formatting.panel_toman(estimated_cost)}",
+            f"{APPROVED_COST} از {formatting.panel_toman(old_cost)} به {formatting.panel_toman(plan.cost_price)}",
+            f"قیمت فروش از {formatting.panel_toman(old_sale)} به {formatting.panel_toman(plan.sale_price)}",
         ]
         if old_promo != plan.promo_price or promo_action != "keep":
             fields.append(f"قیمت تخفیفی از {old_promo_disp} به {new_promo_disp}")
         if confirm_loss:
-            fields.append("تأیید آگاهانه‌ی فروش زیر هزینه‌ی تأمین")
+            fields.append(APPROVED_LOSS)
 
         plan_ct = ContentType.objects.get_for_model(Plan)
         product_ct = ContentType.objects.get_for_model(Product)
@@ -2013,12 +2212,12 @@ def apply_supplier_price_approval(
     except signing.SignatureExpired:
         raise StaleApprovalError(
             "token_expired",
-            gettext("زمان اعتبار فرم تأیید قیمت تمام شده است. صفحه را دوباره بارگذاری کنید."),
+            gettext("مهلت این فرم تمام شده است. صفحه را دوباره باز کنید."),
         ) from None
     except signing.BadSignature:
         raise StaleApprovalError(
             "invalid_token",
-            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره بارگذاری کنید."),
+            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
         ) from None
 
     if not isinstance(snap, dict) or not all(
@@ -2026,7 +2225,7 @@ def apply_supplier_price_approval(
     ):
         raise StaleApprovalError(
             "invalid_token",
-            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره بارگذاری کنید."),
+            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
         )
 
     if promo_action not in {"keep", "update", "clear"}:
@@ -2113,8 +2312,9 @@ def apply_supplier_price_approval(
             raise StaleApprovalError(
                 "plan_changed",
                 gettext(
-                    "قیمت یا وضعیت تخفیف این پلن هم‌زمان تغییر کرده است. صفحه را دوباره باز کنید."
-                ),
+                    "قیمت یا تخفیف این پلن پس از باز شدن فرم تغییر کرده است. قیمت فعلی: %(price)s. مبلغ‌ها را بررسی کنید و دوباره ثبت کنید."
+                )
+                % {"price": formatting.panel_toman(pricing.effective_price(plan, at=ref))},
             )
 
         # 4. Check link priority (demotion/promotion) and verification snapshot.
@@ -2142,7 +2342,17 @@ def apply_supplier_price_approval(
         if link_eval.reading.freshness == "stale":
             raise StaleApprovalError(
                 "quote_stale",
-                gettext("اطلاعات قیمت تأمین‌کننده قدیمی شده است. ابتدا فهرست را بروزرسانی کنید."),
+                gettext(
+                    "فهرست تأمین‌کننده بیش از %(minutes)s دقیقه پیش گرفته شده است. ابتدا آن را به‌روزرسانی کنید."
+                )
+                % {
+                    "minutes": formatting.to_panel_digits(
+                        int(
+                            watch_stale_after(settings_row.watch_interval_minutes).total_seconds()
+                            // 60
+                        )
+                    )
+                },
             )
         if link_eval.verification_status != "verified":
             raise StaleApprovalError(
@@ -2170,17 +2380,29 @@ def apply_supplier_price_approval(
             raise StaleApprovalError(
                 "link_not_eligible",
                 gettext(
-                    "تأمین‌کننده‌ی اصلی در حال حاضر آماده است؛ قیمت را بر اساس اصلی بررسی کنید."
+                    "تأمین‌کننده‌ی اصلی الان آماده است. قیمت را بر اساس تأمین‌کننده‌ی اصلی "
+                    "بررسی کنید."
                 ),
             )
         if item.usd_equivalent_price is None:
             raise ApprovalValidationError(
                 "no_usd_quote",
-                gettext("این پیشنهاد قیمت دلاری ندارد و تخمین تومانی برای آن محاسبه نمی‌شود."),
+                gettext(
+                    "این پیشنهاد قیمت دلاری ندارد، بنابراین قیمت تأمین آن به تومان حساب نمی‌شود."
+                ),
             )
         estimated_cost = supplier_feed.estimate_toman(str(item.usd_equivalent_price), current_rate)
         if estimated_cost is None:
-            raise ApprovalValidationError("no_estimate", gettext("تخمین تومانی در دسترس نیست."))
+            raise ApprovalValidationError(
+                "no_estimate", gettext("قیمت تأمین به تومان حساب نشد. نرخ تتر را بررسی کنید.")
+            )
+        # Without the interval, as the pages count: their list may be six hours old.
+        costliest, counted_cost = highest_counted_cost(
+            link_eval,
+            supply,
+            evaluate_plan_supply(plan, links, now=ref),
+            usdt_rate_toman=current_rate,
+        ) or (link_eval, estimated_cost)
 
         # 6. Validate submitted prices and promo resolution.
         if new_cost_price < 0:
@@ -2237,10 +2459,61 @@ def apply_supplier_price_approval(
         if new_effective < new_cost_price and not confirm_loss:
             raise ApprovalValidationError(
                 "loss_confirmation_required",
-                gettext(
-                    "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. "
-                    "تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر هزینه را بزنید."
+                # Without a discount running, the price in the box is the one to correct.
+                (
+                    gettext(
+                        "قیمت فروش کمتر از قیمت تأمین است. قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر"
+                        " می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+                    )
+                    if new_effective == new_sale_price
+                    else gettext(
+                        "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. "
+                        "تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر قیمت تأمین را بزنید."
+                    )
                 ),
+            )
+        # The pages and the alerts count with a supplier's estimate, and this save marks the open
+        # alerts as seen: neither a lower cost written here nor a cheaper backup may hide a loss.
+        counted_display = supplier_feed.format_estimate_toman(counted_cost)
+        is_of_another = costliest.link.pk != link.pk
+        if is_of_another:
+            counted_display = formatting.panel_join(
+                (f"\u2068{costliest.supplier.label}\u2069", counted_display)
+            )
+        if new_effective < counted_cost and not confirm_loss:
+            raise ApprovalValidationError(
+                "loss_confirmation_required",
+                (
+                    gettext(
+                        "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت را بیشتر کنید، یا"
+                        " اگر با همین قیمت می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+                    )
+                    if is_of_another
+                    else gettext(
+                        "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت تأمینی را که نوشته‌اید"
+                        " دوباره ببینید و اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+                    )
+                )
+                % {"cost": counted_display},
+            )
+        # A discount that starts later is not in the price of this moment.
+        if new_cost_price > counted_cost:
+            counted_display = supplier_feed.format_estimate_toman(int(new_cost_price))
+        if (
+            promo_action == "update"
+            and target_promo is not None
+            and target_promo < max(new_cost_price, counted_cost)
+            and target_promo_starts is not None
+            and target_promo_starts > ref
+            and not confirm_loss
+        ):
+            raise ApprovalValidationError(
+                "loss_confirmation_required",
+                gettext(
+                    "قیمت تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (%(cost)s) است. آن را بیشتر کنید، یا"
+                    " اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+                )
+                % {"cost": counted_display},
             )
 
         plan.price_confirmed_at = ref

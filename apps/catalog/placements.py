@@ -2,20 +2,39 @@
 
 from django.utils.translation import gettext as _
 
+# Explanations that say what a value does, not only where it shows: they stay on the form,
+# where the plain places are said by the preview itself.
+EFFECTS = {
+    "product.usage_notes",
+    "plans.sale_price",
+    "plan.sale_price",
+    "category.name",
+    "category.description",
+    "category.sort_order",
+}
 
-def field_placements(model: str) -> dict[str, tuple[str, str]]:
+
+def status_meaning() -> str:
+    return _(
+        "پیش‌نویس فقط در پنل دیده می‌شود. منتشرشده روی سایت و در فهرست‌هاست. "
+        "ناموجود در فهرست‌ها نمی‌آید؛ صفحه‌اش باز می‌ماند، ولی خریدش ممکن نیست."
+    )
+
+
+def field_placements(model: str) -> dict[str, tuple[str, str, bool]]:
+    """Per field: its place in the preview, the words for it, and whether the form shows them."""
     groups = {
         "product": [
             ("category", "card", _("دسته‌بندی اصلی، مسیر بالای صفحه و رنگ آن را مشخص می‌کند.")),
             ("additional_categories", "", _("محصول در فهرست این دسته‌بندی‌ها هم دیده می‌شود.")),
             ("brand_colour", "card", _("این رنگ در پس‌زمینه‌ی کارت محصول دیده می‌شود.")),
-            ("card_tags", "card", _("روی کارت محصول، زیر نام آن دیده می‌شوند.")),
+            ("card_tags", "card", _("روی کارت محصول، زیر نام آن دیده می‌شود.")),
             ("name,image", "header", _("بالای صفحه‌ی محصول و کارت محصول")),
             ("slug", "", _("با تغییر نام در لینک، لینک قبلی محصول از کار می‌افتد.")),
             (
                 "status",
                 "",
-                _("محصول منتشرشده روی سایت دیده می‌شود. پیش‌نویس و ناموجود در فهرست‌ها نمی‌آیند."),
+                status_meaning(),
             ),
             (
                 "delivery_type,warranty,renewable,delivery_hours",
@@ -31,7 +50,7 @@ def field_placements(model: str) -> dict[str, tuple[str, str]]:
             (
                 "usage_notes,refund_note",
                 "before-buying",
-                _("بخش پیش از خرید. نکات خالی یا «موضوعیت ندارد» نمایش داده نمی‌شوند."),
+                _("بخش پیش از خرید. نکات خالی یا «موضوعیت ندارد» نمایش داده نمی‌شود."),
             ),
             ("time_sensitive", "", _("هنگام انتشار اثر دارد و روی سایت چیزی نشان نمی‌دهد.")),
             (
@@ -85,10 +104,10 @@ def field_placements(model: str) -> dict[str, tuple[str, str]]:
                 "kind,title,body,image,image_alt,sort_order",
                 "sections",
                 _(
-                    "همین بخش در توضیحات محصول. «پیش از خرید» جای ثابت دارد و بقیه به ترتیب شما نمایش داده می‌شوند."
+                    "همین بخش در توضیحات محصول. «پیش از خرید» جای ثابت دارد و بقیه به ترتیب شما نمایش داده می‌شود."
                 ),
             ),
-            ("video,poster", "", _("ویدیو و تصویر روی آن بعد از ذخیره در همین بخش دیده می‌شوند.")),
+            ("video,poster", "", _("ویدیو و تصویر روی آن بعد از ذخیره در همین بخش دیده می‌شود.")),
         ],
         "questions": [
             (
@@ -130,7 +149,7 @@ def field_placements(model: str) -> dict[str, tuple[str, str]]:
             ),
         ],
     }
-    result = {}
+    result: dict[str, tuple[str, str, bool]] = {}
     for group_name in (
         model,
         *(("plan", "specs", "sections", "questions") if model == "product" else ()),
@@ -138,5 +157,6 @@ def field_placements(model: str) -> dict[str, tuple[str, str]]:
         prefix = "plans" if group_name == "plan" and model == "product" else group_name
         for names, target, description in groups[group_name]:
             for name in names.split(","):
-                result[f"{prefix}.{name}"] = (target, description)
+                field = f"{prefix}.{name}"
+                result[field] = (target, description, not target or field in EFFECTS)
     return result

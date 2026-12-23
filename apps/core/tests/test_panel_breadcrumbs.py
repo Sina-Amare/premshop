@@ -7,6 +7,7 @@ from django.contrib import admin
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.models import Category, Plan, Product
 
 pytestmark = pytest.mark.django_db
 
@@ -30,3 +31,15 @@ def test_every_sidebar_page_names_its_sidebar_group_as_its_breadcrumbs_root(clie
             assert root and unescape(root[1]) == expected, (item["link"], root and root[1])
             pages += 1
     assert pages >= 10, "positive control: the sidebar's pages were walked"
+
+
+@pytest.mark.parametrize(("language", "direction"), [("fa", "rtl"), ("en", "ltr")])
+def test_a_plans_crumb_reads_product_first_in_the_pages_direction(client, language, direction):
+    category = Category.objects.create(name="هوش مصنوعی", slug="crumb-ai")
+    product = Product.objects.create(name="Claude Pro", slug="crumb-claude", category=category)
+    plan = Plan.objects.create(product=product, title="۱ ماهه", cost_price=1, sale_price=2)
+    client.force_login(User.objects.create_superuser("crumbs@example.test"))
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+    page = client.get(reverse("admin:catalog_plan_delete", args=[plan.pk])).content.decode()
+    crumb = re.search(r'dir="(\w+)" class="[^"]*truncate[^"]*">\s*\u2068Claude Pro\u2069', page)
+    assert crumb and crumb[1] == direction

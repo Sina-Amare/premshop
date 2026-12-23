@@ -1,16 +1,15 @@
-{% extends "admin/base_site.html" %}
-{% load i18n fa %}
-{% block extrahead %}{{ block.super }}{% include "admin/orders/no_script.html" %}{% endblock %}
-{% block content %}
-<section class="order-history" aria-labelledby="input-reveal-title">
-  <header><h2 id="input-reveal-title">{% translate "اطلاعات فعال‌سازی" %} · {% translate "سفارش" %} {{ order.order_number|panel_digits }} · {% translate "محصول" %} {{ item_number|panel_digits }}</h2></header>
-  <div class="order-purchase"><bdi>{{ item.product_snapshot.name }}</bdi><bdi>{{ item.product_snapshot.plan_title }}</bdi></div>
+{% extends "admin/orders/_page.html" %}{% load i18n %}
+{% block page %}
+<section class="order-now order-now--plain"{% if request.method == "POST" %} data-posted="{{ order_href }}"{% endif %} aria-labelledby="reveal-title">
+  {% include "admin/orders/_revealed.html" %}
   {% if input_value %}
-    <p>{{ item.product_snapshot.customer_input_label }}</p>
-    <p class="order-customer" data-revealed-input><bdi dir="ltr">{{ input_value }}</bdi></p>
+    <div class="delivery-card">
+      <p>{{ item.product_snapshot.customer_input_label }}</p>
+      <p class="order-customer" data-revealed-input><bdi dir="ltr">{{ input_value }}</bdi></p>
+    </div>
   {% else %}
-    <p>{% translate "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است. سابقه‌ی سفارش را ببینید." %}</p>
+    <p>{% translate "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
   {% endif %}
-  <a class="order-input-action" href="{% url 'admin:orders_order_change' order.pk %}">{% translate "بازگشت به سفارش" %}</a>
+  {% if deliver_href %}<div class="order-actions"><a class="order-input-action order-input-primary" href="{{ deliver_href }}">{% translate "ادامه‌ی تحویل" %}</a></div>{% endif %}
 </section>
 {% endblock %}

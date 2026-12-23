@@ -1,0 +1,14 @@
+{% load i18n panel_lists %}
+{% comment %}How many rows there are, once, and what narrows them. An empty list says so itself.{% endcomment %}
+{% list_chips cl as chips %}
+{% if cl.result_count or chips %}
+<div class="list-head">
+  <p class="list-count">{% list_count cl %}</p>
+  {% if chips %}
+    <ul class="panel-chips" aria-label="{% translate 'فیلترهای فعال' %}">
+      {% for chip in chips %}<li><a class="panel-chip" href="{{ chip.href }}"><span class="sr-only">{% translate "حذف فیلتر" %}</span> <span dir="auto">{{ chip.label }}</span> <span class="material-symbols-outlined" aria-hidden="true">close</span></a></li>{% endfor %}
+      {% if chips|length > 1 %}<li><a class="list-tools__clear" href="{% list_cleared cl %}">{% translate "پاک کردن همه" %}</a></li>{% endif %}
+    </ul>
+  {% endif %}
+</div>
+{% endif %}

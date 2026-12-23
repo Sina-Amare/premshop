@@ -1,0 +1,6 @@
+<div class="list-tools__field{% if item.is_sort %} list-tools__sort{% endif %}">
+  <label for="filter-{{ item.name }}">{{ item.label }}</label>
+  <select id="filter-{{ item.name }}" name="{{ item.name }}"{% if item.chosen and not item.is_sort %} data-chosen{% endif %}>
+    {% for choice in item.choices %}<option value="{{ choice.value }}"{% if choice.chosen %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+  </select>
+</div>

@@ -1,0 +1,21 @@
+{% load i18n %}
+{% comment %}
+The save bar of the catalogue's forms, in reach at every width. Saving is one tap; the other
+two ways of saving stand beside it where there is room. Deleting is not here: it is a quiet
+line at the end of the form (change_form.html). Someone who may only look has nothing to press
+here, so the page has no bar.
+{% endcomment %}
+{% if show_save or show_save_and_continue or show_save_as_new or show_save_and_add_another or return_url or snapshot_url %}
+<div {% if not is_popup %}id="submit-row"{% endif %} class="save-bar">
+  <div class="save-bar__inner">
+    {% with form_id=opts.model_name|add:"_form" %}
+      {% if show_save %}<button type="submit" form="{{ form_id }}" name="_save" class="order-input-action order-input-primary">{% if return_url %}{% translate "ذخیره و بازگشت" %}{% else %}{% translate "Save" %}{% endif %}</button>{% endif %}
+      {% if show_save_and_continue %}<button type="submit" form="{{ form_id }}" name="_continue" class="order-input-action">{% if can_change %}{% translate "Save and continue editing" %}{% else %}{% translate "Save and view" %}{% endif %}</button>{% endif %}
+      {% if show_save_as_new %}<button type="submit" form="{{ form_id }}" name="_saveasnew" class="order-input-action">{% translate "Save as new" %}</button>{% endif %}
+      {% if show_save_and_add_another %}<button type="submit" form="{{ form_id }}" name="_addanother" class="order-input-action save-bar__spare">{% translate "Save and add another" %}</button>{% endif %}
+      {% if show_close and return_url %}<a class="order-input-action" href="{{ return_url }}">{{ return_label }}</a>{% endif %}
+      {% if snapshot_url %}<span class="snapshot-toolbar"><button type="button" class="order-input-action" data-snapshot-open>{% translate "پیش‌نمایش" %}</button></span>{% endif %}
+    {% endwith %}
+  </div>
+</div>
+{% endif %}

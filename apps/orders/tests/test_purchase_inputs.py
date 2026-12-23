@@ -120,6 +120,10 @@ def test_admin_requires_review_and_maps_quantity_error_to_visible_field(plan):
             "input_type": "username",
             "telegram_required": "False",
             "max_quantity": 1,
+            # The page posts the mark it was opened with; `plan` holds the refused values by now.
+            "stock_version": form_class(instance=Plan.objects.get(pk=plan.pk)).initial[
+                "stock_version"
+            ],
         },
     )
     assert form.is_valid(), form.errors

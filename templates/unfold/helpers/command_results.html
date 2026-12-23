@@ -1,4 +1,4 @@
-{% load i18n unfold %}
+{% load fa i18n unfold %}
 {% comment %}
 Unfold's palette results. Its arrow always pointed right, away from the next
 page's direction in RTL, so it follows the language, and the empty line is the
@@ -28,7 +28,7 @@ panel's «چیزی پیدا نکردیم» (locale/fa).
                        {% if item.is_private %}data-no-history="1"{% endif %}
                        x-on:click="selectItem({% if command_show_history and not item.is_private %}true{% else %}false{% endif %})">
                         {% if item.icon %}
-                            <span class="bg-white border border-base-300 h-8 mr-4 w-8 flex items-center justify-center rounded-default group-[.active]:bg-transparent group-[.active]:border-white/40 dark:bg-base-800 dark:border-base-700">
+                            <span class="bg-white border border-base-300 h-8 mr-4 w-8 shrink-0 flex items-center justify-center rounded-default group-[.active]:bg-transparent group-[.active]:border-white/40 dark:bg-base-800 dark:border-base-700">
                                 <span class="material-symbols-outlined text-font-subtle-light text-sm dark:text-font-subtle-dark group-[.active]:text-white" aria-hidden="true">
                                     {{ item.icon }}
                                 </span>
@@ -36,7 +36,7 @@ panel's «چیزی پیدا نکردیم» (locale/fa).
                         {% endif %}
 
                         <span>
-                            <span class="font-medium">{{ item.title }}</span>
+                            <span class="font-medium">{{ item.title|bdi }}</span>
                             <span class="mx-1 opacity-50 group-[.active]:text-white">•</span>
                             <span class="text-font-subtle-light dark:text-font-subtle-dark group-[.active]:text-white">{{ item.description|capfirst }}</span>
                         </span>

@@ -1,0 +1,36 @@
+{% extends "admin/delete_selected_confirmation.html" %}
+{% comment %}Several rows at once: the same page as for one, with the names first.{% endcomment %}
+{% load fa i18n l10n panel_way static %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-catalog.css' %}">
+{% endblock %}
+{% block content %}
+{% way_back as back %}
+<section class="delete-page" aria-labelledby="delete-title">
+  {% if perms_lacking %}
+    <h2 id="delete-title">{% translate "حساب شما اجازه‌ی این حذف را ندارد" %}</h2>
+    <p>{% translate "این موارد هم با آن حذف می‌شود و دسترسی حذفشان به حساب شما داده نشده است:" %}</p>
+    <ul class="delete-page__list">{% for item in perms_lacking %}<li>{{ item }}</li>{% endfor %}</ul>
+    <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت" %}</a></p>
+  {% elif protected %}
+    <h2 id="delete-title">{% translate "موارد انتخاب‌شده حذف نشد" %}</h2>
+    <p>{% translate "موارد زیر به آن‌ها وابسته است و باید بماند. انتخابی را که وابسته دارد بردارید و بقیه را دوباره حذف کنید." %}</p>
+    <ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul>
+    <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت به فهرست" %}</a></p>
+  {% else %}
+    <h2 id="delete-title">{% blocktranslate with count=queryset|length|panel_count kind=opts.verbose_name %}{{ count }} {{ kind }} حذف شود؟{% endblocktranslate %}</h2>
+    <ul class="delete-page__list">{% for item in queryset %}<li><bdi dir="{{ item|name_direction }}">{{ item }}</bdi></li>{% endfor %}</ul>
+    <p>{% translate "در مجموع این‌ها حذف می‌شود:" %}</p>
+    <ul class="delete-page__losses">{% for name, count in model_count %}<li>{{ name }}: {{ count|panel_count }}</li>{% endfor %}</ul>
+    <p>{% translate "حذف برگشت‌پذیر نیست." %}</p>
+    <form method="post" class="delete-page__actions">
+      {% csrf_token %}
+      {% for item in queryset %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ item.pk|unlocalize }}">{% endfor %}
+      <input type="hidden" name="action" value="delete_selected">
+      <input type="hidden" name="post" value="yes">
+      <button type="submit" class="order-input-action delete-page__confirm">{% translate "حذف موارد انتخاب‌شده" %}</button>
+      <a class="order-input-action" href="{{ back.url }}">{% translate "انصراف" %}</a>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

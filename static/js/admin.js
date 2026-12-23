@@ -9,47 +9,31 @@
       .replace(/[۰-۹]/g, (d) => String(PERSIAN.indexOf(d)))
       .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
 
-  // apps.core.formatting.format_toman, which test_admin_browser.py holds this to:
-  // Persian digits, a Latin comma every three, «تومان», and zero is «رایگان».
-  const toman = (value) => {
+  // The language switch's English side keeps its own digits and names.
+  const persianPanel = () => document.documentElement.lang.startsWith("fa");
+
+  // apps.core.formatting.panel_toman, which test_admin_browser.py holds this to:
+  // Persian digits, a Latin comma every three, «تومان».
+  const toman = (value, isShopPrice) => {
     // A field grouped as it is typed (data-format="amount") still reads as its number;
     // otherwise the preview vanishes on blur and the button under it jumps.
     const digits = toLatin(value).replace(/,/g, "").trim();
     if (!/^[0-9]+$/.test(digits)) return "";
     const whole = BigInt(digits);
-    if (whole === 0n) return "رایگان";
-    return `${toPersian(whole.toString().replace(/\B(?=([0-9]{3})+$)/g, ","))} تومان`;
-  };
-
-  // apps.core.formatting.format_jalali, «۲۶ مهر ۱۴۰۵», held to it the same way.
-  // Assembled from parts, so the order does not hang on Intl's own pattern.
-  const PERSIAN_CALENDAR = new Intl.DateTimeFormat("fa-IR", {
-    calendar: "persian",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  const jalali = (value) => {
-    const found = toLatin(value).trim().match(/^([0-9]{4})[-/]([0-9]{1,2})[-/]([0-9]{1,2})$/);
-    if (!found) return "";
-    const [year, month, day] = found.slice(1).map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
-    const parts = PERSIAN_CALENDAR.formatToParts(date);
-    const part = (type) => parts.find((p) => p.type === type).value;
-    return `${part("day")} ${part("month")} ${part("year")}`;
+    // The shop would give the plan away, so its own word warns. A cost of zero is a figure.
+    if (whole === 0n && isShopPrice) return persianPanel() ? "رایگان" : "Free";
+    const grouped = whole.toString().replace(/\B(?=([0-9]{3})+$)/g, ",");
+    return persianPanel() ? `${toPersian(grouped)} تومان` : `${grouped} toman`;
   };
 
   // Every money field is a `*_price` or marked data-money (ADR-0005). A price
   // typed without separators is one missing zero away from selling at a tenth,
-  // so the amount is shown under the field as the shop will print it. The
-  // discount window is typed in the Gregorian calendar the date picker
-  // speaks, by an operator who plans in Jalali, so its date gets the same.
+  // so the amount is shown under the field as the shop will print it. A date
+  // gets the same from panel-date.js, which comes with the date boxes.
   const PREVIEWS = [
     { selector: 'input[name$="_price"], input[data-money]', show: toman, className: "money-preview" },
-    { selector: "input.vDateField", show: jalali, className: "date-preview" },
   ];
+  const isShopPrice = (input) => /(sale|promo)_price$/.test(input.name);
   // A discount code's value is toman only when its kind is a fixed amount.
   const notMoney = (input) => input.name === "value" && input.form?.elements.kind?.value === "percent";
 
@@ -61,19 +45,9 @@
       preview.className = className;
       input.after(preview);
     }
-    preview.textContent = show === toman && notMoney(input) ? "" : show(input.value);
+    preview.textContent =
+      show === toman && notMoney(input) ? "" : show(input.value, isShopPrice(input));
     preview.hidden = preview.textContent === "";
-  };
-
-  // A date or a time typed on a Persian keyboard previews fine and is refused on
-  // save, because Django reads Latin digits only. The digits are swapped as they
-  // are typed; one for one, so the caret stays where it was.
-  const latinDateTime = (input) => {
-    const latin = toLatin(input.value);
-    if (latin === input.value) return;
-    const caret = input.selectionStart;
-    input.value = latin;
-    input.setSelectionRange(caret, caret);
   };
 
   const refresh = (event) => {
@@ -81,7 +55,6 @@
       showUnder(event.target.form.elements.value, PREVIEWS[0]);
     }
     if (!(event.target instanceof HTMLInputElement)) return;
-    if (event.target.matches("input.vDateField, input.vTimeField")) latinDateTime(event.target);
     for (const kind of PREVIEWS) {
       if (event.target.matches(kind.selector)) showUnder(event.target, kind);
     }
@@ -93,7 +66,7 @@
   // without a word.
   const holdUnsavedWork = () => {
     const form = document.querySelector("form.warn-unsaved-form");
-    if (!form || !form.querySelector(".errornote")) return;
+    if (!form || !(form.querySelector(".errornote") || form.hasAttribute("data-holds-typed"))) return;
     const hold = (event) => {
       event.preventDefault();
       event.returnValue = "";
@@ -122,9 +95,6 @@
     });
   };
 
-  // The language switch's English side keeps its own digits and names.
-  const persianPanel = () => document.documentElement.lang.startsWith("fa");
-
   // Numbers Django and Unfold write with Latin digits, on load and again on
   // every tick or added row: the selection count, the number on an unsaved
   // inline row, a search's count of results, the palette's count of matches,
@@ -146,14 +116,12 @@
   // word: «add», «search», «calendar_today». The icon is hidden from it, and a
   // control that was nothing but an icon is named by its title or in Persian.
   // One with neither keeps its word: a link with no name at all is worse.
-  const ICON = ".material-symbols-outlined, .date-icon, .clock-icon";
+  const ICON = ".material-symbols-outlined";
   const ICON_NAMES = {
     search: ["جستجو", "Search"],
     download: ["دریافت تصویر", "Download the image"],
-    storefront: ["پیشخوان", "Dashboard"],
+    storefront: ["خانه", "Home"],
     more_horiz: ["گزینه‌های بیشتر", "More options"],
-    "date-icon": ["انتخاب تاریخ", "Choose a date"],
-    "clock-icon": ["انتخاب ساعت", "Choose a time"],
     light_mode: ["روشن", "Light"],
     dark_mode: ["تیره", "Dark"],
     computer: ["سیستم", "System"],
@@ -175,8 +143,7 @@
         control.hasAttribute("aria-label") ||
         hasWordsOfItsOwn(control);
       if (!named) {
-        const kind = ["date-icon", "clock-icon"].find((name) => icon.classList.contains(name));
-        const names = ICON_NAMES[kind || icon.textContent.trim()];
+        const names = ICON_NAMES[icon.textContent.trim()];
         if (!names) return;
         control.setAttribute("aria-label", names[persianPanel() ? 0 : 1]);
       }
@@ -185,23 +152,12 @@
   };
 
   // A box named only by its placeholder has no name once something is typed in
-  // it: the list's search, and the date and the time of a split date field, whose
-  // label points at no input.
+  // it: the list's search.
   const nameFields = () => {
     const search = document.getElementById("searchbar");
     if (search && !search.hasAttribute("aria-label") && search.placeholder) {
       search.setAttribute("aria-label", search.placeholder);
     }
-    document.querySelectorAll("input.vDateField, input.vTimeField").forEach((input) => {
-      if (input.hasAttribute("aria-label") || input.labels.length || !input.placeholder) return;
-      // Django 5 gives a split field's label no `for`, so it is found beside the field.
-      const label =
-        document.querySelector(`label[for="${input.id.replace(/_[01]$/, "")}"]`) ||
-        input.closest(".grow.relative")?.previousElementSibling?.querySelector("label");
-      const name = label ? label.textContent.trim().replace(/\s*\*$/, "") : "";
-      const joint = persianPanel() ? "، " : ", ";
-      input.setAttribute("aria-label", name ? `${name}${joint}${input.placeholder}` : input.placeholder);
-    });
   };
 
   // Keep private customer/order/payment records out of browser-stored palette history.
@@ -267,6 +223,35 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
   };
+  // The search opened a second time is shown a moment after Unfold gives its box the focus, and
+  // a hidden box takes none: what was typed went to the page, where «a» opens an empty form.
+  // Closing it gives the keyboard back its place. Alpine's own return knows only the search box.
+  // A press on another field that closed the search keeps the focus it gave.
+  let commandOpener = null;
+  window.panelCommandFocus = (open) => {
+    const box = document.getElementById("search-input-command");
+    if (open) {
+      if (document.activeElement !== box) commandOpener = document.activeElement;
+      const focus = (tries) => {
+        if (box.getClientRects().length) box.focus();
+        else if (tries) requestAnimationFrame(() => focus(tries - 1));
+      };
+      focus(30);
+      return;
+    }
+    setTimeout(() => {
+      const free = [document.body, null, box];
+      if (free.includes(document.activeElement)) commandOpener?.focus({ preventScroll: true });
+    }, 30);
+  };
+  // Enter with nothing marked opens the first result, when the list answers what is typed now.
+  window.panelCommandFirst = (scope) => {
+    const typed = scope?.$refs?.searchInputCommand?.value.trim();
+    const list = document.getElementById("command-results-list");
+    if (typed && scope.currentIndex === 0 && scope.items?.length && list?.dataset.term === typed) {
+      scope.currentIndex = 1;
+    }
+  };
   const isStaleCommandResponse = (xhr) => {
     const input = document.getElementById("search-input-command");
     const current = input ? input.value.trim() : "";
@@ -296,6 +281,13 @@
       event.detail.shouldSwap = false;
       event.preventDefault();
     }
+  });
+  // The list remembers what it answers. The browser writes it: a typed payment reference does
+  // not come back in the page of someone who may not see that payment.
+  document.addEventListener("htmx:afterSwap", (event) => {
+    const list = document.getElementById("command-results-list");
+    const query = event.detail?.xhr?._panelCommandQuery;
+    if (event.detail?.target?.id === "command-results" && list && query) list.dataset.term = query;
   });
   document.addEventListener("htmx:oobBeforeSwap", (event) => {
     const target = event.detail?.target;

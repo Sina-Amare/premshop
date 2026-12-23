@@ -7,7 +7,11 @@ import pytest
 from playwright.sync_api import expect
 
 from apps.catalog.models import Category, Plan, Product, ProductSection
-from apps.catalog.tests.test_admin_browser import change_form, with_sections_and_a_question
+from apps.catalog.tests.test_admin_browser import (
+    change_form,
+    open_fold,
+    with_sections_and_a_question,
+)
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 from apps.core.tests.test_content_security_policy_browser import device_fonts
@@ -34,6 +38,7 @@ def test_the_preview_cannot_reach_the_panel_yet_renders_its_fonts_and_images(ope
         "**/media/sections/inspection.png",
         lambda route: route.fulfill(content_type="image/png", body=PIXEL),
     )
+    open_fold(page, "sections-0-image")
     page.locator("[data-snapshot-field=sections-0-image]").click()
     expect(page.locator("[data-snapshot-status]")).to_contain_text("هنوز چیزی ذخیره نشده")
     expect(page.locator(".snapshot-panel iframe")).to_have_attribute("sandbox", "allow-scripts")
@@ -114,6 +119,7 @@ def test_unavailable_plan_promotion_fields_have_visible_preview_targets(
         is_available=False, promo_price=1000000 if discounted else None
     )
     page = open_panel(change_form(product))
+    open_fold(page, "plans-0-promo_price")
     page.locator('[data-snapshot-field="plans-0-promo_price"]').click()
     frame = page.frame_locator(".snapshot-panel iframe")
     expect(frame.locator(".snapshot-highlight")).to_be_visible()
@@ -150,19 +156,25 @@ def test_unsaved_preview_refresh_errors_and_close_preserve_editor(open_panel, pr
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 
-def test_product_jumps_open_existing_sections_and_keep_focus_clear(open_panel, product):
+def test_the_steps_open_existing_sections_and_keep_focus_clear(open_panel, product):
     page = open_panel(change_form(product), width=390)
-    links = page.locator(".panel-section-jumps a")
-    expect(links).to_have_count(10)
-    expect(links.first).to_have_text("مشخصات اصلی")
-    search = links.filter(has_text="نام‌های جستجو")
+    links = page.locator("#form-guide .form-guide__name")
+    expect(links).to_have_count(8)
+    expect(links.first).to_contain_text("مشخصات اصلی")
+    delivery = links.filter(has_text="تحویل")
+    delivery.click()
+    box = page.locator(delivery.get_attribute("href")).bounding_box()
+    assert 0 <= box["y"] < 200
+
+    # The last sections end the page, which has no more room to bring them higher.
+    search = links.filter(has_text="جستجو")
     search.click()
     target = page.locator(search.get_attribute("href"))
     expect(target.locator("details")).to_have_attribute("open", "")
-    box = target.bounding_box()
-    assert box["y"] >= 0
-    assert box["y"] < 200
-    expect(page.locator("#id_aliases")).to_be_visible()
+    field = page.locator("#id_aliases")
+    expect(field).to_be_visible()
+    box, bar = field.bounding_box(), page.locator(".save-bar").bounding_box()
+    assert 0 <= box["y"] and box["y"] + box["height"] <= bar["y"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -187,14 +199,14 @@ def test_admin_text_and_select_focus_are_single_edges_and_errors_stay_visible(op
     assert "189, 45, 53" in control.evaluate("e=>getComputedStyle(e).boxShadow")
 
 
-def test_dark_focus_and_english_section_jumps_still_work(open_panel, product):
+def test_dark_focus_and_english_steps_still_work(open_panel, product):
     page = open_panel(change_form(product), width=390)
     page.evaluate(
         "document.cookie='django_language=en; path=/';localStorage.setItem('adminTheme',JSON.stringify('dark'))"
     )
     page.reload()
     expect(page.locator("html")).to_have_class("dark")
-    expect(page.locator(".panel-section-jumps a").first).to_have_text("Basic details")
+    expect(page.locator("#form-guide .form-guide__name").first).to_contain_text("Basic details")
     field = page.locator("#id_name")
     field.focus()
     expect(field).to_be_focused()
@@ -241,7 +253,8 @@ def test_plan_guidance_applies_to_costs_and_supplier_links(open_panel, product):
 
 def test_title_error_requires_removing_the_store_name(open_panel, product):
     page = open_panel(change_form(product))
-    page.locator(".panel-section-jumps a").filter(has_text="نمایش در نتایج جستجو").click()
+    page.locator("#form-guide a").filter(has_text="نتایج جستجو").click()
+    expect(page.locator("#id_seo_title")).to_be_visible()
     page.fill("#id_seo_title", "PremShop Plus")
     with page.expect_navigation():
         page.locator("#submit-row button[name=_continue]").click()
@@ -290,12 +303,18 @@ def test_late_snapshot_response_cannot_replace_a_newer_one(open_panel, product):
 
 
 def test_field_guidance_aligns_below_its_input(open_panel, product):
+    """What a value does stands under its box. The way to the preview stands beside the
+    label above it, and neither sticks out of the field."""
     page = open_panel(change_form(product))
-    control = page.locator("#id_name").bounding_box()
-    note = page.locator("[data-snapshot-field=name]").locator("..").bounding_box()
-    assert note["x"] >= control["x"] - 1
-    assert note["x"] + note["width"] <= control["x"] + control["width"] + 1
+    control = page.locator("#id_usage_notes").bounding_box()
+    note = page.locator(".field-usage_notes .placement-note").bounding_box()
+    button = page.locator("[data-snapshot-field=usage_notes]").bounding_box()
+    line = page.locator(".field-line:has(> * #id_usage_notes)").bounding_box()
     assert note["y"] >= control["y"] + control["height"]
+    assert button["y"] + button["height"] <= control["y"] + 1
+    for box in (note, button):
+        assert box["x"] >= line["x"] - 1
+        assert box["x"] + box["width"] <= line["x"] + line["width"] + 1
 
 
 @pytest.mark.parametrize("width", [390, 1024, 1280, 1440, 1920])
@@ -410,6 +429,8 @@ def test_field_link_refreshes_edited_values_before_highlighting(open_panel, prod
 @pytest.mark.parametrize("field", ["short_description", "refund_note", "usage_notes", "renewable"])
 def test_empty_field_preview_marks_its_real_position(open_panel, product, field):
     page = open_panel(change_form(product))
+    if field == "refund_note":
+        open_fold(page, field)
     page.locator(f"[data-snapshot-field={field}]").click()
     frame = page.frame_locator(".snapshot-panel iframe")
     placeholder = frame.locator(".snapshot-placeholder.snapshot-highlight")
@@ -472,6 +493,7 @@ def test_existing_lazy_section_image_is_not_reported_as_empty(open_panel, produc
     )
     page.locator("[data-snapshot-open]").click()
     expect(page.locator("[data-snapshot-status]")).to_contain_text("هنوز چیزی ذخیره نشده")
+    open_fold(page, "sections-0-image")
     page.locator("[data-snapshot-field=sections-0-image]").click()
     frame = page.frame_locator(".snapshot-panel iframe")
     expect(frame.locator("img.pdp__img.snapshot-highlight")).to_be_visible()
@@ -566,6 +588,7 @@ def test_blank_rows_use_the_same_position_as_completed_rows(
 def test_faq_pairs_and_empty_markers_use_consistent_definition_groups(open_panel, product):
     with_sections_and_a_question(product)
     page = open_panel(change_form(product))
+    open_fold(page, "refund_note")
     page.locator("[data-snapshot-field=refund_note]").click()
     frame = page.frame_locator(".snapshot-panel iframe")
     expect(frame.locator(".snapshot-placeholder.snapshot-highlight")).to_be_visible()
@@ -579,6 +602,8 @@ def test_a_search_result_field_is_revealed_with_its_summary_below_the_sticky_hea
 ):
     category = Category.objects.create(name="هوش مصنوعی", slug="ai", seo_title="عنوان")
     page = open_panel(f"/admin/catalog/category/{category.pk}/change/", width=width)
+    if page.locator("#id_seo_title").is_hidden():
+        open_fold(page, "seo_title")
     page.locator("[data-snapshot-field=seo_title]").click()
     frame = page.frame_locator(".snapshot-panel iframe")
     expect(frame.locator(".snapshot-highlight")).to_be_visible()

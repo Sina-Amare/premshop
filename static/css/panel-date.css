@@ -1,0 +1,66 @@
+/* The panel's date and time boxes (apps/core/panel_dates.py) and what opens from them
+   (static/js/panel-date.js). Loaded with the boxes, so a page without one does not pay for it. */
+.datetime { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 8px; align-items: start; }
+.date-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-inline-size: 0; }
+html body .date-box > input { grid-area: 1 / 1 / 2 / 3; inline-size: 100%; min-inline-size: 0; max-inline-size: none; min-block-size: 44px; }
+html[dir="rtl"] body .date-box > input { text-align: right; }
+.date-box__open { display: none; }
+html[data-panel-dates] .date-box__open {
+  display: inline-flex;
+  grid-area: 1 / 2;
+  align-items: center;
+  align-self: stretch;
+  padding-inline: 8px 12px;
+  border-radius: 6px;
+  color: var(--panel-accent);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  cursor: pointer;
+}
+/* The box is left to right in every language, so the room for the button is on a named side. */
+html[data-panel-dates][dir="rtl"] body .date-box > input { padding-left: 3.75rem; }
+html[data-panel-dates][dir="ltr"] body .date-box > input { padding-right: 4.5rem; }
+/* A whole date is read in its box at every width: at 390px the button lay over the last digit,
+   and 1405/09/07 looked like any of ten days. */
+html[data-panel-dates][dir="rtl"] body .date-box > input[data-panel-date] { padding-left: 3.25rem; }
+@media (max-width: 47.99rem) {
+  html[dir="ltr"] .datetime { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.75rem), 1fr)); }
+}
+.date-box__open:hover { text-decoration: underline; text-underline-offset: 4px; }
+.date-box > .date-preview { grid-column: 1 / -1; }
+
+.date-panel {
+  position: fixed;
+  z-index: 90;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 16px);
+  padding: 8px;
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+  background: var(--panel-surface);
+  box-shadow: 0 8px 24px rgb(16 24 40 / 0.14);
+  color: var(--panel-ink);
+  font-size: 14px;
+}
+html.dark .date-panel { box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.date-panel[hidden] { display: none; }
+.date-panel__head, .date-panel__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.date-panel__title { margin: 0; font-weight: 600; line-height: 1.7; }
+:is(.date-panel__step, .date-panel__act) { min-block-size: 44px; padding-inline: 8px; border-radius: 6px; color: var(--panel-accent); font-size: 13px; font-weight: 500; cursor: pointer; }
+.date-panel__days { border-collapse: collapse; }
+.date-panel__days th { inline-size: 40px; block-size: 28px; padding: 0; color: var(--panel-text); font-size: 12px; font-weight: 500; text-align: center; }
+.date-panel__days td { padding: 0; }
+.date-panel__day { display: block; inline-size: 40px; block-size: 40px; border: 1px solid transparent; border-radius: 6px; text-align: center; cursor: pointer; }
+.date-panel__day[aria-current] { border-color: var(--panel-accent); color: var(--panel-accent); font-weight: 600; }
+.date-panel__foot { margin-block-start: 4px; border-block-start: 1px solid var(--panel-line); }
+.date-panel__times { display: grid; min-inline-size: 12rem; }
+.date-panel__time { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-block-size: 44px; padding-inline: 12px; border-radius: 6px; cursor: pointer; }
+.date-panel__time-name { color: var(--panel-text); font-size: 13px; }
+:is(.date-panel__step, .date-panel__act, .date-panel__day, .date-panel__time):hover { background: var(--panel-hover-bg); }
+:is(.date-panel__day, .date-panel__time)[aria-pressed="true"] { border-color: #1f4ec4; background: #1f4ec4; color: #fff; }
+.date-panel__time[aria-pressed="true"] .date-panel__time-name { color: inherit; }
+@media (pointer: coarse) {
+  .date-panel__days th, .date-panel__day { inline-size: min(44px, calc((100vw - 34px) / 7)); }
+  .date-panel__day { block-size: 44px; }
+}

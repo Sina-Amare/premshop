@@ -1,0 +1,22 @@
+{% load i18n fa %}{% comment %}One product of the order. Its state is repeated only when the order holds more than one: a single product's state is the first line of the page.{% endcomment %}
+{% with line=section.line item=section.line.item %}
+<article class="order-product" id="product-{{ item.pk }}">
+  <header>
+    <h3>{% if many %}<span>{% translate "محصول" %} {{ section.number|panel_digits }}</span>{% endif %}<bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3>
+    {% if many %}<p class="order-now__state">{% include "admin/orders/_state.html" %}</p>{% endif %}
+  </header>
+  <dl class="order-facts">
+    <div><dt>{% translate "اطلاعات مشتری" %}</dt><dd>{% if item.status == "AWAITING_INPUT" %}{% translate "هنوز نرسیده" %}{% elif item.input_received_at %}{% blocktranslate with moment=item.input_received_at|panel_moment %}در {{ moment }} رسیده{% endblocktranslate %}{% elif item.input_requested_at and item.status != "CANCELLED" %}{% translate "رسیده" %}{% elif not section.needs_input %}{% translate "لازم نیست" %}{% else %}{% translate "هنگام خرید یا در تلگرام داده می‌شود" %}{% endif %}</dd></div>
+    {% if item.input_requested_at and item.status == "AWAITING_INPUT" %}<div><dt>{% translate "زمان درخواست اطلاعات" %}</dt><dd>{{ item.input_requested_at|panel_moment }}</dd></div>{% endif %}
+    {% if item.renews %}<div data-renews><dt>{% translate "تمدید" %}</dt><dd><a href="{% url 'admin:orders_order_change' item.renews.order_id %}">{% translate "سفارش" %} {{ item.renews.order.order_number|panel_digits }}</a>{% if item.renews.expires_at %}{% translate "،" %} {% translate "پایان اشتراک" %}: {{ item.renews.expires_at|panel_jalali }}{% endif %}</dd></div>{% endif %}
+    {% if item.delivered_at %}<div><dt>{% translate "زمان تحویل" %}</dt><dd>{{ item.delivered_at|panel_moment }}</dd></div>
+    <div><dt>{% translate "پایان اشتراک" %}</dt><dd>{% if item.expires_at %}{{ item.expires_at|panel_jalali }}{% else %}{% translate "بدون پایان" %}{% endif %}</dd></div>
+    {% if section.warranty_end %}<div><dt>{% translate "پایان گارانتی" %}</dt><dd>{{ section.warranty_end|panel_jalali }}</dd></div>{% endif %}{% endif %}
+    {% if item.cancel_reason %}<div><dt>{% translate "دلیل لغو" %}</dt><dd>{{ item.get_cancel_reason_display }}</dd></div>{% endif %}
+  </dl>
+  {% if section.actions %}<div class="order-actions">{% for action in section.actions %}{% include "admin/orders/_action.html" %}{% endfor %}</div>{% endif %}
+  {% if section.more %}<details class="order-more"><summary>{% translate "کارهای دیگر این محصول" %}</summary>
+    <ul>{% for action in section.more %}<li><p>{{ action.note }}</p>{% include "admin/orders/_action.html" %}</li>{% endfor %}</ul>
+  </details>{% endif %}
+</article>
+{% endwith %}

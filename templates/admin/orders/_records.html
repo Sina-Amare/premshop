@@ -1,0 +1,33 @@
+{% load i18n fa order_tones %}{% comment %}What is looked up now and then: each closed until asked for, so the page ends where the work does.{% endcomment %}
+<section class="order-section order-records-more" aria-label="{% translate 'بررسی‌ها و تاریخچه‌های بیشتر' %}">
+  <details id="order-support">
+    <summary>{% translate "تطبیق شناسه‌ی پشتیبانی" %}</summary>
+    <p>{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید تا با شناسه‌ی همین سفارش مقایسه شود. تصویر فاکتور مالکیت یا پرداخت را ثابت نمی‌کند." %}</p>
+    <form method="post" action="{% url 'admin:orders_order_support_match' original.pk %}{% if return_to %}?return_to={{ return_to|urlencode:'' }}{% endif %}" class="order-payment-form order-inline-form">{% csrf_token %}
+      <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی سفارش" %}</label>
+      <input id="support-token" name="support_token" type="text" dir="ltr" maxlength="2000" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <button type="submit" class="order-input-action">{% translate "بررسی شناسه" %}</button>
+    </form>
+  </details>
+  <details class="saved-conditions" id="saved-conditions">
+    <summary>{% translate "شرایط زمان خرید" %}</summary>
+    {% for group in purchase_groups %}{% for line in group.lines %}<article class="saved-purchase">
+      <h3><bdi>{{ line.facts.name }}</bdi>{% translate "،" %} <bdi>{{ line.facts.plan_title }}</bdi></h3>
+      {% include "orders/_product_conditions.html" with line=line only %}
+    </article>{% endfor %}{% endfor %}
+    {% if original.policy_snapshot %}{% include "orders/_saved_policies.html" with policies=original.policy_snapshot only %}{% endif %}
+  </details>
+  <details id="input-access-history">
+    <summary id="input-access-title">{% translate "تاریخچه‌ی دیدن اطلاعات فعال‌سازی و تحویل" %}</summary>
+    <ol class="order-timeline">
+      {% for row in input_access_log %}
+        <li>
+          <div class="order-timeline__head"><strong><bdi>{{ row.item_name|default_if_none:"" }}</bdi>{% translate "،" %} <bdi>{{ row.item_plan|default_if_none:"" }}</bdi></strong><time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|panel_moment }}</time></div>
+          <p class="order-timeline__meta">{% translate "محصول" %} {{ item_numbers|item_place:row.order_item_id|panel_digits }}{% translate "،" %} {{ row.get_target_display }}{% translate "،" %} {{ row.get_source_display }}{% translate "،" %} <bdi dir="ltr">{{ row.user|panel_name }}</bdi></p>
+        </li>
+      {% empty %}
+        <li>{% translate "هنوز کسی این اطلاعات را ندیده است." %}</li>
+      {% endfor %}
+    </ol>
+  </details>
+</section>

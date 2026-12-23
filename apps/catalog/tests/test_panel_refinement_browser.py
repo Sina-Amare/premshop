@@ -5,7 +5,7 @@ import pytest
 from django.conf import settings
 from playwright.sync_api import expect
 
-from apps.catalog.models import Product
+from apps.catalog.models import Category, Product
 from apps.catalog.tests.test_admin_browser import (
     PHONE,
     change_form,
@@ -19,16 +19,38 @@ from apps.core.tests.test_accessibility_browser import contrast
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 
-def test_composite_promotion_fields_have_one_context_note(open_panel, product):
+# A section has no surface of its own, so its messages are read on whatever lies under it.
+# The canvas turns the page's oklch() into the rgb() that `contrast` reads.
+SURFACE = """e => {
+    let part = e;
+    const colour = () => getComputedStyle(part).backgroundColor;
+    while (part.parentElement && colour() === 'rgba(0, 0, 0, 0)') part = part.parentElement;
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = colour(); ctx.fillRect(0, 0, 1, 1);
+    return `rgb(${[...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(',')})`;
+}"""
+
+
+def test_composite_promotion_fields_have_one_way_to_the_preview(open_panel, product):
+    """A date and its time are two boxes of one field."""
     plan = product.plans.first()
     page = open_panel(f"/admin/catalog/plan/{plan.pk}/change/", width=390)
     for name in ["promo_starts_at", "promo_ends_at"]:
         assert (
             page.locator(f"#id_{name}_0").evaluate(
-                "e=>e.closest('.field-line').querySelectorAll('.placement-note').length"
+                "e=>e.closest('.field-line').querySelectorAll('.field-preview').length"
             )
             == 1
         )
+
+
+def test_a_section_says_once_where_its_values_are_used(open_panel, product):
+    """The same sentence stood under each of a plan's seven fields."""
+    page = open_panel(change_form(product))
+    for section in page.locator(".form-section").all():
+        notes = section.locator(".placement-note").all_text_contents()
+        assert len(notes) == len(set(notes)), notes
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -40,7 +62,7 @@ def test_brand_validation_message_meets_AA_in_both_themes(open_panel, product, t
     error = page.locator("[data-brand-error]")
     expect(error).to_be_visible()
     foreground = error.evaluate("e=>getComputedStyle(e).color")
-    background = error.evaluate("e=>getComputedStyle(e.closest('fieldset')).backgroundColor")
+    background = error.evaluate(SURFACE)
     assert contrast(foreground, background) >= 4.5
 
 
@@ -58,7 +80,7 @@ def test_server_validation_message_meets_AA_in_both_themes(open_panel, product, 
         ctx.fillStyle=getComputedStyle(e).color;ctx.fillRect(0,0,1,1);
         return 'rgb('+[...ctx.getImageData(0,0,1,1).data].slice(0,3).join(',')+')';
     }""")
-    background = error.evaluate("e=>getComputedStyle(e.closest('fieldset')).backgroundColor")
+    background = error.evaluate(SURFACE)
     assert contrast(foreground, background) >= 4.5
 
 
@@ -98,11 +120,14 @@ def test_clearing_an_uploaded_image_restores_saved_art_or_monogram(
 def test_a_stacked_rows_title_clears_its_drag_handle_on_a_phone(open_panel, product):
     with_sections_and_a_question(product)
     page = open_panel(change_form(product), width=390)
-    row = page.locator("#questions-group h3").first
-    handle = row.locator("[x-sort\\:handle]").bounding_box()
-    title = row.locator("strong").bounding_box()
-    # In RTL the handle is at the right, so the title must end where the handle begins.
-    assert title["x"] + title["width"] <= handle["x"] + 0.5
+    for group in ("questions", "sections", "plans"):
+        row = page.locator(f"#{group}-group .row-card").first
+        handle = row.locator("[x-sort\\:handle]").bounding_box()
+        title = row.locator(".row-card__name").bounding_box()
+        # In RTL the handle is at the right, so the title must end where the handle begins.
+        assert title["x"] + title["width"] <= handle["x"] + 0.5, group
+        remove = row.locator(".row-delete").bounding_box()
+        assert remove["x"] + remove["width"] <= title["x"] + 0.5, group
 
 
 @pytest.mark.parametrize("width, floor", [(390, 44), (1440, 40)])
@@ -140,6 +165,8 @@ def test_a_very_long_name_wraps_in_its_cell_instead_of_widening_the_list(open_pa
 
 
 def test_the_category_cards_on_a_phone_keep_drag_and_tick_on_one_row(open_panel, product):
+    # One category alone has no order to change, so its row has no handle.
+    Category.objects.create(name="موسیقی", slug="music", sort_order=2)
     page = open_panel("/admin/catalog/category/", PHONE)
     middles = page.locator("#result_list tbody tr").first.evaluate(
         """row => [...row.children].filter(c => !c.dataset.label).map(c => {
@@ -150,13 +177,13 @@ def test_the_category_cards_on_a_phone_keep_drag_and_tick_on_one_row(open_panel,
     assert len(middles) >= 2 and max(middles) - min(middles) <= 2, middles
 
 
-def test_a_switchs_note_sits_under_its_help_text_not_beside_it(open_panel, product):
+def test_a_switchs_help_sits_under_it_and_its_name_beside_it(open_panel, product):
     plan = product.plans.first()
     page = open_panel(f"/admin/catalog/plan/{plan.pk}/change/", 1440)
-    note, help_text = page.locator("#id_is_available").evaluate("""box => {
-            const line = box.closest('.field-line');
-            const note = line.querySelector('.placement-note').getBoundingClientRect();
-            const help = line.querySelector('[class~="lg:ml-2"]').getBoundingClientRect();
-            return [note.top, help.bottom];
-        }""")
-    assert note >= help_text - 1, (note, help_text)
+    switch = page.locator("#id_is_available").bounding_box()
+    name = page.locator("label[for=id_is_available]").last.bounding_box()
+    help_text = page.locator("#id_is_available_helptext").bounding_box()
+
+    middle = switch["y"] + switch["height"] / 2
+    assert name["y"] <= middle <= name["y"] + name["height"], "one line"
+    assert help_text["y"] >= switch["y"] + switch["height"] - 1, (help_text, switch)

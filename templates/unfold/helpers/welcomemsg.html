@@ -1,17 +1,18 @@
 {% load unfold i18n admin_urls unfold %}
 {% comment %}
 Unfold's header, with two changes: the sidebar toggle is a named button a
-keyboard can reach (Unfold's was a bare icon), and «نمایش همه» goes to the
-list's own "everything" view where it has one, such as the orders' «همه» tab.
+keyboard can reach (Unfold's was a bare icon), and the count of a narrowed list
+stands above its rows with the filters that narrow it, not here.
 A custom page (the holiday, the report, a payment) hands Unfold its model's
 options and its own title, and Unfold's crumb ignores the title, so every one
 of them read «فروشگاه › سفارش‌ها». The title is the last crumb, unless it is the
 model's own plural name, which the model's crumb already shows.
+The history of an object ends in a crumb of its own, or it reads as the object's form.
 {% endcomment %}
 {% get_current_language_bidi as bidi %}
 <div class="panel-heading flex flex-row grow font-semibold items-center min-w-0 mr-3">
     {% if is_nav_sidebar_enabled and not is_popup %}
-        <button type="button" class="panel-menu-toggle cursor-pointer flex flex-row items-center" aria-label="{% translate 'منو' %}" x-on:click="sidebarToggle()">
+        <button type="button" class="panel-menu-toggle cursor-pointer flex flex-row items-center" aria-label="{% translate 'منو' %}" aria-controls="nav-sidebar" x-bind:aria-expanded="sidebarOpen ? 'true' : 'false'" x-on:click="sidebarToggle()">
             <span class="material-symbols-outlined">
                 dock_to_right
             </span>
@@ -25,15 +26,13 @@ model's own plural name, which the model's crumb already shows.
     <h1 class="overflow-hidden leading-5 text-important flex items-center whitespace-nowrap xl:text-base">
         {% header_title %}
 
-        {% if opts and title and title != opts.verbose_name_plural and not cl and not adminform and not original and not object %}
+        {% if opts and title and title != opts.verbose_name_plural and not cl and not original and not object and not adminform or add and title and opts %}
             <span class="material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
             <span class="align-middle inline-block leading-5 min-w-0 truncate tracking-tight">{{ title }}</span>
+        {% elif object and page_var %}
+            <span class="panel-crumb-kept material-symbols-outlined inline-block align-middle leading-5 mx-2 text-base-400 dark:text-base-500" aria-hidden="true">{% if bidi %}chevron_left{% else %}chevron_right{% endif %}</span>
+            <span class="align-middle inline-block leading-5 shrink-0 tracking-tight">{% translate "تاریخچه" %}</span>
         {% endif %}
 
-        {% if cl and cl.full_result_count != cl.result_count and cl.paginator|class_name != "InfinitePaginator" %}
-            <span class="font-medium ml-2 text-subtle text-xs">
-                {% blocktranslate count counter=cl.result_count %}{{ counter }} result{% plural %}{{ counter }} results{% endblocktranslate %} (<a href="?{% if cl.show_all_query %}{{ cl.show_all_query }}{% elif cl.is_popup %}_popup=1{% endif %}">{% if cl.show_full_result_count %}{% blocktranslate with full_result_count=cl.full_result_count %}{{ full_result_count }} total{% endblocktranslate %}{% else %}{% translate "Show all" %}{% endif %}</a>)
-            </span>
-        {% endif %}
     </h1>
 </div>

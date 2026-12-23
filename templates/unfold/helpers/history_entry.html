@@ -1,0 +1,5 @@
+{% load i18n fa %}
+<li>
+  <div class="panel-recent-line">{% if entry.is_deletion or not entry.get_admin_url %}<bdi dir="{{ entry.object_repr|name_direction }}">{{ entry.object_repr }}</bdi>{% else %}<a href="{{ entry.get_admin_url }}"><bdi dir="{{ entry.object_repr|name_direction }}">{{ entry.object_repr }}</bdi></a>{% endif %} <span>({% if entry.content_type %}{% filter capfirst %}{{ entry.content_type.name }}{% endfilter %}{% else %}{% trans 'Unknown content' %}{% endif %})</span></div>
+  <p>{% if entry.is_addition %}{% translate "اضافه شد" %}{% elif entry.is_deletion %}{% translate "حذف شد" %}{% else %}{% translate "تغییر کرد" %}{% endif %}{% translate "،" %} {{ entry.action_time|panel_when }}</p>
+</li>

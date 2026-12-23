@@ -12,9 +12,11 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.admin.models import LogEntry
+from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.db import close_old_connections, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -403,6 +405,57 @@ def test_checkout_exact_discount_analysis_and_cart_dependent_warning(owner_user:
     assert margin.single_unit_codes[0].below_cost is True
     assert margin.single_unit_codes[0].loss_amount == Decimal(70_000)
     assert [w.code for w in margin.cart_dependent_warnings] == ["FIX900K"]
+
+
+@pytest.mark.django_db
+def test_only_the_owner_reads_the_supplier_in_a_history(client: Client, owner_user: User) -> None:
+    """An approved price writes the supplier, its quote and the rate into the histories of the
+    plan and the product, which anybody with a catalogue permission may open."""
+    now = timezone.now()
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(
+        slug="history-plan", cost_price=2_000_000, sale_price=3_800_000, promo_price=None
+    )
+    supplier, item = _make_supplier_and_item(
+        key="sup_hist", product_id="o_hist", price="9.0000", usd_price="9.0000", fetched_at=now
+    )
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    link = PlanSupplierLink.objects.select_related("supplier_item__supplier").get(pk=link.pk)
+    supplier_watch.apply_supplier_price_approval(
+        token=supplier_watch.build_approval_token(plan, link, usdt_rate_toman=290_000, at=now),
+        user=owner_user,
+        new_cost_price=Decimal(2_610_000),
+        new_sale_price=Decimal(3_900_000),
+        now=now,
+    )
+    pages = [
+        reverse("admin:catalog_plan_history", args=[plan.pk]),
+        reverse("admin:catalog_product_history", args=[plan.product_id]),
+    ]
+    private = ("sup_hist", "o_hist", "پیشنهاد مرجع", "نقل‌قول", "نرخ تتر")
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    looks = Permission.objects.filter(codename__in=["view_product", "view_plan"])
+
+    def read(user: User) -> list[str]:
+        client.force_login(user)
+        return [client.get(url).content.decode() for url in pages]
+
+    for body in read(owner_user):
+        assert all(word in body for word in private), "positive control: the owner reads it all"
+        assert "قیمت تأمین از" in body
+    viewer.user_permissions.set(looks)
+    for body in read(viewer):
+        assert not [word for word in private if word in body]
+        assert "قیمت تأمین از" not in body
+        assert "قیمت فروش از" in body, "the rest of the entry is still there"
+    # Whoever may change a plan has its cost on the form, and in its history too.
+    viewer.user_permissions.add(Permission.objects.get(codename="change_plan"))
+    for body in read(User.objects.get(pk=viewer.pk)):
+        assert not [word for word in private if word in body]
+        assert "قیمت تأمین از" in body
+    # Only the page leaves them out.
+    assert "sup_hist" in LogEntry.objects.filter(object_id=str(plan.pk)).first().change_message
 
 
 @pytest.mark.django_db
@@ -940,6 +993,55 @@ def test_pause_cancels_queued_scheduled_jobs_and_keeps_draining_pending_alerts(
     assert supplier_watch.deliver_due_supplier_alerts() == 1
     pending_alert.refresh_from_db()
     assert pending_alert.status == SupplierAlert.Status.SENT
+
+
+@pytest.mark.django_db
+def test_a_number_of_thousands_of_digits_is_refused_and_breaks_nothing(
+    client: Any, owner_user: User
+) -> None:
+    # Python raises on such a number, which used to reach the operator as a broken page.
+    endless = "9" * 5000
+    supplier_feed.save_shared_usdt_rate(290_000)
+    plan = _make_plan(slug="endless")
+    _, item = _make_supplier_and_item()
+    link = supplier_watch.add_plan_link(plan.pk, item.pk)
+    supplier_watch.verify_plan_link(link.pk, user=owner_user)
+    client.force_login(owner_user)
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
+    for name in ("ref_link", "linked"):
+        assert client.get(plan_url, {name: endless}).status_code == 200
+    page = client.get(plan_url)
+    # The supplier's id only chooses which one a refused page shows again, so an endless one
+    # does not stop a right price. The same form is refused when the price itself is endless.
+    form = {
+        "approval_token": page.context["approval_token"],
+        "ref_link_id": endless,
+        "new_cost_price": "1977800",
+        "new_sale_price": "3850000",
+        "promo_action": "keep",
+    }
+    approve = page.context["approve_url"]
+    refused = client.post(approve, {**form, "new_cost_price": endless})
+    assert refused.status_code == 400
+    assert refused.context["approval_error"] == "مبلغ را به تومان و بدون اعشار وارد کنید."
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (2_000_000, 3_800_000)
+    assert client.post(approve, form).status_code == 302
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.sale_price) == (1_977_800, 3_850_000)
+    settings_url = reverse("admin:catalog_product_supplier_watch_settings")
+    interval = supplier_watch.get_watch_settings().watch_interval_minutes
+    # The other two boxes are right, so the endless number is the only reason to refuse.
+    answer = client.post(
+        settings_url,
+        {
+            "watch_interval_minutes": endless,
+            "price_alert_threshold_percent": "10",
+            "price_drop_alert_threshold_percent": "10",
+        },
+    )
+    assert answer.status_code == 400
+    assert supplier_watch.get_watch_settings().watch_interval_minutes == interval
 
 
 @pytest.mark.django_db
@@ -1776,41 +1878,44 @@ def test_zero_total_code_warns_of_mixed_cart_loss_and_panel_notes_eligibility(
     )
     assert resp.status_code == 200
     body = resp.content.decode()
-    assert "سهم این پلن می‌تواند تا ۰ تومان پایین بیاید" in body
-    assert "مشروط به واجد شرایط بودن خریدار" in body
+    assert "کمتر از قیمت تأمین یا حتی با ۰ تومان فروخته شود" in body
+    assert "اگر کد هنوز ظرفیت داشته باشد" in body
 
 
 @pytest.mark.django_db
 def test_offer_rows_expose_owner_only_link_to_plan_shortcut(
     client: Any, owner_user: User, staff_user: User
 ) -> None:
-    """Supplier detail and all-offers rows expose an owner-only link-to-Plan shortcut."""
+    """Both offer lists lead to the offer's own page, where the owner alone links it."""
     plan = _make_plan(slug="shortcut-plan")
     sup, item = _make_supplier_and_item(key="sup_sc8", product_id="osc8")
     detail_url = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": sup.key})
     offers_url = reverse("admin:catalog_product_supplier_offers")
+    offer_url = reverse("admin:catalog_product_supplier_offer", kwargs={"item_id": item.pk})
     link_url = reverse("admin:catalog_product_supplier_watch_link_create")
     plan_watch_url = reverse(
         "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
     )
 
-    # Non-superuser staff remains refused on both pages and the link endpoint.
+    # Non-superuser staff remains refused on all three pages and the link endpoint.
     client.force_login(staff_user)
     assert client.get(detail_url).status_code == 403
     assert client.get(offers_url).status_code == 403
+    assert client.get(offer_url).status_code == 403
     assert (
         client.post(link_url, {"plan_id": plan.pk, "supplier_item_id": item.pk}).status_code == 403
     )
 
-    # Owner sees the shortcut on both views and submitting links into Plan Review.
+    # Owner reaches the offer from both lists, and its page suggests the plan of that name.
     client.force_login(owner_user)
     for url in (detail_url, offers_url):
         resp = client.get(url)
         assert resp.status_code == 200
-        body = resp.content.decode()
-        assert link_url in body
-        assert f'value="{item.pk}"' in body
-        assert f'value="{plan.pk}"' in body
+        assert f'href="{offer_url}?' in resp.content.decode()
+    offer_body = client.get(offer_url).content.decode()
+    assert link_url in offer_body
+    assert f'name="supplier_item_id" value="{item.pk}"' in offer_body
+    assert f'name="plan_id" value="{plan.pk}"' in offer_body
 
     post_resp = client.post(link_url, {"plan_id": plan.pk, "supplier_item_id": item.pk})
     assert post_resp.status_code == 302
@@ -1826,19 +1931,23 @@ def test_offer_rows_expose_owner_only_link_to_plan_shortcut(
     assert review_body.index("watch-chain-heading") < review_body.index("watch-approval-heading")
     assert "به‌تازگی اضافه شد" in review_body
 
-    # Once linked, both offer views display the link chip with status and omit that plan from select.
-    for url in (detail_url, offers_url):
+    # Once linked, every view names the plan and its state, and the plan is not offered again.
+    for url in (detail_url, offers_url, offer_url):
         body = client.get(url).content.decode()
-        assert f"{plan_watch_url}#link-{lnk.pk}" in body
+        assert plan.title in body
         assert "در انتظار تأیید" in body
-        assert f'<option value="{plan.pk}">' not in body
+    adding = client.get(offer_url, {"add": "1", "plan_q": plan.product.name}).content.decode()
+    assert plan.product.name in adding
+    assert f'name="plan_id" value="{plan.pk}"' not in adding
 
     supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
-    for url in (detail_url, offers_url):
-        assert "نیاز به تأیید دوباره" not in client.get(url).content.decode()
+    for url in (detail_url, offers_url, offer_url):
+        body = client.get(url).content.decode()
+        assert re.search(r">\s*آماده\s*<", body)
+        assert "نیاز به تأیید دوباره" not in body
     plan.duration_days = 60
     plan.save(update_fields=["duration_days"])
-    for url in (detail_url, offers_url):
+    for url in (detail_url, offers_url, offer_url):
         assert "نیاز به تأیید دوباره" in client.get(url).content.decode()
 
 
@@ -1880,9 +1989,12 @@ def test_product_and_plan_admin_show_owner_only_sourcing_summary(
         assert "Rainystore" in body
         assert plan_watch_url in body
     change_body = client.get(product_change_url).content.decode()
-    assert "تأمین‌کننده‌های این محصول" in change_body
+    # The plan's own row names its suppliers, and the form's guide says how each plan stands.
+    assert "plan-supply__links" in change_body
+    assert "form-guide__plan" in change_body
     assert "ChatGPT Plus 1 month full warranty" in change_body
-    assert f"{plan_watch_url}#link-{lnk.pk}" in change_body
+    # The address back to the form may stand before the link's own place on that page.
+    assert re.search(rf'{re.escape(plan_watch_url)}(\?[^"#]*)?#link-{lnk.pk}"', change_body)
 
     # A ready link can stop covering the plan while its verification timestamp remains set.
     supplier_watch.verify_plan_link(lnk.pk, user=owner_user)
@@ -1915,7 +2027,8 @@ def test_product_and_plan_admin_show_owner_only_sourcing_summary(
         assert resp.status_code == 200
         body = resp.content.decode()
         assert "Rainystore" not in body
-        assert "تأمین‌کننده‌های این محصول" not in body
+        assert "plan-supply__" not in body
+        assert "form-guide__plan" not in body
         assert plan_watch_url not in body
 
 
@@ -1946,9 +2059,9 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     for group_title in (
         "عملیات روزانه",
         "فروشگاه",
+        "تأمین و قیمت",
         "ویترین و تنظیمات",
-        "ارسال و پیام‌ها",
-        "حساب‌ها",
+        "گزارش و پیام‌ها",
     ):
         assert group_title in body
 
@@ -2003,15 +2116,26 @@ def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_u
     home = client.get(reverse("admin:index"))
     assert home.context["supply_watch"]["unread_alerts"] == 51
     assert f"{watch_url}?alerts=unread#watch-alerts-heading" in home.content.decode()
-    recent = client.get(watch_url)
-    assert recent.context["unread_alerts"] == 51
+    # The unread alerts come first even when newer ones have been read, all of them reachable.
+    opened = client.get(watch_url)
+    assert opened.context["unread_alerts"] == 51
+    assert all(not entry["alert"].acknowledged_at for entry in opened.context["recent_alerts"])
+    recent = client.get(watch_url, {"alerts": "all"})
     assert all(entry["alert"].acknowledged_at for entry in recent.context["recent_alerts"])
     unread = client.get(watch_url, {"alerts": "unread"})
-    assert len(unread.context["recent_alerts"]) == 50
+    assert len(unread.context["recent_alerts"]) == 20
     assert all(not entry["alert"].acknowledged_at for entry in unread.context["recent_alerts"])
     assert unread.context["alerts_page"].has_next()
-    next_page = client.get(watch_url, {"alerts": "unread", "alerts_page": 2})
-    assert [entry["alert"].title for entry in next_page.context["recent_alerts"]] == ["Alert 100"]
+    last_page = client.get(watch_url, {"alerts": "unread", "alerts_page": 3})
+    assert [entry["alert"].title for entry in last_page.context["recent_alerts"]] == [
+        f"Alert {idx}" for idx in range(90, 101)
+    ]
+    supplier_watch.save_watch_settings(
+        watch_enabled=True,
+        watch_interval_minutes=15,
+        hike_threshold_percent=3,
+        drop_threshold_percent=5,
+    )
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     english = client.get(watch_url, {"alerts": "unread"})
     assert english.status_code == 200
@@ -2029,7 +2153,11 @@ def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(clie
     watch_url = reverse("admin:catalog_product_supplier_watch")
     assert client.get(watch_url).context["attention_count"] == 0
     assert client.get(home_url).context["supply_watch"]["attention"] == 0
+    # Two hours old is still up to date on every page; the panel's one limit is six.
     supplier.fetched_at = timezone.now() - timedelta(hours=2)
+    supplier.save(update_fields=["fetched_at"])
+    assert client.get(watch_url).context["attention_count"] == 0
+    supplier.fetched_at = timezone.now() - timedelta(hours=7)
     supplier.save(update_fields=["fetched_at"])
     assert client.get(watch_url).context["attention_count"] == 1
     assert client.get(home_url).context["supply_watch"]["attention"] == 1
@@ -2038,15 +2166,20 @@ def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(clie
     _, backup = _make_supplier_and_item(key="backup", product_id="backup")
     supplier_watch.add_plan_link(plan.pk, backup.pk)
     plan_url = reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
-    plan_review = client.get(plan_url).content.decode()
-    assert 'class="watch-banner watch-banner--neutral"' in plan_review
+    # An unconfirmed backup is a question to settle; the plan itself can still be supplied.
+    plan_review = client.get(plan_url)
+    assert plan_review.context["supply_tone"] == "done"
+    assert [step["tone"] for step in plan_review.context["decisions"]] == ["attention"]
     assert client.get(watch_url).context["attention_count"] == 1
     assert client.get(home_url).context["supply_watch"]["attention"] == 1
-    supplier.fetched_at = timezone.now() - timedelta(hours=2)
+    supplier.fetched_at = timezone.now() - timedelta(hours=7)
     supplier.save(update_fields=["fetched_at"])
     assert client.get(watch_url).context["attention_count"] == 1
     assert client.get(home_url).context["supply_watch"]["attention"] == 1
-    assert 'class="watch-banner watch-banner--attention"' in client.get(plan_url).content.decode()
+    stale_review = client.get(plan_url)
+    assert stale_review.context["supply_tone"] != "done"
+    # An old list needs a refresh, not another supplier.
+    assert {step["tone"] for step in stale_review.context["decisions"]} == {"attention"}
 
 
 @pytest.mark.django_db(transaction=True)

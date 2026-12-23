@@ -67,37 +67,199 @@ document.addEventListener('DOMContentLoaded', () => {
   const rateInput = document.getElementById('supplier-usdt-rate');
   const rateHint = document.querySelector('[data-rate-status]');
   const rateServerError = document.querySelector('[data-rate-server-error]');
-  const defaultHint = i18n.rateHint || (rateHint ? rateHint.textContent : '');
-  const estimateNodes = [...document.querySelectorAll('[data-supplier-estimate]')];
+  const defaultHint = rateHint ? rateHint.textContent : '';
 
   if (rateInput) {
+    // Profit and loss follow the rate being typed, so they never argue with the estimate above.
+    const syncMargins = (rate) => {
+      for (const node of document.querySelectorAll('[data-supplier-margin]')) {
+        const cost = rate === null ? null : estimateTomanBigInt(node.dataset.usdPrice, rate);
+        node.hidden = cost === null;
+        if (cost === null) continue;
+        const margin = BigInt(node.dataset.planPrice || '0') - cost;
+        const isLoss = margin < 0n;
+        node.dataset.tone = isLoss ? 'problem' : 'done';
+        node.textContent =
+          `${isLoss ? i18n.loss : i18n.profit} ${formatPanelNumber(isLoss ? -margin : margin)} ${i18n.currency || ''}`.trim();
+      }
+    };
     const syncEstimates = () => {
       if (rateServerError) rateServerError.hidden = true;
+      const estimateNodes = document.querySelectorAll('[data-supplier-estimate]');
       const parsed = parseRateInput(rateInput.value);
-      if (parsed.state === 'invalid') {
-        rateInput.setAttribute('aria-invalid', 'true');
-        if (rateHint) rateHint.textContent = i18n.invalidRate || '';
-        for (const node of estimateNodes) {
-          node.textContent = i18n.invalidRate || '';
-        }
-        return;
+      syncMargins(parsed.state === 'valid' ? parsed.value : null);
+      const invalid = parsed.state === 'invalid';
+      if (invalid) rateInput.setAttribute('aria-invalid', 'true');
+      else rateInput.removeAttribute('aria-invalid');
+      if (rateHint) {
+        rateHint.textContent = invalid ? i18n.invalidRate || '' : defaultHint;
+        rateHint.dataset.tone = invalid ? 'problem' : '';
       }
-      rateInput.removeAttribute('aria-invalid');
-      if (rateHint) rateHint.textContent = defaultHint;
-      if (parsed.state === 'empty') {
-        for (const node of estimateNodes) {
-          node.textContent = i18n.unset || '';
-        }
-        return;
-      }
+      // The field says what is wrong with the rate once; fifty rows need not repeat it.
       for (const node of estimateNodes) {
-        const est = estimateTomanBigInt(node.dataset.usdPrice, parsed.value);
+        const est =
+          parsed.state === 'valid'
+            ? estimateTomanBigInt(node.dataset.usdPrice, parsed.value)
+            : null;
+        node.hidden = est === null;
         if (est === null) continue;
         node.textContent = `${formatPanelNumber(est)} ${i18n.currency || ''}`.trim();
       }
     };
-    rateInput.addEventListener('input', syncEstimates);
+    let rateTyped = false;
+    rateInput.addEventListener('input', () => {
+      rateTyped = true;
+      syncEstimates();
+    });
+    // Rows swapped in while a new rate is being tried show that rate too.
+    document.addEventListener('supply:swap', () => {
+      if (rateTyped) syncEstimates();
+    });
   }
+
+  // A new discount price typed under «نگه داشتن تخفیف فعلی» means the other choice.
+  document.getElementById('approve-promo')?.addEventListener('input', (event) => {
+    const change = event.target.form.querySelector('[name="promo_action"][value="update"]');
+    if (change) change.checked = true;
+  });
+  // And choosing to keep the discount takes the typed price back, or the save would ask which of
+  // the two was meant.
+  document.querySelector('[name="promo_action"][value="keep"]')?.addEventListener('change', (event) => {
+    const { new_promo_price: price, promo_shown: shown } = event.target.form.elements;
+    if (price && shown) price.value = shown.value;
+  });
+
+  // The rate opens over the list on a wide screen, so it goes away the ways a menu does.
+  // A rate that was typed and not saved is never thrown away by a press beside the box.
+  const rateBox = document.querySelector('details[data-supply-rate]');
+  if (rateBox && rateInput) {
+    const floats = window.matchMedia('(min-width: 768px)');
+    const closeIfUntouched = () => {
+      if (
+        rateBox.open &&
+        floats.matches &&
+        rateInput.value === rateInput.defaultValue &&
+        !rateInput.hasAttribute('aria-invalid')
+      ) {
+        rateBox.open = false;
+      }
+    };
+    rateBox.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !rateBox.open) return;
+      event.preventDefault();
+      if (rateInput.value !== rateInput.defaultValue) {
+        rateInput.value = rateInput.defaultValue;
+        rateInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      rateBox.open = false;
+      rateBox.querySelector('summary').focus();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!rateBox.contains(event.target)) closeIfUntouched();
+    });
+    rateBox.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !rateBox.contains(event.relatedTarget)) closeIfUntouched();
+    });
+  }
+
+  // Filters that apply as soon as one is chosen; the button is for a typed word and for a
+  // page without this script. The box that finds a supplier in the list filters nothing.
+  const FILTER_IN_USE = 'supply-filter-in-use';
+  for (const form of document.querySelectorAll('form[data-apply-on-change]')) {
+    // An arrow key changes a list one choice at a time, so it applies when the list is left.
+    let stepping = null;
+    form.addEventListener('keydown', (event) => {
+      if (event.target.tagName === 'SELECT' && event.key !== 'Tab') stepping = event.target;
+    });
+    form.addEventListener('pointerdown', () => {
+      stepping = null;
+    });
+    let waiting = false;
+    form.addEventListener('change', (event) => {
+      if (event.target.type === 'search' || event.target.closest('[data-supplier-picker]')) return;
+      if (event.target === stepping) waiting = true;
+      else form.requestSubmit();
+    });
+    form.addEventListener('focusout', () => {
+      // By then the next field has the focus, and the page that follows gives it back.
+      if (waiting) window.setTimeout(() => form.requestSubmit(), 0);
+      waiting = false;
+    });
+    const inUse = window.sessionStorage.getItem(FILTER_IN_USE);
+    window.sessionStorage.removeItem(FILTER_IN_USE);
+    if (inUse) form.querySelector(`[name="${CSS.escape(inUse)}"]`)?.focus({ preventScroll: true });
+    // Several suppliers are ticked one after another, so they apply when their list closes.
+    const picker = form.querySelector('[data-supplier-picker]');
+    let picked = false;
+    picker?.addEventListener('change', (event) => {
+      if (event.target.type !== 'search') picked = true;
+    });
+    picker?.addEventListener('toggle', () => {
+      if (!picker.open && picked) form.requestSubmit();
+    });
+    form.addEventListener('submit', () => {
+      const field = document.activeElement;
+      if (form.contains(field) && field.name) {
+        window.sessionStorage.setItem(FILTER_IN_USE, field.name);
+      }
+      // An address says only what was chosen.
+      for (const field of form.elements) {
+        const isUnset = field.tagName === 'SELECT' ? field.value === 'all' : field.value === '';
+        if (field.name && isUnset) field.disabled = true;
+      }
+    });
+    // Coming back to this page finds it as it was left, with those fields still off.
+    window.addEventListener('pageshow', () => {
+      for (const field of form.elements) field.disabled = false;
+    });
+  }
+
+  // Anything a reload would take from the operator: an open offer, an action on its way, the
+  // rate's box, a field with something typed in it.
+  const workInProgress = (scope) => {
+    if (scope.querySelector('[data-offer][data-open], [data-offer][aria-busy="true"]')) return true;
+    if (scope.querySelector('details[data-supply-rate][open]')) return true;
+    return [...scope.querySelectorAll('input, textarea, select')].some((field) => {
+      if (field === document.activeElement) return true;
+      if (field.closest('[data-offer-filters], [data-dir-form]') || field.type === 'hidden') {
+        return false;
+      }
+      if (!field.getClientRects().length) return false;
+      if (field.type === 'file') return field.files.length > 0;
+      if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
+      if (field.tagName === 'SELECT') {
+        const first = [...field.options].find((option) => option.defaultSelected);
+        return field.value !== (first || field.options[0])?.value;
+      }
+      return field.value !== field.defaultValue;
+    });
+  };
+
+  // The refresh is over. The page shows the new list by itself, unless that would take away
+  // what the operator is in the middle of: then the new list is one press away.
+  const showFreshList = (scope, banner) => {
+    const show = () => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('batch')) {
+        url.searchParams.delete('batch');
+        window.location.replace(url.toString());
+      } else {
+        window.location.reload();
+      }
+    };
+    const button = scope.querySelector('[data-supplier-show-fresh]');
+    if (!button || !workInProgress(scope)) {
+      show();
+      return;
+    }
+    if (banner) {
+      banner.hidden = false;
+      banner.dataset.tone = 'done';
+      banner.textContent = i18n.refreshDoneMessage || '';
+    }
+    button.hidden = false;
+    button.addEventListener('click', show, { once: true });
+  };
 
   // Click-to-select always works (including LAN HTTP); clipboard button activates only when available.
   const canCopy =
@@ -143,19 +305,23 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
     };
-    for (const button of document.querySelectorAll('[data-supplier-copy]')) {
-      wireCopyButton(button, (el) => el.dataset.supplierCopy || '', i18n.copyLabel || '');
-    }
-    for (const button of document.querySelectorAll('[data-supplier-copy-summary]')) {
-      wireCopyButton(button, buildLiveSummary, i18n.copySummaryLabel || '');
-    }
+    const wireCopyButtons = (root) => {
+      for (const button of root.querySelectorAll('[data-supplier-copy]')) {
+        wireCopyButton(button, (el) => el.dataset.supplierCopy || '', i18n.copyLabel || '');
+      }
+      for (const button of root.querySelectorAll('[data-supplier-copy-summary]')) {
+        wireCopyButton(button, buildLiveSummary, i18n.copySummaryLabel || '');
+      }
+    };
+    wireCopyButtons(document);
+    document.addEventListener('supply:swap', (event) => wireCopyButtons(event.detail.root));
   }
 
   // Auto-unlock temporary refresh / drop-confirm cooldown buttons per button once its wait elapses.
   const waitNote = document.querySelector('[data-supplier-wait-note]');
   const waitTimers = new WeakMap();
   const clearWaitMessaging = (btn, prevReason) => {
-    const scope = btn.closest('[data-dir-item], [data-dir-row]');
+    const scope = btn.closest('[data-dir-row]');
     if (!scope) return;
     const feedback = scope.querySelector('[data-supplier-feedback]');
     if (feedback) {
@@ -218,15 +384,6 @@ document.addEventListener('DOMContentLoaded', () => {
     armWaitButton(btn, btn.dataset.waitSeconds, { reason: btn.dataset.waitReason || '' });
   }
 
-  for (const toggleBtn of document.querySelectorAll('[data-supplier-toggle-all]')) {
-    toggleBtn.addEventListener('click', () => {
-      const shouldOpen = toggleBtn.dataset.supplierToggleAll === 'open';
-      for (const group of document.querySelectorAll('details.supplier-group')) {
-        if (!group.hidden) group.open = shouldOpen;
-      }
-    });
-  }
-
   // Bounded-cadence polling on non-directory pages (Offers / Supplier detail) while jobs run.
   const pollingRoot = document.querySelector(
     '[data-supplier-active-jobs="true"][data-status-url]:not([data-supplier-directory])',
@@ -264,13 +421,7 @@ document.addEventListener('DOMContentLoaded', () => {
         activeController.abort();
         activeController = null;
       }
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('batch')) {
-        url.searchParams.delete('batch');
-        window.location.replace(url.toString());
-      } else {
-        window.location.reload();
-      }
+      showFreshList(pollingRoot, jobBanner);
     };
 
     const handlePollError = () => {
@@ -452,6 +603,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!opt.el.hidden && opt.checkbox) opt.checkbox.checked = true;
         }
         syncCount();
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     if (clearBtn) {
@@ -460,30 +612,29 @@ document.addEventListener('DOMContentLoaded', () => {
           if (opt.checkbox) opt.checkbox.checked = false;
         }
         syncCount();
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     for (const opt of options) {
       if (opt.checkbox) opt.checkbox.addEventListener('change', syncCount);
     }
+    // Removing a supplier's filter above the list unticks its box without a change event.
+    document.addEventListener('supply:filters', syncCount);
   }
 
-  // Instant client-side search, status filter, sort, Cards/Table view toggle, and in-place retry on Directory.
+  // The directory: search, state and order without a new page, and a refresh inside one row.
   const dirRoot = document.querySelector('[data-supplier-directory]');
   if (dirRoot) {
     const dirTotal = Number.parseInt(dirRoot.dataset.dirTotal || '0', 10) || 0;
-    const statusBtns = [...dirRoot.querySelectorAll('[data-dir-status]')];
-    const statusTriggers = [...dirRoot.querySelectorAll('[data-dir-status-trigger]')];
-    const attentionTile = dirRoot.querySelector('[data-attention-tile]');
+    const statusLinks = [...dirRoot.querySelectorAll('[data-dir-status]')];
+    const dirForm = dirRoot.querySelector('[data-dir-form]');
     const dirSearch = dirRoot.querySelector('[data-dir-search]');
     const dirSort = dirRoot.querySelector('[data-dir-sort]');
-    const viewBtns = [...dirRoot.querySelectorAll('[data-dir-view]')];
-    const cardsWrap = dirRoot.querySelector('[data-dir-cards]');
     const tableWrap = dirRoot.querySelector('[data-dir-table-wrap]');
     const tbody = dirRoot.querySelector('[data-dir-tbody]');
     const dirCountNode = dirRoot.querySelector('[data-dir-results-count]');
     const dirEmptyNode = dirRoot.querySelector('[data-dir-empty]');
-    const dirResetBtn = dirRoot.querySelector('[data-dir-reset]');
-    const dirToolbar = dirRoot.querySelector('.supplier-dir-toolbar');
+    const dirResetLink = dirRoot.querySelector('[data-dir-reset]');
     let statusUrl = dirRoot.dataset.statusUrl || '';
 
     const extractEntry = (el) => ({
@@ -494,22 +645,17 @@ document.addEventListener('DOMContentLoaded', () => {
       items: Number.parseInt(el.dataset.items || '0', 10) || 0,
       fetched: Number.parseInt(el.dataset.fetched || '0', 10) || 0,
       nameKey: foldForMatch(el.dataset.name || ''),
-      hasError: el.dataset.error === '1' ? 1 : 0,
       order: Number.parseInt(el.dataset.order || '0', 10) || 0,
     });
 
-    const cardEntries = [...dirRoot.querySelectorAll('[data-dir-item]')].map(extractEntry);
     const rowEntries = [...dirRoot.querySelectorAll('[data-dir-row]')].map(extractEntry);
     const entriesByKey = new Map();
-    for (const entry of [...cardEntries, ...rowEntries]) {
-      if (!entry.key) continue;
-      if (!entriesByKey.has(entry.key)) entriesByKey.set(entry.key, []);
-      entriesByKey.get(entry.key).push(entry);
-    }
+    for (const entry of rowEntries) entriesByKey.set(entry.key, [entry]);
 
-    const VIEW_STORAGE_KEY = 'premshop_supplier_dir_view';
+    // The same order as `_directory_rows` in supplier_admin.py.
+    const STATUS_RANKS = { attention: 0, stale: 1, fresh: 2, manual: 3 };
     const ALLOWED_STATUSES = new Set(['all', 'fresh', 'attention', 'stale', 'manual']);
-    const ALLOWED_SORTS = new Set(['default', 'items_desc', 'recent', 'name', 'errors_first']);
+    const ALLOWED_SORTS = new Set(['default', 'items_desc', 'recent', 'name']);
     const initialStatus = ALLOWED_STATUSES.has(dirRoot.dataset.initialStatus || '')
       ? dirRoot.dataset.initialStatus
       : 'all';
@@ -520,14 +666,7 @@ document.addEventListener('DOMContentLoaded', () => {
       status: initialStatus,
       q: dirRoot.dataset.initialQ || (dirSearch ? dirSearch.value : ''),
       sort: initialSort,
-      view: 'cards',
     };
-    try {
-      const savedView = window.localStorage.getItem(VIEW_STORAGE_KEY);
-      if (savedView === 'table' || savedView === 'cards') dirState.view = savedView;
-    } catch {
-      // Ignore storage restrictions.
-    }
     const pinnedVisibleKeys = new Set();
 
     const syncDirUrlAndNextInputs = () => {
@@ -553,8 +692,25 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch {
         // Ignore history API restrictions.
       }
-      for (const nextInput of dirRoot.querySelectorAll('form.supplier-refresh-form input[name="next"]')) {
+      // The rate leads back here too, to the list as it is filtered now.
+      for (const nextInput of dirRoot.querySelectorAll(
+        'form.supplier-refresh-form input[name="next"], input[data-list-url]',
+      )) {
         nextInput.value = nextUrl;
+      }
+      // And so does each supplier's own page, to that supplier's row.
+      for (const entry of rowEntries) {
+        for (const link of entry.el.querySelectorAll('a[href*="return_to="]')) {
+          const target = new URL(link.href);
+          target.searchParams.set('return_to', `${nextUrl}#${entry.el.id}`);
+          link.href = `${target.pathname}${target.search}${target.hash}`;
+        }
+      }
+      for (const link of statusLinks) {
+        const target = new URL(url);
+        if (link.dataset.dirStatus === 'all') target.searchParams.delete('status');
+        else target.searchParams.set('status', link.dataset.dirStatus);
+        link.href = `${target.pathname}${target.search}`;
       }
     };
 
@@ -565,64 +721,42 @@ document.addEventListener('DOMContentLoaded', () => {
         const cmp = compareCodePoints(a.nameKey, b.nameKey);
         if (cmp !== 0) return cmp;
       }
-      if (mode === 'errors_first' && a.hasError !== b.hasError) return b.hasError - a.hasError;
+      if (mode === 'default' && a.status !== b.status) {
+        return STATUS_RANKS[a.status] - STATUS_RANKS[b.status];
+      }
       return a.order - b.order;
     };
 
-    const syncDirView = () => {
-      const isTable = dirState.view === 'table';
-      for (const btn of viewBtns) {
-        btn.setAttribute('aria-pressed', String(btn.dataset.dirView === dirState.view));
-      }
-      if (cardsWrap && tableWrap) {
-        const hasVisible = cardEntries.some((entry) => !entry.el.hidden);
-        cardsWrap.hidden = isTable || !hasVisible;
-        tableWrap.hidden = !isTable || !hasVisible;
-      }
-    };
-
-    let lastAppliedDirSort = 'default';
+    // The server has already sorted the rows it sent.
+    let lastAppliedDirSort = initialSort;
 
     const applyDirFilters = ({ syncUrl = true } = {}) => {
       const needle = foldForMatch(dirState.q.trim());
       const sortChanged = dirState.sort !== lastAppliedDirSort;
-      const filterAndOrder = (entries, parent) => {
-        const visible = [];
-        for (const entry of entries) {
-          const okStatus =
-            dirState.status === 'all' ||
-            entry.status === dirState.status ||
-            pinnedVisibleKeys.has(entry.key);
-          const okSearch = !needle || entry.blob.includes(needle);
-          const nextHidden = !(okStatus && okSearch);
-          if (entry.el.hidden !== nextHidden) entry.el.hidden = nextHidden;
-          if (!nextHidden) visible.push(entry);
-        }
-        if (sortChanged && parent) {
-          const ordered = [...entries].sort((a, b) => compareDirEntries(a, b, dirState.sort));
-          const frag = document.createDocumentFragment();
-          for (const entry of ordered) frag.appendChild(entry.el);
-          parent.appendChild(frag);
-        }
-        return visible.length;
-      };
-
-      const shown = filterAndOrder(cardEntries, cardsWrap);
-      filterAndOrder(rowEntries, tbody);
+      let shown = 0;
+      for (const entry of rowEntries) {
+        const okStatus =
+          dirState.status === 'all' ||
+          entry.status === dirState.status ||
+          pinnedVisibleKeys.has(entry.key);
+        const okSearch = !needle || entry.blob.includes(needle);
+        entry.el.hidden = !(okStatus && okSearch);
+        if (!entry.el.hidden) shown += 1;
+      }
+      if (sortChanged && tbody) {
+        const ordered = [...rowEntries].sort((a, b) => compareDirEntries(a, b, dirState.sort));
+        const frag = document.createDocumentFragment();
+        for (const entry of ordered) frag.appendChild(entry.el);
+        tbody.appendChild(frag);
+      }
       lastAppliedDirSort = dirState.sort;
 
-      for (const btn of statusBtns) {
-        if (btn.dataset.dirStatus === dirState.status) {
-          btn.setAttribute('aria-current', 'true');
+      for (const link of statusLinks) {
+        if (link.dataset.dirStatus === dirState.status) {
+          link.setAttribute('aria-current', 'page');
         } else {
-          btn.removeAttribute('aria-current');
+          link.removeAttribute('aria-current');
         }
-      }
-      for (const trigger of statusTriggers) {
-        trigger.setAttribute(
-          'aria-pressed',
-          String(trigger.dataset.dirStatusTrigger === dirState.status),
-        );
       }
       if (dirCountNode && i18n.dirShowingPattern) {
         dirCountNode.textContent = i18n.dirShowingPattern
@@ -630,28 +764,29 @@ document.addEventListener('DOMContentLoaded', () => {
           .replace('%(total)s', formatPanelNumber(BigInt(dirTotal)));
       }
       if (dirEmptyNode) dirEmptyNode.hidden = shown > 0;
-      syncDirView();
+      if (tableWrap) tableWrap.hidden = shown === 0;
       if (syncUrl) syncDirUrlAndNextInputs();
     };
 
-    const setDirStatus = (nextStatus, { scroll = false } = {}) => {
-      pinnedVisibleKeys.clear();
-      dirState.status = ALLOWED_STATUSES.has(nextStatus) ? nextStatus : 'all';
-      applyDirFilters();
-      if (scroll && dirToolbar) {
-        dirToolbar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    };
+    // A press with a modifier key still opens the link's own address in a new tab.
+    const isPlainPress = (event) =>
+      event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
 
-    for (const btn of statusBtns) {
-      btn.addEventListener('click', () => {
-        setDirStatus(btn.dataset.dirStatus || 'all');
+    for (const link of statusLinks) {
+      link.addEventListener('click', (event) => {
+        if (!isPlainPress(event)) return;
+        event.preventDefault();
+        pinnedVisibleKeys.clear();
+        const nextStatus = link.dataset.dirStatus || 'all';
+        dirState.status = ALLOWED_STATUSES.has(nextStatus) ? nextStatus : 'all';
+        applyDirFilters();
       });
     }
-    for (const trigger of statusTriggers) {
-      trigger.addEventListener('click', () => {
-        setDirStatus(trigger.dataset.dirStatusTrigger || 'attention', { scroll: true });
-      });
+    if (dirForm) {
+      // Typing already filters, so the button is only for a page without this script.
+      dirForm.addEventListener('submit', (event) => event.preventDefault());
+      const submitBtn = dirForm.querySelector('[data-dir-submit]');
+      if (submitBtn) submitBtn.hidden = true;
     }
     if (dirSearch) {
       dirSearch.addEventListener('input', () => {
@@ -666,20 +801,10 @@ document.addEventListener('DOMContentLoaded', () => {
         applyDirFilters();
       });
     }
-    for (const btn of viewBtns) {
-      btn.addEventListener('click', () => {
-        const nextView = btn.dataset.dirView === 'table' ? 'table' : 'cards';
-        dirState.view = nextView;
-        try {
-          window.localStorage.setItem(VIEW_STORAGE_KEY, nextView);
-        } catch {
-          // Ignore storage restrictions.
-        }
-        syncDirView();
-      });
-    }
-    if (dirResetBtn) {
-      dirResetBtn.addEventListener('click', () => {
+    if (dirResetLink) {
+      dirResetLink.addEventListener('click', (event) => {
+        if (!isPlainPress(event)) return;
+        event.preventDefault();
         pinnedVisibleKeys.clear();
         dirState.status = 'all';
         dirState.q = '';
@@ -687,6 +812,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (dirSearch) dirSearch.value = '';
         if (dirSort) dirSort.value = 'default';
         applyDirFilters();
+        if (dirSearch) dirSearch.focus();
       });
     }
     applyDirFilters({ syncUrl: false });
@@ -698,12 +824,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const key = node.dataset.overviewCount;
         if (!key || overview[key] === undefined || overview[key] === null) continue;
         node.textContent = formatPanelNumber(BigInt(overview[key]));
-      }
-      if (attentionTile && overview.attention_count !== undefined) {
-        const hasAttention = Number(overview.attention_count) > 0;
-        attentionTile.classList.toggle('supplier-stat-card--out', hasAttention);
-        const val = attentionTile.querySelector('[data-overview-count="attention_count"]');
-        if (val) val.classList.toggle('supplier-stat--out', hasAttention);
       }
       const bulkForm = dirRoot.querySelector('[data-dir-bulk-retry-form]');
       if (bulkForm && overview.failed_connected_count !== undefined) {
@@ -727,66 +847,26 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const renderSupplierWallet = (entry, sup) => {
+      const cell = entry.el.querySelector('[data-supplier-wallet-cell]');
+      if (!cell) return;
       const balance = String(sup.wallet_balance_display || '');
-      const hasWalletErr = Boolean(sup.wallet_error_code);
-      const updated = String(sup.wallet_balance_updated_at_display || '');
-      const walletRow = entry.el.querySelector('[data-supplier-wallet-row]');
-      const walletCell = entry.el.querySelector('[data-supplier-wallet-cell]');
-      if (!walletCell) return;
-      walletCell.textContent = '';
-      if (entry.el.matches('[data-dir-row]')) {
-        if (balance) {
-          const val = document.createElement('span');
-          val.textContent = balance;
-          walletCell.append(val);
-          if (hasWalletErr) {
-            walletCell.append(document.createTextNode(' '));
-            const pill = document.createElement('span');
-            pill.className = 'panel-pill';
-            pill.dataset.tone = 'attention';
-            pill.dir = 'rtl';
-            pill.textContent = i18n.walletFailedLabel || '';
-            walletCell.append(pill);
-          }
-        } else if (hasWalletErr) {
-          const pill = document.createElement('span');
-          pill.className = 'panel-pill';
-          pill.dataset.tone = 'attention';
-          pill.dir = 'rtl';
-          pill.textContent = i18n.walletUnavailableLabel || '';
-          walletCell.append(pill);
-        } else {
-          walletCell.textContent = '-';
-        }
-        return;
-      }
-      if (walletRow) walletRow.hidden = !balance && !hasWalletErr;
+      cell.textContent = '';
       if (balance) {
-        const val = document.createElement('span');
+        const val = document.createElement('bdi');
         val.dir = 'ltr';
         val.textContent = balance;
-        walletCell.append(val);
-        if (hasWalletErr) {
-          walletCell.append(document.createTextNode(' '));
-          const pill = document.createElement('span');
-          pill.className = 'panel-pill';
-          pill.dataset.tone = 'attention';
-          pill.textContent = i18n.walletFailedLabel || '';
-          walletCell.append(pill);
+        cell.append(val, document.createTextNode(' '));
+      }
+      if (sup.wallet_error_code || !balance) {
+        const note = document.createElement('span');
+        note.className = 'offer__minor';
+        if (sup.wallet_error_code) {
+          note.dataset.tone = 'attention';
+          note.textContent = (balance ? i18n.walletFailedLabel : i18n.walletUnavailableLabel) || '';
+        } else {
+          note.textContent = i18n.walletUnsetLabel || '';
         }
-        if (updated) {
-          walletCell.append(document.createTextNode(' '));
-          const when = document.createElement('span');
-          when.className = 'supplier-sold';
-          when.textContent = updated;
-          walletCell.append(when);
-        }
-      } else if (hasWalletErr) {
-        const pill = document.createElement('span');
-        pill.className = 'panel-pill';
-        pill.dataset.tone = 'attention';
-        pill.textContent = i18n.walletUnavailableLabel || '';
-        walletCell.append(pill);
+        cell.append(note);
       }
     };
 
@@ -797,11 +877,9 @@ document.addEventListener('DOMContentLoaded', () => {
       wrap.textContent = '';
       for (const chip of chips) {
         if (!chip || !chip.label) continue;
-        const pill = document.createElement('span');
-        pill.className = 'panel-pill';
-        pill.dataset.tone = chip.tone || 'neutral';
-        pill.textContent = chip.label;
-        wrap.append(pill);
+        const fact = document.createElement('li');
+        fact.textContent = chip.label;
+        wrap.append(fact);
       }
       wrap.hidden = chips.length === 0;
     };
@@ -829,11 +907,9 @@ document.addEventListener('DOMContentLoaded', () => {
         entry.status = sup.status_bucket || entry.status;
         entry.items = Number(sup.item_count || 0);
         entry.fetched = Number(sup.fetched_ts || 0);
-        entry.hasError = sup.has_error ? 1 : 0;
         entry.el.dataset.status = entry.status;
         entry.el.dataset.items = String(entry.items);
         entry.el.dataset.fetched = String(entry.fetched);
-        entry.el.dataset.error = entry.hasError ? '1' : '0';
 
         if (dirState.status === 'attention' && prevStatus === 'attention' && entry.status !== 'attention') {
           pinnedVisibleKeys.add(sup.key);
@@ -841,8 +917,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const freshPill = entry.el.querySelector('[data-supplier-freshness-pill]');
         if (freshPill) {
-          freshPill.textContent = sup.freshness_label || '';
-          freshPill.dataset.tone = sup.freshness_tone || 'neutral';
+          freshPill.textContent = sup.state_label || '';
+          freshPill.dataset.tone = sup.state_tone || 'neutral';
         }
 
         const jobPill = entry.el.querySelector('[data-supplier-job-pill]');
@@ -862,22 +938,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const itemsCell = entry.el.querySelector('[data-supplier-items-cell]');
         if (itemsCell) {
-          const itemStr = sup.item_count_display || formatPanelNumber(BigInt(entry.items));
-          const avail = Number(sup.available_count || 0);
-          const availStr = sup.available_count_display || formatPanelNumber(BigInt(avail));
-          if (entry.el.matches('[data-dir-row]')) {
-            itemsCell.textContent = '';
-            itemsCell.append(document.createTextNode(itemStr));
-            if (avail > 0) {
-              const span = document.createElement('span');
-              span.className = 'supplier-sold';
-              span.textContent = ` (${availStr})`;
-              itemsCell.append(span);
-            }
-          } else {
-            const availPart = avail > 0 ? ` (${availStr} ${i18n.availUnit || ''})` : '';
-            itemsCell.textContent = `${itemStr} ${i18n.itemUnit || ''}${availPart}`.trim();
-          }
+          itemsCell.textContent = entry.items
+            ? (i18n.offersPattern || '')
+                .replace('%(available)s', sup.available_count_display || '')
+                .replace('%(total)s', sup.item_count_display || '')
+            : i18n.noOffers || '';
         }
 
         const fetchedCell = entry.el.querySelector('[data-supplier-fetched-cell]');
@@ -901,10 +966,6 @@ document.addEventListener('DOMContentLoaded', () => {
             attemptVal.textContent = sup.last_attempted_display || '';
             attemptWrap.hidden = !sup.last_attempted_display;
           }
-          const successVal = recoveryBox.querySelector('[data-supplier-last-success-val]');
-          if (successVal && sup.fetched_at_display) {
-            successVal.textContent = sup.fetched_at_display;
-          }
           const hintNode = recoveryBox.querySelector('[data-supplier-next-hint]');
           if (hintNode) {
             hintNode.textContent = sup.next_action_hint || '';
@@ -918,7 +979,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const isDropReview = sup.next_action_kind === 'drop_review';
         if (dropLink) {
           dropLink.hidden = !isDropReview;
-          if (sup.drop_review_url) dropLink.href = sup.drop_review_url;
         }
         if (retryForm) {
           retryForm.hidden = isDropReview;
@@ -965,7 +1025,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Seed active suppliers already running on initial page load (when not owned by a batch).
     if (!trackedBatch) {
-      for (const entry of cardEntries) {
+      for (const entry of rowEntries) {
         const pill = entry.el.querySelector('[data-supplier-job-pill]');
         if (pill && !pill.hidden && entry.key) {
           const initialJobId = Number.parseInt(entry.el.dataset.activeJobId || '0', 10) || 0;
@@ -1047,13 +1107,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const finishBatchTracking = () => {
       stopDirPoll();
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('batch')) {
-        url.searchParams.delete('batch');
-        window.location.replace(url.toString());
-      } else {
-        window.location.reload();
-      }
+      showFreshList(dirRoot, jobBanner);
     };
 
     const isStaleForTrackedJob = (supplierKey, sup) => {
@@ -1314,373 +1368,6 @@ document.addEventListener('DOMContentLoaded', () => {
           setSupplierFeedback(supplierKey, i18n.retryNetworkError || '', 'problem');
           for (const btn of buttons) btn.disabled = false;
         }
-      });
-    }
-  }
-
-  // Instant client-side filtering, section switching, and sorting when the full snapshot is loaded.
-  const pageRoot = document.querySelector('[data-supplier-page]');
-  const filterForm = document.querySelector('[data-supplier-filter-form]');
-  if (pageRoot && filterForm) {
-    const isFullSnapshot = pageRoot.dataset.fullSnapshot === 'true';
-    const searchInput = document.getElementById('supplier-q');
-    const stockSelect = document.getElementById('supplier-stock');
-    const warrantySelect = document.getElementById('supplier-warranty');
-    const typeSelect = document.getElementById('supplier-type');
-    const sortSelect = document.getElementById('supplier-sort');
-
-    if (!isFullSnapshot) {
-      // On a pre-narrowed deep link, keep the visible Apply Filters button for explicit submit.
-      return;
-    }
-
-    const MAX_QUERY_CODEPOINTS = 120;
-
-    const clampQuery = (value) =>
-      Array.from(String(value || '').replace(/\u0000/g, '').trim())
-        .slice(0, MAX_QUERY_CODEPOINTS)
-        .join('')
-        .trim();
-
-    filterForm.dataset.instantActive = 'true';
-    const baseUrl = pageRoot.dataset.baseUrl || window.location.pathname;
-    const pageFreshness = pageRoot.dataset.supplierFreshness || 'never';
-    const totalItems = Number.parseInt(pageRoot.dataset.totalItems || '0', 10) || 0;
-    const resultsCountNode = document.querySelector('[data-supplier-results-count]');
-    const emptyFilterNode = document.querySelector('[data-supplier-empty-filter]');
-    const resetLinks = [...document.querySelectorAll('[data-supplier-reset]')];
-    const sectionPills = [...document.querySelectorAll('[data-section-pill]')];
-
-    const priceToMicros = (priceStr) => {
-      const cleaned = String(priceStr || '0').trim();
-      const [whole, frac = ''] = cleaned.split('.');
-      const padded = frac.slice(0, 4).padEnd(4, '0');
-      return BigInt((whole || '0') + padded);
-    };
-
-    const formatUsd = (priceStr) => {
-      const raw = String(priceStr || '0');
-      if (!raw.includes('.')) return `$${raw}.00`;
-      const [whole, frac] = raw.split('.');
-      return `$${whole}.${frac.length < 2 ? frac.padEnd(2, '0') : frac}`;
-    };
-
-    const stockRank = { in_stock: 0, manual: 1, unknown: 2, out_of_stock: 3 };
-
-    const groups = [...document.querySelectorAll('details.supplier-group')].map((el) => ({
-      el,
-      key: el.dataset.groupSection || '',
-      listEl: el.querySelector('.supplier-list'),
-      countEl: el.querySelector('[data-group-count]'),
-      availEl: el.querySelector('[data-group-avail]'),
-      rangeEl: el.querySelector('[data-group-range]'),
-    }));
-
-    const records = [...document.querySelectorAll('article.supplier-item')].map((el) => {
-      const descText = el.querySelector('.supplier-desc')?.textContent || '';
-      const minDaysRaw = el.dataset.warrantyMinDays;
-      return {
-        el,
-        section: el.dataset.section || 'other',
-        stock: el.dataset.stock || 'unknown',
-        available: Number.parseInt(el.dataset.available || '-1', 10),
-        warranty: el.dataset.warranty || 'unknown',
-        warrantyMinDays:
-          minDaysRaw !== undefined && minDaysRaw !== '' ? Number.parseInt(minDaysRaw, 10) : null,
-        type: el.dataset.type || '',
-        hasUsd: el.dataset.hasUsd !== 'false',
-        currency: el.dataset.currency || 'USD',
-        inferredOos: el.dataset.inferredOos === 'true',
-        priceStr: el.dataset.price || '0',
-        priceMicros: priceToMicros(el.dataset.price || '0'),
-        sold: Number.parseInt(el.dataset.sold || '0', 10) || 0,
-        sourceIndex: Number.parseInt(el.dataset.sourceIndex || '0', 10) || 0,
-        id: el.dataset.id || '',
-        nameKey: el.dataset.nameSortKey || foldForMatch(el.dataset.name || ''),
-        haystack: foldForMatch(`${el.dataset.name || ''} ${el.dataset.id || ''} ${descText}`),
-      };
-    });
-
-    const activePill = sectionPills.find((p) => p.getAttribute('aria-current') === 'true');
-    const state = {
-      section: activePill ? activePill.dataset.sectionPill || 'all' : 'all',
-      q: searchInput ? clampQuery(searchInput.value) : '',
-      stock: stockSelect ? stockSelect.value : 'all',
-      warranty: warrantySelect ? warrantySelect.value : 'all',
-      type: typeSelect ? typeSelect.value : 'all',
-      sort: sortSelect ? sortSelect.value : 'supplier',
-    };
-
-    const matchesWarranty = (rec, wanted) => {
-      if (wanted === 'all') return true;
-      if (rec.warranty === wanted) return true;
-      if (rec.warranty === 'conditional' && rec.warrantyMinDays !== null) {
-        if (wanted === 'days_28_plus') return rec.warrantyMinDays >= 28;
-        if (wanted === 'days_8_27') return rec.warrantyMinDays >= 8 && rec.warrantyMinDays <= 27;
-        if (wanted === 'short') return rec.warrantyMinDays < 8;
-      }
-      return false;
-    };
-
-    const matchesStock = (rec, wanted) => {
-      if (wanted === 'all') return true;
-      if (wanted === 'available') return rec.stock === 'in_stock' || rec.stock === 'manual';
-      return rec.stock === wanted;
-    };
-
-    const compareTie = (a, b) => {
-      if (a.sourceIndex !== b.sourceIndex) return a.sourceIndex - b.sourceIndex;
-      return compareCodePoints(a.id, b.id);
-    };
-
-    const offerTier = (rec) => {
-      const isVerifiedFresh = pageFreshness === 'fresh' && !rec.inferredOos;
-      if (isVerifiedFresh && rec.stock === 'in_stock' && rec.hasUsd) return 0;
-      if (isVerifiedFresh && rec.stock === 'manual' && rec.hasUsd) return 1;
-      if (!isVerifiedFresh && (rec.stock === 'in_stock' || rec.stock === 'manual') && rec.hasUsd) {
-        return 2;
-      }
-      if (rec.stock === 'unknown' && rec.hasUsd) return 3;
-      if ((rec.stock === 'in_stock' || rec.stock === 'manual' || rec.stock === 'unknown') && !rec.hasUsd) {
-        return 4;
-      }
-      return 5;
-    };
-
-    const compareRecords = (a, b, sortKey) => {
-      if (sortKey === 'cheapest_available') {
-        const ta = offerTier(a);
-        const tb = offerTier(b);
-        if (ta !== tb) return ta - tb;
-        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
-          return a.priceMicros < b.priceMicros ? -1 : 1;
-        }
-        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
-        if (a.priceMicros !== b.priceMicros) return a.priceMicros < b.priceMicros ? -1 : 1;
-        return compareTie(a, b);
-      }
-      if (sortKey === 'sold' && a.sold !== b.sold) return b.sold - a.sold;
-      if (sortKey === 'price_asc') {
-        if (a.hasUsd !== b.hasUsd) return a.hasUsd ? -1 : 1;
-        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
-          return a.priceMicros < b.priceMicros ? -1 : 1;
-        }
-        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
-        if (a.priceMicros !== b.priceMicros) return a.priceMicros < b.priceMicros ? -1 : 1;
-      }
-      if (sortKey === 'price_desc') {
-        if (a.hasUsd !== b.hasUsd) return a.hasUsd ? -1 : 1;
-        if (a.hasUsd && b.hasUsd && a.priceMicros !== b.priceMicros) {
-          return a.priceMicros > b.priceMicros ? -1 : 1;
-        }
-        if (a.currency !== b.currency) return compareCodePoints(a.currency, b.currency);
-        if (a.priceMicros !== b.priceMicros) return a.priceMicros > b.priceMicros ? -1 : 1;
-      }
-      if (sortKey === 'stock') {
-        const ra = stockRank[a.stock] ?? 4;
-        const rb = stockRank[b.stock] ?? 4;
-        if (ra !== rb) return ra - rb;
-        if (a.available !== b.available) return b.available - a.available;
-      }
-      if (sortKey === 'name') {
-        const cmp = compareCodePoints(a.nameKey, b.nameKey);
-        if (cmp !== 0) return cmp;
-      }
-      return compareTie(a, b);
-    };
-
-    const syncUrl = () => {
-      const params = new URLSearchParams();
-      if (state.section !== 'all') params.set('section', state.section);
-      if (state.q) params.set('q', state.q);
-      if (state.stock !== 'all') params.set('stock', state.stock);
-      if (state.warranty !== 'all') params.set('warranty', state.warranty);
-      if (state.type !== 'all') params.set('type', state.type);
-      if (state.sort !== 'supplier') params.set('sort', state.sort);
-      const qs = params.toString();
-      const target = qs ? `${baseUrl}?${qs}` : baseUrl;
-      window.history.replaceState(null, '', target);
-    };
-
-    let lastAppliedSort = state.sort;
-    const recordsByGroup = new Map();
-    for (const rec of records) {
-      let bucket = recordsByGroup.get(rec.section);
-      if (!bucket) {
-        bucket = [];
-        recordsByGroup.set(rec.section, bucket);
-      }
-      bucket.push(rec);
-    }
-
-    const applyFilters = () => {
-      const needle = foldForMatch(state.q);
-      const sortChanged = state.sort !== lastAppliedSort;
-      const sectionCounts = Object.create(null);
-      let preSectionTotal = 0;
-      const bySection = new Map();
-
-      for (const rec of records) {
-        const passes =
-          matchesStock(rec, state.stock) &&
-          matchesWarranty(rec, state.warranty) &&
-          (state.type === 'all' || rec.type === state.type) &&
-          (!needle || rec.haystack.includes(needle));
-
-        if (passes) {
-          preSectionTotal += 1;
-          sectionCounts[rec.section] = (sectionCounts[rec.section] || 0) + 1;
-        }
-        const visible = passes && (state.section === 'all' || rec.section === state.section);
-        const nextHidden = !visible;
-        if (rec.el.hidden !== nextHidden) rec.el.hidden = nextHidden;
-        if (visible) {
-          let bucket = bySection.get(rec.section);
-          if (!bucket) {
-            bucket = [];
-            bySection.set(rec.section, bucket);
-          }
-          bucket.push(rec);
-        }
-      }
-
-      let matchedCount = 0;
-      for (const group of groups) {
-        if (sortChanged && group.listEl) {
-          const groupRecs = recordsByGroup.get(group.key);
-          if (groupRecs && groupRecs.length > 1) {
-            groupRecs.sort((a, b) => compareRecords(a, b, state.sort));
-            const frag = document.createDocumentFragment();
-            for (const rec of groupRecs) frag.appendChild(rec.el);
-            group.listEl.appendChild(frag);
-          }
-        }
-        const visibleRecs = bySection.get(group.key) || [];
-        const groupHidden = visibleRecs.length === 0;
-        if (group.el.hidden !== groupHidden) group.el.hidden = groupHidden;
-        if (groupHidden) continue;
-        matchedCount += visibleRecs.length;
-
-        if (group.countEl) {
-          group.countEl.textContent = `${formatPanelNumber(BigInt(visibleRecs.length))} ${i18n.itemUnit || ''}`.trim();
-        }
-        if (group.availEl) {
-          const availCount = visibleRecs.filter(
-            (r) => r.stock === 'in_stock' || r.stock === 'manual',
-          ).length;
-          group.availEl.textContent = `${formatPanelNumber(BigInt(availCount))} ${i18n.availUnit || ''}`.trim();
-        }
-        if (group.rangeEl) {
-          const usdRecs = visibleRecs.filter((r) => r.hasUsd);
-          if (usdRecs.length === 0) {
-            group.rangeEl.hidden = true;
-          } else {
-            group.rangeEl.hidden = false;
-            let minRec = usdRecs[0];
-            let maxRec = usdRecs[0];
-            for (const rec of usdRecs) {
-              if (rec.priceMicros < minRec.priceMicros) minRec = rec;
-              if (rec.priceMicros > maxRec.priceMicros) maxRec = rec;
-            }
-            group.rangeEl.textContent =
-              minRec.priceMicros === maxRec.priceMicros
-                ? formatUsd(minRec.priceStr)
-                : `${formatUsd(minRec.priceStr)} – ${formatUsd(maxRec.priceStr)}`;
-          }
-        }
-      }
-      lastAppliedSort = state.sort;
-
-      for (const pill of sectionPills) {
-        const key = pill.dataset.sectionPill || 'all';
-        const count = key === 'all' ? preSectionTotal : sectionCounts[key] || 0;
-        const countNode = pill.querySelector('[data-pill-count]');
-        if (countNode) countNode.textContent = formatPanelNumber(BigInt(count));
-        if (key === state.section) {
-          pill.setAttribute('aria-current', 'true');
-        } else {
-          pill.removeAttribute('aria-current');
-        }
-        pill.hidden = key !== 'all' && count === 0 && state.section !== key;
-      }
-
-      if (resultsCountNode && i18n.showingPattern) {
-        resultsCountNode.textContent = i18n.showingPattern
-          .replace('%(shown)s', formatPanelNumber(BigInt(matchedCount)))
-          .replace('%(total)s', formatPanelNumber(BigInt(totalItems)));
-      }
-      if (emptyFilterNode) emptyFilterNode.hidden = matchedCount > 0;
-
-      const hasActive =
-        state.section !== 'all' ||
-        Boolean(state.q) ||
-        state.stock !== 'all' ||
-        state.warranty !== 'all' ||
-        state.type !== 'all' ||
-        state.sort !== 'supplier';
-      for (const link of resetLinks) {
-        link.hidden = !hasActive;
-      }
-      syncUrl();
-    };
-
-    filterForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      state.q = searchInput ? clampQuery(searchInput.value) : '';
-      applyFilters();
-    });
-    if (searchInput) {
-      searchInput.addEventListener('input', () => {
-        state.q = clampQuery(searchInput.value);
-        applyFilters();
-      });
-    }
-    if (stockSelect) {
-      stockSelect.addEventListener('change', () => {
-        state.stock = stockSelect.value;
-        applyFilters();
-      });
-    }
-    if (warrantySelect) {
-      warrantySelect.addEventListener('change', () => {
-        state.warranty = warrantySelect.value;
-        applyFilters();
-      });
-    }
-    if (typeSelect) {
-      typeSelect.addEventListener('change', () => {
-        state.type = typeSelect.value;
-        applyFilters();
-      });
-    }
-    if (sortSelect) {
-      sortSelect.addEventListener('change', () => {
-        state.sort = sortSelect.value;
-        applyFilters();
-      });
-    }
-    for (const pill of sectionPills) {
-      pill.addEventListener('click', (event) => {
-        event.preventDefault();
-        state.section = pill.dataset.sectionPill || 'all';
-        applyFilters();
-      });
-    }
-    for (const link of resetLinks) {
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        state.section = 'all';
-        state.q = '';
-        state.stock = 'all';
-        state.warranty = 'all';
-        state.type = 'all';
-        state.sort = 'supplier';
-        if (searchInput) searchInput.value = '';
-        if (stockSelect) stockSelect.value = 'all';
-        if (warrantySelect) warrantySelect.value = 'all';
-        if (typeSelect) typeSelect.value = 'all';
-        if (sortSelect) sortSelect.value = 'supplier';
-        applyFilters();
       });
     }
   }

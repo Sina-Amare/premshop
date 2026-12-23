@@ -1,0 +1,234 @@
+/* The lists of the panel: the bar of search and filters, the count with the filters that are on,
+   the rows, and the bar with the pages (templates/admin/change_list.html and its parts under
+   templates/admin/includes). The supply pages use the first two as well. */
+
+/* --- The search and the filters --------------------------------------------------- */
+.list-tools { display: grid; gap: 4px; margin-block-end: 12px; }
+.list-tools__main { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.list-tools__field { display: grid; flex: 0 1 12rem; gap: 6px; min-inline-size: 0; }
+.list-tools__search { flex: 1 1 17rem; max-inline-size: 28rem; }
+.list-tools label { color: var(--panel-text); font-size: 12px; font-weight: 500; }
+html body .list-tools :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), select) { inline-size: 100%; min-inline-size: 0; min-block-size: 44px; padding-block: 8px; padding-inline-start: 12px; border: 1px solid #8490a0; border-radius: 8px; background-color: var(--panel-surface); color: var(--panel-ink); font-size: 14px; }
+html.dark body .list-tools :is(input, select) { border-color: #69778d; }
+/* A filter that is on is what explains a short list. */
+html body .list-tools select[data-chosen] { border-color: var(--panel-accent); font-weight: 500; }
+.list-tools__count { min-inline-size: 22px; padding-inline: 6px; border-radius: 11px; background: var(--panel-ink); color: var(--panel-surface); font-size: 12px; line-height: 22px; text-align: center; }
+.list-tools__fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 12px; padding-block: 4px 8px; }
+html body .list-tools__clear { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--panel-accent); font-size: 13px; font-weight: 500; }
+html body .list-tools__clear:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* What stands inside the search box, at its end: the key that leads to it, and once something
+   is typed, the way to empty it. */
+.list-tools__box { position: relative; display: block; min-inline-size: 0; }
+/* Written by side: the box takes the direction of what is typed in it, and its button does not. */
+html body .list-tools .list-tools__box input { padding-left: 48px; padding-right: 12px; }
+html[dir="ltr"] body .list-tools .list-tools__box input { padding-left: 12px; padding-right: 48px; }
+.list-tools__box input::-webkit-search-cancel-button { display: none; }
+/* A key reads from left to right, so its own "end" is the right side on a Persian page too. */
+.list-tools__box kbd { position: absolute; left: 12px; inset-block: 0; margin-block: auto; pointer-events: none; }
+html[dir="ltr"] .list-tools__box kbd { left: auto; right: 12px; }
+.list-search-clear { position: absolute; inset-inline-end: 1px; inset-block: 0; display: inline-flex; align-items: center; justify-content: center; inline-size: 44px; margin-block: auto; block-size: 44px; border-radius: 8px; color: var(--panel-text); cursor: pointer; transition: color 140ms; }
+.list-search-clear[hidden] { display: none; }
+.list-search-clear:hover { color: var(--panel-accent); }
+.list-search-clear .material-symbols-outlined { font-size: 20px; }
+.list-tools__box:has(.list-search-clear:not([hidden])) kbd { display: none; }
+
+/* A phone shows the rows without their heads, and the heads are where a list is sorted. */
+.list-tools__sort { display: none; }
+/* Its one way to them and to the filters, drawn like every other fold of the panel. */
+.list-tools__fold { display: none; }
+
+/* Two forms in one bar: a log is searched by an address the page must not keep, so its search is
+   posted, and its filters are a form of their own. */
+.list-tools-pair { display: flex; flex-wrap: wrap; align-items: start; gap: 12px; margin-block-end: 4px; }
+.list-tools-pair > .list-tools { flex: 1 1 28rem; min-inline-size: 0; margin: 0; }
+.list-tools-pair > .list-tools:first-child { flex: 0 1 34rem; }
+.list-tools-note { max-inline-size: 52rem; margin: 0 0 8px; color: var(--panel-text); font-size: 13px; line-height: 1.9; }
+
+html body .list-tools__reset { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--panel-accent); text-decoration: underline; text-underline-offset: 4px; }
+/* The orders answer while the search is typed; the rows on their way out step back. */
+#changelist-form { transition: opacity 140ms; }
+#changelist-search[aria-busy="true"] ~ #changelist-form { opacity: .55; }
+
+/* --- The line about a list, the count, the filters that are on ----------------------- */
+.panel-list-note { margin-block: 0 12px; color: var(--panel-text); line-height: 1.9; }
+.list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-block-size: 44px; margin-block-end: 4px; }
+.list-count { margin: 0; color: var(--panel-ink); font-size: 14px; font-weight: 600; }
+.panel-chips { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+.panel-chips li { min-inline-size: 0; max-inline-size: 100%; }
+html body .panel-chip { display: inline-flex; align-items: center; gap: 6px; max-inline-size: 100%; min-block-size: 44px; padding-inline: 12px 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--panel-surface); color: var(--panel-ink); font-size: 13px; overflow-wrap: anywhere; transition: background-color 140ms, border-color 140ms; }
+html body .panel-chip:hover { border-color: #9aa5b5; background: var(--panel-soft); }
+.panel-chip .material-symbols-outlined { flex: none; color: var(--panel-text); font-size: 16px; }
+
+/* --- The rows ------------------------------------------------------------------------- */
+.list-frame { border: 1px solid var(--panel-line); border-radius: 10px; background: var(--panel-surface); }
+body.change-list #result_list tbody :is(td, th) { block-size: auto; padding-block: 10px; border-color: var(--panel-line); }
+/* The row is tinted whole. Unfold tints its cells yellow, which are only parts of it on a phone. */
+body.change-list #result_list tr.selected, body.change-list #result_list tbody tr.selected:hover { background: var(--panel-hover-bg); }
+body.change-list #result_list tr.selected > :is(td, th) { background: none; }
+/* A column's name is its sort control; the arrow is there only while the list is sorted by it. */
+html body .panel-sort { display: inline-flex; align-items: center; gap: 4px; min-block-size: 32px; color: inherit; }
+html body .panel-sort:hover { color: var(--panel-accent); text-decoration: underline; text-underline-offset: 4px; }
+.panel-sort > .material-symbols-outlined { color: var(--panel-accent); font-size: 18px; }
+
+/* The tick: 16px to look at, 44px to press, and the press never reaches the link that covers the
+   row. The first column starts 12px in from the frame on every list. */
+body.change-list #result_list tr > :is(.action-checkbox, .action-checkbox-column) { position: relative; z-index: 1; inline-size: 44px; min-inline-size: 44px; padding-inline: 14px; }
+body.change-list #result_list .action-select { position: relative; display: block; }
+/* Measured from inside the border, so 15px makes 44 of 16. */
+body.change-list #result_list .action-select::before { content: ""; position: absolute; inset: -15px; }
+.list-select-all { position: relative; display: flex; align-items: center; gap: 14px; min-block-size: 44px; margin-block: -8px; cursor: pointer; }
+.list-select-all::before { content: ""; position: absolute; inset-block: 0; inset-inline: -14px; }
+.list-select-all > input { position: relative; }
+.list-select-all > span { display: none; }
+
+/* The two links of the bar over ticked rows: all pages of the list, and none. */
+#changelist-actions select { --panel-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E"); }
+#changelist-actions .action-across { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: 12px; border-radius: 6px; color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; }
+#changelist-actions .action-across:hover { background: rgb(255 255 255 / 14%); }
+#changelist-actions [role="status"] { gap: 0 16px; }
+#changelist-actions [role="status"] > div { margin: 0; }
+
+/* The handle that drags a row. */
+body.change-list #result_list td.list-handle { position: relative; z-index: 1; inline-size: 44px; min-inline-size: 44px; padding: 0; border-block-start: 1px solid var(--panel-line); }
+.list-handle > span { display: flex; align-items: center; justify-content: center; inline-size: 44px; block-size: 44px; border-radius: 8px; color: var(--panel-text); cursor: grab; touch-action: none; }
+.list-handle > span:hover { background: var(--panel-hover-bg); color: var(--panel-hover-ink); }
+.list-handle > span:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: -2px; }
+.list-handle > span:active { cursor: grabbing; }
+
+/* What the cells of the catalogue and of the accounts hold. */
+#result_list .row-facts, #result_list .cell-note { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
+#result_list .row-title { color: var(--panel-ink); font-size: 13px; }
+#result_list :is(.cell-quiet, .is-nothing) { color: var(--panel-text); }
+#result_list .row-facts > .cell-note { display: none; }
+@media (min-width: 90rem) { #result_list .panel-range { white-space: nowrap; } }
+/* A product name in Latin letters starts where the Persian line under it does. */
+#result_list tbody th .flex-col { text-align: start; }
+html body #result_list a.cell-link { display: inline-flex; align-items: center; min-block-size: 32px; color: var(--panel-accent); font-size: 13px; white-space: nowrap; }
+html body #result_list a.cell-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.user-email { display: block; inline-size: fit-content; max-inline-size: 100%; color: var(--panel-text); font-size: 12px; font-weight: 400; line-height: 1.7; overflow-wrap: anywhere; }
+
+/* A list with nothing in it. */
+.list-empty { padding: 40px 24px; border: 1px solid var(--panel-line); border-radius: 10px; background: var(--panel-surface); text-align: start; }
+.list-empty h2 { margin: 0; color: var(--panel-ink); font-size: 16px; font-weight: 600; line-height: 1.7; }
+.list-empty p { max-inline-size: 42rem; margin: 4px 0 0; color: var(--panel-text); line-height: 1.9; }
+.list-empty p:has(> a) { margin-block-start: 16px; }
+
+/* --- The bar under the rows: the pages, or the save of a new order --------------------- */
+.list-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; border-block-start: 1px solid var(--panel-line); background: var(--panel-surface); }
+.list-bar p { margin: 0; color: var(--panel-attention-text); font-size: 13px; font-weight: 500; }
+.list-bar [hidden] { display: none; }
+.list-bar--order[data-unsaved] { position: sticky; inset-block-end: 0; z-index: 40; }
+@media (min-width: 64rem) { .list-bar { position: sticky; inset-block-end: 0; z-index: 40; } }
+.list-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.list-pages ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.list-pages :is(a, li > span) { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 44px; min-block-size: 44px; border-radius: 8px; font-size: 14px; }
+html body .list-pages a { color: var(--panel-accent); transition: background-color 140ms; }
+html body .list-pages a:hover { background: var(--panel-hover-bg); color: var(--panel-hover-accent); }
+.list-pages [aria-current] { background: var(--panel-soft); color: var(--panel-ink); font-weight: 600; }
+.list-pages [aria-hidden] { color: var(--panel-text); }
+.list-pages .list-pages__step { padding-inline: 14px; border: 1px solid var(--panel-line); }
+
+/* --- A row as a short block ------------------------------------------------------------ */
+/* Below the width the widest list needs for its columns, a row is a block: what it is and its state
+   on one line, the facts under it. Under this width too the head keeps one cell, the tick of the
+   whole page, and the sorting moves to the bar. The tick and the handle stand in the margin of the
+   block, so every line starts under the name. The orders lay their rows out in admin-orders.css. */
+.panel-narrow { display: none; }
+@media (max-width: 56.99rem) {
+  .list-tools__sort { display: grid; }
+  .panel-narrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 4px; font-size: 13px; }
+  body.change-list:where(:not(.model-order)) #result_list { display: block; inline-size: 100%; }
+  body.change-list:where(:not(.model-order)) #result_list :is(thead, tbody) { display: block; }
+  body.change-list:where(:not(.model-order)) #result_list thead tr { display: flex; background: var(--panel-soft); }
+  body.change-list:where(:not(.model-order)) #result_list thead th { display: none; }
+  body.change-list:where(:not(.model-order)) #result_list thead th.action-checkbox-column { display: block; inline-size: auto; padding-block: 0; }
+  .list-select-all { margin-block: 0; font-size: 13px; }
+  .list-select-all > span { display: inline; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px; border-block-end: 1px solid var(--panel-line); }
+  body.change-list:where(:not(.model-order)) #result_list tbody:last-child tr { border-block-end: 0; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr:has(> :is(.action-checkbox, .list-handle)) { padding-inline-start: 44px; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr:has(> .action-checkbox):has(> .list-handle) { padding-inline-start: 84px; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > :is(td, th):where(:not(.action-checkbox, .list-handle)) { display: block; inline-size: auto; min-inline-size: 0; max-inline-size: none; block-size: auto; margin: 0; padding: 0; border: 0; font-size: 13px; line-height: 1.8; text-align: start; white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > :is(td, th):has(> .is-nothing) { display: none; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > :is(.action-checkbox, .list-handle) { position: absolute; inset-block-start: 2px; inset-inline-start: 0; display: block; inline-size: 44px; block-size: 44px; padding: 0; border: 0; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > .action-checkbox { padding: 14px; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > .list-handle + .action-checkbox { inset-inline-start: 40px; }
+  /* What the row is, and its state at the end of the same line; the rest starts a line of its own. */
+  body.change-list:where(:not(.model-order)) #result_list tbody tr::before { content: ""; order: -1; flex: 0 0 100%; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > th { order: -3; flex: 1 1 0; font-size: 14px; }
+  body.change-list:where(:not(.model-order)) #result_list tbody tr > :is(.field-state, .field-status_pill) { order: -2; }
+  /* A value that does not name itself keeps the name of its column. */
+  #result_list :is(.field-product_count, .field-starts, .field-ends, .field-updated, .field-modified, .field-facts_checked, .field-price_checked, .field-margin, .field-stock, .field-order_count, .field-telegram_shown, .field-bank_ref_shown, .field-attempts_shown, .field-next_send, .field-error_shown, .field-smtp_shown, .field-cost_shown, .field-http_shown, .field-delivery_pill)[data-label]::before { content: attr(data-label) ": "; color: var(--panel-text); font-size: 12px; }
+
+  /* Products and plans: the state and the price stand under the name (.panel-narrow). */
+  body.app-catalog.change-list #result_list tbody tr > :is(.field-status_label, .field-price_range, .field-price, .field-sale_state) { display: none; }
+  #result_list .row-facts > .cell-note { display: flex; }
+  /* The picture stands in the far corner, so every line of the row starts under the name. */
+  body.change-list:is(.model-product, .model-plan) #result_list tbody tr > th { padding-inline-end: 48px; }
+  body.app-catalog #result_list tbody th .flex.gap-4 > .flex:first-child { position: absolute; inset-block-start: 14px; inset-inline-end: 12px; inline-size: 36px; min-inline-size: 36px; block-size: 36px; }
+  #result_list .panel-supply-cell { grid-auto-flow: column; align-items: center; gap: 8px; max-inline-size: none; min-block-size: 44px; }
+  html body #result_list a.cell-link { min-block-size: 44px; }
+
+  /* Accounts and payments: two columns, so the dates and the amounts stand under one another. */
+  body.change-list:is(.model-user, .model-payment) #result_list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem; align-items: start; }
+  body.change-list:is(.model-user, .model-payment) #result_list tbody tr::before { content: none; }
+  .model-user #result_list .field-number { grid-area: 1 / 1; }
+  .model-user #result_list .field-joined { grid-area: 1 / 2; }
+  .model-user #result_list .field-state { grid-area: 2 / 1; }
+  .model-user #result_list .field-order_count { grid-area: 2 / 2; }
+  .model-user #result_list .field-telegram_shown { grid-area: 3 / 1 / 4 / 3; }
+  .model-payment #result_list :is(.field-order_linked, .field-order_plain) { grid-area: 1 / 1; font-size: 14px; }
+  .model-payment #result_list .field-status_pill { grid-area: 1 / 2; }
+  .model-payment #result_list .field-customer_linked { grid-area: 2 / 1; }
+  .model-payment #result_list .field-amount_shown { grid-area: 2 / 2; font-weight: 600; }
+  .model-payment #result_list .field-method { grid-area: 3 / 1; }
+  .model-payment #result_list .field-recorded_at { grid-area: 3 / 2; }
+  .model-payment #result_list .field-bank_ref_shown { grid-area: 4 / 1 / 5 / 3; }
+  .model-payment #result_list :is(.field-order_linked, .field-customer_linked) a { display: inline-flex; align-items: center; min-block-size: 44px; margin-block: -10px; }
+}
+@media (max-width: 47.99rem) {
+  .list-tools__main { gap: 8px; }
+  .list-tools__field { flex: 1 1 calc(50% - 4px); }
+  .list-tools__search { flex: 1 1 calc(100% - 96px); order: -2; max-inline-size: none; }
+  html body .list-tools__main > button[type="submit"] { order: -1; padding-inline: 12px; }
+  .list-tools-pair > .list-tools { flex: 1 1 100%; }
+  html body .list-tools__fold { display: flex; order: 0; flex: 0 0 100%; align-items: center; gap: 8px; min-block-size: 44px; padding: 0; border-radius: 6px; color: var(--panel-ink); font-size: 14px; font-weight: 500; line-height: 1.7; cursor: pointer; }
+  .list-tools__fold::before { content: "chevron_left" / ""; font: 400 20px/1 "Material Symbols Outlined"; font-feature-settings: "liga"; color: var(--panel-text); transition: transform 140ms; }
+  html[dir="ltr"] .list-tools__fold::before { content: "chevron_right" / ""; }
+  .list-tools__fold[aria-expanded="true"]::before { transform: rotate(-90deg); }
+  html[dir="ltr"] .list-tools__fold[aria-expanded="true"]::before { transform: rotate(90deg); }
+  .list-tools__fold:hover { color: var(--panel-accent); }
+  .list-tools__main > .list-tools__fold[aria-expanded="false"] ~ .list-tools__field, .list-tools__main:has(> .list-tools__fold[aria-expanded="false"]) ~ .list-tools__more { display: none; }
+  /* One press opens all of them: the second fold has no word of its own here. */
+  html body .list-tools__main:has(> .list-tools__fold) ~ .list-tools__more[open] > summary { display: none; }
+  .list-tools__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* The key is a keyboard's. */
+  .list-tools__box kbd { display: none; }
+  /* Nothing stands at the end of an empty box here, and what can be searched is written across it. */
+  html body .list-tools .list-tools__box:not(:has(.list-search-clear:not([hidden]))) input { padding-inline: 12px; }
+  html[dir="rtl"] body .list-tools .list-tools__box:has(.list-search-clear:not([hidden])) input { padding-left: 44px; }
+  html[dir="ltr"] body .list-tools .list-tools__box:has(.list-search-clear:not([hidden])) input { padding-right: 44px; }
+  .list-tools__box input::placeholder { font-size: 14px; }
+  .list-bar { justify-content: center; padding-block: 12px; }
+  .list-bar--order { justify-content: flex-start; }
+  .list-pages { justify-content: center; }
+  .list-pages ul { order: -1; flex: 1 0 100%; justify-content: center; }
+}
+/* The smallest phones: a phone number or a tracking code is read whole while it is typed. */
+@media (max-width: 23.99rem) {
+  .list-tools__search { flex-basis: 100%; }
+  html body .list-tools__main > button[type="submit"] { order: 0; }
+  /* The search takes the whole first row, so its button ends the row of the fold. */
+  html body .list-tools__main > .list-tools__fold { order: -1; flex: 1 1 auto; }
+  html body .list-tools__main > .list-tools__fold ~ button[type="submit"] { order: -1; }
+  .model-user #result_list :is(.field-number, .field-state) { grid-column: 1 / 3; }
+  .model-user #result_list .field-joined { grid-area: 3 / 1; }
+  .model-user #result_list .field-order_count { grid-area: 3 / 2; }
+  .model-user #result_list .field-telegram_shown { grid-area: 4 / 1 / 5 / 3; }
+}
+/* A long address breaks inside its own column instead of pushing the others off the screen. */
+@media (min-width: 57rem) {
+  .model-user #result_list :is(th, td).field-number { min-inline-size: 15rem; white-space: normal; overflow-wrap: anywhere; }
+  :is(.model-smsattempt, .model-mailattempt) #result_list .field-status_pill { min-inline-size: 9rem; }
+}
