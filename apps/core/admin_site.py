@@ -91,6 +91,11 @@ def names(typed: str, text: object) -> bool:
     )
 
 
+def guide_anchor(link: object) -> str:
+    """The id a page of the menu has in the panel's guide."""
+    return str(link).strip("/").replace("/", "-")
+
+
 @dataclass
 class PanelSearchResult(SearchResult):
     is_private: bool = False
@@ -147,7 +152,14 @@ class PanelSite(UnfoldAdminSite):
         )
         request.panel_sidebar_group = group  # type: ignore[attr-defined]
         request.panel_sidebar_item = (  # type: ignore[attr-defined]
-            {"title": item["title"], "link": str(item["link"])} if item else None
+            {
+                "title": item["title"],
+                "link": str(item["link"]),
+                "about": item["about"],
+                "guide": guide_anchor(item["link"]),
+            }
+            if item
+            else None
         )
         place = (request.resolver_match and request.resolver_match.url_name) or ""
         counts = PROVIDER_COUNTS.get(place, set())

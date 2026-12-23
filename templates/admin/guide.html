@@ -1,0 +1,46 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% comment %}
+What to do, page by page and word by word (apps/catalog/panel_guide.py). Three tables of one form:
+its subject at the start of the line, what is said of it beside it, and where to go at the end.
+{% endcomment %}
+{% block content %}
+<div class="guide-page">
+<nav class="guide-index" aria-label="{% translate "بخش‌های راهنما" %}">
+  {% if ways %}<a href="#guide-ways">{% translate "کارهای اصلی، قدم به قدم" %}</a>{% endif %}
+  <a href="#guide-pages">{% translate "هر صفحه برای چه کاری است" %}</a>
+  <a href="#guide-words">{% translate "واژه‌های پنل" %}</a>
+</nav>
+{% if ways %}
+<section class="panel-section" aria-labelledby="guide-ways">
+  <h2 id="guide-ways">{% translate "کارهای اصلی، قدم به قدم" %}</h2>
+  <dl class="guide-list">
+    {% for way in ways %}
+    <div>
+      <dt>{{ way.title }}</dt>
+      <dd><ol class="guide-steps">{% for step in way.steps %}<li><span>{{ step.text }}</span>{% if step.job %}<a href="{{ step.job.url }}">{{ step.job.label }}</a>{% endif %}</li>{% endfor %}</ol></dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+<section class="panel-section" aria-labelledby="guide-pages">
+  <h2 id="guide-pages">{% translate "هر صفحه برای چه کاری است" %}</h2>
+  {% for group in groups %}
+  <h3 class="guide-group">{{ group.title }}</h3>
+  <dl class="guide-list">
+    {% for page in group.pages %}
+    <div id="{{ page.anchor }}">
+      <dt><a href="{{ page.link }}">{{ page.title }}</a></dt>
+      <dd>{{ page.about }}{% if page.jobs %}<ul class="guide-jobs">{% for job in page.jobs %}<li><a href="{{ job.url }}">{{ job.label }}</a></li>{% endfor %}</ul>{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% endfor %}
+</section>
+<section class="panel-section" aria-labelledby="guide-words">
+  <h2 id="guide-words">{% translate "واژه‌های پنل" %}</h2>
+  <dl class="guide-list">{% for word, meaning in words %}<div><dt>{{ word }}</dt><dd>{{ meaning }}</dd></div>{% endfor %}</dl>
+</section>
+</div>
+{% endblock %}

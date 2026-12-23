@@ -393,53 +393,136 @@ def _setup_steps(
     return [replace(step, is_next=step is current) for step in steps]
 
 
-def frequent_tasks(request: HttpRequest) -> list[dict[str, Any]]:
-    """What an operator comes here to do, each line the page that does it."""
+def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
+    """What this account can do in the panel, each line the address that does it.
+
+    The first page lists the frequent ones, the search knows them all, and the guide puts each
+    under the page of the menu it belongs to.
+    """
     user = request.user
     orders = _opens(request, Order)
-    tasks: Sequence[tuple[bool, Any, str]] = (
+    is_owner = _is_owner(request)
+    order_list = reverse("admin:orders_order_changelist")
+    products = reverse("admin:catalog_product_changelist")
+    plans = reverse("admin:catalog_plan_changelist")
+    offers = reverse("admin:catalog_product_supplier_offers")
+    watch = reverse("admin:catalog_product_supplier_watch")
+    support = reverse("admin:orders_order_support_lookup")
+    codes = reverse("admin:orders_discountcode_changelist")
+    holiday = reverse("admin:orders_order_holiday")
+    # Allowed, on the first page, key, name, address, page of the menu.
+    jobs: Sequence[tuple[bool, bool, str, Any, str, str]] = (
         (
             bool(admin.site.get_model_admin(Product).has_add_permission(request)),
+            True,
+            "add_product",
             _("افزودن محصول جدید"),
             reverse("admin:catalog_product_add"),
+            products,
         ),
         (
-            _is_owner(request),
-            _("انتخاب تأمین‌کننده برای پلن‌ها"),
-            reverse("admin:catalog_product_supplier_offers"),
+            _opens(request, Product),
+            False,
+            "drafts",
+            _("تکمیل و انتشار پیش‌نویس‌ها"),
+            f"{products}?status__exact=draft",
+            products,
+        ),
+        (is_owner, True, "offers", _("انتخاب تأمین‌کننده برای پلن‌ها"), offers, offers),
+        (
+            is_owner,
+            False,
+            "problems",
+            _("پلن‌های با مشکل تأمین یا سود"),
+            f"{watch}?filter=attention",
+            watch,
+        ),
+        (
+            is_owner,
+            False,
+            "unlinked",
+            _("پلن‌های بدون تأمین‌کننده"),
+            f"{watch}?filter=missing",
+            watch,
         ),
         (
             bool(admin.site.get_model_admin(Plan).has_change_permission(request)),
+            True,
+            "price",
             _("تغییر قیمت یک پلن"),
-            reverse("admin:catalog_plan_changelist"),
+            plans,
+            plans,
+        ),
+        (orders, False, "deliver", _("سفارش‌های در صف تحویل"), order_list, order_list),
+        (
+            orders,
+            False,
+            "waiting",
+            _("سفارش‌های منتظر اطلاعات مشتری"),
+            f"{order_list}?tab=waiting",
+            order_list,
         ),
         (
             orders,
+            False,
+            "claims",
+            _("درخواست‌های تعویض"),
+            f"{order_list}?tab=claims",
+            order_list,
+        ),
+        (
+            orders and user.has_perm("payments.view_refund"),
+            False,
+            "refunds",
+            _("بازپرداخت‌های در انتظار واریز"),
+            f"{order_list}?tab=refunds",
+            order_list,
+        ),
+        (
+            orders,
+            True,
+            "orders",
             _("پیدا کردن سفارش یا پیگیری پرداخت"),
-            f"{reverse('admin:orders_order_changelist')}?tab=all",
+            f"{order_list}?tab=all",
+            order_list,
         ),
-        (
-            orders,
-            _("پیدا کردن سفارش با شناسه‌ی پشتیبانی"),
-            reverse("admin:orders_order_support_lookup"),
-        ),
+        (orders, True, "support", _("پیدا کردن سفارش با شناسه‌ی پشتیبانی"), support, support),
         (
             bool(admin.site.get_model_admin(DiscountCode).has_add_permission(request)),
+            True,
+            "add_code",
             _("افزودن کد تخفیف"),
             reverse("admin:orders_discountcode_add"),
+            codes,
         ),
         (
             orders and user.has_perms(["payments.view_payment", "payments.view_refund"]),
+            True,
+            "reconciliation",
             _("تطبیق پرداخت‌های یک روز با حساب بانکی"),
             reverse("admin:orders_order_reconciliation"),
+            reverse("admin:orders_order_report"),
         ),
         (
             user.has_perm("orders.change_holiday"),
+            True,
+            "holiday",
             _("شروع یا پایان تعطیلی فروشگاه"),
-            reverse("admin:orders_order_holiday"),
+            holiday,
+            holiday,
         ),
+        (True, False, "guide", _("راهنمای پنل"), reverse("admin:guide"), ""),
     )
-    return [{"label": label, "url": url} for allowed, label, url in tasks if allowed]
+    return [
+        {"key": key, "label": label, "url": url, "page": page, "is_frequent": is_frequent}
+        for allowed, is_frequent, key, label, url, page in jobs
+        if allowed
+    ]
+
+
+def frequent_tasks(request: HttpRequest) -> list[dict[str, Any]]:
+    """What an operator comes to the first page to do."""
+    return [job for job in panel_jobs(request) if job["is_frequent"]]
 
 
 def _catalogue_facts() -> dict[str, Any]:

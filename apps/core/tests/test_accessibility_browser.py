@@ -83,6 +83,7 @@ CUSTOMER = {
     "tracking": "/track/{token}/",
 }
 OPERATOR = {
+    "panel: guide": "/admin/guide/",
     "panel: products": "/admin/catalog/product/",
     "panel: product form": "/admin/catalog/product/{pk}/change/",
     "panel: orders": "/admin/orders/order/?tab=all",

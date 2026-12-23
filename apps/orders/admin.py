@@ -1798,8 +1798,8 @@ _SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پ
 
 
 def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchResult]:
-    """Permission-checked palette shortcuts: POST support lookup, the first page's frequent jobs,
-    some of which no menu item opens, and owner-only supplier offers.
+    """Permission-checked palette shortcuts: POST support lookup, the panel's jobs, some of which
+    no menu item opens, and owner-only supplier offers.
 
     The support lookup leads when it is asked for by name. A term that only looks like an
     identifier (they mix digits and letters) gets it below what was found, so a product's name
@@ -1808,7 +1808,7 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
     """
     from urllib.parse import urlencode
 
-    from apps.catalog.dashboard import frequent_tasks  # it reads this module's queue
+    from apps.catalog.dashboard import panel_jobs  # it reads this module's queue
 
     raw = (term or "").strip()[:120]
     if not raw:
@@ -1840,14 +1840,14 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
 
     results.extend(
         PanelSearchResult(
-            title=str(task["label"]),
-            description=str(_("کارهای پرتکرار")),
-            link=task["url"],
+            title=str(job["label"]),
+            description=str(_("کارهای پنل")),
+            link=job["url"],
             icon="task_alt",
             is_page=True,
         )
-        for task in frequent_tasks(request)
-        if names(raw, task["label"])
+        for job in panel_jobs(request)
+        if names(raw, job["label"])
     )
 
     if request.user.is_active and request.user.is_superuser:

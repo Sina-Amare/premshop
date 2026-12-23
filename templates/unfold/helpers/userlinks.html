@@ -1,0 +1,19 @@
+{% load i18n static unfold %}
+{% comment %}
+Unfold's end of the header, with the guide after the page's own links: on every page, open at the
+entry of the page it was asked from.
+{% endcomment %}
+<div class="flex flex-row gap-3 items-center ml-auto">
+    {% if environment %}
+        {% include "unfold/helpers/label.html" with text=environment.0 type=environment.1 %}
+    {% endif %}
+
+    {% action_list %}
+
+    {% if nav_global_side %}
+        {{ nav_global_side }}
+    {% endif %}
+    {% if not is_popup and request.resolver_match.url_name != "guide" %}
+        <a class="panel-help" href="{% url "admin:guide" %}{% if request.panel_sidebar_item %}#{{ request.panel_sidebar_item.guide }}{% endif %}"><span class="material-symbols-outlined" aria-hidden="true">help</span><span class="panel-help__text">{% translate "راهنما" %}</span></a>
+    {% endif %}
+</div>

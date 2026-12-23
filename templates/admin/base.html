@@ -1,10 +1,10 @@
 {% extends 'unfold/layouts/skeleton.html' %}
 {% comment %}
-A copy of Unfold's admin/base.html with five changes, since it has no block around the content:
+A copy of Unfold's admin/base.html with six changes, since it has no block around the content:
 the wrapper of the page's content is the <main> landmark, the path and the account above it
 are in a <header> landmark, what the last press answered is a named section between them, the
-first Tab lands on a link that skips the menu, thirty stops long, and an inner page opens with
-its way back. A test pins the original
+first Tab lands on a link that skips the menu, thirty stops long, an inner page opens with
+its way back, and a page of the menu, on a narrow window, with what it is for. A test pins the original
 (test_panel_shell.py).
 {% endcomment %}
 
@@ -43,6 +43,7 @@ its way back. A test pins the original
                     {% endif %}
 
                     {% block way_back %}{% include "admin/includes/way_back.html" %}{% endblock %}
+                    {% if request.panel_sidebar_item.link == request.path %}<p class="panel-about panel-about--page">{{ request.panel_sidebar_item.about }}</p>{% endif %}
                     {% block content %}
                         {% block object-tools %}{% endblock %}
 

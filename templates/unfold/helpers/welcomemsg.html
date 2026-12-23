@@ -10,6 +10,8 @@ of them read «فروشگاه › سفارش‌ها». The title is the last cru
 model's own plural name, which the model's crumb already shows. A name in it is cut at
 its own end on a phone, a Latin one too.
 The history of an object ends in a crumb of its own, or it reads as the object's form.
+A page of the menu says under its name what it is for; on a narrow window that line is the first
+of the page itself (admin/base.html), where it has the whole width.
 {% endcomment %}
 {% get_current_language_bidi as bidi %}
 <div class="panel-heading flex flex-row grow font-semibold items-center min-w-0 mr-3">
@@ -21,6 +23,7 @@ The history of an object ends in a crumb of its own, or it reads as the object's
         <span class="block bg-base-200 h-5 mx-3 w-px dark:bg-base-700"></span>
     {% endif %}
 
+    <div class="panel-heading__name min-w-0">
     <h1 class="overflow-hidden leading-5 text-important flex items-center whitespace-nowrap xl:text-base">
         {% header_title %}
 
@@ -33,4 +36,6 @@ The history of an object ends in a crumb of its own, or it reads as the object's
         {% endif %}
 
     </h1>
+    {% if request.panel_sidebar_item.link == request.path %}<p class="panel-about panel-about--header">{{ request.panel_sidebar_item.about }}</p>{% endif %}
+    </div>
 </div>

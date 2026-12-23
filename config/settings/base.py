@@ -747,6 +747,7 @@ UNFOLD = {
         "show_all_applications": False,
         # Translated like the models' names, so the language switch reaches
         # the sidebar; capfirst because those names are lower case in English.
+        # "about" says what the page is for: under its name on the page itself, and in the guide.
         "navigation": [
             {
                 "title": _("عملیات روزانه"),
@@ -757,11 +758,17 @@ UNFOLD = {
                         "title": _("خانه"),
                         "icon": "home",
                         "link": reverse_lazy("admin:index"),
+                        "about": _(
+                            "نقطه‌ی شروع پنل. هر کاری که منتظر رسیدگی شما باشد، اینجا دیده می‌شود."
+                        ),
                     },
                     {
                         "title": _("سفارش‌ها"),
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:orders_order_changelist"),
+                        "about": _(
+                            "سفارش‌های پرداخت‌شده را اینجا تحویل می‌دهید و به درخواست تعویض و بازپرداخت رسیدگی می‌کنید."
+                        ),
                         # Unfold lights every item whose link the address starts with, so the
                         # order pages with a sidebar item of their own would light this one too.
                         "active": lambda request: request.path.startswith(
@@ -786,6 +793,9 @@ UNFOLD = {
                         "title": _("پرداخت‌ها"),
                         "icon": "payments",
                         "link": reverse_lazy("admin:payments_payment_changelist"),
+                        "about": _(
+                            "همه‌ی پرداخت‌های ثبت‌شده، با شماره‌ی پیگیری بانک. پرداخت خارج از درگاه در صفحه‌ی همان سفارش ثبت می‌شود."
+                        ),
                         "permission": lambda request: request.user.has_perm(
                             "payments.view_payment"
                         ),
@@ -795,6 +805,9 @@ UNFOLD = {
                         "title": _("جستجوی شناسه‌ی پشتیبانی"),
                         "icon": "person_search",
                         "link": reverse_lazy("admin:orders_order_support_lookup"),
+                        "about": _(
+                            "سفارش مشتری را از روی شناسه‌ای که در تلگرام فرستاده است پیدا می‌کنید."
+                        ),
                         # The page admits view or change rights, as the order list does.
                         "permission": lambda request: request.user.has_perm("orders.view_order")
                         or request.user.has_perm("orders.change_order"),
@@ -803,6 +816,7 @@ UNFOLD = {
                         "title": _("بررسی نظرها"),
                         "icon": "rate_review",
                         "link": reverse_lazy("admin:orders_review_changelist"),
+                        "about": _("نظر خریدار بعد از تأیید شما روی سایت دیده می‌شود."),
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
                     },
                     # Customers are looked up while an order is handled, so they are here and not
@@ -811,6 +825,7 @@ UNFOLD = {
                         "title": _("کاربران"),
                         "icon": "person",
                         "link": reverse_lazy("admin:accounts_user_changelist"),
+                        "about": _("حساب مشتری‌ها و دسترسی همکارها به پنل."),
                         "permission": lambda request: request.user.has_perm("accounts.view_user"),
                     },
                 ],
@@ -823,6 +838,9 @@ UNFOLD = {
                         "title": capfirst(_("محصولات")),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
+                        "about": _(
+                            "محصول‌ها را اینجا اضافه، ویرایش و منتشر می‌کنید. قیمت هر محصول در پلن‌های آن است."
+                        ),
                         "active": lambda request: request.path.startswith(
                             str(reverse_lazy("admin:catalog_product_changelist"))
                         )
@@ -842,6 +860,7 @@ UNFOLD = {
                         "title": capfirst(_("پلن‌ها و قیمت‌ها")),
                         "icon": "sell",
                         "link": reverse_lazy("admin:catalog_plan_changelist"),
+                        "about": _("قیمت، تخفیف و موجودی هر پلن را اینجا عوض می‌کنید."),
                         "permission": lambda request: request.user.has_perm("catalog.view_plan")
                         or request.user.has_perm("catalog.change_plan"),
                     },
@@ -849,6 +868,7 @@ UNFOLD = {
                         "title": capfirst(_("دسته‌بندی‌ها")),
                         "icon": "category",
                         "link": reverse_lazy("admin:catalog_category_changelist"),
+                        "about": _("منوی فروشگاه از همین دسته‌بندی‌ها ساخته می‌شود."),
                         "permission": lambda request: request.user.has_perm(
                             "catalog.view_category"
                         ),
@@ -857,6 +877,7 @@ UNFOLD = {
                         "title": _("کدهای تخفیف"),
                         "icon": "percent",
                         "link": reverse_lazy("admin:orders_discountcode_changelist"),
+                        "about": _("کدهایی که مشتری هنگام پرداخت وارد می‌کند تا تخفیف بگیرد."),
                         "permission": lambda request: request.user.has_perm(
                             "orders.view_discountcode"
                         ),
@@ -872,6 +893,9 @@ UNFOLD = {
                         "title": _("پیشنهادها و اتصال به پلن"),
                         "icon": "link",
                         "link": reverse_lazy("admin:catalog_product_supplier_offers"),
+                        "about": _(
+                            "برای هر پلن، از پیشنهادهای تأمین‌کننده‌ها یکی را انتخاب و به آن وصل می‌کنید."
+                        ),
                         "active": _in_section("admin:catalog_product_supplier_offers"),
                         "permission": _is_owner,
                     },
@@ -879,6 +903,9 @@ UNFOLD = {
                         "title": _("تأمین و سود پلن‌ها"),
                         "icon": "price_check",
                         "link": reverse_lazy("admin:catalog_product_supplier_watch"),
+                        "about": _(
+                            "می‌بینید تأمین‌کننده‌ی هر پلن موجودی دارد یا نه و فروش آن با قیمت امروز چقدر سود دارد."
+                        ),
                         "active": _in_section("admin:catalog_product_supplier_watch"),
                         "permission": _is_owner,
                     },
@@ -886,6 +913,7 @@ UNFOLD = {
                         "title": _("تأمین‌کننده‌ها"),
                         "icon": "storefront",
                         "link": reverse_lazy("admin:catalog_product_supplier"),
+                        "about": _("فهرست قیمت تأمین‌کننده‌ها را از اینجا به‌روز می‌کنید."),
                         "active": _in_section("admin:catalog_product_supplier"),
                         "permission": _is_owner,
                     },
@@ -893,6 +921,9 @@ UNFOLD = {
                         "title": _("تغییرات پیشنهادها"),
                         "icon": "history",
                         "link": reverse_lazy("admin:catalog_product_supplier_changes"),
+                        "about": _(
+                            "می‌بینید تأمین‌کننده‌ها چه پیشنهادی را اضافه، حذف، گران یا ارزان کرده‌اند."
+                        ),
                         "active": _in_section("admin:catalog_product_supplier_changes"),
                         "permission": _is_owner,
                     },
@@ -906,18 +937,25 @@ UNFOLD = {
                         "title": _("بنرها"),
                         "icon": "image",
                         "link": reverse_lazy("admin:catalog_banner_changelist"),
+                        "about": _("پیام کوتاه صفحه‌ی اول فروشگاه را با تصویر و لینک می‌سازید."),
                         "permission": lambda request: request.user.has_perm("catalog.view_banner"),
                     },
                     {
                         "title": _("صفحه‌های فروشگاه"),
                         "icon": "article",
                         "link": reverse_lazy("admin:cms_page_changelist"),
+                        "about": _(
+                            "متن قوانین خرید، بازگشت وجه، حریم خصوصی، درباره‌ی ما و تماس را ویرایش می‌کنید."
+                        ),
                         "permission": lambda request: request.user.has_perm("cms.view_page"),
                     },
                     {
                         "title": _("تعطیلی فروشگاه"),
                         "icon": "pause_circle",
                         "link": reverse_lazy("admin:orders_order_holiday"),
+                        "about": _(
+                            "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را برای مدتی متوقف می‌کنید."
+                        ),
                         "permission": lambda request: request.user.has_perm(
                             "orders.change_holiday"
                         ),
@@ -934,6 +972,9 @@ UNFOLD = {
                         "title": _("گزارش سفارش‌ها"),
                         "icon": "monitoring",
                         "link": reverse_lazy("admin:orders_order_report"),
+                        "about": _(
+                            "دریافتی، بازپرداخت و سفارش‌های هر دوره را می‌بینید و با حساب بانکی تطبیق می‌دهید."
+                        ),
                         "active": lambda request: request.path.startswith(
                             tuple(
                                 str(reverse_lazy(f"admin:orders_order_{name}"))
@@ -948,6 +989,9 @@ UNFOLD = {
                         "title": _("وضعیت ارسال‌ها"),
                         "icon": "cell_tower",
                         "link": reverse_lazy("admin:notifications_messaging_status"),
+                        "about": _(
+                            "می‌بینید ایمیل، پیامک و کارهای خودکار فروشگاه درست کار می‌کند یا نه."
+                        ),
                         "permission": lambda request: request.user.has_perm("core.view_mailattempt")
                         or request.user.has_perm("core.view_smsattempt")
                         or request.user.has_perm("notifications.view_notification"),
@@ -956,6 +1000,9 @@ UNFOLD = {
                         "title": _("پیام‌های سفارش"),
                         "icon": "mark_email_read",
                         "link": reverse_lazy("admin:notifications_notification_changelist"),
+                        "about": _(
+                            "پیام‌هایی که برای هر سفارش به مشتری فرستاده شده یا در صف ارسال است."
+                        ),
                         "active": lambda request: request.path.startswith(
                             str(reverse_lazy("admin:notifications_notification_changelist"))
                         )
@@ -970,6 +1017,9 @@ UNFOLD = {
                         "title": _("سابقه‌ی ارسال ایمیل‌ها"),
                         "icon": "mail",
                         "link": reverse_lazy("admin:core_mailattempt_changelist"),
+                        "about": _(
+                            "نتیجه‌ی ارسال هر ایمیل. وقتی مشتری می‌گوید ایمیلی نگرفته است، اینجا را ببینید."
+                        ),
                         "permission": lambda request: request.user.has_perm(
                             "core.view_mailattempt"
                         ),
@@ -978,6 +1028,9 @@ UNFOLD = {
                         "title": _("سابقه‌ی ارسال پیامک‌ها"),
                         "icon": "sms",
                         "link": reverse_lazy("admin:core_smsattempt_changelist"),
+                        "about": _(
+                            "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید کد ورود نگرفته است، اینجا را ببینید."
+                        ),
                         "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
                     },
                 ],

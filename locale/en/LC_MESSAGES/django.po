@@ -9003,3 +9003,201 @@ msgstr "If left empty, uses are unlimited. Each order counts as one use. If the 
 
 msgid "مشاهده در پیش‌نمایش"
 msgstr "Show in preview"
+
+msgid "سفارش‌های پرداخت‌شده را اینجا تحویل می‌دهید و به درخواست تعویض و بازپرداخت رسیدگی می‌کنید."
+msgstr "Deliver paid orders here and handle replacement requests and refunds."
+
+msgid "همه‌ی پرداخت‌های ثبت‌شده، با شماره‌ی پیگیری بانک. پرداخت خارج از درگاه در صفحه‌ی همان سفارش ثبت می‌شود."
+msgstr "Every recorded payment with its bank reference. A payment made outside the gateway is recorded on its order's page."
+
+msgid "سفارش مشتری را از روی شناسه‌ای که در تلگرام فرستاده است پیدا می‌کنید."
+msgstr "Find a customer's order from the identifier they sent on Telegram."
+
+msgid "نظر خریدار بعد از تأیید شما روی سایت دیده می‌شود."
+msgstr "A buyer's review is shown on the site after you approve it."
+
+msgid "حساب مشتری‌ها و دسترسی همکارها به پنل."
+msgstr "Customer accounts, and which colleagues can open the panel."
+
+msgid "محصول‌ها را اینجا اضافه، ویرایش و منتشر می‌کنید. قیمت هر محصول در پلن‌های آن است."
+msgstr "Add, edit and publish products here. A product's prices are in its plans."
+
+msgid "قیمت، تخفیف و موجودی هر پلن را اینجا عوض می‌کنید."
+msgstr "Change the price, discount and stock of each plan here."
+
+msgid "منوی فروشگاه از همین دسته‌بندی‌ها ساخته می‌شود."
+msgstr "The shop's menu is built from these categories."
+
+msgid "کدهایی که مشتری هنگام پرداخت وارد می‌کند تا تخفیف بگیرد."
+msgstr "Codes a customer enters at checkout for a discount."
+
+msgid "برای هر پلن، از پیشنهادهای تأمین‌کننده‌ها یکی را انتخاب و به آن وصل می‌کنید."
+msgstr "Choose one of the suppliers' offers for each plan and link it."
+
+msgid "می‌بینید تأمین‌کننده‌ی هر پلن موجودی دارد یا نه و فروش آن با قیمت امروز چقدر سود دارد."
+msgstr "See whether each plan's supplier has stock and what a sale earns at today's price."
+
+msgid "فهرست قیمت تأمین‌کننده‌ها را از اینجا به‌روز می‌کنید."
+msgstr "Refresh the suppliers' price lists here."
+
+msgid "می‌بینید تأمین‌کننده‌ها چه پیشنهادی را اضافه، حذف، گران یا ارزان کرده‌اند."
+msgstr "See which offers the suppliers added, removed, raised or lowered."
+
+msgid "پیام کوتاه صفحه‌ی اول فروشگاه را با تصویر و لینک می‌سازید."
+msgstr "Make the short message on the shop's first page, with a picture and a link."
+
+msgid "متن قوانین خرید، بازگشت وجه، حریم خصوصی، درباره‌ی ما و تماس را ویرایش می‌کنید."
+msgstr "Edit the text of the terms, refunds, privacy, about and contact pages."
+
+msgid "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را برای مدتی متوقف می‌کنید."
+msgstr "Stop sales for a while when you cannot deliver orders."
+
+msgid "دریافتی، بازپرداخت و سفارش‌های هر دوره را می‌بینید و با حساب بانکی تطبیق می‌دهید."
+msgstr "See the money received, refunds and orders of a period, and match them with the bank account."
+
+msgid "می‌بینید ایمیل، پیامک و کارهای خودکار فروشگاه درست کار می‌کند یا نه."
+msgstr "See whether email, SMS and the shop's automatic work are running."
+
+msgid "پیام‌هایی که برای هر سفارش به مشتری فرستاده شده یا در صف ارسال است."
+msgstr "Messages sent to the customer for each order, or waiting to be sent."
+
+msgid "نتیجه‌ی ارسال هر ایمیل. وقتی مشتری می‌گوید ایمیلی نگرفته است، اینجا را ببینید."
+msgstr "The result of every email sent. Look here when a customer says no email arrived."
+
+msgid "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید کد ورود نگرفته است، اینجا را ببینید."
+msgstr "The result of every SMS sent. Look here when a customer says no sign-in code arrived."
+
+msgid "پلن‌های با مشکل تأمین یا سود"
+msgstr "Plans with a supply or profit problem"
+
+msgid "پلن‌های بدون تأمین‌کننده"
+msgstr "Plans without a supplier"
+
+msgid "سفارش‌های در صف تحویل"
+msgstr "Orders to deliver"
+
+msgid "سفارش‌های منتظر اطلاعات مشتری"
+msgstr "Orders waiting for the customer's details"
+
+msgid "درخواست‌های تعویض"
+msgstr "Replacement requests"
+
+msgid "بازپرداخت‌های در انتظار واریز"
+msgstr "Refunds waiting for transfer"
+
+msgid "راهنمای پنل"
+msgstr "Panel guide"
+
+msgid "راهنما"
+msgstr "Guide"
+
+msgid "کارهای پنل"
+msgstr "Panel tasks"
+
+msgid "بخش‌های راهنما"
+msgstr "Parts of the guide"
+
+msgid "کارهای اصلی، قدم به قدم"
+msgstr "The main jobs, step by step"
+
+msgid "هر صفحه برای چه کاری است"
+msgstr "What each page is for"
+
+msgid "واژه‌های پنل"
+msgstr "The panel's words"
+
+msgid "محصول جدید، از ساخت تا فروش"
+msgstr "A new product, from draft to sale"
+
+msgid "محصول را اضافه کنید. تا منتشر نشود، مشتری آن را نمی‌بیند."
+msgstr "Add the product. Customers cannot see it until it is published."
+
+msgid "در همان صفحه، در بخش «پلن‌ها و قیمت»، برای هر مدت یا نسخه یک پلن با قیمت فروش خودش بسازید."
+msgstr "On the same page, under “Plans and price”, make a plan with its own sale price for each period or version."
+
+msgid "برای هر پلن تأمین‌کننده انتخاب کنید تا سود آن حساب شود."
+msgstr "Choose a supplier for each plan so its profit is counted."
+
+msgid "در صفحه‌ی محصول نوشته شده برای انتشار چه چیزی کم است. کامل که شد، وضعیت را «منتشرشده» کنید و ذخیره را بزنید."
+msgstr "The product's page says what is still missing. When nothing is, set the status to “Published” and save."
+
+msgid "سفارش، از پرداخت تا تحویل"
+msgstr "An order, from payment to delivery"
+
+msgid "سفارش پرداخت‌شده به صف تحویل می‌آید. هر چه مهلتش نزدیک‌تر باشد، بالاتر است."
+msgstr "A paid order joins the delivery queue. The nearest deadline stands first."
+
+msgid "سفارش را باز کنید. قدم بعدی و دکمه‌ی آن بالای صفحه است."
+msgstr "Open the order. The next step and its button are at the top of the page."
+
+msgid "محصول را تهیه کنید، «تحویل» را بزنید و اطلاعات تحویل را بنویسید. پیش از ثبت، متنی را که مشتری می‌بیند مرور می‌کنید."
+msgstr "Get the product, press “Deliver” and write the delivery details. You check the text the customer will see before it is recorded."
+
+msgid "اگر اطلاعاتی از مشتری لازم است و نرسیده، سفارش در این فهرست می‌ماند و مهلت تحویل آن نمی‌گذرد."
+msgstr "If details are needed from the customer and have not arrived, the order stays in this list and its deadline does not run."
+
+msgid "تعویض یا بازپرداخت"
+msgstr "A replacement or a refund"
+
+msgid "شناسه‌ی پشتیبانی را از مشتری بگیرید و سفارشش را پیدا کنید."
+msgstr "Ask the customer for the support identifier and find their order."
+
+msgid "در صفحه‌ی سفارش، «کارهای دیگر این محصول» را باز کنید و درخواست تعویض را با دلیلش ثبت کنید."
+msgstr "On the order's page, open “More for this product” and record the replacement request with its reason."
+
+msgid "محصول جدید بدهید، یا درخواست را با نوشتن دلیل رد کنید."
+msgstr "Give a new product, or decline the request with a reason."
+
+msgid "اگر پول باید برگردد، خرید همان محصول را لغو کنید. بعد از واریز، شماره‌ی پیگیری بانک را ثبت کنید."
+msgstr "If the money has to go back, cancel the purchase of that product. After the transfer, record the bank reference."
+
+msgid "وقتی قیمت تأمین‌کننده عوض می‌شود"
+msgstr "When a supplier's price changes"
+
+msgid "پلن‌هایی را ببینید که سود یا موجودی‌شان مشکل پیدا کرده است."
+msgstr "See the plans whose profit or stock now has a problem."
+
+msgid "پلن را باز کنید و قیمت امروز تأمین‌کننده را با قیمت فروش خودتان مقایسه کنید."
+msgstr "Open the plan and compare the supplier's price today with your sale price."
+
+msgid "قیمت جدید را در بخش «ثبت قیمت پلن» ثبت کنید. قیمت فروش سایت هیچ‌وقت خودکار عوض نمی‌شود."
+msgstr "Record the new price under “Set the plan's price”. The sale price on the site never changes by itself."
+
+msgid "چیزی که مشتری در فروشگاه می‌بیند و صفحه‌ی خودش را دارد."
+msgstr "What a customer sees in the shop; it has a page of its own."
+
+msgid "هر مدت یا نسخه از یک محصول که قیمت خودش را دارد، مثل «۱ ماهه» و «۳ ماهه»."
+msgstr "A period or version of a product with a price of its own, such as “1 month” and “3 months”."
+
+msgid "محصولی که هنوز منتشر نشده است و مشتری آن را نمی‌بیند."
+msgstr "A product that is not published yet; customers cannot see it."
+
+msgid "زمانی که محصول باید تا آن تحویل شود. در تعطیلی فروشگاه و تا وقتی منتظر اطلاعات مشتری هستید، نمی‌گذرد."
+msgstr "The time by which a product has to be delivered. It does not run while the shop is on holiday or while you wait for the customer's details."
+
+msgid "کدی از ۱۲ حرف و عدد که هر سفارش دارد. مشتری آن را در صفحه‌ی سفارشش می‌بیند و برای شما می‌فرستد."
+msgstr "A code of 12 letters and digits that every order has. Customers see it on their order's page and send it to you."
+
+msgid "فروشنده‌ای که محصول را از او می‌خرید."
+msgstr "The seller you buy the product from."
+
+msgid "یک ردیف از فهرست قیمت تأمین‌کننده، با قیمت و موجودی خودش."
+msgstr "One line of a supplier's price list, with its own price and stock."
+
+msgid "وصل بودن یک پیشنهاد به یک پلن. هر پلن یک تأمین‌کننده‌ی اصلی دارد و می‌تواند جایگزین هم داشته باشد."
+msgstr "An offer tied to a plan. A plan has one main supplier and can have backups."
+
+msgid "قیمت امروز یک پیشنهاد به تومان. با تغییر نرخ تتر یا قیمت تأمین‌کننده عوض می‌شود."
+msgstr "Today's price of an offer in toman. It moves with the tether rate and the supplier's price."
+
+msgid "هزینه‌ی خرید پلن که خودتان ثبت کرده‌اید. تا دوباره ثبت نکنید، عوض نمی‌شود."
+msgstr "What the plan costs you, as you recorded it. It stays the same until you record it again."
+
+msgid "فهرست قیمتی که بیشتر از ۶ ساعت از دریافتش گذشته است و باید به‌روز شود."
+msgstr "A price list fetched more than 6 hours ago; it needs a refresh."
+
+msgid "نقطه‌ی شروع پنل. هر کاری که منتظر رسیدگی شما باشد، اینجا دیده می‌شود."
+msgstr "Where the panel starts. Whatever is waiting for you is shown here."
+
+msgid "پیدا کردن سفارش مشتری"
+msgstr "Find the customer's order"
