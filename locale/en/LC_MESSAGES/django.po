@@ -63,7 +63,7 @@ msgid "نتیجه"
 msgstr "Outcome"
 
 msgid "نتیجه نامشخص"
-msgstr "Uncertain outcome"
+msgstr "Result unknown"
 
 msgid "نشانی ایمیل را کامل وارد کنید."
 msgstr "Enter the complete email address."
@@ -360,7 +360,7 @@ msgid "تعداد محصول"
 msgstr "Products"
 
 msgid "تحویل"
-msgstr "Delivery"
+msgstr "Deliver"
 
 msgid "متن"
 msgstr "Text"
@@ -561,9 +561,6 @@ msgstr "Line %(line)s is not a full address, like https://openai.com/chatgpt/pri
 msgid "سه تا پنج فایده بنویسید و برای هر کدام بگویید خریدار کجا از آن استفاده می‌کند."
 msgstr "Three to five benefits, each as an outcome with one real use."
 
-msgid "محصول برای انتشار آماده است."
-msgstr "Ready to publish."
-
 msgid "اگر شرایط بازگشت وجه این محصول متفاوت است، استثنا را در یک جمله بنویسید."
 msgstr "Only if this product differs from the shop’s refund rule. One sentence."
 
@@ -630,9 +627,6 @@ msgstr "A product has at most one “Before you buy” section."
 msgid "محصول دیگری برای کپی کردن بخش‌ها وجود ندارد."
 msgstr "No other product has content sections."
 
-msgid "هیچ پلن موجودی ندارد."
-msgstr "It has no available plan."
-
 msgid "واقعیت‌ها"
 msgstr "Facts"
 
@@ -685,7 +679,7 @@ msgid "برای زمینه‌ی کارت یک رنگ مثل #10a37f وارد ک�
 msgstr "Card background color, such as #10a37f. Leave blank for a neutral background."
 
 msgid "مدیریت فروشگاه"
-msgstr "Store management"
+msgstr "Shop management"
 
 msgid "پلن‌ها و قیمت‌ها"
 msgstr "Plans and prices"
@@ -726,12 +720,6 @@ msgstr "Change history"
 msgid "انتخاب رنگ"
 msgstr "Choose a colour"
 
-msgid "انتخاب پلن و قیمت محصول. قیمت تخفیفی فقط در بازه‌ی خودش دیده می‌شود."
-msgstr "Product plans and prices; discounts appear only during their valid window."
-
-msgid "اگر روشن باشد، این مشخصه کنار نام محصول هم دیده می‌شود."
-msgstr "Also show this fact beside the product name."
-
 msgid "با اطلاعات فعلی، این بخش در صفحه‌ی محصول دیده نمی‌شود. راهنمای کنار فیلد را ببینید."
 msgstr "This section is absent with the current values. Check the field guidance."
 
@@ -752,9 +740,6 @@ msgstr "The final part of the product URL. Changing it breaks the previous addre
 
 msgid "بخش پیش از خرید. نکات خالی یا «موضوعیت ندارد» نمایش داده نمی‌شوند."
 msgstr "Before buying; empty or inapplicable usage notes are omitted."
-
-msgid "برای پیدا شدن محصول با نام‌های دیگر. روی صفحه نمایش داده نمی‌شود."
-msgstr "Alternative search names; these do not appear on the product page."
 
 msgid "بستن"
 msgstr "Close"
@@ -780,17 +765,11 @@ msgstr "Maximum quantity and details required for the selected plan"
 msgid "تمام‌صفحه"
 msgstr "Full screen"
 
-msgid "جدول مشخصات محصول"
-msgstr "Product specifications table"
-
 msgid "خلاصه‌ی شرایط و توضیح تحویل در صفحه‌ی محصول"
 msgstr "Terms summary and delivery explanation on the product page"
 
 msgid "در حال آماده کردن پیش‌نمایش…"
 msgstr "Preparing preview…"
-
-msgid "دیدن در پیش‌نمایش"
-msgstr "Show in preview"
 
 msgid "رنگ خنثی"
 msgstr "Neutral colour"
@@ -806,9 +785,6 @@ msgstr "Price confirmation time; the oldest applicable confirmation appears besi
 
 msgid "صفحه‌ی ذخیره‌شده در سایت"
 msgstr "Saved page on site"
-
-msgid "عنوان و معرفی صفحه‌ی دسته‌بندی. نام در منوی سایت هم دیده می‌شود."
-msgstr "Category heading and introduction; the name also appears in navigation."
 
 msgid "برای دیدن تغییرات فرم، پیش‌نمایش را به‌روز کنید."
 msgstr "The form has changed. Refresh the preview to see the latest values."
@@ -991,7 +967,7 @@ msgid "مشتری"
 msgstr "Customer"
 
 msgid "منتظر اطلاعات مشتری"
-msgstr "Waiting for the customer's information"
+msgstr "Waiting for details"
 
 msgid "منتظر پرداخت"
 msgstr "Waiting for payment"
@@ -1068,9 +1044,6 @@ msgstr "Account"
 msgid "دسترسی"
 msgstr "Access"
 
-msgid "تاریخ‌ها"
-msgstr "Dates"
-
 msgid "محصول منتشرشده"
 msgstr "Published products"
 
@@ -1079,9 +1052,6 @@ msgstr "Active discounts"
 
 msgid "پلن ناموجود"
 msgstr "Unavailable plans"
-
-msgid "نیاز به رسیدگی"
-msgstr "Needs attention"
 
 msgid "پلن‌های ناموجود"
 msgstr "Unavailable plans"
@@ -1167,9 +1137,6 @@ msgstr "Enter a number greater than zero."
 msgid "مبلغ تخفیف"
 msgstr "Discount amount"
 
-msgid "هنوز اجرا نشده است"
-msgstr "Not run yet"
-
 msgid "پایان اعتبار"
 msgstr "Valid until"
 
@@ -1180,7 +1147,7 @@ msgid "بررسی مهلت پرداخت"
 msgstr "Payment deadline sweep"
 
 msgid "درصد"
-msgstr "Percent"
+msgstr "percent"
 
 msgid "بدون محدودیت"
 msgstr "Unlimited"
@@ -1504,7 +1471,7 @@ msgid "گذشته از مهلت"
 msgstr "Past deadline"
 
 msgid "متوقف"
-msgstr "Paused"
+msgstr "Stopped"
 
 msgid "مهلت ثبت نشده است"
 msgstr "No recorded deadline"
@@ -1523,9 +1490,6 @@ msgstr "Refresh"
 
 msgid "مانده"
 msgstr "Remaining"
-
-msgid "سفارشی پیدا نکردیم."
-msgstr "We found no orders."
 
 msgid "پاک کردن جستجو"
 msgstr "Clear search"
@@ -1634,12 +1598,6 @@ msgstr "This item has no open replacement request."
 
 msgid "تأخیر تأمین"
 msgstr "Supply delay"
-
-msgid "تعویض محصول"
-msgstr "Replace item"
-
-msgid "تعویض یا رد درخواست"
-msgstr "Replace the item or reject the request"
 
 msgid "ثبت تأخیر تأمین"
 msgstr "Record supply delay"
@@ -1941,7 +1899,7 @@ msgid "پرداخت را در تلگرام پیگیری کنید"
 msgstr "Follow up the payment on Telegram"
 
 msgid "بازپرداخت در انتظار واریز"
-msgstr "Refunds to transfer"
+msgstr "Refunds to pay"
 
 msgid "بدون تخفیف"
 msgstr "No discount"
@@ -2048,9 +2006,6 @@ msgstr "There are no reviews in this list."
 msgid "صفحه‌های بررسی نظرها"
 msgstr "Review queue pages"
 
-msgid "دلیل پنهان کردن نظر"
-msgstr "Reason for hiding"
-
 msgid "این درخواست انجام نشد. صفحه‌ی بررسی نظرها را دوباره باز کنید."
 msgstr "This moderation request is invalid."
 
@@ -2132,9 +2087,6 @@ msgstr "The shop is not on holiday."
 msgid "این اولین تعطیلی است."
 msgstr "This is the first holiday."
 
-msgid "تحویل طبق روال"
-msgstr "Delivering as usual"
-
 msgid "تعطیلات تمام شد و برگشتیم."
 msgstr "The holiday is over and we're back."
 
@@ -2152,9 +2104,6 @@ msgstr "Open the page again to see the holiday's status."
 
 msgid "تعطیلی دیگری شروع شده است."
 msgstr "Another holiday has started."
-
-msgid "زمان تعطیلی جزو مهلت تحویل حساب نمی‌شود، ولی مهلت فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد."
-msgstr "Holiday time does not count toward delivery deadlines, but the time a customer has to send details keeps running."
 
 msgid "سفارش‌های جدید"
 msgstr "New orders"
@@ -2245,9 +2194,6 @@ msgstr "Page summary for search results and link previews."
 
 msgid "برای انتشار دوباره"
 msgstr "To publish again"
-
-msgid "اول مبلغ را از حساب بانکی واریز کنید، بعد مشخصات واریز را اینجا ثبت کنید. اطلاعات ثبت‌شده را نمی‌توان تغییر داد."
-msgstr "Make the transfer from your bank account first, then record its details here. The saved details cannot be changed."
 
 msgid "واریزشده"
 msgstr "Transferred"
@@ -2363,9 +2309,6 @@ msgstr "The “Before you buy” section was not copied, because “%(target)s�
 msgid "برابر جمع بازپرداخت‌های انتخاب‌شده"
 msgstr "Equal to the sum of the selected refunds"
 
-msgid "لغو خودکار سفارش‌های پرداخت‌نشده بیش از ۳ دقیقه است که اجرا نشده و موجودی آن‌ها آزاد نمی‌شود. کارهای زمان‌بندی‌شده‌ی سرور را بررسی کنید."
-msgstr "The automatic cancellation of unpaid orders has not run for more than 3 minutes, so their stock is not released. Check the server's scheduled jobs."
-
 msgid "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست."
 msgstr "The identifier cannot be checked right now. This result does not mean the identifier was rejected."
 
@@ -2393,12 +2336,6 @@ msgstr "The count of sent emails is unavailable, so only security emails go out 
 msgid "جستجو با نشانی کامل ایمیل"
 msgstr "Search by full email address"
 
-msgid "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. خالی = بدون حداقل"
-msgstr "The whole order's total before this code, even if the code covers only some products. Blank = no minimum"
-
-msgid "خالی = از همین حالا"
-msgstr "Blank = from now"
-
 msgid "خالی = بدون تاریخ پایان، مثل گیفت کارت یا لایسنس دائمی."
 msgstr "Blank = no end date, as for a gift card or a lifetime licence."
 
@@ -2407,9 +2344,6 @@ msgstr "Blank = no end"
 
 msgid "خالی = بدون پایان. با تاریخ پایان، سایت شمارش معکوس نشان می‌دهد."
 msgstr "Blank = no end. With an end date, the site shows a countdown."
-
-msgid "خالی = نامحدود. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شوند، آن استفاده آزاد می‌شود."
-msgstr "Blank = unlimited. Each order counts as one use. If the order is cancelled before payment, or every discounted product in it is cancelled before delivery, that use is released."
 
 msgid "درخواست اطلاعات از مشتری"
 msgstr "Ask the customer for details"
@@ -2421,7 +2355,7 @@ msgid "سابقه‌ی ارسال ایمیل"
 msgstr "Email send record"
 
 msgid "سابقه‌ی ارسال ایمیل‌ها"
-msgstr "Email send history"
+msgstr "Email history"
 
 msgid "سطرهای خالی ثبت نمی‌شوند."
 msgstr "Empty rows are not saved."
@@ -2728,7 +2662,7 @@ msgid "در انتظار نتیجه‌ی تلگرام"
 msgstr "Waiting for Telegram"
 
 msgid "نیازی به ارسال نبود"
-msgstr "Send not needed"
+msgstr "Not needed"
 
 msgid "شمارش ماهانه‌ی فروشگاه:"
 msgstr "Shop monthly count:"
@@ -2798,9 +2732,6 @@ msgstr "These accounts cannot be deleted: these depend on them and must stay in 
 msgid "به‌جای حذف، تیک «فعال» را در صفحه‌ی همین کاربر بردارید تا دیگر نتواند وارد شود."
 msgstr "Instead of deleting, untick Active on this user's page so they can no longer sign in."
 
-msgid "بازگشت به کاربران"
-msgstr "Back to users"
-
 #, python-format
 msgid "از %(start)s"
 msgstr "Since %(start)s"
@@ -2860,9 +2791,6 @@ msgstr "No orders in this group for this period."
 
 msgid "در این دوره چیزی فروخته نشده است."
 msgstr "Nothing was sold in this period."
-
-msgid "در این متن شناسه‌ی پشتیبانی پیدا نکردیم. شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی."
-msgstr "No support identifier was found in this text. An identifier is 12 Latin letters and digits, in three groups of four."
 
 #, python-format
 msgid "دریافتی، %(count)s پرداخت"
@@ -2930,7 +2858,7 @@ msgid "۳۰ روز اخیر"
 msgstr "Last 30 days"
 
 msgid "از ابتدا"
-msgstr "From the start"
+msgstr "All time"
 
 msgid "بدون شماره و ایمیل"
 msgstr "No number or email"
@@ -3028,9 +2956,6 @@ msgstr "Color scheme"
 msgid "PNG،‏ JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، با نسبت %(ratio)s به ۱."
 msgstr "PNG, JPEG or WebP, at least %(width)s by %(height)s pixels, ratio %(ratio)s to 1."
 
-msgid "اگر «متن معرفی» یا «توضیح سئو» خالی باشد، همین متن جای آن را می‌گیرد."
-msgstr "Stands in for “Introduction” or “SEO description” when either is empty."
-
 msgid "صفحه‌ی محصول روی سایت باز است، ولی خریدش بسته است."
 msgstr "The product's page stays open on the site, but buying it is closed."
 
@@ -3066,13 +2991,6 @@ msgstr "Open the page again and send the form once more."
 
 msgid "بازگشت به پنل مدیریت"
 msgstr "Back to the panel"
-
-#, python-format
-msgid "کارهای باز امروز و سفارش‌های ثبت‌شده از %(day)s، به تفکیک وضعیت."
-msgstr "Today's open work and the orders placed since %(day)s, by state."
-
-msgid "کارهای باز امروز و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت."
-msgstr "Today's open work and every order from the start, by state."
 
 msgid "شماره‌ی موبایل تأیید شده"
 msgstr "Mobile number confirmed"
@@ -3173,18 +3091,6 @@ msgstr "Choose an MP4 file."
 msgid "ویدیو و تصویر روی آن بعد از ذخیره در همین بخش دیده می‌شوند."
 msgstr "The video and its poster appear in this section after saving."
 
-msgid "ChatGPT و OpenAI"
-msgstr "ChatGPT and OpenAI"
-
-msgid "Claude و Anthropic"
-msgstr "Claude and Anthropic"
-
-msgid "Google AI، Gemini و Veo"
-msgstr "Google AI, Gemini and Veo"
-
-msgid "Grok و xAI"
-msgstr "Grok and xAI"
-
 msgid "آخرین دریافت موفق"
 msgstr "Last successful fetch"
 
@@ -3239,9 +3145,6 @@ msgstr "No extra input required"
 msgid "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید."
 msgstr "Configure the supplier URL and API key on the server to enable refreshes."
 
-msgid "برنامه‌نویسی، آموزش و بهره‌وری"
-msgstr "Coding, study and productivity"
-
 msgid "به‌روزرسانی دیگری در حال اجرا است. چند ثانیه‌ی دیگر صفحه را دوباره باز کنید."
 msgstr "Another refresh is already running. Open the page again in a few seconds."
 
@@ -3289,9 +3192,6 @@ msgstr "Bonus quantity"
 
 msgid "تغییر مسیر غیرمنتظره از سمت تأمین‌کننده رد شد."
 msgstr "Unexpected redirect from the supplier was rejected."
-
-msgid "تلگرام، شبکه‌های اجتماعی و اداری"
-msgstr "Telegram, social and office"
 
 msgid "تمام دوره (طبق مدت پلن)"
 msgstr "Full term (per plan length)"
@@ -3343,9 +3243,6 @@ msgstr "The refresh took too long and nothing was saved. Try again."
 
 msgid "ساختار داده‌ی تأمین‌کننده معتبر نبود و نسخه‌ی قبلی نگه داشته شد."
 msgstr "The supplier's answer could not be read, so the previous list was kept."
-
-msgid "سایر محصولات"
-msgstr "Other products"
 
 msgid "سفارشی / دستی"
 msgstr "Manual / on demand"
@@ -3473,14 +3370,8 @@ msgstr "All stock states"
 msgid "همه‌ی وضعیت‌های گارانتی"
 msgstr "All warranty states"
 
-msgid "هنوز فهرستی دریافت نشده است"
-msgstr "No list fetched yet"
-
 msgid "هنوز محصولی ذخیره نشده است. برای دریافت فهرست، دکمه‌ی به‌روزرسانی فهرست را بزنید."
 msgstr "No products are cached yet. Click Refresh catalog to fetch the list."
-
-msgid "هوش مصنوعی ویدیو، تصویر و صدا"
-msgstr "AI video, image and audio"
 
 msgid "واحد پول تأمین‌کننده"
 msgstr "Supplier currency"
@@ -3493,9 +3384,6 @@ msgstr "The supplier timed out. Try again shortly."
 
 msgid "پاسخ دریافتی کلید امنیتی را برگرداند و برای محافظت رد شد."
 msgstr "The supplier response echoed the API key and was rejected."
-
-msgid "پاک کردن فیلترها"
-msgstr "Clear filters"
 
 msgid "کد آخرین خطا"
 msgstr "Last error code"
@@ -3609,9 +3497,6 @@ msgstr "Back to supplier directory"
 msgid "برای این تأمین‌کننده اتصال API تنظیم نشده است."
 msgstr "No API connection is configured for this supplier."
 
-msgid "ویرایش مشخصات تأمین‌کننده"
-msgstr "Edit supplier details"
-
 msgid "حذف تصویر فعلی"
 msgstr "Remove current image"
 
@@ -3666,16 +3551,6 @@ msgstr "Showing the %(shown)s most recent attempts; the rest are in SMS send his
 msgid "آخرین بار نتوانستیم وضعیت SMS.ir را بخوانیم."
 msgstr "The last SMS.ir status check failed."
 
-#, python-format
-msgid "آخرین به‌روزرسانی: %(when)s"
-msgstr "Last updated: %(when)s"
-
-msgid "آخرین گزارش‌های ایمیل"
-msgstr "Recent email reports"
-
-msgid "آخرین گزارش‌های پیامک"
-msgstr "Recent SMS reports"
-
 msgid "ارسال پیامک"
 msgstr "SMS sending"
 
@@ -3716,29 +3591,20 @@ msgstr "Refresh the status"
 msgid "تعداد پیامک‌های ۲۴ ساعت گذشته بالا رفته است."
 msgstr "SMS volume over the last 24 hours is high."
 
-msgid "تلاش‌های ایمیل در دوره"
-msgstr "Email attempts in period"
-
 msgid "جستجو با شماره‌ی کامل موبایل"
 msgstr "Search by full mobile number"
 
 msgid "خط اختصاصی"
-msgstr "Direct line"
+msgstr "Dedicated line"
 
 msgid "خطای ارسال"
 msgstr "Send error"
 
 msgid "در انتظار ارسال"
-msgstr "Pending delivery"
+msgstr "Waiting to be sent"
 
 msgid "در انتظار نخستین گزارش"
 msgstr "Waiting for first reading"
-
-msgid "در این دوره ایمیلی ثبت نشده است."
-msgstr "No emails recorded in this period."
-
-msgid "در این دوره پیامکی ثبت نشده است."
-msgstr "No SMS recorded in this period."
 
 msgid "در دسترس نیست"
 msgstr "Unavailable"
@@ -3750,48 +3616,28 @@ msgid "رسیده به مخابرات"
 msgstr "Reached carrier"
 
 msgid "رسیده به گوشی"
-msgstr "Delivered to handset"
+msgstr "Delivered to the phone"
 
-#, python-format
 msgid "رسیده به گوشی: %(delivered)s، در مسیر: %(transit)s، هزینه: %(cost)s اعتبار"
-msgstr "Delivered: %(delivered)s, In transit: %(transit)s, Cost: %(cost)s credit"
+msgstr "Delivered: %(delivered)s, in transit: %(transit)s, cost: %(cost)s credits"
 
 msgid "روش ارسال"
-msgstr "Send mode"
-
-#, python-format
-msgid "روش ارسال فعال: کد ورود با %(login_mode)s، کد تحویل با %(delivery_mode)s."
-msgstr "Active send mode: login codes via %(login_mode)s, delivery codes via %(delivery_mode)s."
+msgstr "Sending method"
 
 msgid "سابقه‌ی ارسال پیامک"
 msgstr "SMS send record"
 
 msgid "سابقه‌ی ارسال پیامک‌ها"
-msgstr "SMS send history"
-
-msgid "سابقه‌ی کامل ایمیل‌ها"
-msgstr "Full email history"
-
-msgid "سابقه‌ی کامل پیامک‌ها"
-msgstr "Full SMS history"
+msgstr "SMS history"
 
 msgid "سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."
 msgstr "No external messaging service is configured to refresh."
 
-msgid "سرویس پیامک در حالت آزمایشی است"
-msgstr "The SMS service is in test mode"
-
 msgid "سرویس پیامک پذیرفت"
 msgstr "Accepted by SMS provider"
 
-msgid "سقف روزانه پر است"
-msgstr "Daily limit reached"
-
 msgid "سقف روزانه پر بود"
 msgstr "Daily limit reached"
-
-msgid "سقف روزانه‌ی پیامک فروشگاه پر شده است. تا آزاد شدن آن پیامکی فرستاده نمی‌شود."
-msgstr "The shop's daily SMS limit is full. No SMS will be sent until it resets."
 
 msgid "سقف ۲۴ ساعته‌ی فروشگاه"
 msgstr "Shop 24-hour cap"
@@ -3803,7 +3649,7 @@ msgid "سهمیه‌ی SMTP2GO"
 msgstr "SMTP2GO quota"
 
 msgid "شماره‌ی موبایل در این گزارش ذخیره نمی‌شود. «سرویس پیامک پذیرفت» یعنی پیامک به سرویس پیامک رسیده است، نه لزوماً به گوشی گیرنده."
-msgstr "Mobile numbers are not stored in this log. \"Accepted by SMS provider\" means the provider accepted the message, not necessarily handset delivery."
+msgstr "Mobile numbers are not stored in this log. “Accepted by SMS provider” means the message reached the provider, not necessarily the recipient's phone."
 
 msgid "شماره‌ی موبایل را کامل وارد کنید."
 msgstr "Enter the full mobile number."
@@ -3847,10 +3693,7 @@ msgid "نرسیده به مخابرات"
 msgstr "Did not reach carrier"
 
 msgid "نرسیده به گوشی"
-msgstr "Not delivered to handset"
-
-msgid "نزدیک به سقف"
-msgstr "Near limit"
+msgstr "Not delivered to the phone"
 
 msgid "نوع پیامک"
 msgstr "SMS type"
@@ -3861,9 +3704,6 @@ msgstr "Cost (credit)"
 #, python-format
 msgid "هشدار زیر %(limit)s پیامک"
 msgstr "Warning below %(limit)s SMS"
-
-msgid "همه‌ی پیام‌های سفارش"
-msgstr "All order messages"
 
 msgid "همین الان به‌روزرسانی انجام شده است. یک دقیقه دیگر دوباره امتحان کنید."
 msgstr "A refresh just ran. Try again in a minute."
@@ -3911,12 +3751,8 @@ msgstr "HTTP status"
 msgid "کد پاسخ SMS.ir"
 msgstr "SMS.ir status"
 
-#, python-format
 msgid "کل: %(total)s، ناموفق: %(failed)s، نامشخص: %(uncertain)s، مسدود: %(blocked)s"
-msgstr "Total: %(total)s, Failed: %(failed)s, Uncertain: %(uncertain)s, Blocked: %(blocked)s"
-
-msgid "کلید سرویس تنظیم نشده است"
-msgstr "API key not configured"
+msgstr "Total: %(total)s, failed: %(failed)s, unknown: %(uncertain)s, blocked: %(blocked)s"
 
 msgid "گزارش سرویس پیامک"
 msgstr "Provider report"
@@ -3933,9 +3769,8 @@ msgstr "The SMS.ir report archive is out of date."
 msgid "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم."
 msgstr "Credit was read, but the last SMS.ir delivery report check failed."
 
-#, python-format
 msgid "باقی‌مانده در دوره‌ی فعلی: %(rem)s"
-msgstr "Remaining in active window: %(rem)s"
+msgstr "Remaining in the current period: %(rem)s"
 
 msgid "به‌روزرسانی سرویس‌های ارسال ناموفق بود. کمی بعد دوباره امتحان کنید."
 msgstr "Refreshing messaging providers failed. Try again shortly."
@@ -3943,30 +3778,17 @@ msgstr "Refreshing messaging providers failed. Try again shortly."
 msgid "تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است."
 msgstr "SMS volume in the active 24-hour cap window is high."
 
-msgid "سقف دوره‌ی ۲۴ ساعته (فروشگاه)"
-msgstr "Shop limit for 24 hours"
-
 msgid "سهمیه‌ی دوره‌ی ۲۴ ساعته"
 msgstr "Active 24-hour cap window"
 
 msgid "فقط بخشی از سرویس‌های ارسال به‌روزرسانی شد. جزئیات را در هر بخش ببینید."
 msgstr "Only part of the messaging status refreshed. Check each section for details."
 
-#, python-format
 msgid "ناموفق: %(failed)s، نامشخص: %(uncertain)s، لیست سیاه: %(blacklisted)s، مسدود: %(blocked)s"
-msgstr "Failed: %(failed)s, Uncertain: %(uncertain)s, Blacklisted: %(blacklisted)s, Blocked: %(blocked)s"
-
-msgid "ناموفق، نامشخص، لیست سیاه یا مسدود"
-msgstr "Failed, uncertain, blacklisted, or blocked"
-
-msgid "پذیرفته‌شده در دوره"
-msgstr "Accepted in period"
+msgstr "Failed: %(failed)s, unknown: %(uncertain)s, blacklisted: %(blacklisted)s, blocked: %(blocked)s"
 
 msgid "گزارش تحویل SMS.ir به‌روز نیست."
 msgstr "The SMS.ir delivery reports are out of date."
-
-msgid "گزارش تحویل به‌روز نیست"
-msgstr "Delivery reports out of date"
 
 msgid "همین الان درخواست به‌روزرسانی ثبت شده است. یک دقیقه‌ی دیگر دوباره امتحان کنید."
 msgstr "A refresh was requested just now. Try again in a minute."
@@ -3995,9 +3817,6 @@ msgstr "Current"
 msgid "در حال دریافت"
 msgstr "Syncing"
 
-msgid "در انتظار ادامه‌ی صفحه‌ها"
-msgstr "Waiting for remaining pages"
-
 msgid "ناموفق (در انتظار نوبت بعدی)"
 msgstr "Failed (waiting for next slot)"
 
@@ -4007,20 +3826,11 @@ msgstr "Today's delivery report"
 msgid "آرشیو ۳۰ روزه"
 msgstr "30-day archive"
 
-msgid "وضعیت خواندن سرویس ایمیل"
-msgstr "Email provider readings"
-
-msgid "وضعیت خواندن سرویس پیامک"
-msgstr "SMS provider readings"
-
 msgid "ناقص (بیش از ۵۰۰۰ پیامک)"
 msgstr "Partial (over 5,000 SMS)"
 
 msgid "آرشیو ۳۰ روزه‌ی SMS.ir بیش از ۵۰۰۰ پیامک دارد و فقط ۵۰۰۰ مورد جدیدتر خوانده شد."
 msgstr "SMS.ir's 30-day archive has over 5,000 messages; only the latest 5,000 were synced."
-
-msgid "شمارش سقف ۲۴ ساعته‌ی پیامک فعلاً در دسترس نیست."
-msgstr "The 24-hour SMS cap counter is temporarily unavailable."
 
 msgid "شمارش دوره‌ی فعلی در دسترس نیست"
 msgstr "Current window count is unavailable"
@@ -4056,7 +3866,7 @@ msgid "اطلاعات سفارش"
 msgstr "Order requirements"
 
 msgid "افزایش قیمت"
-msgstr "Price hike"
+msgstr "Price increase"
 
 msgid "انتخاب تأمین‌کننده‌ها"
 msgstr "Select suppliers"
@@ -4139,9 +3949,6 @@ msgstr "Currency changed"
 msgid "تغییر پیشنهاد تأمین‌کننده"
 msgstr "Supplier offer change"
 
-msgid "تغییرات آخرین به‌روزرسانی"
-msgstr "Changes from last refresh"
-
 msgid "تغییرات اخیر"
 msgstr "Recent changes"
 
@@ -4183,9 +3990,6 @@ msgstr "Diff summary"
 
 msgid "خلاصه‌ی گارانتی"
 msgstr "Warranty summary"
-
-msgid "در حال دریافت فهرست"
-msgstr "Fetching the list"
 
 msgid "در صف"
 msgstr "Queued"
@@ -4276,12 +4080,6 @@ msgstr "Product ID"
 
 msgid "فعلاً به‌روزرسانی ممکن نیست. چند لحظه بعد دوباره امتحان کنید."
 msgstr "A refresh is not possible right now. Try again in a moment."
-
-msgid "صفحه‌بندی نتایج"
-msgstr "Results pagination"
-
-msgid "صفحه‌ی %(cur)s از %(total)s"
-msgstr "Page %(cur)s of %(total)s"
 
 msgid "صفحه‌ی بعدی"
 msgstr "Next page"
@@ -4490,14 +4288,8 @@ msgstr "Wallet balance unavailable"
 msgid "کلید مرتب‌سازی نام"
 msgstr "Name sort key"
 
-msgid "اعتبار و API هوش مصنوعی"
-msgstr "AI API and credits"
-
 msgid "طراحی و تدوین"
 msgstr "Design and editing"
-
-msgid "استریم، موسیقی و سرگرمی"
-msgstr "Streaming, music and entertainment"
 
 msgid "بازی و گیفت کارت"
 msgstr "Gaming and gift cards"
@@ -4735,7 +4527,7 @@ msgid "آستانه‌ی افزایش قیمت"
 msgstr "Price hike threshold"
 
 msgid "آستانه‌ی هشدار افزایش قیمت (درصد)"
-msgstr "Price hike alert threshold (%)"
+msgstr "Price increase alert threshold (%)"
 
 msgid "آستانه‌ی هشدار افزایش قیمت باید بین ۱ تا ۵۰ درصد باشد."
 msgstr "Price hike alert threshold must be between 1 and 50 percent."
@@ -4877,9 +4669,6 @@ msgstr "Supply and price review: %(plan)s"
 
 msgid "بررسی هشدار ثبت شد."
 msgstr "Alert acknowledged."
-
-msgid "بررسی و قیمت‌گذاری"
-msgstr "Review and pricing"
 
 msgid "بررسی‌شده"
 msgstr "Acknowledged"
@@ -5257,7 +5046,7 @@ msgid "هزینه‌ی تخمینی تأمین"
 msgstr "Estimated supplier cost"
 
 msgid "هشدار افزایش قیمت (درصد)"
-msgstr "Price hike alert (%)"
+msgstr "Price increase alert (%)"
 
 msgid "هشدار تأمین و قیمت"
 msgstr "Supply and price alert"
@@ -5574,9 +5363,6 @@ msgstr "Currently unavailable"
 msgid "متصل نشده"
 msgstr "Not linked"
 
-msgid "مدیریت تأمین و قیمت"
-msgstr "Manage supply and price"
-
 msgid "مقایسه‌ی مشخصات پلن و تأمین‌کننده"
 msgstr "Compare plan and supplier details"
 
@@ -5613,9 +5399,6 @@ msgstr "Detail"
 msgid "پس از ذخیره‌ی این پلن می‌توانید تأمین‌کننده به آن وصل کنید."
 msgstr "Save this plan first to link suppliers to it."
 
-msgid "%(count)s بررسی‌نشده"
-msgstr "%(count)s unread"
-
 msgid "ارسال و پیام‌ها"
 msgstr "Messaging & logs"
 
@@ -5631,9 +5414,6 @@ msgstr "The primary supplier is active. Review and confirm backup suppliers as w
 msgid "تنظیمات پایش خودکار"
 msgstr "Automatic watch settings"
 
-msgid "هر %(interval)s دقیقه · هشدار افزایش %(hike)s٪ · هشدار کاهش %(drop)s٪"
-msgstr "Every %(interval)s min · alert on a %(hike)s%% rise or %(drop)s%% drop"
-
 msgid "عملیات روزانه"
 msgstr "Daily operations"
 
@@ -5644,7 +5424,7 @@ msgid "مشاهده‌ی همه‌ی %(total)s پیش‌نویس"
 msgstr "View all %(total)s drafts"
 
 msgid "وضعیت فروشگاه"
-msgstr "Shop overview"
+msgstr "Shop status"
 
 msgid "ویترین و تنظیمات"
 msgstr "Storefront & settings"
@@ -5901,9 +5681,6 @@ msgstr "found"
 msgid "پیشنهادها و اتصال به پلن"
 msgstr "Offers and links to plans"
 
-msgid "پیشنهادی با این فیلترها پیدا نکردیم."
-msgstr "No offers match these filters."
-
 msgid "گارانتی تمام دوره"
 msgstr "Full-term warranty"
 
@@ -5921,9 +5698,6 @@ msgstr "Warranty 28 days or more"
 
 msgid "گارانتی ۸ تا ۲۷ روز"
 msgstr "Warranty 8 to 27 days"
-
-msgid "اتصال پیشنهاد تأمین‌کننده به پلن"
-msgstr "Link a supplier's offer to a plan"
 
 msgid "اصلاح قیمت"
 msgstr "Correct price"
@@ -5960,9 +5734,6 @@ msgstr "Review"
 
 msgid "بررسی و تأیید"
 msgstr "Review and approve"
-
-msgid "به‌روزرسانی فهرست تأمین‌کننده‌ها"
-msgstr "Refresh the supplier lists"
 
 msgid "تأیید"
 msgstr "Approve"
@@ -6027,9 +5798,6 @@ msgstr "View suppliers"
 msgid "مشاهده‌ی پیش‌نویس‌ها"
 msgstr "View drafts"
 
-msgid "مصرف ایمیل به سقف سهمیه نزدیک شده است."
-msgstr "Email use is close to its limit."
-
 msgid "نزدیک‌ترین مهلت تحویل: %(when)s"
 msgstr "Next delivery deadline: %(when)s"
 
@@ -6048,9 +5816,6 @@ msgstr "Nothing recorded yet"
 msgid "هنوز واریز نشده"
 msgstr "Not transferred yet"
 
-msgid "موردی با این جستجو یا فیلتر در فهرست نیست."
-msgstr "Nothing matches this search or filter."
-
 msgid "وضعیت در این روز"
 msgstr "Status on this day"
 
@@ -6059,9 +5824,6 @@ msgstr "Next plan:"
 
 msgid "پلن متصل به تأمین‌کننده"
 msgstr "Plans linked to a supplier"
-
-msgid "پلن متصل نیازمند بررسی"
-msgstr "Linked plans that need a look"
 
 msgid "پیام‌های هر سفارش، مثل تأیید پرداخت و تحویل، پس از ثبت سفارش در این فهرست می‌آید."
 msgstr "The messages of each order, such as payment and delivery confirmations, appear in this list once the order is placed."
@@ -6097,25 +5859,10 @@ msgid_plural "%(count)s سفارش دیر شده"
 msgstr[0] "%(count)s order is late"
 msgstr[1] "%(count)s orders are late"
 
-msgid "%(left)s اتصال از %(total)s هنوز تأیید نشده است."
-msgid_plural "%(left)s اتصال از %(total)s هنوز تأیید نشده است."
-msgstr[0] "%(left)s link of %(total)s is not approved yet."
-msgstr[1] "%(left)s links of %(total)s are not approved yet."
-
 msgid "%(left)s محصول هنوز در فروشگاه نیست."
 msgid_plural "%(left)s محصول هنوز در فروشگاه نیست."
 msgstr[0] "%(left)s product is not in the shop yet."
 msgstr[1] "%(left)s products are not in the shop yet."
-
-msgid "%(left)s پلن از %(total)s تأمین‌کننده ندارد."
-msgid_plural "%(left)s پلن از %(total)s تأمین‌کننده ندارد."
-msgstr[0] "%(left)s plan of %(total)s has no supplier."
-msgstr[1] "%(left)s plans of %(total)s have no supplier."
-
-msgid "فهرست %(left)s تأمین‌کننده از %(total)s به‌روز نیست."
-msgid_plural "فهرست %(left)s تأمین‌کننده از %(total)s به‌روز نیست."
-msgstr[0] "The list of %(left)s supplier of %(total)s is out of date."
-msgstr[1] "The lists of %(left)s suppliers of %(total)s are out of date."
 
 msgid "اتصال پلن به تأمین‌کننده در انتظار تأیید"
 msgid_plural "اتصال پلن به تأمین‌کننده در انتظار تأیید"
@@ -6162,11 +5909,6 @@ msgid_plural "پلن با زیان در قیمت فعلی"
 msgstr[0] "plan sold at a loss at its current price"
 msgstr[1] "plans sold at a loss at their current price"
 
-msgid "پلن متصل با مشکل موجودی یا سود"
-msgid_plural "پلن متصل با مشکل موجودی یا سود"
-msgstr[0] "linked plan with a stock or profit problem"
-msgstr[1] "linked plans with a stock or profit problem"
-
 msgid "نزدیک‌ترین مهلت تحویل بالای فهرست است."
 msgstr "The nearest delivery deadline is at the top."
 
@@ -6184,24 +5926,6 @@ msgstr "The nearest payment deadline is at the top."
 
 msgid "جدیدترین سفارش بالای فهرست است."
 msgstr "The newest order is at the top."
-
-msgid "سفارشی در صف تحویل نیست. با تأیید پرداخت، سفارش به این فهرست می‌آید."
-msgstr "No order is waiting for delivery. An order comes here once its payment is confirmed."
-
-msgid "درخواست تعویضی باز نیست."
-msgstr "No replacement request is open."
-
-msgid "هیچ سفارشی منتظر اطلاعات مشتری نیست."
-msgstr "No order is waiting for the customer's information."
-
-msgid "هیچ سفارشی منتظر پرداخت نیست."
-msgstr "No order is waiting for payment."
-
-msgid "تمدیدی در انتظار تحویل نیست."
-msgstr "No renewal is waiting for delivery."
-
-msgid "هنوز سفارشی ثبت نشده است."
-msgstr "No order has been placed yet."
 
 msgid "سفارش بعدی در صف تحویل"
 msgstr "Next order to deliver"
@@ -6303,7 +6027,7 @@ msgid "رسیدگی به تعویض"
 msgstr "Handle replacement"
 
 msgid "پیگیری اطلاعات"
-msgstr "Follow up on the information"
+msgstr "Follow up"
 
 msgid "پیگیری پرداخت"
 msgstr "Follow up payment"
@@ -6373,9 +6097,6 @@ msgstr "Read the customer's reason. Then give a new product, or reject the reque
 
 msgid "واریز بازپرداخت %(owed)s"
 msgstr "Transfer the refund of %(owed)s"
-
-msgid "این مبلغ را به کارت یا حساب مشتری واریز کنید، سپس شماره‌ی پیگیری بانک را ثبت کنید."
-msgstr "Transfer this amount to the customer's card or account, then record the bank reference number."
 
 msgid "فعلاً نمی‌توانید پرداخت ثبت کنید، چون پرداخت دیگری در جریان است یا اطلاعات فعال‌سازی کامل نیست."
 msgstr "You cannot record a payment right now, because another payment is in progress or the activation information is incomplete."
@@ -6666,9 +6387,6 @@ msgstr "Try the order number, product name, mobile number, email or reference nu
 msgid "سفارش‌های دیگر اینجا هستند:"
 msgstr "Other orders are here:"
 
-msgid "مهلت تحویل %(count)s سفارش گذشته است."
-msgstr "Orders past their delivery deadline: %(count)s"
-
 msgid "محصول دیگر این سفارش"
 msgstr "Another product of this order"
 
@@ -6734,9 +6452,6 @@ msgstr "Each place shows one banner. If two overlap in time, the one that starte
 
 msgid "بنر پیامی کوتاه با تصویر و لینک است که در صفحه‌ی اول فروشگاه دیده می‌شود."
 msgstr "A banner is a short message with a picture and a link, shown on the shop's home page."
-
-msgid "پلن جدید را در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه کنید."
-msgstr "Add a new plan on the product's own page, under “Plans and price”."
 
 msgid "هر پلن در صفحه‌ی محصول خودش اضافه می‌شود و بعد اینجا دیده می‌شود."
 msgstr "A plan is added on its product's page and then appears here."
@@ -6843,9 +6558,6 @@ msgstr "No plans"
 msgid "در حال فروش"
 msgstr "On sale"
 
-msgid "فروش پلن"
-msgstr "Plan sales"
-
 msgid "باز"
 msgstr "Open"
 
@@ -6890,15 +6602,6 @@ msgstr "Change product status"
 
 msgid "این محصول سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، وضعیت آن را «پیش‌نویس» کنید تا از سایت برداشته شود."
 msgstr "This product has orders, and orders have to stay in the sales history. Instead of deleting it, set its status to “Draft” to take it off the site."
-
-msgid "توقف فروش پلن"
-msgstr "Stop selling the plan"
-
-msgid "اگر فقط نمی‌خواهید فروخته شود، «موجود» را در صفحه‌ی پلن خاموش کنید. قیمت و تأمین‌کننده‌اش می‌ماند."
-msgstr "If you only want to stop selling it, switch “Available” off on the plan's page. Its price and supplier stay."
-
-msgid "این پلن سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، «موجود» را در صفحه‌ی پلن خاموش کنید."
-msgstr "This plan has orders, and orders have to stay in the sales history. Instead of deleting it, switch “Available” off on the plan's page."
 
 msgid "صفحه‌ی دسته‌بندی از منو و سایت برداشته می‌شود و لینک آن دیگر باز نمی‌شود."
 msgstr "The category page leaves the menu and the site, and its link stops working."
@@ -6993,9 +6696,6 @@ msgstr "A draft appears only in the panel. A published product is on the site an
 msgid "روی کارت محصول، زیر نام آن دیده می‌شود."
 msgstr "Shown on the product card, below its name."
 
-msgid "بخش پیش از خرید. نکات خالی یا «موضوعیت ندارد» نمایش داده نمی‌شود."
-msgstr "The “Before you buy” section. Notes left empty or set to “موضوعیت ندارد” are not shown."
-
 msgid "همین بخش در توضیحات محصول. «پیش از خرید» جای ثابت دارد و بقیه به ترتیب شما نمایش داده می‌شود."
 msgstr "This section in the product description. “Before you buy” has a fixed place, and the others appear in your order."
 
@@ -7016,9 +6716,6 @@ msgstr "Delete this %(name)s"
 
 msgid "ذخیره و بازگشت"
 msgstr "Save and go back"
-
-msgid "نشانی محصول پس از انتشار ثابت می‌ماند. برای تغییرش، اول محصول را پیش‌نویس کنید."
-msgstr "The product's address is fixed once it is published. To change it, set the product to draft first."
 
 msgid "پاک کردن جستجو و فیلترها"
 msgstr "Clear search and filters"
@@ -7077,9 +6774,6 @@ msgstr "incomplete"
 msgid "کامل"
 msgstr "complete"
 
-msgid "افزودن جایگزین"
-msgstr "Add a backup"
-
 msgid "هنوز چیزی اینجا نوشته نشده است."
 msgstr "Nothing is written here yet."
 
@@ -7109,9 +6803,6 @@ msgstr "Name, ID or notes"
 
 msgid "پیشنهاد موجود"
 msgstr "In stock"
-
-msgid "تأمین‌کننده‌ای با این فیلترها پیدا نکردیم."
-msgstr "No supplier matches these filters."
 
 msgid "بدون پیشنهاد"
 msgstr "No offers"
@@ -7188,12 +6879,6 @@ msgstr "Problem"
 msgid "پلن پیدا شد"
 msgstr "found"
 
-msgid "پیدا کردن پیشنهاد"
-msgstr "Find an offer"
-
-msgid "پلنی با این فیلترها پیدا نکردیم."
-msgstr "No plan matches these filters."
-
 msgid "همه‌ی پلن‌ها تأمین‌کننده دارند."
 msgstr "Every plan has a supplier."
 
@@ -7202,9 +6887,6 @@ msgstr "No linked plan has a problem: the suppliers are ready and the prices cov
 
 msgid "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده وصل نیست. بعد از اولین اتصال، هزینه و سود هر پلن اینجا دیده می‌شود."
 msgstr "No plan is linked to a supplier's offer yet. After the first link, each plan's cost and profit appear here."
-
-msgid "صفحه‌بندی پلن‌ها"
-msgstr "Plan pages"
 
 msgid "بررسی خودکار هر %(interval)s دقیقه"
 msgstr "Automatic check every %(interval)s minutes"
@@ -7244,9 +6926,6 @@ msgstr "Mark as read"
 
 msgid "هنوز هشداری ثبت نشده است. وقتی بررسی خودکار روشن باشد، تغییر قیمت و ناموجود شدن پیشنهادهای وصل‌شده اینجا ثبت می‌شود."
 msgstr "No alerts yet. While the automatic check is on, price changes and linked offers that go out of stock are recorded here."
-
-msgid "صفحه‌بندی هشدارها"
-msgstr "Alert pages"
 
 msgid "%(count)s تلاش"
 msgstr "Attempts: %(count)s"
@@ -7313,9 +6992,6 @@ msgstr "History"
 
 msgid "همه‌ی تغییرات پلن"
 msgstr "All changes to the plan"
-
-msgid "هنوز تغییری برای این پلن ثبت نشده است. ثبت قیمت و هشدارهای بررسی خودکار اینجا دیده می‌شود."
-msgstr "No changes are recorded for this plan yet. Price updates and alerts from the automatic check appear here."
 
 msgid "توضیح تأمین‌کننده"
 msgstr "Supplier's description"
@@ -7557,9 +7233,6 @@ msgstr "Write the time as hours:minutes, such as 23:59."
 msgid "تاریخ را هم بنویسید، مثل ۱۴۰۵/۰۹/۱۵."
 msgstr "Write the date too, such as 1405/09/15."
 
-msgid "ساعت را هم بنویسید، مثل ۲۳:۵۹."
-msgstr "Write the time too, such as 23:59."
-
 msgid "این تاریخ میلادی است. شمسی آن %(day)s است."
 msgstr "This is a Gregorian date. In the Jalali calendar it is %(day)s."
 
@@ -7620,9 +7293,6 @@ msgstr "View on site"
 msgid "این راهنما پس از هر ذخیره به‌روز می‌شود."
 msgstr "This guide is updated after every save."
 
-msgid "این حساب فقط اجازه‌ی دیدن دارد."
-msgstr "This account may only view."
-
 msgid "همه‌ی موارد لازم کامل است."
 msgstr "Everything required is complete."
 
@@ -7643,18 +7313,6 @@ msgstr "Effect of this code"
 
 msgid "نوع و میزان تخفیف را وارد کنید تا خلاصه‌ی کد را اینجا ببینید."
 msgstr "Enter the type and the amount of the discount to see a summary of the code here."
-
-msgid "این حساب کاربری حذف نمی‌شود، چون این موارد به آن وابسته است و باید در سابقه‌ی فروش بماند:"
-msgstr "This user account cannot be deleted, because these records depend on it and must stay in the sales history:"
-
-msgid "این حساب‌های کاربری حذف نمی‌شود، چون این موارد به آن‌ها وابسته است و باید در سابقه‌ی فروش بماند:"
-msgstr "These user accounts cannot be deleted, because these records depend on them and must stay in the sales history:"
-
-msgid "به‌جای حذف، حساب را در صفحه‌ی همین کاربر غیرفعال کنید تا دیگر نتواند وارد شود."
-msgstr "Instead of deleting it, deactivate the account on this user's page so they can no longer sign in."
-
-msgid "به‌جای حذف، هر حساب را در صفحه‌ی کاربر خودش غیرفعال کنید تا دیگر نتواند وارد شود."
-msgstr "Instead of deleting them, deactivate each account on its user's page so they can no longer sign in."
 
 msgid "موارد زیر به آن وابسته است و باید بماند."
 msgstr "The items below depend on it and must stay."
@@ -7765,15 +7423,6 @@ msgstr "Press “Refresh the list” to see this supplier's offers here."
 
 msgid "این تأمین‌کننده پیشنهادی ندارد"
 msgstr "This supplier has no offers"
-
-msgid "اتصال API آن هنوز روی سرور ثبت نشده است."
-msgstr "Its API connection is not set up on the server yet."
-
-msgid "چیزی پیدا نکردیم"
-msgstr "Nothing found"
-
-msgid "تغییری با این فیلترها ثبت نشده است."
-msgstr "No changes match these filters."
 
 msgid "هنوز تغییری ثبت نشده است"
 msgstr "No changes recorded yet"
@@ -7934,15 +7583,6 @@ msgstr "Changed in the product since you approved it:"
 msgid "مشاهده‌ی همه‌ی پیشنهادها"
 msgstr "View all offers"
 
-msgid "پیشنهادی برای <bdi>%(name)s</bdi> پیدا نکردیم. نام دیگری را جستجو کنید."
-msgstr "No offer was found for <bdi>%(name)s</bdi>. Search for another name."
-
-msgid "مدت یکسان نیست"
-msgstr "Different length"
-
-msgid "نام یکسان نیست"
-msgstr "Different name"
-
 msgid "نام پیشنهاد، شناسه یا کلمه‌ای از توضیحات"
 msgstr "Offer name, ID or a word of its text"
 
@@ -7973,9 +7613,6 @@ msgstr "View the offers"
 msgid "ابزارها"
 msgstr "Tools"
 
-msgid "فهرست %(count)s تأمین‌کننده به‌روز نیست"
-msgstr "Supplier lists out of date: %(count)s"
-
 msgid "نمایش فهرست جدید"
 msgstr "Show the new list"
 
@@ -7984,9 +7621,6 @@ msgstr "Back to offers"
 
 msgid "این تأمین‌کننده پیشنهادی ندارد، چون هنوز به API آن متصل نشده‌ایم."
 msgstr "This supplier has no offers, because its API is not connected yet."
-
-msgid "بازگشت به تأمین‌کننده‌ها"
-msgstr "Back to suppliers"
 
 msgid "تلاش دوباره برای ناموفق‌ها"
 msgstr "Try the failed ones again"
@@ -8069,9 +7703,6 @@ msgstr "Supply price of the replacement (toman)"
 msgid "قیمت تأمین محصول جدید معتبر نیست."
 msgstr "The supply price of the replacement is not valid."
 
-msgid "لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند"
-msgstr "Automatic cancellation of unpaid orders is not running"
-
 msgid "محصول تأمین نمی‌شود یا پول مشتری باید برگردد"
 msgstr "The product cannot be supplied or the money must be returned"
 
@@ -8099,17 +7730,8 @@ msgstr "%(count)s in stock"
 msgid "تأمین‌کننده‌ی جایگزین"
 msgstr "Backup supplier"
 
-msgid "دوره‌ی گزارش از %(day)s تا امروز است."
-msgstr "This report covers %(day)s to today."
-
 msgid "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداخت این صفحه یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود."
 msgstr "Payments and refunds recorded for one day. Compare them with the bank account's statement for that day: every deposit outside the gateway should have a payment here, and every refund on this page a withdrawal from the account. A repeated tracking number is flagged."
-
-msgid "پول این دوره، کارهای باز امروز و سفارش‌های ثبت‌شده از %(day)s، به تفکیک وضعیت."
-msgstr "This period's money, today's open work and the orders placed since %(day)s, by state."
-
-msgid "پول و همه‌ی سفارش‌ها از ابتدا، به تفکیک وضعیت، و کارهای باز امروز."
-msgstr "The money and every order from the start, by state, and today's open work."
 
 msgid "محصولات در صف"
 msgstr "Queued items"
@@ -8119,12 +7741,6 @@ msgstr "Other orders are here:"
 
 msgid "%(shown)s سفارش جدیدتر را می‌بینید؛ بقیه در فهرست سفارش‌ها است."
 msgstr "You see the %(shown)s newest orders; the rest are in the order list."
-
-msgid "%(shown)s مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال ایمیل‌ها است."
-msgstr "Showing the %(shown)s most recent attempts; the rest are in Email send history."
-
-msgid "%(shown)s مورد جدیدتر را می‌بینید؛ بقیه در سابقه‌ی ارسال پیامک‌ها است."
-msgstr "Showing the %(shown)s most recent attempts; the rest are in SMS send history."
 
 msgid "این نظرها در صفحه‌ی محصول دیده می‌شود. جدیدترین بالای فهرست است."
 msgstr "These reviews appear on the product page. The newest is at the top."
@@ -8155,12 +7771,6 @@ msgstr "Each refresh is compared with the same supplier's previous list, and the
 
 msgid "هر محصول یک دسته‌بندی اصلی دارد و دسته‌بندی‌ها منوی فروشگاه را می‌سازد. اول یکی بسازید."
 msgstr "Every product has one main category, and the categories make the shop's menu. Create one first."
-
-msgid "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از به‌روزرسانی، پیشنهادها اینجا دیده می‌شود."
-msgstr "No offers have been fetched from the suppliers yet. They appear here after a refresh."
-
-msgid "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی سرور تنظیم می‌شود، نه اینجا."
-msgstr "Signing in to the panel needs a password, and each section has its own permission. Both are set up on the server for now, not here."
 
 msgid "قیمت‌های تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شود"
 msgstr "Discounts ending within 48 hours"
@@ -8198,9 +7808,6 @@ msgstr "Add a new plan on its product's page."
 msgid "همه‌ی پیشنهادها برای «%(term)s»"
 msgstr "All offers for “%(term)s”"
 
-msgid "جستجوی سفارش، محصول و…"
-msgstr "Search orders, products…"
-
 msgid "تخفیفی که تا ۴۸ ساعت دیگر تمام می‌شود"
 msgstr "Discounts ending within 48 hours"
 
@@ -8209,9 +7816,6 @@ msgstr "Does not match the plan"
 
 msgid "بدون تأمین‌کننده‌ی آماده"
 msgstr "No supplier ready"
-
-msgid "تأییدشده، فهرست قدیمی است"
-msgstr "Approved, list is out of date"
 
 msgid "فاصله‌ی بررسی‌ها باید بین ۵ تا ۱۲۰ دقیقه باشد."
 msgstr "The time between checks must be 5 to 120 minutes."
@@ -8417,32 +8021,14 @@ msgstr "No supplier is linked to this plan yet."
 msgid "پس از ذخیره‌ی این پلن می‌توانید یک تأمین‌کننده به آن متصل کنید."
 msgstr "Save this plan first, then you can link a supplier to it."
 
-msgid "قیمت تأمین و سود پلن تا وقتی پیشنهادی به آن متصل نشود حساب نمی‌شود. برای هر پلن یک پیشنهاد پیدا کنید و به آن متصل کنید."
-msgstr "A plan's supply price and profit cannot be calculated until an offer is linked to it. Find an offer for each plan and link it."
-
-msgid "همه‌ی پلن‌ها تأمین‌کننده دارد."
-msgstr "Every plan has a supplier."
-
-msgid "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده متصل نیست. پس از اولین اتصال، قیمت تأمین و سود هر پلن اینجا دیده می‌شود."
-msgstr "No plan is linked to a supplier's offer yet. After the first link, each plan's supply price and profit appear here."
-
-msgid "هیچ پلن متصلی مشکل ندارد: تأمین‌کننده‌ها آماده است و قیمت‌ها، قیمت تأمین را پوشش می‌دهد."
-msgstr "No linked plan has a problem: the suppliers are ready and the prices cover the supply price."
-
 msgid "حذف این فیلتر"
 msgstr "Remove this filter"
-
-msgid "آخرین دریافت <bdi>%(name)s</bdi>: %(when)s"
-msgstr "Last fetch of <bdi>%(name)s</bdi>: %(when)s"
 
 msgid "ثبت قیمت از این صفحه به یک تأمین‌کننده‌ی تأییدشده، فهرست به‌روز و نرخ تتر نیاز دارد. قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید."
 msgstr "Setting the price here needs an approved supplier, an up-to-date list and the USDT rate. Without them you can still change the selling price in the product details."
 
 msgid "قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید."
 msgstr "Without it you can still change the selling price in the product details."
-
-msgid "پس از اتصال اولین پیشنهاد، مشخصات آن را اینجا با پلن مقایسه و تأیید می‌کنید."
-msgstr "After you link the first offer, you compare it with the plan and approve it here."
 
 msgid "کاری باقی نمانده است: تأمین‌کننده‌ی اصلی آماده است و قیمت فعلی، قیمت تأمین را پوشش می‌دهد."
 msgstr "Nothing left to do: the primary supplier is ready and the current price covers the supply price."
@@ -8454,11 +8040,6 @@ msgid "اتصال با پلن هم‌خوان نیست"
 msgid_plural "اتصال با پلن هم‌خوان نیست"
 msgstr[0] "supplier link does not match its plan"
 msgstr[1] "supplier links do not match their plans"
-
-msgid "پلن با ضرر در قیمت فعلی"
-msgid_plural "پلن با ضرر در قیمت فعلی"
-msgstr[0] "plan with a loss at the current price"
-msgstr[1] "plans with a loss at the current price"
 
 msgid "سهمیه‌ی ارسال ایمیل تمام شده است. بعداً دوباره ایمیل بفرستید."
 msgstr "The email sending quota is used up. Send the email again later."
@@ -8575,9 +8156,6 @@ msgstr "Incomplete rows added elsewhere since you opened this form: %(rows)s. Th
 msgid "این محصول در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، وضعیت آن را «پیش‌نویس» کنید تا از سایت برداشته شود."
 msgstr "This product is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, set its status to “Draft” to take it off the site."
 
-msgid "این پلن در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، «موجود» را در صفحه‌ی پلن خاموش کنید."
-msgstr "This plan is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, switch “Available” off on the plan's page."
-
 msgid "همه‌ی %(count)s %(name)s انتخاب شد"
 msgstr "All %(count)s %(name)s are selected"
 
@@ -8615,3 +8193,813 @@ msgstr "I know this price is below today's supply price."
 
 msgid "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت را بیشتر کنید، یا اگر با همین قیمت می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
 msgstr "The customer pays less than today's supply price (%(cost)s). Raise the price or, if you do sell at this price, tick the box under the prices."
+
+msgid "از %(price)s"
+msgstr "from %(price)s"
+
+msgid "%(offers)s پیشنهاد در %(sections)s بخش"
+msgstr "Offers: %(offers)s, sections: %(sections)s"
+
+msgid "فیلترها را تغییر دهید یا پاک کنید."
+msgstr "Change or clear the filters."
+
+msgid "نام کوتاه‌تر یا انگلیسی محصول را هم امتحان کنید."
+msgstr "Try a shorter name, or the product's English name."
+
+msgid "نام دیگری را جستجو کنید یا همه‌ی پیشنهادها را ببینید."
+msgstr "Search for another name, or view all offers."
+
+msgid "پیشنهادی پیدا نکردیم"
+msgstr "No offers found"
+
+msgid "پیشنهادی برای این پلن پیدا نکردیم"
+msgstr "No offers found for this plan"
+
+msgid "مبلغ فیلتر قیمت درست نیست"
+msgstr "The price filter is not a valid amount"
+
+msgid "مبلغ را در «فیلترهای بیشتر» اصلاح یا پاک کنید تا پیشنهادها دیده شود."
+msgstr "Correct or clear the amount under “More filters” to see the offers."
+
+msgid "بعد از به‌روزرسانی تأمین‌کننده‌ها، پیشنهادها اینجا دیده می‌شود."
+msgstr "Offers appear here after the suppliers are refreshed."
+
+msgid "کمتر از ۱٪"
+msgstr "less than 1%"
+
+msgid "آخرین تغییرات"
+msgstr "Latest changes"
+
+msgid "ویرایش مشخصات"
+msgstr "Edit details"
+
+msgid "آدرس و کلید API آن در تنظیمات سرور ثبت نشده است. بعد از ثبت، پیشنهادها اینجا دیده می‌شود."
+msgstr "Its address and API key are not in the server settings. Once they are, its offers appear here."
+
+msgid "پیشنهادهای تأمین‌کننده‌های دیگر"
+msgstr "Offers of other suppliers"
+
+msgid "همه‌ی تغییرات این تأمین‌کننده"
+msgstr "All changes of this supplier"
+
+msgid "تغییری با این جستجو و فیلترها ثبت نشده است."
+msgstr "No change matches this search and these filters."
+
+msgid "تغییرات"
+msgstr "Changes"
+
+msgid "تغییری پیدا نکردیم"
+msgstr "No changes found"
+
+msgid "فهرست %(count)s تأمین‌کننده قدیمی است"
+msgstr "Supplier lists out of date: %(count)s"
+
+msgid "%(time)s پیش"
+msgstr "%(time)s ago"
+
+msgid "مدت نامشخص"
+msgstr "Unknown length"
+
+msgid "هم‌نام و هم‌مدت"
+msgstr "Same name and length"
+
+msgid "هم‌نام"
+msgstr "Same name"
+
+msgid "مدت دیگر"
+msgstr "Another length"
+
+msgid "نام دیگر"
+msgstr "Another name"
+
+msgid "%(count)s فهرست در صف"
+msgstr "Lists waiting: %(count)s"
+
+msgid "به‌روزرسانی تمام شد. %(done)s فهرست به‌روز شد."
+msgstr "Refresh finished. Lists updated: %(done)s."
+
+msgid "به‌روزرسانی تمام شد. %(done)s فهرست به‌روز شد و دریافت %(failed)s فهرست ناموفق بود."
+msgstr "Refresh finished. Lists updated: %(done)s, failed: %(failed)s."
+
+msgid "به‌روزرسانی تمام شد، ولی دریافت %(failed)s فهرست ناموفق بود."
+msgstr "Refresh finished, but no list was updated. Failed: %(failed)s."
+
+msgid "تأمین‌کننده‌ای پیدا نکردیم"
+msgstr "No supplier found"
+
+msgid "تأمین‌کننده‌ای با این وضعیت یا جستجو در فهرست نیست."
+msgstr "No supplier in the list has this status or matches the search."
+
+msgid "تا برای پلن تأمین‌کننده انتخاب نکنید، قیمت تأمین و سود آن حساب نمی‌شود."
+msgstr "A plan's supply price and profit are not worked out until you choose a supplier for it."
+
+msgid "پلنی پیدا نکردیم"
+msgstr "No plan found"
+
+msgid "همه‌ی پلن‌ها تأمین‌کننده دارد"
+msgstr "Every plan has a supplier"
+
+msgid "هر پلن جدید تا وقتی تأمین‌کننده ندارد، اینجا دیده می‌شود."
+msgstr "A new plan stays in this list until it has a supplier."
+
+msgid "هیچ پلنی مشکل ندارد"
+msgstr "No plan has a problem"
+
+msgid "تأمین‌کننده‌ی پلن‌های متصل آماده است و هیچ‌کدام با ضرر فروخته نمی‌شود."
+msgstr "The suppliers of the linked plans are ready, and none of these plans is sold at a loss."
+
+msgid "هنوز هیچ پلنی تأمین‌کننده ندارد"
+msgstr "No plan has a supplier yet"
+
+msgid "بعد از انتخاب اولین تأمین‌کننده، قیمت تأمین و سود پلن اینجا دیده می‌شود."
+msgstr "Once you choose the first supplier, the plan's supply price and profit are shown here."
+
+msgid "هشدار با %(hike)s٪ افزایش یا %(drop)s٪ کاهش قیمت"
+msgstr "Alert on a %(hike)s%% rise or %(drop)s%% drop"
+
+msgid "انتخاب %(name)s"
+msgstr "Select %(name)s"
+
+msgid "پلن جدید در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه می‌شود."
+msgstr "New plans are added on the product's own page, under “Plans and price”."
+
+msgid "انتخاب محصول"
+msgstr "Choose a product"
+
+msgid "موجودی فعلی"
+msgstr "Current stock"
+
+msgid "بررسی اطلاعات"
+msgstr "Details checked"
+
+msgid "محصول پیش‌نویس یا ناموجود"
+msgstr "Product is a draft or unavailable"
+
+msgid "در سایت به جای «تحویل تا … ساعت» دیده می‌شود. مهلت تحویل عوض نمی‌شود."
+msgstr "Shown on the site instead of “Delivery within … hours”. The delivery deadline stays the same."
+
+msgid "فقط در پنل، کنار فرم تحویل سفارش دیده می‌شود."
+msgstr "Only visible in the panel, beside the form that delivers an order."
+
+msgid "فقط تفاوت با شرایط بازگشت وجه فروشگاه را در یک جمله بنویسید."
+msgstr "Write only what differs from the shop’s refund policy, in one sentence."
+
+msgid "هر لینک رسمی را در یک سطر بنویسید. فقط در پنل دیده می‌شود."
+msgstr "Write each official link on its own line. Only visible in the panel."
+
+msgid "اگر خالی بماند، اشتراک تاریخ پایان ندارد، مثل گیفت کارت یا لایسنس دائمی."
+msgstr "If left empty, the subscription has no end date, as for a gift card or a lifetime licence."
+
+msgid "فقط در پنل دیده می‌شود و سود فروش با آن حساب می‌شود."
+msgstr "Only visible in the panel. Profit on sales is calculated from it."
+
+msgid "اگر خالی بماند، تخفیف از همین حالا شروع می‌شود."
+msgstr "If left empty, the discount starts now."
+
+msgid "اگر خالی بماند، تخفیف پایان ندارد. با تاریخ پایان، سایت شمارش معکوس نشان می‌دهد."
+msgstr "If left empty, the discount has no end. With an end date, the site shows a countdown."
+
+msgid "اگر خالی بماند، نامحدود است. با هر سفارش کم و با لغو پیش از پرداخت یا لغو خودکار زیاد می‌شود."
+msgstr "If left empty, stock is unlimited. Each order takes one; a cancellation before payment or an automatic cancellation gives it back."
+
+msgid "فقط در پنل دیده می‌شود و برای تهیه‌ی محصول است."
+msgstr "Only visible in the panel. Used to source the product."
+
+msgid "هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."
+msgstr "The smaller the number, the higher the plan stands on the product page."
+
+msgid "هرچه عدد کمتر باشد، دسته‌بندی در منو بالاتر می‌آید."
+msgstr "The smaller the number, the higher the category stands in the menu."
+
+msgid "اگر خالی بماند، نام همین نوع تیتر می‌شود. «متن آزاد» بی‌تیتر می‌ماند."
+msgstr "If left empty, the kind’s name is the heading. Free text has none."
+
+msgid "سؤال را به زبان خود خریدار بنویسید، همان‌طور که در تلگرام می‌پرسد."
+msgstr "Write the question in the buyer's own words, as they would ask it on Telegram."
+
+msgid "اصل جواب را در جمله‌ی اول بنویسید. معمولاً یکی دو جمله کافی است."
+msgstr "Write the answer itself in the first sentence. One or two sentences are usually enough."
+
+msgid "ساعت به وقت تهران است."
+msgstr "Times are in Tehran time."
+
+msgid "آماده‌ی انتشار"
+msgstr "Ready to publish"
+
+msgid "سؤال‌ها"
+msgstr "Questions"
+
+msgid "برای انتشار، حداقل یک پلن «در حال فروش» لازم است."
+msgstr "To publish, at least one plan has to be “On sale”."
+
+msgid "اگر فقط نمی‌خواهید فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید. قیمت و تأمین‌کننده‌اش می‌ماند."
+msgstr "If you only want to stop selling it, switch “On sale” off on the plan's page. Its price and supplier stay."
+
+msgid "این پلن سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
+msgstr "This plan has orders, and orders have to stay in the sales history. Instead of deleting it, switch “On sale” off on the plan's page."
+
+msgid "این پلن در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
+msgstr "This plan is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, switch “On sale” off on the plan's page."
+
+msgid "این متن در بخش «پیش از خرید» صفحه‌ی محصول دیده می‌شود. اگر خالی باشد یا «موضوعیت ندارد» باشد، نمایش داده نمی‌شود."
+msgstr "Shown in the “Before you buy” section of the product page. Hidden when it is empty or says the Persian for “not applicable”."
+
+msgid "با این نام‌ها هم محصول در جستجوی سایت پیدا می‌شود. روی صفحه نمایش داده نمی‌شود."
+msgstr "The site's search finds the product by these names too. They are not shown on the page."
+
+msgid "در بخش انتخاب پلن صفحه‌ی محصول دیده می‌شود. قیمت تخفیفی فقط در بازه‌ی خودش نشان داده می‌شود."
+msgstr "Shown where a plan is chosen on the product page. The discounted price is shown only in its own period."
+
+msgid "این ردیف‌ها در جدول مشخصات صفحه‌ی محصول دیده می‌شود."
+msgstr "These rows are shown in the specifications table of the product page."
+
+msgid "مشخصه‌ای که «نمایش بالای صفحه» دارد، کنار نام محصول هم دیده می‌شود."
+msgstr "A specification marked “Key” is also shown beside the product name."
+
+msgid "بالای صفحه‌ی دسته‌بندی دیده می‌شود. نام در منوی سایت هم می‌آید."
+msgstr "Shown at the top of the category page. The name also appears in the site's menu."
+
+msgid "اگر «متن معرفی» یا «توضیح در نتایج جستجو» خالی باشد، همین متن جای آن را می‌گیرد."
+msgstr "Stands in for “Introduction” or “SEO description” when either is empty."
+
+msgid "در نتایج جستجو و پیش‌نمایش لینک دیده می‌شود."
+msgstr "Shown in search results and link previews."
+
+msgid "انتخاب تاریخ"
+msgstr "Choose date"
+
+msgid "انتخاب ساعت"
+msgstr "Choose time"
+
+msgid "تاریخ"
+msgstr "Date"
+
+msgid "پاک کردن فایل فعلی"
+msgstr "Remove the current file"
+
+msgid "تصویر فعلی"
+msgstr "Current picture"
+
+msgid "دیدن فایل"
+msgstr "View file"
+
+msgid "انتخاب فایل"
+msgstr "Choose file"
+
+msgid "فایلی انتخاب نشده"
+msgstr "No file chosen"
+
+msgid "نام در لینک پس از انتشار ثابت می‌ماند. برای تغییرش، اول محصول را پیش‌نویس کنید."
+msgstr "The slug is fixed once the product is published. To change it, set the product to draft first."
+
+msgid "از ذخیره‌ی بعدی، هر تغییر با زمان و نام کاربر اینجا می‌آید."
+msgstr "From the next save on, each change is listed here with its time and user."
+
+msgid "با ذخیره‌ی فرم حذف می‌شود."
+msgstr "will be deleted when the form is saved."
+
+msgid "لغو حذف"
+msgstr "Undo delete"
+
+msgid "اگر خالی بماند، نامحدود است."
+msgstr "If left empty, it is unlimited."
+
+msgid "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. اگر خالی بماند، حداقل ندارد."
+msgstr "The whole order's total before this code, even if the code covers only some products. If left empty, there is no minimum."
+
+msgid "اگر خالی بماند، از همین حالا شروع می‌شود."
+msgstr "If left empty, it starts now."
+
+msgid "اگر خالی بماند، پایان ندارد."
+msgstr "If left empty, it has no end."
+
+msgid "با تأیید پرداخت، سفارش به این فهرست می‌آید."
+msgstr "An order comes here once its payment is confirmed."
+
+msgid "با ثبت، اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبر واریز را می‌گیرد. این ثبت برگشت ندارد و مشخصات واریز دیگر تغییر نمی‌کند."
+msgstr "Recording tells the customer about the transfer if they have an email or a linked Telegram. It cannot be undone, and the transfer's details can no longer be changed."
+
+msgid "بازپرداخت محصول %(number)s"
+msgstr "Refund of item %(number)s"
+
+msgid "بازپرداختی در انتظار واریز نیست"
+msgstr "No refund is waiting for transfer"
+
+msgid "تمدیدی در انتظار تحویل نیست"
+msgstr "No renewal is waiting for delivery"
+
+msgid "در این متن شناسه‌ی پشتیبانی پیدا نکردیم."
+msgstr "No support identifier was found in this text."
+
+msgid "درخواست تعویضی باز نیست"
+msgstr "No replacement request is open"
+
+msgid "سفارشی در صف تحویل نیست"
+msgstr "No order is waiting for delivery"
+
+msgid "سفارشی پیدا نکردیم"
+msgstr "We found no orders"
+
+msgid "شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی."
+msgstr "An identifier is 12 Latin letters and digits, in three groups of four."
+
+msgid "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. شناسه را با این سفارش تطبیق دهید، مبلغ را واریز کنید و شماره‌ی پیگیری بانک را ثبت کنید."
+msgstr "The customer sends the card or Sheba number with the support identifier on Telegram. Match the identifier with this order, make the transfer and record the bank reference number."
+
+msgid "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. پیش از واریز، شناسه را با این سفارش تطبیق دهید."
+msgstr "The customer sends the card or Sheba number with the support identifier on Telegram. Match the identifier with this order before the transfer."
+
+msgid "مشخصات واریز"
+msgstr "Transfer details"
+
+msgid "مشخصات پرداخت"
+msgstr "Payment details"
+
+msgid "هنوز سفارشی ثبت نشده است"
+msgstr "No order has been placed yet"
+
+msgid "هیچ سفارشی منتظر اطلاعات مشتری نیست"
+msgstr "No order is waiting for the customer's information"
+
+msgid "هیچ سفارشی منتظر پرداخت نیست"
+msgstr "No order is waiting for payment"
+
+msgid "پرداخت از درگاه"
+msgstr "Payment through the gateway"
+
+msgid "پرداخت خارج از درگاه"
+msgstr "Payment outside the gateway"
+
+msgid "پرداخت سفارش %(number)s"
+msgstr "Payment of order %(number)s"
+
+msgid "پس از واریز، این مشخصات را از روی رسید بانک بنویسید."
+msgstr "After the transfer, copy these details from the bank's receipt."
+
+msgid "از %(day)s تا امروز"
+msgstr "From %(day)s to today"
+
+msgid "در تعطیلی سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد. مهلت مشتری برای فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد."
+msgstr "On a holiday no new order is taken and delivery deadlines stand still. The customer's time to send activation details still runs."
+
+msgid "%(count)s سفارش پیش از تعطیلی دیر شده"
+msgid_plural "%(count)s سفارش پیش از تعطیلی دیر شده"
+msgstr[0] "%(count)s order was late before the holiday"
+msgstr[1] "%(count)s orders were late before the holiday"
+
+msgid "پلن با قیمت فعلی ضرر می‌دهد"
+msgid_plural "پلن با قیمت فعلی ضرر می‌دهد"
+msgstr[0] "plan loses money at its current price"
+msgstr[1] "plans lose money at their current price"
+
+msgid "پلن با مشکل تأمین یا سود"
+msgid_plural "پلن با مشکل تأمین یا سود"
+msgstr[0] "plan with a supply or profit problem"
+msgstr[1] "plans with a supply or profit problem"
+
+msgid "فهرست تأمین‌کننده قدیمی است"
+msgid_plural "فهرست تأمین‌کننده قدیمی است"
+msgstr[0] "supplier list is out of date"
+msgstr[1] "supplier lists are out of date"
+
+msgid "دریافت فهرست تأمین‌کننده‌ها"
+msgstr "Receive the suppliers' lists"
+
+msgid "فهرست %(left)s تأمین‌کننده هنوز دریافت نشده است."
+msgid_plural "فهرست %(left)s تأمین‌کننده هنوز دریافت نشده است."
+msgstr[0] "The list of %(left)s supplier has not been received yet."
+msgstr[1] "The lists of %(left)s suppliers have not been received yet."
+
+msgid "از %(total)s پلن، %(left)s پلن هنوز تأمین‌کننده ندارد."
+msgid_plural "از %(total)s پلن، %(left)s پلن هنوز تأمین‌کننده ندارد."
+msgstr[0] "%(left)s of %(total)s plans still has no supplier."
+msgstr[1] "%(left)s of %(total)s plans still have no supplier."
+
+msgid "%(left)s پلن هنوز تأمین‌کننده ندارد."
+msgid_plural "%(left)s پلن هنوز تأمین‌کننده ندارد."
+msgstr[0] "%(left)s plan still has no supplier."
+msgstr[1] "%(left)s plans still have no supplier."
+
+msgid "از %(total)s اتصال، %(left)s اتصال هنوز تأیید نشده است."
+msgid_plural "از %(total)s اتصال، %(left)s اتصال هنوز تأیید نشده است."
+msgstr[0] "%(left)s of %(total)s links is not approved yet."
+msgstr[1] "%(left)s of %(total)s links are not approved yet."
+
+msgid "%(left)s اتصال هنوز تأیید نشده است."
+msgid_plural "%(left)s اتصال هنوز تأیید نشده است."
+msgstr[0] "%(left)s link is not approved yet."
+msgstr[1] "%(left)s links are not approved yet."
+
+msgid "پیش‌نویس‌های اخیر"
+msgstr "Recent drafts"
+
+msgid "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید."
+msgstr "Type an order number, a customer's mobile number, a product's name or the name of a page of the panel."
+
+msgid "جستجو در پنل"
+msgstr "Search the panel"
+
+msgid "اگر شماره عوض شود، مشتری از همه‌ی دستگاه‌ها خارج می‌شود و باید با شماره‌ی جدید وارد شود. بدون شماره، ورود ممکن نیست."
+msgstr "If the number changes, the customer is signed out everywhere and has to sign in with the new number. Without a number, signing in is not possible."
+
+msgid "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور و دسترسی هر بخش روی سرور تنظیم می‌شود."
+msgstr "This switch is not enough on its own. The password and the access to each section are set on the server."
+
+msgid "تأیید شماره‌ی موبایل"
+msgstr "Number confirmation"
+
+msgid "تأیید شده"
+msgstr "Confirmed"
+
+msgid "تأیید نشده"
+msgstr "Not confirmed"
+
+msgid "به‌جای حذف، «فعال» را در صفحه‌ی کاربر خاموش کنید تا دیگر نتواند وارد شود."
+msgstr "Instead of deleting, turn “Active” off on the user's page, so they can no longer sign in."
+
+msgid "حذف جلوی ورود دوباره را نمی‌گیرد. برای بستن راه ورود، «فعال» را در صفحه‌ی کاربر خاموش کنید."
+msgstr "Deleting does not stop them from signing in again. To stop that, turn “Active” off on the user's page."
+
+msgid "این حساب سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند."
+msgstr "This account has orders, and orders have to stay in the sales history."
+
+msgid "کارهای این حساب در سابقه‌ی فروش ثبت شده است و باید بماند."
+msgstr "What this account did is part of the sales history and has to stay."
+
+msgid "حساب همین حالا غیرفعال است و کاربر نمی‌تواند وارد شود."
+msgstr "The account is already inactive, so the user cannot sign in."
+
+msgid "سبد خرید این حساب هم حذف می‌شود."
+msgstr "The cart of this account is deleted too."
+
+msgid "کارهای این حساب‌ها در سابقه‌ی فروش ثبت شده است و باید بماند. به‌جای حذف، «فعال» را در صفحه‌ی هر کاربر خاموش کنید تا دیگر نتواند وارد شود."
+msgstr "What these accounts did is part of the sales history and has to stay. Instead of deleting, turn “Active” off on each user's page, so they can no longer sign in."
+
+msgid "%(total)s سفارش"
+msgstr "orders: %(total)s"
+
+msgid "پیام %(order)s"
+msgstr "%(order)s message"
+
+msgid "هنوز پیامی فرستاده نشده است"
+msgstr "No message has been sent yet"
+
+msgid "علت"
+msgstr "Reason"
+
+msgid "دوره"
+msgstr "Period"
+
+msgid "سفارش عوض شد و این خبر دیگر درست نبود."
+msgstr "The order changed, so this message no longer applied."
+
+msgid "ربات نمی‌تواند به این مشتری پیام بدهد."
+msgstr "The bot cannot message this customer."
+
+msgid "تلگرام پاسخ نداد."
+msgstr "Telegram did not answer."
+
+msgid "تلگرام پیام را نپذیرفت."
+msgstr "Telegram did not accept the message."
+
+msgid "سرویس ایمیل این نشانی را نپذیرفت."
+msgstr "The mail service did not accept this address."
+
+msgid "سرویس ایمیل پیام را نپذیرفت."
+msgstr "The mail service did not accept the message."
+
+msgid "ارتباط با سرویس ایمیل برقرار نشد."
+msgstr "The mail service could not be reached."
+
+msgid "اگر مشتری ایمیل داشته باشد، همین پیام با ایمیل فرستاده می‌شود."
+msgstr "If the customer has an email address, the same message goes out by email."
+
+msgid "این ایمیل به مشتری نرسید. راه تماس با او در صفحه‌ی سفارش است."
+msgstr "This email did not reach the customer. The order's page shows how to contact them."
+
+msgid "هنوز ایمیلی فرستاده نشده است"
+msgstr "No email has been sent yet"
+
+msgid "هنوز پیامکی فرستاده نشده است"
+msgstr "No SMS has been sent yet"
+
+msgid "ایمیل در حالت آزمایشی است و چیزی به مشتری نمی‌رسد."
+msgstr "Email is in test mode, so nothing reaches customers."
+
+msgid "پیامک در حالت آزمایشی است و چیزی به گوشی مشتری نمی‌رسد."
+msgstr "SMS is in test mode, so nothing reaches customers' phones."
+
+msgid "کلید SMS.ir روی سرور ثبت نشده است و پیامکی فرستاده نمی‌شود."
+msgstr "The server has no SMS.ir key, so no SMS is sent."
+
+msgid "کلید SMTP2GO روی سرور ثبت نشده است"
+msgstr "The server has no SMTP2GO key"
+
+msgid "سهمیه کم مانده"
+msgstr "Quota running low"
+
+msgid "بیشتر سهمیه‌ی ایمیل مصرف شده است."
+msgstr "Most of the email quota is used up."
+
+msgid "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است. تا آزاد شود، پیامکی فرستاده نمی‌شود."
+msgstr "The shop's daily SMS quota is used up. No SMS is sent until it frees up."
+
+msgid "شمارش پیامک‌های ۲۴ ساعت گذشته فعلاً در دسترس نیست."
+msgstr "The number of SMS sent in the last 24 hours is not available right now."
+
+msgid "هنوز شمارش SMTP2GO خوانده نشده است."
+msgstr "The SMTP2GO count has not been read yet."
+
+msgid "آخرین شمارش SMTP2GO مربوط به %(when)s است."
+msgstr "The last SMTP2GO count is from %(when)s."
+
+msgid "آخرین شمارش SMTP2GO: <bdi>%(when)s</bdi>"
+msgstr "Last SMTP2GO count: <bdi>%(when)s</bdi>"
+
+msgid "هنوز وضعیت SMS.ir خوانده نشده است."
+msgstr "The SMS.ir status has not been read yet."
+
+msgid "آخرین وضعیت SMS.ir مربوط به %(when)s است."
+msgstr "The last SMS.ir status is from %(when)s."
+
+msgid "آخرین وضعیت SMS.ir: <bdi>%(when)s</bdi>"
+msgstr "Last SMS.ir status: <bdi>%(when)s</bdi>"
+
+msgid "خوانده نمی‌شود"
+msgstr "Not read"
+
+msgid "ایمیل‌های این دوره"
+msgstr "Emails in this period"
+
+msgid "پیامک‌های این دوره"
+msgstr "SMS in this period"
+
+msgid "پیامک‌های مشکل‌دار"
+msgstr "SMS with a problem"
+
+msgid "سهمیه‌ی ۲۴ ساعته‌ی فروشگاه"
+msgstr "The shop's 24-hour quota"
+
+msgid "گزارش‌های SMS.ir"
+msgstr "SMS.ir reports"
+
+msgid "آخرین ایمیل‌ها"
+msgstr "Latest emails"
+
+msgid "آخرین پیامک‌ها"
+msgstr "Latest SMS"
+
+msgid "فقط %(shown)s ایمیل آخر را می‌بینید."
+msgstr "Only the last %(shown)s emails are shown."
+
+msgid "فقط %(shown)s پیامک آخر را می‌بینید."
+msgstr "Only the last %(shown)s SMS are shown."
+
+msgid "در این دوره ایمیلی فرستاده نشده است."
+msgstr "No email was sent in this period."
+
+msgid "در این دوره پیامکی فرستاده نشده است."
+msgstr "No SMS was sent in this period."
+
+msgid "کد ورود و کد تحویل با %(mode)s فرستاده می‌شود."
+msgstr "Sign-in and delivery codes are sent with the %(mode)s."
+
+msgid "کد ورود با %(login_mode)s و کد تحویل با %(delivery_mode)s فرستاده می‌شود."
+msgstr "Sign-in codes are sent with the %(login_mode)s, delivery codes with the %(delivery_mode)s."
+
+msgid "دلیل"
+msgstr "Reason"
+
+msgid "نظر مشتری"
+msgstr "the review"
+
+msgid "شما اجازه‌ی انتشار یا پنهان کردن نظر را ندارید."
+msgstr "You do not have permission to publish or hide reviews."
+
+msgid "شما فقط اجازه‌ی مشاهده‌ی این صفحه را دارید."
+msgstr "You can only view this page."
+
+msgctxt "yes or no"
+msgid "ندارد"
+msgstr "No"
+
+msgid "%(shown)s کاربر حذف شود؟"
+msgid_plural "%(shown)s کاربر حذف شوند؟"
+msgstr[0] "Delete %(shown)s user?"
+msgstr[1] "Delete %(shown)s users?"
+
+msgid "%(shown)s پیام"
+msgid_plural "%(shown)s پیام"
+msgstr[0] "%(shown)s message"
+msgstr[1] "%(shown)s messages"
+
+msgid "%(late)s پیام دیر شده است"
+msgid_plural "%(late)s پیام دیر شده است"
+msgstr[0] "%(late)s message is late"
+msgstr[1] "%(late)s messages are late"
+
+msgid "فهرست %(supplier)s در صف به‌روزرسانی است."
+msgstr "The list of %(supplier)s is waiting for its refresh."
+
+msgid "درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد."
+msgstr "Refresh requested. Suppliers in the queue: %(count)s."
+
+msgid "تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد."
+msgstr "Retry requested. Suppliers in the queue: %(count)s."
+
+msgid "درخواست به‌روزرسانی ثبت شد."
+msgstr "Refresh requested."
+
+msgid "Gemini و Veo"
+msgstr "Gemini and Veo"
+
+msgid "اعتبار و API"
+msgstr "Credit and API"
+
+msgid "ویدیو، تصویر و صدا"
+msgstr "Video, images and sound"
+
+msgid "برنامه‌نویسی و آموزش"
+msgstr "Programming and learning"
+
+msgid "فیلم و موسیقی"
+msgstr "Films and music"
+
+msgid "درخواست به‌روزرسانی در صف ماند، چون کارهای خودکار فروشگاه متوقف است."
+msgstr "The refresh is waiting in the queue, because the shop's automatic work has stopped."
+
+msgid "سفارش‌ها و پیام‌ها"
+msgstr "Orders and messages"
+
+msgid "پیام‌های سفارش، لغو سفارش‌های پرداخت‌نشده، کد ورود در تلگرام"
+msgstr "Order messages, cancelling unpaid orders, sign-in codes in Telegram"
+
+msgid "قیمت و موجودی پیشنهادها، بررسی خودکار پلن‌ها"
+msgstr "Prices and stock of offers, automatic check of plans"
+
+msgid "به‌روزرسانی تأمین‌کننده‌ها متوقف است"
+msgstr "Supplier refreshes have stopped"
+
+msgid "قیمت و موجودی پیشنهادها قدیمی می‌ماند"
+msgstr "Prices and stock of offers stay out of date"
+
+msgid "کارهای خودکار فروشگاه متوقف است"
+msgstr "The shop's automatic work has stopped"
+
+msgid "پیام‌های سفارش، لغو سفارش‌های پرداخت‌نشده و به‌روزرسانی تأمین‌کننده‌ها"
+msgstr "Order messages, cancelling unpaid orders and supplier refreshes"
+
+msgid "پیام‌های سفارش و لغو سفارش‌های پرداخت‌نشده"
+msgstr "Order messages and cancelling unpaid orders"
+
+msgid "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد"
+msgstr "The automatic cancellation of unpaid orders is failing"
+
+msgid "راه‌اندازی"
+msgstr "Start it"
+
+msgid "مشاهده‌ی همه‌ی %(count)s پیشنهاد"
+msgstr "See all %(count)s offers"
+
+msgid "کارهای خودکار فروشگاه متوقف است."
+msgstr "The shop's automatic work has stopped."
+
+msgid "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد."
+msgstr "The automatic cancellation of unpaid orders is failing."
+
+msgid "به مدیر فروشگاه خبر بدهید."
+msgstr "Let the shop manager know."
+
+msgid "بیش از ۳ دقیقه است که انجام نشده و موجودی این سفارش‌ها آزاد نمی‌شود. خطای آن در گزارش خطاهای سرور است."
+msgstr "It has not run for more than 3 minutes, so the stock of these orders is not released. The error is in the server's error log."
+
+msgid "هنوز انجام نشده است"
+msgstr "not run yet"
+
+msgid "%(count)s سفارش پس از مهلت پرداخت باز مانده است."
+msgid_plural "%(count)s سفارش پس از مهلت پرداخت باز مانده است."
+msgstr[0] "%(count)s order is still open after its payment deadline."
+msgstr[1] "%(count)s orders are still open after their payment deadline."
+
+msgid "دسته‌بندی پیشنهادها"
+msgstr "Offer groups"
+
+msgid "به‌روزرسانی تأمین‌کننده‌ها متوقف است."
+msgstr "Supplier refreshes have stopped."
+
+msgid "کارهای خودکار فروشگاه"
+msgstr "The shop's automatic work"
+
+msgid "روشن"
+msgstr "On"
+
+msgid "هنوز فعالیتی ثبت نشده است"
+msgstr "No activity recorded yet"
+
+msgid "آخرین فعالیت: %(when)s"
+msgstr "Last activity: %(when)s"
+
+msgid "روی سرور اصلی، سرویس <bdi dir=\"ltr\">%(service)s</bdi> را روشن کنید."
+msgstr "On the live server, start the <bdi dir=\"ltr\">%(service)s</bdi> service."
+
+msgid "%(number)s روز"
+msgid_plural "%(number)s روز"
+msgstr[0] "%(number)s day"
+msgstr[1] "%(number)s days"
+
+msgid "%(number)s ماه"
+msgid_plural "%(number)s ماه"
+msgstr[0] "%(number)s month"
+msgstr[1] "%(number)s months"
+
+msgid "%(number)s سال"
+msgid_plural "%(number)s سال"
+msgstr[0] "%(number)s year"
+msgstr[1] "%(number)s years"
+
+msgid "و %(count)s سفارش دیگر"
+msgstr "and %(count)s more"
+
+msgid "مشاهده‌ی صفحه‌ی کاربر"
+msgstr "Open the user's page"
+
+msgid "مشاهده‌ی صفحه‌ی پلن"
+msgstr "Open the plan's page"
+
+msgid "مشاهده‌ی صفحه‌ی کد"
+msgstr "Open the code's page"
+
+msgid "این کاربر رمز عبور دارد. با تغییر شماره، از دستگاه‌هایش خارج نمی‌شود و ورود بعدی با شماره‌ی جدید است. بدون شماره، ورود ممکن نیست."
+msgstr "This user has a password. A new number does not sign them out of their devices, and their next sign-in uses the new number. Without a number they cannot sign in."
+
+msgid "%(count)s فهرست از قبل در صف به‌روزرسانی است."
+msgstr "Lists already waiting for a refresh: %(count)s."
+
+msgid "فهرست %(supplier)s در صف ماند، چون به‌روزرسانی تأمین‌کننده‌ها متوقف است."
+msgstr "The list of %(supplier)s is waiting in the queue, because supplier refreshes have stopped."
+
+msgid "این فهرست از قبل در صف به‌روزرسانی است."
+msgstr "This list is already waiting for its refresh."
+
+msgid "اجتماعی و اداری"
+msgstr "Social and office"
+
+msgid "فهرست قدیمی"
+msgstr "Old list"
+
+msgid "مشتری دیگر نمی‌تواند این کد را وارد کند."
+msgstr "Customers can no longer enter this code."
+
+msgid "اگر فقط می‌خواهید فعلاً کار نکند، «فعال» را در صفحه‌ی کد خاموش کنید."
+msgstr "If you only want it to stop for now, switch off “Active” on the code's page."
+
+msgid "تا کارهای خودکار فروشگاه روشن نشود، این سفارش لغو نمی‌شود و موجودی آن آزاد نمی‌شود."
+msgstr "Until the shop's automatic work is on again, this order is not cancelled and its stock is not released."
+
+msgid "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد. تا درست نشود، این سفارش لغو نمی‌شود و موجودی آن آزاد نمی‌شود. خطای آن در گزارش خطاهای سرور است."
+msgstr "The automatic cancellation of unpaid orders is failing. Until it is fixed, this order is not cancelled and its stock is not released. The error is in the server's error log."
+
+msgid "راهنمای روشن کردن"
+msgstr "How to turn it on"
+
+msgid "این‌ها را از انتخاب بردارید و بقیه را دوباره حذف کنید."
+msgstr "Take these out of the selection and delete the others again."
+
+msgid "بخش‌ها از کدام محصول کپی شود؟"
+msgstr "Which product should the sections be copied from?"
+
+msgid "بررسی خودکار متوقف است"
+msgstr "The automatic check has stopped"
+
+msgid "تا روشن نشود، سفارش‌های پرداخت‌نشده لغو نمی‌شود، موجودی‌شان آزاد نمی‌شود و پیام‌های سفارش فرستاده نمی‌شود."
+msgstr "Until it is on again, unpaid orders are not cancelled, their stock is not released and order messages are not sent."
+
+msgid "تا روشن نشود، پیام‌های سفارش فرستاده نمی‌شود و سفارش‌های پرداخت‌نشده لغو نمی‌شود."
+msgstr "Until it is on again, order messages are not sent and unpaid orders are not cancelled."
+
+msgid "%(count)s پیشنهاد موجود"
+msgstr "%(count)s offers in stock"
+
+msgid "درخواست‌های به‌روزرسانی در صف می‌ماند و بعد از روشن شدن برنامه انجام می‌شود."
+msgstr "Refresh requests stay in the queue and run once the program is on again."
+
+msgid "مشاهده‌ی فایل"
+msgstr "View the file"
+
+msgid "سایت و اطلاعاتش سالم است. هر بخش زیر برنامه‌ی جداگانه‌ای دارد که باید همیشه کنار سایت روشن باشد. بعد از روشن شدن، کارهای مانده هم انجام می‌شود."
+msgstr "The site and its data are fine. Each part below has its own program, which must always be on beside the site. Once it is on again, the waiting work is done too."
+
+msgid "ارتباط با Redis برقرار نیست. تا وصل نشود، هیچ‌کدام از کارهای زیر انجام نمی‌شود."
+msgstr "Redis cannot be reached. Until it can, none of the work below is done."
+
+msgid "برای روشن کردن، این فرمان را در یک پنجره‌ی جداگانه‌ی ترمینال و در پوشه‌ی پروژه اجرا کنید و پنجره را باز نگه دارید:"
+msgstr "To turn it on, run this command in a terminal window of its own, in the project folder, and keep the window open:"
+
+msgid "مشتری حساب تلگرامش را عوض کرده یا اتصالش را قطع کرده است."
+msgstr "The customer changed or disconnected their Telegram account."
+
+msgid "اگر خالی بماند، نامحدود است. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شود، آن استفاده آزاد می‌شود."
+msgstr "If left empty, uses are unlimited. Each order counts as one use. If the order is cancelled before payment, or every discounted product in it is cancelled before delivery, that use is released."
+
+msgid "مشاهده در پیش‌نمایش"
+msgstr "Show in preview"
