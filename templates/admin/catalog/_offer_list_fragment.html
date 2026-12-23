@@ -1,4 +1,7 @@
 {% comment %}A filtered list for the script: the results, and the parts of the page that count or link by them.{% endcomment %}
 {% include "admin/catalog/_offer_results.html" %}
-<template data-swap="supplier-section"><select>{% include "admin/catalog/_offer_section_options.html" %}</select></template>
+{% if options.currency %}
+  <template data-swap="supplier-min-usd-error">{% include "admin/catalog/_offer_price_error.html" with bound="min" message=errors.min_usd only %}</template>
+  <template data-swap="supplier-max-usd-error">{% include "admin/catalog/_offer_price_error.html" with bound="max" message=errors.max_usd only %}</template>
+{% endif %}
 {% if plan_bar %}<template data-swap="supply-plan-bar">{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}</template>{% endif %}

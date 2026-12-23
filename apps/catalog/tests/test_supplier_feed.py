@@ -1893,10 +1893,9 @@ class TestSupplierPanelView:
         assert resp.status_code == 200
         assert resp.context["filters"]["q"] == "all"
         assert resp.context["matched_count"] == 1
-        # The search stays in the box beside the sections, and the way back to it keeps it too.
+        # The search stays in the box, and the way back to it keeps it too.
         body = resp.content.decode()
         assert 'name="q" value="all"' in body
-        assert 'value="chatgpt"' in body
         assert quote(f"{url}?q=all", safe="") in body
 
     def test_directory_add_edit_avatar_and_non_primary_cannot_call_primary_api(
@@ -2481,7 +2480,7 @@ class TestMultiSupplierPanelViews:
         ids_p2 = {it["product_id"] for it in p2.context["offers"]}
         assert ids_p1.isdisjoint(ids_p2)
         assert len(ids_p1 | ids_p2) == 65
-        assert "تأییدنشده (خطای آخرین به‌روزرسانی)" in p1.content.decode()
+        assert "خطای دریافت" in p1.content.decode()
 
 
 class TestExpandedCategoriesAndMigration:

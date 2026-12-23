@@ -32,27 +32,18 @@ document.addEventListener('DOMContentLoaded', () => {
     return parse(await response.text());
   };
 
-  // The parts outside the swapped one that count or link by it: the sections' numbers, the
-  // row's button, the plan being supplied. A list of options keeps its box, so its focus stays.
+  // The parts outside the swapped one that link by it: the row's button, the plan being supplied.
   const applySwaps = (page) => {
     for (const template of page.querySelectorAll('template[data-swap]')) {
       const target = document.getElementById(template.dataset.swap);
       const fresh = template.content.firstElementChild;
       if (!target || !fresh) continue;
-      if (target.tagName === 'SELECT') {
-        const chosen = target.value;
-        target.replaceChildren(...fresh.children);
-        target.value = chosen;
-      } else {
-        // A reload that only refreshed this part must not drop the keyboard's place in it.
-        const held = target.contains(document.activeElement);
-        target.replaceWith(fresh);
-        markOpeners(fresh.parentElement);
-        if (held) {
-          fresh
-            .querySelector('[data-offer-open], a[href], button')
-            ?.focus({ preventScroll: true });
-        }
+      // A reload that only refreshed this part must not drop the keyboard's place in it.
+      const held = target.contains(document.activeElement);
+      target.replaceWith(fresh);
+      markOpeners(fresh.parentElement);
+      if (held) {
+        fresh.querySelector('[data-offer-open], a[href], button')?.focus({ preventScroll: true });
       }
     }
   };
@@ -90,7 +81,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const params = new URL(url, window.location.href).searchParams;
     sortChosen = params.has('sort');
     for (const field of form.elements) {
-      if (!field.name || field.type === 'hidden') continue;
+      // The section is chosen on its board, and the form only carries it.
+      if (!field.name || (field.type === 'hidden' && field.name !== 'section')) continue;
       if (field.type === 'checkbox') {
         field.checked = params.getAll(field.name).includes(field.value);
       } else if (field.tagName === 'SELECT') {
@@ -100,7 +92,24 @@ document.addEventListener('DOMContentLoaded', () => {
         field.value = params.get(field.name) || '';
       }
     }
+    showClear();
     document.dispatchEvent(new CustomEvent('supply:filters'));
+  };
+
+  // The button at the end of the search is there while something can be cleared.
+  const searchBox = form?.elements.q;
+  const clearSearch = form?.querySelector('[data-offer-search-clear]');
+  const showClear = () => {
+    if (clearSearch) clearSearch.hidden = !searchBox.value;
+  };
+
+  // The message of a price that cannot be read arrives with the list; its box says so too.
+  const markPrices = () => {
+    for (const message of form.querySelectorAll('[data-price-filter-error]')) {
+      const box = form.querySelector(`[aria-describedby="${message.id}"]`);
+      if (message.hidden) box.removeAttribute('aria-invalid');
+      else box.setAttribute('aria-invalid', 'true');
+    }
   };
 
   // The button that closes the open filters says how many offers they leave.
@@ -136,6 +145,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (note.getBoundingClientRect().top < coveredTop()) note.scrollIntoView({ block: 'center' });
   };
 
+  // The rate and the refresh lead back here too, to the list as it is now.
+  const nameList = (url) => {
+    shownAddress = pageAddress();
+    for (const field of root.querySelectorAll('input[data-list-url]')) field.value = url;
+  };
+
   const loadResults = async (url, { push = false } = {}) => {
     window.clearTimeout(searchTimer);
     if (listRequest) listRequest.abort();
@@ -157,7 +172,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (form.elements.sort) form.elements.sort.value = next.dataset.sort;
       current.replaceWith(next);
+      sectionsOpen = openSections().join(' ');
       applySwaps(page);
+      markPrices();
       nameCount(next);
       // A region that arrives with its text is not read out; one that was there and changes is.
       const announcement = root.querySelector('[data-offer-announce]');
@@ -165,11 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
         announcement.textContent = next.querySelector('[data-offer-count]')?.textContent.trim() || '';
       }
       window.history[push ? 'pushState' : 'replaceState'](null, '', url);
-      shownAddress = pageAddress();
-      // The rate and the refresh lead back here too, to the list as it is filtered now.
-      for (const field of root.querySelectorAll('input[data-list-url]')) {
-        field.value = next.dataset.listUrl;
-      }
+      nameList(next.dataset.listUrl);
       announceSwap(next);
       return next;
     } catch (error) {
@@ -185,8 +198,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   if (form) {
-    const submitButton = form.querySelector('[data-offer-submit]');
-    if (submitButton) submitButton.hidden = true;
+    showClear();
+    clearSearch.addEventListener('click', () => {
+      searchBox.value = '';
+      showClear();
+      searchBox.focus();
+      loadResults(formUrl());
+    });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (event.submitter && event.submitter === showButton) {
@@ -199,7 +217,8 @@ document.addEventListener('DOMContentLoaded', () => {
       loadResults(formUrl());
     });
     form.addEventListener('input', (event) => {
-      if (event.target.type !== 'search' || event.target.name !== 'q') return;
+      if (event.target !== searchBox) return;
+      showClear();
       window.clearTimeout(searchTimer);
       searchTimer = window.setTimeout(() => loadResults(formUrl()), SEARCH_DELAY_MS);
     });
@@ -216,6 +235,66 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('popstate', () => {
     if (pageAddress() !== shownAddress) window.location.reload();
   });
+
+  /* The sections of one supplier's page, which open and close where they stand */
+
+  const openSections = () =>
+    [...root.querySelectorAll('[data-offer-group][open]')].map((group) => group.dataset.offerGroup);
+  let sectionsOpen = openSections().join(' ');
+
+  // A closed section arrives without its rows. Until they are here, and if they never come, its
+  // link to all of them stands in their place.
+  const loadSection = async (group) => {
+    const url = group.dataset.offerRows;
+    if (!url || group.getAttribute('aria-busy') === 'true') return;
+    busy(group, true);
+    try {
+      const page = await fetchFragment(url);
+      const key = group.dataset.offerGroup;
+      const [, ...rows] = page.querySelector(`[data-offer-group="${key}"]`).children;
+      group.replaceChildren(group.firstElementChild, ...rows);
+      delete group.dataset.offerRows;
+      announceSwap(group);
+    } catch (error) {
+      if (error.movedOn) window.location.assign(url);
+    } finally {
+      busy(group, false);
+    }
+  };
+
+  root.addEventListener(
+    'toggle',
+    (event) => {
+      const group = event.target;
+      if (!group.matches('[data-offer-group]')) return;
+      const open = openSections();
+      // The browser also says so of a section that arrived open.
+      if (open.join(' ') === sectionsOpen) return;
+      sectionsOpen = open.join(' ');
+      const address = new URL(window.location.href);
+      address.hash = '';
+      address.searchParams.delete('open');
+      for (const key of open.length ? open : ['']) address.searchParams.append('open', key);
+      window.history.replaceState(null, '', address);
+      nameList(pageAddress());
+      if (group.open) loadSection(group);
+      // The line that was pressed goes back over the closed section.
+      else if (group.getBoundingClientRect().top < coveredTop()) group.scrollIntoView();
+    },
+    true,
+  );
+
+  // On a phone the sections are one line that scrolls sideways, and the chosen one can be
+  // outside it.
+  const showChosenSection = () => {
+    const board = root.querySelector('.offer-sections ul');
+    const chosen = board?.querySelector('[aria-current]');
+    if (!chosen || board.scrollWidth <= board.clientWidth) return;
+    const cell = chosen.getBoundingClientRect();
+    const line = board.getBoundingClientRect();
+    board.scrollLeft += cell.left + cell.width / 2 - (line.left + line.width / 2);
+  };
+  showChosenSection();
 
   /* The way back to a row */
 
@@ -277,10 +356,11 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const opener of openers(offer)) opener.setAttribute('aria-expanded', String(open));
   };
 
-  // What stays on top of the page while it scrolls: the plan being supplied.
+  // What stays on top of the page while it scrolls: the plan being supplied, or the line of a
+  // section.
   const coveredTop = () => {
     const bar = document.querySelector('[data-plan-bar-line]') || root.querySelector('.plan-bar');
-    if (!bar) return 0;
+    if (!bar) return root.querySelector('.offer-group__line')?.offsetHeight || 0;
     const line = bar.getClientRects().length ? bar : bar.closest('.plan-bar');
     return Math.max(0, line.getBoundingClientRect().bottom);
   };
@@ -289,11 +369,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const closePanel = (offer, from = null) => {
     showPanel(offer, false);
     (from || openers(offer)[0])?.focus({ preventScroll: true });
-    if (offer.getBoundingClientRect().top < 0) offer.scrollIntoView({ block: 'start' });
+    if (offer.getBoundingClientRect().top < coveredTop()) offer.scrollIntoView({ block: 'start' });
   };
 
   const nextOffer = (offer) => {
-    const offers = [...root.querySelectorAll('[data-offer]')];
+    const offers = [...root.querySelectorAll('[data-offer]')].filter(
+      (row) => !row.closest('details:not([open])'),
+    );
     return offers[offers.indexOf(offer) + 1] || null;
   };
 
@@ -405,15 +487,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
   root.addEventListener('click', (event) => {
     if (!plainClick(event)) return;
-    const nav = event.target.closest('a[data-offer-nav]');
+    const nav = event.target.closest('a[data-offer-nav], .list-pages a');
     if (nav) {
       event.preventDefault();
-      syncForm(nav.href);
-      loadResults(nav.href, { push: Boolean(nav.rel) }).then((results) => {
-        if (!results) return;
-        if (nav.rel) results.scrollIntoView({ block: 'start' });
-        results.focus({ preventScroll: true });
-      });
+      // A section keeps what is in the form now, a search still being typed included.
+      const { offerSection } = nav.dataset;
+      const isSection = offerSection !== undefined;
+      if (isSection) form.elements.section.value = offerSection;
+      else syncForm(nav.href);
+      // Another section or another page is a step of its own for the browser's Back.
+      const push = isSection || Boolean(nav.rel || nav.closest('.list-pages'));
+      loadResults(isSection ? formUrl() : nav.href, { push }).then(
+        (results) => {
+          if (!results) return;
+          if (results.getBoundingClientRect().top < coveredTop()) {
+            results.scrollIntoView({ block: 'start' });
+          }
+          results.focus({ preventScroll: true });
+          showChosenSection();
+        },
+      );
       return;
     }
     const swap = event.target.closest('a[data-offer-swap]');

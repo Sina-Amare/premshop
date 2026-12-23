@@ -1,59 +1,70 @@
-{% load i18n fa %}
+{% load i18n fa panel_lists %}
 <section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" data-count-display="{{ matched_count|panel_count }}" aria-label='{% translate "نتایج" %}'>
-  <div class="offer-results__bar">
-    <p class="offer-results__count" data-offer-count>
-      {% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% else %}{% blocktranslate count number=matched_count with shown=matched_count|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}{% endif %}
-    </p>
-    {% if chips %}
-      <ul class="offer-chips" aria-label='{% translate "فیلترهای فعال" %}'>
-        {% for chip in chips %}
-          <li><a href="{{ chip.href }}" class="offer-chip" data-offer-nav><span class="sr-only">{% translate "حذف فیلتر" %}</span> <span dir="auto">{{ chip.label }}</span> <span class="material-symbols-outlined" aria-hidden="true">close</span></a></li>
-        {% endfor %}
-        {% if chips|length > 1 %}<li><a href="{{ clear_url }}" class="offer-chip offer-chip--clear" data-offer-nav>{% translate "پاک کردن همه" %}</a></li>{% endif %}
-      </ul>
-    {% endif %}
-  </div>
+  {% if sections|length > 2 or filters.section != "all" %}{% include "admin/catalog/_offer_sections.html" %}{% endif %}
+  {% if not errors %}
+    <div class="offer-results__bar{% if not narrowed and not folds %} sr-only{% endif %}">
+      <p class="offer-results__count" data-offer-count>{% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% elif folds %}{% blocktranslate with offers=matched_count|panel_count sections=groups|length|panel_digits %}{{ offers }} پیشنهاد در {{ sections }} بخش{% endblocktranslate %}{% else %}{% blocktranslate count number=matched_count with shown=matched_count|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}{% endif %}</p>
+      {% if chips %}
+        <ul class="offer-chips" aria-label='{% translate "فیلترهای فعال" %}'>
+          {% for chip in chips %}
+            <li><a href="{{ chip.href }}" class="offer-chip" data-offer-nav><span class="sr-only">{% translate "حذف فیلتر" %}</span> <span dir="auto">{{ chip.label }}</span> <span class="material-symbols-outlined" aria-hidden="true">close</span></a></li>
+          {% endfor %}
+          {% if chips|length > 1 %}<li><a href="{{ clear_url }}" class="offer-chip offer-chip--clear" data-offer-nav>{% translate "پاک کردن همه" %}</a></li>{% endif %}
+        </ul>
+      {% endif %}
+      {% if folds %}
+        <p class="offer-results__folds">
+          <a href="{{ folds.open_url }}" data-offer-nav>{% translate "باز کردن همه‌ی بخش‌ها" %}</a>
+          <a href="{{ folds.close_url }}" data-offer-nav>{% translate "بستن همه‌ی بخش‌ها" %}</a>
+        </p>
+      {% endif %}
+    </div>
+  {% endif %}
 
   {% if errors %}
-    <div id="supplier-price-error" role="alert" class="supplier-notice" data-panel-notice="error" data-price-filter-error>
-      {% include "admin/notice_cue.html" with tone="error" only %}
-      <p class="panel-notice__body">{% for message in errors.values %}{{ message }} {% endfor %}</p>
+    <div class="supply-empty">
+      <h2>{% translate "مبلغ فیلتر قیمت درست نیست" %}</h2>
+      <p>{% translate "مبلغ را در «فیلترهای بیشتر» اصلاح یا پاک کنید تا پیشنهادها دیده شود." %}</p>
+      <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}" data-offer-nav>{% translate "پاک کردن جستجو و فیلترها" %}</a>
     </div>
-  {% elif offers %}
-    {% if groups %}
+  {% elif matched_count %}
+    <div class="offer-list">
       {% for group in groups %}
-        <section class="offer-list" aria-labelledby="offer-section-{{ group.key }}">
-          <h2 class="offer-list__title" id="offer-section-{{ group.key }}">{{ group.label }} <span>{{ group.count|panel_count }}</span></h2>
-          {% for offer in group.offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
-        </section>
-      {% endfor %}
-    {% else %}
-      <h2 class="sr-only">{% translate "نتایج" %}</h2>
-      <div class="offer-list">
+        {% if folds %}
+          <details class="offer-group" id="offer-section-{{ group.key }}" data-offer-group="{{ group.key }}"{% if group.rows_url %} data-offer-rows="{{ group.rows_url }}"{% endif %}{% if group.is_open %} open{% endif %}>
+            <summary class="offer-group__line">{% include "admin/catalog/_offer_group_line.html" %}</summary>
+            {% include "admin/catalog/_offer_group_rows.html" %}
+          </details>
+        {% else %}
+          <section class="offer-group" aria-labelledby="offer-group-{{ group.key }}">
+            <div class="offer-group__line">{% include "admin/catalog/_offer_group_line.html" %}</div>
+            {% include "admin/catalog/_offer_group_rows.html" %}
+          </section>
+        {% endif %}
+      {% empty %}
+        <h2 class="sr-only">{% translate "نتایج" %}</h2>
         {% for offer in offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
-      </div>
-    {% endif %}
-    {% if page_obj.has_other_pages %}
-      <nav class="supplier-pagination" aria-label='{% translate "صفحه‌بندی نتایج" %}'>
-        {% if page_obj.has_previous %}
-          <a class="supplier-link-btn" rel="prev" data-offer-nav href="{{ page_base }}{{ page_obj.previous_page_number }}">{% translate "صفحه‌ی قبلی" %}</a>
-        {% endif %}
-        <span class="supplier-page-indicator">{% blocktranslate with cur=page_obj.number|panel_digits total=page_obj.paginator.num_pages|panel_digits %}صفحه‌ی {{ cur }} از {{ total }}{% endblocktranslate %}</span>
-        {% if page_obj.has_next %}
-          <a class="supplier-link-btn" rel="next" data-offer-nav href="{{ page_base }}{{ page_obj.next_page_number }}">{% translate "صفحه‌ی بعدی" %}</a>
-        {% endif %}
-      </nav>
-    {% endif %}
+      {% endfor %}
+      {% if page_obj.has_other_pages %}
+        {% page_pager page_obj as pager %}
+        {% translate "پیشنهادها" as pages_of %}
+        <div class="list-bar">{% include "admin/includes/list_pages.html" with name=pages_of %}</div>
+      {% endif %}
+    </div>
   {% else %}
     <div class="supply-empty">
       {% if plan %}
-        <p>{% blocktranslate with name=plan.product.name %}پیشنهادی برای <bdi>{{ name }}</bdi> پیدا نکردیم. نام دیگری را جستجو کنید.{% endblocktranslate %}</p>
+        <h2>{% translate "پیشنهادی برای این پلن پیدا نکردیم" %}</h2>
+        <p>{% translate "نام دیگری را جستجو کنید یا همه‌ی پیشنهادها را ببینید." %}</p>
+        <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}" data-offer-nav>{% translate "مشاهده‌ی همه‌ی پیشنهادها" %}</a>
       {% elif narrowed %}
-        <p>{% translate "پیشنهادی با این فیلترها پیدا نکردیم." %}</p>
+        <h2>{% translate "پیشنهادی پیدا نکردیم" %}</h2>
+        <p>{% if filters.q %}{% translate "نام کوتاه‌تر یا انگلیسی محصول را هم امتحان کنید." %}{% else %}{% translate "فیلترها را تغییر دهید یا پاک کنید." %}{% endif %}</p>
+        <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}" data-offer-nav>{% translate "پاک کردن جستجو و فیلترها" %}</a>
       {% else %}
-        <p>{% translate "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است. بعد از به‌روزرسانی، پیشنهادها اینجا دیده می‌شود." %}</p>
+        <h2>{% translate "هنوز پیشنهادی دریافت نشده است" %}</h2>
+        <p>{% translate "بعد از به‌روزرسانی تأمین‌کننده‌ها، پیشنهادها اینجا دیده می‌شود." %}</p>
       {% endif %}
-      {% if chips %}<a class="supplier-link-btn" href="{{ clear_url }}" data-offer-nav>{% if plan %}{% translate "مشاهده‌ی همه‌ی پیشنهادها" %}{% else %}{% translate "پاک کردن فیلترها" %}{% endif %}</a>{% endif %}
     </div>
   {% endif %}
 </section>

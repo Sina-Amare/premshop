@@ -8,7 +8,9 @@ addresses with the ``X-Panel-Fragment`` header and swaps the parts that changed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
+from itertools import groupby
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -19,6 +21,7 @@ from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllow
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.timesince import timesince
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
@@ -30,6 +33,14 @@ from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, safe_panel_path, with_return_to
 
 PAGE_SIZE = 60
+# What each section shows of itself while the list is divided by section.
+SECTION_ROWS = 5
+# Which sections stand open on one supplier's page: their keys, «all», or empty for none.
+OPEN_PARAM = "open"
+# So few offers are read sooner than their sections are opened one by one.
+OPEN_AT_ONCE = 24
+# The most rows such a page has at once, shared by the sections that stand open.
+OPEN_ROWS = 240
 FRAGMENT_HEADER = "X-Panel-Fragment"
 
 LINK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
@@ -281,6 +292,9 @@ def _chips(
     for key, value in filters.values.items():
         if key == "sort" or value == filters.defaults.get(key, "") or key in filters.errors:
             continue
+        if key == "section" and value in supplier_feed.SECTION_LABELS:
+            # Its cell in the board of sections is marked, and «همه» beside it drops it.
+            continue
         if key == "fresh":
             label = gettext("فقط موجود و به‌روز")
         else:
@@ -372,23 +386,100 @@ def _action_context(
     }
 
 
-def _section_groups(
-    offers: list[dict[str, Any]], section_counts: dict[str, int]
+def _section_url(base_url: str, filters: OfferFilters, key: str) -> str:
+    pairs = filters.params(without="section")
+    return _url(base_url, pairs if key == "all" else [*pairs, ("section", key)])
+
+
+def _section_board(
+    base_url: str, filters: OfferFilters, section_counts: dict[str, int]
 ) -> list[dict[str, Any]]:
-    """Consecutive offers under their section's name, for a supplier's own page."""
-    groups: list[dict[str, Any]] = []
+    """Every section that has an offer among these filters, with its count and its address."""
+    chosen = filters.values["section"]
+    cells = [
+        {
+            "key": "all",
+            "label": _("همه"),
+            "icon": "apps",
+            "count": sum(section_counts.values()),
+        },
+        *(
+            {
+                "key": key,
+                "label": label,
+                **supplier_feed.section_picture(key),
+                "count": section_counts.get(key, 0),
+            }
+            for key, label in supplier_feed.SECTION_LABELS.items()
+            if section_counts.get(key, 0) or key == chosen
+        ),
+    ]
+    return [
+        {
+            **cell,
+            "href": _section_url(base_url, filters, cell["key"]),
+            "active": cell["key"] == chosen,
+        }
+        for cell in cells
+    ]
+
+
+def _in_order(section_counts: dict[str, int]) -> list[str]:
+    order = supplier_feed.SECTION_ORDER
+    return sorted(section_counts, key=lambda key: order.get(key, len(order)))
+
+
+def _section_groups(
+    offers: list[dict[str, Any]],
+    section_counts: dict[str, int],
+    stock: dict[str, dict[str, Any]],
+    *,
+    base_url: str,
+    filters: OfferFilters,
+) -> list[dict[str, Any]]:
+    """Every section among these offers, the ones without a name of their own last, with the
+    offers this page shows of it and the way to the rest."""
+    shown: dict[str, list[dict[str, Any]]] = {}
     for offer in offers:
-        if not groups or groups[-1]["key"] != offer["section_key"]:
-            groups.append(
-                {
-                    "key": offer["section_key"],
-                    "label": offer["section_label"],
-                    "count": section_counts.get(offer["section_key"], 0),
-                    "offers": [],
-                }
-            )
-        groups[-1]["offers"].append(offer)
+        shown.setdefault(offer["section_key"], []).append(offer)
+    groups = []
+    for key in _in_order(section_counts):
+        # A refresh can take a section's last offer away between the two counts.
+        now_sold = stock.get(key, {})
+        lowest = now_sold.get("lowest_usd")
+        price = (
+            supplier_feed.format_usd_display(supplier_feed._trim_decimal_str(lowest))
+            if lowest is not None
+            else ""
+        )
+        groups.append(
+            {
+                "key": key,
+                "label": supplier_feed.section_label_for(key),
+                **supplier_feed.section_picture(key),
+                "count": section_counts[key],
+                "in_stock": now_sold.get("in_stock", 0),
+                "available": now_sold.get("available", 0),
+                # Isolated, so a price keeps its own order inside a Persian sentence.
+                "lowest": f"\u2066{price}\u2069" if price else "",
+                "href": _section_url(base_url, filters, key),
+                "offers": shown.get(key, []),
+                "is_cut": section_counts[key] > len(shown.get(key, [])),
+            }
+        )
     return groups
+
+
+def _closeness_groups(offers: list[dict[str, Any]], plan: Plan) -> list[dict[str, Any]]:
+    """The offers found for a plan, which come closest first, under how close they are."""
+    # The ranks of `plan_matching.closeness_to`: the whole name with its three steps of length,
+    # then everything whose name is only close.
+    same_name = (_("هم‌نام و هم‌مدت"), _("مدت نامشخص"), _("مدت دیگر"))
+    labels = (*(same_name if plan.duration_days else (_("هم‌نام"),) * 3), _("نام دیگر"))
+    return [
+        {"key": f"closeness-{step}", "label": labels[step], "offers": list(members)}
+        for step, members in groupby(offers, key=lambda offer: min(offer["closeness"], 3))
+    ]
 
 
 def build_offer_list(
@@ -404,7 +495,9 @@ def build_offer_list(
     """The toolbar's choices and one page of offers, the same on both offer pages."""
     now = timezone.now()
     values = filters.values
-    grouped = supplier is not None
+    # One list of 4,000 offers opens with whichever section sells the most, so until one section
+    # is asked for the list is divided by them. What is found for a plan stays closest first.
+    divided = values["section"] == "all" and filters.plan is None
     section_counts: dict[str, int] = {}
     if filters.errors:
         offers_qs: Any = SupplierItem.objects.none()
@@ -422,53 +515,110 @@ def build_offer_list(
             fresh_only=values.get("fresh") == "1",
             linked=values["linked"],
             sort=values["sort"],
-            group_by_section=grouped,
+            group_by_section=divided,
             now=now,
             whole_words=filters.is_plan_search,
             closeness=plan_matching.closeness_to(filters.plan) if filters.plan else None,
         )
     # The text is read on the offer's own panel, one offer at a time.
-    page_obj = Paginator(offers_qs.defer("description", "search_text"), PAGE_SIZE).get_page(
-        request.GET.get("page")
-    )
-    rows = list(page_obj.object_list)
+    offers_qs = offers_qs.defer("description", "search_text")
+    matched_count = sum(section_counts.values())
+    # One section alone is a plain list with its pages.
+    divided = divided and len(section_counts) > 1
+    fits = matched_count <= PAGE_SIZE
     params = filters.params()
-    page_base = _url(base_url, params)
-    list_url = (
-        _url(base_url, [*params, ("page", str(page_obj.number))])
-        if page_obj.number > 1
-        else page_base
-    )
+    list_url = _url(base_url, params)
+    # On one supplier's page the sections open and close where they stand. The address says
+    # which are open, so a reload and the way back from an offer find them as they were.
+    folds = divided and supplier is not None
+    open_keys: list[str] = []
+    if folds:
+        asked = request.GET.getlist(OPEN_PARAM)
+        open_keys = _in_order(section_counts)
+        if asked and "all" not in asked:
+            open_keys = [key for key in open_keys if key in asked]
+        elif not asked and matched_count > OPEN_AT_ONCE and not (fits and filters.narrowed):
+            # The few offers a search leaves are its answer; else the first section shows how.
+            open_keys = open_keys[:1]
+        if asked:
+            shown = ["all"] if "all" in asked else open_keys or [""]
+            list_url = _url(base_url, [*params, *((OPEN_PARAM, key) for key in shown)])
+    page_obj = None
+    if not divided:
+        page_obj = Paginator(offers_qs, PAGE_SIZE).get_page(request.GET.get("page"))
+        matched_count = page_obj.paginator.count
+        rows = list(page_obj.object_list)
+    elif fits:
+        rows = list(offers_qs)
+    elif folds:
+        # The other sections bring their rows when they are opened.
+        rows = list(
+            supplier_feed.first_of_each_section(
+                offers_qs.filter(section_key__in=open_keys),
+                min(PAGE_SIZE, OPEN_ROWS // max(len(open_keys), 1)),
+            )
+        )
+    else:
+        rows = list(supplier_feed.first_of_each_section(offers_qs, SECTION_ROWS))
+    if page_obj is not None and page_obj.number > 1:
+        list_url = _url(base_url, [*params, ("page", str(page_obj.number))])
     links = links_by_offer([row.pk for row in rows])
+
+    def open_url(key: str) -> str:
+        return _url(base_url, [*params, (OPEN_PARAM, key)])
+
     offers = []
     for row in rows:
-        offer = decorate_offer(row, rate=rate, now=now, with_description=False)
-        offer["row_url"] = f"{list_url}#offer-{row.pk}"
-        if not grouped:
+        row_list = (
+            list_url if not folds or row.section_key in open_keys else open_url(row.section_key)
+        )
+        name_differs = filters.plan is not None and plan_matching.names_differ(filters.plan, row)
+        offer = decorate_offer(
+            row,
+            rate=rate,
+            now=now,
+            with_description=False,
+            # What an offer of another name is, is what the reader asks first.
+            names_section=name_differs,
+        )
+        offer["row_url"] = f"{row_list}#offer-{row.pk}"
+        if supplier is None:
             offer["supplier_detail_url"] = with_return_to(
                 offer["supplier_detail_url"], offer["row_url"]
             )
         offer["action"] = _action_context(
             row.pk,
             links.get(row.pk, []),
-            list_url=list_url,
+            list_url=row_list,
             plan=filters.plan,
             is_listed=row.is_active,
         )
         if filters.plan is not None:
             offer.update(row_margin(filters.plan, offer["estimated_toman"], links.get(row.pk, [])))
-            offer["length_differs"] = plan_matching.lengths_differ(filters.plan, row)
-            offer["name_differs"] = plan_matching.names_differ(filters.plan, row)
+            if values["sort"] == "match":
+                offer["closeness"] = row._closeness
+            else:
+                # In another order no heading says it, so each row does.
+                offer["name_differs"] = name_differs
+                offer["length_differs"] = plan_matching.lengths_differ(filters.plan, row)
         offers.append(offer)
 
-    section_options = [
-        ("all", _("همه"), sum(section_counts.values())),
-        *(
-            (key, label, section_counts.get(key, 0))
-            for key, label in supplier_feed.SECTION_LABELS.items()
-            if section_counts.get(key, 0) or values["section"] == key
-        ),
-    ]
+    groups: list[dict[str, Any]] = []
+    if divided:
+        groups = _section_groups(
+            offers,
+            section_counts,
+            supplier_feed.stock_by_section(offers_qs),
+            base_url=base_url,
+            filters=filters,
+        )
+        if folds:
+            for group in groups:
+                group["is_open"] = group["key"] in open_keys
+                group["rows_url"] = "" if group["offers"] else open_url(group["key"])
+    elif filters.plan is not None and values["sort"] == "match":
+        groups = _closeness_groups(offers, filters.plan)
+
     options: dict[str, list[tuple[str, Any]]] = {
         "stock": list(supplier_admin.STOCK_FILTER_OPTIONS),
         "warranty": _warranty_options(),
@@ -483,12 +633,11 @@ def build_offer_list(
             ),
         ],
         "currency": currencies or [],
-        "section": [(key, label) for key, label, _count in section_options],
+        "section": list(supplier_feed.LEGACY_SECTION_LABELS.items()),
     }
     return {
         "base_url": base_url,
         "list_url": list_url,
-        "page_base": f"{page_base}{'&' if params else '?'}page=",
         "clear_url": (
             with_return_to(
                 _url(base_url, [("plan", str(filters.plan.pk)), ("q", "")]), filters.return_to
@@ -498,15 +647,16 @@ def build_offer_list(
         ),
         "filters": values,
         "options": options,
-        "section_options": section_options,
+        "sections": _section_board(base_url, filters, section_counts),
         "extra_count": filters.active_extras,
         "chips": _chips(filters, base_url, options, supplier_names or {}),
         "errors": filters.errors,
         "narrowed": filters.narrowed,
         "offers": offers,
-        "groups": _section_groups(offers, section_counts) if grouped else [],
+        "groups": groups,
+        "folds": {"open_url": open_url("all"), "close_url": open_url("")} if folds else None,
         "page_obj": page_obj,
-        "matched_count": page_obj.paginator.count,
+        "matched_count": matched_count,
         "shows_supplier": supplier is None,
         "plan": filters.plan,
         "return_to": filters.return_to,
@@ -541,9 +691,26 @@ def missing_cost_note(offer: dict[str, Any]) -> str:
     return gettext("برای دیدن قیمت تأمین تومانی و سود، نرخ تتر را ثبت کنید.")
 
 
+def _list_state(offer: dict[str, Any], now: datetime) -> str:
+    """What a row says about its supplier's list: how old it is, or that it was not read."""
+    freshness = offer["supplier_freshness"]
+    if freshness == "stale":
+        age = timesince(offer["supplier_fetched_at"], now, depth=1)
+        return gettext("%(time)s پیش") % {"time": formatting.to_panel_digits(age)}
+    if freshness == "unverified":
+        return gettext("خطای دریافت")
+    return "" if freshness == "fresh" else gettext("دریافت‌نشده")
+
+
 def decorate_offer(
-    item: SupplierItem, *, rate: int | None, now: Any, with_description: bool
+    item: SupplierItem,
+    *,
+    rate: int | None,
+    now: Any,
+    with_description: bool,
+    names_section: bool = True,
 ) -> dict[str, Any]:
+    """One offer as the pages show it. A row under its section's name does not repeat it."""
     offer = supplier_admin._decorate_item(
         supplier_feed.serialize_supplier_item(
             item, rate_toman=rate, now=now, with_description=with_description
@@ -558,12 +725,13 @@ def decorate_offer(
     offer["facts"] = [
         fact
         for fact in (
-            offer["section_label"],
+            offer["section_label"] if names_section else "",
             offer["product_type_label"],
             f"\u2068{length}\u2069" if length else "",
         )
         if fact
     ]
+    offer["list_state"] = _list_state(offer, now)
     offer["is_listed"] = item.is_active
     offer["description"] = supplier_feed.readable_description(offer["description"])
     return offer
@@ -686,6 +854,7 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
         "configured_count": len(supplier_feed.list_configured_keys()),
         "has_active_jobs": running,
+        **supplier_admin.refresh_program(request),
         "status_url": status_url,
         "batch_summary": batch_summary,
         **rate_context(rate, next_url=listing["list_url"], request=request),
@@ -707,9 +876,7 @@ def rate_context(rate: int | None, *, next_url: str, request: HttpRequest) -> di
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "rate_next": next_url,
         "rate_input_value": (
-            refused["value"]
-            if refused
-            else formatting.panel_toman(rate, with_unit=False) if rate is not None else ""
+            refused["value"] if refused else f"{rate:,}" if rate is not None else ""
         ),
         "rate_error": refused["error"] if refused else "",
     }

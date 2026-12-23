@@ -9,21 +9,21 @@
     <div class="offer__about">
       <h3 class="offer__name" dir="auto"><a href="{{ offer.action.url }}" data-offer-open aria-controls="offer-{{ offer.id }}-panel">{{ offer.name }}</a></h3>
       <ul class="offer__facts">
-        {% if shows_supplier %}<li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>{% endif %}
+        {% if shows_supplier %}
+          <li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto" title="{{ offer.supplier_label }}">{{ offer.supplier_label }}</a></li>
+          {% if offer.list_state %}<li{% if offer.supplier_freshness == "unverified" %} class="offer__fact--limit"{% endif %}{% if offer.supplier_fetched_at %} title="{% translate "آخرین دریافت" %}: {{ offer.supplier_fetched_at|panel_moment }}"{% endif %}>{% if offer.supplier_freshness == "stale" %}<span class="sr-only">{% translate "آخرین دریافت" %}:</span> {% endif %}{{ offer.list_state }}</li>{% endif %}
+        {% endif %}
         {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
-        {% if offer.name_differs %}<li class="offer__fact--limit">{% translate "نام یکسان نیست" %}</li>{% endif %}
-        {% if offer.length_differs %}<li class="offer__fact--limit">{% translate "مدت یکسان نیست" %}</li>{% endif %}
+        {% if offer.name_differs %}<li>{% translate "نام دیگر" %}</li>{% endif %}
+        {% if offer.length_differs %}<li>{% translate "مدت دیگر" %}</li>{% endif %}
         {% if offer.region %}<li><bdi dir="ltr">{{ offer.region }}</bdi></li>{% endif %}
-        {% if offer.min_quantity > 1 %}<li class="offer__fact--limit">{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
+        {% if offer.min_quantity > 1 %}<li>{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
         {% if offer.promotion_chips %}<li>{% translate "تخفیف خرید عمده" %}</li>{% endif %}
-        {% if shows_supplier and offer.supplier_freshness != "fresh" %}<li class="offer__fact--limit">{{ offer.freshness_label }}</li>{% endif %}
       </ul>
     </div>
-    <div class="offer__warranty">
-      <span class="offer__minor" data-tone="{{ offer.warranty_tone }}">{{ offer.warranty_short }}</span>
-    </div>
+    <p class="offer__warranty">{{ offer.warranty_short }}</p>
     <div class="offer__stock">
-      <span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{% blocktranslate with count=offer.available|panel_count %}{{ count }} موجود{% endblocktranslate %}{% else %}{{ offer.stock_label }}{% endif %}</span>
+      {% include "admin/catalog/_offer_stock.html" %}
       {% if offer.sold %}<span class="offer__minor">{{ offer.sold|panel_count }} {% translate "فروش" %}</span>{% endif %}
     </div>
     <div class="offer__price">

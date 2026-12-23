@@ -19,7 +19,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from apps.accounts.models import User
 from apps.catalog import supplier_admin, supplier_feed, supplier_offers_admin, supplier_watch
@@ -234,6 +234,8 @@ def test_a_filter_the_list_does_not_know_changes_nothing(
 def test_an_unsearched_list_starts_with_what_sells_and_a_search_with_the_cheapest(
     client: Client, owner: User, three_offers: dict[str, SupplierItem]
 ) -> None:
+    # One section alone: several are shown one under another, whatever sells the most.
+    SupplierItem.objects.update(section_key="chatgpt")
     # The gift sells most but cannot be bought now, so it stands after what can.
     assert names(client.get(offers_url())) == ["Claude Pro 1M", "ChatGPT Plus 1M", "Telegram gift"]
     searched = client.get(offers_url(q="1M"))
@@ -265,11 +267,13 @@ def test_a_script_gets_only_the_parts_that_changed(
         assert part.headers["X-Panel-Fragment"] == "1"
         assert "<html" not in body(part)
         assert names(part) == names(page) == ["Claude Pro 1M"]
-        # The section list counts the same offers the results do.
-        assert 'data-swap="supplier-section"' in body(part)
-        options = body(part)[body(part).index('data-swap="supplier-section"') :]
-        assert re.search(r'<option value="claude"[^>]*>[^<]*\(۱\)', options)
         for answer in (page, part):
+            # Both say that the list is narrowed, and count the sections among what is left.
+            assert "۱ پیشنهاد پیدا شد" in body(answer)
+            assert [(cell["key"], cell["count"]) for cell in answer.context["sections"]] == [
+                ("all", 1),
+                ("claude", 1),
+            ]
             assert "no-store" in answer.headers["Cache-Control"]
             assert "private" in answer.headers["Cache-Control"]
     with_plan = client.get(offers_url(plan=plan.pk), headers=FRAGMENT)
@@ -295,6 +299,157 @@ def test_a_supplier_pages_actions_lead_back_to_the_list_as_it_was(
     assert field(body(listed), "next", within=rate_url) == wanted
     answer = client.post(rate_url, {"usdt_rate": "300000", "next": wanted})
     assert answer["Location"] == wanted
+
+
+# ------------------------------------------------------------- the sections of the offers
+
+
+@pytest.fixture
+def sections(owner: User) -> dict[str, int]:
+    """Two suppliers' offers in three sections, more of one of them than its first rows show."""
+    amounts = {"chatgpt": 7, "google_ai": 2, "other": 3}
+    for key, amount in amounts.items():
+        for number in range(amount):
+            item = _offer(
+                f"{key}-{number}",
+                key="sup_b" if number % 2 else "sup_a",
+                name=f"{key} {number}",
+                price=f"{number + 2}.0000",
+                usd_price=f"{number + 2}.0000",
+                sold=100 - number,
+                stock_status="out_of_stock" if number == 0 else "in_stock",
+                available=0 if number == 0 else 4,
+            )
+            SupplierItem.objects.filter(pk=item.pk).update(section_key=key)
+    return amounts
+
+
+def test_a_board_names_every_section_with_its_count_and_opens_it(
+    client: Client, sections: dict[str, int]
+) -> None:
+    page = client.get(offers_url(linked="unlinked"))
+    board = page.context["sections"]
+    assert [(str(cell["label"]), cell["count"]) for cell in board] == [
+        ("همه", 12),
+        ("ChatGPT", 7),
+        ("Gemini و Veo", 2),
+        ("سایر", 3),
+    ]
+    assert [cell["key"] for cell in board if cell["active"]] == ["all"]
+    # A section keeps the other filters, and «همه» leads back out of it.
+    gemini = client.get(board[2]["href"])
+    assert set(names(gemini)) == {"google_ai 0", "google_ai 1"}
+    assert gemini.context["filters"]["linked"] == "unlinked"
+    assert [cell["key"] for cell in gemini.context["sections"] if cell["active"]] == ["google_ai"]
+    assert gemini.context["sections"][0]["href"] == offers_url(linked="unlinked")
+    assert body(gemini).count('aria-current="true"') == 1
+
+
+def test_the_whole_list_shows_the_first_offers_of_each_section_and_other_last(
+    client: Client, sections: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A list that fits one page is shown whole, under the same headings.
+    whole = client.get(offers_url()).context["groups"]
+    assert [len(group["offers"]) for group in whole] == list(sections.values())
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 10)
+    page = client.get(offers_url())
+    groups = page.context["groups"]
+    rows = supplier_offers_admin.SECTION_ROWS
+    assert [(group["key"], len(group["offers"])) for group in groups] == [
+        ("chatgpt", rows),
+        ("google_ai", 2),
+        ("other", 3),
+    ]
+    # What sells most comes first in each; what cannot be bought now comes last.
+    assert [offer["name"] for offer in groups[0]["offers"]][:2] == ["chatgpt 1", "chatgpt 2"]
+    first = groups[0]
+    assert (first["count"], first["in_stock"], first["lowest"]) == (7, 6, "\u2066$3.00\u2069")
+    # A supplier's trial entry costs nothing and is nobody's lowest price.
+    SupplierItem.objects.filter(name="chatgpt 1").update(usd_equivalent_price=0)
+    assert client.get(offers_url()).context["groups"][0]["lowest"] == "\u2066$4.00\u2069"
+    html = body(page)
+    # The rows below count units, so the head says what it counts.
+    assert "۶ پیشنهاد موجود" in html
+    assert "مشاهده‌ی همه‌ی ۷ پیشنهاد" in html and "مشاهده‌ی همه‌ی ۳ پیشنهاد" not in html
+    assert first["href"] in hrefs(html)
+    # Nothing narrows this list, so it does not claim to have found something.
+    assert not page.context["narrowed"] and "پیدا شد" not in html
+
+
+def test_a_section_that_a_refresh_empties_while_the_page_is_built_breaks_nothing(
+    client: Client, sections: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_feed, "stock_by_section", lambda offers: {})
+    page = client.get(offers_url())
+    assert page.status_code == 200
+    assert {(group["in_stock"], group["lowest"]) for group in page.context["groups"]} == {(0, "")}
+
+
+def test_one_section_is_a_plain_list_with_numbered_pages(
+    client: Client, sections: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 3)
+    page = client.get(offers_url(section="chatgpt", page="2"))
+    assert page.context["groups"] == [] and len(names(page)) == 3
+    pages = body(page).split('class="list-pages"', 1)[1].split("</nav>", 1)[0]
+    assert '<span aria-current="page">۲</span>' in pages
+    assert [parse_qs(urlsplit(href).query)["page"] for href in hrefs(pages)] == [
+        ["1"],
+        ["1"],
+        ["3"],
+        ["3"],
+    ]
+    assert "۷ پیشنهاد پیدا شد" in body(page)
+
+
+def test_a_suppliers_sections_open_and_close_and_none_is_cut_in_half(
+    client: Client, sections: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_offers_admin, "OPEN_AT_ONCE", 4)
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 4)
+
+    def shown(**query: Any) -> dict[str, tuple[bool, int]]:
+        groups = client.get(supplier_url(**query)).context["groups"]
+        return {group["key"]: (group["is_open"], len(group["offers"])) for group in groups}
+
+    # The first is open and whole; the others name their rows' address instead of the rows.
+    assert shown() == {"chatgpt": (True, 4), "google_ai": (False, 0), "other": (False, 0)}
+    page = client.get(supplier_url())
+    html = body(page)
+    assert html.count('<details class="offer-group"') == 3
+    assert unescape(re.findall(r'data-offer-rows="([^"]*)"', html)[-1]) == supplier_url(
+        open="other"
+    )
+    # Without a script the same addresses are links: all of them, none, or a section by itself.
+    folds = page.context["folds"]
+    assert folds["open_url"] in hrefs(html) and folds["close_url"] in hrefs(html)
+    assert shown(open="all") == {"chatgpt": (True, 4), "google_ai": (True, 1), "other": (True, 2)}
+    assert shown(open="") == {"chatgpt": (False, 0), "google_ai": (False, 0), "other": (False, 0)}
+    assert shown(open="other") == {
+        "chatgpt": (False, 0),
+        "google_ai": (False, 0),
+        "other": (True, 2),
+    }
+    # A list this short needs no closed sections.
+    monkeypatch.setattr(supplier_offers_admin, "OPEN_AT_ONCE", 24)
+    assert shown() == {"chatgpt": (True, 4), "google_ai": (True, 1), "other": (True, 2)}
+
+
+def test_more_sections_and_more_offers_ask_the_database_no_more_often(
+    client: Client, sections: dict[str, int]
+) -> None:
+    urls = (offers_url(), supplier_url(), supplier_url(open="all"), supplier_url(q="chatgpt"))
+    for url in urls:
+        client.get(url)
+    few = {url: len(_queries(client, url)) for url in urls}
+    for key in ("claude", "grok", "design", "vpn"):
+        for number in range(9):
+            item = _offer(f"{key}-{number}", name=f"{key} chatgpt {number}")
+            SupplierItem.objects.filter(pk=item.pk).update(section_key=key)
+    for url in urls:
+        # The first request after a supplier's list changed writes down that it was read.
+        client.get(url)
+        assert len(_queries(client, url)) <= few[url], url
 
 
 # --------------------------------------------------------------- one offer and its plans
@@ -667,17 +822,29 @@ def test_a_plan_in_hand_gets_its_own_name_and_length_first(client: Client, owner
     SupplierItem.objects.update(duration_days=None)
     page = client.get(offers_url(plan=plan.pk))
     assert names(page) == ["Plex Pass 1 Month", "Plex Pass 12 Months", "Media Guide 1 Month"]
-    limits = {
+    # A heading says how close the offers under it are, so no row repeats it.
+    assert [
+        (str(group["label"]), [offer["name"] for offer in group["offers"]])
+        for group in page.context["groups"]
+    ] == [
+        ("هم‌نام و هم‌مدت", ["Plex Pass 1 Month"]),
+        ("مدت دیگر", ["Plex Pass 12 Months"]),
+        ("نام دیگر", ["Media Guide 1 Month"]),
+    ]
+    html = body(page)
+    assert html.count("مدت دیگر") == 1 and html.count("نام دیگر") == 1
+    # In another order there is no such heading, and each row says it.
+    by_price = client.get(offers_url(plan=plan.pk, sort="price_asc"))
+    assert by_price.context["groups"] == []
+    assert {
         offer["name"]: (offer["name_differs"], offer["length_differs"])
-        for offer in page.context["offers"]
-    }
-    assert limits == {
+        for offer in by_price.context["offers"]
+    } == {
         "Plex Pass 1 Month": (False, False),
         "Plex Pass 12 Months": (False, True),
         "Media Guide 1 Month": (True, False),
     }
-    html = body(page)
-    assert html.count("مدت یکسان نیست") == 1 and html.count("نام یکسان نیست") == 1
+    assert body(by_price).count("مدت دیگر") == 1 and body(by_price).count("نام دیگر") == 1
     # What the operator types is searched as before, parts of words included.
     typed = client.get(offers_url(plan=plan.pk, q="plex"))
     assert "Perplexity Pro 1 Month" in names(typed)
@@ -776,6 +943,27 @@ def test_a_refresh_keeps_a_search_that_was_cleared_on_purpose(
     assert page.context["filters"]["q"] == "" and len(names(page)) == 2
 
 
+def test_the_end_of_a_refresh_is_not_told_again_on_the_next_page(
+    client: Client, owner: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 1)
+    for number in range(2):
+        _offer(f"p{number}", name=f"Spotify {number + 1}M")
+    page = client.get(supplier_admin._with_batch_param(offers_url(q="Spotify"), "b" * 32))
+    onward = re.findall(r'href="(\?[^"]*page=2[^"]*)"', body(page))
+    assert onward and all("q=Spotify" in link and "batch=" not in link for link in onward)
+
+
+def test_a_save_on_a_suppliers_page_keeps_the_groups_that_were_open(
+    client: Client, owner: User, offer: SupplierItem
+) -> None:
+    address = reverse("admin:catalog_product_supplier_detail", args=[offer.supplier.key])
+    rate = {"action": "save_rate", "usdt_rate": "90000"}
+    saved = client.post(f"{address}?open=grok&open=claude", rate)
+    assert saved.status_code == 302
+    assert parse_qs(urlsplit(saved["Location"]).query)["open"] == ["grok", "claude"]
+
+
 def test_only_a_list_that_can_be_refreshed_counts_as_out_of_date(
     client: Client, owner: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -788,7 +976,7 @@ def test_only_a_list_that_can_be_refreshed_counts_as_out_of_date(
     page = client.get(offers_url())
     # The home page, the plans' page and this one give the same number.
     assert page.context["stale_count"] == supplier_watch.count_list_freshness().behind == 2
-    assert "فهرست ۲ تأمین‌کننده به‌روز نیست" in body(page)
+    assert "فهرست ۲ تأمین‌کننده قدیمی است" in body(page)
 
 
 def test_missing_offers_plans_and_links_are_answered_without_an_error_page(
@@ -814,8 +1002,8 @@ def test_missing_offers_plans_and_links_are_answered_without_an_error_page(
 @pytest.mark.parametrize(
     ("state", "shown"),
     [
-        ({"last_error_code": "upstream_error"}, "تأییدنشده (خطای آخرین به‌روزرسانی)"),
-        ({"fetched_at": "old"}, "قدیمی"),
+        ({"last_error_code": "upstream_error"}, "خطای دریافت"),
+        ({"fetched_at": "old"}, "۲\xa0روز پیش"),
         ({}, ""),
     ],
 )
@@ -831,17 +1019,14 @@ def test_an_offer_says_when_its_supplier_is_stale_or_failing(
         state = {"fetched_at": timezone.now() - datetime.timedelta(days=2)}
     item = _offer(**state)
     SupplierSnapshot.objects.update(items_synced_at=timezone.now())
-    label = supplier_offers_admin.decorate_offer(
-        item, rate=None, now=timezone.now(), with_description=False
-    )
     stale = client.get(offers_url()).context["stale_count"]
     for url in (offers_url(), offer_url(item)):
         html = body(client.get(url))
-        limits = re.findall(r'<li class="offer__fact--limit">([^<]*)</li>', html)
-        if shown:
-            assert limits == [str(label["freshness_label"])], url
-        else:
-            assert limits == [], url
+        facts = html.split('class="offer__facts"', 1)[1].split("</ul>", 1)[0]
+        assert (shown in facts) if shown else ("پیش" not in facts), url
+        # Only a list that could not be read is a warning; an old one is a fact with its age.
+        warned = re.findall(r'<li class="offer__fact--limit"[^>]*>([^<]*)</li>', html)
+        assert warned == ([shown] if state.get("last_error_code") else []), url
     assert stale == (1 if shown else 0)
 
 
@@ -866,7 +1051,7 @@ def test_the_cost_and_the_profit_say_why_they_are_missing(client: Client, owner:
 
 def test_empty_lists_say_why_they_are_empty_and_how_to_leave(client: Client, owner: User) -> None:
     nothing = body(client.get(offers_url()))
-    assert "هنوز پیشنهادی از تأمین‌کننده‌ها دریافت نشده است" in nothing
+    assert "هنوز پیشنهادی دریافت نشده است" in nothing
     SupplierSnapshot.objects.create(key="quiet", display_name="Quiet Shop")
     quiet = body(client.get(supplier_url("quiet")))
     assert "data-offer-filters" not in quiet, "there is nothing to filter yet"
@@ -875,10 +1060,11 @@ def test_empty_lists_say_why_they_are_empty_and_how_to_leave(client: Client, own
     plan = _make_plan()
     _offer(name="Spotify 1M")
     filtered = body(client.get(offers_url(q="nothing like this")))
-    assert "پیشنهادی با این فیلترها پیدا نکردیم." in filtered
+    assert "پیشنهادی پیدا نکردیم" in filtered and "پاک کردن جستجو و فیلترها" in filtered
     assert offers_url() in hrefs(filtered)
     for_plan = body(client.get(offers_url(plan=plan.pk)))
-    assert "پیدا نکردیم. نام دیگری را جستجو کنید." in for_plan
+    assert "پیشنهادی برای این پلن پیدا نکردیم" in for_plan
+    assert offers_url(plan=plan.pk, q="") in hrefs(for_plan)
 
 
 # -------------------------------------------------------------------- who may, and to where
@@ -1073,6 +1259,15 @@ def test_a_length_without_a_number_is_read_from_the_suppliers_own_words(
     days: int | None, written: str, shown: str
 ) -> None:
     assert supplier_feed._format_duration_human(days, written) == shown
+
+
+@pytest.mark.parametrize(
+    ("days", "shown"),
+    [(1, "1 day"), (20, "20 days"), (30, "1 month"), (90, "3 months"), (730, "2 years")],
+)
+def test_the_english_panel_counts_the_unit_of_a_length(days: int, shown: str) -> None:
+    with translation.override("en"):
+        assert supplier_feed._format_duration_human(days, "") == shown
 
 
 def test_two_codes_of_one_delivery_type_are_one_choice() -> None:

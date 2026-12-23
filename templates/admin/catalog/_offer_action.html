@@ -21,6 +21,6 @@
   {% elif not action.is_listed %}
     <span class="offer__minor">{% translate "دیگر در فهرست نیست" %}</span>
   {% else %}
-    <a href="{{ action.url }}" class="supplier-btn supplier-btn--secondary offer__connect" data-offer-open aria-controls="offer-{{ offer_id }}-panel">{% translate "اتصال به پلن" %}<span class="sr-only">: {{ offer_name }}</span> <span class="material-symbols-outlined offer__toggle" aria-hidden="true">expand_more</span></a>
+    <a href="{{ action.url }}" class="supplier-btn supplier-btn--secondary offer__connect" data-offer-open aria-controls="offer-{{ offer_id }}-panel">{% translate "اتصال به پلن" %}<span class="sr-only">: {{ offer_name }}</span><span class="material-symbols-outlined offer__toggle" aria-hidden="true">expand_more</span></a>
   {% endif %}
 </div>

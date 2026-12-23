@@ -31,10 +31,22 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Value, When
-from django.db.models.functions import Collate
+from django.db.models import (
+    Case,
+    Count,
+    Exists,
+    F,
+    IntegerField,
+    Min,
+    OuterRef,
+    Q,
+    Value,
+    When,
+    Window,
+)
+from django.db.models.functions import Collate, RowNumber
 from django.utils import timezone
-from django.utils.translation import gettext
+from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog.models import (
@@ -62,7 +74,7 @@ from apps.catalog.supplier_adapters import (
     get_adapter,
     verify_items_json_safe,
 )
-from apps.core import formatting
+from apps.core import formatting, workers
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +91,8 @@ FALLBACK_RETRY_AFTER_SECONDS = 60
 MAX_RETRY_AFTER_SECONDS = 30 * 86_400
 MAX_ITEM_COUNT_DROP_FLOOR = 20
 DIFF_HIGHLIGHT_LIMIT = 10
+# How an update is read: what ran out, then what costs more, the largest moves first.
+DIFF_HIGHLIGHT_ORDER = ("out_of_stock", "removed", "price_hike", "price_drop", "restocked", "added")
 
 _EMPTY_CLAIM = ""
 _FETCH_SCRIPT = Path(__file__).with_name("_supplier_fetch.py")
@@ -138,10 +152,11 @@ ERROR_MESSAGES: dict[str, Any] = {
 }
 
 # Approximate topic sections derived from product names and upstream categories (in display order).
+# A name fits one line beside a picture and a count, where every section stands in one board.
 SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     (
         "chatgpt",
-        _("ChatGPT و OpenAI"),
+        "ChatGPT",
         re.compile(
             r"\b(chatgpt|openai|sora|codex|gpt\s*(?:plus|pro|team|go|business|4o?|5))\b",
             re.I,
@@ -149,12 +164,12 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "claude",
-        _("Claude و Anthropic"),
+        "Claude",
         re.compile(r"\b(claude|anthropic)\b", re.I),
     ),
     (
         "google_ai",
-        _("Google AI، Gemini و Veo"),
+        _("Gemini و Veo"),
         re.compile(
             r"\b(gemini|(?:google|goolge)\s*(?:ai|one|ul+tra|workspace|flow)|antigravity|veo\s*[234]?"
             r"|ul+tra\s*(?:random|slot|family|\d+x)|flow\s*veo|notebooklm|google\s*drive)\b",
@@ -163,12 +178,12 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "grok",
-        _("Grok و xAI"),
+        "Grok",
         re.compile(r"\b(grok|supergrok|xai)\b", re.I),
     ),
     (
         "ai_api_credits",
-        _("اعتبار و API هوش مصنوعی"),
+        _("اعتبار و API"),
         re.compile(
             r"\b(openrouter|api\s*(?:key|keys|credit|credits|balance|tier|token|tokens"
             r"|quota|proxy|relay|console)|(?:openai|chatgpt|codex|claude|anthropic"
@@ -180,7 +195,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "ai_video_image",
-        _("هوش مصنوعی ویدیو، تصویر و صدا"),
+        _("ویدیو، تصویر و صدا"),
         re.compile(
             r"\b(kling(?:ai)?|pixverse|runway|heygen|suno|midjourney|eleven\s*labs?"
             r"|elevanlabs|elevenslabs|hailuo|minimax|higg?s?(?:field|flied)|higgs\s*(?:starter|pro|max|plus|ultimate)"
@@ -193,7 +208,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "ai_coding_writing",
-        _("برنامه‌نویسی، آموزش و بهره‌وری"),
+        _("برنامه‌نویسی و آموزش"),
         re.compile(
             r"\b(cursor|copilot|github|windsurf|codeium|trae|augment|perplexity|poe"
             r"|character\.?ai|quillbot|grammarly|turnitin|scispace|consensus|elicit|jenni"
@@ -223,7 +238,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "streaming_media",
-        _("استریم، موسیقی و سرگرمی"),
+        _("فیلم و موسیقی"),
         re.compile(
             r"\b(youtube|ytb|netflix|spotify|apple\s*(?:music|tv|one|arcade)|tidal|qobuz|disney"
             r"|crunchyroll|hbo|prime\s*video|amazon\s*prime|paramount|hulu|peacock|espn"
@@ -261,7 +276,7 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
     ),
     (
         "social_messaging",
-        _("تلگرام، شبکه‌های اجتماعی و اداری"),
+        _("اجتماعی و اداری"),
         re.compile(
             r"\b(telegram|tiktok|linkedin|x\s*premium|account\s*x\b|twitter|instagram"
             r"|facebook|discord|nitro|whatsapp|zoom|google\s*meet|microsoft|ms\s*365|office|365"
@@ -296,7 +311,27 @@ SECTIONS: tuple[tuple[str, Any, re.Pattern[str]], ...] = (
 _PRECEDENCE_SECTION_KEYS: tuple[str, ...] = ("ai_api_credits",)
 SECTION_LABELS: dict[str, Any] = {
     **{key: label for key, label, _ in SECTIONS},
-    "other": _("سایر محصولات"),
+    "other": _("سایر"),
+}
+# A brand's own logo where the section is one brand, else a drawing of what it sells.
+SECTION_LOGOS: dict[str, str] = {
+    "chatgpt": "openai",
+    "claude": "claude",
+    "google_ai": "gemini",
+    "grok": "grok",
+}
+SECTION_ICONS: dict[str, str] = {
+    "ai_api_credits": "key",
+    "ai_video_image": "movie",
+    "ai_coding_writing": "terminal",
+    "design_editing": "palette",
+    "streaming_media": "play_circle",
+    "gaming_giftcards": "sports_esports",
+    "verification_student": "school",
+    "social_messaging": "forum",
+    "email_otp": "mail",
+    "vpn_security": "vpn_lock",
+    "other": "category",
 }
 LEGACY_SECTION_ALIASES: dict[str, tuple[str, ...]] = {
     "editing_media": ("design_editing", "streaming_media"),
@@ -748,6 +783,9 @@ class SupplierRateLimitError(SupplierFeedError):
 
 
 def error_message(code: str, *, wait_seconds: int | None = None) -> str:
+    if code == "refresh_in_progress" and updates_are_off():
+        # Nothing runs then: the refresh asked for before is still waiting for the program.
+        return gettext("این فهرست از قبل در صف به‌روزرسانی است.")
     base = str(ERROR_MESSAGES.get(code, ERROR_MESSAGES["upstream_error"]))
     if wait_seconds and wait_seconds > 0 and code in {"cooldown", "rate_limited"}:
         unit = gettext("ثانیه")
@@ -1314,6 +1352,12 @@ def get_connection_for(key: str) -> SupplierConnection | None:
 
 def list_configured_keys() -> list[str]:
     return list(configured_connections().keys())
+
+
+def updates_are_off() -> bool:
+    """The program that reads the suppliers' lists is off, so a refresh would wait for ever.
+    A shop without a connection reads no list, and nothing is off there."""
+    return bool(configured_connections()) and workers.is_off(workers.SUPPLIERS)
 
 
 def all_configured_secret_tokens() -> tuple[str, ...]:
@@ -1943,7 +1987,7 @@ def _sync_normalized_items_under_lock(
         "added": 0,
         "removed": 0,
     }
-    highlights: list[dict[str, Any]] = []
+    highlights: list[tuple[int, Decimal, dict[str, Any]]] = []
 
     def _add_highlight(
         *,
@@ -1953,9 +1997,12 @@ def _sync_normalized_items_under_lock(
         old_price: str = "",
         new_price: str = "",
         currency: str = "",
+        share: Decimal = Decimal(0),
     ) -> None:
-        if len(highlights) < DIFF_HIGHLIGHT_LIMIT:
-            highlights.append(
+        highlights.append(
+            (
+                DIFF_HIGHLIGHT_ORDER.index(kind),
+                -share,
                 {
                     "kind": kind,
                     "product_id": product_id,
@@ -1963,8 +2010,9 @@ def _sync_normalized_items_under_lock(
                     "old_price": old_price,
                     "new_price": new_price,
                     "currency": currency,
-                }
+                },
             )
+        )
 
     update_fields = [
         "source_index",
@@ -2189,6 +2237,7 @@ def _sync_normalized_items_under_lock(
                     old_price=_trim_decimal_str(old_price),
                     new_price=item.price_amount,
                     currency=item.price_currency,
+                    share=abs(price_dec - old_price) / old_price if old_price else Decimal(0),
                 )
 
             if old_stock == "out_of_stock" and item.stock_status in ("in_stock", "manual"):
@@ -2239,6 +2288,13 @@ def _sync_normalized_items_under_lock(
                         new_stock_status=item.stock_status,
                         detected_at=finished,
                     )
+                )
+                _add_highlight(
+                    kind="out_of_stock",
+                    product_id=item.product_id,
+                    name=item.name,
+                    new_price=item.price_amount,
+                    currency=item.price_currency,
                 )
 
         existing.source_index = item.source_index
@@ -2309,6 +2365,13 @@ def _sync_normalized_items_under_lock(
                             detected_at=finished,
                         )
                     )
+                    _add_highlight(
+                        kind="out_of_stock",
+                        product_id=existing.product_id,
+                        name=existing.name,
+                        new_price=_trim_decimal_str(existing.price_amount),
+                        currency=existing.price_currency,
+                    )
         else:
             existing.is_active = False
             existing.removed_at = finished
@@ -2354,10 +2417,11 @@ def _sync_normalized_items_under_lock(
         SupplierItemChange.objects.bulk_create(changes_to_create, batch_size=500)
 
     active_count = SupplierItem.objects.filter(supplier=row, is_active=True).count()
+    highlights.sort(key=lambda found: found[:2])
     diff_summary: dict[str, Any] = {
         "baseline": is_baseline,
         **counts,
-        "highlights": highlights,
+        "highlights": [found for _, _, found in highlights[:DIFF_HIGHLIGHT_LIMIT]],
     }
     return active_count, diff_summary
 
@@ -3219,6 +3283,15 @@ def resolve_section_filter(section: str) -> tuple[str, tuple[str, ...]]:
     return "all", ()
 
 
+def section_picture(section_key: str) -> dict[str, str]:
+    """The section's brand logo, or the icon that stands for it."""
+    slug = SECTION_LOGOS.get(section_key, "")
+    return {
+        "logo": f"img/supplier-brands/{slug}.svg" if slug else "",
+        "icon": "" if slug else SECTION_ICONS.get(section_key, SECTION_ICONS["other"]),
+    }
+
+
 def section_label_for(section_key: str) -> str:
     if section_key in SECTION_LABELS:
         return str(SECTION_LABELS[section_key])
@@ -3869,19 +3942,26 @@ def _warranty_filter_q(warranty: str) -> Q:
 _PLAIN_LENGTH_RE = re.compile(r"(\d{1,4})\s*(d|days?|m|months?|y|years?)", re.IGNORECASE)
 
 
+def length_label(number: int, unit: str) -> str:
+    """«۳ ماه», and "3 months" in the English panel."""
+    pattern = {
+        "d": ngettext("%(number)s روز", "%(number)s روز", number),
+        "m": ngettext("%(number)s ماه", "%(number)s ماه", number),
+        "y": ngettext("%(number)s سال", "%(number)s سال", number),
+    }[unit]
+    return pattern % {"number": formatting.to_panel_digits(number)}
+
+
 def _format_duration_human(duration_days: int | None, duration_label: str) -> str:
     if duration_days is not None and duration_days > 0:
         if duration_days >= 365 and duration_days % 365 == 0:
-            years = formatting.to_panel_digits(duration_days // 365)
-            return f"{years} {gettext('سال')}"
+            return length_label(duration_days // 365, "y")
         if duration_days >= 30 and duration_days % 30 == 0:
-            months = formatting.to_panel_digits(duration_days // 30)
-            return f"{months} {gettext('ماه')}"
-        return f"{formatting.to_panel_digits(duration_days)} {gettext('روز')}"
+            return length_label(duration_days // 30, "m")
+        return length_label(duration_days, "d")
     label = duration_label.strip()
     if match := _PLAIN_LENGTH_RE.fullmatch(label):
-        unit = {"d": gettext("روز"), "m": gettext("ماه"), "y": gettext("سال")}[match[2][0].lower()]
-        return f"{formatting.to_panel_digits(int(match[1]))} {unit}"
+        return length_label(int(match[1]), match[2][0].lower())
     if label.lower() in {"lifetime", "perpetual"}:
         return gettext("بدون پایان")
     if label.lower() == "not specified":
@@ -4315,6 +4395,32 @@ def query_supplier_items(
         qs = qs.order_by(*section_prefix, *tie)
 
     return qs, section_counts
+
+
+def first_of_each_section(offers: Any, count: int) -> Any:
+    """Only the first offers of every section, in the order the list already has."""
+    order = [part for part in offers.query.order_by if part != "_section_rank"]
+    return offers.annotate(
+        _place=Window(RowNumber(), partition_by=[F("section_key")], order_by=order)
+    ).filter(_place__lte=count)
+
+
+def stock_by_section(offers: Any) -> dict[str, dict[str, Any]]:
+    """How many offers of each section can be bought now, and the lowest price among them. A price
+    of zero is a supplier's trial entry."""
+    can_be_bought = Q(stock_status__in=["in_stock", "manual"])
+    return {
+        row.pop("section_key"): row
+        for row in offers.order_by()
+        .values("section_key")
+        .annotate(
+            in_stock=Count("id", filter=Q(stock_status="in_stock")),
+            available=Count("id", filter=can_be_bought),
+            lowest_usd=Min(
+                "usd_equivalent_price", filter=can_be_bought & Q(usd_equivalent_price__gt=0)
+            ),
+        )
+    }
 
 
 def query_supplier_changes(

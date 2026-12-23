@@ -6,32 +6,17 @@
 <div
   class="supplier-page"
   data-offers-page
-  {% if has_active_jobs %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% if batch_summary %} data-tracked-batch="{{ batch_summary.id }}"{% endif %}{% endif %}
+  {% if has_active_jobs or updates_off %}data-supplier-active-jobs="{{ has_active_jobs|yesno:"true,false" }}" data-status-url="{{ status_url }}"{% if batch_summary %} data-tracked-batch="{{ batch_summary.id }}"{% endif %}{% endif %}
 >
+  {% include "admin/catalog/_updates_off.html" %}
   {% if plan_bar %}{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}{% endif %}
   <div class="supply-head">
     <p class="supply-head__state">
       {% blocktranslate with items=total_items|panel_count suppliers=supplier_count|panel_digits %}{{ items }} پیشنهاد از {{ suppliers }} تأمین‌کننده{% endblocktranslate %}
-      {% if stale_count %}<span aria-hidden="true">·</span> <a href="{{ stale_url }}">{% blocktranslate with count=stale_count|panel_digits %}فهرست {{ count }} تأمین‌کننده به‌روز نیست{% endblocktranslate %}</a>{% endif %}
+      {% if stale_count %}<span aria-hidden="true">·</span> <a href="{{ stale_url }}">{% blocktranslate with count=stale_count|panel_digits %}فهرست {{ count }} تأمین‌کننده قدیمی است{% endblocktranslate %}</a>{% endif %}
     </p>
-    {% if has_active_jobs %}
-      <div class="supply-head__job">
-        <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">{% if batch_summary %}{% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال به‌روزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}{% else %}{% translate "به‌روزرسانی در حال اجرا" %}{% endif %}</span>
-        <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
-        <button type="button" class="supplier-link-btn" data-supplier-show-fresh hidden>{% translate "نمایش فهرست جدید" %}</button>
-      </div>
-    {% endif %}
-    <details class="panel-fold panel-fold--inline supply-tools"{% if rate_error %} open{% endif %}>
-      <summary>{% translate "ابزارها" %}</summary>
-      <div class="supply-head__actions">
-        {% include "admin/catalog/_supply_rate.html" %}
-        <form method="post" action="{{ refresh_all_url }}">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{{ list_url }}" data-list-url>
-          <button type="submit" class="supplier-btn supplier-btn--secondary"{% if not configured_count %} disabled{% endif %}>{% translate "به‌روزرسانی همه" %}</button>
-        </form>
-      </div>
-    </details>
+    {% include "admin/catalog/_refresh_all.html" %}
+    {% include "admin/catalog/_supply_rate.html" %}
   </div>
   {% include "admin/catalog/_offer_toolbar.html" %}
   <p class="sr-only" role="status" data-offer-announce></p>

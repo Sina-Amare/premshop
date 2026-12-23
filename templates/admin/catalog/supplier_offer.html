@@ -12,13 +12,13 @@
       <li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>
       {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
       <li>{{ offer.warranty_short }}</li>
-      {% if offer.min_quantity > 1 %}<li class="offer__fact--limit">{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
-      {% if offer.supplier_freshness != "fresh" %}<li class="offer__fact--limit">{{ offer.freshness_label }}</li>{% endif %}
+      {% if offer.min_quantity > 1 %}<li>{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
+      {% if offer.list_state %}<li{% if offer.supplier_freshness == "unverified" %} class="offer__fact--limit"{% endif %}>{% if offer.supplier_freshness == "stale" %}{% translate "آخرین دریافت" %}: {% endif %}{{ offer.list_state }}</li>{% endif %}
     </ul>
     <p class="offer-page__price">
       <bdi class="offer__amount" dir="ltr">{{ offer.price_display }}</bdi>
       {% if offer.estimated_toman_display %}<span>{{ offer.estimated_toman_display }}</span>{% endif %}
-      {% if offer.is_listed %}<span class="panel-pill" data-tone="{{ offer.stock_tone }}">{% if offer.stock_status == "in_stock" and offer.available is not None %}{% blocktranslate with count=offer.available|panel_count %}{{ count }} موجود{% endblocktranslate %}{% else %}{{ offer.stock_label }}{% endif %}</span>{% endif %}
+      {% if offer.is_listed %}{% include "admin/catalog/_offer_stock.html" %}{% endif %}
     </p>
     <div class="offer-panel">{% include "admin/catalog/_offer_body.html" with level=3 %}</div>
   </section>
