@@ -1819,7 +1819,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
     if request.user.has_perm("orders.view_order") or request.user.has_perm("orders.change_order"):
         compact = re.sub(r"[\s-]+", "", raw)
         by_name = any(word in lowered for word in _SUPPORT_WORDS)
-        looks_like_one = (
+        # A whole identifier is known by its form: one in 36 happens to have no digit at all.
+        looks_like_one = parse_support_token(raw) is not None or (
             len(compact) >= 8
             and bool(_SUPPORT_HINT_RE.fullmatch(raw))
             and any(ch.isalpha() for ch in compact)

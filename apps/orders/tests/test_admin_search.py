@@ -332,6 +332,13 @@ def _palette(client, term):
     return client.get(reverse("admin:search"), {"s": term}).context["results"].object_list
 
 
+@pytest.mark.parametrize("typed", ["ABCDEFGHJKMN", "abcd efgh jkmn", "2345 6789 2345"])
+def test_the_search_knows_a_support_identifier_of_letters_or_digits_alone(client, operator, typed):
+    """One in 36 has no digit; pasted into the search, it got «چیزی پیدا نکردیم»."""
+    links = [found.link for found in _palette(client, typed)]
+    assert reverse("admin:orders_order_support_lookup") in links
+
+
 def _offers(count, **fields):
     from decimal import Decimal
 
