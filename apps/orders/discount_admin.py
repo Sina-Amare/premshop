@@ -299,7 +299,8 @@ class DiscountAdmin(DeletePageMixin, MissingRecordMixin, ListPageMixin, CalmForm
 
     @admin.display(description=_("تخفیف"))
     def discount_value(self, obj: DiscountCode) -> str:
-        return reduction(obj)
+        scope = obj.get_scope_display()
+        return gettext("%(amount)s، %(scope)s") % {"amount": reduction(obj), "scope": scope}
 
     @admin.display(description=_("وضعیت"), ordering="is_active")
     def state(self, obj: DiscountCode) -> str:
