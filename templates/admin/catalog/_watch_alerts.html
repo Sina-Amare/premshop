@@ -45,7 +45,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. وقتی بررسی خودکار روشن باشد، تغییر قیمت و ناموجود شدن پیشنهادهای متصل اینجا ثبت می‌شود." %}{% endif %}</p>
+      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. عوض شدن تأمین‌کننده، توقف فروش و تغییر زیاد قیمت‌ها اینجا ثبت می‌شود." %}{% endif %}</p>
     {% endif %}
     {% if alerts_pager %}{% translate "هشدارها" as pages_of %}{% include "admin/includes/list_pages.html" with name=pages_of pager=alerts_pager %}{% endif %}
   </div>

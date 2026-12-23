@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -17,13 +18,13 @@ from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import (
     plan_matching,
+    pricing,
     supplier_admin,
     supplier_feed,
     supplier_offers_admin,
@@ -32,14 +33,12 @@ from apps.catalog import (
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
-    PlanWatchState,
     Product,
     SupplierAlert,
     SupplierItem,
     SupplierRefreshJob,
     SupplierSettings,
 )
-from apps.catalog.promise_history import promise_changes
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, with_return_to
@@ -62,28 +61,44 @@ def watch_settings_from_obj(obj: Any) -> SupplierSettings:
     return SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
 
 
-def _saved_rate(settings_row: SupplierSettings) -> int | None:
-    rate = settings_row.usdt_rate_toman
-    return int(rate) if rate is not None else None
+def _supply_of(
+    plan: Plan, links: Sequence[PlanSupplierLink], *, usdt_rate: int | None, now: Any
+) -> supplier_watch.PlanSupplySummary:
+    """A plan's supply as the shop has settled it, with its accepted loss."""
+    return supplier_watch.evaluate_plan_supply(
+        plan,
+        links,
+        usdt_rate_toman=usdt_rate,
+        state=getattr(plan, "watch_state", None),
+        now=now,
+    )
+
+
+def _supplier_in_use(
+    supply: supplier_watch.PlanSupplySummary,
+) -> supplier_watch.LinkUsability | None:
+    """The supplier the plan is sold from now. Nobody while the sale is stopped or undecided."""
+    return supply.current_eval if supply.is_decided and not supply.is_stopped else None
 
 
 def summarize_plan_links_light(
     plan: Plan, links: Sequence[PlanSupplierLink], *, now: Any | None = None
 ) -> dict[str, Any]:
-    """Compact O(1) sourcing summary for Product and Plan admin changelist columns."""
-    ref = now or timezone.now()
-    plan_watch_url = reverse(
-        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
-    )
-    supply = supplier_watch.evaluate_plan_supply(plan, links, now=ref)
+    """Who supplies a plan and in what state, for a cell of the product and the plan lists."""
+    usdt_rate = supplier_watch.usdt_rate_of(watch_settings_from_obj(plan)) if links else None
+    supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now or timezone.now())
     state = supplier_watch.plan_state(supply)
+    shown = supply.current_eval or supply.primary_eval
     return {
         "has_links": bool(links),
-        "primary_label": supply.primary_eval.supplier.label if supply.primary_eval else "",
+        # The one the cost beside it comes from, else the main one.
+        "supplier_label": shown.supplier.label if shown else "",
         "backup_count": max(0, len(supply.link_evals) - 1),
         "status_label": str(state.label),
         "status_tone": state.tone,
-        "plan_watch_url": plan_watch_url,
+        "plan_watch_url": reverse(
+            "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
+        ),
     }
 
 
@@ -99,16 +114,10 @@ def _share_of_price(amount: int, price: Any) -> str:
     return formatting.panel_percent(share)
 
 
-def _no_profit_reason(supply: supplier_watch.PlanSupplySummary, usdt_rate: int | None) -> str:
-    """Why the profit is not calculated, where the state of the supply does not say it."""
-    ev = supply.margin_driving_eval or supply.primary_eval
-    if ev is None:
-        return ""
-    if usdt_rate is None:
-        return gettext("نرخ تتر ثبت نشده است")
-    if ev.item.usd_equivalent_price is None:
-        return gettext("قیمت پیشنهاد به دلار یا تتر نیست")
-    return ""
+def _known_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> int | None:
+    """What one unit costs now. The operator's own figure as long as no supplier gives one, and
+    nothing where the supplier in use has a price that cannot be counted in toman."""
+    return int(plan.cost_price) if supply.current_eval is None else supply.cost
 
 
 def plan_money(
@@ -117,52 +126,220 @@ def plan_money(
     margin: supplier_watch.PlanMarginSummary,
     *,
     usdt_rate: int | None,
-    now: Any,
 ) -> dict[str, Any]:
-    """Cost and profit as every page shows them, each figure with where it comes from.
-
-    A supplier that only waits for a confirmation gives an estimate that says so. An old list
-    gives its last figure in the note alone: a profit from last week must not look like today's.
-    """
-    estimate = supplier_watch.estimate_before_ready(plan, supply, usdt_rate_toman=usdt_rate, at=now)
-    cost, profit, note = margin.estimated_cost, margin.margin_toman, ""
-    is_estimate = False
-    if profit is None and estimate is not None and estimate.is_current:
-        cost, profit, is_estimate = estimate.cost, estimate.margin, True
-        state = supplier_watch.link_state(supply.link_evals[0])
-        note = (
-            gettext("برآورد، تأمین‌کننده هنوز تأیید نشده است")
-            if state.key == "unverified"
-            else gettext("برآورد، تأمین‌کننده باید دوباره تأیید شود")
-        )
-    elif profit is None:
-        note = _no_profit_reason(supply, usdt_rate)
-        if estimate is not None:
-            known = (
-                gettext("آخرین برآورد: ضرر %(amount)s")
-                if estimate.margin < 0
-                else gettext("آخرین برآورد: سود %(amount)s")
-            ) % {"amount": formatting.panel_toman(abs(estimate.margin))}
-            note = known
+    """Cost and profit as every page shows them, and why there is none where there is none."""
+    profit, ev = margin.margin_toman, supply.current_eval
     return {
-        "cost_display": formatting.panel_toman(plan.cost_price if cost is None else cost),
-        # False: the cost last recorded on the plan, which no supplier stands behind now.
-        "cost_is_known": cost is not None,
-        "recorded_cost_display": (
-            formatting.panel_toman(plan.cost_price)
-            if cost is not None and int(plan.cost_price) != cost
-            else ""
+        # The plan's last cost beside a quote it was not counted from would read as its price.
+        "cost_display": (
+            formatting.panel_toman(margin.estimated_cost)
+            if margin.estimated_cost is not None
+            else gettext("حساب نشده")
         ),
+        "cost_supplier": ev.supplier.label if ev is not None else "",
+        "cost_quote": _quote_display(ev.item) if ev is not None else "",
         "margin_display": _toman(abs(profit)) if profit is not None else "",
         "margin_is_loss": profit is not None and profit < 0,
-        "margin_is_estimate": is_estimate,
         "margin_percent_display": (
             _share_of_price(profit, margin.pre_code_price) if profit is not None else ""
         ),
-        "margin_note": note,
-        # The note is a figure of an old list, not the reason why there is none.
-        "margin_is_past": profit is None and estimate is not None,
+        "margin_note": _no_cost_reason(supply, usdt_rate),
     }
+
+
+def _isolated(name: str) -> str:
+    """A supplier's name inside our sentence: a Latin one would turn the order of words around."""
+    return f"\u2068{name}\u2069"
+
+
+def _lacks_rate(item: SupplierItem) -> bool:
+    return (
+        item.usd_equivalent_price is None
+        and item.price_currency not in supplier_feed.USD_EQUIVALENT_CURRENCIES
+    )
+
+
+def _waits_for_rate(ev: supplier_watch.LinkUsability) -> bool:
+    """An offer that could serve its plan, in a currency whose rate the operator has not typed."""
+    return ev.usable and _lacks_rate(ev.item)
+
+
+def _why_not_used(ev: supplier_watch.LinkUsability) -> str:
+    """Why a plan is not sold from this supplier now, as a sentence that names it."""
+    codes = set(ev.reasons)
+    if codes & supplier_watch.MISMATCH_CODES:
+        text = gettext("پیشنهاد %(supplier)s با این پلن هم‌خوان نیست.")
+    elif "offer_inactive" in codes:
+        text = gettext("پیشنهاد %(supplier)s از فهرست خودش حذف شده است.")
+    elif codes & supplier_watch.DIFFERENCE_CODES:
+        text = gettext("پیشنهاد %(supplier)s با پلن فرق دارد و منتظر تأیید شماست.")
+    elif "all_reserved" in codes:
+        text = gettext("همه‌ی موجودی %(supplier)s را مشتری‌های همین پلن سفارش داده‌اند.")
+    elif codes & supplier_watch.OUT_CODES:
+        text = gettext("%(supplier)s موجودی ندارد.")
+    elif "catalog_never_fetched" in codes:
+        text = gettext("فهرست %(supplier)s هنوز دریافت نشده است.")
+    elif codes:
+        text = gettext("موجودی %(supplier)s مشخص نیست.")
+    elif ev.reading.is_silent:
+        text = gettext("%(supplier)s بیش از شش ساعت است جواب نمی‌دهد.")
+    elif _lacks_rate(ev.item):
+        text = gettext(
+            "قیمت %(supplier)s به تومان حساب نمی‌شود، چون نرخ %(currency)s ثبت نشده است."
+        )
+    elif not ev.item.usd_equivalent_price:
+        text = gettext("قیمت %(supplier)s در فهرست خودش صفر است.")
+    else:
+        text = gettext("قیمت %(supplier)s از قیمتی که مشتری می‌پردازد بیشتر است.")
+    return text % {
+        "supplier": _isolated(ev.supplier.label),
+        "currency": _isolated(ev.item.price_currency),
+    }
+
+
+def _no_cost_reason(supply: supplier_watch.PlanSupplySummary, usdt_rate: int | None) -> str:
+    """Why the supplier in use gives no cost in toman, or nothing where it does."""
+    ev = supply.current_eval
+    if ev is None or supply.cost is not None:
+        return ""
+    if _lacks_rate(ev.item):
+        return gettext("نرخ %(currency)s ثبت نشده است.") % {
+            "currency": _isolated(ev.item.price_currency)
+        }
+    if usdt_rate is None:
+        return gettext("نرخ تتر ثبت نشده است.")
+    return gettext("قیمت این پیشنهاد در فهرست تأمین‌کننده صفر است.")
+
+
+def _profit_words(profit: int) -> str:
+    text = gettext("%(amount)s ضرر") if profit < 0 else gettext("%(amount)s سود")
+    return text % {"amount": formatting.panel_toman(abs(profit))}
+
+
+def outcome(plan_id: int) -> tuple[str, str]:
+    """How a plan is supplied now, as one line for the operator, with its tone ("done",
+    "attention", "problem"). For the answer to an action: it reads what the action has saved.
+
+    It names the supplier, so only the owner may be shown it (ADR-0014).
+    """
+    plan = Plan.objects.select_related("product", "watch_state").get(pk=plan_id)
+    links = list(supplier_watch.plan_links([plan_id]))
+    now = timezone.now()
+    usdt_rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
+    supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now)
+    text, tone = _outcome_of(plan, supply, usdt_rate=usdt_rate, now=now)
+    held = _held_back(plan) if links else ""
+    if held:
+        return f"{text} {held}", "problem" if tone == "problem" else "attention"
+    return text, tone
+
+
+def _held_back(plan: Plan) -> str:
+    """What of the operator's own keeps a plan from being sold, whatever its suppliers have."""
+    if not plan.is_available:
+        return gettext("گزینه‌ی «در حال فروش» این پلن خاموش است و تا روشنش نکنید، فروخته نمی‌شود.")
+    if plan.stock_quantity == 0:
+        return gettext("موجودی فروشگاه این پلن صفر است و تا بیشترش نکنید، فروخته نمی‌شود.")
+    return ""
+
+
+def _outcome_of(
+    plan: Plan, supply: supplier_watch.PlanSupplySummary, *, usdt_rate: int | None, now: Any
+) -> tuple[str, str]:
+    ev = supply.current_eval
+    price = int(pricing.effective_price(plan, at=now))
+    if supply.primary_eval is None:
+        is_sold = plan.product.status == Product.Status.ACTIVE and not _held_back(plan)
+        if not is_sold:
+            text = gettext(
+                "این پلن تأمین‌کننده ندارد. قیمت تأمین و موجودی آن را خودتان وارد می‌کنید."
+            )
+            return text, "attention"
+        profit = price - int(plan.cost_price)
+        text = gettext(
+            "این پلن الان بدون تأمین‌کننده فروخته می‌شود و هر فروش %(profit)s دارد. قیمت تأمین و"
+            " موجودی آن را خودتان وارد می‌کنید."
+        )
+        return text % {"profit": _profit_words(profit)}, "problem" if profit < 0 else "attention"
+    if supply.supply_state == supplier_watch.OUT_OF_STOCK:
+        text = gettext("هیچ تأمین‌کننده‌ای این پلن را ندارد، پس فروش آن متوقف است.")
+        if not _held_back(plan):
+            back = gettext("وقتی یکی موجود شود، فروش خودش دوباره شروع می‌شود.")
+            text = f"{text} {back}"
+        return text, "problem"
+    money = {
+        "supplier": _isolated(ev.supplier.label) if ev is not None else "",
+        "cost": _toman(supply.cost),
+        "price": formatting.panel_toman(price),
+        "profit": _profit_words(price - supply.cost) if supply.cost is not None else "",
+    }
+    if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
+        text = gettext(
+            "%(supplier)s هر عدد را %(cost)s می‌دهد و مشتری %(price)s می‌پردازد، پس فروش خودش"
+            " متوقف شد."
+        )
+        if supply.cost is None:
+            money["cost"] = _toman(plan.cost_price)
+            text = gettext(
+                "آخرین قیمت تأمین این پلن %(cost)s است و مشتری %(price)s می‌پردازد، پس فروش خودش"
+                " متوقف شد."
+            )
+            text = f"{_no_cost_reason(supply, usdt_rate)} {text}"
+        return f"{text % money} {_to_sell_again(plan, price)}", "problem"
+    if supply.supply_state == supplier_watch.UNDECIDED or ev is None:
+        waiting = _undecided_eval(supply)
+        why = _why_not_used(waiting)
+        tone = "attention"
+        is_stopped = plan.supplier_stock == 0
+        if ev is not None:
+            then = gettext("تا مشخص شود، موجودی پلن در سایت همان می‌ماند که بود.")
+            if is_stopped:
+                then = gettext("تا مشخص شود، فروش پلن متوقف می‌ماند.")
+        elif supplier_watch.link_state(waiting).can_be_confirmed:
+            then = gettext("تا تأییدش نکنید، قیمت تأمین و موجودی پلن عوض نمی‌شود.")
+            if is_stopped:
+                then = gettext("تا تأییدش نکنید، فروش پلن متوقف می‌ماند.")
+        else:
+            then, tone = gettext("برای این پلن پیشنهاد دیگری انتخاب کنید."), "problem"
+        return f"{why} {then}", tone
+    lines = []
+    if supply.supply_state == supplier_watch.FROM_A_BACKUP:
+        lines.append(_why_not_used(supply.link_evals[0]))
+    if ev.reading.is_silent:
+        lines.append(_why_not_used(ev))
+    if supply.cost is None:
+        lines.append(_no_cost_reason(supply, usdt_rate))
+        text = gettext("پلن از %(supplier)s تأمین می‌شود، ولی سودش حساب نمی‌شود.")
+    elif supply.supply_state == supplier_watch.FROM_A_BACKUP:
+        text = gettext(
+            "پلن فعلاً با قیمت تأمین %(cost)s از %(supplier)s تأمین می‌شود و هر فروش %(profit)s دارد."
+        )
+    else:
+        text = gettext(
+            "پلن با قیمت تأمین %(cost)s از %(supplier)s تأمین می‌شود و هر فروش %(profit)s دارد."
+        )
+    is_plain = not lines and supply.cost is not None and supply.cost <= price
+    return " ".join([*lines, text % money]), "done" if is_plain else "attention"
+
+
+def _to_sell_again(plan: Plan, price: Decimal | int) -> str:
+    """What starts a sale again that a loss has stopped. While a discount runs, a higher sale
+    price would change nothing."""
+    if price < plan.sale_price:
+        return gettext(
+            "تخفیف را اصلاح یا حذف کنید، یا اگر عمداً با ضرر می‌فروشید، در فرم قیمت تأییدش کنید."
+        )
+    return gettext(
+        "قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر می‌فروشید، در فرم قیمت تأییدش کنید."
+    )
+
+
+def _undecided_eval(supply: supplier_watch.PlanSupplySummary) -> supplier_watch.LinkUsability:
+    """The link that keeps a plan undecided: the one that fits and gives no count, else the one
+    the operator can settle, else the first."""
+    evals = supply.link_evals
+    waiting = (ev for ev in evals if supplier_watch.link_state(ev).can_be_confirmed)
+    return supply.current_eval or next(waiting, evals[0])
 
 
 def build_plan_sourcing_panel(
@@ -172,36 +349,29 @@ def build_plan_sourcing_panel(
     settings_row: SupplierSettings,
     now: Any | None = None,
 ) -> dict[str, Any]:
-    """Detailed sourcing card context for Product and Plan change forms (O(1) on prefetched rows)."""
+    """The suppliers of a plan in their order, with its cost and profit, for the product form and
+    the plan form (O(1) on prefetched rows)."""
     ref = now or timezone.now()
-    usdt_rate = _saved_rate(settings_row)
+    usdt_rate = supplier_watch.usdt_rate_of(settings_row)
     plan_watch_url = reverse(
         "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
     )
-    supply = supplier_watch.evaluate_plan_supply(plan, links, now=ref)
+    supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=ref)
     margin = supplier_watch.evaluate_plan_margin(
-        plan, supply.margin_driving_eval, usdt_rate_toman=usdt_rate, at=ref, active_codes=[]
+        plan, cost=_known_cost(plan, supply), at=ref, active_codes=[]
     )
-    link_entries: list[dict[str, Any]] = []
-    for idx, ev in enumerate(supply.link_evals):
-        item = ev.item
-        est = (
-            supplier_feed.estimate_toman(str(item.usd_equivalent_price), usdt_rate)
-            if item.usd_equivalent_price is not None and usdt_rate is not None
-            else None
-        )
-        state = supplier_watch.link_state(ev)
+    in_use = _supplier_in_use(supply)
+    link_entries = []
+    for place, ev in enumerate(supply.link_evals):
+        state = supply.state_of(ev)
         link_entries.append(
             {
-                "role_label": (
-                    gettext("اصلی")
-                    if ev.link.priority == 1
-                    else gettext("جایگزین %(num)s") % {"num": formatting.to_panel_digits(idx)}
-                ),
+                "role_label": _role_label(place, len(supply.link_evals)),
+                "is_in_use": ev is in_use,
                 "supplier_label": ev.supplier.label,
-                "offer_name": item.name,
-                "price_display": _quote_display(item),
-                "estimate_display": _toman(est),
+                "offer_name": ev.item.name,
+                "price_display": _quote_display(ev.item),
+                "cost_display": _toman(supply.costs[ev.link.pk]),
                 "status_label": str(state.label),
                 "status_tone": state.tone,
                 "anchor_url": f"{plan_watch_url}#link-{ev.link.pk}",
@@ -214,10 +384,17 @@ def build_plan_sourcing_panel(
         "has_links": bool(link_entries),
         "supply_label": str(state.label),
         "supply_tone": state.tone,
-        **plan_money(plan, supply, margin, usdt_rate=usdt_rate, now=ref),
-        "unverified_count": sum(ev.verification_status != "verified" for ev in supply.link_evals),
+        **plan_money(plan, supply, margin, usdt_rate=usdt_rate),
         "links": link_entries,
     }
+
+
+def _role_label(place: int, total: int) -> str:
+    if place == 0:
+        return gettext("اصلی")
+    if total == 2:
+        return gettext("جایگزین")
+    return gettext("جایگزین %(num)s") % {"num": formatting.to_panel_digits(place)}
 
 
 def render_plan_supply_inline_html(plan: Plan | None, *, back: str = "") -> SafeString:
@@ -243,88 +420,25 @@ def render_plan_supply_inline_html(plan: Plan | None, *, back: str = "") -> Safe
     )
 
 
-def _linked_with_promises(**filters: Any) -> list[PlanSupplierLink]:
-    return list(
-        PlanSupplierLink.objects.filter(verified_at__isnull=False, **filters)
-        .select_related("plan__product", "supplier_item__supplier")
-        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
-        .prefetch_related("plan__product__specs", "plan__product__sections")
-        .order_by("plan__sort_order", "plan_id", "priority")
-    )
-
-
-def _promise_holds(link: PlanSupplierLink) -> bool:
-    return link.verified_promise_fingerprint == supplier_watch.compute_promise_fingerprint(
-        link.plan
-    )
-
-
-def confirmed_links(request: HttpRequest, **plans: Any) -> list[PlanSupplierLink]:
-    """The links whose confirmation still holds, read before a form changes what they promise."""
-    if not request.user.is_superuser:
-        # Only the owner sees suppliers, so nobody else is told about them either.
-        return []
-    return [link for link in _linked_with_promises(**plans) if _promise_holds(link)]
-
-
-def warn_of_lost_confirmations(request: HttpRequest, before: Sequence[PlanSupplierLink]) -> None:
-    """Says so when a save changed a plan's promises, and with them ended a confirmation.
-
-    The confirmation has to be given again on purpose; what must not happen is that it goes
-    without a word while the form says only «saved».
-    """
-    if not before:
-        return
-    # Read again: a plan deleted by the same save has no link left to confirm.
-    after = _linked_with_promises(pk__in=[link.pk for link in before])
-    lost = {link.plan_id: link for link in reversed(after) if not _promise_holds(link)}
-    if not lost:
-        return
-    if len(lost) == 1:
-        (link,) = lost.values()
-        text = gettext(
-            "شرایط پلن «%(plan)s» تغییر کرد و تأمین‌کننده‌ی آن باید دوباره تأیید شود."
-        ) % {"plan": link.plan}
-        url = _confirm_address(link, read_return_to(request))
-    else:
-        text = gettext(
-            "شرایط %(count)s پلن تغییر کرد و تأمین‌کننده‌ی آن‌ها باید دوباره تأیید شود."
-        ) % {"count": formatting.to_panel_digits(len(lost))}
-        name = next(iter(lost.values())).plan.product.name
-        url = _list_url([("filter", "attention"), ("q", name)])
-    messages.warning(
-        request, format_html('{} <a href="{}">{}</a>', text, url, gettext("مقایسه و تأیید"))
-    )
-
-
-def _confirm_address(link: PlanSupplierLink, way_back: str) -> str:
-    """Where a link is confirmed: its offer when the work goes on in the offers, else its plan."""
-    list_url = urlsplit(way_back)._replace(fragment="").geturl()
-    if urlsplit(way_back).path == reverse("admin:catalog_product_supplier_offers"):
-        return supplier_offers_admin.offer_url(link.supplier_item_id, list_url=list_url)
-    plan_url = reverse(
-        "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": link.plan_id}
-    )
-    return f"{with_return_to(plan_url, list_url)}#link-{link.pk}"
-
-
 # The page's lists, each with its own address: what waits for the operator first.
 WATCH_TABS: tuple[tuple[str, Any], ...] = (
     ("attention", _("نیازمند بررسی")),
     ("missing", _("بدون تأمین‌کننده")),
     ("all", _("متصل")),
 )
-# Narrower views of «نیازمند بررسی». Home links to one of them by its address.
+# Narrower views of «نیازمند بررسی», the keys of `_plan_problems`. Home links to one of them by
+# its address.
 WATCH_PROBLEM_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("attention", _("همه‌ی مشکل‌ها")),
-    # The home page counts these two apart, and each count opens its own plans.
-    ("misfits", _("با پلن هم‌خوان نیست")),
+    ("stopped", _("توقف فروش به‌خاطر تأمین")),
     ("waiting", _("در انتظار تأیید")),
-    ("below_cost", _("ضرر در قیمت فعلی")),
-    ("supply", _("مشکل تأمین یا تأیید")),
+    ("misfits", _("نیاز به پیشنهاد دیگر")),
+    ("supply", _("موجودی یا قیمت نامشخص")),
 )
-WATCH_FILTER_KEYS = {key for key, _label in (*WATCH_TABS, *WATCH_PROBLEM_OPTIONS)}
-WATCH_PROBLEM_KEYS = {key for key, _label in WATCH_PROBLEM_OPTIONS}
+# Offered only to an address that asks for it: old links, and the alerts sent with them.
+BELOW_COST_OPTION = ("below_cost", supplier_watch.FOR_LOSS.label)
+WATCH_PROBLEM_KEYS = {key for key, _label in (*WATCH_PROBLEM_OPTIONS, BELOW_COST_OPTION)}
+WATCH_FILTER_KEYS = {key for key, _label in WATCH_TABS} | WATCH_PROBLEM_KEYS
 LINKED_PLANS_PER_PAGE = 40
 # Counted in products: a product with two plans stays whole on one page.
 UNSUPPLIED_PRODUCTS_PER_PAGE = 20
@@ -405,43 +519,64 @@ def _has_code_risk(margin: supplier_watch.PlanMarginSummary) -> bool:
     )
 
 
+def _accepted_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> Any:
+    """The cost up to which the operator agreed to sell at a loss, while today's is under it."""
+    accepted = getattr(getattr(plan, "watch_state", None), "accepted_cost", None)
+    return accepted if accepted is not None and (supply.cost or 0) <= accepted else None
+
+
+def _plan_problems(
+    plan: Plan,
+    supply: supplier_watch.PlanSupplySummary,
+    margin: supplier_watch.PlanMarginSummary,
+) -> set[str]:
+    """What of a linked plan waits for the operator, by the keys of `WATCH_PROBLEM_OPTIONS`.
+
+    A plan sold from a backup or an offer whose text has changed waits for nobody.
+    """
+    states = [supplier_watch.link_state(ev) for ev in supply.link_evals]
+    ev = supply.current_eval
+    found = {
+        "stopped": supply.is_stopped,
+        "below_cost": supply.supply_state == supplier_watch.STOPPED_FOR_LOSS,
+        "waiting": any(state.key == "unverified" for state in states),
+        "misfits": any(state.needs_another_offer for state in states),
+        "supply": any(_waits_for_rate(one) for one in supply.link_evals)
+        or ev is not None
+        and not supply.is_stopped
+        and (not supply.is_decided or ev.reading.is_silent or supply.cost is None),
+        "discount": not supply.is_stopped
+        and _accepted_cost(plan, supply) is None
+        and (margin.scheduled_promo_below_cost or _has_code_risk(margin)),
+    }
+    return {key for key, is_so in found.items() if is_so}
+
+
 def _plan_issues(
-    supply: supplier_watch.PlanSupplySummary, margin: supplier_watch.PlanMarginSummary
+    supply: supplier_watch.PlanSupplySummary,
+    margin: supplier_watch.PlanMarginSummary,
+    problems: set[str],
 ) -> list[dict[str, str]]:
-    """What the state of a linked plan does not say yet, the costliest first."""
+    """What the state of a linked plan does not say yet."""
     issues: list[dict[str, str]] = []
-    if margin.margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE:
-        issues.append({"text": gettext("قیمت فعلی کمتر از قیمت تأمین است."), "tone": "problem"})
-    primary = supply.primary_eval
-    if primary is not None and not primary.usable:
-        state = supplier_watch.link_state(primary)
-        if supply.ready_backups:
-            issues.append(
-                {
-                    "text": gettext("تأمین‌کننده‌ی اصلی: %(state)s") % {"state": state.label},
-                    "tone": state.tone,
-                }
-            )
-        elif state.key == "mismatch":
-            issues.append({"text": primary.comparison.hard_issues[0][1], "tone": "problem"})
-    elif any(ev.verification_status != "verified" for ev in supply.link_evals):
-        issues.append(
-            {"text": gettext("یک تأمین‌کننده‌ی جایگزین تأیید نشده است."), "tone": "attention"}
+    first = supply.link_evals[0]
+    if supply.supply_state == supplier_watch.FROM_A_BACKUP:
+        issues.append({"text": _why_not_used(first), "tone": "quiet"})
+    for ev in supply.link_evals[1:]:
+        state = supply.state_of(ev)
+        if state.key == "unverified" or state.needs_another_offer or _waits_for_rate(ev):
+            issues.append({"text": _why_not_used(ev), "tone": state.tone})
+    if supply.supply_state == supplier_watch.UNDECIDED:
+        unclear = _undecided_eval(supply)
+        if unclear is not first and unclear.fits:
+            issues.append({"text": _why_not_used(unclear), "tone": "attention"})
+    if "discount" in problems:
+        text = (
+            gettext("تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین است.")
+            if margin.scheduled_promo_below_cost
+            else gettext("با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد.")
         )
-    if margin.scheduled_promo_below_cost:
-        issues.append(
-            {
-                "text": gettext("تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین است."),
-                "tone": "attention",
-            }
-        )
-    if _has_code_risk(margin):
-        issues.append(
-            {
-                "text": gettext("با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد."),
-                "tone": "attention",
-            }
-        )
+        issues.append({"text": text, "tone": "attention"})
     return issues
 
 
@@ -452,31 +587,52 @@ def _quote_display(item: SupplierItem) -> str:
     )
 
 
+def _count_of(number: int) -> str:
+    return gettext("%(count)s عدد") % {"count": formatting.to_panel_digits(f"{number:,}")}
+
+
+def _stock_facts(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> dict[str, Any]:
+    """What the supplier in use has left for new orders, beside the operator's own count."""
+    ev = supply.current_eval
+    stock = supply.stock if supply.is_decided else plan.supplier_stock
+    if stock is None and ev is None:
+        own = plan.stock_quantity
+        return {
+            "stock_is_own": True,
+            "stock_display": gettext("نامحدود") if own is None else _count_of(own),
+            "own_stock_display": "",
+            "reserved_display": "",
+        }
+    # A supplier that gives no count still says whether it has any.
+    reading = ev.reading.state if ev is not None else "unknown"
+    # Beside the supplier's own count the difference would look like a mistake.
+    held = (ev.reading.available or 0) - stock if ev is not None and ev.usable and stock else 0
+    return {
+        "stock_is_own": False,
+        "stock_display": (
+            _count_of(stock)
+            if stock is not None
+            else str(supplier_feed.STOCK_LABELS.get(reading, supplier_feed.STOCK_LABELS["unknown"]))
+        ),
+        "own_stock_display": "" if plan.stock_quantity is None else _count_of(plan.stock_quantity),
+        "reserved_display": _count_of(held) if held > 0 and supply.is_decided else "",
+    }
+
+
 def _format_plan_row(
     plan: Plan,
-    links: list[PlanSupplierLink],
+    links: Sequence[PlanSupplierLink],
     *,
     usdt_rate: int | None,
     now: Any,
     active_codes: list[Any],
 ) -> dict[str, Any]:
-    supply = supplier_watch.evaluate_plan_supply(plan, links, now=now)
+    supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now)
     margin = supplier_watch.evaluate_plan_margin(
-        plan,
-        supply.margin_driving_eval,
-        usdt_rate_toman=usdt_rate,
-        at=now,
-        active_codes=active_codes,
+        plan, cost=_known_cost(plan, supply), at=now, active_codes=active_codes
     )
-    needs_attention = (
-        supply.supply_state != PlanWatchState.SupplyState.PRIMARY_USABLE
-        or margin.margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE
-        or margin.scheduled_promo_below_cost
-        or any(ev.verification_status != "verified" for ev in supply.link_evals)
-        or _has_code_risk(margin)
-    )
-    primary_ev = supply.primary_eval
-    driving_ev = supply.margin_driving_eval or primary_ev
+    problems = _plan_problems(plan, supply, margin)
+    shown = supply.current_eval or supply.link_evals[0]
     state = supplier_watch.plan_state(supply)
     return {
         "plan": plan,
@@ -488,16 +644,16 @@ def _format_plan_row(
         "state_label": str(state.label),
         "state_tone": state.tone,
         "margin": margin,
-        **plan_money(plan, supply, margin, usdt_rate=usdt_rate, now=now),
-        "primary_supplier_label": primary_ev.supplier.label if primary_ev else "—",
-        "primary_wallet_warning": bool(primary_ev and primary_ev.reading.has_wallet_warning),
-        "driving_quote_display": _quote_display(driving_ev.item) if driving_ev else "",
+        **plan_money(plan, supply, margin, usdt_rate=usdt_rate),
+        **_stock_facts(plan, supply),
+        "supplier_label": shown.supplier.label,
         "pre_code_display": formatting.panel_toman(margin.pre_code_price),
         "sale_price_display": formatting.panel_toman(plan.sale_price),
-        "issues": _plan_issues(supply, margin),
+        "issues": _plan_issues(supply, margin, problems),
         "ready_backup_count": len(supply.ready_backups),
-        "backup_total": max(0, len(supply.link_evals) - 1),
-        "needs_attention": needs_attention,
+        "backup_total": len(supply.link_evals) - 1,
+        "problems": problems,
+        "needs_attention": bool(problems),
     }
 
 
@@ -553,31 +709,29 @@ def _decorate_alert(alert: SupplierAlert, *, list_url: str = "") -> dict[str, An
 
 def linked_plan_rows(settings_row: SupplierSettings, now: Any) -> list[dict[str, Any]]:
     """Use live supply and margin rules in both the Watch list and its Home summary."""
-    usdt_rate = _saved_rate(settings_row)
-    all_links = list(
-        PlanSupplierLink.objects.select_related(
-            "plan", "plan__product", "supplier_item", "supplier_item__supplier"
-        )
-        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
-        .prefetch_related("plan__product__specs", "plan__product__sections")
-        .order_by("plan__product__name", "plan__sort_order", "plan_id", "priority", "id")
+    plans = list(
+        Plan.objects.filter(pk__in=PlanSupplierLink.objects.values("plan"))
+        .select_related("product", "watch_state")
+        .order_by("product__name", "sort_order", "pk")
     )
-    links_by_plan: dict[int, list[PlanSupplierLink]] = {}
-    plans_by_id: dict[int, Plan] = {}
-    for lnk in all_links:
-        links_by_plan.setdefault(lnk.plan_id, []).append(lnk)
-        plans_by_id[lnk.plan_id] = lnk.plan
-
-    active_codes = _live_discount_codes(now) if links_by_plan else []
+    if not plans:
+        return []
+    plan_ids = [plan.pk for plan in plans]
+    links: dict[int, list[PlanSupplierLink]] = {}
+    for link in supplier_watch.plan_links(plan_ids):
+        links.setdefault(link.plan_id, []).append(link)
+    active_codes = _live_discount_codes(now)
     return [
         _format_plan_row(
-            plans_by_id[pid],
-            plan_links,
-            usdt_rate=usdt_rate,
+            plan,
+            links[plan.pk],
+            usdt_rate=supplier_watch.usdt_rate_of(settings_row),
             now=now,
             active_codes=active_codes,
         )
-        for pid, plan_links in links_by_plan.items()
+        for plan in plans
+        # A link removed while this page was read leaves its plan to the next one.
+        if plan.pk in links
     ]
 
 
@@ -679,14 +833,8 @@ def _render_overview(
     its section open on what was typed."""
     now = timezone.now()
     settings_row = supplier_watch.get_watch_settings()
-    usdt_rate = _saved_rate(settings_row)
     rows = linked_plan_rows(settings_row, now)
     attention_rows = [row for row in rows if row["needs_attention"]]
-    below_cost_rows = [
-        row
-        for row in rows
-        if row["margin"].margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE
-    ]
     missing_count = plan_matching.plans_without_supplier().count()
     counts = {"attention": len(attention_rows), "missing": missing_count, "all": len(rows)}
 
@@ -715,31 +863,12 @@ def _render_overview(
         # A search or a status narrows the plans; without them the tab's own count is the answer.
         matched_count = plans.count() if query or status != "all" else missing_count
     else:
-        chosen = {
-            "attention": attention_rows,
-            "below_cost": below_cost_rows,
-            "misfits": [
-                row
-                for row in rows
-                if any(
-                    supplier_watch.link_state(ev).needs_another_offer
-                    for ev in row["supply"].link_evals
-                )
-            ],
-            "waiting": [
-                row
-                for row in rows
-                if any(
-                    supplier_watch.link_state(ev).can_be_confirmed
-                    for ev in row["supply"].link_evals
-                )
-            ],
-            "supply": [
-                row
-                for row in rows
-                if row["supply"].supply_state != PlanWatchState.SupplyState.PRIMARY_USABLE
-            ],
-        }.get(filter_key, sorted(rows, key=lambda row: not row["needs_attention"]))
+        if filter_key == "all":
+            chosen = sorted(rows, key=lambda row: not row["needs_attention"])
+        elif filter_key == "attention":
+            chosen = attention_rows
+        else:
+            chosen = [row for row in rows if filter_key in row["problems"]]
         chosen = _search_linked_rows(chosen, query)
         matched_count = len(chosen)
         page_obj = Paginator(chosen, LINKED_PLANS_PER_PAGE).get_page(page_number)
@@ -790,11 +919,14 @@ def _render_overview(
                 "href": _list_url([pair for pair in params if pair[0] != "status"]),
             }
         )
+    problem_options = [*WATCH_PROBLEM_OPTIONS]
+    if filter_key == BELOW_COST_OPTION[0]:
+        problem_options.append(BELOW_COST_OPTION)
     if filter_key in WATCH_PROBLEM_KEYS - {"attention"}:
         chips.append(
             {
                 "label": gettext("نوع مشکل: %(value)s")
-                % {"value": dict(WATCH_PROBLEM_OPTIONS)[filter_key]},
+                % {"value": dict(problem_options)[filter_key]},
                 "href": _list_url([("filter", tab_key), *kept]),
             }
         )
@@ -818,10 +950,9 @@ def _render_overview(
             for name, label, _low, _high in WATCH_SETTING_FIELDS
         ],
         "settings_refused": bool(settings_errors),
-        **supplier_offers_admin.rate_context(usdt_rate, next_url=list_url, request=request),
+        **supplier_offers_admin.rate_context(settings_row, next_url=list_url, request=request),
         "total_linked_plans": len(rows),
         "attention_count": len(attention_rows),
-        "below_cost_count": len(below_cost_rows),
         "missing_count": missing_count,
         "matched_count": matched_count,
         "narrowed": bool(chips),
@@ -843,7 +974,7 @@ def _render_overview(
             }
             for key, label in WATCH_TABS
         ],
-        "problem_options": WATCH_PROBLEM_OPTIONS,
+        "problem_options": problem_options,
         "status_options": [("all", _("همه‌ی وضعیت‌ها")), *Product.Status.choices],
         "status": status,
         "q": query,
@@ -887,36 +1018,19 @@ def supplier_watch_settings_view(admin_instance: Any, request: HttpRequest) -> H
         # A refused form leaves this address in the bar; opened again it is the page it came from.
         return supplier_admin._private(redirect(fallback))
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
-    settings_row = supplier_watch.get_watch_settings()
-    enabled = settings_row.watch_enabled
-    values = {name: getattr(settings_row, name) for name, *_bounds in WATCH_SETTING_FIELDS}
-    action = request.POST.get("watch_action", "save").strip()
-    if action == "pause":
-        enabled = False
-        notice = gettext(
-            "بررسی خودکار خاموش شد. به‌روزرسانی‌های زمان‌بندی‌شده‌ی در صف لغو می‌شود، ولی هشدارهای ثبت‌شده همچنان فرستاده می‌شود."
+    values, errors = _read_watch_settings(request.POST)
+    if errors:
+        return _render_overview(
+            admin_instance,
+            request,
+            address=QueryDict(urlsplit(next_url).query),
+            typed_settings={
+                name: request.POST.get(name, "") for name, *_bounds in WATCH_SETTING_FIELDS
+            },
+            settings_errors=errors,
         )
-    elif action == "resume":
-        enabled = True
-        notice = gettext("بررسی خودکار روشن شد.")
-    else:
-        # The switch has its own button: a page left open must not turn it back.
-        notice = gettext("تنظیمات بررسی خودکار ذخیره شد.")
-        values, errors = _read_watch_settings(request.POST)
-        if errors:
-            address = QueryDict(urlsplit(next_url).query)
-            return _render_overview(
-                admin_instance,
-                request,
-                address=address,
-                typed_settings={
-                    name: request.POST.get(name, "") for name, *_bounds in WATCH_SETTING_FIELDS
-                },
-                settings_errors=errors,
-            )
     try:
         supplier_watch.save_watch_settings(
-            watch_enabled=enabled,
             watch_interval_minutes=values["watch_interval_minutes"],
             hike_threshold_percent=values["price_alert_threshold_percent"],
             drop_threshold_percent=values["price_drop_alert_threshold_percent"],
@@ -924,87 +1038,62 @@ def supplier_watch_settings_view(admin_instance: Any, request: HttpRequest) -> H
     except supplier_watch.WatchServiceError as exc:
         messages.error(request, exc.message)
     else:
-        messages.success(request, notice)
+        messages.success(request, gettext("تنظیمات بررسی خودکار ذخیره شد."))
     return supplier_admin._private(redirect(next_url))
 
 
-# What the pill of a link already says in full, so the card does not say it again under it.
-_TOLD_BY_STATE: dict[str, frozenset[str]] = {
-    "unverified": frozenset({"unverified"}),
-    "drifted": frozenset({"offer_drifted", "promise_drifted"}),
-    "old_list": frozenset({"catalog_stale"}),
-    # Not confirmed yet either, but that is not what stands in the way.
-    "mismatch": frozenset({"unverified"}),
-    "removed": frozenset({"offer_inactive", "unverified"}),
-}
-
-
 def _link_card(
-    ev: supplier_watch.LinkUsability,
+    supply: supplier_watch.PlanSupplySummary,
     position: int,
-    total: int,
     *,
-    usdt_rate: int | None,
     just_linked_id: int | None,
     active_job: SupplierRefreshJob | None,
-    changed_fields: Sequence[str] = (),
     plan_url: str = "",
 ) -> dict[str, Any]:
-    item = ev.item
+    ev, total = supply.link_evals[position], len(supply.link_evals)
+    item, reading = ev.item, ev.reading
     # The offer's and the supplier's pages lead back to this card.
     here = f"{plan_url}#link-{ev.link.pk}" if plan_url else ""
-    estimate = (
-        supplier_feed.estimate_toman(str(item.usd_equivalent_price), usdt_rate)
-        if item.usd_equivalent_price is not None and usdt_rate is not None
-        else None
-    )
-    state = supplier_watch.link_state(ev)
-    told = _TOLD_BY_STATE.get(state.key, frozenset())
-    blocker_codes = {code for code, _message in ev.comparison.hard_issues}
+    state = supply.state_of(ev)
 
     def action(name: str) -> str:
         return reverse(
             f"admin:catalog_product_supplier_watch_link_{name}", kwargs={"link_id": ev.link.pk}
         )
 
+    if not item.is_active:
+        # The list leaves its last stock on an offer it no longer holds.
+        stock = ""
+    elif reading.available is not None:
+        stock = _count_of(reading.available)
+    else:
+        stock = str(supplier_feed.STOCK_LABELS.get(item.stock_status, ""))
     return {
         "eval": ev,
         "link": ev.link,
         "item": item,
         "supplier": ev.supplier,
-        "verified": ev.verification_status == "verified",
-        "is_primary": ev.link.priority == 1,
+        "is_primary": position == 0,
+        "is_in_use": ev is _supplier_in_use(supply),
         "is_just_linked": ev.link.pk == just_linked_id,
         "can_move_up": position > 1,
         "can_move_down": 0 < position < total - 1,
-        "role_label": (
-            gettext("تأمین‌کننده‌ی اصلی")
-            if ev.link.priority == 1
-            else gettext("جایگزین %(num)s") % {"num": formatting.to_panel_digits(position)}
-        ),
+        "role_label": _role_label(position, total),
         "state": state,
         "state_label": state.label,
         "state_tone": state.tone,
-        "error_message": (
-            supplier_feed.error_message(ev.reading.error_code) if ev.reading.error_code else ""
-        ),
-        "wallet_error_message": (
-            supplier_feed.error_message(ev.reading.wallet_error_code)
-            if ev.reading.has_wallet_warning and ev.reading.wallet_error_code
-            else ""
-        ),
-        # Why the comparison cannot be confirmed, in the exact words of each mismatch.
+        "error_message": supplier_feed.snapshot_error(ev.supplier) if reading.error_code else "",
+        # What keeps the offer from this plan: for good, or until the operator says it is fine.
         "blockers": [message for _code, message in ev.comparison.hard_issues],
+        "differences": (
+            [message for _code, message in ev.comparison.differences]
+            if state.key == "unverified"
+            else []
+        ),
         "cautions": [message for _code, message in ev.comparison.warnings],
-        # Everything else that keeps the plan from being bought here.
-        "issues": [
-            supplier_watch.USABILITY_REASON_LABELS.get(code, code)
-            for code in ev.reasons
-            if code not in told and code not in blocker_codes
-        ],
-        "changed_fields": list(changed_fields),
         "price_display": _quote_display(item),
-        "estimate_display": _toman(estimate),
+        "cost_display": _toman(supply.costs[ev.link.pk]),
+        "stock_display": stock,
         "offer_url": supplier_offers_admin.offer_url(item.pk, return_to=here),
         "supplier_url": with_return_to(
             reverse(
@@ -1029,83 +1118,6 @@ def _link_card(
         "refresh_state": (
             str(supplier_admin.JOB_STATUS_LABELS.get(active_job.status, "")) if active_job else ""
         ),
-        # The refresh stands beside each sentence that needs it, else on the supplier's own card.
-        "offers_refresh": True,
-    }
-
-
-def _refresh_step(card: dict[str, Any]) -> dict[str, Any]:
-    """The refresh of one supplier's list as a step, or its state once it was asked for."""
-    card["offers_refresh"] = False
-    if card["refresh_state"]:
-        return {"waiting": card["refresh_state"]}
-    return {
-        "label": gettext("به‌روزرسانی تأمین‌کننده"),
-        "action": card["refresh_url"],
-        "sends_next": True,
-    }
-
-
-def _link_decision(card: dict[str, Any], *, offers_url: str) -> dict[str, Any] | None:
-    """What the operator has to settle about the comparison of one link."""
-    state = card["state"]
-    name = {"role": card["role_label"], "supplier": f"\u2068{card['supplier'].label}\u2069"}
-    if state.needs_another_offer:
-        # Confirming is refused here, so the step leads to another offer.
-        return {
-            "text": f"{name['role']} ({name['supplier']}): {card['blockers'][0]}",
-            "tone": state.tone,
-            "label": gettext("انتخاب پیشنهاد دیگر"),
-            "href": offers_url,
-            "leaves_page": True,
-        }
-    if not state.can_be_confirmed:
-        return None
-    if state.key == "unverified":
-        text = gettext("%(role)s (%(supplier)s) هنوز با پلن مقایسه و تأیید نشده است.")
-    elif card["eval"].verification_status == "offer_drifted":
-        text = gettext("مشخصات پیشنهاد %(role)s (%(supplier)s) بعد از تأیید شما تغییر کرده است.")
-    else:
-        text = gettext("شرایط پلن بعد از تأیید %(role)s (%(supplier)s) تغییر کرده است.")
-    return {
-        "text": text % name,
-        "tone": state.tone,
-        "label": gettext("مقایسه و تأیید"),
-        "href": f"#link-{card['link'].pk}",
-    }
-
-
-def _blocked_primary_decision(
-    cards: Sequence[dict[str, Any]], *, offers_url: str
-) -> dict[str, Any] | None:
-    """The step for a confirmed main supplier that cannot deliver now."""
-    primary = cards[0]
-    state = primary["state"]
-    if state.key not in {"blocked", "old_list"}:
-        return None
-    # The step says the reason, so the card under it keeps only its pill.
-    reasons = [
-        str(supplier_watch.USABILITY_REASON_LABELS.get(code, code))
-        for code in primary["eval"].reasons
-    ]
-    if primary["error_message"]:
-        reasons.append(str(primary["error_message"]))
-    primary["issues"], primary["error_message"] = [], ""
-    who = f"{primary['role_label']} (\u2068{primary['supplier'].label}\u2069)"
-    step: dict[str, Any] = {"text": f"{who}: {' '.join(reasons)}", "tone": state.tone}
-    backup = next((card for card in cards[1:] if card["eval"].usable), None)
-    if state.key == "old_list" and primary["refresh_url"]:
-        return step | _refresh_step(primary)
-    if backup is not None:
-        return step | {
-            "label": gettext("انتخاب %(supplier)s به‌عنوان اصلی")
-            % {"supplier": f"\u2068{backup['supplier'].label}\u2069"},
-            "action": backup["primary_url"],
-        }
-    return step | {
-        "label": gettext("انتخاب پیشنهاد دیگر"),
-        "href": offers_url,
-        "leaves_page": True,
     }
 
 
@@ -1116,66 +1128,79 @@ def _plan_decisions(
     cards: Sequence[dict[str, Any]],
     *,
     usdt_rate: int | None,
-    settings_row: SupplierSettings,
     offers_url: str,
 ) -> list[dict[str, Any]]:
-    """What the operator still has to settle for this plan, each with the step that settles it."""
+    """What the operator has to do for this plan now, each with the step that settles it."""
+    choose = {"href": offers_url, "leaves_page": True}
     if not cards:
         return [
             {
                 "text": gettext(
-                    "این پلن هنوز تأمین‌کننده ندارد و سود آن با قیمت امروز حساب نمی‌شود. یک پیشنهاد هم‌خوان پیدا کنید و به پلن متصل کنید."
+                    "تا وقتی تأمین‌کننده‌ای به این پلن متصل نکنید، قیمت تأمین و موجودی آن را خودتان"
+                    " وارد می‌کنید."
                 ),
                 "tone": "attention",
                 "label": gettext("انتخاب تأمین‌کننده"),
-                "href": offers_url,
-                "leaves_page": True,
+                **choose,
             }
         ]
-    decisions = [
-        step
-        for step in (
-            *(_link_decision(card, offers_url=offers_url) for card in cards),
-            _blocked_primary_decision(cards, offers_url=offers_url),
+    another = {"label": gettext("انتخاب پیشنهاد دیگر"), **choose}
+    rate = {"label": gettext("ثبت نرخ"), "href": "#supplier-usdt-rate"}
+    problems = _plan_problems(plan, supply, margin)
+    decisions: list[dict[str, Any]] = []
+    step: dict[str, Any]
+    for card in cards:
+        state = card["state"]
+        if state.key == "unverified":
+            step = {"label": gettext("مقایسه و تأیید"), "href": f"#link-{card['link'].pk}"}
+        elif state.needs_another_offer:
+            # Confirming is refused here, so the step leads to another offer.
+            step = another
+        elif _waits_for_rate(card["eval"]) and card["eval"] is not supply.current_eval:
+            step = rate
+        else:
+            continue
+        decisions.append({"text": _why_not_used(card["eval"]), "tone": state.tone, **step})
+    price_step = {"label": gettext("تغییر قیمت فروش"), "href": "#watch-approval-heading"}
+    if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
+        over = -margin.margin_toman if margin.margin_toman is not None else None
+        text = gettext("قیمت تأمین %(amount)s از قیمتی که مشتری می‌پردازد بیشتر است.")
+        if over is None:
+            over = int(plan.cost_price - margin.pre_code_price)
+            text = gettext("آخرین قیمت تأمین %(amount)s از قیمتی که مشتری می‌پردازد بیشتر است.")
+        text = text % {"amount": formatting.panel_toman(over)}
+        step = (
+            {**price_step, "label": gettext("اصلاح تخفیف")} if margin.promo_active else price_step
         )
-        if step is not None
-    ]
-    if usdt_rate is None:
+        text = f"{text} {_to_sell_again(plan, margin.pre_code_price)}"
+        decisions.append({"text": text, "tone": "problem", **step})
+    elif supply.supply_state == supplier_watch.OUT_OF_STOCK and not decisions:
         decisions.append(
             {
-                "text": gettext("نرخ تتر ثبت نشده است و قیمت تأمین به تومان حساب نمی‌شود."),
-                "tone": "attention",
-                "label": gettext("ثبت نرخ تتر"),
-                "href": "#supplier-usdt-rate",
-            }
-        )
-    price_step = {"label": gettext("بازبینی قیمت"), "href": "#watch-approval-heading"}
-    if margin.margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE:
-        decisions.append(
-            {
-                "text": gettext("قیمت فعلی %(amount)s کمتر از قیمت تأمین است.")
-                % {"amount": formatting.panel_toman(abs(margin.margin_toman or 0))},
+                "text": gettext(
+                    "اگر نمی‌خواهید منتظر بمانید، تأمین‌کننده‌ی دیگری به این پلن متصل کنید."
+                ),
                 "tone": "problem",
-                **price_step,
+                "label": gettext("انتخاب تأمین‌کننده‌ی دیگر"),
+                **choose,
             }
         )
-    elif margin.estimated_cost is not None and plan.cost_price > 0:
-        change = (margin.estimated_cost - int(plan.cost_price)) * 100 / int(plan.cost_price)
-        rise = change >= settings_row.price_alert_threshold_percent
-        fall = -change >= settings_row.price_drop_alert_threshold_percent
-        if rise or fall:
-            decisions.append(
-                {
-                    "text": gettext("قیمت تأمین از %(old)s به %(new)s رسیده است.")
-                    % {
-                        "old": formatting.panel_toman(plan.cost_price),
-                        "new": formatting.panel_toman(margin.estimated_cost),
-                    },
-                    "tone": "attention",
-                    **price_step,
-                }
-            )
-    if margin.scheduled_promo_below_cost:
+    if "supply" in problems:
+        unclear = _undecided_eval(supply)
+        card = next(card for card in cards if card["eval"] is unclear)
+        if not supply.is_decided or card["eval"].reading.is_silent:
+            text = _why_not_used(card["eval"])
+            if supply.is_decided:
+                text = f"{text} {gettext('قیمت و موجودی آن مال آخرین دریافت است.')}"
+            step = _refresh_step(card) if card["refresh_url"] else another
+            decisions.append({"text": text, "tone": "attention", **step})
+    if no_cost := _no_cost_reason(supply, usdt_rate):
+        step = rate
+        if supply.current_eval is not None and supply.current_eval.item.price_amount == 0:
+            step = another
+        text = f"{no_cost} {gettext('تا قیمت تأمین مشخص شود، سود این پلن حساب نمی‌شود.')}"
+        decisions.append({"text": text, "tone": "attention", **step})
+    if "discount" in problems and margin.scheduled_promo_below_cost:
         decisions.append(
             {
                 "text": gettext(
@@ -1185,7 +1210,7 @@ def _plan_decisions(
                 **price_step,
             }
         )
-    if _has_code_risk(margin):
+    if "discount" in problems and _has_code_risk(margin):
         decisions.append(
             {
                 "text": gettext("با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد."),
@@ -1197,17 +1222,81 @@ def _plan_decisions(
     return decisions
 
 
+def _refresh_step(card: dict[str, Any]) -> dict[str, Any]:
+    """The refresh of one supplier's list as a step, or its state once it was asked for."""
+    if card["refresh_state"]:
+        return {"waiting": card["refresh_state"]}
+    return {"label": gettext("به‌روزرسانی تأمین‌کننده"), "action": card["refresh_url"]}
+
+
+def _plan_lead(
+    plan: Plan, supply: supplier_watch.PlanSupplySummary, margin: supplier_watch.PlanMarginSummary
+) -> str:
+    """What happens to the plan from here on by itself: the pill, the figures and the list of
+    things to do say what is the case and leave this to one sentence."""
+    if held := _held_back(plan):
+        return held
+    if not supply.link_evals:
+        return ""
+    ev, first = supply.current_eval, supply.link_evals[0]
+    if supply.supply_state == supplier_watch.OUT_OF_STOCK:
+        return gettext(
+            "فروش متوقف است و وقتی یکی از تأمین‌کننده‌ها موجود شود، خودش دوباره شروع می‌شود."
+        )
+    if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
+        return gettext("اگر قیمت تأمین پایین بیاید، فروش خودش دوباره شروع می‌شود.")
+    if supply.supply_state == supplier_watch.UNDECIDED and plan.supplier_stock == 0:
+        return gettext("فروش متوقف است و تا موجودی یک تأمین‌کننده مشخص نشود، شروع نمی‌شود.")
+    if ev is None:
+        return gettext("تا وقتی پیشنهاد آماده‌ای نداشته باشد، قیمت تأمین و موجودی آن عوض نمی‌شود.")
+    if supply.supply_state == supplier_watch.UNDECIDED:
+        return gettext("تا موجودی تأمین‌کننده مشخص شود، موجودی پلن در سایت همان می‌ماند که بود.")
+    if margin.margin_toman is not None and margin.margin_toman < 0:
+        accepted = _accepted_cost(plan, supply)
+        return gettext(
+            "این ضرر را خودتان تأیید کرده‌اید. اگر قیمت تأمین از %(cost)s بیشتر شود، فروش متوقف می‌شود."
+        ) % {"cost": _toman(accepted)}
+    names = {"supplier": _isolated(ev.supplier.label)}
+    if supply.supply_state == supplier_watch.FROM_A_BACKUP:
+        now = (
+            gettext(
+                "پلن فعلاً از %(supplier)s تأمین می‌شود. مشکل تأمین‌کننده‌ی اصلی که حل شد، خودش دوباره از او تأمین می‌شود."
+            )
+            % names
+        )
+        # A difference or a wrong offer stands among the things to do, with its step.
+        state = supplier_watch.link_state(first)
+        is_told = state.key == "unverified" or state.needs_another_offer or _waits_for_rate(first)
+        return now if is_told else f"{_why_not_used(first)} {now}"
+    if ev.reading.is_silent or supply.cost is None:
+        return ""
+    if supply.ready_backups:
+        names["backup"] = _isolated(supply.ready_backups[0].supplier.label)
+        return (
+            gettext("اگر موجودی %(supplier)s تمام شود، پلن خودش از %(backup)s تأمین می‌شود.")
+            % names
+        )
+    return (
+        gettext(
+            "اگر موجودی %(supplier)s تمام شود، فروش متوقف می‌شود، چون این پلن جایگزین آماده‌ای ندارد."
+        )
+        % names
+    )
+
+
 HISTORY_ENTRIES = 10
+# How an entry of the price form begins, now and before the cost followed the supplier.
+PRICE_ENTRIES = ("قیمت فروش از ", supplier_watch.APPROVED_OFFER)
 
 
 def _audit_lines(entry: LogEntry) -> list[str]:
-    """A price approval keeps full sentences, any other change keeps field names."""
+    """The price form keeps full sentences, any other change keeps field names."""
     try:
         parts = json.loads(entry.change_message)
         fields = parts[0]["changed"]["fields"]
     except ValueError, TypeError, KeyError, IndexError:
         fields = []
-    if fields and str(fields[0]).startswith("پیشنهاد مرجع"):
+    if fields and str(fields[0]).startswith(PRICE_ENTRIES):
         return [str(line) for line in fields]
     return [str(entry.get_change_message() or entry)]
 
@@ -1246,95 +1335,52 @@ def _plan_history(plan: Plan) -> list[dict[str, Any]]:
     return sorted(events, key=lambda event: event["at"], reverse=True)[:HISTORY_ENTRIES]
 
 
-def _price_form(
-    plan: Plan,
-    estimate: int | None,
-    submitted: dict[str, str] | None,
-    *,
-    counted_cost: int | None,
-) -> dict[str, Any]:
-    """What the price form shows: what was just sent, else today's cost and the current prices.
+def _agreed_price(sent: str) -> Decimal | None:
+    """The price whose loss the operator agreed to, as the tick beside it sends it."""
+    return Decimal(sent) if sent.isdecimal() else None
 
-    ``counted_cost`` is the one the approval weighs a price against. It can be higher than
-    ``estimate``, the cost of the supplier the form is based on.
-    """
-    promo = str(int(plan.promo_price)) if plan.promo_price is not None else ""
-    if submitted is None:
-        return {
-            "cost": str(estimate if estimate is not None else int(plan.cost_price)),
-            "sale": str(int(plan.sale_price)),
-            "promo_action": "keep",
-            "promo": promo,
-            "shown_promo": promo,
-            "confirm_loss": False,
-            "cost_is_below_estimate": (
-                estimate is not None and counted_cost is not None and estimate < counted_cost
-            ),
-        }
-    try:
-        typed_cost = supplier_watch.parse_toman_amount(submitted["new_cost_price"])
-    except supplier_watch.ApprovalValidationError:
-        typed_cost = None
+
+def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[str, Any]:
+    """What the price form shows: the prices just sent, else those of the plan, and what each
+    sale loses at them. The loss is worked out as `save_sale_price` does it."""
+    promo = "" if plan.promo_price is None else str(int(plan.promo_price))
+    form: dict[str, Any] = submitted or {
+        "new_sale_price": str(int(plan.sale_price)),
+        "promo_action": "keep",
+        "new_promo_price": promo,
+        "confirm_loss": "",
+    }
+    sale, discount = plan.sale_price, plan.promo_price
+    if submitted is not None:
+        try:
+            sale = supplier_watch.parse_toman_amount(submitted["new_sale_price"]) or sale
+            if submitted["promo_action"] == "update":
+                discount = supplier_watch.parse_toman_amount(submitted["new_promo_price"])
+        except supplier_watch.ApprovalValidationError:
+            # Not a number: the message says so, and the loss is the plan's own.
+            sale, discount = plan.sale_price, plan.promo_price
+        else:
+            if submitted["promo_action"] == "clear":
+                discount = None
+    # A discount that is over is in no price; one still to come will be.
+    if plan.promo_ends_at is not None and plan.promo_ends_at <= now:
+        discount = None
+    lowest = sale if discount is None else min(sale, discount)
+    agreed = _agreed_price(form["confirm_loss"])
     return {
-        "cost": submitted["new_cost_price"],
-        "sale": submitted["new_sale_price"],
-        "promo_action": submitted["promo_action"],
-        "promo": submitted["new_promo_price"],
+        "sale": form["new_sale_price"],
+        "promo_action": form["promo_action"],
+        "promo": form["new_promo_price"],
         "shown_promo": promo,
-        "confirm_loss": submitted["confirm_loss"] == "on",
-        # A price under the estimate is no loss to somebody who buys for less than it.
-        "cost_is_below_estimate": (
-            typed_cost is not None and counted_cost is not None and typed_cost < counted_cost
+        "lowest": str(int(lowest)),
+        "confirm_loss": agreed is not None and lowest >= agreed,
+        # The cost a price is weighed against, also while the supplier's cannot be counted.
+        "cost_display": formatting.panel_toman(plan.cost_price),
+        "lowest_display": formatting.panel_toman(lowest),
+        "loss_display": (
+            formatting.panel_toman(plan.cost_price - lowest) if lowest < plan.cost_price else ""
         ),
     }
-
-
-def _price_wait(
-    cards: Sequence[dict[str, Any]],
-    strict: supplier_watch.PlanSupplySummary,
-    settings_row: SupplierSettings,
-    *,
-    has_form: bool,
-) -> dict[str, Any] | None:
-    """Why no price can be saved from a supplier that is ready in every other way.
-
-    Its list passes for up to date on every page, but a price is money: that needs a list
-    younger than the approval's own limit, which this says together with the refresh. Where a
-    backup's form stands under it, only the main supplier's wait is worth a word: it is why
-    the form counts with the backup.
-    """
-    waiting = next(
-        (
-            card
-            for card, ev in zip(cards, strict.link_evals, strict=True)
-            if ev.reasons == ("catalog_stale",)
-        ),
-        None,
-    )
-    if waiting is None or (strict.primary_eval is not None and strict.primary_eval.usable):
-        return None
-    if has_form and not waiting["is_primary"]:
-        return None
-    limit = supplier_watch.watch_stale_after(settings_row.watch_interval_minutes)
-    minutes = formatting.to_panel_digits(int(limit.total_seconds() // 60))
-    text = (
-        gettext(
-            "فهرست تأمین‌کننده‌ی اصلی بیش از %(minutes)s دقیقه پیش گرفته شده است، پس قیمت تأمین "
-            "زیر از تأمین‌کننده‌ی جایگزین است."
-        )
-        if has_form
-        else gettext(
-            "برای ثبت قیمت، فهرست تأمین‌کننده باید کمتر از %(minutes)s دقیقه پیش گرفته شده باشد."
-        )
-    )
-    wait: dict[str, Any] = {
-        "text": text % {"minutes": minutes},
-        "fetched_at": waiting["eval"].reading.fetched_at,
-        "supplier": waiting["supplier"],
-    }
-    if waiting["refresh_url"]:
-        wait |= _refresh_step(waiting)
-    return wait
 
 
 def _build_plan_review_context(
@@ -1342,62 +1388,20 @@ def _build_plan_review_context(
     request: HttpRequest,
     plan: Plan,
     *,
-    selected_link_id: int | None = None,
     just_linked_id: int | None = None,
     approval_error: str = "",
     submitted_form: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     now = timezone.now()
     settings_row = supplier_watch.get_watch_settings()
-    usdt_rate = _saved_rate(settings_row)
-    links = list(
-        PlanSupplierLink.objects.select_related(
-            "supplier_item", "supplier_item__supplier", "verified_by"
-        )
-        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
-        .filter(plan_id=plan.pk)
-        .order_by("priority", "id")
-    )
-    for link in links:
-        link.plan = plan
-    supply = supplier_watch.evaluate_plan_supply(plan, links, now=now)
+    usdt_rate = supplier_watch.usdt_rate_of(settings_row)
+    links = list(supplier_watch.plan_links([plan.pk]))
+    supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now)
     margin = supplier_watch.evaluate_plan_margin(
         plan,
-        supply.margin_driving_eval,
-        usdt_rate_toman=usdt_rate,
+        cost=_known_cost(plan, supply),
         at=now,
         active_codes=_live_discount_codes(now),
-    )
-
-    # A price is approved from a supplier that can deliver now: the main one, else a backup.
-    # The approval has a stricter limit on the age of a list than the pages, so it is asked here.
-    strict = supplier_watch.evaluate_plan_supply(
-        plan, links, watch_interval_minutes=settings_row.watch_interval_minutes, now=now
-    )
-    eligible_links: list[supplier_watch.LinkUsability] = []
-    if strict.primary_eval is not None and strict.primary_eval.usable:
-        eligible_links = [strict.primary_eval]
-    elif strict.ready_backups:
-        eligible_links = list(strict.ready_backups)
-    chosen_eval = next(
-        (ev for ev in eligible_links if ev.link.pk == selected_link_id),
-        eligible_links[0] if eligible_links else None,
-    )
-    approval_token: str | None = None
-    approval_estimate: int | None = None
-    if (
-        chosen_eval is not None
-        and usdt_rate is not None
-        and chosen_eval.item.usd_equivalent_price is not None
-    ):
-        approval_estimate = supplier_feed.estimate_toman(
-            str(chosen_eval.item.usd_equivalent_price), usdt_rate
-        )
-        approval_token = supplier_watch.build_approval_token(
-            plan, chosen_eval.link, usdt_rate_toman=usdt_rate, at=now
-        )
-    counted = supplier_watch.highest_counted_cost(
-        chosen_eval, strict, supply, usdt_rate_toman=usdt_rate
     )
 
     base_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
@@ -1411,31 +1415,16 @@ def _build_plan_review_context(
     )
     product_change = reverse("admin:catalog_product_change", args=[plan.product_id])
     active_jobs = supplier_admin._active_jobs_by_supplier() if links else {}
-    drifted = [ev.link for ev in supply.link_evals if ev.verification_status == "promise_drifted"]
-    changes = promise_changes(drifted)
     link_cards = [
         _link_card(
-            ev,
+            supply,
             position,
-            len(supply.link_evals),
-            usdt_rate=usdt_rate,
             just_linked_id=just_linked_id,
             active_job=active_jobs.get(ev.supplier.pk),
-            changed_fields=changes.get(ev.link.pk, ()),
             plan_url=plan_url,
         )
         for position, ev in enumerate(supply.link_evals)
     ]
-    decisions = _plan_decisions(
-        plan,
-        supply,
-        margin,
-        link_cards,
-        usdt_rate=usdt_rate,
-        settings_row=settings_row,
-        offers_url=offers_url,
-    )
-    price_wait = _price_wait(link_cards, strict, settings_row, has_form=approval_token is not None)
     state = supplier_watch.plan_state(supply)
     return {
         **admin_instance.admin_site.each_context(request),
@@ -1450,65 +1439,33 @@ def _build_plan_review_context(
         "return_param": RETURN_PARAM,
         "plan_url": plan_url,
         "product_url": with_return_to(product_change, plan_url),
-        "delivery_url": f"{with_return_to(product_change, plan_url)}#section-delivery",
         "plan_edit_url": with_return_to(
             reverse("admin:catalog_plan_change", args=[plan.pk]), plan_url
         ),
         "plan_history_url": reverse("admin:catalog_plan_history", args=[plan.pk]),
         "offers_url": offers_url,
-        **supplier_offers_admin.rate_context(usdt_rate, next_url=plan_url, request=request),
-        "supply": supply,
+        **supplier_offers_admin.rate_context(settings_row, next_url=plan_url, request=request),
         "supply_label": state.label,
         "supply_tone": state.tone,
+        "lead": _plan_lead(plan, supply, margin),
         "margin": margin,
         "pre_code_display": formatting.panel_toman(margin.pre_code_price),
         "sale_price_display": formatting.panel_toman(plan.sale_price),
-        **plan_money(plan, supply, margin, usdt_rate=usdt_rate, now=now),
+        **plan_money(plan, supply, margin, usdt_rate=usdt_rate),
+        **_stock_facts(plan, supply),
         "promo_price_display": (
             formatting.panel_toman(plan.promo_price) if plan.promo_price is not None else ""
         ),
-        "stock_display": (
-            gettext("نامحدود")
-            if plan.stock_quantity is None
-            else gettext("%(count)s عدد")
-            % {"count": formatting.to_panel_digits(plan.stock_quantity)}
+        "decisions": _plan_decisions(
+            plan, supply, margin, link_cards, usdt_rate=usdt_rate, offers_url=offers_url
         ),
-        "decisions": decisions,
-        "price_wait": price_wait,
         "link_cards": link_cards,
-        "reference_choices": (
-            [
-                {
-                    "label": ev.supplier.label,
-                    "url": with_return_to(f"{base_url}?ref_link={ev.link.pk}", return_to),
-                    "selected": chosen_eval is not None and ev.link.pk == chosen_eval.link.pk,
-                }
-                for ev in eligible_links
-            ]
-            if len(eligible_links) > 1
-            else []
-        ),
-        "chosen_eval": chosen_eval,
-        "approval_token": approval_token,
-        "approval_estimate_display": (
-            formatting.panel_toman(approval_estimate) if approval_estimate is not None else ""
-        ),
-        "approval_quote_display": (
-            _quote_display(chosen_eval.item) if chosen_eval is not None else ""
-        ),
+        "price_token": supplier_watch.build_price_token(plan, at=now),
         "approve_url": reverse(
             "admin:catalog_product_supplier_watch_plan_approve", kwargs={"plan_id": plan.pk}
         ),
         "approval_error": approval_error,
-        "price_form": _price_form(
-            plan,
-            approval_estimate,
-            submitted_form,
-            counted_cost=counted[1] if counted is not None else None,
-        ),
-        # A loss is confirmed only where one is possible: today, or in what was just sent.
-        "asks_loss": submitted_form is not None
-        or margin.margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE,
+        "price_form": _price_form(plan, submitted_form, now),
         "code_risk": _has_code_risk(margin),
         "history": _plan_history(plan),
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
@@ -1516,26 +1473,22 @@ def _build_plan_review_context(
     }
 
 
+def _plan_or_404(plan_id: int) -> Plan:
+    plan = Plan.objects.select_related("product", "watch_state").filter(pk=plan_id).first()
+    if plan is None:
+        raise Http404
+    return plan
+
+
 def supplier_watch_plan_view(
     admin_instance: Any, request: HttpRequest, *, plan_id: int
 ) -> HttpResponse:
     supplier_admin._require_owner(request)
-    plan = (
-        Plan.objects.select_related("product")
-        .prefetch_related("product__specs", "product__sections")
-        .filter(pk=plan_id)
-        .first()
-    )
-    if plan is None:
-        raise Http404
-    selected_link_id = supplier_offers_admin.digits_id(request.GET.get("ref_link"))
-    just_linked_id = supplier_offers_admin.digits_id(request.GET.get("linked"))
     context = _build_plan_review_context(
         admin_instance,
         request,
-        plan,
-        selected_link_id=selected_link_id,
-        just_linked_id=just_linked_id,
+        _plan_or_404(plan_id),
+        just_linked_id=supplier_offers_admin.digits_id(request.GET.get("linked")),
     )
     return supplier_admin._private(
         render(request, "admin/catalog/supplier_watch_plan.html", context)
@@ -1545,43 +1498,22 @@ def supplier_watch_plan_view(
 def supplier_watch_plan_approve_view(
     admin_instance: Any, request: HttpRequest, *, plan_id: int
 ) -> HttpResponse:
+    """Save what the price form sends: the sale price and what becomes of the discount."""
     supplier_admin._require_owner(request)
     if request.method != "POST":
         # A refused price leaves this address in the bar; opened again it is the plan's page.
         return supplier_admin._private(
             redirect("admin:catalog_product_supplier_watch_plan", plan_id=plan_id)
         )
-    plan = (
-        Plan.objects.select_related("product")
-        .prefetch_related("product__specs", "product__sections")
-        .filter(pk=plan_id)
-        .first()
-    )
-    if plan is None:
-        raise Http404
-
-    token = request.POST.get("approval_token", "").strip()
-    promo_action = request.POST.get("promo_action", "keep").strip()
-    confirm_loss = request.POST.get("confirm_loss") == "on"
-    raw_cost = request.POST.get("new_cost_price", "")
-    raw_sale = request.POST.get("new_sale_price", "")
-    raw_promo = request.POST.get("new_promo_price", "")
-    selected_link_id = supplier_offers_admin.digits_id(request.POST.get("ref_link_id"))
+    _plan_or_404(plan_id)
     submitted = {
-        "new_cost_price": raw_cost,
-        "new_sale_price": raw_sale,
-        "promo_action": promo_action,
-        "new_promo_price": raw_promo,
-        "confirm_loss": "on" if confirm_loss else "",
+        "new_sale_price": request.POST.get("new_sale_price", ""),
+        "promo_action": request.POST.get("promo_action", "keep").strip(),
+        "new_promo_price": request.POST.get("new_promo_price", ""),
+        "confirm_loss": request.POST.get("confirm_loss", ""),
     }
+    promo_action, raw_promo = submitted["promo_action"], submitted["new_promo_price"]
     try:
-        new_cost = supplier_watch.parse_toman_amount(raw_cost)
-        new_sale = supplier_watch.parse_toman_amount(raw_sale)
-        if new_cost is None or new_sale is None:
-            raise supplier_watch.ApprovalValidationError(
-                "invalid_price",
-                gettext("قیمت را بدون اعشار و بزرگ‌تر از صفر وارد کنید."),
-            )
         shown_promo = request.POST.get("promo_shown", "")
         if promo_action == "keep" and shown_promo and raw_promo.strip() not in {"", shown_promo}:
             # Saying «saved» here would leave the old discount on the site without a word.
@@ -1592,25 +1524,24 @@ def supplier_watch_plan_approve_view(
                     "هیچ قیمتی ثبت نشد."
                 ),
             )
-        new_promo = (
-            supplier_watch.parse_toman_amount(raw_promo) if promo_action == "update" else None
-        )
-        result = supplier_watch.apply_supplier_price_approval(
-            token=token,
+        plan = supplier_watch.save_sale_price(
+            plan_id=plan_id,
+            token=request.POST.get("price_token", "").strip(),
             user=request.user,
-            new_cost_price=new_cost,
-            new_sale_price=new_sale,
+            # Without a blank allowed this always gives an amount.
+            new_sale_price=supplier_watch.parse_toman_amount(submitted["new_sale_price"])
+            or Decimal(0),
             promo_action=promo_action,
-            new_promo_price=new_promo,
-            confirm_loss=confirm_loss,
+            new_promo_price=(
+                supplier_watch.parse_toman_amount(raw_promo) if promo_action == "update" else None
+            ),
+            confirm_loss=_agreed_price(submitted["confirm_loss"]),
         )
-    except (supplier_watch.StaleApprovalError, supplier_watch.ApprovalValidationError) as exc:
-        plan.refresh_from_db()
+    except supplier_watch.WatchServiceError as exc:
         context = _build_plan_review_context(
             admin_instance,
             request,
-            plan,
-            selected_link_id=selected_link_id,
+            _plan_or_404(plan_id),
             approval_error=exc.message,
             submitted_form=submitted,
         )
@@ -1618,15 +1549,21 @@ def supplier_watch_plan_approve_view(
             render(request, "admin/catalog/supplier_watch_plan.html", context, status=400)
         )
 
-    messages.success(
-        request,
-        gettext("قیمت جدید پلن «%(plan)s» ثبت و در تاریخچه ذخیره شد.") % {"plan": str(result.plan)},
-    )
-    from apps.catalog.admin import warn_if_below_cost
-
-    warn_if_below_cost(request, result.plan)
-    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
+    notice = gettext("قیمت فروش پلن «%(plan)s» ذخیره شد.") % {
+        "plan": supplier_offers_admin.plan_name(plan)
+    }
+    text, tone = outcome(plan_id)
+    messages.add_message(request, _MESSAGE_LEVELS[tone], f"{notice} {text}")
+    plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
     return supplier_admin._private(redirect(with_return_to(plan_url, read_return_to(request))))
+
+
+# An action that worked and left its plan with something to look at is not all green.
+_MESSAGE_LEVELS = {
+    "done": messages.SUCCESS,
+    "attention": messages.WARNING,
+    "problem": messages.WARNING,
+}
 
 
 def _link_target(link_id: int) -> tuple[int | None, int | None]:
@@ -1656,6 +1593,11 @@ def _after_link_action(
     A form on an offer sends ``offer_page``. The script gets that offer's panel back in the
     same row; without it the offer's own page opens, which leads back to the filtered list.
     """
+    tone = "done"
+    if not error and plan_id is not None:
+        # What the action has made of the plan stands behind what was done.
+        text, tone = outcome(plan_id)
+        notice = f"{notice} {text}"
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback="")
     on_offer = request.POST.get("offer_page") == "1"
     if on_offer and item_id is None:
@@ -1678,6 +1620,7 @@ def _after_link_action(
                 plan=plan,
                 just_linked=linked,
                 notice=notice,
+                tone=tone,
                 error=error,
             )
         if item is not None:
@@ -1691,7 +1634,7 @@ def _after_link_action(
     if error:
         messages.error(request, error)
     else:
-        messages.success(request, notice)
+        messages.add_message(request, _MESSAGE_LEVELS[tone], notice)
     if not next_url and plan_id is not None:
         next_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
         if linked is not None:
@@ -1724,7 +1667,9 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
             error=gettext("پلن یا پیشنهاد انتخاب‌شده معتبر نیست."),
         )
     try:
-        link = supplier_watch.add_plan_link(plan_id, item_id)
+        link = supplier_watch.add_plan_link(
+            plan_id, item_id, user=request.user, chosen_name=request.POST.get("offer_name")
+        )
     except supplier_watch.WatchServiceError as exc:
         return _after_link_action(
             admin_instance, request, plan_id=plan_id, item_id=item_id, error=exc.message
@@ -1762,7 +1707,6 @@ def supplier_watch_link_verify_view(
             link_id,
             user=request.user,
             note=request.POST.get("verification_note", ""),
-            allow_manual_as_ready=request.POST.get("allow_manual_as_ready") == "on",
             expected_offer_fingerprint=request.POST.get("expected_offer_fingerprint", "").strip(),
             expected_promise_fingerprint=request.POST.get(
                 "expected_promise_fingerprint", ""
@@ -1777,7 +1721,7 @@ def supplier_watch_link_verify_view(
                 "پیش از تأیید، مشخصات پیشنهاد یا پلن تغییر کرد. مقایسه‌ی جدید را ببینید و دوباره تأیید کنید."
             )
     else:
-        notice = gettext("هم‌خوانی مشخصات این پیشنهاد با پلن تأیید شد.")
+        notice = gettext("پیشنهاد برای این پلن تأیید شد.")
     return _after_link_action(
         admin_instance,
         request,
@@ -1802,7 +1746,7 @@ def supplier_watch_link_primary_view(
     except supplier_watch.WatchServiceError as exc:
         error = exc.message
     else:
-        notice = gettext("تأمین‌کننده‌ی اصلی این پلن تغییر کرد.")
+        notice = gettext("تأمین‌کننده‌ی اصلی این پلن عوض شد.")
     return _after_link_action(
         admin_instance,
         request,
@@ -1827,7 +1771,7 @@ def supplier_watch_link_move_view(
     except supplier_watch.WatchServiceError as exc:
         error = exc.message
     else:
-        notice = gettext("ترتیب اولویت تأمین‌کننده‌ها به‌روز شد.")
+        notice = gettext("ترتیب تأمین‌کننده‌ها عوض شد.")
     return _after_link_action(
         admin_instance,
         request,

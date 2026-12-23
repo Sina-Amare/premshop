@@ -7,7 +7,7 @@
   {% include "admin/catalog/_updates_off.html" %}
   <div class="supply-head">
     <p class="supply-head__state">
-      <a href="#watch-settings">{% if settings_row.watch_enabled and updates_off %}{% translate "بررسی خودکار متوقف است" %}{% elif settings_row.watch_enabled %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% else %}{% translate "بررسی خودکار خاموش است" %}{% endif %}</a>
+      <a href="#watch-settings">{% if updates_off %}{% translate "بررسی خودکار متوقف است" %}{% else %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% endif %}</a>
       <a href="#watch-alerts-heading">{% if unread_alerts %}{% blocktranslate count number=unread_alerts with shown=unread_alerts|panel_digits %}{{ shown }} هشدار بررسی‌نشده{% plural %}{{ shown }} هشدار بررسی‌نشده{% endblocktranslate %}{% else %}{% translate "بدون هشدار جدید" %}{% endif %}</a>
     </p>
     {% include "admin/catalog/_supply_rate.html" %}
@@ -22,7 +22,7 @@
     </nav>
 
     {% if tab_key == "missing" and missing_count %}
-      <p class="supply-lead">{% translate "تا برای پلن تأمین‌کننده انتخاب نکنید، سود آن با قیمت امروز حساب نمی‌شود." %}</p>
+      <p class="supply-lead">{% translate "تا وقتی تأمین‌کننده‌ای به پلن متصل نکنید، قیمت تأمین و موجودی آن را خودتان وارد می‌کنید." %}</p>
     {% endif %}
 
     {% if plan_rows or unsupplied_groups or narrowed %}
@@ -93,7 +93,7 @@
           <p>{% translate "هر پلن جدید تا وقتی تأمین‌کننده ندارد، اینجا دیده می‌شود." %}</p>
         {% elif tab_key == "attention" and total_linked_plans %}
           <h3>{% translate "هیچ پلنی مشکل ندارد" %}</h3>
-          <p>{% translate "تأمین‌کننده‌ی پلن‌های متصل آماده است و هیچ‌کدام با ضرر فروخته نمی‌شود." %}</p>
+          <p>{% translate "فروش هیچ پلن متصلی به‌خاطر تأمین متوقف نیست و چیزی منتظر تأیید شما نیست." %}</p>
         {% else %}
           <h3>{% translate "هنوز هیچ پلنی تأمین‌کننده ندارد" %}</h3>
           <p>{% translate "بعد از انتخاب اولین تأمین‌کننده، قیمت تأمین و سود پلن اینجا دیده می‌شود." %}</p>

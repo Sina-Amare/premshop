@@ -6,22 +6,14 @@ inside the closed section: a browser opens a section for a target within it, not
 <details class="panel-fold"{% if settings_refused %} open{% endif %}>
   <summary>
     <h2>{% translate "بررسی خودکار" %}</h2>
-    {% if settings_row.watch_enabled %}<span class="panel-fold__state">{% blocktranslate with hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هشدار با {{ hike }}٪ افزایش یا {{ drop }}٪ کاهش قیمت{% endblocktranslate %}</span>{% endif %}
+    <span class="panel-fold__state">{% blocktranslate with hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هشدار با {{ hike }}٪ افزایش یا {{ drop }}٪ کاهش قیمت{% endblocktranslate %}</span>
   </summary>
   <div class="supply-fold__body" id="watch-settings">
-    <p class="supply-lead">{% translate "تأمین‌کننده‌های پلن‌های متصل خودکار بررسی می‌شود. اگر قیمت یا موجودی تغییر مهمی کند، اینجا هشدار می‌بینید. قیمت و فروش هیچ پلنی بدون تأیید شما تغییر نمی‌کند." %}</p>
+    <p class="supply-lead">{% translate "قیمت و موجودی تأمین‌کننده‌های متصل همیشه خودکار بررسی می‌شود. قیمت تأمین و موجودی پلن‌ها و رفتن سراغ تأمین‌کننده‌ی جایگزین خودش انجام می‌شود، ولی قیمت فروش را فقط خودتان عوض می‌کنید." %}</p>
     {% if not telegram_configured %}<p class="supply-lead" data-tone="attention">{% translate "تلگرام اپراتور تنظیم نشده است. هشدارها فقط در همین صفحه دیده می‌شود." %}</p>{% endif %}
-    <form method="post" action="{{ watch_settings_url }}" class="watch-switch">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ list_url }}">
-      <input type="hidden" name="watch_action" value="{% if settings_row.watch_enabled %}pause{% else %}resume{% endif %}">
-      <p>{% if settings_row.watch_enabled %}{% translate "بررسی خودکار روشن است." %}{% else %}{% translate "بررسی خودکار خاموش است." %}{% endif %}</p>
-      <button type="submit" class="supplier-btn supplier-btn--secondary">{% if settings_row.watch_enabled %}{% translate "خاموش کردن" %}{% else %}{% translate "روشن کردن" %}{% endif %}</button>
-    </form>
     <form method="post" action="{{ watch_settings_url }}" class="watch-settings" novalidate>
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ list_url }}">
-      <input type="hidden" name="watch_action" value="save">
       {% for field in settings_fields %}
         <div class="offer-field">
           <label for="{{ field.id }}">{{ field.label }}</label>

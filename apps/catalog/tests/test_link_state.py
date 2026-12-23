@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
-from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -13,18 +12,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.catalog import supplier_admin, supplier_feed, supplier_offers_admin, supplier_watch
+from apps.catalog import supplier_feed, supplier_offers_admin, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
-    Product,
     SupplierItem,
-    SupplierRefreshJob,
-    SupplierSettings,
     SupplierSnapshot,
 )
 from apps.catalog.supplier_watch_admin import build_plan_sourcing_panel, summarize_plan_links_light
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
+from apps.orders.services import OrderLine, place_order
 
 HOME = reverse("admin:index")
 WATCH = reverse("admin:catalog_product_supplier_watch")
@@ -47,11 +44,10 @@ def _a_key_for_every_supplier(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(supplier_feed, "is_api_configured_for", lambda key: key != "by_hand")
 
 
-def _confirmed(owner: User, **offer: Any) -> PlanSupplierLink:
+def _linked(**offer: Any) -> PlanSupplierLink:
     supplier_feed.save_shared_usdt_rate(100_000)
     _supplier, item = _make_supplier_and_item(**offer)
     link = supplier_watch.add_plan_link(_make_plan().pk, item.pk)
-    supplier_watch.verify_plan_link(link.pk, user=owner)
     return PlanSupplierLink.objects.get(pk=link.pk)
 
 
@@ -65,112 +61,276 @@ def _list_from(link: PlanSupplierLink, **age: float) -> None:
     )
 
 
-def _unverify(link: PlanSupplierLink) -> None:
-    PlanSupplierLink.objects.filter(pk=link.pk).update(verified_at=None)
-
-
-def _mismatch(link: PlanSupplierLink) -> None:
-    Product.objects.filter(pk=link.plan.product_id).update(
-        delivery_type=Product.DeliveryType.ON_CUSTOMER_ACCOUNT
+def _silent(link: PlanSupplierLink) -> None:
+    _list_from(link, hours=7)
+    SupplierSnapshot.objects.filter(pk=link.supplier_item.supplier_id).update(
+        last_error_code="timeout"
     )
 
 
-def _mismatch_unverified(link: PlanSupplierLink) -> None:
-    _unverify(link)
-    _mismatch(link)
+def _differs(link: PlanSupplierLink) -> None:
+    _offer(link, purchase_requirements={"customer_email": True})
 
 
-def _unverified_on_an_old_list(link: PlanSupplierLink) -> None:
-    _unverify(link)
+def _differs_on_an_old_list(link: PlanSupplierLink) -> None:
+    _differs(link)
     _list_from(link, hours=9)
 
 
-def _unverified_out_of_stock(link: PlanSupplierLink) -> None:
-    _unverify(link)
-    _offer(link, stock_status="out_of_stock", available=0)
+def _differs_and_is_out(link: PlanSupplierLink) -> None:
+    _differs(link)
+    _offer(link, **OUT)
 
 
-STATES: list[tuple[Callable[[PlanSupplierLink], None], str, str, str]] = [
-    (lambda link: None, "ready", "آماده", "done"),
-    # The price approval's own limit is stricter, and says so there; the state does not move.
-    (lambda link: _list_from(link, hours=2), "ready", "آماده", "done"),
-    (lambda link: _list_from(link, hours=7), "old_list", "فهرست قدیمی", "attention"),
-    (_unverify, "unverified", "در انتظار تأیید", "attention"),
-    (_unverified_on_an_old_list, "unverified", "در انتظار تأیید", "attention"),
-    (_unverified_out_of_stock, "unverified", "در انتظار تأیید", "attention"),
+def _misfits_and_differs(link: PlanSupplierLink) -> None:
+    _differs(link)
+    _offer(link, min_quantity=5)
+
+
+OUT: dict[str, Any] = {"stock_status": "out_of_stock", "available": 0}
+NOBODY = ("هیچ تأمین‌کننده‌ای موجود ندارد", "problem")
+# What happens to the only offer of a plan, what its link then says, and the plan where that is
+# another word, and what the profit beside the link is worth.
+CASES: list[
+    tuple[Callable[[PlanSupplierLink], None], str, tuple[str, str], tuple[str, str] | None, str]
+] = [
+    (lambda link: None, "ready", ("آماده", "done"), None, "counted"),
+    (lambda link: _list_from(link, hours=2), "ready", ("آماده", "done"), None, "counted"),
+    # Old because nobody asked for it, and old because the supplier does not answer.
+    (lambda link: _list_from(link, hours=7), "ready", ("آماده", "done"), None, "counted"),
+    (_silent, "silent", ("فهرست قدیمی", "attention"), None, "counted"),
+    (_differs, "unverified", ("در انتظار تأیید", "attention"), None, "estimate"),
+    (_differs_on_an_old_list, "unverified", ("در انتظار تأیید", "attention"), None, "estimate"),
+    (_differs_and_is_out, "unverified", ("در انتظار تأیید", "attention"), None, "estimate"),
     (
         lambda link: _offer(link, description="Shared account."),
         "drifted",
-        "نیاز به تأیید دوباره",
-        "attention",
+        ("متن پیشنهاد عوض شده", "attention"),
+        None,
+        "counted",
     ),
-    (_mismatch, "mismatch", "با پلن هم‌خوان نیست", "problem"),
-    (_mismatch_unverified, "mismatch", "با پلن هم‌خوان نیست", "problem"),
-    (lambda link: _offer(link, is_active=False), "removed", "حذف‌شده از تأمین‌کننده", "problem"),
     (
-        lambda link: _offer(link, stock_status="out_of_stock", available=0),
+        lambda link: _offer(link, min_quantity=5),
+        "mismatch",
+        ("با پلن هم‌خوان نیست", "problem"),
+        None,
+        "none",
+    ),
+    (_misfits_and_differs, "mismatch", ("با پلن هم‌خوان نیست", "problem"), None, "none"),
+    (
+        lambda link: _offer(link, is_active=False),
+        "removed",
+        ("حذف‌شده از تأمین‌کننده", "problem"),
+        NOBODY,
+        "counted",
+    ),
+    (lambda link: _offer(link, **OUT), "blocked", ("ناموجود", "problem"), NOBODY, "counted"),
+    (
+        lambda link: _offer(link, **OUT, stock_inferred_oos=True),
         "blocked",
-        "ناموجود",
-        "problem",
+        ("احتمالاً ناموجود", "problem"),
+        NOBODY,
+        "counted",
+    ),
+    (
+        lambda link: _offer(link, stock_status="unknown", available=None),
+        "blocked",
+        ("موجودی نامشخص", "attention"),
+        None,
+        "counted",
+    ),
+]
+
+
+def _pages(panel: Client, plan_id: int) -> dict[str, Any]:
+    """Every page that names the links of a plan or the state of its supply."""
+    offers = reverse("admin:catalog_product_supplier_offers")
+    items = PlanSupplierLink.objects.filter(plan=plan_id).order_by("priority")
+    return {
+        "plan": panel.get(reverse("admin:catalog_product_supplier_watch_plan", args=[plan_id])),
+        "listed": panel.get(offers, {"plan": plan_id, "q": ""}),
+        "offers": [
+            panel.get(reverse("admin:catalog_product_supplier_offer", args=[item]))
+            for item in items.values_list("supplier_item_id", flat=True)
+        ],
+    }
+
+
+def _words_of_the_plan(panel: Client, plan: Plan, pages: dict[str, Any]) -> dict[str, Any]:
+    links = list(supplier_watch.plan_links([plan.pk]))
+    listed = summarize_plan_links_light(plan, links)
+    form = build_plan_sourcing_panel(plan, links, settings_row=supplier_watch.get_watch_settings())
+    (row,) = panel.get(WATCH, {"filter": "all"}).context["plan_rows"]
+    page = pages["plan"].context
+    return {
+        "the lists": (listed["status_label"], listed["status_tone"]),
+        "the product form": (form["supply_label"], form["supply_tone"]),
+        "the plan page": (str(page["supply_label"]), page["supply_tone"]),
+        "the plans' supply list": (row["state_label"], row["state_tone"]),
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("change", "key", "word", "plan_word", "basis"), CASES)
+def test_every_page_names_a_link_and_its_profit_the_same(
+    panel: Client,
+    change: Callable[[PlanSupplierLink], None],
+    key: str,
+    word: tuple[str, str],
+    plan_word: tuple[str, str] | None,
+    basis: str,
+) -> None:
+    link = _linked()
+    change(link)
+    (link,) = supplier_watch.plan_links([link.plan_id])
+    plan = Plan.objects.select_related("product", "watch_state").get(pk=link.plan_id)
+    assert supplier_watch.link_state(supplier_watch.evaluate_link_usability(link, plan)).key == key
+
+    pages = _pages(panel, plan.pk)
+    form = build_plan_sourcing_panel(plan, [link], settings_row=supplier_watch.get_watch_settings())
+    (card,) = pages["offers"][0].context["cards"]
+    (plan_card,) = pages["plan"].context["link_cards"]
+    found = supplier_offers_admin.links_by_offer([link.supplier_item_id], rate=100_000)
+    (offer,) = found[link.supplier_item_id]
+    said = {
+        "the product form": (form["links"][0]["status_label"], form["links"][0]["status_tone"]),
+        "the offers list": (offer["state_label"], offer["tone"]),
+        "the offer page": (str(card["state_label"]), card["tone"]),
+        "the plan page": (str(plan_card["state_label"]), plan_card["state_tone"]),
+    }
+    assert said == dict.fromkeys(said, word)
+    said = _words_of_the_plan(panel, plan, pages)
+    assert said == dict.fromkeys(said, plan_word or word)
+
+    # An offer that left its supplier's list has no row.
+    rows = pages["listed"].context["offers"]
+    shown = {"the offer page": card} | ({"the offers list": rows[0]} if rows else {})
+    worth = {
+        place: (
+            "none"
+            if one.get("has_no_profit")
+            else "estimate" if one["margin_is_estimate"] else "counted"
+        )
+        for place, one in shown.items()
+    }
+    assert worth == dict.fromkeys(worth, basis)
+    if basis != "none":
+        assert {one["margin"] for one in shown.values()} == {3_800_000 - 682_000}
+    if basis == "counted":
+        assert pages["plan"].context["margin_display"] == "۳,۱۱۸,۰۰۰ تومان"
+    for response in [pages["offers"][0], *([pages["listed"]] if rows else [])]:
+        assert ("data-supplier-margin" in response.content.decode()) is (basis != "none")
+
+
+# The plan is sold for 1,500,000 and the rate is 100,000: a dollar price is its cost and its profit.
+SCENES: list[tuple[str, dict[str, Any], dict[str, Any], tuple[str, str], list[str]]] = [
+    (
+        "its main supplier",
+        {"usd_price": "10"},
+        {"usd_price": "12"},
+        ("آماده", "done"),
+        ["", "پلن الان از \u2068Supplier main\u2069 تأمین می‌شود"],
+    ),
+    (
+        "a backup",
+        {"usd_price": "10", **OUT},
+        {"usd_price": "12"},
+        ("از جایگزین", "attention"),
+        [
+            "پلن الان از \u2068Supplier spare\u2069 تأمین می‌شود",
+            "پلن الان از همین پیشنهاد تأمین می‌شود",
+        ],
+    ),
+    (
+        "nobody, for loss",
+        {"usd_price": "16"},
+        {"usd_price": "17"},
+        ("فروش متوقف، قیمت تأمین بیشتر است", "problem"),
+        ["فروش متوقف، قیمت تأمین بیشتر است"] * 2,
+    ),
+    (
+        "nobody has it",
+        {"usd_price": "10", **OUT},
+        {"usd_price": "12", **OUT},
+        NOBODY,
+        [NOBODY[0]] * 2,
+    ),
+    (
+        "undecided",
+        {"usd_price": "10", "stock_status": "unknown", "available": None},
+        {"usd_price": "12", **OUT},
+        ("موجودی نامشخص", "attention"),
+        ["", ""],
+    ),
+    (
+        "waiting",
+        {"usd_price": "10", "purchase_requirements": {"customer_email": True}},
+        {"usd_price": "12", "purchase_requirements": {"customer_email": True}},
+        ("در انتظار تأیید", "attention"),
+        ["", ""],
     ),
 ]
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(("change", "key", "label", "tone"), STATES)
-def test_every_page_names_a_link_with_the_same_word(
+@pytest.mark.parametrize(
+    ("main", "spare", "word", "sources"),
+    [scene[1:] for scene in SCENES],
+    ids=[scene[0] for scene in SCENES],
+)
+def test_a_plan_of_two_suppliers_is_the_same_on_every_page(
     panel: Client,
-    owner: User,
-    change: Callable[[PlanSupplierLink], None],
-    key: str,
-    label: str,
-    tone: str,
+    main: dict[str, Any],
+    spare: dict[str, Any],
+    word: tuple[str, str],
+    sources: list[str],
 ) -> None:
-    link = _confirmed(owner)
-    change(link)
-    link = PlanSupplierLink.objects.select_related("supplier_item__supplier", "plan__product").get(
-        pk=link.pk
-    )
-    state = supplier_watch.link_state(supplier_watch.evaluate_link_usability(link, link.plan))
-    assert (state.key, str(state.label), state.tone) == (key, label, tone)
-
-    said = {}
-    listed = summarize_plan_links_light(link.plan, [link])
-    said["the lists and the product guide"] = (listed["status_label"], listed["status_tone"])
-    form = build_plan_sourcing_panel(
-        link.plan, [link], settings_row=supplier_watch.get_watch_settings()
-    )
-    said["the product form"] = (form["links"][0]["status_label"], form["links"][0]["status_tone"])
-    (offer,) = supplier_offers_admin.links_by_offer([link.supplier_item_id])[link.supplier_item_id]
-    said["the offers list"] = (offer["state_label"], offer["tone"])
-    page = panel.get(reverse("admin:catalog_product_supplier_watch_plan", args=[link.plan_id]))
-    (card,) = page.context["link_cards"]
-    said["the plan page, supplier"] = (str(card["state_label"]), card["state_tone"])
-    said["the plan page, heading"] = (
-        str(page.context["supply_label"]),
-        page.context["supply_tone"],
-    )
-    (row,) = panel.get(WATCH, {"filter": "all"}).context["plan_rows"]
-    said["the plans' supply list"] = (row["state_label"], row["state_tone"])
-    assert said == dict.fromkeys(said, (label, tone))
+    supplier_feed.save_shared_usdt_rate(100_000)
+    plan = _make_plan(sale_price=1_500_000)
+    for key, values in (("main", main), ("spare", spare)):
+        _supplier, item = _make_supplier_and_item(key=key, product_id=key, **values)
+        supplier_watch.add_plan_link(plan.pk, item.pk)
+    plan = Plan.objects.select_related("product", "watch_state").get(pk=plan.pk)
+    pages = _pages(panel, plan.pk)
+    said = _words_of_the_plan(panel, plan, pages)
+    assert said == dict.fromkeys(said, word)
+    cards = [page.context["cards"][0] for page in pages["offers"]]
+    # Each offer says where the plan is sold from, and the profit of its own cost.
+    assert [card["source"] for card in cards] == sources
+    costs = [int(values["usd_price"]) * 100_000 for values in (main, spare)]
+    assert [card["margin"] for card in cards] == [1_500_000 - cost for cost in costs]
+    rows = {row["id"]: row["margin"] for row in pages["listed"].context["offers"]}
+    assert sorted(rows.values()) == sorted(card["margin"] for card in cards)
+    # The plan's own cost and profit are those of the supplier it says it is sold from.
+    if word[1] != "problem" and word[0] != "در انتظار تأیید":
+        used = 1 if word[0] == "از جایگزین" else 0
+        assert pages["plan"].context["margin"].margin_toman == cards[used]["margin"]
 
 
 @pytest.mark.django_db
-def test_a_ready_backup_is_the_state_of_the_plan_and_not_of_its_main_link(owner: User) -> None:
-    link = _confirmed(owner)
-    _other, spare = _make_supplier_and_item(key="spare", product_id="spare")
-    backup = supplier_watch.add_plan_link(link.plan_id, spare.pk)
-    supplier_watch.verify_plan_link(backup.pk, user=owner)
-    _offer(link, stock_status="out_of_stock", available=0)
-    links = list(
-        PlanSupplierLink.objects.select_related("supplier_item__supplier").order_by("priority")
-    )
-    supply = supplier_watch.evaluate_plan_supply(Plan.objects.get(pk=link.plan_id), links)
-    assert supplier_watch.plan_state(supply).key == "backup_ready"
-    assert supplier_watch.link_state(supply.link_evals[0]).key == "blocked"
-    assert supplier_watch.plan_state(
-        supplier_watch.evaluate_plan_supply(link.plan, [])
-    ) == supplier_watch.LinkState("none", "بدون تأمین‌کننده", "attention")
+def test_stock_that_open_orders_need_is_not_free_on_any_page(panel: Client) -> None:
+    link = _linked(available=2)
+    Plan.objects.filter(pk=link.plan_id).update(max_quantity=2)
+    buyer = User.objects.create_user("buyer@example.test")
+    place_order(user=buyer, lines=[OrderLine(link.plan, 2, None)])
+    pages = _pages(panel, link.plan_id)
+    found = supplier_offers_admin.links_by_offer([link.supplier_item_id], rate=100_000)
+    (offer,) = found[link.supplier_item_id]
+    said = {
+        offer["state_label"],
+        str(pages["offers"][0].context["cards"][0]["state_label"]),
+        str(pages["plan"].context["link_cards"][0]["state_label"]),
+    }
+    assert said == {"همه سفارش داده شده"}
+
+
+@pytest.mark.django_db
+def test_a_plan_without_a_supplier_says_so_everywhere(panel: Client) -> None:
+    plan = _make_plan()
+    listed = summarize_plan_links_light(plan, [])
+    page = panel.get(reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])).context
+    assert (listed["status_label"], listed["status_tone"]) == ("بدون تأمین‌کننده", "attention")
+    assert (str(page["supply_label"]), page["supply_tone"]) == ("بدون تأمین‌کننده", "attention")
 
 
 # One answer about the age of a list
@@ -219,155 +379,3 @@ def test_home_offers_and_suppliers_count_the_same_lists(
         assert "lists" not in jobs
     if tab:
         assert panel.get(lists.url).context["shown_count"] == behind
-
-
-@pytest.mark.django_db
-def test_the_price_approval_keeps_its_own_stricter_limit(panel: Client, owner: User) -> None:
-    link = _confirmed(owner)
-    _list_from(link, minutes=46)
-    settings_row = supplier_watch.get_watch_settings()
-    token = supplier_watch.build_approval_token(link.plan, link, usdt_rate_toman=100_000)
-    with pytest.raises(supplier_watch.WatchServiceError, match="۴۵"):
-        supplier_watch.apply_supplier_price_approval(
-            token=token,
-            new_cost_price=Decimal(682_000),
-            new_sale_price=Decimal(3_900_000),
-            user=owner,
-        )
-    assert settings_row.watch_interval_minutes == 15
-
-    url = reverse("admin:catalog_product_supplier_watch_plan", args=[link.plan_id])
-    page = panel.get(url)
-    # Every page calls this list up to date, so this one says why no price can be saved yet.
-    assert str(page.context["supply_label"]) == "آماده"
-    assert page.context["margin_display"]
-    assert not page.context["approval_token"]
-    text = page.content.decode()
-    assert "فهرست تأمین‌کننده باید کمتر از ۴۵ دقیقه پیش گرفته شده باشد" in text
-    # One button for it, beside the sentence that asks for it.
-    refresh = reverse(
-        "admin:catalog_product_supplier_refresh_one",
-        kwargs={"supplier_key": link.supplier_item.supplier.key},
-    )
-    assert text.count(f'action="{refresh}"') == 1
-
-    SupplierRefreshJob.objects.create(
-        supplier=link.supplier_item.supplier,
-        token=f"asked-{link.pk}",
-        status=SupplierRefreshJob.Status.QUEUED,
-    )
-    waiting = panel.get(url).content.decode()
-    # Asked for: the button gives way to where it stands, so it is not pressed twice.
-    assert f'action="{refresh}"' not in waiting
-    assert str(supplier_admin.JOB_STATUS_LABELS[SupplierRefreshJob.Status.QUEUED]) in waiting
-
-    _list_from(link, minutes=1)
-    assert panel.get(url).context["approval_token"]
-
-
-@pytest.mark.django_db
-def test_a_backups_price_form_says_why_it_is_not_the_main_suppliers(
-    panel: Client, owner: User
-) -> None:
-    """Over a working form stood that a price needs a list younger than 45 minutes."""
-    link = _confirmed(owner)
-    _list_from(link, minutes=60)
-    spares = []
-    for key in ("sup_b", "sup_c"):
-        _supplier, item = _make_supplier_and_item(key=key, product_id=key)
-        spare = supplier_watch.add_plan_link(link.plan_id, item.pk)
-        supplier_watch.verify_plan_link(spare.pk, user=owner)
-        spares.append(PlanSupplierLink.objects.get(pk=spare.pk))
-    url = reverse("admin:catalog_product_supplier_watch_plan", args=[link.plan_id])
-
-    page = panel.get(url)
-    assert page.context["chosen_eval"].link == spares[0]
-    text = page.content.decode()
-    assert "فهرست تأمین‌کننده‌ی اصلی بیش از ۴۵ دقیقه پیش گرفته شده است" in text
-    assert "برای ثبت قیمت، فهرست تأمین‌کننده باید" not in text
-    # The way to the main supplier's price stays beside the sentence.
-    refresh = reverse(
-        "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": "sup_a"}
-    )
-    assert text.count(f'action="{refresh}"') == 1
-    assert text.index(f'action="{refresh}"') > text.index('id="watch-approval-heading"')
-
-    # The main one is out of stock: a backup with an older list is no reason for anything.
-    _offer(link, stock_status="out_of_stock", available=0)
-    _list_from(link, minutes=1)
-    _list_from(spares[0], minutes=60)
-    page = panel.get(url)
-    assert page.context["chosen_eval"].link == spares[1]
-    assert page.context["price_wait"] is None
-
-    # Without a rate there is no form, so nothing speaks of the price under it.
-    _list_from(link, minutes=60)
-    _offer(link, stock_status="in_stock", available=10)
-    SupplierSettings.objects.update(usdt_rate_toman=None)
-    text = panel.get(url).content.decode()
-    assert (
-        "برای ثبت قیمت، فهرست تأمین‌کننده باید" in text and "تأمین‌کننده‌ی جایگزین است" not in text
-    )
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("change", "basis"),
-    [
-        (lambda link: None, "counted"),
-        (_unverify, "estimate"),
-        (_unverified_on_an_old_list, "estimate"),
-        (lambda link: _offer(link, description="Shared account."), "estimate"),
-        (lambda link: _list_from(link, hours=7), "estimate"),
-        (_unverified_out_of_stock, "none"),
-        (_mismatch, "none"),
-        (lambda link: _offer(link, is_active=False), "none"),
-        (lambda link: _offer(link, stock_status="out_of_stock", available=0), "none"),
-        (
-            lambda link: _offer(
-                link, stock_status="out_of_stock", available=0, stock_inferred_oos=True
-            ),
-            "none",
-        ),
-        (lambda link: _offer(link, stock_status="unknown", available=None), "none"),
-        (lambda link: _offer(link, stock_status="manual", available=None), "none"),
-    ],
-)
-def test_every_page_gives_a_link_the_same_profit(
-    panel: Client, owner: User, change: Callable[[PlanSupplierLink], None], basis: str
-) -> None:
-    """The plan's page counted nothing for an offer that went out of stock, while the offer's own
-    page and its row still called it a profit."""
-    link = _confirmed(owner)
-    change(link)
-    plan_page = panel.get(
-        reverse("admin:catalog_product_supplier_watch_plan", args=[link.plan_id])
-    ).context
-    offer_page = panel.get(
-        reverse("admin:catalog_product_supplier_offer", args=[link.supplier_item_id])
-    )
-    (card,) = offer_page.context["cards"]
-    listed = panel.get(
-        reverse("admin:catalog_product_supplier_offers"), {"plan": link.plan_id, "q": ""}
-    )
-    # An offer that left its supplier's list has no row.
-    rows = [("the offers list", row) for row in listed.context["offers"]]
-
-    # The plan's page keeps the figure of an old list for the note.
-    is_estimate = plan_page["margin_is_estimate"] or "برآورد" in plan_page["margin_note"]
-    said = {
-        "the plan page": (
-            "estimate" if is_estimate else "counted" if plan_page["margin_display"] else "none"
-        ),
-        **{
-            place: (
-                "none"
-                if shown.get("has_no_profit")
-                else "estimate" if shown["margin_is_estimate"] else "counted"
-            )
-            for place, shown in (("the offer page", card), *rows)
-        },
-    }
-    assert said == dict.fromkeys(said, basis)
-    for response in (offer_page, listed):
-        assert ("data-supplier-margin" in response.content.decode()) is (basis != "none")

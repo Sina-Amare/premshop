@@ -48,12 +48,13 @@ html body .supplier-page .supply-empty :is(h2,h3){margin:0;font-size:16px;font-w
 .supply-rate>summary:hover{border-color:var(--panel-control-line-hover);background:var(--panel-control-hover)}
 .supply-rate>summary .material-symbols-outlined{font-size:18px}
 .supply-rate>summary strong{color:var(--panel-ink);font-weight:600}
-.supply-rate>summary strong[data-tone="attention"]{color:var(--panel-attention-text)}
+.supply-rate>summary [data-tone="attention"]{color:var(--panel-attention-text)}
+.supply-rate>summary small{font-size:13px}
 .supply-rate__edit{color:var(--panel-accent)}
 .supply-rate__form{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-block-start:8px;padding:16px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
 .supply-rate__form label{font-size:14px;font-weight:500;color:var(--panel-ink)}
-.supply-rate__controls{display:flex;gap:8px}
-.supply-rate__controls input{flex:1;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);font-size:14px}
+.supply-rate__form label:not(:first-of-type){margin-block-start:8px}
+.supply-rate__form input{min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);font-size:14px;scroll-margin-block-start:88px}
 @media(min-width:768px){
   .supply-rate__form{position:absolute;z-index:20;inset-block-start:100%;inset-inline-end:0;inline-size:22rem;box-shadow:0 8px 24px rgba(15,23,42,.12)}
   .supplier-profile__more .supply-rate__form{inset-inline:0 auto}
@@ -89,6 +90,8 @@ html[dir="ltr"] .offer-field .list-tools__box input{padding-left:12px;padding-ri
 .offer-more__fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:12px;align-items:start;padding-block:4px 12px}
 .offer-more__fields>.offer-check{grid-column:1/-1;justify-self:start}
 .offer-more .offer-more__show{display:none}
+.offer-toolbar__compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:12px;align-items:start;flex:1 1 100%;min-inline-size:0}
+@media(min-width:768px){.offer-more__count{display:none}}
 .offer-check{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;font-size:13px;line-height:1.6;color:var(--panel-ink);cursor:pointer}
 /* The tick box of the lists. The browser's own is a grey square that looks ticked in the dark. */
 .supplier-page input[type=checkbox]{display:grid;place-content:center;flex:none;appearance:none;border:1px solid var(--panel-field-line);border-radius:4px;background:var(--panel-surface);cursor:pointer}
@@ -211,7 +214,14 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 .offer__minor[data-tone="done"]{color:var(--panel-done-text)}
 .offer__row .offer__minor{line-height:24px}
 .offer__row .panel-pill{max-inline-size:100%;margin:0;white-space:normal}
-.offer__warranty{margin:0;font-size:13px;line-height:24px;color:var(--panel-text)}
+.offer__terms{display:grid;align-content:start;margin:0;font-size:13px;line-height:24px;color:var(--panel-text)}
+.offer__length{color:var(--panel-ink)}
+/* Offers ticked to be put beside each other. The way to them stays in view while more are looked for. */
+.offer-list--pick{--offer-columns:[pick] 20px [logo] 36px [about] minmax(0,1fr) [warranty] 8.5rem [stock] 7rem [price] 8.5rem [action] 9.5rem}
+.offer__pick{display:grid;place-items:center;inline-size:44px;block-size:44px;margin:2px -12px;cursor:pointer}
+/* Over the free end of the bar with the page numbers, which stays in view the same way. */
+.offer-pick{display:none;position:sticky;z-index:41;inset-block-end:8px;justify-self:end;margin:0;margin-inline-end:16px}
+.offer-list--pick:has([name="pick"]:checked)+.offer-pick{display:block}
 .offer__stock,.offer__price{display:grid;justify-items:start}
 .offer__amount{font-size:15px;font-weight:600;line-height:24px;color:var(--panel-ink)}
 .offer__margin{font-size:12px;line-height:18px;color:var(--panel-text)}
@@ -243,6 +253,8 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 .offer-panel__ways{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .offer-panel__notice,.offer-panel__error{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:500;line-height:1.8}
 .offer-panel__notice{color:var(--panel-done-text)}
+.offer-panel__notice[data-tone="attention"]{color:var(--panel-attention-text)}
+.offer-panel__notice[data-tone="problem"]{color:var(--panel-problem-text)}
 .offer-panel__notice .material-symbols-outlined{font-size:20px}
 .offer-panel__error{color:var(--panel-problem-text)}
 .offer-panel__error>a{flex:none}
@@ -261,6 +273,7 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 /* In the corner across from the first words of the panel, beside the button that opened it. */
 .offer-panel__end{position:absolute;inset-block-start:6px;inset-inline-end:4px;margin:0}
 .offer-panel:has(>.offer-panel__ways:first-child)>.offer-panel__end{inset-block-start:16px}
+.offer__panel .offer-panel>:is(.offer-panel__notice,.offer-panel__error){padding-inline-end:56px}
 .offer-panel__add{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent);font-size:13px}
 .offer-panel__add:hover{text-decoration:underline;text-underline-offset:4px}
 .offer-panel__text{display:grid;gap:12px;min-inline-size:0;font-size:13px}
@@ -544,7 +557,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-page>.plan-facts~*{margin-block-start:40px}
 .plan-page time{white-space:nowrap}
 #watch-approval-heading{scroll-margin-block-start:88px}
-.plan-facts{display:grid;gap:16px}
+.plan-facts{display:grid;gap:16px;overflow-wrap:anywhere}
 .plan-facts__head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
 .plan-facts__name{display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:4px 12px;min-inline-size:0;min-block-size:44px}
 .supplier-page .plan-facts__name h2{margin:0}
@@ -554,14 +567,13 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 @media(max-width:600px){.plan-facts__list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}}
 .plan-facts__list small{display:block;font-size:12px;font-weight:400;color:var(--panel-text)}
 .plan-facts__list [data-tone="problem"]{color:var(--panel-problem-text)}
-.plan-facts__list [data-tone="attention"]{color:var(--panel-attention-text)}
 
 .plan-decisions{list-style:none}
 .plan-decisions li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .plan-decisions p{flex:0 1 auto;min-inline-size:0;max-inline-size:44rem;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink);overflow-wrap:anywhere}
 .plan-decisions p[data-tone="problem"]{color:var(--panel-problem-text)}
 .plan-decisions p[data-tone="attention"]{color:var(--panel-attention-text)}
-.plan-decisions form,.plan-price__wait form{margin:0}
+.plan-decisions form{margin:0}
 /* The buttons of several tasks stand under each other, right after the longest sentence. */
 @media(min-width:900px){
   .plan-decisions{display:grid;grid-template-columns:fit-content(44rem) minmax(0,1fr);column-gap:24px}
@@ -573,7 +585,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supply-waiting a:hover{text-decoration:underline;text-underline-offset:4px}
 
 .plan-suppliers{display:grid;gap:12px;min-inline-size:0;container-type:inline-size}
-.plan-supplier{scroll-margin-block-start:88px}
+.plan-supplier{scroll-margin-block-start:88px;overflow-wrap:anywhere}
 .plan-supplier:target{border-color:var(--panel-accent)}
 .supplier-page .plan-supplier .link-card__head h3{margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .plan-supplier__offer{margin:0;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
@@ -581,8 +593,8 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-supplier__offer a:hover{color:var(--panel-accent)}
 .plan-supplier .plan-facts__list{gap:12px 40px}
 .plan-supplier .plan-facts__list dd{font-size:14px;font-weight:500;overflow-wrap:anywhere}
-.plan-supplier dd a{color:var(--panel-accent)}
-.plan-supplier dd a:hover{text-decoration:underline;text-underline-offset:4px}
+.plan-supplier h3 a{color:var(--panel-accent)}
+.plan-supplier h3 a:hover{text-decoration:underline;text-underline-offset:4px}
 /* The end of a card: the comparison on one line with the actions, and across the card, over
    them, once it is open. */
 .plan-supplier__foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-block-end:-12px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
@@ -590,23 +602,16 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-supplier__foot>details[open],.plan-supplier__foot>details[open]+.link-card__actions{flex:1 1 100%}
 .plan-supplier__foot>details[open]+.link-card__actions{justify-content:flex-end;margin-block-start:8px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
 .plan-supplier__compare{display:grid;gap:12px;min-inline-size:0}
-.watch-verify-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px;margin:0}
-.watch-verify-form .offer-field{flex:1 1 18rem;max-inline-size:32rem}
-.watch-verify-form__before{flex:1 1 100%}
-.link-card__hint[data-tone="attention"]{color:var(--panel-attention-text)}
-.link-card__hint a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
-.link-card__reasons{display:grid;gap:4px;min-inline-size:0}
-.supplier-page .link-card__reasons>:first-child{margin:0;font-size:13px;font-weight:600;line-height:1.8;color:var(--panel-ink)}
 .link-card__issues[data-tone="quiet"]{color:var(--panel-text)}
 
 .plan-price{display:grid;gap:16px}
 .plan-price>.panel-fold{margin-block-end:-12px;padding-block-start:8px}
 .plan-price .supply-fold__body{padding-inline:0}
-.plan-price__wait{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
-.plan-price__wait p{flex:0 1 auto;max-inline-size:44rem;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink)}
-.plan-price__wait small{display:block;font-size:13px;color:var(--panel-text)}
 .watch-approval-form{display:grid;gap:16px;margin:0;min-inline-size:0}
-.plan-price__fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px 16px;max-inline-size:40rem}
+.plan-price__fields{display:flex;flex-wrap:wrap;gap:12px 24px}
+.plan-price__fields .offer-field{flex:0 1 20rem}
+.plan-price__cost{align-content:start;margin:0;font-size:12px;font-weight:500;line-height:1.5;color:var(--panel-text)}
+.plan-price__cost strong{display:flex;align-items:center;min-block-size:44px;font-size:14px;font-weight:600;color:var(--panel-ink)}
 .plan-price__promo{display:grid;gap:4px;margin:0;padding:0;border:0;min-inline-size:0}
 .plan-price__promo legend{padding:0;font-size:13px;font-weight:600;line-height:1.8;color:var(--panel-ink)}
 .plan-price__promo .offer-field{max-inline-size:20rem}
@@ -659,8 +664,6 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .watch-alerts__actions>a{grid-column:1}
   .watch-alerts__actions>.watch-alerts__again{grid-column:3}
 }
-.watch-switch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
-.watch-switch p{margin:0;font-size:14px;font-weight:500;color:var(--panel-ink)}
 /* The boxes line up by their labels: an error under one of them must not lift the others. */
 .watch-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:12px;align-items:start;max-inline-size:56rem;margin:0}
 .watch-settings .offer-field{align-content:start}
@@ -677,7 +680,10 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .offer-list{--offer-columns:[logo] 36px [about] minmax(0,1fr) [warranty stock] 7rem [price] 8.5rem [action] 9.5rem}
   .offer__row{grid-template-rows:auto 1fr}
   .offer__row>:is(.offer__logo,.offer__stock,.offer__price,.offer__action){grid-row:1/3}
-  .offer__warranty{grid-area:2/about;font-size:12px}
+  .offer-list--pick{--offer-columns:[pick] 20px [logo] 36px [about] minmax(0,1fr) [warranty stock] 7rem [price] 8.5rem [action] 9.5rem}
+  .offer__pick{grid-row:1/3}
+  .offer__terms{display:flex;flex-wrap:wrap;grid-area:2/about;font-size:12px}
+  .offer__length:not(:last-child)::after{content:"·";margin-inline:6px;color:var(--panel-text)}
   .offer__row .offer__supplier{max-inline-size:9rem}
 }
 /* The name has the whole width, and what is compared stands in one line under it. */
@@ -685,7 +691,9 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .offer__row{grid-template:"logo about about about" auto "logo warranty warranty warranty" auto "price price stock action" auto/36px minmax(0,1fr) auto auto;gap:0 12px}
   .offer__row>.offer__logo{grid-area:logo}
   .offer__about{grid-area:about}
-  .offer__warranty{grid-area:warranty}
+  .offer__terms{grid-area:warranty}
+  /* Under the logo, where the lines of the name leave room. */
+  .offer__pick{grid-area:warranty/logo;align-self:start;margin:-10px -4px -10px}
   .offer__row>.offer__stock{grid-area:stock}
   .offer__row>.offer__price{grid-area:price}
   .offer__row>.offer__action{grid-area:action}
@@ -697,6 +705,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .offer-group__price{grid-area:price}
   .offer-panel__columns{grid-template-columns:minmax(0,1fr)}
   .offer-panel__end{position:static}
+  .offer__panel .offer-panel>:is(.offer-panel__notice,.offer-panel__error){padding-inline-end:0}
   .plan-choice{grid-template-columns:minmax(0,1fr)}
 }
 /* A plan's name and its state need a line of their own beside a price. */
@@ -746,6 +755,8 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .offer-toolbar__main .offer-field--search{flex:1 1 100%;max-inline-size:none}
   .offer-toolbar--offers>.offer-field{flex:1 1 calc(50% - 6px)}
   .offer-toolbar--offers>:is(.offer-field--search,.offer-field:has(>[name="sort"])){flex-basis:100%}
+  .offer-toolbar__compare{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .offer-toolbar--offers:not(:has(>.offer-more[open]))>.offer-toolbar__compare{display:none}
   .offer-more .offer-more__show{display:inline-flex;grid-column:1/-1;inline-size:100%}
   .offer-results__bar:has(.offer-results__folds){margin-block:0 -10px}
   /* Choosing for a plan needs the offers. The whole shop's line waits, unless a refresh runs
