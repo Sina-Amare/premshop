@@ -57,7 +57,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 |---|---|
 | `core` | Fernet `EncryptedTextField`, templated email and `MailAttempt` / `MailCycleReading` accounting, SMS client, rate limiter, Persian/panel formatting, restricted Markdown, support metadata, middleware, error views, `/healthz` and the custom admin site. |
 | `accounts` | Custom phone-identified `User`, SMS and linked-Telegram code sign-in, isolated staff password sign-in, Telegram account linking and account views. |
-| `catalog` | Categories (with secondary memberships and tones), products, plans, specs, prose sections, FAQs, home banners, `effective_price`, trigram/normalised search, publishing rules, SEO, panel previews, read-only supplier directory, monitored Plan-to-Supplier links (`PlanSupplierLink`, `PlanWatchState`), locked operator price approvals, and the operator `SupplierAlert` outbox. |
+| `catalog` | Categories (with secondary memberships and tones), products, plans, specs, prose sections, FAQs, home banners, `effective_price`, trigram/normalised search, publishing rules, SEO, panel previews, read-only supplier directory, plans that take their cost and stock from linked suppliers (`PlanSupplierLink`, `PlanWatchState`, [ADR-0035](decisions/0035-plan-follows-its-suppliers.md)), and the operator `SupplierAlert` outbox. |
 | `cms` | Five legal and information pages with protected draft previews ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
 | `cart` | Guest (30-day session) and account carts, sign-in merge and plan availability endpoint. |
 | `orders` | Orders, items, immutable `OrderItemEvent` history, deliveries, customer input, warranty claims (`ClaimDetail`), reviews, renewals, holidays, discount codes/redemptions, support identifiers, delivery-proof codes, order/invoice/tracking pages and the Telegram order panel. |
@@ -107,7 +107,7 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 | `cart.tasks.clean_guest_carts` | daily 03:00 | Purges guest carts idle over 30 days. |
 | `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail attempt/cycle rows. |
 | `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs and wipes encrypted deliveries, inputs and claim text past ADR-0007 retention. |
-| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due scheduled refreshes for linked suppliers (when watch is enabled), checks promo boundaries and stale feeds, recovers expired alert leases, and delivers pending `SupplierAlert` rows to the operator Telegram channel. |
+| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due refreshes of linked suppliers, settles the cost and stock of every linked plan, recovers expired alert leases and delivers `SupplierAlert` rows to the operator Telegram channel. |
 | `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker supplier refresh claims and prunes >90-day supplier change, job, and terminal alert history. |
 
 ## Notifications, email and Telegram

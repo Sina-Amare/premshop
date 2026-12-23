@@ -78,7 +78,7 @@ uv run python -m pytest apps/orders -q   # one application's tests
 | [Design language](docs/design-language.md) | Quality floor, colour and status tones, Persian typography, layout, motion and owner decisions |
 | [Persian voice](docs/persian-voice.md) | Writing method, owner rewrites, register rules, glossary and editorial review guide |
 | [Runbooks](docs/runbooks/deploy.md) | Numbered procedures for deploy, rollback and restore |
-| [Decision records](docs/decisions/README.md) | Append-only architecture decision records (`0001`–`0034`) |
+| [Decision records](docs/decisions/README.md) | Append-only architecture decision records (`0001`–`0035`) |
 
 ## Repository layout
 
