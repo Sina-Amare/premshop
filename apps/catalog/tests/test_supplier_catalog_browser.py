@@ -1114,6 +1114,7 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
         with page.expect_navigation(wait_until="load"):
             for _ in range(10):
                 page.clock.run_for(6_000)
+                page.wait_for_function("window.__waiting === 0")
                 if f"batch={batch_a}" not in page.url:
                     break
         assert f"batch={batch_a}" not in page.url
