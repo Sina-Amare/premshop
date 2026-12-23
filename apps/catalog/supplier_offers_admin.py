@@ -7,8 +7,9 @@ addresses with the ``X-Panel-Fragment`` header and swaps the parts that changed.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from itertools import groupby
 from typing import Any
@@ -26,8 +27,13 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import plan_matching, supplier_admin, supplier_feed, supplier_watch
-from apps.catalog.models import Plan, PlanSupplierLink, SupplierItem, SupplierSnapshot
-from apps.catalog.promise_history import promise_changes
+from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    SupplierItem,
+    SupplierSettings,
+    SupplierSnapshot,
+)
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, safe_panel_path, with_return_to
@@ -49,8 +55,20 @@ LINK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("linked", _("متصل به پلن")),
 )
 
-# The filters behind «فیلترهای بیشتر», in the order they are shown.
-EXTRA_FILTERS = ("stock", "warranty", "type", "linked", "currency", "min_usd", "max_usd", "fresh")
+# The filters a phone keeps behind «فیلترهای بیشتر», in the order they are shown.
+EXTRA_FILTERS = (
+    "stock",
+    "length",
+    "warranty",
+    "min_usd",
+    "max_usd",
+    "type",
+    "linked",
+    "currency",
+    "fresh",
+)
+# How many offers can be put beside each other.
+PICK_LIMIT = PAGE_SIZE
 
 # In a row the word «گارانتی» is part of the value, since no heading stands above it.
 WARRANTY_SHORT_LABELS: dict[str, Any] = {
@@ -67,6 +85,7 @@ WARRANTY_SHORT_LABELS: dict[str, Any] = {
 CHIP_PATTERNS: dict[str, Any] = {
     "q": _("جستجو: %(value)s"),
     "stock": _("موجودی: %(value)s"),
+    "length": _("مدت: %(value)s"),
     "warranty": _("گارانتی: %(value)s"),
     "type": _("نوع تحویل: %(value)s"),
     "linked": _("اتصال به پلن: %(value)s"),
@@ -74,6 +93,7 @@ CHIP_PATTERNS: dict[str, Any] = {
     "currency": _("واحد پول: %(value)s"),
     "min_usd": _("قیمت: از %(value)s دلار"),
     "max_usd": _("قیمت: تا %(value)s دلار"),
+    "pick": _("انتخاب شما: %(value)s پیشنهاد"),
 }
 
 
@@ -218,6 +238,20 @@ def _warranty_options() -> list[tuple[str, Any]]:
     ]
 
 
+def _length_options() -> list[tuple[str, Any]]:
+    return [
+        ("all", _("همه‌ی مدت‌ها")),
+        ("under_month", _("کمتر از یک ماه")),
+        ("month", supplier_feed.length_label(1, "m")),
+        ("months_3", supplier_feed.length_label(3, "m")),
+        ("months_6", supplier_feed.length_label(6, "m")),
+        ("year", supplier_feed.length_label(1, "y")),
+        ("over_year", _("بیشتر از یک سال")),
+        ("other", _("مدت دیگر")),
+        ("unknown", _("مدت نامشخص")),
+    ]
+
+
 def read_offer_filters(
     request: HttpRequest,
     *,
@@ -227,9 +261,16 @@ def read_offer_filters(
 ) -> OfferFilters:
     """The list's filters. A supplier's own page has no supplier or currency filter."""
     values = supplier_admin._read_filters(request, default_sort=default_sort)
-    defaults = {**supplier_admin._FILTER_DEFAULTS, "sort": default_sort, "linked": "all"}
+    defaults = {
+        **supplier_admin._FILTER_DEFAULTS,
+        "sort": default_sort,
+        "linked": "all",
+        "length": "all",
+    }
     linked = request.GET.get("linked", "all").strip()
     values["linked"] = linked if linked in dict(LINK_FILTER_OPTIONS) else "all"
+    length = request.GET.get("length", "all").strip()
+    values["length"] = length if length in dict(_length_options()) else "all"
     filters = OfferFilters(values=values, defaults=defaults)
     if known_suppliers is None:
         filters.return_to = read_return_to(request)
@@ -254,7 +295,11 @@ def read_offer_filters(
     if high_error:
         filters.errors["max_usd"] = high_error
     values["fresh"] = "1" if request.GET.get("fresh", "").strip() == "1" else ""
-    defaults.update({"currency": "all", "min_usd": "", "max_usd": "", "fresh": ""})
+    picked = (digits_id(raw) for raw in ",".join(request.GET.getlist("pick")).split(","))
+    values["pick"] = ",".join(
+        str(pk) for pk in list(dict.fromkeys(pk for pk in picked if pk is not None))[:PICK_LIMIT]
+    )
+    defaults.update({"currency": "all", "min_usd": "", "max_usd": "", "fresh": "", "pick": ""})
 
     plan_id = digits_id(request.GET.get("plan"))
     if plan_id is not None:
@@ -269,7 +314,15 @@ def read_offer_filters(
             defaults["sort"] = "match"
         if request.GET.get("sort", defaults["sort"]).strip() == "match":
             values["sort"] = "match"
-    if not values["q"] and "sort" not in request.GET:
+    else:
+        # Before anything is chosen the list opens divided by section. «همه» is a choice too: every
+        # offer in one order. So is an order, which says nothing about the first rows of a section.
+        defaults["section"] = ""
+        if values["section"] == "all" and request.GET.get("section", "").strip() != "all":
+            values["section"] = ""
+        if not filters.narrowed and values["sort"] == request.GET.get("sort", "").strip():
+            values["section"] = "all"
+    if not filters.narrowed and "sort" not in request.GET:
         # The cheapest of everything is a page of test items at one cent; what sells says more.
         values["sort"] = defaults["sort"] = "sold"
     return filters
@@ -292,7 +345,7 @@ def _chips(
     for key, value in filters.values.items():
         if key == "sort" or value == filters.defaults.get(key, "") or key in filters.errors:
             continue
-        if key == "section" and value in supplier_feed.SECTION_LABELS:
+        if key == "section" and value in {"all", *supplier_feed.SECTION_LABELS}:
             # Its cell in the board of sections is marked, and «همه» beside it drops it.
             continue
         if key == "fresh":
@@ -300,38 +353,62 @@ def _chips(
         else:
             named = dict(options.get(key, [])).get(value, value)
             shown = formatting.to_panel_digits(value) if key.endswith("_usd") else named
+            if key == "pick":
+                shown = formatting.to_panel_digits(value.count(",") + 1)
             label = str(CHIP_PATTERNS[key]) % {"value": shown}
         chips.append({"label": label, "href": _url(base_url, filters.params(without=key))})
     return chips
 
 
-def links_by_offer(offer_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
-    """The plans each offer on the page is linked to, in a fixed number of queries."""
-    found: dict[int, list[dict[str, Any]]] = {}
-    if not offer_ids:
-        return found
+def _supplied_from(
+    offer_ids: Sequence[int], *, rate: int | None
+) -> list[supplier_watch.PlanSupplySummary]:
+    """The plans linked to these offers, each with every supplier it has: the others decide which
+    one is in use and what the open orders leave."""
+    linked = PlanSupplierLink.objects.filter(supplier_item__in=offer_ids)
+    plans = {
+        plan.pk: plan
+        for plan in Plan.objects.filter(pk__in=linked.values("plan"))
+        .select_related("product", "watch_state")
+        .order_by("product__name", "sort_order", "pk")
+    }
+    links: dict[int, list[PlanSupplierLink]] = {plan_id: [] for plan_id in plans}
+    for link in supplier_watch.plan_links(plans):
+        link.plan = plans[link.plan_id]
+        links[link.plan_id].append(link)
     now = timezone.now()
-    links = (
-        PlanSupplierLink.objects.filter(supplier_item_id__in=offer_ids)
-        .select_related("plan__product", "supplier_item__supplier")
-        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
-        .prefetch_related("plan__product__specs", "plan__product__sections")
-        .order_by("plan__product__name", "plan__sort_order", "id")
-    )
-    for link in links:
-        usability = supplier_watch.evaluate_link_usability(link, link.plan, now=now)
-        state = supplier_watch.link_state(usability)
-        found.setdefault(link.supplier_item_id, []).append(
-            {
-                "plan_id": link.plan_id,
-                "product_name": link.plan.product.name,
-                "plan_title": link.plan.title,
-                "profit_basis": supplier_watch.profit_basis(usability),
-                "state_label": str(state.label),
-                "tone": state.tone,
-                "needs_review": state.key != "ready",
-            }
+    return [
+        supplier_watch.evaluate_plan_supply(
+            plan,
+            links[plan.pk],
+            usdt_rate_toman=rate,
+            state=getattr(plan, "watch_state", None),
+            now=now,
         )
+        for plan in plans.values()
+    ]
+
+
+def links_by_offer(
+    offer_ids: Sequence[int], *, rate: int | None
+) -> dict[int, list[dict[str, Any]]]:
+    """The plans each offer on the page is linked to, in a fixed number of queries."""
+    found: dict[int, list[dict[str, Any]]] = {offer_id: [] for offer_id in offer_ids}
+    for supply in _supplied_from(offer_ids, rate=rate):
+        for usability in supply.link_evals:
+            if usability.item.pk not in found:
+                continue
+            state = supplier_watch.link_state(usability)
+            found[usability.item.pk].append(
+                {
+                    "plan_id": supply.plan.pk,
+                    "product_name": supply.plan.product.name,
+                    "plan_title": supply.plan.title,
+                    "profit_basis": supplier_watch.profit_basis(usability),
+                    "state_label": str(state.label),
+                    "tone": state.tone,
+                }
+            )
     return found
 
 
@@ -388,14 +465,16 @@ def _action_context(
 
 def _section_url(base_url: str, filters: OfferFilters, key: str) -> str:
     pairs = filters.params(without="section")
-    return _url(base_url, pairs if key == "all" else [*pairs, ("section", key)])
+    return _url(
+        base_url, pairs if key == filters.defaults["section"] else [*pairs, ("section", key)]
+    )
 
 
 def _section_board(
     base_url: str, filters: OfferFilters, section_counts: dict[str, int]
 ) -> list[dict[str, Any]]:
     """Every section that has an offer among these filters, with its count and its address."""
-    chosen = filters.values["section"]
+    chosen = filters.values["section"] or ("all" if filters.narrowed else "")
     cells = [
         {
             "key": "all",
@@ -418,6 +497,8 @@ def _section_board(
         {
             **cell,
             "href": _section_url(base_url, filters, cell["key"]),
+            # What the script puts in the form, where a default stays empty.
+            "value": "" if cell["key"] == filters.defaults["section"] else cell["key"],
             "active": cell["key"] == chosen,
         }
         for cell in cells
@@ -482,6 +563,16 @@ def _closeness_groups(offers: list[dict[str, Any]], plan: Plan) -> list[dict[str
     ]
 
 
+def _only_these(filters: OfferFilters, supplier_keys: list[str]) -> set[int] | None:
+    """The offers of the filters that the database cannot answer by itself, None without any."""
+    picked, length = filters.values.get("pick"), filters.values["length"]
+    only = {int(pk) for pk in picked.split(",")} if picked else None
+    if length != "all":
+        found = plan_matching.offers_of_length(length, supplier_keys)
+        only = only.intersection(found) if only is not None else set(found)
+    return only
+
+
 def build_offer_list(
     request: HttpRequest,
     *,
@@ -495,9 +586,12 @@ def build_offer_list(
     """The toolbar's choices and one page of offers, the same on both offer pages."""
     now = timezone.now()
     values = filters.values
-    # One list of 4,000 offers opens with whichever section sells the most, so until one section
-    # is asked for the list is divided by them. What is found for a plan stays closest first.
-    divided = values["section"] == "all" and filters.plan is None
+    # One list of 4,000 offers opens with whichever section sells the most, so until something is
+    # chosen it is divided by them, and one supplier's page until one section is. What is found
+    # for a plan stays closest first.
+    divided = filters.plan is None and (
+        not filters.narrowed if supplier is None else values["section"] == "all"
+    )
     section_counts: dict[str, int] = {}
     if filters.errors:
         offers_qs: Any = SupplierItem.objects.none()
@@ -514,6 +608,9 @@ def build_offer_list(
             max_usd=filters.max_usd,
             fresh_only=values.get("fresh") == "1",
             linked=values["linked"],
+            only=_only_these(
+                filters, [supplier.key] if supplier is not None else filters.suppliers
+            ),
             sort=values["sort"],
             group_by_section=divided,
             now=now,
@@ -562,7 +659,7 @@ def build_offer_list(
         rows = list(supplier_feed.first_of_each_section(offers_qs, SECTION_ROWS))
     if page_obj is not None and page_obj.number > 1:
         list_url = _url(base_url, [*params, ("page", str(page_obj.number))])
-    links = links_by_offer([row.pk for row in rows])
+    links = links_by_offer([row.pk for row in rows], rate=rate)
 
     def open_url(key: str) -> str:
         return _url(base_url, [*params, (OPEN_PARAM, key)])
@@ -621,6 +718,7 @@ def build_offer_list(
 
     options: dict[str, list[tuple[str, Any]]] = {
         "stock": list(supplier_admin.STOCK_FILTER_OPTIONS),
+        "length": _length_options(),
         "warranty": _warranty_options(),
         "type": _type_options(supplier.key if supplier is not None else ""),
         "linked": list(LINK_FILTER_OPTIONS),
@@ -648,6 +746,15 @@ def build_offer_list(
         "filters": values,
         "options": options,
         "sections": _section_board(base_url, filters, section_counts),
+        "section_value": (
+            "" if values["section"] == filters.defaults["section"] else values["section"]
+        ),
+        # Offers are put beside each other where they stand in one list, not chosen for a plan.
+        "pick_params": (
+            filters.params(without="pick")
+            if supplier is None and filters.plan is None and not divided and not values["pick"]
+            else None
+        ),
         "extra_count": filters.active_extras,
         "chips": _chips(filters, base_url, options, supplier_names or {}),
         "errors": filters.errors,
@@ -664,8 +771,9 @@ def build_offer_list(
 
 
 def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
-    """What the plan's present price leaves over this cost, or nothing without a cost."""
-    if cost_toman is None:
+    """What the plan's present price leaves over this cost, or nothing without a cost. A price of
+    zero is a mistake in a list."""
+    if not cost_toman:
         return {}
     margin = int(plan.effective_price) - int(cost_toman)
     return {"margin": margin, "loss": max(0, -margin)}
@@ -673,7 +781,7 @@ def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
 
 def row_margin(plan: Plan, cost_toman: int | None, links: list[dict[str, Any]]) -> dict[str, Any]:
     """The profit a row shows for the plan in hand. An offer already linked to it says what the
-    plan's own page says: none for one that cannot supply it, an estimate for one not confirmed."""
+    offer's page says: none for one that cannot supply it, an estimate for one that waits."""
     basis = next((link["profit_basis"] for link in links if link["plan_id"] == plan.pk), "")
     if basis == "none":
         return {"has_no_profit": True}
@@ -682,12 +790,14 @@ def row_margin(plan: Plan, cost_toman: int | None, links: list[dict[str, Any]]) 
 
 def missing_cost_note(offer: dict[str, Any]) -> str:
     """Why an offer shows no toman cost and no profit, said once above its plans."""
-    if offer["estimated_toman"] is not None:
+    if offer["estimated_toman"]:
         return ""
     if not offer["usd_equivalent_price"]:
-        return gettext(
-            "قیمت این پیشنهاد به دلار یا تتر نیست، پس قیمت تأمین تومانی و سود آن حساب نمی‌شود."
-        )
+        return gettext("برای دیدن قیمت تأمین تومانی و سود، نرخ %(currency)s را ثبت کنید.") % {
+            "currency": f"\u2068{offer['price_currency']}\u2069"
+        }
+    if offer["estimated_toman"] == 0:
+        return gettext("قیمت این پیشنهاد در فهرست تأمین‌کننده صفر است.")
     return gettext("برای دیدن قیمت تأمین تومانی و سود، نرخ تتر را ثبت کنید.")
 
 
@@ -719,18 +829,27 @@ def decorate_offer(
     offer["warranty_short"] = str(
         WARRANTY_SHORT_LABELS.get(offer["warranty_bucket"], WARRANTY_SHORT_LABELS["unknown"])
     )
-    # Facts in the row's second line; the panel under it has the rest. A length is often the
-    # supplier's own Latin words, isolated so that «1 use» does not read «use 1».
-    length = offer["duration_label"]
+    # Facts in the row's second line; the panel under it has the rest.
     offer["facts"] = [
         fact
         for fact in (
             offer["section_label"] if names_section else "",
             offer["product_type_label"],
-            f"\u2068{length}\u2069" if length else "",
         )
         if fact
     ]
+    # Often the supplier's own Latin words, isolated so that «1 use» does not read «use 1».
+    # «12M» of one supplier and «1 year» of another read the same, to be compared.
+    length = supplier_feed._format_duration_human(
+        plan_matching.offer_duration_days(item), item.duration_label
+    )
+    offer["length"] = f"\u2068{length}\u2069" if length else ""
+    # A price in another currency is compared by its dollars.
+    offer["also_usd"] = (
+        offer["price_usd_display"]
+        if item.price_currency not in supplier_feed.USD_EQUIVALENT_CURRENCIES
+        else ""
+    )
     offer["list_state"] = _list_state(offer, now)
     offer["is_listed"] = item.is_active
     offer["description"] = supplier_feed.readable_description(offer["description"])
@@ -787,7 +906,8 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
     # Read once: it also takes over a rate written by an older release.
-    rate = supplier_feed.get_shared_usdt_rate()
+    settings_row = supplier_feed.reconcile_legacy_rate_if_needed()
+    rate = supplier_watch.usdt_rate_of(settings_row)
     supplier_feed.reconcile_legacy_snapshots_if_needed()
 
     now = timezone.now()
@@ -841,7 +961,7 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     context = {
         **admin_instance.admin_site.each_context(request),
         "opts": admin_instance.opts,
-        "title": _("پیشنهادها و اتصال به پلن"),
+        "title": _("همه‌ی پیشنهادها"),
         **listing,
         "total_items": (
             SupplierItem.objects.filter(is_active=True).count()
@@ -857,7 +977,7 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         **supplier_admin.refresh_program(request),
         "status_url": status_url,
         "batch_summary": batch_summary,
-        **rate_context(rate, next_url=listing["list_url"], request=request),
+        **rate_context(settings_row, next_url=listing["list_url"], request=request),
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
     }
     return supplier_admin._private(render(request, "admin/catalog/supplier_offers.html", context))
@@ -865,59 +985,107 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
 
 # Where a rate that was refused waits for the page that opens its box again.
 REFUSED_RATE = "refused_usdt_rate"
+RATE_IS_OLD_AFTER = timedelta(days=1)
+OTHER_CURRENCIES = {"RUB": _("روبل"), "VND": _("دونگ")}
 
 
-def rate_context(rate: int | None, *, next_url: str, request: HttpRequest) -> dict[str, Any]:
+def other_rate_fields() -> dict[str, str]:
+    """The boxes for the currencies some offers are priced in beside the dollar, with their
+    names. The Tether rate alone gives those offers no price in toman."""
+    return {
+        f"rate_{code}": str(OTHER_CURRENCIES.get(code, code))
+        for code in supplier_feed.foreign_currencies()
+    }
+
+
+def rate_context(row: SupplierSettings, *, next_url: str, request: HttpRequest) -> dict[str, Any]:
     """What the small rate control needs on every supply page. A rate that was just refused
     comes back in its open box, with the reason under it."""
-    refused = request.session.pop(REFUSED_RATE, None)
+    refused = request.session.pop(REFUSED_RATE, None) or {}
+    typed, errors = refused.get("typed", {}), refused.get("errors", {})
+    rate = supplier_watch.usdt_rate_of(row)
+    others = {
+        f"rate_{code}": f"{value:f}" for code, value in supplier_feed.currency_rates(row).items()
+    }
+    set_at, now = row.usdt_rate_at, timezone.now()
     return {
         "saved_rate": rate,
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "rate_next": next_url,
-        "rate_input_value": (
-            refused["value"] if refused else f"{rate:,}" if rate is not None else ""
+        "rate_input_value": typed.get("usdt_rate", f"{rate:,}" if rate is not None else ""),
+        "rate_error": errors.get("usdt_rate", ""),
+        "rate_refused": bool(errors),
+        # Pressing save again on these very numbers is the answer to the question about them.
+        "rates_to_confirm": refused.get("confirm", {}),
+        # Every cost follows this number, and nothing but the operator keeps it up to date.
+        "rate_age": (
+            gettext("%(time)s پیش")
+            % {"time": formatting.to_panel_digits(timesince(set_at, now, depth=1))}
+            if set_at is not None and now - set_at > RATE_IS_OLD_AFTER
+            else ""
         ),
-        "rate_error": refused["error"] if refused else "",
+        "other_rates": [
+            {
+                "name": name,
+                "currency": currency,
+                "value": typed.get(name, others.get(name, "")),
+                "error": errors.get(name, ""),
+            }
+            for name, currency in other_rate_fields().items()
+        ],
     }
+
+
+def _plan_source(supply: supplier_watch.PlanSupplySummary, item: SupplierItem) -> tuple[str, str]:
+    """Where a plan is sold from now, with its tone, where the state of this offer's own link
+    does not say it: another supplier is in use, or the sale has stopped."""
+    if supply.is_stopped:
+        state = supplier_watch.plan_state(supply)
+        return str(state.label), state.tone
+    current = supply.current_eval
+    if current is None or not supply.is_decided:
+        return "", ""
+    if current.item.pk != item.pk:
+        return (
+            gettext("پلن الان از %(supplier)s تأمین می‌شود")
+            % {"supplier": f"\u2068{current.supplier.label}\u2069"}
+        ), ""
+    if supply.supply_state == supplier_watch.FROM_A_BACKUP:
+        return gettext("پلن الان از همین پیشنهاد تأمین می‌شود"), ""
+    return "", ""
 
 
 def _link_cards(
     item: SupplierItem,
     *,
     cost_toman: int | None,
+    rate: int | None,
     list_url: str,
     here_url: str,
     plan: Plan | None,
     just_linked: int | None,
 ) -> list[dict[str, Any]]:
-    """Every plan of this offer. The one being worked on comes first and is the only one
-    with its comparison open: four open tables are a page nobody reads."""
-    links = sorted(
-        PlanSupplierLink.objects.filter(supplier_item=item)
-        .select_related("plan__product")
-        .prefetch_related("plan__product__specs", "plan__product__sections"),
-        key=lambda link: (
-            link.pk != just_linked,
-            plan is None or link.plan_id != plan.pk,
-            -link.pk,
-        ),
-    )
+    """Every plan of this offer, the one being worked on first."""
     row_url = f"{list_url}#offer-{item.pk}" if list_url else here_url
-    now = timezone.now()
-    for link in links:
-        link.supplier_item = item
     checked = [
-        (link, supplier_watch.evaluate_link_usability(link, link.plan, now=now)) for link in links
+        (ev.link, ev, supply)
+        for supply in _supplied_from([item.pk], rate=rate)
+        for ev in supply.link_evals
+        if ev.item.pk == item.pk
     ]
-    changed = promise_changes(
-        link for link, usability in checked if usability.verification_status == "promise_drifted"
+    checked.sort(
+        key=lambda one: (
+            one[0].pk != just_linked,
+            plan is None or one[0].plan_id != plan.pk,
+            -one[0].pk,
+        )
     )
     cards: list[dict[str, Any]] = []
-    for link, usability in checked:
-        state = supplier_watch.link_state(usability)
+    for link, usability, supply in checked:
+        state = supply.state_of(usability)
         basis = supplier_watch.profit_basis(usability)
         comparison = usability.comparison
+        source, source_tone = _plan_source(supply, item)
         product_url = reverse("admin:catalog_product_change", args=[link.plan.product_id])
         review_url = reverse(
             "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": link.plan_id}
@@ -927,16 +1095,17 @@ def _link_cards(
                 "link": link,
                 "plan": link.plan,
                 "product": link.plan.product,
-                "is_primary": link.priority == 1,
+                "is_primary": supply.link_evals[0] is usability,
                 "is_first": not cards,
-                "verified": usability.verification_status == "verified",
-                "can_be_confirmed": state.can_be_confirmed,
-                "changed_fields": changed.get(link.pk, []),
-                "offer_changed": usability.verification_status == "offer_drifted",
-                "input_is_unset": link.plan.input_type == Plan.InputType.UNREVIEWED,
+                # Only what differs waits for a word. A text that changed can be marked as read.
+                "waits": state.key == "unverified",
+                "text_changed": state.key == "drifted",
+                "needs_another": state.needs_another_offer,
+                "source": source,
+                "source_tone": source_tone,
                 "price": link.plan.effective_price,
-                # As on the plan's own page: an offer that cannot supply the plan has no
-                # profit, and one that is not confirmed for it only an estimate.
+                # This offer's own cost, whichever supplier is in use. One that cannot supply the
+                # plan has no profit, and one that waits for a word only an estimate.
                 **({} if basis == "none" else plan_margin(link.plan, cost_toman)),
                 "has_no_profit": basis == "none",
                 "margin_is_estimate": basis == "estimate",
@@ -947,11 +1116,11 @@ def _link_cards(
                 "problems": [
                     message for code, message in comparison.hard_issues if code != "offer_inactive"
                 ],
+                "differences": [message for _code, message in comparison.differences],
                 "warnings": [message for _code, message in comparison.warnings],
                 "offer_fingerprint": supplier_watch.compute_offer_fingerprint(item),
                 "promise_fingerprint": supplier_watch.compute_promise_fingerprint(link.plan),
                 "product_url": with_return_to(product_url, row_url),
-                "delivery_url": f"{with_return_to(product_url, row_url)}#id_delivery_type",
                 "review_url": with_return_to(review_url, row_url),
                 # Another offer for the same plan, unless its list is already on screen.
                 "others_url": (
@@ -982,6 +1151,7 @@ def render_offer(
     plan: Plan | None = None,
     just_linked: int | None = None,
     notice: str = "",
+    tone: str = "done",
     error: str = "",
 ) -> HttpResponse:
     """One offer with its plans: a row's panel for the script, or a page of its own."""
@@ -998,12 +1168,13 @@ def render_offer(
     cards = _link_cards(
         item,
         cost_toman=offer["estimated_toman"],
+        rate=rate,
         list_url=list_url,
         here_url=here_url,
         plan=plan,
         just_linked=just_linked,
     )
-    links = links_by_offer([item.pk]).get(item.pk, [])
+    links = links_by_offer([item.pk], rate=rate)[item.pk]
     action = _action_context(item.pk, links, list_url=list_url, plan=plan, is_listed=item.is_active)
     if plan is not None:
         offer.update(row_margin(plan, offer["estimated_toman"], links))
@@ -1048,6 +1219,7 @@ def render_offer(
         "link_create_url": reverse("admin:catalog_product_supplier_watch_link_create"),
         "action": action,
         "notice": notice,
+        "tone": tone,
         "error": error,
     }
     if wants_fragment(request):

@@ -1,6 +1,6 @@
 {% load i18n fa panel_lists %}
 <section class="offer-results" id="offer-results" data-offer-results tabindex="-1" data-extra-count="{{ extra_count }}" data-sort="{{ filters.sort }}" data-list-url="{{ list_url }}" data-count-display="{{ matched_count|panel_count }}" aria-label='{% translate "نتایج" %}'>
-  {% if sections|length > 2 or filters.section != "all" %}{% include "admin/catalog/_offer_sections.html" %}{% endif %}
+  {% if sections|length > 2 or filters.section and filters.section != "all" %}{% include "admin/catalog/_offer_sections.html" %}{% endif %}
   {% if not errors %}
     <div class="offer-results__bar{% if not narrowed and not folds %} sr-only{% endif %}">
       <p class="offer-results__count" data-offer-count>{% if narrowed %}{{ matched_count|panel_count }} {% translate "پیشنهاد پیدا شد" %}{% elif folds %}{% blocktranslate with offers=matched_count|panel_count sections=groups|length|panel_digits %}{{ offers }} پیشنهاد در {{ sections }} بخش{% endblocktranslate %}{% else %}{% blocktranslate count number=matched_count with shown=matched_count|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}{% endif %}</p>
@@ -24,11 +24,11 @@
   {% if errors %}
     <div class="supply-empty">
       <h2>{% translate "مبلغ فیلتر قیمت درست نیست" %}</h2>
-      <p>{% translate "مبلغ را در «فیلترهای بیشتر» اصلاح یا پاک کنید تا پیشنهادها دیده شود." %}</p>
+      <p>{% translate "مبلغ را اصلاح یا پاک کنید تا پیشنهادها دیده شود." %}</p>
       <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}" data-offer-nav>{% translate "پاک کردن جستجو و فیلترها" %}</a>
     </div>
   {% elif matched_count %}
-    <div class="offer-list">
+    <div class="offer-list{% if pick_params is not None %} offer-list--pick{% endif %}">
       {% for group in groups %}
         {% if folds %}
           <details class="offer-group" id="offer-section-{{ group.key }}" data-offer-group="{{ group.key }}"{% if group.rows_url %} data-offer-rows="{{ group.rows_url }}"{% endif %}{% if group.is_open %} open{% endif %}>
@@ -51,6 +51,13 @@
         <div class="list-bar">{% include "admin/includes/list_pages.html" with name=pages_of %}</div>
       {% endif %}
     </div>
+    {% if pick_params is not None %}
+      {# The tick boxes of the rows belong to this form. It shows itself once one is ticked. #}
+      <form class="offer-pick" id="offer-pick" method="get" action="{{ base_url }}">
+        {% for name, value in pick_params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "مقایسه‌ی انتخاب‌شده‌ها" %}</button>
+      </form>
+    {% endif %}
   {% else %}
     <div class="supply-empty">
       {% if plan %}

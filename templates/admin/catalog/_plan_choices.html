@@ -6,6 +6,7 @@
     <form method="post" action="{{ link_create_url }}" data-supply-post>
       {% csrf_token %}
       <input type="hidden" name="supplier_item_id" value="{{ item.pk }}">
+      <input type="hidden" name="offer_name" value="{{ item.name }}">
       <input type="hidden" name="offer_page" value="1">
       <input type="hidden" name="next" value="{{ list_url }}">
       {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}

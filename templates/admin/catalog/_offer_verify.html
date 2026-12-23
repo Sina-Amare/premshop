@@ -1,0 +1,14 @@
+{% load i18n %}
+{% comment %}Takes the offer for this plan as the two are compared above. What was compared goes back with it, so nothing unseen is confirmed.{% endcomment %}
+<form method="post" action="{{ card.verify_url }}" data-supply-post>
+  {% csrf_token %}
+  <input type="hidden" name="offer_page" value="1">
+  <input type="hidden" name="supplier_item_id" value="{{ item.pk }}">
+  <input type="hidden" name="next" value="{{ list_url }}">
+  {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+  {% if plan_bar %}<input type="hidden" name="plan_mode" value="{{ plan_bar.plan.pk }}">{% endif %}
+  <input type="hidden" name="verification_note" value="{{ card.link.verification_note }}">
+  <input type="hidden" name="expected_offer_fingerprint" value="{{ card.offer_fingerprint }}">
+  <input type="hidden" name="expected_promise_fingerprint" value="{{ card.promise_fingerprint }}">
+  <button type="submit" class="supplier-btn {{ button_class }}">{{ label }}</button>
+</form>

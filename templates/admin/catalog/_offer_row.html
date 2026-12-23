@@ -1,6 +1,7 @@
 {% load i18n fa static %}
 <article class="offer" id="offer-{{ offer.id }}" data-offer>
   <div class="offer__row">
+    {% if pick_params is not None %}<label class="offer__pick"><input type="checkbox" name="pick" value="{{ offer.id }}" form="offer-pick"><span class="sr-only">{% translate "انتخاب برای مقایسه" %}: {{ offer.name }}</span></label>{% endif %}
     {% if offer.brand_logo %}
       <span class="offer__logo" aria-hidden="true"><img src="{% static offer.brand_logo %}" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
     {% else %}
@@ -21,13 +22,14 @@
         {% if offer.promotion_chips %}<li>{% translate "تخفیف خرید عمده" %}</li>{% endif %}
       </ul>
     </div>
-    <p class="offer__warranty">{{ offer.warranty_short }}</p>
+    <p class="offer__terms">{% if offer.length %}<span class="offer__length">{{ offer.length }}</span>{% endif %}<span>{{ offer.warranty_short }}</span></p>
     <div class="offer__stock">
       {% include "admin/catalog/_offer_stock.html" %}
       {% if offer.sold %}<span class="offer__minor">{{ offer.sold|panel_count }} {% translate "فروش" %}</span>{% endif %}
     </div>
     <div class="offer__price">
       <span class="offer__amount" dir="ltr">{{ offer.price_display }}</span>
+      {% if offer.also_usd %}<span class="offer__minor" dir="ltr">{{ offer.also_usd }}</span>{% endif %}
       {% if offer.usd_equivalent_price %}
         <span class="offer__minor" data-supplier-estimate data-usd-price="{{ offer.usd_equivalent_price }}"{% if not offer.estimated_toman_display %} hidden{% endif %}>{{ offer.estimated_toman_display }}</span>
       {% endif %}

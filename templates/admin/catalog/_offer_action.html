@@ -5,6 +5,7 @@
     <form method="post" action="{% url 'admin:catalog_product_supplier_watch_link_create' %}" data-supply-post>
       {% csrf_token %}
       <input type="hidden" name="supplier_item_id" value="{{ offer_id }}">
+      <input type="hidden" name="offer_name" value="{{ offer_name }}">
       <input type="hidden" name="plan_id" value="{{ plan.pk }}">
       <input type="hidden" name="plan_mode" value="{{ plan.pk }}">
       <input type="hidden" name="offer_page" value="1">

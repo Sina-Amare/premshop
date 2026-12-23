@@ -68,7 +68,8 @@ document.addEventListener('DOMContentLoaded', () => {
       // An empty search still counts while a plan is being supplied: the plan brings its own.
       if (value === '' && !(name === 'q' && form.elements.plan)) continue;
       // «all» is a list's first choice, but in a search box it is a word somebody typed.
-      if (value === 'all' && form.elements[name]?.tagName === 'SELECT') continue;
+      // namedItem: a filter called «length» is not how many fields the form has.
+      if (value === 'all' && form.elements.namedItem(name)?.tagName === 'SELECT') continue;
       // The server picks the order until the operator does.
       if (name === 'sort' && !sortChosen) continue;
       params.append(name, value);
@@ -81,8 +82,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const params = new URL(url, window.location.href).searchParams;
     sortChosen = params.has('sort');
     for (const field of form.elements) {
-      // The section is chosen on its board, and the form only carries it.
-      if (!field.name || (field.type === 'hidden' && field.name !== 'section')) continue;
+      // The section is chosen on its board and the picked offers in their rows; the form only
+      // carries them.
+      if (!field.name || (field.type === 'hidden' && !['section', 'pick'].includes(field.name))) {
+        continue;
+      }
       if (field.type === 'checkbox') {
         field.checked = params.getAll(field.name).includes(field.value);
       } else if (field.tagName === 'SELECT') {

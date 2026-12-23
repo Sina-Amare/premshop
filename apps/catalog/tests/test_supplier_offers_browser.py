@@ -284,6 +284,8 @@ def test_a_plan_is_found_by_typing_in_the_panel(open_panel: OpenPanel) -> None:
 def test_links_are_confirmed_reordered_and_removed_in_the_panel(open_panel: OpenPanel) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     first, second = _offers(2)
+    # It is activated on the customer's own account, and the plan asks the customer for nothing.
+    SupplierItem.objects.filter(pk=second.pk).update(purchase_requirements={"customer_email": True})
     supplier_watch.add_plan_link(plan.pk, first.pk)
     page = open_panel(offers_url())
     stay_here(page)
@@ -292,12 +294,13 @@ def test_links_are_confirmed_reordered_and_removed_in_the_panel(open_panel: Open
 
     card = panel_of(page, second).locator(".link-card")
     expect(card).to_contain_text("تأمین‌کننده‌ی جایگزین پلن")
-    # The comparison to confirm is already open beside the button that confirms it.
-    expect(card.locator("table")).to_be_visible()
-    card.get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
-    expect(panel_of(page, second).locator(".offer-panel__notice")).to_be_visible()
-    expect(row(page, second).locator(".offer__linked")).to_contain_text("آماده")
+    # What differs is said beside the button that accepts it; the whole table is one press away.
+    expect(card.locator(".link-card__issues")).to_contain_text("روی اکانت مشتری فعال می‌شود")
     expect(card.locator("table")).to_be_hidden()
+    card.get_by_role("button", name="تأیید با همین تفاوت").click()
+    expect(panel_of(page, second).locator(".offer-panel__notice")).to_contain_text("تأیید شد")
+    expect(row(page, second).locator(".offer__linked")).to_contain_text("آماده")
+    expect(card.get_by_role("button", name="تأیید با همین تفاوت")).to_have_count(0)
 
     card.get_by_role("button", name="انتخاب به‌عنوان اصلی").click()
     expect(card).to_contain_text("تأمین‌کننده‌ی اصلی پلن")
@@ -411,7 +414,7 @@ def test_a_suppliers_sections_open_in_place_and_are_found_open_again(
     line.press("Enter")
     expect(second.locator("article.offer")).to_have_count(3)
     assert still_here(page)
-    assert parse_qs(urlsplit(page.url).query) == {"open": ["chatgpt", "claude"]}
+    page.wait_for_function("location.search.includes('open=chatgpt&open=claude')")
 
     # A row that came later opens like the others, and leads back to its own open section.
     offer = offers[4]
@@ -420,7 +423,7 @@ def test_a_suppliers_sections_open_in_place_and_are_found_open_again(
 
     line.press("Enter")
     first.locator("summary").press("Enter")
-    assert parse_qs(urlsplit(page.url).query, keep_blank_values=True) == {"open": [""]}
+    page.wait_for_function("location.search === '?open='")
     page.reload()
     expect(page.locator("details.offer-group[open]")).to_have_count(0)
     page.get_by_role("link", name="باز کردن همه‌ی بخش‌ها").click()
@@ -458,6 +461,48 @@ def test_the_browsers_back_lands_on_the_offer_that_was_left(
     assert abs(top_found - top_left) <= 2
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_offers_are_compared_by_filters_in_view_and_by_ticking_them(
+    open_panel: OpenPanel, width: int
+) -> None:
+    first, second, _third = _offers(3)
+    [yearly] = _offers(key="other", name="ChatGPT Plus 1 year")
+    SupplierItem.objects.filter(pk=yearly.pk).update(section_key="claude", duration_days=365)
+    page = open_panel(offers_url(), width=width)
+    stay_here(page)
+    length = page.locator("#supplier-length")
+    if width < 768:
+        expect(length).to_be_hidden()
+        page.locator(".offer-more > summary").click()
+    length.select_option("year")
+    expect(page.locator("article.offer")).to_have_count(1)
+    assert address(page) == offers_url(length="year")
+    page.locator(".offer-chips a, .offer-chip").first.click()
+    expect(page.locator("article.offer")).to_have_count(4)
+    expect(length).to_have_value("all")
+
+    # «همه» is one list, whose rows can be ticked and put beside each other.
+    if width < 768:
+        page.locator("[data-offer-show]").click()
+    page.locator('[data-offer-section="all"]').click()
+    page.wait_for_url("**section=all**")
+    compare = page.locator("#offer-pick button")
+    expect(compare).to_be_hidden()
+    for item in (yearly, first):
+        row(page, item).locator(".offer__pick").click()
+    expect(compare).to_be_in_viewport()
+    assert page.evaluate(OVERFLOW) <= 1
+    compare.click()
+    expect(page.locator("article.offer")).to_have_count(2)
+    expect(row(page, second)).to_have_count(0)
+    # Going to an offer and back keeps them.
+    picked = page.url
+    row(page, first).locator(".offer__name a").click()
+    page.reload()
+    assert page.url == picked
+    expect(page.locator("article.offer")).to_have_count(2)
+
+
 def test_the_word_all_is_searched_like_any_other(open_panel: OpenPanel) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     _offers(3)
@@ -484,7 +529,9 @@ def test_on_a_phone_every_answer_and_the_next_step_are_on_the_screen(
 ) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     offers = _offers(6)
-    SupplierItem.objects.update(description="A long text. " * 120)
+    SupplierItem.objects.update(
+        description="A long text. " * 120, purchase_requirements={"customer_email": True}
+    )
     page = open_panel(offers_url(), width=390, height=844)
     offer = offers[2]
     row(page, offer).locator(".offer__connect").click()
@@ -499,7 +546,7 @@ def test_on_a_phone_every_answer_and_the_next_step_are_on_the_screen(
     assert _inside(page, notice) and _inside(page, ways)
     expect(ways.get_by_role("link", name="جزئیات محصول")).to_be_visible()
 
-    panel_of(page, offer).get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
+    panel_of(page, offer).get_by_role("button", name="تأیید با همین تفاوت").click()
     expect(notice).to_contain_text("تأیید شد")
     assert _inside(page, notice) and _inside(page, ways), "after confirming"
 
@@ -1101,7 +1148,6 @@ def test_every_step_works_as_an_ordinary_page_without_a_script(without_script: P
     card = page.locator(".link-card")
     expect(card).to_have_count(1)
     expect(page.locator("body")).to_contain_text("تأمین‌کننده‌ی اصلی")
-    card.get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
     expect(card.locator(".panel-pill")).to_have_text("آماده")
 
     # Back to the list: the same filters, and the row says what was done.
@@ -1176,6 +1222,8 @@ def test_the_hardest_offer_fits_every_width_and_passes_axe(
     small = page.locator(".offer-results").evaluate("""(root) =>
         [...root.querySelectorAll('a, button, summary, input')]
             .filter((node) => node.checkVisibility() && !node.closest('ul.offer__facts, h3, p'))
+            // A box is pressed through the label around it.
+            .map((node) => (node.type === 'checkbox' && node.closest('label')) || node)
             .filter((node) => node.getBoundingClientRect().height < 44)
             .map((node) => node.outerHTML.slice(0, 120))""")
     assert small == [], "controls under 44px"
