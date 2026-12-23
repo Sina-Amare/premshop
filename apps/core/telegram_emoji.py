@@ -11,6 +11,7 @@ UNPAID, ACTIVE, DELIVERED, CLOSED = "⏳", "🔄", "✅", "❌"
 BUY, ACCOUNT, SUPPORT, BACK, COPY = "🛒", "👤", "💬", "🔙", "📋"
 HOME, BOT, LINK, CONFIRM, EXPIRED, LIMITED = "🏠", "🔔", "🔗", "✅", "⌛", "⚠️"
 WEB, SHARE, ORDER = "🌐", "📤", "🧾"
+GUIDE, SHIELD, KEY, RENEW, CLOCK = "📖", "🛡️", "🔑", "🔁", "🕒"
 # Field labels: «📦 محصول: …».
 PRODUCT, STATUS, AMOUNT, DATE, DEADLINE = "📦", "🔖", "💰", "📅", "⏰"
 OTHER_PRODUCT = PRODUCT

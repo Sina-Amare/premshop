@@ -20,7 +20,7 @@ def bot(settings, monkeypatch):
     settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
     fake = SimpleNamespace(calls=[], failing=set(), ids=iter(range(100, 200)))
 
-    def call(method, payload, *, timeout=5):
+    def call(method, payload, *, timeout=5, files=None):
         fake.calls.append((method, payload))
         if method in fake.failing:
             raise telegram_api.TelegramError(400)
@@ -186,6 +186,48 @@ def test_the_bot_lists_its_command_once_a_day_and_retries_a_refusal(bot, monkeyp
     sent = [payload for method, payload in bot.calls if method == "setMyCommands"]
     assert len(sent) == 2
     assert sent[-1] == {
-        "commands": [{"command": "start", "description": links.COMMAND}],
+        "commands": [
+            {"command": "start", "description": links.COMMAND},
+            {"command": "orders", "description": links.ORDERS_COMMAND},
+            {"command": "support", "description": links.SUPPORT_COMMAND},
+        ],
         "scope": {"type": "all_private_chats"},
     }
+
+
+def test_orders_and_support_commands_open_their_screens(bot, linked):
+    links.handle_update(start("/orders"))
+    send_method, send_payload = bot.calls[0]
+    assert send_method == "sendRichMessage" and "در جریان" in body(send_payload)
+    assert telegram_api.HERO_VIDEO_TAG not in body(send_payload)
+
+    bot.calls.clear()
+    links.handle_update(start("/support"))
+    support_method, support_payload = bot.calls[0]
+    assert support_method == "sendRichMessage"
+    framed(body(support_payload), support_payload["reply_markup"]["inline_keyboard"])
+    assert "هر روز، ساعت ۱۰ تا ۲۲" in body(support_payload)
+    assert support_payload["reply_markup"]["inline_keyboard"][-1][0]["callback_data"] == "p:home"
+
+    bot.calls.clear()
+    links.handle_update(press("p:support"))
+    edit_method, edit_payload = bot.calls[0]
+    assert edit_method == "editMessageText" and "هر روز، ساعت ۱۰ تا ۲۲" in body(edit_payload)
+
+
+def test_hero_400_falls_back_to_plain_rich_message(bot, linked, monkeypatch):
+    calls = []
+
+    def fail_media(method, payload, *, timeout=5, files=None):
+        calls.append((method, payload, files))
+        if payload.get("rich_message", {}).get("media"):
+            raise telegram_api.TelegramError(400)
+        return {"message_id": 150}
+
+    monkeypatch.setattr(telegram_api, "call", fail_media)
+    links.handle_update(start("/start"))
+    send_calls = [(m, p) for m, p, _ in calls if m == "sendRichMessage"]
+    assert len(send_calls) == 2
+    assert "media" in send_calls[0][1]["rich_message"]
+    assert "media" not in send_calls[1][1]["rich_message"]
+    assert telegram_api.HERO_VIDEO_TAG not in send_calls[1][1]["rich_message"]["html"]

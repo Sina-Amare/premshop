@@ -245,11 +245,13 @@ def test_worker_sends_a_copyable_code_and_stores_only_the_hash(client, linked, q
     ask(client)
     deliver(queued[0])
     code = code_from(sent)
-    # Monospace is what Telegram copies with one tap; protected content would block it.
+    # Monospace and copy_text both let Telegram copy with one tap; protected content would block it.
     assert sent[0][0] == linked.telegram_id and "protect_content" not in sent[0][2]
-    assert sent[0][1] == (
-        f"<b>کد ورود به پرم‌شاپ:</b> <code>{code}</code>\nاین کد را به کسی ندهید."
-    )
+    assert sent[0][2]["rich"] is True
+    assert f"<code>{code}</code>" in sent[0][1]
+    assert "این کد را به کسی ندهید." in sent[0][1]
+    assert "<tg-time " in sent[0][1]
+    assert sent[0][2]["buttons"][0][0]["copy_text"] == {"text": code}
     issuance = cache.get(otp._key(PHONE))
     record = cache.get(otp._record_key(PHONE, issuance))
     assert record["digest"] == otp._digest(code) and "code" not in record

@@ -33,12 +33,19 @@ def _order_url(order_number: int) -> str:
     return settings.SITE_URL.rstrip("/") + reverse("order-detail", args=[order_number])
 
 
-def _order_button(row: Notification) -> list[list[dict[str, str]]]:
-    # A row keeps only its text, so a notice's button is built as it is sent.
+def _order_button(row: Notification) -> list[list[dict[str, Any]]]:
+    # A row keeps only its text, so a notice's buttons are built as it is sent.
     text, url = f"{emoji.ORDER} مشاهده‌ی سفارش", _order_url(row.order.order_number)
     if row.template_name == Notification.Template.RENEWAL:
-        text, url = f"{emoji.ORDER} تمدید اشتراک", url + _renew_anchor(row.dedupe_key)
-    return [[{"text": text, "url": url, "style": "primary"}]]
+        text, url = f"{emoji.RENEW} تمدید اشتراک", url + _renew_anchor(row.dedupe_key)
+    copy = {"text": f"{emoji.COPY} کپی شماره", "copy_text": {"text": str(row.order.order_number)}}
+    return [[{"text": text, "url": url, "style": "primary"}, copy]]
+
+
+def _notice_effect(row: Notification) -> str | None:
+    if row.template_name in (Notification.Template.PAYMENT, Notification.Template.DELIVERY):
+        return telegram.CONFETTI_EFFECT_ID
+    return None
 
 
 def _renew_anchor(key: str) -> str:
@@ -181,6 +188,7 @@ def enqueue_event(
                     "subject": subject,
                     "template_name": template_name,
                     "icon": emoji.for_product(items[0].product_snapshot.get("name", "")),
+                    "due_at_unix": int(due_at.timestamp()) if due_at else None,
                     "e": emoji,
                     "support": support.details(),
                 },
@@ -617,7 +625,11 @@ def send_due_telegram() -> int:
             else:
                 try:
                     telegram.send_message(
-                        current, row.text_body, buttons=_order_button(row), rich=True
+                        current,
+                        row.text_body,
+                        buttons=_order_button(row),
+                        rich=True,
+                        effect_id=_notice_effect(row),
                     )
                 except telegram.TelegramError as error:
                     row.last_error_class = f"TelegramError {error.status or 'network'}"
