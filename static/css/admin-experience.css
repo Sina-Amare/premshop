@@ -669,12 +669,13 @@ html body .panel-heading h1>:not(.material-symbols-outlined,:last-child){font-we
   .panel-about--page{display:none}
   .panel-about--header{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
-/* The guide, at the same place of every page's header. */
-.panel-help{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;padding-inline:10px;border-radius:8px;color:var(--panel-text);font-size:13px;font-weight:500;white-space:nowrap;transition:background-color 140ms,color 140ms}
+/* The guide, at the same place of every page's header. The bare icons at the two ends of the header
+   stand on the edges of the page below; the room for pressing them reaches beyond. */
+.panel-help{display:inline-flex;margin-inline-end:-10px;align-items:center;gap:6px;min-block-size:44px;padding-inline:10px;border-radius:8px;color:var(--panel-text);font-size:13px;font-weight:500;white-space:nowrap;transition:background-color 140ms,color 140ms}
 .panel-help:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
 .panel-help .material-symbols-outlined{font-size:20px}
 @media(max-width:1023px){.panel-help__text{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}}
-.panel-menu-toggle{border-radius:8px;transition:background-color 140ms}
+.panel-menu-toggle{margin-inline-start:-12px;border-radius:8px;transition:background-color 140ms}
 .panel-menu-toggle:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
 @media(min-width:1024px){html body .panel-more{display:none}}
 /* The header's own links (history, the saved page): separate buttons, each round on every side,
@@ -685,7 +686,9 @@ html body .panel-more+ul li a:hover{color:var(--panel-ink)}
 .panel-more+ul li a{min-block-size:42px;font-size:13px}
 @media(min-width:1024px){.panel-more+ul{gap:8px}}
 /* Under «بیشتر» they are a small menu like the panel's others: beside its button, over the page. */
-@media(max-width:1023px){.panel-more{margin-inline-start:8px;white-space:nowrap}
+@media(max-width:1023px){.panel-more{white-space:nowrap}
+  :has(>.panel-more){position:relative}
+  :has(>.panel-help){column-gap:4px}
   html body .panel-more+ul{inset-inline:auto 0;inline-size:max-content;min-inline-size:200px;max-inline-size:calc(100vw - 32px);margin:0;padding:4px;z-index:50;border:1px solid var(--panel-line);border-radius:12px;background:var(--panel-surface);box-shadow:0 8px 24px rgb(16 24 40/.14)}
   html.dark body .panel-more+ul{box-shadow:0 8px 24px rgb(0 0 0/.5)}
   html body .panel-more+ul li{border:0;background:none}
