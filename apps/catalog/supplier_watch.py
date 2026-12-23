@@ -1,4 +1,11 @@
-"""Monitored Plan supply links, operator price approval, and durable alert delivery.
+"""The suppliers of a plan: which one it is sold from now, and the news about them.
+
+An operator links a plan to suppliers' offers, in the order they are to be used. The plan is sold
+from the first one that can deliver it without a loss: that offer's price is the plan's cost and
+its stock the plan's limit. When it runs out the plan goes over to the next one, back again when
+it returns, and with nobody left it is not for sale (ADR-0035). `_settle_locked` is the one place
+that writes this, after every new list, changed rate, edited link or edited price, and once a
+minute for whatever moved by the clock.
 
 Global lock order across all catalog and supplier services:
   1. SupplierSettings (id=1)
@@ -9,8 +16,9 @@ Global lock order across all catalog and supplier services:
   6. PlanWatchState (plan_id asc)
   7. PlanSupplierLink (pk asc)
 
-Every service acquires only the subset it needs in strictly ascending order so
-price approvals, refreshes, FX edits, link edits, and checkout cannot deadlock.
+Every service acquires only the subset it needs in strictly ascending order, so refreshes, rate
+changes, link edits, prices and checkout cannot deadlock. Whoever holds a plan's lock last has read
+the newest lists, so what it writes is right whichever of them came first.
 """
 
 from __future__ import annotations
@@ -19,25 +27,27 @@ import hashlib
 import html
 import json
 import logging
+import math
 import uuid
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any
+from typing import Any, NamedTuple, cast
 
 from django.conf import settings
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core import signing
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import pricing, supplier_feed
+from apps.catalog import plan_matching, pricing, supplier_feed
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -53,8 +63,8 @@ from apps.core import formatting, telegram
 
 logger = logging.getLogger(__name__)
 
-APPROVAL_TOKEN_SALT = "catalog.supplier_price_approval"  # noqa: S105  # nosec B105
-APPROVAL_TOKEN_MAX_AGE_SECONDS = 1800
+PRICE_TOKEN_SALT = "catalog.plan_price"  # noqa: S105  # nosec B105
+PRICE_TOKEN_MAX_AGE_SECONDS = 1800
 ALERT_LEASE_SECONDS = 30
 ALERT_MAX_AUTO_ATTEMPTS = 6
 ALERT_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
@@ -65,6 +75,13 @@ MIN_ALERT_THRESHOLD_PERCENT = 1
 MAX_ALERT_THRESHOLD_PERCENT = 50
 RESEND_PREFIX_HTML = "<b>ارسال مجدد (تأیید ارسال قبلی دریافت نشد)</b>"
 _EMPTY_ATTEMPT = ""
+MAX_TOMAN = 999_999_999_999
+
+FROM_THE_FIRST = PlanWatchState.SupplyState.PRIMARY_USABLE
+FROM_A_BACKUP = PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY
+OUT_OF_STOCK = PlanWatchState.SupplyState.ALL_SUPPLY_OOS
+STOPPED_FOR_LOSS = PlanWatchState.SupplyState.STOPPED_FOR_LOSS
+UNDECIDED = PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
 
 CATALOG_FAILURE_CODES = frozenset(
     {
@@ -85,23 +102,17 @@ CATALOG_FAILURE_CODES = frozenset(
 )
 
 USABILITY_REASON_LABELS: dict[str, Any] = {
-    "catalog_unverified": _("آخرین به‌روزرسانی تأمین‌کننده ناموفق بوده است."),
-    "catalog_stale": _("فهرست تأمین‌کننده قدیمی شده است."),
     "catalog_never_fetched": _("فهرست این تأمین‌کننده هنوز دریافت نشده است."),
     "offer_inactive": _("این پیشنهاد از فهرست تأمین‌کننده حذف شده است."),
     "confirmed_oos": _("تأمین‌کننده این پیشنهاد را ناموجود اعلام کرده است."),
     "inferred_oos": _("پیشنهاد در آخرین فهرست موجودی تأمین‌کننده دیده نشد."),
+    "all_reserved": _("همه‌ی موجودی این تأمین‌کننده را مشتری‌های همین پلن سفارش داده‌اند."),
     "stock_unknown": _("وضعیت موجودی این پیشنهاد مشخص نیست."),
-    "manual_not_opted_in": _("پیشنهاد دستی است و به‌عنوان موجودی آماده تأیید نشده است."),
     "incompatible_min_quantity": _(
         "حداقل سفارش تأمین‌کننده بیشتر از ۱ است و سفارش تکی مشتری را پوشش نمی‌دهد."
     ),
-    "incompatible_max_quantity": _("بیشترین سفارش تأمین‌کننده از حداکثر خرید این پلن کمتر است."),
-    "insufficient_quantity": _("موجودی تأمین‌کننده از حداکثر خرید این پلن کمتر است."),
-    "unverified": _("هنوز تأیید نکرده‌اید که این پیشنهاد با شرایط پلن یکی است."),
-    "offer_drifted": _("مشخصات پیشنهاد تأمین‌کننده پس از تأیید تغییر کرده است."),
-    "promise_drifted": _("شرایط محصول یا پلن فروشگاه پس از تأیید تغییر کرده است."),
-    "incompatible_delivery": _("نوع تحویل یا اطلاعات موردنیاز این پیشنهاد با پلن یکی نیست."),
+    "incompatible_delivery": _("نوع تحویل این پیشنهاد با پلن یکی نیست."),
+    "duration_mismatch": _("مدت این پیشنهاد با مدت پلن یکی نیست."),
 }
 
 
@@ -122,11 +133,16 @@ class ApprovalValidationError(WatchServiceError):
 
 @dataclass(frozen=True)
 class OfferReading:
+    """What the last received list says of one offer, and how old that list is."""
+
     state: str
     freshness: str
     error_code: str
     fetched_at: datetime | None
     age_minutes: int | None
+    # Six hours without a list from a supplier that fails to answer or has no connection any more.
+    # One that is old because nobody asked, after a night with the program off, does not count.
+    is_silent: bool
     available: int | None
     has_wallet_warning: bool
     wallet_error_code: str
@@ -135,7 +151,9 @@ class OfferReading:
 @dataclass(frozen=True)
 class OfferComparison:
     rows: tuple[dict[str, str], ...]
+    # What no confirmation settles, what one does, and what is only worth knowing.
     hard_issues: tuple[tuple[str, str], ...]
+    differences: tuple[tuple[str, str], ...]
     warnings: tuple[tuple[str, str], ...]
 
 
@@ -146,11 +164,19 @@ class LinkUsability:
     supplier: SupplierSnapshot
     reading: OfferReading
     comparison: OfferComparison
+    # Whether the plan can be sold from this offer now, and why not.
     usable: bool
     reasons: tuple[str, ...]
+    # How many new orders it can still serve. None where the supplier gives no count.
+    units: int | None
     verification_status: str
     current_offer_fingerprint: str
     current_promise_fingerprint: str
+
+    @property
+    def fits(self) -> bool:
+        """Whether the offer is what the plan promises, apart from having any left."""
+        return not UNFIT_CODES.intersection(self.reasons)
 
 
 @dataclass(frozen=True)
@@ -196,24 +222,50 @@ class ListFreshness:
 
 
 @dataclass(frozen=True)
-class CostEstimate:
-    """Cost and profit from an offer that is not ready: said beside its reason, never alone."""
-
-    cost: int
-    margin: int
-    # False when the list itself is old: then the figure is the last one known, not today's.
-    is_current: bool
-
-
-@dataclass(frozen=True)
 class PlanSupplySummary:
+    """Which supplier a plan is sold from now, and the cost and the stock that gives it."""
+
     plan: Plan
     supply_state: str
     link_evals: tuple[LinkUsability, ...]
-    primary_eval: LinkUsability | None
+    # The supplier in use. Where nobody can deliver, the one whose price or stock is waited for.
+    current_eval: LinkUsability | None
+    # The others that could deliver now, without a loss, in the operator's order.
     ready_backups: tuple[LinkUsability, ...]
-    margin_driving_eval: LinkUsability | None
+    # What one unit costs in toman, by link: None where the price or a rate is missing.
+    costs: Mapping[int, int | None]
+    # What goes into `Plan.supplier_stock`, unless nothing is decided.
+    stock: int | None
+    # Why the first supplier is not the one in use.
     blocking_summary: str
+
+    @property
+    def primary_eval(self) -> LinkUsability | None:
+        return self.link_evals[0] if self.link_evals else None
+
+    @property
+    def cost(self) -> int | None:
+        return None if self.current_eval is None else self.costs[self.current_eval.link.pk]
+
+    @property
+    def is_decided(self) -> bool:
+        """Whether the lists say who has it. Without that the stock stays as it was: a list
+        that cannot be read empties no shop."""
+        return self.supply_state != UNDECIDED
+
+    @property
+    def is_stopped(self) -> bool:
+        return self.supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS}
+
+    def state_of(self, ev: LinkUsability) -> LinkState:
+        """`link_state`, and beside it what only the plan knows: that an offer which is fine in
+        itself is passed over for its price."""
+        is_used = ev is self.current_eval and not self.is_stopped
+        if is_used or not ev.usable or ev.reading.is_silent:
+            return link_state(ev)
+        if self.costs[ev.link.pk] is None:
+            return NO_PRICE
+        return link_state(ev) if ev in self.ready_backups else TOO_DEAR
 
 
 @dataclass(frozen=True)
@@ -249,28 +301,9 @@ class PlanMarginSummary:
     estimated_cost: int | None
     margin_toman: int | None
     margin_state: str
-    driving_link_id: int | None
-    driving_role: str
     scheduled_promo_below_cost: bool
     single_unit_codes: tuple[SingleUnitCodeResult, ...]
     cart_dependent_warnings: tuple[CartDependentCodeWarning, ...]
-
-
-@dataclass(frozen=True)
-class ApprovalResult:
-    plan: Plan
-    old_cost_price: Decimal
-    old_sale_price: Decimal
-    old_promo_price: Decimal | None
-    estimated_cost: int
-
-
-def watch_stale_after(interval_minutes: int) -> timedelta:
-    """The strict limit: a price is approved, and a missed automatic check noticed, by this one.
-
-    What a page says about a list follows `list_status` and its six hours instead.
-    """
-    return timedelta(minutes=max(45, int(interval_minutes) * 3))
 
 
 def list_status(supplier: SupplierSnapshot, *, now: datetime | None = None) -> str:
@@ -315,7 +348,7 @@ def _canonical_json(payload: Any) -> str:
 
 
 def compute_offer_fingerprint(item: SupplierItem) -> str:
-    """Hash fulfillment-critical supplier offer fields (excludes price and stock)."""
+    """Hash fulfillment-critical supplier offer fields (excludes price, stock and what follows it)."""
     payload = {
         "name": item.name,
         "description": item.description,
@@ -330,44 +363,25 @@ def compute_offer_fingerprint(item: SupplierItem) -> str:
         "purchase_requirements": item.purchase_requirements or {},
         "region": item.region,
         "min_quantity": item.min_quantity,
-        "max_quantity": item.max_quantity,
+        # Some suppliers send their stock here, which moves with every sale. Left empty, so that
+        # what was confirmed before stays confirmed.
+        "max_quantity": None,
         "price_currency": item.price_currency,
     }
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
 
 def compute_promise_fingerprint(plan: Plan) -> str:
-    """Hash storefront fulfillment promises for a Plan and its Product.
+    """Hash what a plan promises that an offer is compared with (`compare_plan_and_offer`).
 
-    Iterates `.all()` on specs and sections so prefetched relations are honoured
-    without issuing N+1 queries on list views.
+    The product's texts stay out: rewriting an answer says nothing about the supplier.
     """
     product = plan.product
-    specs = [
-        [spec.title, spec.value]
-        for spec in sorted(product.specs.all(), key=lambda s: (s.sort_order, s.pk or 0))
-    ]
-    promise_sections = [
-        [sec.kind, sec.title, sec.body]
-        for sec in sorted(product.sections.all(), key=lambda s: (s.sort_order, s.pk or 0))
-        if sec.kind in {"includes", "before_buying", "after_payment"}
-    ]
     payload = {
         "delivery_type": product.delivery_type,
         "warranty": product.warranty,
-        "delivery_hours": product.delivery_hours,
-        "renewable": product.renewable,
-        "delivery_note": product.delivery_note,
-        "usage_notes": product.usage_notes,
-        "refund_note": product.refund_note,
-        "plan_title": plan.title,
         "duration_days": plan.duration_days,
         "input_type": plan.input_type,
-        "telegram_required": plan.telegram_required,
-        "customer_input_label": plan.customer_input_label,
-        "max_quantity": plan.max_quantity,
-        "specs": specs,
-        "promise_sections": promise_sections,
     }
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
@@ -383,6 +397,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     """Compare Plan customer promises against SupplierItem fulfillment facts."""
     product = plan.product
     hard_issues: list[tuple[str, str]] = []
+    differences: list[tuple[str, str]] = []
     warnings: list[tuple[str, str]] = []
 
     if not item.is_active:
@@ -395,13 +410,6 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
                 str(USABILITY_REASON_LABELS["incompatible_min_quantity"]),
             )
         )
-    if item.max_quantity is not None and item.max_quantity < plan.max_quantity:
-        hard_issues.append(
-            (
-                "incompatible_max_quantity",
-                str(USABILITY_REASON_LABELS["incompatible_max_quantity"]),
-            )
-        )
 
     requires_customer_account = _offer_requires_customer_account(item)
     if (
@@ -409,15 +417,22 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         and plan.input_type == Plan.InputType.NONE
         and requires_customer_account
     ):
-        hard_issues.append(
-            ("incompatible_delivery", str(USABILITY_REASON_LABELS["incompatible_delivery"]))
+        differences.append(
+            (
+                "incompatible_delivery",
+                gettext(
+                    "این پیشنهاد روی اکانت مشتری فعال می‌شود، ولی پلن از مشتری اطلاعاتی نمی‌گیرد."
+                ),
+            )
         )
     elif (
+        # Only where the supplier says so. The type alone says nothing: most of them call
+        # every product an account, the ones activated on the customer's own included.
         product.delivery_type == Product.DeliveryType.ON_CUSTOMER_ACCOUNT
         and not requires_customer_account
-        and (item.product_type == "account" or item.access_type == "ready_account")
+        and item.access_type == "ready_account"
     ):
-        hard_issues.append(
+        differences.append(
             (
                 "incompatible_delivery",
                 gettext(
@@ -427,14 +442,13 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         )
 
     # Duration comparison
-    if plan.duration_days and item.duration_days:
-        if abs(plan.duration_days - item.duration_days) > 3:
-            warnings.append(
-                (
-                    "duration_mismatch",
-                    gettext("مدت پلن با مدت ثبت‌شده در پیشنهاد تأمین‌کننده یکسان نیست."),
-                )
+    if plan_matching.lengths_differ(plan, item):
+        differences.append(
+            (
+                "duration_mismatch",
+                gettext("مدت پلن با مدت ثبت‌شده در پیشنهاد تأمین‌کننده یکسان نیست."),
             )
+        )
 
     # Warranty comparison
     promised_days = Product.Warranty.fixed_days(product.warranty)
@@ -476,7 +490,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         else gettext("بدون تاریخ پایان")
     )
     offer_duration = supplier_feed._format_duration_human(
-        item.duration_days, item.duration_label
+        plan_matching.offer_duration_days(item), item.duration_label
     ) or gettext("نامشخص")
     offer_warranty = str(
         supplier_feed.WARRANTY_LABELS.get(item.warranty_bucket, item.warranty_bucket)
@@ -516,157 +530,93 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
             "offer": offer_qty_text,
         },
     )
-    return OfferComparison(rows=rows, hard_issues=tuple(hard_issues), warnings=tuple(warnings))
+    return OfferComparison(
+        rows=rows,
+        hard_issues=tuple(hard_issues),
+        differences=tuple(differences),
+        warnings=tuple(warnings),
+    )
 
 
 def classify_offer_reading(
-    item: SupplierItem,
-    supplier: SupplierSnapshot,
-    *,
-    watch_interval_minutes: int | None = None,
-    now: datetime | None = None,
-    ignore_staleness: bool = False,
+    item: SupplierItem, supplier: SupplierSnapshot, *, now: datetime | None = None
 ) -> OfferReading:
-    """Classify one linked offer into five distinct reading states.
+    """Read one offer from the last list the supplier sent.
 
-    Without an interval a list is old after the six hours every page goes by. The price
-    approval and the automatic check pass theirs, which is stricter.
-    Wallet-only failures (`wallet_error_code`) never degrade catalog freshness.
+    A refresh that failed since then takes nothing back: the list it could not replace still
+    says what there was. Wallet-only failures (`wallet_error_code`) say nothing about the list.
     """
     ref = now or timezone.now()
-    stale_window = (
-        supplier_feed.STALE_AFTER
-        if watch_interval_minutes is None
-        else watch_stale_after(watch_interval_minutes)
-    )
-    has_wallet_warning = bool(supplier.wallet_error_code)
-    age_minutes = (
-        max(0, int((ref - supplier.fetched_at).total_seconds() // 60))
-        if supplier.fetched_at is not None
-        else None
-    )
-
-    if supplier.fetched_at is None:
-        return OfferReading(
-            state="unknown",
-            freshness="never",
-            error_code=supplier.last_error_code,
-            fetched_at=None,
-            age_minutes=None,
-            available=item.available,
-            has_wallet_warning=has_wallet_warning,
-            wallet_error_code=supplier.wallet_error_code,
-        )
-    if supplier.last_error_code:
-        return OfferReading(
-            state="unknown",
-            freshness="unverified",
-            error_code=supplier.last_error_code,
-            fetched_at=supplier.fetched_at,
-            age_minutes=age_minutes,
-            available=item.available,
-            has_wallet_warning=has_wallet_warning,
-            wallet_error_code=supplier.wallet_error_code,
-        )
-    if not ignore_staleness and (ref - supplier.fetched_at) > stale_window:
-        return OfferReading(
-            state="unknown",
-            freshness="stale",
-            error_code="",
-            fetched_at=supplier.fetched_at,
-            age_minutes=age_minutes,
-            available=item.available,
-            has_wallet_warning=has_wallet_warning,
-            wallet_error_code=supplier.wallet_error_code,
-        )
-
-    # Catalog is fresh: evaluate item-level stock reading.
-    if not item.is_active:
+    freshness = supplier_feed.supplier_freshness_state(supplier, now=ref)
+    age = None if supplier.fetched_at is None else max(timedelta(), ref - supplier.fetched_at)
+    if age is None:
+        state = "unknown"
+    elif not item.is_active:
         state = (
             "inferred_oos"
             if supplier.catalog_mode == SupplierSnapshot.CatalogMode.IN_STOCK_ONLY
             else "confirmed_oos"
         )
-    elif item.stock_status == "in_stock" and item.available is not None and item.available >= 1:
-        state = "fresh_in_stock"
-    elif item.stock_status == "manual":
-        state = "fresh_manual"
     elif item.stock_status == "out_of_stock":
         state = "inferred_oos" if item.stock_inferred_oos else "confirmed_oos"
+    elif item.stock_status in {"in_stock", "manual"} and item.available != 0:
+        state = item.stock_status
     else:
         state = "unknown"
-
     return OfferReading(
         state=state,
-        freshness="fresh",
-        error_code="",
+        freshness=freshness,
+        error_code=supplier.last_error_code,
         fetched_at=supplier.fetched_at,
-        age_minutes=age_minutes,
+        age_minutes=None if age is None else int(age.total_seconds() // 60),
+        is_silent=(
+            age is not None
+            and age > supplier_feed.STALE_AFTER
+            and (
+                bool(supplier.last_error_code)
+                or not supplier_feed.is_api_configured_for(supplier.key)
+            )
+        ),
         available=item.available,
-        has_wallet_warning=has_wallet_warning,
+        has_wallet_warning=bool(supplier.wallet_error_code),
         wallet_error_code=supplier.wallet_error_code,
     )
 
 
 def evaluate_link_usability(
-    link: PlanSupplierLink,
-    plan: Plan,
-    *,
-    watch_interval_minutes: int | None = None,
-    now: datetime | None = None,
-    ignore_staleness: bool = False,
+    link: PlanSupplierLink, plan: Plan, *, now: datetime | None = None
 ) -> LinkUsability:
-    """Apply one uniform usability rule to both primary and backup links."""
-    ref = now or timezone.now()
+    """Whether a linked offer fits a plan and has it, by one rule for every supplier.
+
+    What is left of it for a new sale depends on the suppliers before it, so
+    `evaluate_plan_supply` says that."""
     item = link.supplier_item
     supplier = item.supplier
-    reading = classify_offer_reading(
-        item,
-        supplier,
-        watch_interval_minutes=watch_interval_minutes,
-        now=ref,
-        ignore_staleness=ignore_staleness,
-    )
+    reading = classify_offer_reading(item, supplier, now=now)
     comparison = compare_plan_and_offer(plan, item)
     current_offer_fp = compute_offer_fingerprint(item)
     current_promise_fp = compute_promise_fingerprint(plan)
 
-    reasons: list[str] = []
-    if reading.freshness == "never":
-        reasons.append("catalog_never_fetched")
-    elif reading.freshness == "unverified":
-        reasons.append("catalog_unverified")
-    elif reading.freshness == "stale":
-        reasons.append("catalog_stale")
-
-    if not item.is_active:
-        reasons.append("offer_inactive")
-    elif reading.state == "confirmed_oos":
-        reasons.append("confirmed_oos")
-    elif reading.state == "inferred_oos":
-        reasons.append("inferred_oos")
-    elif reading.state == "unknown" and reading.freshness == "fresh":
-        reasons.append("stock_unknown")
-    elif reading.state == "fresh_manual" and not link.allow_manual_as_ready:
-        reasons.append("manual_not_opted_in")
-    elif reading.state == "fresh_in_stock" and (item.available or 0) < max(1, plan.max_quantity):
-        reasons.append("insufficient_quantity")
-
-    for issue_code, _msg in comparison.hard_issues:
-        if issue_code not in reasons:
-            reasons.append(issue_code)
-
     if link.verified_at is None:
         verification_status = "unverified"
-        reasons.append("unverified")
     elif link.verified_offer_fingerprint != current_offer_fp:
         verification_status = "offer_drifted"
-        reasons.append("offer_drifted")
     elif link.verified_promise_fingerprint != current_promise_fp:
         verification_status = "promise_drifted"
-        reasons.append("promise_drifted")
     else:
         verification_status = "verified"
+
+    reasons = [code for code, _message in comparison.hard_issues]
+    if verification_status != "verified":
+        # The operator's word covers a difference as long as neither side has changed since.
+        reasons.extend(code for code, _message in comparison.differences)
+    if reading.freshness == "never":
+        reasons.append("catalog_never_fetched")
+    elif reading.state == "unknown":
+        reasons.append("stock_unknown")
+    elif reading.state in {"confirmed_oos", "inferred_oos"}:
+        if item.is_active:
+            reasons.append(reading.state)
 
     return LinkUsability(
         link=link,
@@ -674,8 +624,9 @@ def evaluate_link_usability(
         supplier=supplier,
         reading=reading,
         comparison=comparison,
-        usable=len(reasons) == 0,
+        usable=not reasons,
         reasons=tuple(reasons),
+        units=item.available if reading.state in {"in_stock", "manual"} else None,
         verification_status=verification_status,
         current_offer_fingerprint=current_offer_fp,
         current_promise_fingerprint=current_promise_fp,
@@ -683,17 +634,23 @@ def evaluate_link_usability(
 
 
 NO_SUPPLIER = LinkState("none", _("بدون تأمین‌کننده"), "attention")
-BACKUP_READY = LinkState("backup_ready", _("جایگزین آماده"), "attention")
-MISMATCH_CODES = frozenset(
-    {"incompatible_min_quantity", "incompatible_max_quantity", "incompatible_delivery"}
-)
-# Why a confirmed offer cannot be bought now, short enough for a pill.
+FROM_BACKUP = LinkState("backup", _("از جایگزین"), "attention")
+FOR_LOSS = LinkState("loss", _("فروش متوقف، قیمت تأمین بیشتر است"), "problem")
+TOO_DEAR = LinkState("dear", _("گران‌تر از قیمت فروش"), "attention")
+NO_PRICE = LinkState("unpriced", _("قیمت نامشخص"), "attention")
+NOBODY_HAS_IT = LinkState("out", _("هیچ تأمین‌کننده‌ای موجود ندارد"), "problem")
+MISMATCH_CODES = frozenset({"incompatible_min_quantity"})
+DIFFERENCE_CODES = frozenset({"incompatible_delivery", "duration_mismatch"})
+UNFIT_CODES = MISMATCH_CODES | DIFFERENCE_CODES
+_UNKNOWN_CODES = frozenset({"catalog_never_fetched", "stock_unknown"})
+OUT_CODES = frozenset({"offer_inactive", "confirmed_oos", "inferred_oos", "all_reserved"})
+# Why an offer that fits cannot be bought now, short enough for a pill.
 _BLOCKED_LABELS: dict[str, tuple[Any, str]] = {
     "confirmed_oos": (_("ناموجود"), "problem"),
     "inferred_oos": (_("احتمالاً ناموجود"), "problem"),
-    "insufficient_quantity": (_("موجودی کمتر از سقف خرید پلن"), "problem"),
+    "all_reserved": (_("همه سفارش داده شده"), "problem"),
+    "catalog_never_fetched": (_("فهرست دریافت نشده"), "attention"),
     "stock_unknown": (_("موجودی نامشخص"), "attention"),
-    "manual_not_opted_in": (_("تحویل دستی پذیرفته نشده"), "attention"),
 }
 
 
@@ -701,135 +658,164 @@ def link_state(ev: LinkUsability) -> LinkState:
     """The one state of a link between an offer and a plan, for every page that names it.
 
     What cannot be confirmed comes first: asking for a confirmation that the page then refuses
-    sends the operator in a circle. A list that is only old comes last, since a refresh and
-    nothing else settles it.
+    sends the operator in a circle. What does not keep the offer from being used comes last.
     """
     if MISMATCH_CODES.intersection(ev.reasons):
         return LinkState("mismatch", _("با پلن هم‌خوان نیست"), "problem")
     if "offer_inactive" in ev.reasons:
         return LinkState("removed", _("حذف‌شده از تأمین‌کننده"), "problem")
-    if ev.verification_status == "unverified":
+    if DIFFERENCE_CODES.intersection(ev.reasons):
         return LinkState("unverified", _("در انتظار تأیید"), "attention")
-    if ev.verification_status != "verified":
-        return LinkState("drifted", _("نیاز به تأیید دوباره"), "attention")
     for code, (label, tone) in _BLOCKED_LABELS.items():
         if code in ev.reasons:
             return LinkState("blocked", label, tone)
-    if ev.reasons:
-        return LinkState("old_list", _("فهرست قدیمی"), "attention")
+    if ev.verification_status == "offer_drifted":
+        return LinkState("drifted", _("متن پیشنهاد عوض شده"), "attention")
+    if ev.reading.is_silent:
+        return LinkState("silent", _("فهرست قدیمی"), "attention")
     return LinkState("ready", _("آماده"), "done")
 
 
 def profit_basis(ev: LinkUsability) -> str:
     """What a profit over this offer's price is worth, for every page that shows one: "counted",
-    an "estimate" while only a confirmation or a refresh is missing, or "none" where the offer
-    cannot supply the plan."""
-    key = link_state(ev).key
-    if key == "ready":
+    an "estimate" until the operator takes the offer for the plan, or "none" where the two cannot
+    go together. Running out changes nothing in what one sale earns."""
+    if ev.fits:
         return "counted"
-    # An unconfirmed offer keeps the state «در انتظار تأیید» even when it is out of stock.
-    is_out_of_stock = {"confirmed_oos", "inferred_oos"}.intersection(ev.reasons)
-    if key in {"unverified", "drifted", "old_list"} and not is_out_of_stock:
-        return "estimate"
-    return "none"
+    return "none" if link_state(ev).needs_another_offer else "estimate"
 
 
 def plan_state(supply: PlanSupplySummary) -> LinkState:
-    """The state of a plan's supply: its main supplier's, unless a backup can step in."""
+    """The state of a plan's supply, for every page that names it."""
     if supply.primary_eval is None:
         return NO_SUPPLIER
-    if not supply.primary_eval.usable and supply.ready_backups:
-        return BACKUP_READY
+    if supply.supply_state == STOPPED_FOR_LOSS:
+        return FOR_LOSS
+    if supply.supply_state == OUT_OF_STOCK:
+        return NOBODY_HAS_IT
+    if supply.supply_state == FROM_A_BACKUP:
+        return FROM_BACKUP
     return link_state(supply.primary_eval)
+
+
+def offer_cost(item: SupplierItem, usdt_rate_toman: int | None) -> int | None:
+    """What one unit of an offer costs in toman. None without a price in dollars or a rate, and
+    for a price of zero, which is a mistake in a list and not a gift."""
+    if item.usd_equivalent_price is None:
+        return None
+    cost = supplier_feed.estimate_toman(str(item.usd_equivalent_price), usdt_rate_toman)
+    return min(cost, MAX_TOMAN) if cost else None
 
 
 def evaluate_plan_supply(
     plan: Plan,
     links: Sequence[PlanSupplierLink],
     *,
-    watch_interval_minutes: int | None = None,
+    usdt_rate_toman: int | None,
+    state: PlanWatchState | None = None,
+    reserved: int | None = None,
     now: datetime | None = None,
-    ignore_staleness: bool = False,
 ) -> PlanSupplySummary:
+    """Choose the supplier a plan is sold from now, in the operator's order.
+
+    The first that fits, has it and costs no more than the customer pays; a cost the operator
+    agreed to (`PlanWatchState.accepted_cost`) is no loss. One that has not answered for six hours
+    comes after the others, then one that does not say how many it has, for which the sale goes on
+    as it was. One whose price cannot be counted is the last resort.
+
+    ``state`` is the plan's: that agreement, the supplier used so far, and a sale stopped before.
+
+    What was ordered already is bought in the same order, so each supplier has to cover only what
+    those before it cannot. ``reserved`` stands for the open orders on a page about one of them.
+    """
     ref = now or timezone.now()
-    ordered = sorted(links, key=lambda lnk: (lnk.priority, lnk.pk or 0))
-    evals = tuple(
-        evaluate_link_usability(
-            lnk,
-            plan,
-            watch_interval_minutes=watch_interval_minutes,
-            now=ref,
-            ignore_staleness=ignore_staleness,
-        )
-        for lnk in ordered
-    )
-    primary_eval = evals[0] if evals else None
-    backup_evals = evals[1:] if len(evals) > 1 else ()
-    ready_backups = tuple(ev for ev in backup_evals if ev.usable)
+    in_order = sorted(links, key=lambda one: (one.priority, one.pk or 0))
+    evals = [evaluate_link_usability(link, plan, now=ref) for link in in_order]
+    current: LinkUsability | None
+    price = pricing.effective_price(plan, at=ref)
+    accepted = state.accepted_cost if state is not None else None
+    ceiling = price if accepted is None else max(price, accepted)
+    used = state.current_link_id if state is not None else None
+    costs = {ev.link.pk: offer_cost(ev.item, usdt_rate_toman) for ev in evals}
 
-    if primary_eval is None:
-        return PlanSupplySummary(
-            plan=plan,
-            supply_state=PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP,
-            link_evals=(),
-            primary_eval=None,
-            ready_backups=(),
-            margin_driving_eval=None,
-            blocking_summary=gettext("هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نشده است."),
-        )
+    def cost_of(ev: LinkUsability) -> int:
+        # What cannot be counted (a mistake in a list, a rate taken away) is taken for the last
+        # cost: it stops no sale, and starts none that its price has stopped.
+        cost = costs[ev.link.pk]
+        return int(plan.cost_price) if cost is None else cost
 
-    if primary_eval.usable:
-        return PlanSupplySummary(
-            plan=plan,
-            supply_state=PlanWatchState.SupplyState.PRIMARY_USABLE,
-            link_evals=evals,
-            primary_eval=primary_eval,
-            ready_backups=ready_backups,
-            margin_driving_eval=primary_eval,
-            blocking_summary="",
-        )
+    def rank(ev: LinkUsability) -> tuple[bool, bool, bool]:
+        unproven = ev.reading.is_silent if ev.usable else ev.link.pk != used
+        return costs[ev.link.pk] is None, not ev.usable, unproven
 
-    primary_reason = str(
-        USABILITY_REASON_LABELS.get(primary_eval.reasons[0], primary_eval.reasons[0])
-        if primary_eval.reasons
-        else ""
-    )
+    waiting = reserved or 0
+    if reserved is None and in_order:
+        waiting = cast(Any, in_order[0]).units_waiting
+    covered = 0
+    # shortcut: nobody writes down which supplier a unit was bought from, so one whose list is
+    # older than that purchase is charged for it too and can look empty until its next list.
+    # Exact once a delivery records where it was bought.
+    for place in sorted(range(len(evals)), key=lambda one: rank(evals[one])):
+        ev = evals[place]
+        # Not `cost_of`: the last cost is written by this very choice, which would change with it.
+        if not ev.usable or (costs[ev.link.pk] or 0) > ceiling:
+            continue
+        if ev.units is None:
+            break
+        need = max(0, waiting + cast(Any, ev.link).units_delivered - covered)
+        if ev.units > need:
+            evals[place] = replace(ev, units=ev.units - need)
+            break
+        evals[place] = replace(ev, units=0, usable=False, reasons=("all_reserved",))
+        covered += ev.units
+    fitting = [ev for ev in evals if ev.fits]
+    may_have_it = [ev for ev in fitting if ev.usable or _UNKNOWN_CODES.intersection(ev.reasons)]
+    without_loss = [ev for ev in may_have_it if cost_of(ev) <= ceiling]
 
-    if ready_backups:
-        return PlanSupplySummary(
-            plan=plan,
-            supply_state=PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY,
-            link_evals=evals,
-            primary_eval=primary_eval,
-            ready_backups=ready_backups,
-            margin_driving_eval=ready_backups[0],
-            blocking_summary=primary_reason,
-        )
+    if without_loss:
+        current = min(without_loss, key=rank)
+        supply_state = FROM_THE_FIRST if current is evals[0] else FROM_A_BACKUP
+        if not current.usable:
+            supply_state = UNDECIDED
+    elif may_have_it:
+        # The one whose price stands closest to being covered.
+        current = min(may_have_it, key=lambda ev: (costs[ev.link.pk] is None, cost_of(ev)))
+        supply_state = STOPPED_FOR_LOSS
+    elif fitting:
+        current, supply_state = fitting[0], OUT_OF_STOCK
+    else:
+        current, supply_state = None, UNDECIDED
 
-    oos_states = {"confirmed_oos", "inferred_oos"}
-    all_oos = primary_eval.reading.state in oos_states and all(
-        ev.reading.state in oos_states for ev in backup_evals
-    )
-    if all_oos:
-        return PlanSupplySummary(
-            plan=plan,
-            supply_state=PlanWatchState.SupplyState.ALL_SUPPLY_OOS,
-            link_evals=evals,
-            primary_eval=primary_eval,
-            ready_backups=(),
-            margin_driving_eval=None,
-            blocking_summary=gettext("تأمین‌کننده‌ی اصلی و جایگزین‌ها موجودی ندارند."),
-        )
-
+    summary = ""
+    if not evals:
+        summary = gettext("هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نشده است.")
+    elif supply_state == STOPPED_FOR_LOSS:
+        summary = gettext("قیمت تأمین از قیمتی که مشتری می‌پردازد بیشتر است.")
+    elif supply_state != FROM_THE_FIRST:
+        first = evals[0]
+        if first.reasons:
+            summary = str(USABILITY_REASON_LABELS[first.reasons[0]])
+        elif first.reading.is_silent:
+            summary = gettext("تأمین‌کننده‌ی اصلی بیش از شش ساعت است جواب نمی‌دهد.")
+        elif costs[first.link.pk] is None:
+            summary = gettext("قیمت تأمین‌کننده‌ی اصلی به تومان حساب نمی‌شود.")
+        else:
+            summary = gettext("قیمت تأمین‌کننده‌ی اصلی از قیمت فروش بیشتر است.")
     return PlanSupplySummary(
         plan=plan,
-        supply_state=PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP,
-        link_evals=evals,
-        primary_eval=primary_eval,
-        ready_backups=(),
-        margin_driving_eval=None,
-        blocking_summary=primary_reason,
+        supply_state=supply_state,
+        link_evals=tuple(evals),
+        current_eval=current,
+        ready_backups=tuple(ev for ev in without_loss if ev.usable and ev is not current),
+        costs=costs,
+        stock=0 if supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS} else _stock_of(current),
+        blocking_summary=summary,
     )
+
+
+def _stock_of(ev: LinkUsability | None) -> int | None:
+    # Below the end of the column, so that what a cancelled order gives back still fits.
+    return None if ev is None or ev.units is None else min(ev.units, 32_000)
 
 
 def evaluate_discount_risks(
@@ -931,12 +917,13 @@ def evaluate_discount_risks(
 
 def evaluate_plan_margin(
     plan: Plan,
-    driving_eval: LinkUsability | None,
     *,
-    usdt_rate_toman: int | None,
+    cost: int | None,
     at: datetime | None = None,
     active_codes: Sequence[Any] | None = None,
 ) -> PlanMarginSummary:
+    """What a plan earns at ``cost``: at today's price, at a discount that is still to come and
+    with each code a customer can enter."""
     ref = at or timezone.now()
     pre_code = pricing.effective_price(plan, at=ref)
     promo_active = plan.promo_price is not None and plan.promo_window_open_at(ref)
@@ -945,38 +932,16 @@ def evaluate_plan_margin(
         and plan.promo_starts_at is not None
         and plan.promo_starts_at > ref
     )
-
-    estimated_cost: int | None = None
-    driving_link_id: int | None = None
-    driving_role = "none"
-    if driving_eval is not None and driving_eval.usable:
-        driving_link_id = driving_eval.link.pk
-        driving_role = "primary" if driving_eval.link.priority == 1 else "backup"
-        usd_price = driving_eval.item.usd_equivalent_price
-        if usd_price is not None and usdt_rate_toman is not None:
-            estimated_cost = supplier_feed.estimate_toman(str(usd_price), usdt_rate_toman)
-
-    if estimated_cost is None:
-        margin_toman: int | None = None
-        margin_state = PlanWatchState.MarginState.UNKNOWN
-    else:
-        margin_toman = int(pre_code) - estimated_cost
-        margin_state = (
-            PlanWatchState.MarginState.BELOW_COST_PRE_CODE
-            if margin_toman < 0
-            else PlanWatchState.MarginState.HEALTHY
-        )
-
     scheduled_promo_below_cost = (
         promo_scheduled
-        and estimated_cost is not None
+        and cost is not None
         and plan.promo_price is not None
-        and int(plan.promo_price) < estimated_cost
+        and int(plan.promo_price) < cost
     )
     single_unit_codes, cart_dependent = evaluate_discount_risks(
         plan,
         pre_code_price=pre_code,
-        estimated_cost=estimated_cost,
+        estimated_cost=cost,
         at=ref,
         active_codes=active_codes,
     )
@@ -986,61 +951,21 @@ def evaluate_plan_margin(
         promo_price=plan.promo_price,
         promo_active=promo_active,
         promo_scheduled=promo_scheduled,
-        estimated_cost=estimated_cost,
-        margin_toman=margin_toman,
-        margin_state=margin_state,
-        driving_link_id=driving_link_id,
-        driving_role=driving_role,
+        estimated_cost=cost,
+        margin_toman=None if cost is None else int(pre_code) - cost,
+        margin_state=_margin_state(pre_code, cost),
         scheduled_promo_below_cost=scheduled_promo_below_cost,
         single_unit_codes=single_unit_codes,
         cart_dependent_warnings=cart_dependent,
     )
 
 
-def estimate_before_ready(
-    plan: Plan,
-    supply: PlanSupplySummary,
-    *,
-    usdt_rate_toman: int | None,
-    at: datetime | None = None,
-) -> CostEstimate | None:
-    """What the main supplier's price would leave, while only a confirmation or a refresh of
-    its list is missing. An offer that does not fit or is out of stock has nothing to estimate.
-
-    Alerts and the price approval never read this figure.
-    """
-    ev = supply.primary_eval
-    if ev is None or usdt_rate_toman is None or supply.margin_driving_eval is not None:
-        return None
-    if ev.item.usd_equivalent_price is None or profit_basis(ev) != "estimate":
-        return None
-    cost = supplier_feed.estimate_toman(str(ev.item.usd_equivalent_price), usdt_rate_toman)
+def _margin_state(price: Decimal, cost: int | None) -> str:
     if cost is None:
-        return None
-    price = pricing.effective_price(plan, at=at or timezone.now())
-    return CostEstimate(
-        cost=cost, margin=int(price) - cost, is_current=ev.reading.freshness == "fresh"
-    )
-
-
-def highest_counted_cost(
-    chosen: LinkUsability | None,
-    *summaries: PlanSupplySummary,
-    usdt_rate_toman: int | None,
-) -> tuple[LinkUsability, int] | None:
-    """The highest cost a price based on ``chosen`` is weighed against, and whose cost it is.
-
-    A price form may stand on a backup while a page or an alert counts with another supplier:
-    the main one, whose list is too old only for the approval, or the first ready backup.
-    """
-    found: list[tuple[LinkUsability, int]] = []
-    for ev in (chosen, *(summary.margin_driving_eval for summary in summaries)):
-        if ev is None or ev.item.usd_equivalent_price is None or usdt_rate_toman is None:
-            continue
-        cost = supplier_feed.estimate_toman(str(ev.item.usd_equivalent_price), usdt_rate_toman)
-        if cost is not None:
-            found.append((ev, cost))
-    return max(found, key=lambda pair: pair[1], default=None)
+        return PlanWatchState.MarginState.UNKNOWN
+    if cost > price:
+        return PlanWatchState.MarginState.BELOW_COST_PRE_CODE
+    return PlanWatchState.MarginState.HEALTHY
 
 
 def _plan_review_url(plan_id: int) -> str:
@@ -1081,6 +1006,7 @@ def _record_alert(
     plan: Plan | None = None,
     link: PlanSupplierLink | None = None,
     refresh_job: SupplierRefreshJob | None = None,
+    acknowledged_at: datetime | None = None,
     now: datetime,
 ) -> SupplierAlert | None:
     configured = _telegram_configured()
@@ -1097,6 +1023,7 @@ def _record_alert(
         "status": SupplierAlert.Status.PENDING if configured else SupplierAlert.Status.SKIPPED,
         "next_attempt_at": now if configured else None,
         "last_error": "" if configured else "telegram_not_configured",
+        "acknowledged_at": acknowledged_at,
         "created_at": now,
     }
     try:
@@ -1127,364 +1054,485 @@ def _plan_is_monitored(plan: Plan) -> bool:
     return plan.product.status in (Product.Status.ACTIVE, Product.Status.UNAVAILABLE)
 
 
-def _evaluate_plan_state_locked(
+def offer_links() -> QuerySet[PlanSupplierLink]:
+    """Links as every evaluation reads them: with their offers and suppliers, but without the raw
+    lists and the logos, which are the heaviest columns of the panel.
+
+    Each says what the supplier's list cannot know of: the plan's `units_waiting`, ordered and
+    not yet delivered, and its `units_delivered` since that list was read.
+
+    shortcut: counted for the plan alone, so two plans sold from one offer do not see each
+    other's orders; count by offer once a supplier with little stock serves two plans.
+    """
+    from apps.orders.models import OrderItem
+
+    waiting = [
+        OrderItem.Status.PENDING_PAYMENT,
+        OrderItem.Status.AWAITING_INPUT,
+        OrderItem.Status.QUEUED,
+    ]
+
+    def units(**which: Any) -> Coalesce:
+        found = OrderItem.objects.filter(plan_id=OuterRef("plan_id"), **which).order_by()
+        return Coalesce(
+            Subquery(found.values("plan_id").annotate(units=Count("pk")).values("units")), 0
+        )
+
+    return (
+        PlanSupplierLink.objects.select_related("supplier_item__supplier")
+        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
+        .annotate(
+            units_waiting=units(status__in=waiting),
+            units_delivered=units(delivered_at__gt=OuterRef("supplier_item__supplier__fetched_at")),
+        )
+    )
+
+
+def plan_links(plan_ids: Iterable[int]) -> QuerySet[PlanSupplierLink]:
+    return offer_links().filter(plan_id__in=plan_ids).order_by("pk")
+
+
+def usdt_rate_of(settings_row: SupplierSettings) -> int | None:
+    rate = settings_row.usdt_rate_toman
+    return None if rate is None else int(rate)
+
+
+def _follow(
+    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, now: datetime
+) -> tuple[bool, bool]:
+    """Write the outcome on the two rows in memory. Says which of the two it changed."""
+    plan_was = (plan.cost_price, plan.supplier_stock)
+    state_was = (state.supply_state, state.current_link_id, state.margin_state)
+    if supply.cost is not None:
+        plan.cost_price = Decimal(supply.cost)
+    if supply.is_decided:
+        plan.supplier_stock = supply.stock
+    elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is not None:
+        # The price had emptied it, not the supplier, who gives no count and is no longer too dear.
+        plan.supplier_stock = None
+    state.supply_state = supply.supply_state
+    state.current_link = supply.current_eval.link if supply.current_eval is not None else None
+    state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
+    return (
+        plan_was != (plan.cost_price, plan.supplier_stock),
+        state_was != (state.supply_state, state.current_link_id, state.margin_state),
+    )
+
+
+def _price_base(ev: LinkUsability) -> Decimal | None:
+    """The price that the moves of an offer are measured from, if they can be: nothing is so and
+    so much more than zero, or than a price in another currency."""
+    is_same = ev.link.price_baseline_currency == ev.item.price_currency
+    return (ev.link.price_baseline_amount or None) if is_same else None
+
+
+def _price_move(supply: PlanSupplySummary, settings_row: SupplierSettings) -> Decimal | None:
+    """How far the supplier in use has moved its price since the operator was last told, in
+    percent, once that is far enough to tell."""
+    ev = supply.current_eval
+    if ev is None or not ev.usable or supply.cost is None:
+        return None
+    base = _price_base(ev)
+    if base is None:
+        return None
+    percent = (ev.item.price_amount - base) / base * Decimal(100)
+    up = Decimal(settings_row.price_alert_threshold_percent)
+    down = Decimal(settings_row.price_drop_alert_threshold_percent)
+    return percent if percent >= up or percent <= -down else None
+
+
+class _News(NamedTuple):
+    """What has become of a plan, beside what it was."""
+
+    supply: PlanSupplySummary
+    supply_was: str
+    link_was: PlanSupplierLink | None
+    cost_was: Decimal
+    was_stopped: bool
+
+
+def _settle_locked(
+    plans: Sequence[Plan],
     *,
-    plan: Plan,
-    links: Sequence[PlanSupplierLink],
-    watch_state: PlanWatchState,
+    links: Mapping[int, Sequence[PlanSupplierLink]],
+    states: Mapping[int, PlanWatchState],
     settings_row: SupplierSettings,
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
 ) -> int:
-    """Evaluate Plan supply, margin, price moves, and drift under active locks."""
-    # A missed automatic check is news after three of its own intervals. With the check off
-    # nothing is missed, and a list is old when the panel's pages say so.
-    interval = settings_row.watch_interval_minutes if settings_row.watch_enabled else None
-    supply = evaluate_plan_supply(plan, links, watch_interval_minutes=interval, now=now)
-    usdt_rate = (
-        int(settings_row.usdt_rate_toman) if settings_row.usdt_rate_toman is not None else None
+    """Give each plan the cost and the stock of the supplier it is sold from now, under the locks
+    on its product, itself and its state. Returns how many alerts that made.
+
+    Nobody has to be told of what they did themselves, so the panel's own actions pass no alerts
+    and say on the page what came of them.
+    """
+    rate = usdt_rate_of(settings_row)
+    changed_plans: list[Plan] = []
+    changed_states: list[PlanWatchState] = []
+    changed_links: list[PlanSupplierLink] = []
+    news: list[_News] = []
+    answered: list[Plan] = []
+    settled: list[PlanSupplySummary] = []
+    for plan in plans:
+        state = states[plan.pk]
+        supply_was, used = state.supply_state, state.current_link_id
+        cost_was, stock_was = plan.cost_price, plan.supplier_stock
+        was_counted = state.margin_state != PlanWatchState.MarginState.UNKNOWN
+        supply = evaluate_plan_supply(
+            plan,
+            links[plan.pk],
+            usdt_rate_toman=rate,
+            state=state,
+            now=now,
+        )
+        settled.append(supply)
+        plan_changed, state_changed = _follow(plan, state, supply, now=now)
+        if plan_changed:
+            changed_plans.append(plan)
+        ev = supply.current_eval
+        if ev is not None and (
+            ev.link.pk != used or (supply.cost is not None and _price_base(ev) is None)
+        ):
+            # Its moves while another supplier was in use changed nothing here.
+            _reset_price_baseline(ev.link, now=now)
+            changed_links.append(ev.link)
+        if used is None and supply.supply_state == FROM_THE_FIRST:
+            is_news = False
+        elif supply.is_stopped:
+            is_news = supply_was != supply.supply_state or stock_was != 0
+        else:
+            is_news = supply_was != supply.supply_state or (
+                supply.is_decided
+                and (used != state.current_link_id or (was_counted and supply.cost is None))
+            )
+        if is_news:
+            state.supply_episode_seq += 1
+            before = next((link for link in links[plan.pk] if link.pk == used), None)
+            news.append(_News(supply, supply_was, before, cost_was, was_stopped=stock_was == 0))
+        if (
+            is_news
+            or supply_was != supply.supply_state
+            or (supply.cost is not None and not was_counted)
+        ):
+            answered.append(plan)
+        if is_news or state_changed:
+            state.updated_at = now
+            changed_states.append(state)
+    Plan.objects.bulk_update(changed_plans, ["cost_price", "supplier_stock"])
+    PlanWatchState.objects.bulk_update(
+        changed_states,
+        ["supply_state", "supply_episode_seq", "margin_state", "current_link", "updated_at"],
     )
-    margin = evaluate_plan_margin(
-        plan, supply.margin_driving_eval, usdt_rate_toman=usdt_rate, at=now
-    )
+    _put_supply_alerts_away(answered, now=now)
 
     created = 0
-    monitored = emit_alerts and _plan_is_monitored(plan)
-    panel_url = _plan_review_url(plan.pk)
-    plan_label = f"{plan.product.name} · {plan.title}"
-
-    # 1. Plan-level supply episode transitions (deduplicated across multiple suppliers).
-    # While paused, age alone cannot start a supply episode, regardless of what triggered evaluation.
-    aging_only_supply = False
-    if (
-        not settings_row.watch_enabled
-        and supply.supply_state != watch_state.supply_state
-        and any(ev.reading.freshness == "stale" for ev in supply.link_evals)
-    ):
-        non_stale_supply = evaluate_plan_supply(
-            plan,
-            links,
-            watch_interval_minutes=interval,
-            now=now,
-            ignore_staleness=True,
-        )
-        aging_only_supply = non_stale_supply.supply_state == watch_state.supply_state
-
-    if supply.supply_state != watch_state.supply_state and not aging_only_supply:
-        prev_supply = watch_state.supply_state
-        watch_state.supply_state = supply.supply_state
-        watch_state.supply_episode_seq += 1
-        if monitored and supply.primary_eval is not None:
-            seq = watch_state.supply_episode_seq
-            primary_sup = supply.primary_eval.supplier
-            if supply.supply_state == PlanWatchState.SupplyState.PRIMARY_USABLE:
-                if prev_supply != PlanWatchState.SupplyState.PRIMARY_USABLE:
-                    title = f"بازگشت تأمین اصلی: {plan_label}"
-                    body = _format_alert_body(
-                        headline=title,
-                        lines=[f"تأمین‌کننده: {primary_sup.label}"],
-                        panel_url=panel_url,
-                    )
-                    created += (
-                        _record_alert(
-                            dedupe_key=f"plan:{plan.pk}:supply:ep{seq}:primary_usable",
-                            kind=SupplierAlert.Kind.PRIMARY_RECOVERED,
-                            severity=SupplierAlert.Severity.INFO,
-                            silent=True,
-                            supplier=primary_sup,
-                            plan=plan,
-                            link=supply.primary_eval.link,
-                            refresh_job=refresh_job,
-                            title=title,
-                            body_html=body,
-                            now=now,
-                        )
-                        is not None
-                    )
-            else:
-                kind_map: dict[str, tuple[str, str]] = {
-                    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY: (
-                        SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY,
-                        f"اصلی غیرقابل‌استفاده (جایگزین آماده): {plan_label}",
-                    ),
-                    PlanWatchState.SupplyState.ALL_SUPPLY_OOS: (
-                        SupplierAlert.Kind.ALL_SUPPLY_OOS,
-                        f"همه‌ی تأمین‌کننده‌ها ناموجود: {plan_label}",
-                    ),
-                    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP: (
-                        SupplierAlert.Kind.NO_CONFIRMED_BACKUP,
-                        f"بدون تأمین‌کننده‌ی آماده: {plan_label}",
-                    ),
-                }
-                alert_kind, title = kind_map[supply.supply_state]
-                detail_lines = [f"تأمین‌کننده‌ی اصلی: {primary_sup.label}"]
-                if supply.blocking_summary:
-                    detail_lines.append(f"علت: {supply.blocking_summary}")
-                if supply.ready_backups:
-                    b = supply.ready_backups[0]
-                    detail_lines.append(
-                        f"جایگزین آماده: {b.supplier.label} "
-                        f"({supplier_feed.format_currency_amount(str(b.item.price_amount), b.item.price_currency)})"
-                    )
-                body = _format_alert_body(headline=title, lines=detail_lines, panel_url=panel_url)
-                created += (
-                    _record_alert(
-                        dedupe_key=f"plan:{plan.pk}:supply:ep{seq}:{supply.supply_state}",
-                        kind=alert_kind,
-                        severity=SupplierAlert.Severity.URGENT,
-                        silent=False,
-                        supplier=primary_sup,
-                        plan=plan,
-                        link=supply.primary_eval.link,
-                        refresh_job=refresh_job,
-                        title=title,
-                        body_html=body,
-                        now=now,
-                    )
-                    is not None
+    if emit_alerts:
+        for one in news:
+            if _plan_is_monitored(one.supply.plan):
+                created += _tell_of_supply(
+                    one, states[one.supply.plan.pk], refresh_job=refresh_job, now=now
                 )
-
-    # 2. Plan-level confirmed pre-code loss transitions (never from unusable/unknown quotes).
-    if margin.margin_state != watch_state.margin_state:
-        watch_state.margin_state = margin.margin_state
-        watch_state.margin_episode_seq += 1
-        if (
-            monitored
-            and margin.margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE
-            and supply.margin_driving_eval is not None
-            and margin.estimated_cost is not None
-        ):
-            seq = watch_state.margin_episode_seq
-            drv = supply.margin_driving_eval
-            loss = margin.estimated_cost - int(margin.pre_code_price)
-            title = f"فروش زیر قیمت تأمین: {plan_label}"
-            detail_lines = [
-                f"منبع قیمت: {drv.supplier.label} ({'اصلی' if drv.link.priority == 1 else 'جایگزین'})",
-                f"قیمت فعلی مشتری (پیش از کد تخفیف): {formatting.format_toman(margin.pre_code_price)}",
-                f"قیمت لیست: {formatting.format_toman(plan.sale_price)}",
-                f"قیمت تأمین تخمینی: {formatting.format_toman(margin.estimated_cost)}",
-                f"ضرر در هر فروش: {formatting.format_toman(loss)}",
-            ]
-            body = _format_alert_body(headline=title, lines=detail_lines, panel_url=panel_url)
-            created += (
-                _record_alert(
-                    dedupe_key=f"plan:{plan.pk}:margin:ep{seq}:below_cost_pre_code",
-                    kind=SupplierAlert.Kind.BELOW_COST,
-                    severity=SupplierAlert.Severity.URGENT,
-                    silent=False,
-                    supplier=drv.supplier,
-                    plan=plan,
-                    link=drv.link,
-                    refresh_job=refresh_job,
-                    title=title,
-                    body_html=body,
-                    now=now,
-                )
-                is not None
-            )
-
-    watch_state.save(
-        update_fields=[
-            "supply_state",
-            "supply_episode_seq",
-            "margin_state",
-            "margin_episode_seq",
-            "updated_at",
-        ]
+        for supply in settled:
+            ev, percent = supply.current_eval, _price_move(supply, settings_row)
+            if ev is None or percent is None or not _plan_is_monitored(supply.plan):
+                continue
+            # A sale that stopped over the price has just said so.
+            if supply.supply_state == STOPPED_FOR_LOSS or _tell_of_price(
+                supply, percent, refresh_job=refresh_job, now=now
+            ):
+                _reset_price_baseline(ev.link, now=now)
+                changed_links.append(ev.link)
+                created += supply.supply_state != STOPPED_FOR_LOSS
+    PlanSupplierLink.objects.bulk_update(
+        changed_links, ["price_baseline_amount", "price_baseline_currency", "price_baseline_at"]
     )
-
-    if not monitored:
-        return created
-
-    # 3. Verification drift alerts on any previously verified link.
-    for ev in supply.link_evals:
-        if ev.verification_status in {"offer_drifted", "promise_drifted"}:
-            reason_text = (
-                "مشخصات پیشنهاد تأمین‌کننده تغییر کرده است."
-                if ev.verification_status == "offer_drifted"
-                else "شرایط محصول یا پلن فروشگاه تغییر کرده است."
-            )
-            title = f"نیاز به تأیید دوباره: {plan_label}"
-            body = _format_alert_body(
-                headline=title,
-                lines=[
-                    f"تأمین‌کننده: {ev.supplier.label}",
-                    f"پیشنهاد: {ev.item.name[:120]}",
-                    reason_text,
-                ],
-                panel_url=panel_url,
-            )
-            created += (
-                _record_alert(
-                    dedupe_key=(
-                        f"link:{ev.link.pk}:drift:"
-                        f"{ev.current_offer_fingerprint[:12]}:{ev.current_promise_fingerprint[:12]}"
-                    ),
-                    kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
-                    severity=SupplierAlert.Severity.URGENT,
-                    silent=False,
-                    supplier=ev.supplier,
-                    plan=plan,
-                    link=ev.link,
-                    refresh_job=refresh_job,
-                    title=title,
-                    body_html=body,
-                    now=now,
-                )
-                is not None
-            )
-
-    # 4. Cumulative price-move alerts on the margin-driving usable link.
-    price_driver = supply.margin_driving_eval
-    if price_driver is not None and price_driver.usable:
-        link = price_driver.link
-        item = price_driver.item
-        if (
-            link.price_baseline_amount is not None
-            and link.price_baseline_amount > 0
-            and link.price_baseline_currency == item.price_currency
-        ):
-            pct = (
-                (item.price_amount - link.price_baseline_amount)
-                / link.price_baseline_amount
-                * Decimal(100)
-            )
-            hike_threshold = Decimal(settings_row.price_alert_threshold_percent)
-            drop_threshold = Decimal(settings_row.price_drop_alert_threshold_percent)
-            baseline_epoch = int((link.price_baseline_at or now).timestamp())
-            direction = ""
-            if pct >= hike_threshold:
-                direction = "hike"
-            elif pct <= -drop_threshold:
-                direction = "drop"
-            if direction:
-                old_disp = supplier_feed.format_currency_amount(
-                    str(link.price_baseline_amount), link.price_baseline_currency
-                )
-                new_disp = supplier_feed.format_currency_amount(
-                    str(item.price_amount), item.price_currency
-                )
-                pct_text = formatting.to_persian_digits(
-                    f"{abs(pct).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}"
-                )
-                if direction == "hike":
-                    title = f"افزایش قیمت تأمین‌کننده ({pct_text}٪): {plan_label}"
-                    kind = SupplierAlert.Kind.PRICE_HIKE
-                    severity = SupplierAlert.Severity.URGENT
-                    silent = False
-                else:
-                    title = f"کاهش قیمت تأمین‌کننده ({pct_text}٪): {plan_label}"
-                    kind = SupplierAlert.Kind.PRICE_DROP
-                    severity = SupplierAlert.Severity.INFO
-                    silent = True
-                detail_lines = [
-                    f"تأمین‌کننده: {price_driver.supplier.label}",
-                    f"قیمت تأمین‌کننده: {old_disp} ← {new_disp}",
-                ]
-                if margin.estimated_cost is not None:
-                    detail_lines.append(
-                        f"قیمت تأمین تخمینی جدید: {formatting.format_toman(margin.estimated_cost)}"
-                    )
-                body = _format_alert_body(headline=title, lines=detail_lines, panel_url=panel_url)
-                alert = _record_alert(
-                    dedupe_key=(
-                        f"link:{link.pk}:price:{baseline_epoch}:{direction}:{item.price_amount}"
-                    ),
-                    kind=kind,
-                    severity=severity,
-                    silent=silent,
-                    supplier=price_driver.supplier,
-                    plan=plan,
-                    link=link,
-                    refresh_job=refresh_job,
-                    title=title,
-                    body_html=body,
-                    now=now,
-                )
-                if alert is not None:
-                    created += 1
-                    link.price_baseline_amount = item.price_amount
-                    link.price_baseline_currency = item.price_currency
-                    link.price_baseline_at = now
-                    link.save(
-                        update_fields=[
-                            "price_baseline_amount",
-                            "price_baseline_currency",
-                            "price_baseline_at",
-                            "updated_at",
-                        ]
-                    )
-
     return created
 
 
-def _ensure_watch_state_locked(plan: Plan) -> PlanWatchState:
-    row = PlanWatchState.objects.select_for_update().filter(plan_id=plan.pk).first()
-    if row is not None:
-        return row
-    try:
-        with transaction.atomic():
-            PlanWatchState.objects.create(plan=plan)
-    except IntegrityError:
-        pass
-    return PlanWatchState.objects.select_for_update().get(plan_id=plan.pk)
+def _reset_price_baseline(link: PlanSupplierLink, *, now: datetime) -> None:
+    link.price_baseline_amount = link.supplier_item.price_amount
+    link.price_baseline_currency = link.supplier_item.price_currency
+    link.price_baseline_at = now
 
 
-def _lock_and_evaluate_plans(
-    plan_ids: Sequence[int],
+def _put_supply_alerts_away(plans: Iterable[Plan], *, now: datetime) -> None:
+    """The alerts on how these plans are supplied are answered by what has happened since."""
+    SupplierAlert.objects.filter(
+        plan__in=[plan.pk for plan in plans],
+        acknowledged_at__isnull=True,
+        kind__in=[
+            SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY,
+            SupplierAlert.Kind.ALL_SUPPLY_OOS,
+            SupplierAlert.Kind.NO_CONFIRMED_BACKUP,
+            SupplierAlert.Kind.BELOW_COST,
+        ],
+    ).update(acknowledged_at=now)
+
+
+def _code_loss_line(plan: Plan, cost: int | None, *, now: datetime) -> str:
+    """The code that loses the most on a sale the operator is being told earns something."""
+    codes = evaluate_plan_margin(plan, cost=cost, at=now).single_unit_codes
+    worst = max(codes, key=lambda one: one.loss_amount, default=None)
+    if worst is None or not worst.below_cost:
+        return ""
+    return f"با کد تخفیف {worst.code} هر فروش {_toman(worst.loss_amount)} ضرر دارد."
+
+
+def _tell_of_supply(
+    news: _News,
+    state: PlanWatchState,
     *,
-    settings_row: SupplierSettings,
+    refresh_job: SupplierRefreshJob | None,
+    now: datetime,
+) -> bool:
+    """Say what became of a plan: over to another supplier, stopped, on sale again, or unclear."""
+    supply, cost_was = news.supply, news.cost_was
+    plan = supply.plan
+    ev = supply.current_eval or supply.primary_eval
+    if ev is None:
+        return False
+    plan_label = f"{plan.product.name} · {plan.title}"
+    price = pricing.effective_price(plan, at=now)
+    is_on_sale = plan.is_available and plan.product.status == Product.Status.ACTIVE
+    if supply.is_stopped and not is_on_sale:
+        return False
+    stopped = "فروش متوقف شد"
+    stood_still = news.was_stopped and news.supply_was not in {FROM_THE_FIRST, FROM_A_BACKUP}
+    if stood_still:
+        stopped = "فروش همچنان متوقف است"
+    cost_line = "قیمت تأمین به تومان حساب نمی‌شود و سود یا ضرر هر فروش معلوم نیست."
+    if supply.cost is not None:
+        cost_line = f"قیمت تأمین: {_toman(plan.cost_price)}"
+        if plan.cost_price != cost_was:
+            cost_line = f"قیمت تأمین از {_toman(cost_was)} به {_toman(plan.cost_price)} رسید."
+    profit_line = f"سود هر فروش: {_toman(price - plan.cost_price)}" if supply.cost else ""
+    code_line = "" if supply.is_stopped else _code_loss_line(plan, supply.cost, now=now)
+    severity, silent, handled = SupplierAlert.Severity.URGENT, False, False
+    if supply.supply_state == FROM_THE_FIRST:
+        kind, title = SupplierAlert.Kind.PRIMARY_RECOVERED, "بازگشت به تأمین‌کننده‌ی اصلی"
+        lines = [f"تأمین‌کننده: {ev.supplier.label}", cost_line, profit_line, code_line]
+        severity, silent, handled = SupplierAlert.Severity.INFO, True, True
+    elif supply.supply_state == FROM_A_BACKUP:
+        kind, title = SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY, "تأمین از جایگزین"
+        was = news.link_was
+        lines = [
+            f"تأمین‌کننده‌ی فعلی: {ev.supplier.label}",
+            f"تأمین‌کننده‌ی قبلی: {was.supplier_item.supplier.label}" if was is not None else "",
+            f"علت: {supply.blocking_summary}",
+            cost_line,
+            profit_line,
+            code_line,
+        ]
+        severity, silent = SupplierAlert.Severity.INFO, True
+    elif supply.supply_state == OUT_OF_STOCK:
+        kind, title = SupplierAlert.Kind.ALL_SUPPLY_OOS, f"{stopped}، تأمین‌کننده موجودی ندارد"
+        lines = [
+            f"تأمین‌کننده: {ev.supplier.label}",
+            f"علت: {supply.blocking_summary}",
+            "با موجود شدن هر تأمین‌کننده‌ی این پلن، فروش خودش دوباره شروع می‌شود.",
+        ]
+        if stood_still:
+            # No sale is lost by it, and there is no price left to decide on.
+            severity, silent = SupplierAlert.Severity.INFO, True
+    elif supply.supply_state == STOPPED_FOR_LOSS:
+        kind, title = SupplierAlert.Kind.BELOW_COST, f"{stopped}، قیمت تأمین بیشتر است"
+        if supply.cost is None:
+            cost_line = (
+                "قیمت این تأمین‌کننده به تومان حساب نمی‌شود. آخرین قیمت تأمین پلن: "
+                f"{_toman(plan.cost_price)}"
+            )
+        lines = [
+            f"تأمین‌کننده: {ev.supplier.label}",
+            cost_line,
+            f"قیمت فعلی مشتری (پیش از کد تخفیف): {_toman(price)}",
+            f"ضرر در هر فروش: {_toman(plan.cost_price - price)}" if supply.cost else "",
+            ("تخفیف را اصلاح یا حذف کنید" if price < plan.sale_price else "قیمت فروش را بیشتر کنید")
+            + "، یا اگر عمداً با ضرر می‌فروشید، در صفحه‌ی پلن تأییدش کنید.",
+        ]
+    else:
+        kind, title = SupplierAlert.Kind.NO_CONFIRMED_BACKUP, "وضعیت تأمین مشخص نیست"
+        left = plan.supplier_stock
+        until_then = "موجودی این پلن در سایت همان می‌ماند که بود"
+        if left == 0:
+            until_then = "فروش این پلن متوقف می‌ماند"
+        elif left is not None:
+            count = formatting.to_persian_digits(left)
+            until_then = f"فقط {count} عدد دیگر از این پلن فروخته می‌شود"
+        lines = [
+            f"تأمین‌کننده: {ev.supplier.label}",
+            f"علت: {supply.blocking_summary}",
+            f"تا مشخص شدن وضعیت، {until_then}.",
+        ]
+        if supply.current_eval is not None and left != 0:
+            # The sale goes on, and the next list usually settles it.
+            severity, silent = SupplierAlert.Severity.INFO, True
+    if news.was_stopped and supply.is_decided and not supply.is_stopped and is_on_sale:
+        title = "فروش دوباره شروع شد"
+    if supply.is_decided and supply.cost is None and not supply.is_stopped:
+        severity, silent, handled = SupplierAlert.Severity.URGENT, False, False
+        if news.link_was == ev.link and not news.was_stopped:
+            kind, title = SupplierAlert.Kind.NO_CONFIRMED_BACKUP, "قیمت تأمین حساب نمی‌شود"
+    alert = _record_alert(
+        dedupe_key=f"plan:{plan.pk}:supply:ep{state.supply_episode_seq}:{supply.supply_state}",
+        kind=kind,
+        severity=severity,
+        silent=silent,
+        supplier=ev.supplier,
+        plan=plan,
+        link=ev.link,
+        refresh_job=refresh_job,
+        title=f"{title}: {plan_label}",
+        body_html=_format_alert_body(
+            headline=f"{title}: {plan_label}", lines=lines, panel_url=_plan_review_url(plan.pk)
+        ),
+        # Everything is as the operator arranged it again: kept in the history, asks for nothing.
+        acknowledged_at=now if handled else None,
+        now=now,
+    )
+    return alert is not None
+
+
+def _tell_of_price(
+    supply: PlanSupplySummary,
+    percent: Decimal,
+    *,
+    refresh_job: SupplierRefreshJob | None,
+    now: datetime,
+) -> bool:
+    """Say that the supplier in use has moved its price past the operator's limit since the last
+    time it was said. The cost of the plan already follows; the sale price is the operator's."""
+    ev = supply.current_eval
+    if ev is None:
+        return False
+    plan, link, item = supply.plan, ev.link, ev.item
+    went_up = percent > 0
+    old_disp = supplier_feed.format_currency_amount(
+        str(link.price_baseline_amount), link.price_baseline_currency
+    )
+    new_disp = supplier_feed.format_currency_amount(str(item.price_amount), item.price_currency)
+    pct_text = formatting.to_persian_digits(
+        f"{abs(percent).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}"
+    )
+    plan_label = f"{plan.product.name} · {plan.title}"
+    word = "افزایش" if went_up else "کاهش"
+    title = f"{word} قیمت تأمین‌کننده ({pct_text}٪): {plan_label}"
+    lines = [
+        f"تأمین‌کننده: {ev.supplier.label}",
+        f"قیمت تأمین‌کننده: {old_disp} ← {new_disp}",
+    ]
+    if supply.cost is not None:
+        price = pricing.effective_price(plan, at=now)
+        lines.append(f"قیمت تأمین پلن: {_toman(plan.cost_price)}")
+        if price >= plan.cost_price:
+            lines.append(f"سود هر فروش: {_toman(price - plan.cost_price)}")
+            lines.append(_code_loss_line(plan, supply.cost, now=now))
+    epoch = int((link.price_baseline_at or now).timestamp())
+    alert = _record_alert(
+        dedupe_key=(
+            f"link:{link.pk}:price:{epoch}:{'hike' if went_up else 'drop'}:{item.price_amount}"
+        ),
+        kind=SupplierAlert.Kind.PRICE_HIKE if went_up else SupplierAlert.Kind.PRICE_DROP,
+        severity=SupplierAlert.Severity.URGENT if went_up else SupplierAlert.Severity.INFO,
+        silent=not went_up,
+        supplier=ev.supplier,
+        plan=plan,
+        link=link,
+        refresh_job=refresh_job,
+        title=title,
+        body_html=_format_alert_body(
+            headline=title, lines=lines, panel_url=_plan_review_url(plan.pk)
+        ),
+        now=now,
+    )
+    return alert is not None
+
+
+def _toman(amount: Decimal | int) -> str:
+    # A profit of zero is «۰ تومان» here, where the shop's own formatter would call it free.
+    return f"{formatting.format_toman(amount, with_unit=False)} تومان"
+
+
+def _watch_states_locked(plans: Sequence[Plan]) -> dict[int, PlanWatchState]:
+    """The states of some plans, made where they are missing, in the order of the plans."""
+    ids = [plan.pk for plan in plans]
+    rows = PlanWatchState.objects.select_for_update().filter(plan_id__in=ids).order_by("plan_id")
+    states = {row.plan_id: row for row in rows}
+    if missing := [pk for pk in ids if pk not in states]:
+        PlanWatchState.objects.bulk_create(
+            [PlanWatchState(plan_id=pk) for pk in missing], ignore_conflicts=True
+        )
+        states = {row.plan_id: row for row in rows.all()}
+    return states
+
+
+def _grouped(links: Iterable[PlanSupplierLink]) -> dict[int, list[PlanSupplierLink]]:
+    by_plan: dict[int, list[PlanSupplierLink]] = {}
+    for link in links:
+        by_plan.setdefault(link.plan_id, []).append(link)
+    return by_plan
+
+
+def _plans_to_settle(
+    plan_ids: Iterable[int], *, settings_row: SupplierSettings, now: datetime
+) -> list[int]:
+    """The plans whose cost, stock or state is not what their suppliers say now.
+
+    The same evaluation on rows read without a lock, and thrown away: most minutes nothing has
+    moved, and then no customer's checkout waits for this.
+    """
+    links = _grouped(plan_links(plan_ids))
+    states = {row.plan_id: row for row in PlanWatchState.objects.filter(plan_id__in=links)}
+    rate = usdt_rate_of(settings_row)
+    due = []
+    for plan in Plan.objects.select_related("product").filter(pk__in=links):
+        state = states.get(plan.pk) or PlanWatchState(plan=plan)
+        supply = evaluate_plan_supply(
+            plan,
+            links[plan.pk],
+            usdt_rate_toman=rate,
+            state=state,
+            now=now,
+        )
+        if any(_follow(plan, state, supply, now=now)) or (
+            _plan_is_monitored(plan) and _price_move(supply, settings_row) is not None
+        ):
+            due.append(plan.pk)
+    return due
+
+
+def _lock_and_settle_plans(
+    plan_ids: Iterable[int],
+    *,
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
 ) -> int:
-    """Acquire locks 4 -> 5 -> 6 -> 7 in ascending pk order and evaluate each Plan."""
-    unique_ids = sorted(set(plan_ids))
-    if not unique_ids:
+    """Settle the plans that need it, under locks 4 -> 5 -> 6 -> 7 in ascending pk order."""
+    due = _plans_to_settle(plan_ids, settings_row=_settings_row(), now=now)
+    if not due:
         return 0
-    product_ids = sorted(
-        set(Plan.objects.filter(pk__in=unique_ids).values_list("product_id", flat=True))
-    )
-    if not product_ids:
-        return 0
+    product_ids = set(Plan.objects.filter(pk__in=due).values_list("product_id", flat=True))
     list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
-    locked_plans = list(
+    plans = list(
         Plan.objects.select_for_update(of=("self",))
         .select_related("product")
-        .filter(pk__in=unique_ids)
+        .filter(pk__in=due)
         .order_by("pk")
     )
-    if not locked_plans:
-        return 0
-    # Ensure PlanWatchState rows exist, then lock 6 -> 7 in ascending order.
-    locked_plan_ids = [p.pk for p in locked_plans]
-    states = {p.pk: _ensure_watch_state_locked(p) for p in locked_plans}
-    locked_links = list(
-        PlanSupplierLink.objects.select_for_update(of=("self",))
-        .select_related("supplier_item", "supplier_item__supplier")
-        .filter(plan_id__in=locked_plan_ids)
-        .order_by("pk")
+    states = _watch_states_locked(plans)
+    links = _grouped(plan_links(due).select_for_update(of=("self",)))
+    return _settle_locked(
+        # A plan can lose its last link while this waits for it.
+        [plan for plan in plans if plan.pk in links],
+        links=links,
+        states=states,
+        # Read again: whoever held the locks may have saved another rate.
+        settings_row=_settings_row(),
+        now=now,
+        refresh_job=refresh_job,
+        emit_alerts=emit_alerts,
     )
-    links_by_plan: dict[int, list[PlanSupplierLink]] = {pid: [] for pid in locked_plan_ids}
-    for lnk in locked_links:
-        links_by_plan[lnk.plan_id].append(lnk)
-
-    created = 0
-    for plan in locked_plans:
-        plan_links = links_by_plan.get(plan.pk, [])
-        if not plan_links:
-            continue
-        created += _evaluate_plan_state_locked(
-            plan=plan,
-            links=plan_links,
-            watch_state=states[plan.pk],
-            settings_row=settings_row,
-            now=now,
-            refresh_job=refresh_job,
-            emit_alerts=emit_alerts,
-        )
-    return created
 
 
 def evaluate_supplier_after_refresh(
@@ -1499,40 +1547,24 @@ def evaluate_supplier_after_refresh(
 
     Never locks SupplierSettings (lock 1) after SupplierSnapshot (lock 2).
     """
-    created = 0
-    monitored_plan_ids = list(
-        PlanSupplierLink.objects.filter(supplier_item__supplier_id=supplier.pk)
-        .values_list("plan_id", flat=True)
-        .distinct()
-    )
-    has_active_monitored_plan = PlanSupplierLink.objects.filter(
-        supplier_item__supplier_id=supplier.pk,
+    links = PlanSupplierLink.objects.filter(supplier_item__supplier_id=supplier.pk)
+    plan_ids = set(links.values_list("plan_id", flat=True))
+    serves_the_shop = links.filter(
         plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE],
     ).exists()
 
+    created = 0
     if catalog_succeeded:
-        prev_failed_at = supplier.first_failed_at
-        was_alerted = supplier.unverified_alerted_at is not None
-        if (
-            supplier.consecutive_failures != 0
-            or supplier.first_failed_at is not None
-            or supplier.unverified_alerted_at is not None
-            or supplier.stale_alerted_for_fetched_at is not None
-        ):
+        failed_at, was_alerted = supplier.first_failed_at, supplier.unverified_alerted_at
+        if supplier.consecutive_failures or failed_at is not None or was_alerted is not None:
             supplier.consecutive_failures = 0
             supplier.first_failed_at = None
             supplier.unverified_alerted_at = None
-            supplier.stale_alerted_for_fetched_at = None
             supplier.save(
-                update_fields=[
-                    "consecutive_failures",
-                    "first_failed_at",
-                    "unverified_alerted_at",
-                    "stale_alerted_for_fetched_at",
-                ]
+                update_fields=["consecutive_failures", "first_failed_at", "unverified_alerted_at"]
             )
-        if was_alerted and has_active_monitored_plan:
-            ep = int((prev_failed_at or finished).timestamp())
+        if was_alerted is not None and serves_the_shop:
+            ep = int((failed_at or finished).timestamp())
             title = f"رفع خطای به‌روزرسانی تأمین‌کننده: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
@@ -1560,7 +1592,7 @@ def evaluate_supplier_after_refresh(
         if supplier.first_failed_at is None:
             supplier.first_failed_at = finished
         should_alert = (
-            has_active_monitored_plan
+            serves_the_shop
             and supplier.consecutive_failures >= CONSECUTIVE_FAILURE_ALERT_THRESHOLD
             and supplier.unverified_alerted_at is None
         )
@@ -1579,8 +1611,9 @@ def evaluate_supplier_after_refresh(
             body = _format_alert_body(
                 headline=title,
                 lines=[
-                    f"خطا: {supplier_feed.error_message(error_code)}",
-                    "موجودی و قیمت پیشنهادهای این تأمین‌کننده تا رفع خطا نامشخص است.",
+                    f"خطا: {supplier_feed.explain_error(error_code, supplier.last_error_detail)}",
+                    "تا رفع خطا، پلن‌هایی که از این تأمین‌کننده تأمین می‌شوند آخرین قیمت و موجودی را دارند.",
+                    "اگر شش ساعت بگذرد، پلنی که جایگزین دارد از جایگزین تأمین می‌شود.",
                 ],
                 panel_url=_watch_overview_url(),
             )
@@ -1599,66 +1632,42 @@ def evaluate_supplier_after_refresh(
                 is not None
             )
 
-    if not monitored_plan_ids:
-        return created
-
-    settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
-    created += _lock_and_evaluate_plans(
-        monitored_plan_ids,
-        settings_row=settings_row,
-        now=finished,
-        refresh_job=refresh_job,
-        emit_alerts=True,
-    )
+    if plan_ids:
+        created += _lock_and_settle_plans(plan_ids, now=finished, refresh_job=refresh_job)
     return created
 
 
-def evaluate_linked_plans_after_rate_change(
-    *, settings_row: SupplierSettings, now: datetime | None = None
-) -> int:
-    """Called inside `save_shared_usdt_rate` after locks 1 -> 2 are held."""
-    ref = now or timezone.now()
-    plan_ids = list(PlanSupplierLink.objects.values_list("plan_id", flat=True).distinct())
-    return _lock_and_evaluate_plans(plan_ids, settings_row=settings_row, now=ref, emit_alerts=True)
-
-
-def evaluate_product_promise_change(product_id: int, *, now: datetime | None = None) -> int:
-    """Re-evaluate linked plans after Product or Plan promise edits in the panel."""
-    ref = now or timezone.now()
-    plan_ids = list(
-        PlanSupplierLink.objects.filter(plan__product_id=product_id)
-        .values_list("plan_id", flat=True)
-        .distinct()
+def settle_after_rate_change() -> None:
+    """Called once a rate is saved, while locks 1 -> 2 are held."""
+    _lock_and_settle_plans(
+        set(PlanSupplierLink.objects.values_list("plan_id", flat=True)),
+        now=timezone.now(),
+        emit_alerts=False,
     )
-    if not plan_ids:
-        return 0
+
+
+def settle_after_edit(product_id: int, *, repriced: Iterable[int] = ()) -> None:
+    """Settle the linked plans of a product again, once an edit of it or of a plan is saved.
+
+    A loss was agreed to at one price: ``repriced`` are the plans whose price is another now.
+    """
+    PlanWatchState.objects.filter(plan_id__in=list(repriced)).update(accepted_cost=None)
+    links = PlanSupplierLink.objects.filter(plan__product_id=product_id)
     with transaction.atomic():
-        settings_row = supplier_feed._get_or_create_locked_settings()
-        supplier_ids = sorted(
-            set(
-                PlanSupplierLink.objects.filter(plan_id__in=plan_ids).values_list(
-                    "supplier_item__supplier_id", flat=True
-                )
-            )
-        )
-        if supplier_ids:
-            list(
-                SupplierSnapshot.objects.select_for_update(no_key=True)
-                .filter(pk__in=supplier_ids)
-                .order_by("pk")
-            )
-        return _lock_and_evaluate_plans(
-            plan_ids, settings_row=settings_row, now=ref, emit_alerts=True
+        _lock_and_settle_plans(
+            set(links.values_list("plan_id", flat=True)),
+            now=timezone.now(),
+            emit_alerts=False,
         )
 
 
 def save_watch_settings(
     *,
-    watch_enabled: bool,
     watch_interval_minutes: int,
     hike_threshold_percent: int,
     drop_threshold_percent: int,
 ) -> SupplierSettings:
+
     if not (MIN_WATCH_INTERVAL_MINUTES <= watch_interval_minutes <= MAX_WATCH_INTERVAL_MINUTES):
         raise WatchServiceError(
             "invalid_interval",
@@ -1674,210 +1683,177 @@ def save_watch_settings(
             "invalid_drop_threshold",
             gettext("هشدار کاهش قیمت باید بین ۱ تا ۵۰ درصد باشد."),
         )
-    now = timezone.now()
     with transaction.atomic():
         row = supplier_feed._get_or_create_locked_settings()
-        list(
-            SupplierSnapshot.objects.select_for_update(no_key=True)
-            .order_by("id")
-            .values_list("pk", flat=True)
-        )
-        row.watch_enabled = watch_enabled
         row.watch_interval_minutes = watch_interval_minutes
         row.price_alert_threshold_percent = hike_threshold_percent
         row.price_drop_alert_threshold_percent = drop_threshold_percent
         row.save(
             update_fields=[
-                "watch_enabled",
                 "watch_interval_minutes",
                 "price_alert_threshold_percent",
                 "price_drop_alert_threshold_percent",
                 "updated_at",
             ]
         )
-        plan_ids = list(PlanSupplierLink.objects.values_list("plan_id", flat=True).distinct())
-        if plan_ids:
-            _lock_and_evaluate_plans(plan_ids, settings_row=row, now=now, emit_alerts=True)
         return row
 
 
+def _settings_row() -> SupplierSettings:
+    """The settings without their lock, for whoever already holds one further down the order."""
+    return SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
+
+
+def _lock_plan(
+    plan_id: int, product_id: int
+) -> tuple[Plan, PlanWatchState, list[PlanSupplierLink]]:
+    """One plan with its state and its links in the operator's order, under 4 -> 5 -> 6 -> 7."""
+    list(Product.objects.select_for_update().filter(pk=product_id))
+    plan = (
+        Plan.objects.select_for_update(of=("self",))
+        .select_related("product")
+        .filter(pk=plan_id, product_id=product_id)
+        .first()
+    )
+    if plan is None:
+        raise WatchServiceError("plan_not_found", gettext("پلن انتخاب‌شده را پیدا نکردیم."))
+    state = _watch_states_locked([plan])[plan.pk]
+    links = plan_links([plan.pk]).select_for_update(of=("self",))
+    return plan, state, sorted(links, key=lambda link: (link.priority, link.pk))
+
+
+def _lock_link(
+    link_id: int,
+) -> tuple[PlanSupplierLink, Plan, PlanWatchState, list[PlanSupplierLink]]:
+    """One link with everything `_lock_plan` gives for its plan."""
+    found = (
+        PlanSupplierLink.objects.filter(pk=link_id)
+        .values_list("plan_id", "plan__product_id")
+        .first()
+    )
+    if found is not None:
+        plan, state, links = _lock_plan(*found)
+        if link := next((one for one in links if one.pk == link_id), None):
+            return link, plan, state, links
+    raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
+
+
+def _settle_plan(
+    plan: Plan, state: PlanWatchState, links: Sequence[PlanSupplierLink], *, now: datetime
+) -> None:
+    """What an action in the panel does to its plan, at once. The page says what came of it."""
+    _settle_locked(
+        [plan],
+        links={plan.pk: links},
+        states={plan.pk: state},
+        settings_row=_settings_row(),
+        now=now,
+        emit_alerts=False,
+    )
+
+
+def _confirm(link: PlanSupplierLink, *, user: Any, note: str = "", now: datetime) -> None:
+    """Note on the link that the operator took this offer for this plan, as both are now."""
+    link.verified_at = now
+    link.verified_by = user
+    link.verified_offer_fingerprint = compute_offer_fingerprint(link.supplier_item)
+    link.verified_promise_fingerprint = compute_promise_fingerprint(link.plan)
+    link.verification_note = note.strip()[:240]
+
+
+@transaction.atomic
 def add_plan_link(
-    plan_id: int,
-    supplier_item_id: int,
-    *,
-    allow_manual_as_ready: bool = False,
+    plan_id: int, supplier_item_id: int, *, user: Any = None, chosen_name: str | None = None
 ) -> PlanSupplierLink:
-    item_meta = SupplierItem.objects.filter(pk=supplier_item_id).values("id", "supplier_id").first()
-    if item_meta is None:
+    """Link an offer to a plan, after the suppliers it has already.
+
+    Choosing the offer is the confirmation. Only one that differs from the plan in its length or
+    its kind waits for a second word, and one the plan cannot be ordered from is never used.
+    ``chosen_name`` is the offer's name on the page it was chosen on: a supplier can put another
+    product under the same number while that page is open.
+    """
+    items = SupplierItem.objects.filter(pk=supplier_item_id)
+    supplier_id = items.values_list("supplier_id", flat=True).first()
+    if supplier_id is None:
         raise WatchServiceError("item_not_found", gettext("پیشنهاد انتخاب‌شده را پیدا نکردیم."))
-    plan_meta = Plan.objects.filter(pk=plan_id).values("id", "product_id").first()
-    if plan_meta is None:
+    product_id = Plan.objects.filter(pk=plan_id).values_list("product_id", flat=True).first()
+    if product_id is None:
         raise WatchServiceError("plan_not_found", gettext("پلن انتخاب‌شده را پیدا نکردیم."))
 
     now = timezone.now()
-    with transaction.atomic():
-        # Strict global order: 2 -> 4 -> 5 -> 6 -> 7
-        SupplierSnapshot.objects.select_for_update(no_key=True).get(pk=item_meta["supplier_id"])
-        item = SupplierItem.objects.select_related("supplier").get(pk=supplier_item_id)
-        if item.supplier_id != item_meta["supplier_id"]:
-            raise WatchServiceError("item_changed", gettext("اطلاعات پیشنهاد تغییر کرده است."))
-        if not item.is_active:
-            raise WatchServiceError(
-                "offer_inactive", str(USABILITY_REASON_LABELS["offer_inactive"])
-            )
-        Product.objects.select_for_update().get(pk=plan_meta["product_id"])
-        plan = (
-            Plan.objects.select_for_update(of=("self",)).select_related("product").get(pk=plan_id)
+    # A refresh of this supplier that ends right now settles the links it can see. It cannot see
+    # this one yet, so this waits for its prices.
+    list(SupplierSnapshot.objects.select_for_update(no_key=True).only("pk").filter(pk=supplier_id))
+    plan, state, links = _lock_plan(plan_id, product_id)
+    item = (
+        items.select_related("supplier").defer("supplier__items", "supplier__avatar_data").first()
+    )
+    if item is None or not item.is_active:
+        raise WatchServiceError("offer_inactive", str(USABILITY_REASON_LABELS["offer_inactive"]))
+    if chosen_name is not None and chosen_name.split() != item.name.split():
+        text = gettext(
+            "نام این پیشنهاد بعد از باز شدن صفحه به «%(name)s» تغییر کرده است. اگر همین را می‌خواهید،"
+            " دوباره متصل کنید."
         )
-        if plan.product_id != plan_meta["product_id"]:
-            raise WatchServiceError(
-                "plan_changed", gettext("اطلاعات محصول این پلن تغییر کرده است.")
-            )
-        watch_state = _ensure_watch_state_locked(plan)
-        existing_links = list(
-            PlanSupplierLink.objects.select_for_update(of=("self",))
-            .select_related("supplier_item", "supplier_item__supplier")
-            .filter(plan_id=plan.pk)
-            .order_by("priority", "pk")
+        raise WatchServiceError(
+            "offer_changed_since_review", text % {"name": f"\u2068{item.name}\u2069"}
         )
-        is_first_link = len(existing_links) == 0
-        if any(lnk.supplier_item_id == item.pk for lnk in existing_links):
-            raise WatchServiceError(
-                "already_linked", gettext("این پیشنهاد قبلاً به این پلن متصل شده است.")
-            )
-        next_priority = max((lnk.priority for lnk in existing_links), default=0) + 1
-        link = PlanSupplierLink.objects.create(
-            plan=plan,
-            supplier_item=item,
-            priority=next_priority,
-            allow_manual_as_ready=allow_manual_as_ready,
-            price_baseline_amount=item.price_amount,
-            price_baseline_currency=item.price_currency,
-            price_baseline_at=now,
+    if any(link.supplier_item_id == item.pk for link in links):
+        raise WatchServiceError(
+            "already_linked", gettext("این پیشنهاد قبلاً به این پلن متصل شده است.")
         )
-        settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
-        _evaluate_plan_state_locked(
-            plan=plan,
-            links=[*existing_links, link],
-            watch_state=watch_state,
-            settings_row=settings_row,
-            now=now,
-            emit_alerts=not is_first_link,
-        )
-        return link
+    link = PlanSupplierLink(
+        plan=plan, supplier_item=item, priority=links[-1].priority + 1 if links else 1
+    )
+    _reset_price_baseline(link, now=now)
+    comparison = compare_plan_and_offer(plan, item)
+    if not comparison.hard_issues and not comparison.differences:
+        _confirm(link, user=user, now=now)
+    link.save()
+    links = list(plan_links([plan.pk]))
+    _settle_plan(plan, state, links, now=now)
+    return next(one for one in links if one.pk == link.pk)
 
 
+@transaction.atomic
 def verify_plan_link(
     link_id: int,
     *,
     user: Any,
     note: str = "",
-    allow_manual_as_ready: bool = False,
     expected_offer_fingerprint: str | None = None,
     expected_promise_fingerprint: str | None = None,
 ) -> PlanSupplierLink:
-    meta = (
-        PlanSupplierLink.objects.filter(pk=link_id)
-        .values(
-            "id", "plan_id", "plan__product_id", "supplier_item_id", "supplier_item__supplier_id"
-        )
-        .first()
-    )
-    if meta is None:
-        raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-
+    """Take an offer for a plan although the two differ, or after the offer has changed."""
     now = timezone.now()
-    with transaction.atomic():
-        # Strict global order: 2 -> 4 -> 5 -> 6 -> 7
-        SupplierSnapshot.objects.select_for_update(no_key=True).get(
-            pk=meta["supplier_item__supplier_id"]
+    link, plan, state, links = _lock_link(link_id)
+    if expected_offer_fingerprint not in (None, compute_offer_fingerprint(link.supplier_item)):
+        raise WatchServiceError(
+            "offer_changed_since_review",
+            gettext(
+                "مشخصات پیشنهاد تأمین‌کننده از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+            ),
         )
-        Product.objects.select_for_update().get(pk=meta["plan__product_id"])
-        plan = (
-            Plan.objects.select_for_update(of=("self",))
-            .select_related("product")
-            .get(pk=meta["plan_id"])
+    if expected_promise_fingerprint not in (None, compute_promise_fingerprint(plan)):
+        raise WatchServiceError(
+            "promise_changed_since_review",
+            gettext(
+                "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
+            ),
         )
-        if plan.product_id != meta["plan__product_id"]:
-            raise WatchServiceError(
-                "plan_changed", gettext("اطلاعات محصول این پلن تغییر کرده است.")
-            )
-        watch_state = _ensure_watch_state_locked(plan)
-        links = list(
-            PlanSupplierLink.objects.select_for_update(of=("self",))
-            .select_related("supplier_item", "supplier_item__supplier")
-            .filter(plan_id=plan.pk)
-            .order_by("priority", "pk")
-        )
-        link = next((lnk for lnk in links if lnk.pk == link_id), None)
-        if link is None or link.supplier_item.supplier_id != meta["supplier_item__supplier_id"]:
-            raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-
-        current_offer_fp = compute_offer_fingerprint(link.supplier_item)
-        current_promise_fp = compute_promise_fingerprint(plan)
-        if (
-            expected_offer_fingerprint is not None
-            and expected_offer_fingerprint != current_offer_fp
-        ):
-            raise WatchServiceError(
-                "offer_changed_since_review",
-                gettext(
-                    "مشخصات پیشنهاد تأمین‌کننده از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
-                ),
-            )
-        if (
-            expected_promise_fingerprint is not None
-            and expected_promise_fingerprint != current_promise_fp
-        ):
-            raise WatchServiceError(
-                "promise_changed_since_review",
-                gettext(
-                    "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
-                ),
-            )
-
-        comparison = compare_plan_and_offer(plan, link.supplier_item)
-        if comparison.hard_issues:
-            raise WatchServiceError(comparison.hard_issues[0][0], comparison.hard_issues[0][1])
-
-        link.verified_at = now
-        link.verified_by = user
-        link.verified_offer_fingerprint = current_offer_fp
-        link.verified_promise_fingerprint = current_promise_fp
-        link.verification_note = (note or "").strip()[:240]
-        link.allow_manual_as_ready = bool(allow_manual_as_ready)
-        link.price_baseline_amount = link.supplier_item.price_amount
-        link.price_baseline_currency = link.supplier_item.price_currency
-        link.price_baseline_at = now
-        link.save(
-            update_fields=[
-                "verified_at",
-                "verified_by",
-                "verified_offer_fingerprint",
-                "verified_promise_fingerprint",
-                "verification_note",
-                "allow_manual_as_ready",
-                "price_baseline_amount",
-                "price_baseline_currency",
-                "price_baseline_at",
-                "updated_at",
-            ]
-        )
-        SupplierAlert.objects.filter(
-            link_id=link.pk,
-            kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
-            acknowledged_at__isnull=True,
-        ).update(acknowledged_at=now)
-        settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
-        _evaluate_plan_state_locked(
-            plan=plan,
-            links=links,
-            watch_state=watch_state,
-            settings_row=settings_row,
-            now=now,
-            emit_alerts=True,
-        )
-        return link
+    comparison = compare_plan_and_offer(plan, link.supplier_item)
+    if comparison.hard_issues:
+        raise WatchServiceError(*comparison.hard_issues[0])
+    _confirm(link, user=user, note=note or "", now=now)
+    _reset_price_baseline(link, now=now)
+    link.save()
+    SupplierAlert.objects.filter(
+        link_id=link.pk,
+        kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
+        acknowledged_at__isnull=True,
+    ).update(acknowledged_at=now)
+    _settle_plan(plan, state, links, now=now)
+    return link
 
 
 def _normalize_priorities_locked(ordered_links: Sequence[PlanSupplierLink]) -> None:
@@ -1892,139 +1868,60 @@ def _normalize_priorities_locked(ordered_links: Sequence[PlanSupplierLink]) -> N
     PlanSupplierLink.objects.bulk_update(ordered_links, ["priority"])
 
 
+@transaction.atomic
 def set_primary_link(link_id: int) -> PlanSupplierLink:
-    meta = (
-        PlanSupplierLink.objects.filter(pk=link_id)
-        .values("id", "plan_id", "plan__product_id")
-        .first()
-    )
-    if meta is None:
-        raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-    now = timezone.now()
-    with transaction.atomic():
-        Product.objects.select_for_update().get(pk=meta["plan__product_id"])
-        plan = (
-            Plan.objects.select_for_update(of=("self",))
-            .select_related("product")
-            .get(pk=meta["plan_id"])
-        )
-        watch_state = _ensure_watch_state_locked(plan)
-        links = list(
-            PlanSupplierLink.objects.select_for_update(of=("self",))
-            .select_related("supplier_item", "supplier_item__supplier")
-            .filter(plan_id=plan.pk)
-            .order_by("priority", "pk")
-        )
-        target = next((lnk for lnk in links if lnk.pk == link_id), None)
-        if target is None:
-            raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-        reordered = [target, *[lnk for lnk in links if lnk.pk != link_id]]
-        _normalize_priorities_locked(reordered)
-        settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
-        _evaluate_plan_state_locked(
-            plan=plan,
-            links=reordered,
-            watch_state=watch_state,
-            settings_row=settings_row,
-            now=now,
-            emit_alerts=True,
-        )
-        return target
+    link, plan, state, links = _lock_link(link_id)
+    links = [link, *(one for one in links if one is not link)]
+    _normalize_priorities_locked(links)
+    _settle_plan(plan, state, links, now=timezone.now())
+    return link
 
 
+@transaction.atomic
 def move_plan_link(link_id: int, direction: str) -> PlanSupplierLink:
     if direction not in {"up", "down"}:
         raise WatchServiceError("invalid_direction", gettext("انتخاب جابه‌جایی درست نیست."))
-    meta = (
-        PlanSupplierLink.objects.filter(pk=link_id)
-        .values("id", "plan_id", "plan__product_id")
-        .first()
-    )
-    if meta is None:
-        raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-    now = timezone.now()
-    with transaction.atomic():
-        Product.objects.select_for_update().get(pk=meta["plan__product_id"])
-        plan = (
-            Plan.objects.select_for_update(of=("self",))
-            .select_related("product")
-            .get(pk=meta["plan_id"])
-        )
-        watch_state = _ensure_watch_state_locked(plan)
-        links = list(
-            PlanSupplierLink.objects.select_for_update(of=("self",))
-            .select_related("supplier_item", "supplier_item__supplier")
-            .filter(plan_id=plan.pk)
-            .order_by("priority", "pk")
-        )
-        idx = next((i for i, lnk in enumerate(links) if lnk.pk == link_id), None)
-        if idx is None:
-            raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-        swap_idx = idx - 1 if direction == "up" else idx + 1
-        if 0 <= swap_idx < len(links):
-            links[idx], links[swap_idx] = links[swap_idx], links[idx]
-            _normalize_priorities_locked(links)
-        settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
-        _evaluate_plan_state_locked(
-            plan=plan,
-            links=links,
-            watch_state=watch_state,
-            settings_row=settings_row,
-            now=now,
-            emit_alerts=True,
-        )
-        return links[swap_idx if 0 <= swap_idx < len(links) else idx]
+    link, plan, state, links = _lock_link(link_id)
+    place = links.index(link)
+    other = place - 1 if direction == "up" else place + 1
+    if 0 <= other < len(links):
+        links[place], links[other] = links[other], links[place]
+        _normalize_priorities_locked(links)
+        _settle_plan(plan, state, links, now=timezone.now())
+    return link
 
 
+@transaction.atomic
 def remove_plan_link(link_id: int) -> None:
-    meta = (
-        PlanSupplierLink.objects.filter(pk=link_id)
-        .values("id", "plan_id", "plan__product_id")
-        .first()
-    )
-    if meta is None:
-        raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
     now = timezone.now()
-    with transaction.atomic():
-        Product.objects.select_for_update().get(pk=meta["plan__product_id"])
-        plan = (
-            Plan.objects.select_for_update(of=("self",))
-            .select_related("product")
-            .get(pk=meta["plan_id"])
-        )
-        watch_state = PlanWatchState.objects.select_for_update().filter(plan_id=plan.pk).first()
-        links = list(
-            PlanSupplierLink.objects.select_for_update(of=("self",))
-            .select_related("supplier_item", "supplier_item__supplier")
-            .filter(plan_id=plan.pk)
-            .order_by("priority", "pk")
-        )
-        target = next((lnk for lnk in links if lnk.pk == link_id), None)
-        if target is None:
-            raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
-        remaining = [lnk for lnk in links if lnk.pk != link_id]
-        target.delete()
-        if not remaining:
-            if watch_state is not None:
-                # Keep the row so episode sequences remain monotonic across unlink/relink
-                # and historical SupplierAlert dedupe keys never suppress a future outage.
-                watch_state.supply_state = (
-                    PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
-                )
-                watch_state.margin_state = PlanWatchState.MarginState.UNKNOWN
-                watch_state.save(update_fields=["supply_state", "margin_state", "updated_at"])
-            return
-        _normalize_priorities_locked(remaining)
-        ws = watch_state or _ensure_watch_state_locked(plan)
-        settings_row = SupplierSettings.objects.filter(id=1).first() or SupplierSettings(id=1)
-        _evaluate_plan_state_locked(
-            plan=plan,
-            links=remaining,
-            watch_state=ws,
-            settings_row=settings_row,
-            now=now,
-            emit_alerts=True,
-        )
+    link, plan, state, links = _lock_link(link_id)
+    links.remove(link)
+    link.delete()
+    state.current_link = None
+    # What the plan has left was this supplier's word too. The others speak for themselves below,
+    # and with none left the stock is the operator's own again. Only a stopped sale stays so until
+    # one of the others is known to have it.
+    if not links or plan.supplier_stock != 0:
+        plan.supplier_stock = None
+        Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
+    if links:
+        _normalize_priorities_locked(links)
+        _settle_plan(plan, state, links, now=now)
+        return
+    # The row stays, so that its count of episodes never repeats and an alert of a later outage
+    # is never taken for one that was already sent.
+    state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN
+    state.accepted_cost = None
+    state.save(
+        update_fields=[
+            "supply_state",
+            "margin_state",
+            "current_link",
+            "accepted_cost",
+            "updated_at",
+        ]
+    )
+    _put_supply_alerts_away([plan], now=now)
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -2035,45 +1932,24 @@ def _dec_or_none(value: Decimal | None) -> str | None:
     return str(value) if value is not None else None
 
 
-def build_approval_token(
-    plan: Plan,
-    link: PlanSupplierLink,
-    *,
-    usdt_rate_toman: int | None,
-    at: datetime | None = None,
-) -> str:
-    """Sign the exact Plan, promo, quote, FX, and verification state reviewed by the operator."""
-    ref = at or timezone.now()
-    item = link.supplier_item
-    supplier = item.supplier
-    payload = {
+def _price_fields(plan: Plan, *, at: datetime) -> dict[str, Any]:
+    """The prices of a plan as the price form shows them, its cost included."""
+    return {
         "plan_id": plan.pk,
         "product_id": plan.product_id,
-        "link_id": link.pk,
-        "link_priority": link.priority,
-        "supplier_id": supplier.pk,
-        "supplier_item_id": item.pk,
-        "price_amount": str(item.price_amount),
-        "price_currency": item.price_currency,
-        "usd_equivalent_price": _dec_or_none(item.usd_equivalent_price),
-        "stock_status": item.stock_status,
-        "available": item.available,
-        "is_active": item.is_active,
-        "fetched_at": _iso_or_none(supplier.fetched_at),
-        "last_error_code": supplier.last_error_code,
-        "verified_at": _iso_or_none(link.verified_at),
-        "verified_offer_fingerprint": link.verified_offer_fingerprint,
-        "verified_promise_fingerprint": link.verified_promise_fingerprint,
-        "usdt_rate_toman": usdt_rate_toman,
         "cost_price": str(plan.cost_price),
         "sale_price": str(plan.sale_price),
         "promo_price": _dec_or_none(plan.promo_price),
         "promo_starts_at": _iso_or_none(plan.promo_starts_at),
         "promo_ends_at": _iso_or_none(plan.promo_ends_at),
         "price_confirmed_at": _iso_or_none(plan.price_confirmed_at),
-        "promo_active_at_render": plan.promo_window_open_at(ref),
+        "promo_is_open": plan.promo_window_open_at(at),
     }
-    return signing.dumps(payload, salt=APPROVAL_TOKEN_SALT)
+
+
+def build_price_token(plan: Plan, *, at: datetime | None = None) -> str:
+    """Sign the prices the operator is looking at, so that a form left open changes no newer ones."""
+    return signing.dumps(_price_fields(plan, at=at or timezone.now()), salt=PRICE_TOKEN_SALT)
 
 
 def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None:
@@ -2123,58 +1999,41 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
     return json.dumps(message, ensure_ascii=False)
 
 
-def _log_price_approval_audit(
+def _log_price_change(
     *,
     user: Any,
     plan: Plan,
-    product: Product,
-    link: PlanSupplierLink,
-    usdt_rate_toman: int,
-    estimated_cost: int,
-    old_cost: Decimal,
     old_sale: Decimal,
     old_promo: Decimal | None,
-    promo_action: str,
-    confirm_loss: bool,
+    accepted_loss: bool,
 ) -> None:
-    item = link.supplier_item
-    supplier = item.supplier
+    if getattr(user, "pk", None) is None:
+        return
     with translation.override(None):
-        quote_disp = supplier_feed.format_currency_amount(
-            str(item.price_amount), item.price_currency
-        )
-        old_promo_disp = "خالی" if old_promo is None else formatting.panel_toman(old_promo)
-        new_promo_disp = (
-            "خالی" if plan.promo_price is None else formatting.panel_toman(plan.promo_price)
-        )
-        fields: list[str] = [
-            f"{APPROVED_OFFER} {supplier.key} ({supplier.label}) · {item.product_id} — {item.name[:80]}",
-            f"{APPROVED_QUOTE} {quote_disp} · نرخ تتر: {formatting.panel_toman(usdt_rate_toman)} · برآورد: {formatting.panel_toman(estimated_cost)}",
-            f"{APPROVED_COST} از {formatting.panel_toman(old_cost)} به {formatting.panel_toman(plan.cost_price)}",
+        fields = [
             f"قیمت فروش از {formatting.panel_toman(old_sale)} به {formatting.panel_toman(plan.sale_price)}",
+            f"{APPROVED_COST} در همان لحظه: {formatting.panel_toman(plan.cost_price)}",
         ]
-        if old_promo != plan.promo_price or promo_action != "keep":
-            fields.append(f"قیمت تخفیفی از {old_promo_disp} به {new_promo_disp}")
-        if confirm_loss:
+        if old_promo != plan.promo_price:
+            was, now_is = (
+                "خالی" if price is None else formatting.panel_toman(price)
+                for price in (old_promo, plan.promo_price)
+            )
+            fields.append(f"قیمت تخفیفی از {was} به {now_is}")
+        if accepted_loss:
             fields.append(APPROVED_LOSS)
-
-        plan_ct = ContentType.objects.get_for_model(Plan)
-        product_ct = ContentType.objects.get_for_model(Product)
-        user_id = getattr(user, "pk", None)
-        if user_id is None:
-            return
         LogEntry.objects.log_actions(
-            user_id=user_id,
+            user_id=user.pk,
             queryset=Plan.objects.filter(pk=plan.pk),
             action_flag=CHANGE,
             change_message=json.dumps([{"changed": {"fields": fields}}], ensure_ascii=False),
             single_object=True,
         )
         LogEntry.objects.create(
-            user_id=user_id,
-            content_type=product_ct,
-            object_id=str(product.pk),
-            object_repr=str(product)[:200],
+            user_id=user.pk,
+            content_type=ContentType.objects.get_for_model(Product),
+            object_id=str(plan.product_id),
+            object_repr=str(plan.product)[:200],
             action_flag=CHANGE,
             change_message=json.dumps(
                 [
@@ -2189,436 +2048,162 @@ def _log_price_approval_audit(
                 ensure_ascii=False,
             ),
         )
-        _ = plan_ct
 
 
-def apply_supplier_price_approval(
+@transaction.atomic
+def save_sale_price(
     *,
+    plan_id: int,
     token: str,
     user: Any,
-    new_cost_price: Decimal,
     new_sale_price: Decimal,
     promo_action: str = "keep",
     new_promo_price: Decimal | None = None,
-    confirm_loss: bool = False,
-    now: datetime | None = None,
-    before_save_hook: Callable[[], None] | None = None,
-) -> ApprovalResult:
-    """Validate and apply an operator-approved price update under global locks 1 -> 2 -> 4 -> 5 -> 6 -> 7."""
+    confirm_loss: Decimal | None = None,
+) -> Plan:
+    """Set what a plan sells for. What it costs is its supplier's word and is not asked here.
+
+    A price under the cost needs ``confirm_loss``, the price whose loss the operator was shown
+    and agreed to; a lower one is asked about again. The word then holds for costs up to this
+    one: past it, or after the next price, the sale stops again (`evaluate_plan_supply`).
+    """
     try:
-        snap = signing.loads(
-            token, salt=APPROVAL_TOKEN_SALT, max_age=APPROVAL_TOKEN_MAX_AGE_SECONDS
-        )
+        seen = signing.loads(token, salt=PRICE_TOKEN_SALT, max_age=PRICE_TOKEN_MAX_AGE_SECONDS)
     except signing.SignatureExpired:
         raise StaleApprovalError(
             "token_expired",
             gettext("مهلت این فرم تمام شده است. صفحه را دوباره باز کنید."),
         ) from None
     except signing.BadSignature:
-        raise StaleApprovalError(
-            "invalid_token",
-            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
-        ) from None
-
-    if not isinstance(snap, dict) or not all(
-        k in snap for k in ("plan_id", "product_id", "link_id", "supplier_id", "supplier_item_id")
-    ):
+        seen = None
+    if not isinstance(seen, dict) or seen.get("plan_id") != plan_id:
         raise StaleApprovalError(
             "invalid_token",
             gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
         )
-
     if promo_action not in {"keep", "update", "clear"}:
         raise ApprovalValidationError("invalid_promo_action", gettext("گزینه‌ی تخفیف معتبر نیست."))
 
-    with transaction.atomic():
-        # Strict global lock order: 1 -> 2 -> 4 -> 5 -> 6 -> 7
-        settings_row = supplier_feed._get_or_create_locked_settings()
-        supplier = (
-            SupplierSnapshot.objects.select_for_update(no_key=True)
-            .filter(pk=snap["supplier_id"])
-            .first()
+    plan, state, links = _lock_plan(plan_id, seen["product_id"])
+    # Read after the locks: a discount can start or end while this waits for them.
+    now = timezone.now()
+    if _price_fields(plan, at=now) != seen:
+        raise StaleApprovalError(
+            "plan_changed",
+            gettext(
+                "قیمت تأمین، قیمت فروش یا تخفیف این پلن بعد از باز شدن فرم عوض شده است. مبلغ‌ها را یک بار"
+                " دیگر ببینید و دوباره ثبت کنید."
+            ),
         )
-        product = Product.objects.select_for_update().filter(pk=snap["product_id"]).first()
-        plan = (
-            Plan.objects.select_for_update(of=("self",))
-            .select_related("product")
-            .filter(pk=snap["plan_id"])
-            .first()
-        )
-        if supplier is None or product is None or plan is None or plan.product_id != product.pk:
-            raise StaleApprovalError(
-                "target_changed",
-                gettext("مشخصات محصول یا تأمین‌کننده تغییر کرده است. صفحه را دوباره باز کنید."),
-            )
-        watch_state = _ensure_watch_state_locked(plan)
-        links = list(
-            PlanSupplierLink.objects.select_for_update(of=("self",))
-            .select_related("supplier_item", "supplier_item__supplier")
-            .filter(plan_id=plan.pk)
-            .order_by("priority", "pk")
-        )
-        # Read the clock only after every lock is held so quote aging or promo boundaries
-        # crossed while waiting for locks are always caught.
-        ref = now or timezone.now()
-        link = next((lnk for lnk in links if lnk.pk == snap["link_id"]), None)
-        if (
-            link is None
-            or link.supplier_item_id != snap["supplier_item_id"]
-            or link.supplier_item.supplier_id != supplier.pk
-        ):
-            raise StaleApprovalError(
-                "link_changed",
-                gettext("اتصال انتخاب‌شده تغییر کرده یا حذف شده است. صفحه را دوباره باز کنید."),
-            )
-        item = link.supplier_item
-
-        # 1. Check FX rate unchanged and configured.
-        current_rate = (
-            int(settings_row.usdt_rate_toman) if settings_row.usdt_rate_toman is not None else None
-        )
-        if current_rate != snap.get("usdt_rate_toman") or current_rate is None:
-            raise StaleApprovalError(
-                "rate_changed",
-                gettext("نرخ مشترک تتر از زمان باز کردن فرم تغییر کرده است. اعداد جدید را ببینید."),
-            )
-
-        # 2. Check supplier quote / stock / error unchanged since render.
-        if (
-            str(item.price_amount) != snap.get("price_amount")
-            or item.price_currency != snap.get("price_currency")
-            or _dec_or_none(item.usd_equivalent_price) != snap.get("usd_equivalent_price")
-            or item.stock_status != snap.get("stock_status")
-            or item.available != snap.get("available")
-            or item.is_active != snap.get("is_active")
-            or _iso_or_none(supplier.fetched_at) != snap.get("fetched_at")
-            or supplier.last_error_code != snap.get("last_error_code")
-        ):
-            raise StaleApprovalError(
-                "quote_changed",
-                gettext("قیمت یا وضعیت تأمین‌کننده از زمان باز کردن فرم تغییر کرده است."),
-            )
-
-        # 3. Check Plan price / promo / concurrent edits & promo boundary crossing.
-        if (
-            str(plan.cost_price) != snap.get("cost_price")
-            or str(plan.sale_price) != snap.get("sale_price")
-            or _dec_or_none(plan.promo_price) != snap.get("promo_price")
-            or _iso_or_none(plan.promo_starts_at) != snap.get("promo_starts_at")
-            or _iso_or_none(plan.promo_ends_at) != snap.get("promo_ends_at")
-            or _iso_or_none(plan.price_confirmed_at) != snap.get("price_confirmed_at")
-            or plan.promo_window_open_at(ref) != snap.get("promo_active_at_render")
-        ):
-            raise StaleApprovalError(
-                "plan_changed",
-                gettext(
-                    "قیمت یا تخفیف این پلن پس از باز شدن فرم تغییر کرده است. قیمت فعلی: %(price)s. مبلغ‌ها را بررسی کنید و دوباره ثبت کنید."
-                )
-                % {"price": formatting.panel_toman(pricing.effective_price(plan, at=ref))},
-            )
-
-        # 4. Check link priority (demotion/promotion) and verification snapshot.
-        if link.priority != snap.get("link_priority"):
-            raise StaleApprovalError(
-                "link_demoted",
-                gettext("اولویت این تأمین‌کننده از زمان باز کردن فرم تغییر کرده است."),
-            )
-        if (
-            _iso_or_none(link.verified_at) != snap.get("verified_at")
-            or link.verified_offer_fingerprint != snap.get("verified_offer_fingerprint")
-            or link.verified_promise_fingerprint != snap.get("verified_promise_fingerprint")
-        ):
-            raise StaleApprovalError(
-                "link_verification_invalidated",
-                gettext(
-                    "وضعیت تأیید این تأمین‌کننده تغییر کرده است. ابتدا آن را دوباره بررسی و تأیید کنید."
-                ),
-            )
-
-        # 5. Live current eligibility recheck at `ref` (catches freshness cutoff expiry & drift!).
-        link_eval = evaluate_link_usability(
-            link, plan, watch_interval_minutes=settings_row.watch_interval_minutes, now=ref
-        )
-        if link_eval.reading.freshness == "stale":
-            raise StaleApprovalError(
-                "quote_stale",
-                gettext(
-                    "فهرست تأمین‌کننده بیش از %(minutes)s دقیقه پیش گرفته شده است. ابتدا آن را به‌روزرسانی کنید."
-                )
-                % {
-                    "minutes": formatting.to_panel_digits(
-                        int(
-                            watch_stale_after(settings_row.watch_interval_minutes).total_seconds()
-                            // 60
-                        )
-                    )
-                },
-            )
-        if link_eval.verification_status != "verified":
-            raise StaleApprovalError(
-                "link_verification_invalidated",
-                gettext(
-                    "تأیید این تأمین‌کننده دیگر معتبر نیست. پیش از ثبت قیمت، آن را دوباره تأیید کنید."
-                ),
-            )
-        if not link_eval.usable:
-            first_reason = link_eval.reasons[0]
-            raise StaleApprovalError(
-                first_reason,
-                str(
-                    USABILITY_REASON_LABELS.get(
-                        first_reason, gettext("این تأمین‌کننده فعلاً در دسترس نیست.")
-                    )
-                ),
-            )
-
-        # Selected link must be usable Primary, or usable Backup when Primary is unusable.
-        supply = evaluate_plan_supply(
-            plan, links, watch_interval_minutes=settings_row.watch_interval_minutes, now=ref
-        )
-        if link.priority > 1 and supply.primary_eval is not None and supply.primary_eval.usable:
-            raise StaleApprovalError(
-                "link_not_eligible",
-                gettext(
-                    "تأمین‌کننده‌ی اصلی الان آماده است. قیمت را بر اساس تأمین‌کننده‌ی اصلی "
-                    "بررسی کنید."
-                ),
-            )
-        if item.usd_equivalent_price is None:
+    if new_sale_price <= 0:
+        raise ApprovalValidationError("invalid_sale", gettext("قیمت فروش باید بیشتر از صفر باشد."))
+    old_sale, old_promo = plan.sale_price, plan.promo_price
+    plan.sale_price = new_sale_price
+    if promo_action == "clear":
+        plan.promo_price = plan.promo_starts_at = plan.promo_ends_at = None
+    elif promo_action == "update":
+        if new_promo_price is None or new_promo_price <= 0:
             raise ApprovalValidationError(
-                "no_usd_quote",
-                gettext(
-                    "این پیشنهاد قیمت دلاری ندارد، بنابراین قیمت تأمین آن به تومان حساب نمی‌شود."
-                ),
+                "invalid_promo", gettext("قیمت تخفیفی جدید را بیشتر از صفر وارد کنید.")
             )
-        estimated_cost = supplier_feed.estimate_toman(str(item.usd_equivalent_price), current_rate)
-        if estimated_cost is None:
-            raise ApprovalValidationError(
-                "no_estimate", gettext("قیمت تأمین به تومان حساب نشد. نرخ تتر را بررسی کنید.")
-            )
-        # Without the interval, as the pages count: their list may be six hours old.
-        costliest, counted_cost = highest_counted_cost(
-            link_eval,
-            supply,
-            evaluate_plan_supply(plan, links, now=ref),
-            usdt_rate_toman=current_rate,
-        ) or (link_eval, estimated_cost)
-
-        # 6. Validate submitted prices and promo resolution.
-        if new_cost_price < 0:
-            raise ApprovalValidationError(
-                "invalid_cost", gettext("قیمت تأمین نمی‌تواند منفی باشد.")
-            )
-        if new_sale_price <= 0:
-            raise ApprovalValidationError(
-                "invalid_sale", gettext("قیمت فروش باید بیشتر از صفر باشد.")
-            )
-
-        old_cost = plan.cost_price
-        old_sale = plan.sale_price
-        old_promo = plan.promo_price
-        target_promo = plan.promo_price
-        target_promo_starts = plan.promo_starts_at
-        target_promo_ends = plan.promo_ends_at
-
-        if promo_action == "clear":
-            target_promo = None
-            target_promo_starts = None
-            target_promo_ends = None
-        elif promo_action == "update":
-            if new_promo_price is None or new_promo_price <= 0:
-                raise ApprovalValidationError(
-                    "invalid_promo", gettext("قیمت تخفیفی جدید را بیشتر از صفر وارد کنید.")
+        plan.promo_price = new_promo_price
+    if plan.promo_price is not None and plan.promo_price >= new_sale_price:
+        raise ApprovalValidationError(
+            "promo_above_sale",
+            (
+                gettext("قیمت تخفیفی باید کمتر از قیمت فروش باشد.")
+                if promo_action == "update"
+                else gettext(
+                    "قیمت تخفیفی فعلی کمتر از قیمت فروش جدید نیست؛ تخفیف را ویرایش یا حذف کنید."
                 )
-            if new_promo_price >= new_sale_price:
-                raise ApprovalValidationError(
-                    "promo_above_sale",
-                    gettext("قیمت تخفیفی باید کمتر از قیمت فروش باشد."),
-                )
-            target_promo = new_promo_price
+            ),
+        )
+
+    price = pricing.effective_price(plan, at=now)
+    # A discount that starts later is not in the price of this moment, and stops the sale then.
+    coming = (
+        plan.promo_price
+        if plan.promo_starts_at is not None and plan.promo_starts_at > now
+        else None
+    )
+    lowest = min(price, price if coming is None else coming)
+    at_a_loss = lowest < plan.cost_price
+    if at_a_loss and (confirm_loss is None or lowest < confirm_loss):
+        cost = {"cost": formatting.panel_toman(plan.cost_price)}
+        if price >= plan.cost_price:
+            message = gettext(
+                "قیمت تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (%(cost)s) است. آن را بیشتر کنید، یا"
+                " اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+            )
+        elif price == new_sale_price:
+            message = gettext(
+                "قیمت فروش کمتر از قیمت تأمین (%(cost)s) است. قیمت فروش را بیشتر کنید، یا اگر عمداً"
+                " با ضرر می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+            )
         else:
-            if target_promo is not None and target_promo >= new_sale_price:
-                raise ApprovalValidationError(
-                    "promo_above_sale",
-                    gettext(
-                        "قیمت تخفیفی فعلی کمتر از قیمت فروش جدید نیست؛ تخفیف را ویرایش یا حذف کنید."
-                    ),
-                )
-
-        if before_save_hook is not None:
-            before_save_hook()
-
-        plan.cost_price = new_cost_price
-        plan.sale_price = new_sale_price
-        plan.promo_price = target_promo
-        plan.promo_starts_at = target_promo_starts
-        plan.promo_ends_at = target_promo_ends
-
-        # Check effective pre-code price against approved cost price.
-        new_effective = pricing.effective_price(plan, at=ref)
-        if new_effective < new_cost_price and not confirm_loss:
-            raise ApprovalValidationError(
-                "loss_confirmation_required",
-                # Without a discount running, the price in the box is the one to correct.
-                (
-                    gettext(
-                        "قیمت فروش کمتر از قیمت تأمین است. قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر"
-                        " می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
-                    )
-                    if new_effective == new_sale_price
-                    else gettext(
-                        "قیمت فعلی مشتری (پیش از کد تخفیف) کمتر از قیمت تأمین است. "
-                        "تخفیف را اصلاح یا حذف کنید، یا گزینه‌ی تأیید فروش زیر قیمت تأمین را بزنید."
-                    )
-                ),
+            message = gettext(
+                "قیمت با تخفیف کمتر از قیمت تأمین (%(cost)s) است. تخفیف را اصلاح یا حذف کنید، یا اگر"
+                " عمداً با ضرر می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
             )
-        # The pages and the alerts count with a supplier's estimate, and this save marks the open
-        # alerts as seen: neither a lower cost written here nor a cheaper backup may hide a loss.
-        counted_display = supplier_feed.format_estimate_toman(counted_cost)
-        is_of_another = costliest.link.pk != link.pk
-        if is_of_another:
-            counted_display = formatting.panel_join(
-                (f"\u2068{costliest.supplier.label}\u2069", counted_display)
-            )
-        if new_effective < counted_cost and not confirm_loss:
-            raise ApprovalValidationError(
-                "loss_confirmation_required",
-                (
-                    gettext(
-                        "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت را بیشتر کنید، یا"
-                        " اگر با همین قیمت می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
-                    )
-                    if is_of_another
-                    else gettext(
-                        "مشتری کمتر از قیمت تأمین امروز (%(cost)s) می‌پردازد. قیمت تأمینی را که نوشته‌اید"
-                        " دوباره ببینید و اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
-                    )
-                )
-                % {"cost": counted_display},
-            )
-        # A discount that starts later is not in the price of this moment.
-        if new_cost_price > counted_cost:
-            counted_display = supplier_feed.format_estimate_toman(int(new_cost_price))
-        if (
-            promo_action == "update"
-            and target_promo is not None
-            and target_promo < max(new_cost_price, counted_cost)
-            and target_promo_starts is not None
-            and target_promo_starts > ref
-            and not confirm_loss
-        ):
-            raise ApprovalValidationError(
-                "loss_confirmation_required",
-                gettext(
-                    "قیمت تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (%(cost)s) است. آن را بیشتر کنید، یا"
-                    " اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
-                )
-                % {"cost": counted_display},
-            )
+        raise ApprovalValidationError("loss_confirmation_required", message % cost)
 
-        plan.price_confirmed_at = ref
-        plan.validate_constraints()
-        Plan.objects.filter(pk=plan.pk).update(
-            cost_price=plan.cost_price,
-            sale_price=plan.sale_price,
-            promo_price=plan.promo_price,
-            promo_starts_at=plan.promo_starts_at,
-            promo_ends_at=plan.promo_ends_at,
-            price_confirmed_at=ref,
-        )
-
-        # Advance link alert baseline and acknowledge resolved price/margin alerts.
-        link.price_baseline_amount = item.price_amount
-        link.price_baseline_currency = item.price_currency
-        link.price_baseline_at = ref
-        link.save(
-            update_fields=[
-                "price_baseline_amount",
-                "price_baseline_currency",
-                "price_baseline_at",
-                "updated_at",
-            ]
-        )
-        SupplierAlert.objects.filter(
-            plan_id=plan.pk,
-            kind__in=[
-                SupplierAlert.Kind.BELOW_COST,
-                SupplierAlert.Kind.PRICE_HIKE,
-                SupplierAlert.Kind.PRICE_DROP,
-            ],
-            acknowledged_at__isnull=True,
-        ).update(acknowledged_at=ref)
-
-        _evaluate_plan_state_locked(
-            plan=plan,
-            links=links,
-            watch_state=watch_state,
-            settings_row=settings_row,
-            now=ref,
-            emit_alerts=False,
-        )
-        _log_price_approval_audit(
-            user=user,
-            plan=plan,
-            product=product,
-            link=link,
-            usdt_rate_toman=current_rate,
-            estimated_cost=estimated_cost,
-            old_cost=old_cost,
-            old_sale=old_sale,
-            old_promo=old_promo,
-            promo_action=promo_action,
-            confirm_loss=confirm_loss,
-        )
-        return ApprovalResult(
-            plan=plan,
-            old_cost_price=old_cost,
-            old_sale_price=old_sale,
-            old_promo_price=old_promo,
-            estimated_cost=estimated_cost,
-        )
+    plan.price_confirmed_at = now
+    plan.validate_constraints()
+    plan.save(
+        update_fields=[
+            "sale_price",
+            "promo_price",
+            "promo_starts_at",
+            "promo_ends_at",
+            "price_confirmed_at",
+        ]
+    )
+    state.accepted_cost = plan.cost_price if at_a_loss else None
+    state.save(update_fields=["accepted_cost", "updated_at"])
+    SupplierAlert.objects.filter(
+        plan=plan,
+        kind__in=[SupplierAlert.Kind.PRICE_HIKE, SupplierAlert.Kind.PRICE_DROP],
+        acknowledged_at__isnull=True,
+    ).update(acknowledged_at=now)
+    if links:
+        _settle_plan(plan, state, links, now=now)
+    _log_price_change(
+        user=user, plan=plan, old_sale=old_sale, old_promo=old_promo, accepted_loss=at_a_loss
+    )
+    return plan
 
 
 def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[SupplierRefreshJob]:
-    """Queue scheduled refreshes ONLY for due configured suppliers backing monitored Plans."""
+    """Queue a refresh of every supplier with a linked plan whose last one is an interval ago.
+
+    Drafts count too: a product goes on sale with the cost its supplier has on that day.
+    """
     ref = now or timezone.now()
-    settings_row = SupplierSettings.objects.filter(id=1).first()
-    if settings_row is None or not settings_row.watch_enabled:
-        return []
-
-    connections = supplier_feed.configured_connections()
-    if not connections:
-        return []
-
-    linked_supplier_keys = list(
-        PlanSupplierLink.objects.filter(
-            plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE],
-            supplier_item__supplier__key__in=connections.keys(),
-        )
-        .values_list("supplier_item__supplier__key", flat=True)
-        .distinct()
-    )
-    if not linked_supplier_keys:
-        return []
-
-    interval = timedelta(minutes=settings_row.watch_interval_minutes)
+    settings_row = _settings_row()
+    interval = settings_row.watch_interval_minutes
+    linked = PlanSupplierLink.objects.values_list("supplier_item__supplier_id")
     snapshots = list(
-        SupplierSnapshot.objects.filter(key__in=linked_supplier_keys).order_by(
-            F("last_attempted_at").asc(nulls_first=True), "sort_order", "id"
-        )
+        SupplierSnapshot.objects.defer("items", "avatar_data")
+        .filter(pk__in=linked, key__in=supplier_feed.configured_connections())
+        .order_by(F("last_attempted_at").asc(nulls_first=True), "sort_order", "id")
     )
-    max_per_tick = max(1, int(getattr(settings, "SUPPLIER_WORKER_THREADS", 2)))
+    # Enough a minute for all of them to have their turn within one interval.
+    most = max(
+        int(getattr(settings, "SUPPLIER_WORKER_THREADS", 2)),
+        math.ceil(len(snapshots) / interval) + 1,
+    )
     batch_id = uuid.uuid4().hex
     queued: list[SupplierRefreshJob] = []
-
     for snap in snapshots:
-        if len(queued) >= max_per_tick:
+        if len(queued) >= most:
             break
         if snap.retry_after_until is not None and snap.retry_after_until > ref:
             continue
         if supplier_feed._has_active_claim(snap, ref):
             continue
-        if snap.last_attempted_at is not None and (ref - snap.last_attempted_at) < interval:
+        if snap.last_attempted_at is not None and (
+            ref - snap.last_attempted_at < timedelta(minutes=interval)
+        ):
             continue
         try:
             job = supplier_feed.enqueue_supplier_refresh(
@@ -2629,85 +2214,17 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
         except supplier_feed.SupplierFeedError:
             continue
         queued.append(job)
-
     return queued
 
 
 def evaluate_periodic_watch_conditions(*, now: datetime | None = None) -> int:
-    """Detect promo boundary crossings and stale feeds even without a supplier refresh."""
-    ref = now or timezone.now()
-    created = 0
-
-    monitored_plan_ids = list(
-        PlanSupplierLink.objects.filter(
-            plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE]
-        )
-        .values_list("plan_id", flat=True)
-        .distinct()
-    )
-    if not monitored_plan_ids:
-        return 0
-
+    """Settle every linked plan for what moves without a refresh: a discount that starts or ends,
+    an order that is placed, paid for or cancelled, a supplier silent for too long."""
     with transaction.atomic():
-        settings_row = supplier_feed._get_or_create_locked_settings()
-        supplier_ids = sorted(
-            set(
-                PlanSupplierLink.objects.filter(plan_id__in=monitored_plan_ids).values_list(
-                    "supplier_item__supplier_id", flat=True
-                )
-            )
+        return _lock_and_settle_plans(
+            set(PlanSupplierLink.objects.values_list("plan_id", flat=True)),
+            now=now or timezone.now(),
         )
-        locked_suppliers = list(
-            SupplierSnapshot.objects.select_for_update(no_key=True)
-            .filter(pk__in=supplier_ids)
-            .order_by("pk")
-        )
-        stale_window = watch_stale_after(settings_row.watch_interval_minutes)
-
-        # Stale-feed alerts fire only when watch is active (aging is expected while paused).
-        if settings_row.watch_enabled:
-            for sup in locked_suppliers:
-                if (
-                    sup.fetched_at is not None
-                    and not sup.last_error_code
-                    and (ref - sup.fetched_at) > stale_window
-                    and sup.stale_alerted_for_fetched_at != sup.fetched_at
-                ):
-                    sup.stale_alerted_for_fetched_at = sup.fetched_at
-                    sup.save(update_fields=["stale_alerted_for_fetched_at"])
-                    age_min = int((ref - sup.fetched_at).total_seconds() // 60)
-                    title = f"قدیمی‌شدن فهرست تأمین‌کننده: {sup.label}"
-                    body = _format_alert_body(
-                        headline=title,
-                        lines=[
-                            f"آخرین دریافت موفق {formatting.to_persian_digits(age_min)} دقیقه پیش بوده است.",
-                            "تا دریافت فهرست جدید، وضعیت پیشنهادهای این تأمین‌کننده نامشخص است.",
-                        ],
-                        panel_url=_watch_overview_url(),
-                    )
-                    created += (
-                        _record_alert(
-                            dedupe_key=f"supplier:{sup.pk}:stale:{int(sup.fetched_at.timestamp())}",
-                            kind=SupplierAlert.Kind.SUPPLIER_STALE,
-                            severity=SupplierAlert.Severity.URGENT,
-                            silent=False,
-                            supplier=sup,
-                            title=title,
-                            body_html=body,
-                            now=ref,
-                        )
-                        is not None
-                    )
-
-        # Evaluate promo boundaries and Plan state under the shared Pause rule.
-        created += _lock_and_evaluate_plans(
-            monitored_plan_ids,
-            settings_row=settings_row,
-            now=ref,
-            emit_alerts=True,
-        )
-
-    return created
 
 
 def reconcile_stalled_alerts(*, now: datetime | None = None) -> int:
@@ -2788,7 +2305,12 @@ def deliver_due_supplier_alerts(
                 row.last_error = "telegram_not_configured"
                 row.save(update_fields=["status", "next_attempt_at", "last_error"])
                 continue
-            if row.retry_attempts >= ALERT_MAX_AUTO_ATTEMPTS:
+            is_answered = row.acknowledged_at is not None and row.acknowledged_at > row.created_at
+            if row.retry_attempts >= ALERT_MAX_AUTO_ATTEMPTS or (
+                # "The sale has stopped" must not arrive after "the sale is on again".
+                row.retry_attempts
+                and is_answered
+            ):
                 row.status = SupplierAlert.Status.FAILED
                 row.next_attempt_at = None
                 row.save(update_fields=["status", "next_attempt_at"])

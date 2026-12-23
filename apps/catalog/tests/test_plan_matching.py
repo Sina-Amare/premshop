@@ -71,9 +71,30 @@ def test_an_offers_length_is_read_from_its_name(name: str, days: int | None) -> 
     assert plan_matching.offer_duration_days(SupplierItem(name=name)) == days
 
 
-def test_the_suppliers_own_length_wins_over_the_name() -> None:
-    item = SupplierItem(name="Netflix 1 Month", duration_days=90)
-    assert plan_matching.offer_duration_days(item) == 90
+@pytest.mark.parametrize(
+    ("values", "step"),
+    [
+        ({"duration_days": 28}, "month"),
+        ({"duration_days": 7}, "under_month"),
+        ({"duration_label": "3 months"}, "months_3"),
+        ({"name": "Resend Pro 12m"}, "year"),
+        ({"name": "SurfShark 2-month slot"}, "other"),
+        ({"name": "Notion Plus 2 years (1-year warranty)"}, "over_year"),
+        ({"duration_label": "Lifetime"}, "over_year"),
+        # Neither a warranty, nor credits, nor a range is a length.
+        ({"name": "Office Permanent with 2-year warranty"}, "unknown"),
+        ({"name": "API 200M Tokens"}, "unknown"),
+        ({"duration_label": "6-7 days"}, "unknown"),
+    ],
+)
+def test_the_length_filter_puts_an_offer_in_one_step(values: dict[str, Any], step: str) -> None:
+    assert plan_matching.length_step(SupplierItem(**values)) == step
+
+
+def test_the_length_in_the_name_wins_over_the_suppliers_own_field() -> None:
+    # Where the two disagree, the field counted something else: here the tokens, as months.
+    item = SupplierItem(name="Codex API, 500M tokens, 14 days", duration_days=15_000)
+    assert plan_matching.offer_duration_days(item) == 14
 
 
 def suggested(offer: SupplierItem, **asked: Any) -> list[str]:
