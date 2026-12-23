@@ -12,9 +12,9 @@ pick up where one left off, and the rest of the twenty open in place.
 {% if admin_log %}
 <section id="content-related" class="home-section" aria-labelledby="recent-actions-title">
   <h2 id="recent-actions-title">{% trans "Recent actions" %}</h2>
-  <div id="recent-actions-module">
+  <div id="recent-actions-module" class="panel-box panel-box--rows">
     <ul class="home-list recent-list">{% for entry in admin_log|slice:":5" %}{% include "unfold/helpers/history_entry.html" %}{% endfor %}</ul>
-    {% if admin_log|length > 5 %}<details class="panel-fold">
+    {% if admin_log|length > 5 %}<details class="panel-fold recent-fold">
       <summary>{% translate "کارهای قدیمی‌تر" %}</summary>
       <ul class="home-list recent-list">{% for entry in admin_log|slice:"5:" %}{% include "unfold/helpers/history_entry.html" %}{% endfor %}</ul>
     </details>{% endif %}

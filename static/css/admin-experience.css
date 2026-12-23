@@ -10,7 +10,8 @@ html body :is(.errorlist,.errorlist *,.errornote){color:var(--panel-danger)}
 /* The room of a scroll bar stays kept where a scroll bar takes room (Windows): the page does not
    jump sideways when the menu holds it still, or between a short page and a long one. The bars and
    the browser's own controls follow the theme; a white bar stood beside the guide in the dark. The
-   kept room takes the page's own ground, or it stands as a pale strip beside the menu. */
+   kept room has the colour of what it stands beside, or it is a strip of its own down the window:
+   the page's ground, and the menu's surface while a menu on that side is open. */
 html{background:var(--panel-surface);scrollbar-gutter:stable;scrollbar-color:#8490a0 transparent}
 html.dark{color-scheme:dark;scrollbar-color:#69778d transparent}
 body *{scrollbar-width:thin}
@@ -18,9 +19,13 @@ body{background:var(--panel-soft);color:var(--panel-ink)}
 /* The menu, the header and the bar at the bottom are one frame. The page has a ground of its own:
    on it stand the headings, and under each heading a surface with what belongs to it. When all of
    it was one colour, nothing said where a page or a part of it began. */
-html body #main{background:var(--panel-ground)}
+html:has(#main),html body #main{background:var(--panel-ground)}
+@media(min-width:1280px){html[dir=rtl]:has(.xl\:relative:not([style*="display: none"]) #nav-sidebar){background:var(--panel-surface)}}
 .panel-box,.work-list,.setup-list,.home-links,.home-facts,.home-list,.figure-list,.guide-list{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
-.panel-box{min-inline-size:0;padding:20px}
+/* --box-pad: from the frame of a surface to what stands in it, and to the text of its rows. */
+:root{--box-pad:20px}
+@media(max-width:767px){:root{--box-pad:16px}}
+.panel-box{min-inline-size:0;padding:var(--box-pad)}
 /* One field for every page: its edge, corner, ground and ink. `:where` keeps it light, so that a page
    can still say more about a field of its own. */
 html body :where(input:not([type=checkbox],[type=radio],[type=hidden],[type=color],[type=file],[type=submit],[type=button]),textarea,select){border-color:var(--panel-field-line);border-radius:8px;background-color:var(--panel-surface);color:var(--panel-ink);font-weight:400;transition:background-color 140ms}
@@ -62,7 +67,7 @@ html body .text-red-600{color:var(--panel-danger)}
 [role=button]:focus:not(:focus-visible){outline:none}
 :where(a:focus-visible){border-radius:4px}
 /* The box around these cuts what stands outside them, so their ring is drawn inside. */
-html body :is(#site-name a,#user-links :is(a,button),.panel-user-toggle,.report-table a,.figure-list a,.order-queue-tabs a):focus-visible{outline-offset:-2px}
+html body :is(#site-name a,#user-links :is(a,button),.panel-user-toggle,.report-table a,.figure-list a,.order-queue-tabs a,.offer-list__all):focus-visible{outline-offset:-2px}
 /* A link in a sentence is underlined, and its line grows under the pointer; one that stands alone
    gets its line there. */
 html body a{text-decoration:none;text-underline-offset:4px}
@@ -246,8 +251,8 @@ html body .order-payment-form fieldset{background:transparent;border-radius:0}
    heading and a plain list. The columns follow the room that the menu leaves, not the window: the
    frequent jobs and the numbers stand beside the work from 56rem on, and from 84rem the setup too.
    What is listed under them keeps to the same columns. */
-.panel-home{container-type:inline-size}
-.panel-home__grid,.panel-home__side,.panel-home__more{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-items:start;min-inline-size:0}
+.panel-home{--box-pad:16px;container-type:inline-size}
+.panel-home__grid,.panel-home__side,.panel-home__more{display:grid;grid-template-columns:minmax(0,1fr);gap:40px 32px;align-items:start;min-inline-size:0}
 .panel-home__more:not(:has(>*)){display:none}
 @container(min-width:40rem){:is(.panel-home__side,.panel-home__more):has(>:nth-child(2)){grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(min-width:56rem){
@@ -265,7 +270,7 @@ html body .order-payment-form fieldset{background:transparent;border-radius:0}
 }
 .home-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-inline-size:0}
 .home-section h2{margin:0;font:600 17px/1.7 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
-.work-empty{margin:0;padding:16px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);color:var(--panel-text);line-height:1.8}
+.work-empty{margin:0;padding:16px var(--box-pad);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);color:var(--panel-text);line-height:1.8}
 .work-list,.setup-list{margin:0;padding:0;list-style:none;overflow:clip}
 :is(.work-list,.setup-list)>li+li{border-block-start:1px solid var(--panel-line)}
 /* The counts, the sentences and the actions are three columns of the whole list. */
@@ -481,7 +486,7 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 /* The report, the bank check, the holiday and the message status: sections one under another. */
 html body .panel-list-note>a:only-child{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
 /* The guide: three tables of one form. The subject, what is said of it, and where to go. */
-.guide-page{max-inline-size:68rem}
+.guide-page{max-inline-size:70rem}
 .guide-index{display:flex;flex-wrap:wrap;gap:4px 24px;margin-block-end:24px;font-size:14px}
 .guide-index a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
 .guide-group{margin:24px 0 8px;color:var(--panel-text);font-size:13px;font-weight:600}
@@ -503,12 +508,11 @@ html:not([dir="rtl"]) .guide-steps li::before{content:counter(step)}
   .guide-steps li{grid-template-columns:1.25rem minmax(0,1fr)}
   .guide-steps li>a{grid-column:2}
 }
-.report-page{display:grid;grid-template-columns:minmax(0,1fr);gap:40px}
+.report-page{--box-pad:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:40px}
 /* The gap of the grid is the distance here, so the sections bring none of their own. */
 .report-page section.panel-section.panel-section{margin:0}
 .report-page section{min-inline-size:0}
 .report-page section>:last-child{margin-block-end:0}
-.report-page .panel-box:not(.panel-box--rows){padding:16px}
 /* A count or a state belongs to the name before it. */
 .report-page .panel-section__head{justify-content:flex-start;align-items:baseline;column-gap:12px}
 .report-page .panel-section__head>.panel-pill{margin-block:-4px}
@@ -565,6 +569,8 @@ html body .status-section__all{color:var(--panel-accent);font-size:13px;font-wei
 .status-reading strong{color:var(--panel-ink);font-weight:500}
 .status-reading__waits{display:inline-flex;align-items:center;min-block-size:44px;font-size:13px}
 .panel-box--rows>.status-fold{padding-block:4px}
+.panel-box--rows>.recent-fold{padding-block:0}
+.recent-fold>.recent-list{margin-inline:calc(var(--box-pad)*-1);border-width:1px 0 0;border-radius:0}
 .status-fold>.report-scroll{margin:4px -16px -4px;border-width:1px 0 0;border-radius:0}
 .status-fold>.report-scroll+.report-note{margin-block:16px 8px}
 .status-fold .status-subhead{margin:0;color:inherit;font:inherit}
@@ -758,10 +764,10 @@ html body :is(.order-now,.review-detail,.supplier-title-row,.plan-facts__name,.o
 /* A surface whose parts follow each other: rows, figures, a table, a note, a fold. None of them has
    a frame or a margin of its own, and the line between two goes from edge to edge. */
 .panel-box--rows{padding:0;overflow:clip}
-.panel-box--rows>:where(:not(.sr-only)){max-inline-size:none;margin:0;padding:12px var(--box-pad,16px);border:0;border-radius:0}
+.panel-box--rows>:where(:not(.sr-only)){max-inline-size:none;margin:0;padding:12px var(--box-pad);border:0;border-radius:0}
 .panel-box--rows>:where(:not(.sr-only)~:not(.sr-only)){border-block-start:1px solid var(--panel-line)}
 .panel-box--rows>:is(dl,ol,ul,.report-scroll){padding:0}
-.panel-box--rows:not(:has(>*)){padding:12px var(--box-pad,16px)}
+.panel-box--rows:not(:has(>*)){padding:12px var(--box-pad)}
 
 /* The way back, the first line of a page that was opened from another one:
    <p class="panel-back"><a href="…">بازگشت به …</a></p> (templates/admin/includes/way_back.html). */

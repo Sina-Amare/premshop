@@ -107,10 +107,9 @@ body.model-order.change-list #changelist{container:orders/inline-size}
 }
 
 /* One order. Its parts read the page's own width too: one column first, then what fits beside. */
-.order-page{--box-pad:20px;container:order/inline-size;display:grid;gap:40px;color:var(--panel-ink)}
+.order-page{container:order/inline-size;display:grid;gap:40px;color:var(--panel-ink)}
 /* The gap of the grid is the distance here, so the sections bring none of their own. */
 .order-page .panel-section{margin:0}
-.order-page .panel-box:not(.panel-box--rows){padding:var(--box-pad)}
 .order-page__ways{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 24px;margin-block-end:-32px}
 html body .order-page__ways a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent);font-size:13px;font-weight:500}
 html body .order-page__ways a:hover{text-decoration:underline;text-underline-offset:4px}
@@ -242,7 +241,6 @@ html body .order-work .delivery-sources__offer>a:not(.order-input-action):hover{
 .order-now>.order-product+.order-actions{margin-block-start:20px}
 html body .order-now__text a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
 
-@media(max-width:767px){.order-page{--box-pad:16px}}
 @container order (max-width:39.99rem){
   .order-now h2{font-size:18px}
   .order-product{grid-template-columns:minmax(0,1fr)}
@@ -331,7 +329,7 @@ html body .code-uses td a{color:var(--panel-accent)}
 
 /* An account: its last orders above the form, as wide as the form, so the lines end together.
    The date of an order stands where the values of the facts below it do. */
-.account-orders{--box-pad:20px;max-inline-size:45rem;margin-block-end:40px}
+.account-orders{max-inline-size:45rem;margin-block-end:40px}
 .account-orders ul{display:grid;grid-template-columns:12rem auto minmax(0,1fr) auto;column-gap:24px;list-style:none}
 .account-orders li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline;padding:4px var(--box-pad);font-size:14px;color:var(--panel-text)}
 .account-orders li+li{border-block-start:1px solid var(--panel-line)}
@@ -340,9 +338,12 @@ html body .code-uses td a{color:var(--panel-accent)}
 .account-orders li>:nth-child(3){display:flex;flex-wrap:wrap;gap:4px 8px}
 .account-orders .panel-box>p{padding-block:4px}
 /* What the page only tells: a name and its value on one line. */
+/* Their rows run from edge to edge, like the rows of every other surface. */
+.model-user .panel-box:has(.readonly){padding-block-end:0}
+.model-user .section-access .panel-box:has(.readonly){padding-block-start:0}
 .model-user .form-rows:has(.readonly){row-gap:0}
 .model-user .field-row:has(input:not([type=checkbox])){margin-block-end:12px}
-.model-user .field-line:has(.readonly){grid-template:auto/12rem minmax(0,1fr);align-items:baseline;gap:0 24px;padding-block:10px}
+.model-user .field-line:has(.readonly){grid-template:auto/12rem minmax(0,1fr);align-items:baseline;gap:0 24px;margin-inline:calc(var(--box-pad)*-1);padding:10px var(--box-pad)}
 .model-user .field-row+.field-row>.field-line:has(.readonly){border-block-start:1px solid var(--panel-line)}
 .model-user .field-line:has(.readonly) .field-line__head{align-self:auto;min-block-size:0;margin:0}
 html body.model-user .field-line:has(.readonly) label{color:var(--panel-text);font-weight:400}
