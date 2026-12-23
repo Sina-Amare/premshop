@@ -1,7 +1,6 @@
 {% load i18n static unfold %}
 {% comment %}
-Unfold's end of the header, with the guide after the page's own links: on every page, open at the
-entry of the page it was asked from.
+Unfold's end of the header, with the guide after the page's own links, at one place on every page.
 {% endcomment %}
 <div class="flex flex-row gap-3 items-center ml-auto">
     {% if environment %}
@@ -14,6 +13,6 @@ entry of the page it was asked from.
         {{ nav_global_side }}
     {% endif %}
     {% if not is_popup and request.resolver_match.url_name != "guide" %}
-        <a class="panel-help" href="{% url "admin:guide" %}{% if request.panel_sidebar_item %}#{{ request.panel_sidebar_item.guide }}{% endif %}"><span class="material-symbols-outlined" aria-hidden="true">help</span><span class="panel-help__text">{% translate "راهنما" %}</span></a>
+        <a class="panel-help" href="{% url "admin:guide" %}"><span class="material-symbols-outlined" aria-hidden="true">help</span><span class="panel-help__text">{% translate "راهنما" %}</span></a>
     {% endif %}
 </div>

@@ -30,7 +30,7 @@ its subject at the start of the line, what is said of it beside it, and where to
   <h3 class="guide-group">{{ group.title }}</h3>
   <dl class="guide-list">
     {% for page in group.pages %}
-    <div id="{{ page.anchor }}">
+    <div>
       <dt><a href="{{ page.link }}">{{ page.title }}</a></dt>
       <dd>{{ page.about }}{% if page.jobs %}<ul class="guide-jobs">{% for job in page.jobs %}<li><a href="{{ job.url }}">{{ job.label }}</a></li>{% endfor %}</ul>{% endif %}</dd>
     </div>

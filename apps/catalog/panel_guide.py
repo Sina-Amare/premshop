@@ -13,15 +13,18 @@ from django.contrib import admin
 from django.http import HttpRequest
 from django.template.response import TemplateResponse
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from apps.catalog.dashboard import panel_jobs
-from apps.core.admin_site import guide_anchor
 
-# What to do, and the job that opens the page for it. A step this account may not do is left
-# out, and so is a way whose first step it may not do.
-WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
+ORDER_WORK = ("orders.change_order", "orders.change_orderitem")
+# A way, the rights its work needs, and its steps: what to do, and the job that opens the page for
+# it. A step whose job this account may not do is left out, and so is a way that begins with one.
+# What a step quotes in «» is a label on the page it speaks of (test_panel_guide.py).
+WAYS: tuple[tuple[Any, tuple[str, ...], tuple[tuple[Any, str], ...]], ...] = (
     (
         _("محصول جدید، از ساخت تا فروش"),
+        (),
         (
             (
                 _("محصول را اضافه کنید. تا منتشر نشود، مشتری آن را نمی‌بیند."),
@@ -35,8 +38,11 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
                 "",
             ),
             (
-                _("برای هر پلن تأمین‌کننده انتخاب کنید تا سود آن حساب شود."),
-                "offers",
+                _(
+                    "محصول را ذخیره کنید و زیر هر پلن «انتخاب تأمین‌کننده» را بزنید. بعد از اتصال،"
+                    " «تأیید هم‌خوانی مشخصات» را هم بزنید تا سود پلن حساب شود."
+                ),
+                "unlinked",
             ),
             (
                 _(
@@ -49,6 +55,7 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
     ),
     (
         _("سفارش، از پرداخت تا تحویل"),
+        ORDER_WORK,
         (
             (
                 _("سفارش پرداخت‌شده به صف تحویل می‌آید. هر چه مهلتش نزدیک‌تر باشد، بالاتر است."),
@@ -67,8 +74,8 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
             ),
             (
                 _(
-                    "اگر اطلاعاتی از مشتری لازم است و نرسیده، سفارش در این فهرست می‌ماند و مهلت تحویل آن"
-                    " نمی‌گذرد."
+                    "اگر اطلاعات مشتری کم یا اشتباه است، از «کارهای دیگر این محصول»، «درخواست"
+                    " اطلاعات از مشتری» را بزنید. تا رسیدن اطلاعات، مهلت تحویل متوقف می‌ماند."
                 ),
                 "waiting",
             ),
@@ -76,6 +83,7 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
     ),
     (
         _("تعویض یا بازپرداخت"),
+        ORDER_WORK,
         (
             (
                 _("شناسه‌ی پشتیبانی را از مشتری بگیرید و سفارشش را پیدا کنید."),
@@ -83,8 +91,8 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
             ),
             (
                 _(
-                    "در صفحه‌ی سفارش، «کارهای دیگر این محصول» را باز کنید و درخواست تعویض را با"
-                    " دلیلش ثبت کنید."
+                    "در صفحه‌ی سفارش، کنار همان محصول «درخواست تعویض» را بزنید و آن را با دلیلش"
+                    " ثبت کنید."
                 ),
                 "",
             ),
@@ -94,8 +102,8 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
             ),
             (
                 _(
-                    "اگر پول باید برگردد، خرید همان محصول را لغو کنید. بعد از واریز، شماره‌ی"
-                    " پیگیری بانک را ثبت کنید."
+                    "اگر پول باید برگردد، از «کارهای دیگر این محصول»، «لغو و بازپرداخت» را بزنید."
+                    " بعد از واریز، شماره‌ی پیگیری بانک را ثبت کنید."
                 ),
                 "refunds",
             ),
@@ -103,9 +111,13 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
     ),
     (
         _("وقتی قیمت تأمین‌کننده عوض می‌شود"),
+        (),
         (
             (
-                _("پلن‌هایی را ببینید که سود یا موجودی‌شان مشکل پیدا کرده است."),
+                _(
+                    "پلن‌هایی که ضرر می‌دهند یا تأمین‌کننده‌شان مشکل دارد، در «نیازمند بررسی» هستند."
+                    " گران یا ارزان شدن بقیه را در «هشدارها»، پایین همان صفحه، ببینید."
+                ),
                 "problems",
             ),
             (
@@ -114,8 +126,8 @@ WAYS: tuple[tuple[Any, tuple[tuple[Any, str], ...]], ...] = (
             ),
             (
                 _(
-                    "قیمت جدید را در بخش «ثبت قیمت پلن» ثبت کنید. قیمت فروش سایت هیچ‌وقت خودکار"
-                    " عوض نمی‌شود."
+                    "قیمت جدید را در بخش «ثبت قیمت پلن» ثبت کنید. با تغییر قیمت تأمین‌کننده، قیمت"
+                    " فروش سایت خودکار عوض نمی‌شود."
                 ),
                 "",
             ),
@@ -135,8 +147,8 @@ WORDS: tuple[tuple[bool, Any, Any], ...] = (
         False,
         _("مهلت تحویل"),
         _(
-            "زمانی که محصول باید تا آن تحویل شود. در تعطیلی فروشگاه و تا وقتی منتظر اطلاعات مشتری"
-            " هستید، نمی‌گذرد."
+            "تا این زمان باید محصول را تحویل بدهید. در تعطیلی فروشگاه و تا وقتی منتظر اطلاعات مشتری"
+            " هستید، متوقف می‌ماند."
         ),
     ),
     (
@@ -152,19 +164,26 @@ WORDS: tuple[tuple[bool, Any, Any], ...] = (
         True,
         _("اتصال"),
         _(
-            "وصل بودن یک پیشنهاد به یک پلن. هر پلن یک تأمین‌کننده‌ی اصلی دارد و می‌تواند جایگزین هم"
+            "وصل بودن یک پیشنهاد به یک پلن. هر پلن می‌تواند یک تأمین‌کننده‌ی اصلی و چند جایگزین"
             " داشته باشد."
         ),
     ),
     (
         True,
         _("برآورد"),
-        _("قیمت امروز یک پیشنهاد به تومان. با تغییر نرخ تتر یا قیمت تأمین‌کننده عوض می‌شود."),
+        _(
+            "حساب تقریبی سود یا قیمت تأمین با قیمت امروز تأمین‌کننده و نرخ تتر. تا اتصال را تأیید"
+            " نکنید، سود پلن فقط برآورد است."
+        ),
     ),
     (
         True,
-        _("قیمت تأمین"),
-        _("هزینه‌ی خرید پلن که خودتان ثبت کرده‌اید. تا دوباره ثبت نکنید، عوض نمی‌شود."),
+        # The label of the plan's own field adds «(تومان)» to the bare word.
+        pgettext_lazy("word", "قیمت تأمین"),
+        _(
+            "پولی که برای خرید هر عدد از پلن می‌دهید. در «تأمین و سود پلن‌ها» با قیمت امروز حساب"
+            " می‌شود، ولی عددی که در فرم پلن ثبت کرده‌اید تا خودتان عوضش نکنید همان می‌ماند."
+        ),
     ),
     (
         True,
@@ -187,8 +206,8 @@ def panel_guide_view(request: HttpRequest) -> TemplateResponse:
                 if not key or key in by_key
             ],
         }
-        for title, steps in WAYS
-        if steps[0][1] in by_key
+        for title, rights, steps in WAYS
+        if steps[0][1] in by_key and request.user.has_perms(rights)
     ]
     groups = [
         {
@@ -198,7 +217,6 @@ def panel_guide_view(request: HttpRequest) -> TemplateResponse:
                     "title": item["title"],
                     "about": item["about"],
                     "link": str(item["link"]),
-                    "anchor": guide_anchor(item["link"]),
                     "jobs": [
                         job
                         for job in jobs

@@ -489,7 +489,6 @@ h2+.guide-group{margin-block-start:0}
 .guide-list{margin:0;overflow:clip}
 .guide-list>div{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr);gap:4px 24px;padding:14px 20px;border-block-start:1px solid var(--panel-line);font-size:14px;line-height:1.9;scroll-margin-block-start:24px}
 .guide-list>div:first-child{border-block-start:0}
-.guide-list>div:target{background:var(--panel-active-bg)}
 .guide-list dt{color:var(--panel-ink);font-weight:600}
 .guide-list dd{margin:0;color:var(--panel-text)}
 .guide-list a{color:var(--panel-accent)}

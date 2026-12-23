@@ -23,7 +23,7 @@
     </nav>
 
     {% if tab_key == "missing" and missing_count %}
-      <p class="supply-lead">{% translate "تا برای پلن تأمین‌کننده انتخاب نکنید، قیمت تأمین و سود آن حساب نمی‌شود." %}</p>
+      <p class="supply-lead">{% translate "تا برای پلن تأمین‌کننده انتخاب نکنید، سود آن با قیمت امروز حساب نمی‌شود." %}</p>
     {% endif %}
 
     {% if plan_rows or unsupplied_groups or narrowed %}
@@ -87,7 +87,7 @@
       <div class="supply-empty">
         {% if narrowed %}
           <h3>{% translate "پلنی پیدا نکردیم" %}</h3>
-          <p>{% if q %}{% translate "نام کوتاه‌تر یا انگلیسی محصول را هم امتحان کنید." %}{% else %}{% translate "فیلترها را تغییر دهید یا پاک کنید." %}{% endif %}</p>
+          <p>{% if q %}{% translate "فقط همین بخش جستجو شد. بخش دیگری را از بالای فهرست باز کنید؛ جستجویتان می‌ماند." %}{% else %}{% translate "فیلترها را تغییر دهید یا پاک کنید." %}{% endif %}</p>
           <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن جستجو و فیلترها" %}</a>
         {% elif tab_key == "missing" %}
           <h3>{% translate "همه‌ی پلن‌ها تأمین‌کننده دارد" %}</h3>

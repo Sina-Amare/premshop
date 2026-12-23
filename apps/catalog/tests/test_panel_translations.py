@@ -57,6 +57,7 @@ PANEL_CODE = [
     "apps/catalog/placements.py",
     "apps/catalog/promise_history.py",
     "apps/catalog/dashboard.py",
+    "apps/catalog/panel_guide.py",
     "apps/accounts/admin.py",
     "apps/accounts/models.py",
     "apps/accounts/validators.py",

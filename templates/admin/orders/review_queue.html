@@ -6,7 +6,7 @@
   {% for tab in tabs %}<a href="?status={{ tab.value }}"{% if tab.value == status %} aria-current="page"{% endif %}{% if not tab.count %} data-empty{% endif %}>{{ tab.label }} <span>{{ tab.count|panel_digits }}</span></a>{% endfor %}
 </nav>
 {% if rows %}
-  <p class="review-lead">{% if not can_moderate %}{% translate "شما اجازه‌ی انتشار یا پنهان کردن نظر را ندارید." %} {% endif %}{% if status == "pending" %}{% translate "قدیمی‌ترین نظر بالای فهرست است. نظر پس از انتشار در صفحه‌ی محصول دیده می‌شود." %}{% elif status == "published" %}{% translate "این نظرها در صفحه‌ی محصول دیده می‌شود. جدیدترین بالای فهرست است." %}{% else %}{% translate "این نظرها در فروشگاه دیده نمی‌شود و دوباره منتشر نمی‌شود." %}{% endif %}</p>
+  <p class="review-lead">{% if not can_moderate %}{% translate "شما اجازه‌ی انتشار یا پنهان کردن نظر را ندارید." %} {% endif %}{% if status == "pending" %}{% translate "قدیمی‌ترین نظر بالای فهرست است." %}{% elif status == "published" %}{% translate "این نظرها در صفحه‌ی محصول دیده می‌شود. جدیدترین بالای فهرست است." %}{% else %}{% translate "این نظرها در فروشگاه دیده نمی‌شود و دوباره منتشر نمی‌شود." %}{% endif %}</p>
   <ul class="review-queue">
     {% for review, return_to in rows %}
       <li id="review-{{ review.pk }}">

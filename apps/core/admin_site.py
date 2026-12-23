@@ -91,11 +91,6 @@ def names(typed: str, text: object) -> bool:
     )
 
 
-def guide_anchor(link: object) -> str:
-    """The id a page of the menu has in the panel's guide."""
-    return str(link).strip("/").replace("/", "-")
-
-
 @dataclass
 class PanelSearchResult(SearchResult):
     is_private: bool = False
@@ -156,7 +151,6 @@ class PanelSite(UnfoldAdminSite):
                 "title": item["title"],
                 "link": str(item["link"]),
                 "about": item["about"],
-                "guide": guide_anchor(item["link"]),
             }
             if item
             else None

@@ -6,7 +6,7 @@
 <section aria-labelledby="reconciliation-title">
   <p class="panel-back"><a href="{% url 'admin:orders_order_report' %}">{% translate "بازگشت به گزارش سفارش‌ها" %}</a></p>
   <h2 id="reconciliation-title" class="sr-only">{% translate "تطبیق یک روز با حساب بانکی" %}</h2>
-  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداخت این صفحه یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
+  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداختی که در این روز واریز شده است، یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
   <div class="reconciliation-choice">
     <form method="get" class="order-payment-form reconciliation-form" novalidate>
       <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>

@@ -421,7 +421,7 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             products,
         ),
         (
-            _opens(request, Product),
+            bool(admin.site.get_model_admin(Product).has_change_permission(request)),
             False,
             "drafts",
             _("تکمیل و انتشار پیش‌نویس‌ها"),
@@ -433,7 +433,7 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             is_owner,
             False,
             "problems",
-            _("پلن‌های با مشکل تأمین یا سود"),
+            _("پلن‌های نیازمند بررسی"),
             f"{watch}?filter=attention",
             watch,
         ),

@@ -2799,9 +2799,6 @@ msgstr "Received, payments: %(count)s"
 msgid "شماره‌ی موبایل"
 msgstr "Mobile number"
 
-msgid "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود."
-msgstr "Enter the identifier the customer sent, or paste their whole message. The order with this identifier is shown here, with its customer and payment."
-
 msgid "شناسه‌ی پشتیبانی"
 msgstr "Support identifier"
 
@@ -2913,9 +2910,6 @@ msgstr "Add a new plan on its product's page, in the Plans section."
 
 msgid "ترتیب دسته‌بندی‌ها را با کشیدن ردیف‌ها عوض کنید و «ذخیره» را بزنید."
 msgstr "Drag the rows to change the order of categories, then press Save."
-
-msgid "صفحه‌های فروشگاه ثابت است و فقط متنشان اینجا ویرایش می‌شود."
-msgstr "The shop's pages are a fixed set; only their text is edited here."
 
 msgid "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی سرور ساخته می‌شوند، نه اینجا."
 msgstr "Signing in to the panel needs a password, and each section has its own permission. Both are set up on the server for now, not here."
@@ -6396,9 +6390,6 @@ msgstr "Back to the reviews"
 msgid "مشتری فقط امتیاز داده و متنی ننوشته است."
 msgstr "The customer only gave a rating and wrote no text."
 
-msgid "قدیمی‌ترین نظر بالای فهرست است. نظر پس از انتشار در صفحه‌ی محصول دیده می‌شود."
-msgstr "The oldest review is at the top. A published review appears on the product page."
-
 msgid "این نظرها در صفحه‌ی محصول دیده می‌شوند. جدیدترین بالای فهرست است."
 msgstr "These reviews appear on the product page. The newest is at the top."
 
@@ -7730,9 +7721,6 @@ msgstr "%(count)s in stock"
 msgid "تأمین‌کننده‌ی جایگزین"
 msgstr "Backup supplier"
 
-msgid "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداخت این صفحه یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود."
-msgstr "Payments and refunds recorded for one day. Compare them with the bank account's statement for that day: every deposit outside the gateway should have a payment here, and every refund on this page a withdrawal from the account. A repeated tracking number is flagged."
-
 msgid "محصولات در صف"
 msgstr "Queued items"
 
@@ -7852,9 +7840,6 @@ msgstr "Last estimate: %(amount)s profit"
 
 msgid "آخرین برآورد: ضرر %(amount)s"
 msgstr "Last estimate: %(amount)s loss"
-
-msgid "این پلن هنوز تأمین‌کننده ندارد و قیمت تأمین و سود آن حساب نمی‌شود. یک پیشنهاد هم‌خوان پیدا کنید و به پلن متصل کنید."
-msgstr "This plan has no supplier yet, so its supply price and profit cannot be calculated. Find a matching offer and link it to the plan."
 
 msgid "با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد."
 msgstr "With an active discount code, this plan may sell at a loss."
@@ -9013,20 +8998,11 @@ msgstr "Every recorded payment with its bank reference. A payment made outside t
 msgid "سفارش مشتری را از روی شناسه‌ای که در تلگرام فرستاده است پیدا می‌کنید."
 msgstr "Find a customer's order from the identifier they sent on Telegram."
 
-msgid "نظر خریدار بعد از تأیید شما روی سایت دیده می‌شود."
-msgstr "A buyer's review is shown on the site after you approve it."
-
 msgid "حساب مشتری‌ها و دسترسی همکارها به پنل."
 msgstr "Customer accounts, and which colleagues can open the panel."
 
-msgid "محصول‌ها را اینجا اضافه، ویرایش و منتشر می‌کنید. قیمت هر محصول در پلن‌های آن است."
-msgstr "Add, edit and publish products here. A product's prices are in its plans."
-
 msgid "قیمت، تخفیف و موجودی هر پلن را اینجا عوض می‌کنید."
 msgstr "Change the price, discount and stock of each plan here."
-
-msgid "منوی فروشگاه از همین دسته‌بندی‌ها ساخته می‌شود."
-msgstr "The shop's menu is built from these categories."
 
 msgid "کدهایی که مشتری هنگام پرداخت وارد می‌کند تا تخفیف بگیرد."
 msgstr "Codes a customer enters at checkout for a discount."
@@ -9040,35 +9016,14 @@ msgstr "See whether each plan's supplier has stock and what a sale earns at toda
 msgid "فهرست قیمت تأمین‌کننده‌ها را از اینجا به‌روز می‌کنید."
 msgstr "Refresh the suppliers' price lists here."
 
-msgid "می‌بینید تأمین‌کننده‌ها چه پیشنهادی را اضافه، حذف، گران یا ارزان کرده‌اند."
-msgstr "See which offers the suppliers added, removed, raised or lowered."
-
-msgid "پیام کوتاه صفحه‌ی اول فروشگاه را با تصویر و لینک می‌سازید."
-msgstr "Make the short message on the shop's first page, with a picture and a link."
-
 msgid "متن قوانین خرید، بازگشت وجه، حریم خصوصی، درباره‌ی ما و تماس را ویرایش می‌کنید."
 msgstr "Edit the text of the terms, refunds, privacy, about and contact pages."
-
-msgid "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را برای مدتی متوقف می‌کنید."
-msgstr "Stop sales for a while when you cannot deliver orders."
-
-msgid "دریافتی، بازپرداخت و سفارش‌های هر دوره را می‌بینید و با حساب بانکی تطبیق می‌دهید."
-msgstr "See the money received, refunds and orders of a period, and match them with the bank account."
 
 msgid "می‌بینید ایمیل، پیامک و کارهای خودکار فروشگاه درست کار می‌کند یا نه."
 msgstr "See whether email, SMS and the shop's automatic work are running."
 
-msgid "پیام‌هایی که برای هر سفارش به مشتری فرستاده شده یا در صف ارسال است."
-msgstr "Messages sent to the customer for each order, or waiting to be sent."
-
 msgid "نتیجه‌ی ارسال هر ایمیل. وقتی مشتری می‌گوید ایمیلی نگرفته است، اینجا را ببینید."
 msgstr "The result of every email sent. Look here when a customer says no email arrived."
-
-msgid "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید کد ورود نگرفته است، اینجا را ببینید."
-msgstr "The result of every SMS sent. Look here when a customer says no sign-in code arrived."
-
-msgid "پلن‌های با مشکل تأمین یا سود"
-msgstr "Plans with a supply or profit problem"
 
 msgid "پلن‌های بدون تأمین‌کننده"
 msgstr "Plans without a supplier"
@@ -9115,9 +9070,6 @@ msgstr "Add the product. Customers cannot see it until it is published."
 msgid "در همان صفحه، در بخش «پلن‌ها و قیمت»، برای هر مدت یا نسخه یک پلن با قیمت فروش خودش بسازید."
 msgstr "On the same page, under “Plans and price”, make a plan with its own sale price for each period or version."
 
-msgid "برای هر پلن تأمین‌کننده انتخاب کنید تا سود آن حساب شود."
-msgstr "Choose a supplier for each plan so its profit is counted."
-
 msgid "در صفحه‌ی محصول نوشته شده برای انتشار چه چیزی کم است. کامل که شد، وضعیت را «منتشرشده» کنید و ذخیره را بزنید."
 msgstr "The product's page says what is still missing. When nothing is, set the status to “Published” and save."
 
@@ -9133,35 +9085,20 @@ msgstr "Open the order. The next step and its button are at the top of the page.
 msgid "محصول را تهیه کنید، «تحویل» را بزنید و اطلاعات تحویل را بنویسید. پیش از ثبت، متنی را که مشتری می‌بیند مرور می‌کنید."
 msgstr "Get the product, press “Deliver” and write the delivery details. You check the text the customer will see before it is recorded."
 
-msgid "اگر اطلاعاتی از مشتری لازم است و نرسیده، سفارش در این فهرست می‌ماند و مهلت تحویل آن نمی‌گذرد."
-msgstr "If details are needed from the customer and have not arrived, the order stays in this list and its deadline does not run."
-
 msgid "تعویض یا بازپرداخت"
 msgstr "A replacement or a refund"
 
 msgid "شناسه‌ی پشتیبانی را از مشتری بگیرید و سفارشش را پیدا کنید."
 msgstr "Ask the customer for the support identifier and find their order."
 
-msgid "در صفحه‌ی سفارش، «کارهای دیگر این محصول» را باز کنید و درخواست تعویض را با دلیلش ثبت کنید."
-msgstr "On the order's page, open “More for this product” and record the replacement request with its reason."
-
 msgid "محصول جدید بدهید، یا درخواست را با نوشتن دلیل رد کنید."
 msgstr "Give a new product, or decline the request with a reason."
-
-msgid "اگر پول باید برگردد، خرید همان محصول را لغو کنید. بعد از واریز، شماره‌ی پیگیری بانک را ثبت کنید."
-msgstr "If the money has to go back, cancel the purchase of that product. After the transfer, record the bank reference."
 
 msgid "وقتی قیمت تأمین‌کننده عوض می‌شود"
 msgstr "When a supplier's price changes"
 
-msgid "پلن‌هایی را ببینید که سود یا موجودی‌شان مشکل پیدا کرده است."
-msgstr "See the plans whose profit or stock now has a problem."
-
 msgid "پلن را باز کنید و قیمت امروز تأمین‌کننده را با قیمت فروش خودتان مقایسه کنید."
 msgstr "Open the plan and compare the supplier's price today with your sale price."
-
-msgid "قیمت جدید را در بخش «ثبت قیمت پلن» ثبت کنید. قیمت فروش سایت هیچ‌وقت خودکار عوض نمی‌شود."
-msgstr "Record the new price under “Set the plan's price”. The sale price on the site never changes by itself."
 
 msgid "چیزی که مشتری در فروشگاه می‌بیند و صفحه‌ی خودش را دارد."
 msgstr "What a customer sees in the shop; it has a page of its own."
@@ -9172,9 +9109,6 @@ msgstr "A period or version of a product with a price of its own, such as “1 m
 msgid "محصولی که هنوز منتشر نشده است و مشتری آن را نمی‌بیند."
 msgstr "A product that is not published yet; customers cannot see it."
 
-msgid "زمانی که محصول باید تا آن تحویل شود. در تعطیلی فروشگاه و تا وقتی منتظر اطلاعات مشتری هستید، نمی‌گذرد."
-msgstr "The time by which a product has to be delivered. It does not run while the shop is on holiday or while you wait for the customer's details."
-
 msgid "کدی از ۱۲ حرف و عدد که هر سفارش دارد. مشتری آن را در صفحه‌ی سفارشش می‌بیند و برای شما می‌فرستد."
 msgstr "A code of 12 letters and digits that every order has. Customers see it on their order's page and send it to you."
 
@@ -9184,20 +9118,96 @@ msgstr "The seller you buy the product from."
 msgid "یک ردیف از فهرست قیمت تأمین‌کننده، با قیمت و موجودی خودش."
 msgstr "One line of a supplier's price list, with its own price and stock."
 
-msgid "وصل بودن یک پیشنهاد به یک پلن. هر پلن یک تأمین‌کننده‌ی اصلی دارد و می‌تواند جایگزین هم داشته باشد."
-msgstr "An offer tied to a plan. A plan has one main supplier and can have backups."
-
-msgid "قیمت امروز یک پیشنهاد به تومان. با تغییر نرخ تتر یا قیمت تأمین‌کننده عوض می‌شود."
-msgstr "Today's price of an offer in toman. It moves with the tether rate and the supplier's price."
-
-msgid "هزینه‌ی خرید پلن که خودتان ثبت کرده‌اید. تا دوباره ثبت نکنید، عوض نمی‌شود."
-msgstr "What the plan costs you, as you recorded it. It stays the same until you record it again."
-
 msgid "فهرست قیمتی که بیشتر از ۶ ساعت از دریافتش گذشته است و باید به‌روز شود."
 msgstr "A price list fetched more than 6 hours ago; it needs a refresh."
 
-msgid "نقطه‌ی شروع پنل. هر کاری که منتظر رسیدگی شما باشد، اینجا دیده می‌شود."
-msgstr "Where the panel starts. Whatever is waiting for you is shown here."
-
 msgid "پیدا کردن سفارش مشتری"
 msgstr "Find the customer's order"
+
+msgid "%(amount)s، %(scope)s"
+msgstr "%(amount)s, %(scope)s"
+
+msgid "این پلن هنوز تأمین‌کننده ندارد و سود آن با قیمت امروز حساب نمی‌شود. یک پیشنهاد هم‌خوان پیدا کنید و به پلن متصل کنید."
+msgstr "This plan has no supplier yet, so its profit at today's price is not worked out. Find a matching offer and link it to the plan."
+
+msgid "بنرهای صفحه‌ی اول فروشگاه را با متن، تصویر و لینک می‌سازید."
+msgstr "Make the banners on the shop's first page, with text, a picture and a link."
+
+msgid "تا برای پلن تأمین‌کننده انتخاب نکنید، سود آن با قیمت امروز حساب نمی‌شود."
+msgstr "A plan's profit at today's price is not worked out until you choose a supplier for it."
+
+msgid "تا نظر خریدار را منتشر نکنید، در صفحه‌ی محصول دیده نمی‌شود."
+msgstr "A buyer's review is not shown on the product's page until you publish it."
+
+msgid "دریافتی، بازپرداخت، سفارش‌ها و پرفروش‌های هر دوره را می‌بینید."
+msgstr "See the money received, refunds, orders and best sellers of each period."
+
+msgid "روزتان را از اینجا شروع کنید. روی هر سطر که بزنید، همان کار باز می‌شود."
+msgstr "Start your day here. Press a row and that job opens."
+
+msgid "شناسه را وارد کنید، یا کل پیام مشتری را بچسبانید."
+msgstr "Enter the identifier, or paste the customer's whole message."
+
+msgid "فقط همین بخش جستجو شد. بخش دیگری را از بالای فهرست باز کنید؛ جستجویتان می‌ماند."
+msgstr "Only this part was searched. Open another part at the top of the list; your search stays."
+
+msgid "قدیمی‌ترین نظر بالای فهرست است."
+msgstr "The oldest review is at the top of the list."
+
+msgid "محصولات را اینجا اضافه، ویرایش و منتشر می‌کنید. قیمت هر محصول در پلن‌های آن است."
+msgstr "Add, edit and publish products here. A product's prices are in its plans."
+
+msgid "می‌بینید قیمت یا موجودی کدام پیشنهادها عوض شده و چه پیشنهادی اضافه یا حذف شده است."
+msgstr "See which offers changed in price or stock, and which were added or removed."
+
+msgid "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، شماره‌اش را اینجا جستجو کنید."
+msgstr "The result of every SMS sent. When a customer says the code did not arrive, search for their number here."
+
+msgid "هر دسته‌بندی که محصول منتشرشده داشته باشد، در منوی فروشگاه دیده می‌شود."
+msgstr "A category is shown in the shop's menu once it has a published product."
+
+msgid "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را اینجا متوقف می‌کنید. تا «پایان تعطیلی» را نزنید، فروش باز نمی‌شود."
+msgstr "Stop sales here when you cannot deliver orders. They stay stopped until you press “End the holiday”."
+
+msgid "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداختی که در این روز واریز شده است، یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود."
+msgstr "Payments and refunds recorded for one day. Compare them with the bank account's statement for that day: every deposit outside the gateway should have a payment here, and every refund transferred that day a withdrawal from the account. A repeated tracking number is flagged."
+
+msgid "پلن‌های نیازمند بررسی"
+msgstr "Plans that need review"
+
+msgid "پیام‌هایی که فروشگاه برای هر سفارش می‌فرستد، با وضعیت ارسال هر کدام."
+msgstr "The messages the shop sends for each order, with the result of each."
+
+msgid "محصول را ذخیره کنید و زیر هر پلن «انتخاب تأمین‌کننده» را بزنید. بعد از اتصال، «تأیید هم‌خوانی مشخصات» را هم بزنید تا سود پلن حساب شود."
+msgstr "Save the product and press “Choose supplier” under each plan. Once it is linked, press “Approve the match” too, so the plan's profit is worked out."
+
+msgid "اگر اطلاعات مشتری کم یا اشتباه است، از «کارهای دیگر این محصول»، «درخواست اطلاعات از مشتری» را بزنید. تا رسیدن اطلاعات، مهلت تحویل متوقف می‌ماند."
+msgstr "If the customer's details are missing or wrong, open “More for this product” and press “Ask the customer for details”. The delivery deadline stands still until they arrive."
+
+msgid "در صفحه‌ی سفارش، کنار همان محصول «درخواست تعویض» را بزنید و آن را با دلیلش ثبت کنید."
+msgstr "On the order's page, press “Replacement requested” beside that product and record the request with its reason."
+
+msgid "اگر پول باید برگردد، از «کارهای دیگر این محصول»، «لغو و بازپرداخت» را بزنید. بعد از واریز، شماره‌ی پیگیری بانک را ثبت کنید."
+msgstr "If the money has to go back, open “More for this product” and press “Cancel and refund”. After the transfer, record the bank reference."
+
+msgid "پلن‌هایی که ضرر می‌دهند یا تأمین‌کننده‌شان مشکل دارد، در «نیازمند بررسی» هستند. گران یا ارزان شدن بقیه را در «هشدارها»، پایین همان صفحه، ببینید."
+msgstr "Plans that sell at a loss or have a problem with their supplier are under “Needs review”. See price rises and drops of the others under “Alerts”, further down the same page."
+
+msgid "قیمت جدید را در بخش «ثبت قیمت پلن» ثبت کنید. با تغییر قیمت تأمین‌کننده، قیمت فروش سایت خودکار عوض نمی‌شود."
+msgstr "Record the new price under “Set the plan's price”. A change in the supplier's price does not change the sale price on the site by itself."
+
+msgid "تا این زمان باید محصول را تحویل بدهید. در تعطیلی فروشگاه و تا وقتی منتظر اطلاعات مشتری هستید، متوقف می‌ماند."
+msgstr "The time by which you have to deliver the product. It stands still while the shop is on holiday and while you wait for the customer's details."
+
+msgid "وصل بودن یک پیشنهاد به یک پلن. هر پلن می‌تواند یک تأمین‌کننده‌ی اصلی و چند جایگزین داشته باشد."
+msgstr "An offer tied to a plan. A plan can have one main supplier and several backups."
+
+msgid "حساب تقریبی سود یا قیمت تأمین با قیمت امروز تأمین‌کننده و نرخ تتر. تا اتصال را تأیید نکنید، سود پلن فقط برآورد است."
+msgstr "An approximate profit or supply price, from the supplier's price today and the tether rate. Until you approve the link, a plan's profit is only an estimate."
+
+msgid "پولی که برای خرید هر عدد از پلن می‌دهید. در «تأمین و سود پلن‌ها» با قیمت امروز حساب می‌شود، ولی عددی که در فرم پلن ثبت کرده‌اید تا خودتان عوضش نکنید همان می‌ماند."
+msgstr "What you pay for one item of the plan. “Plan supply and profit” works it out at today's price; the figure recorded on the plan's form stays the same until you change it."
+
+msgctxt "word"
+msgid "قیمت تأمین"
+msgstr "Supply price"

@@ -4,7 +4,7 @@
 <div class="order-page">
 <section class="order-now" aria-labelledby="support-lookup-title"{% if request.method == "POST" %} data-posted{% endif %}>
   <h2 id="support-lookup-title">{% translate "پیدا کردن سفارش مشتری" %}</h2>
-  <p class="order-now__text">{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود." %}</p>
+  <p class="order-now__text">{% translate "شناسه را وارد کنید، یا کل پیام مشتری را بچسبانید." %}</p>
   <form method="post" class="order-payment-form order-inline-form" novalidate>{% csrf_token %}
     <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="2000" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus data-focus-on-load aria-describedby="{% if outcome %}support-outcome {% endif %}support-format"></div>
     <button type="submit" class="order-input-action order-input-primary">{% translate "پیدا کردن سفارش" %}</button>

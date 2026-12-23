@@ -61,10 +61,6 @@ class PageAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
         ),
     )
     actions = None
-    # The list has no add or delete: the shop's pages are a fixed set.
-    list_before_template = "admin/list_note.html"
-    list_note = _("صفحه‌های فروشگاه ثابت است و فقط متنشان اینجا ویرایش می‌شود.")
-    list_note_is_fact = True
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

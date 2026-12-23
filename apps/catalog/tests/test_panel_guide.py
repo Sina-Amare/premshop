@@ -10,6 +10,12 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.panel_guide import WAYS
+from apps.orders.tests.conftest import buyer as buyer
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
+from apps.orders.tests.conftest import plan as plan
+from apps.orders.tests.test_delivery import deliver, queued
+from apps.orders.tests.test_input_clock import operator as operator
 
 pytestmark = pytest.mark.django_db
 
@@ -55,16 +61,16 @@ def test_every_page_of_the_menu_says_what_it_is_for(owner):
         address = str(item["link"])
         assert str(item["about"]) in guide, address
         page = content(owner, address)
-        assert page.count(f'<p class="panel-about panel-about--header">{item["about"]}</p>') == 1
-        # The guide opens at the entry of the page it was asked from.
-        anchor = re.search(r'class="panel-help" href="/admin/guide/#([\w-]+)"', page)
-        assert anchor and f'<div id="{anchor[1]}">' in guide, address
+        # In the header, and as the page's first line where the header has no room for it.
+        for place in ("header", "page"):
+            line = f'<p class="panel-about panel-about--{place}">{item["about"]}</p>'
+            assert page.count(line) == 1, (address, place)
+        assert 'class="panel-help" href="/admin/guide/"' in page, address
 
 
 def test_a_record_of_a_page_does_not_repeat_the_line_of_its_list(owner):
     page = content(owner, reverse("admin:catalog_product_add"))
-    assert "panel-about" not in page
-    assert 'href="/admin/guide/#admin-catalog-product"' in page
+    assert "panel-about" not in page and 'class="panel-help"' in page
 
 
 def test_every_way_of_the_guide_leads_to_a_page(owner):
@@ -74,8 +80,24 @@ def test_every_way_of_the_guide_leads_to_a_page(owner):
         assert owner.get(link).status_code == 200, link
 
 
+@pytest.mark.django_db(transaction=True)
+def test_the_way_of_an_order_quotes_the_buttons_of_its_page(client, buyer, plan, operator):
+    """The replacement was described as one of «کارهای دیگر این محصول», and it is a button."""
+    order, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    address = reverse("admin:orders_order_change", args=[order.pk])
+    seen = content(client, address)
+    deliver(item, operator)
+    seen += content(client, address)
+    steps = "".join(str(text) for _title, rights, way in WAYS if rights for text, _job in way)
+    quoted = re.findall("«([^»]+)»", steps)
+    assert "درخواست تعویض" in quoted and "لغو و بازپرداخت" in quoted
+    for label in quoted:
+        assert re.search(rf">\s*{label}\s*<", seen), label
+
+
 def test_the_guide_names_only_what_the_account_may_open():
-    client = staff("orders.view_order", "orders.change_order")
+    client = staff("orders.view_order", "orders.change_order", "orders.change_orderitem")
     guide = content(client)
     for link in links(guide):
         assert client.get(link).status_code == 200, link
@@ -83,6 +105,19 @@ def test_the_guide_names_only_what_the_account_may_open():
     # Nothing about suppliers, products or refunds, which this account does not see.
     for word in ("تأمین‌کننده", "محصول جدید، از ساخت تا فروش", "بازپرداخت‌های در انتظار واریز"):
         assert word not in body(guide), word
+
+
+@pytest.mark.parametrize(
+    ("right", "hidden"),
+    [
+        ("orders.view_order", ("سفارش، از پرداخت تا تحویل", "تعویض یا بازپرداخت")),
+        ("catalog.view_product", ("تکمیل و انتشار پیش‌نویس‌ها", "محصول جدید، از ساخت تا فروش")),
+    ],
+)
+def test_an_account_that_may_only_look_is_not_told_how_to_change(right, hidden):
+    guide = body(content(staff(right)))
+    for words in hidden:
+        assert words not in guide, words
 
 
 def test_the_guide_is_for_staff_only(client):

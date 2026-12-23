@@ -759,7 +759,7 @@ UNFOLD = {
                         "icon": "home",
                         "link": reverse_lazy("admin:index"),
                         "about": _(
-                            "نقطه‌ی شروع پنل. هر کاری که منتظر رسیدگی شما باشد، اینجا دیده می‌شود."
+                            "روزتان را از اینجا شروع کنید. روی هر سطر که بزنید، همان کار باز می‌شود."
                         ),
                     },
                     {
@@ -816,7 +816,7 @@ UNFOLD = {
                         "title": _("بررسی نظرها"),
                         "icon": "rate_review",
                         "link": reverse_lazy("admin:orders_review_changelist"),
-                        "about": _("نظر خریدار بعد از تأیید شما روی سایت دیده می‌شود."),
+                        "about": _("تا نظر خریدار را منتشر نکنید، در صفحه‌ی محصول دیده نمی‌شود."),
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
                     },
                     # Customers are looked up while an order is handled, so they are here and not
@@ -839,7 +839,7 @@ UNFOLD = {
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:catalog_product_changelist"),
                         "about": _(
-                            "محصول‌ها را اینجا اضافه، ویرایش و منتشر می‌کنید. قیمت هر محصول در پلن‌های آن است."
+                            "محصولات را اینجا اضافه، ویرایش و منتشر می‌کنید. قیمت هر محصول در پلن‌های آن است."
                         ),
                         "active": lambda request: request.path.startswith(
                             str(reverse_lazy("admin:catalog_product_changelist"))
@@ -868,7 +868,9 @@ UNFOLD = {
                         "title": capfirst(_("دسته‌بندی‌ها")),
                         "icon": "category",
                         "link": reverse_lazy("admin:catalog_category_changelist"),
-                        "about": _("منوی فروشگاه از همین دسته‌بندی‌ها ساخته می‌شود."),
+                        "about": _(
+                            "هر دسته‌بندی که محصول منتشرشده داشته باشد، در منوی فروشگاه دیده می‌شود."
+                        ),
                         "permission": lambda request: request.user.has_perm(
                             "catalog.view_category"
                         ),
@@ -922,7 +924,7 @@ UNFOLD = {
                         "icon": "history",
                         "link": reverse_lazy("admin:catalog_product_supplier_changes"),
                         "about": _(
-                            "می‌بینید تأمین‌کننده‌ها چه پیشنهادی را اضافه، حذف، گران یا ارزان کرده‌اند."
+                            "می‌بینید قیمت یا موجودی کدام پیشنهادها عوض شده و چه پیشنهادی اضافه یا حذف شده است."
                         ),
                         "active": _in_section("admin:catalog_product_supplier_changes"),
                         "permission": _is_owner,
@@ -937,7 +939,7 @@ UNFOLD = {
                         "title": _("بنرها"),
                         "icon": "image",
                         "link": reverse_lazy("admin:catalog_banner_changelist"),
-                        "about": _("پیام کوتاه صفحه‌ی اول فروشگاه را با تصویر و لینک می‌سازید."),
+                        "about": _("بنرهای صفحه‌ی اول فروشگاه را با متن، تصویر و لینک می‌سازید."),
                         "permission": lambda request: request.user.has_perm("catalog.view_banner"),
                     },
                     {
@@ -954,7 +956,7 @@ UNFOLD = {
                         "icon": "pause_circle",
                         "link": reverse_lazy("admin:orders_order_holiday"),
                         "about": _(
-                            "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را برای مدتی متوقف می‌کنید."
+                            "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را اینجا متوقف می‌کنید. تا «پایان تعطیلی» را نزنید، فروش باز نمی‌شود."
                         ),
                         "permission": lambda request: request.user.has_perm(
                             "orders.change_holiday"
@@ -973,7 +975,7 @@ UNFOLD = {
                         "icon": "monitoring",
                         "link": reverse_lazy("admin:orders_order_report"),
                         "about": _(
-                            "دریافتی، بازپرداخت و سفارش‌های هر دوره را می‌بینید و با حساب بانکی تطبیق می‌دهید."
+                            "دریافتی، بازپرداخت، سفارش‌ها و پرفروش‌های هر دوره را می‌بینید."
                         ),
                         "active": lambda request: request.path.startswith(
                             tuple(
@@ -1001,7 +1003,7 @@ UNFOLD = {
                         "icon": "mark_email_read",
                         "link": reverse_lazy("admin:notifications_notification_changelist"),
                         "about": _(
-                            "پیام‌هایی که برای هر سفارش به مشتری فرستاده شده یا در صف ارسال است."
+                            "پیام‌هایی که فروشگاه برای هر سفارش می‌فرستد، با وضعیت ارسال هر کدام."
                         ),
                         "active": lambda request: request.path.startswith(
                             str(reverse_lazy("admin:notifications_notification_changelist"))
@@ -1029,7 +1031,7 @@ UNFOLD = {
                         "icon": "sms",
                         "link": reverse_lazy("admin:core_smsattempt_changelist"),
                         "about": _(
-                            "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید کد ورود نگرفته است، اینجا را ببینید."
+                            "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، شماره‌اش را اینجا جستجو کنید."
                         ),
                         "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
                     },
