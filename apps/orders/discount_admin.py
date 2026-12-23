@@ -153,7 +153,14 @@ class DiscountForm(KeepsNewerValues):
             # Only a date typed now. A code that ended last month stays open to every other edit.
             self.add_error("valid_until", forms.ValidationError(_("این تاریخ گذشته است."), "past"))
         if cleaned.get("scope") == DiscountCode.Scope.SELECTED and not cleaned.get("products"):
-            self.add_error("products", _("دست‌کم یک محصول انتخاب کنید."))
+            # A product marked in the first list is not in the code yet; the button puts it there.
+            self.add_error(
+                "products",
+                _(
+                    "محصول را در فهرست «محصولات قابل انتخاب» انتخاب کنید و «افزودن محصولات"
+                    " انتخاب‌شده» را بزنید."
+                ),
+            )
         return cleaned
 
 

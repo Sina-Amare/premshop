@@ -2243,9 +2243,6 @@ msgstr "Blank = unlimited"
 msgid "پایان اعتبار باید بعد از شروع باشد."
 msgstr "The end must be after the start."
 
-msgid "دست‌کم یک محصول انتخاب کنید."
-msgstr "Select at least one product."
-
 msgid "سفارش‌های پرداخت‌نشده پس از مهلت"
 msgstr "Unpaid orders past their deadline"
 
@@ -9211,3 +9208,6 @@ msgstr "What you pay for one item of the plan. “Plan supply and profit” work
 msgctxt "word"
 msgid "قیمت تأمین"
 msgstr "Supply price"
+
+msgid "محصول را در فهرست «محصولات قابل انتخاب» انتخاب کنید و «افزودن محصولات انتخاب‌شده» را بزنید."
+msgstr "Pick a product in the list “Available Products” and press “Choose selected Products”."

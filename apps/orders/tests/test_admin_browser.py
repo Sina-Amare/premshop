@@ -152,7 +152,9 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         expect(page.get_by_text("عددی بزرگ‌تر از صفر وارد کنید.", exact=True)).to_be_visible()
         # Named in the list of errors at the top, and at the field itself.
         products = page.locator(".errorlist").get_by_text(
-            "دست‌کم یک محصول انتخاب کنید.", exact=True
+            "محصول را در فهرست «محصولات قابل انتخاب» انتخاب کنید و «افزودن محصولات انتخاب‌شده»"
+            " را بزنید.",
+            exact=True,
         )
         expect(products).to_be_visible()
         text = page.locator("body").inner_text()
