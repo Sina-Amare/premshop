@@ -3,7 +3,9 @@
 import re
 
 import pytest
+from django.contrib.auth.models import Permission
 from django.urls import reverse
+from django.utils.html import strip_tags
 
 from apps.accounts.models import User
 from apps.core.formatting import to_persian_digits
@@ -89,6 +91,24 @@ def test_deleting_a_customer_names_their_cart_in_persian(client, operator):
     for english in ("Cart ", "Carts", "Cart item", "Cart items"):
         assert english not in body, english
     assert "سبد خرید" in body
+
+
+def test_an_inactive_account_reads_its_state_and_its_words_as_one_line(client, operator):
+    """The pill and «بدون شماره» stood on two lines, one against the other."""
+    User.objects.create_user("off@example.test", is_active=False)
+    body = client.get(reverse("admin:accounts_user_changelist")).content.decode()
+    pill = '<span class="panel-pill" data-tone="closed">غیرفعال</span>'
+    assert f'<span class="user-off">{pill} بدون شماره</span>' in body
+
+
+def test_who_may_only_look_reads_a_number_in_the_panels_digits(client):
+    staff = User.objects.create_user("looker@example.test", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename="view_user"))
+    buyer = User.objects.create_user(phone="09123456789")
+    client.force_login(staff)
+    page = client.get(reverse("admin:accounts_user_change", args=[buyer.pk]))
+    words = strip_tags(page.content.decode())
+    assert to_persian_digits(buyer.phone) in words and buyer.phone not in words
 
 
 def test_the_english_panel_labels_the_users_fields_in_english(client, operator):
