@@ -12,13 +12,31 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.catalog.models import Plan, PlanSupplierLink, Product, SupplierItem, SupplierSettings
+from apps.catalog import supplier_watch
+from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    PlanWatchState,
+    Product,
+    SupplierItem,
+    SupplierSettings,
+    SupplierSnapshot,
+)
 from apps.catalog.tests.test_plan_matching import make_offer
-from apps.orders.tests.test_delivery import deliver, delivery_url, form_data, queued, staff_with
+from apps.orders import services
+from apps.orders.tests.test_delivery import (
+    BANK_REF,
+    deliver,
+    delivery_url,
+    form_data,
+    queued,
+    staff_with,
+)
 from apps.orders.tests.test_input_clock import event_id
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation import cancel
 from apps.orders.tests.test_replacement import claim, item_action_url
+from apps.payments.services import record_manual_payment
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -33,6 +51,7 @@ def link_offers(plan, *names):
     for priority, name in enumerate(names, start=1):
         offer = make_offer(name, stock_status="in_stock", available=4)
         PlanSupplierLink.objects.create(plan=plan, supplier_item=offer, priority=priority)
+    SupplierSnapshot.objects.update(fetched_at=timezone.now())
 
 
 def test_the_owner_sees_which_offer_to_order_and_from_whom(client, buyer, plan, operator):
@@ -47,12 +66,142 @@ def test_the_owner_sees_which_offer_to_order_and_from_whom(client, buyer, plan, 
     more = unescape(re.search(r'href="([^"]+)">مشاهده‌ی ۱ پیشنهاد دیگر', box)[1])
     plan_page = reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
     assert urlsplit(more).path == plan_page
-    assert "در انتظار تأیید" in box and "۴ موجود" in box and "حدود ۲۰۰,۰۰۰ تومان" in box
+    assert "۴ موجود" in box and "حدود ۲۰۰,۰۰۰ تومان" in box
     main = PlanSupplierLink.objects.get(plan=plan, priority=1).supplier_item
     assert f">{main.product_id}</code>" in box
     supplier = reverse("admin:catalog_product_supplier_detail", args=[main.supplier.key])
     link = urlsplit(unescape(re.search(rf'href="({re.escape(supplier)}[^"]*)"', box)[1]))
     assert parse_qs(link.query)["return_to"] == [delivery_url(item)]
+
+
+def test_the_offer_the_plan_is_sold_from_comes_first_and_is_marked(client, buyer, plan, operator):
+    """The main supplier ran out: the operator buys from the next one, and then the one after it."""
+    _, item = queued(buyer, plan, operator)
+    link_offers(plan, "Main offer 1M", "Stand-in offer 1M", "Third offer 1M")
+    offers = SupplierItem.objects
+    offers.filter(name__startswith="Main").update(stock_status="out_of_stock", available=0)
+    # Its last one is there for this very order, which must not make it look sold out.
+    offers.filter(name__startswith="Stand-in").update(available=1)
+    SupplierSettings.objects.update_or_create(pk=1, defaults={"usdt_rate_toman": Decimal(1000)})
+    supplier_watch.settle_after_edit(plan.product_id)
+    client.force_login(operator)
+
+    box = supply_box(client.get(delivery_url(item)).content.decode())
+
+    first, second = box.split("<li>")[1:]
+    assert "Stand-in offer 1M" in first and "از این بخرید" in first and "۱ موجود" in first
+    assert "Third offer 1M" in second and "از این بخرید" not in second
+    assert "Main offer 1M" not in box
+
+
+def moved_notes(body: str) -> list[str]:
+    """The notes on what has changed at the suppliers, without the marks around the names."""
+    found = re.findall(
+        r'<div class="order-final" data-panel-notice="warning">(.*?)</div>', body, re.S
+    )
+    text = [unescape(re.sub(r"<[^>]+>|[\u2068\u2069]", "", one)) for one in found]
+    return [" ".join(one.split()) for one in text if "تأمین" in one]
+
+
+def test_what_moved_at_the_suppliers_is_said_before_the_money_and_before_the_purchase(
+    client, buyer, plan, operator
+):
+    link_offers(plan, "Main offer 1M")
+    SupplierSettings.objects.update_or_create(pk=1, defaults={"usdt_rate_toman": Decimal(60000)})
+    supplier_watch.settle_after_edit(plan.product_id)
+    line = services.OrderLine(Plan.objects.get(pk=plan.pk), 2, None)
+    order = services.place_order(user=buyer, lines=[line])
+    pages = [
+        reverse("admin:orders_order_change", args=[order.pk]),
+        reverse("admin:orders_order_record_manual_payment", args=[order.pk]),
+    ]
+    client.force_login(operator)
+    for page in pages:
+        assert not moved_notes(client.get(page).content.decode()), page
+
+    # 200,000 was asked of the customer, and the same offer costs 240,000 today.
+    SupplierItem.objects.update(price_amount=4, usd_equivalent_price=4)
+    supplier_watch.settle_after_edit(plan.product_id)
+    dearer = (
+        "قیمت تأمین سرویس نمونه، یک ماهه الان ۲۴۰,۰۰۰ تومان است، ولی مشتری آن را به قیمت"
+        " ۲۰۰,۰۰۰ تومان سفارش داده است."
+    )
+    for page in pages:
+        (note,) = moved_notes(client.get(page).content.decode())
+        assert note.endswith(dearer), page
+    # A colleague who may only look at orders is told no cost.
+    client.force_login(staff_with("view_order", "view_orderitem"))
+    assert not moved_notes(client.get(pages[0]).content.decode())
+    # A loss the owner has agreed to is no news.
+    client.force_login(operator)
+    PlanWatchState.objects.update(accepted_cost=240_000)
+    assert not moved_notes(client.get(pages[0]).content.decode())
+    PlanWatchState.objects.update(accepted_cost=None)
+
+    # One left for an order of two is not enough, and two are.
+    for left, notes in ((1, 1), (2, 0)):
+        SupplierItem.objects.update(price_amount=2, usd_equivalent_price=2, available=left)
+        found = [moved_notes(client.get(page).content.decode()) for page in pages]
+        assert [len(one) for one in found] == [notes, notes], left
+    SupplierItem.objects.update(stock_status="out_of_stock", available=0)
+    (note,) = moved_notes(client.get(pages[1]).content.decode())
+    assert note.endswith("الان هیچ تأمین‌کننده‌ای سرویس نمونه، یک ماهه را موجود ندارد.")
+
+    # Paid: the page that sends the operator to the supplier says what it costs, and starts there.
+    SupplierItem.objects.update(
+        stock_status="in_stock", available=9, price_amount=4, usd_equivalent_price=4
+    )
+    supplier_watch.settle_after_edit(plan.product_id)
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref=BANK_REF
+    )
+    body = client.get(delivery_url(order.items.first())).content.decode()
+    (note,) = moved_notes(body)
+    assert note.endswith(dearer)
+    assert re.search(r'name="actual_cost"[^>]*value="240,?000"', body)
+
+
+def test_a_supply_failure_says_when_the_plan_is_still_sold(client, buyer, plan, operator):
+    _, first = queued(buyer, plan, operator)
+    link_offers(plan, "Main offer 1M")
+    supplier_watch.settle_after_edit(plan.product_id)
+    client.force_login(operator)
+
+    def fail(item):
+        data = {
+            "reason": "supply_failure",
+            "note": "Not there.",
+            "expected_event_id": event_id(item),
+        }
+        page = client.post(item_action_url(item, "cancel"), data, follow=True)
+        return [str(message) for message in page.context["messages"]]
+
+    done, warned = fail(first)
+    assert "خرید این محصول لغو شد." in done and "این پلن هنوز در سایت فروخته می‌شود." in warned
+    assert reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk]) in warned
+    # A colleague has no page to change a supplier on.
+    _, second = queued(buyer, plan, operator)
+    client.force_login(staff_with(*DELIVERERS, "add_refund"))
+    assert len(fail(second)) == 1
+    client.force_login(operator)
+    # A plan nobody can buy any more needs no warning.
+    _, third = queued(buyer, plan, operator)
+    Plan.objects.filter(pk=plan.pk).update(is_available=False)
+    assert len(fail(third)) == 1
+
+
+def test_no_offer_is_marked_when_nobody_has_it(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    link_offers(plan, "Main offer 1M", "Stand-in offer 1M")
+    SupplierItem.objects.update(stock_status="out_of_stock", available=0)
+    SupplierSettings.objects.update_or_create(pk=1, defaults={"usdt_rate_toman": Decimal(1000)})
+    supplier_watch.settle_after_edit(plan.product_id)
+    client.force_login(operator)
+
+    box = supply_box(client.get(delivery_url(item)).content.decode())
+
+    assert box.index("Main offer 1M") < box.index("Stand-in offer 1M")
+    assert "از این بخرید" not in box
 
 
 def test_the_supply_box_costs_the_same_however_many_offers_are_linked(

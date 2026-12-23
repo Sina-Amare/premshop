@@ -8,7 +8,8 @@
   {% elif refund_transfer %}
   <p class="order-now__text">{% translate "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. پیش از واریز، شناسه را با این سفارش تطبیق دهید." %}</p>
   <div class="order-actions"><a class="order-input-action" href="{{ order_href }}#support-token">{% translate "تطبیق شناسه‌ی پشتیبانی" %}</a></div>
-  {% else %}<p class="order-now__text">{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>{% endif %}
+  {% else %}<p class="order-now__text">{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>
+  {% include "admin/orders/_moved.html" %}{% endif %}
   <dl class="order-facts">
     {% if amount %}<div><dt>{% if refund_transfer %}{% translate "مبلغ بازپرداخت" %}{% else %}{% translate "جمع نهایی سفارش" %}{% endif %}</dt><dd><strong>{{ amount|panel_toman }}</strong></dd></div>{% endif %}
     <div><dt>{% translate "سفارش" %}</dt><dd>{{ order.order_number|panel_digits }}</dd></div>

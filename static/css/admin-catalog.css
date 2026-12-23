@@ -77,7 +77,7 @@ html body .form-section .field-line:only-child .grow input:is([type="number"], [
 .form-section .field-additional_categories label { display: flex; align-items: center; gap: 8px; min-block-size: 36px; }
 /* An account that may only look is told so before the first field. */
 .form-viewing { margin: 0 0 12px; color: var(--panel-text); line-height: 1.9; }
-.form-section :is([id$="_helptext"], .placement-note) { max-inline-size: 40rem; margin: 6px 0 0; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
+.form-section :is([id$="_helptext"], .placement-note, .supply-note) { max-inline-size: 40rem; margin: 6px 0 0; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
 /* As wide as the form under it. */
 html body .errornote.panel-flash { max-inline-size: 45rem; }
 .form-section .errorlist { margin-block-start: 6px; font-size: 13px; line-height: 1.8; }

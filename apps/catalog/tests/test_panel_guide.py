@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.catalog.panel_guide import WAYS
+from apps.catalog.tests.test_supplier_watch import _make_plan
 from apps.orders.tests.conftest import buyer as buyer
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
 from apps.orders.tests.conftest import plan as plan
@@ -92,6 +93,20 @@ def test_the_way_of_an_order_quotes_the_buttons_of_its_page(client, buyer, plan,
     steps = "".join(str(text) for _title, rights, way in WAYS if rights for text, _job in way)
     quoted = re.findall("«([^»]+)»", steps)
     assert "درخواست تعویض" in quoted and "لغو و بازپرداخت" in quoted
+    for label in quoted:
+        assert re.search(rf">\s*{label}\s*<", seen), label
+
+
+def test_the_ways_of_the_catalogue_quote_the_labels_of_its_pages(owner):
+    plan = _make_plan(status="draft")
+    pages = [
+        reverse("admin:catalog_product_change", args=[plan.product_id]),
+        reverse("admin:catalog_product_supplier_watch"),
+    ]
+    seen = "".join(content(owner, page) for page in pages)
+    steps = "".join(str(text) for _title, rights, way in WAYS if not rights for text, _job in way)
+    quoted = re.findall("«([^»]+)»", steps)
+    assert {"انتخاب تأمین‌کننده", "نیازمند بررسی"} <= {*quoted}
     for label in quoted:
         assert re.search(rf">\s*{label}\s*<", seen), label
 

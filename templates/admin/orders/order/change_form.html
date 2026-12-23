@@ -18,6 +18,7 @@ Every control is a link or a small form of its own.{% endcomment %}
     {% if panel.line %}<p class="order-now__state">{% include "admin/orders/_state.html" with line=panel.line only %}{% if panel.line.deadline %}<span>{% translate "مهلت" %}: {{ panel.line.deadline|panel_moment }}</span>{% endif %}</p>{% endif %}
     <h2 id="order-now-title">{{ panel.title }}</h2>
     <p class="order-now__text">{{ panel.text }}</p>
+    {% include "admin/orders/_moved.html" %}
     {% if claim %}<dl class="order-facts order-now__claim">{% include "admin/orders/_claim.html" %}</dl>{% endif %}
     {% if panel.actions or panel.done and next_order %}<div class="order-actions">
       {% for action in panel.actions %}{% include "admin/orders/_action.html" %}{% endfor %}

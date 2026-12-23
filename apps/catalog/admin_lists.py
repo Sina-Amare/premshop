@@ -14,7 +14,7 @@ from typing import Any
 
 from django.contrib import admin
 from django.contrib.admin.templatetags.admin_urls import add_preserved_filters
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import F, Prefetch, Q, QuerySet
 from django.http import HttpRequest
 from django.urls import reverse
 from django.utils import timezone
@@ -23,8 +23,9 @@ from django.utils.safestring import SafeString
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
+from apps.catalog import supplier_watch
 from apps.catalog.admin_guide import choose_supplier_url, manage_supply_url
-from apps.catalog.models import Plan, PlanSupplierLink, Product
+from apps.catalog.models import Plan, Product
 from apps.core.formatting import format_countdown, panel_join, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
 
@@ -33,6 +34,7 @@ NOTHING = format_html('<span class="is-nothing">{}</span>', "—")
 
 # From the state that needs somebody first to the one that needs nobody.
 URGENCY = ("problem", "attention", "progress", "neutral", "done")
+UNSUPPLIED = _("فعلاً تأمین نمی‌شود")
 
 
 # --- The filters ----------------------------------------------------------------
@@ -50,15 +52,17 @@ class SellingFilter(admin.SimpleListFilter):
             ("open", _("در حال فروش")),
             ("stopped", _("فروش متوقف")),
             ("sold_out", _("موجودی تمام شده")),
+            ("unsupplied", UNSUPPLIED),
             ("product", _("محصول پیش‌نویس یا ناموجود")),
         ]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
         live = Q(product__status=Product.Status.ACTIVE)
         rows = {
-            "open": live & Q(is_available=True) & ~Q(stock_quantity=0),
+            "open": live & Q(is_available=True) & ~Q(stock_quantity=0) & ~Q(supplier_stock=0),
             "stopped": live & Q(is_available=False),
             "sold_out": live & Q(is_available=True, stock_quantity=0),
+            "unsupplied": live & Q(is_available=True, supplier_stock=0) & ~Q(stock_quantity=0),
             "product": ~live,
         }
         return queryset.filter(rows[value]) if (value := self.value()) in rows else queryset
@@ -106,10 +110,28 @@ def row_change_url(model_admin: Any, request: HttpRequest, pk: Any) -> str:
 
 
 def supplier_links() -> Prefetch[Any]:
-    links = PlanSupplierLink.objects.select_related("supplier_item__supplier")
-    # A supplier's whole raw list and its logo, read again for every plan linked to it.
-    links = links.defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
-    return Prefetch("supplier_links", queryset=links.order_by("priority", "id"))
+    from apps.catalog import supplier_watch
+
+    links = supplier_watch.offer_links().order_by("priority", "id")
+    return Prefetch("supplier_links", queryset=links)
+
+
+def with_supply(plans: QuerySet[Plan], request: HttpRequest) -> QuerySet[Plan]:
+    """What a row or a form says of a plan's supply, read with the plans themselves."""
+    from apps.catalog import supplier_watch_admin
+
+    supplier = "watch_state__current_link__supplier_item__supplier"
+    plans = (
+        supplier_watch_admin.annotate_watch_settings(plans)
+        .select_related("product", supplier)
+        .defer(f"{supplier}__items", f"{supplier}__avatar_data")
+    )
+    if not request.user.is_superuser:
+        return plans
+    # The state itself is the owner's to read: `unsupplied` has other words for a row without it.
+    return plans.annotate(supply_state=F("watch_state__supply_state")).prefetch_related(
+        supplier_links()
+    )
 
 
 def price_range(plans: Sequence[Plan]) -> SafeString:
@@ -198,12 +220,11 @@ def _state(url: str, name: str, extra: str, tone: str, label: str) -> SafeString
     return format_html(
         '<a href="{}" class="panel-supply-cell">'
         '<span class="panel-supply-cell__name"><bdi>{}</bdi><bdi>{}</bdi></span>'
-        '<span class="panel-pill" data-tone="{}">{}</span></a>',
+        "{}</a>",
         url,
         name,
         extra,
-        tone,
-        label,
+        pill(tone, label) if label else "",
     )
 
 
@@ -240,7 +261,7 @@ def product_supply(product: Product, back: str) -> SafeString:
         cells.append(
             _state(
                 manage_supply_url(plan, back),
-                worst["primary_label"],
+                worst["supplier_label"],
                 extra,
                 worst["status_tone"],
                 worst["status_label"],
@@ -268,12 +289,14 @@ def plan_supply(plan: Plan, back: str) -> SafeString:
         if summary["backup_count"]
         else ""
     )
+    # A sale its suppliers have stopped is said once, in the column of the sale.
+    is_said = sale_state(plan)[1] == summary["status_label"]
     return _state(
         manage_supply_url(plan, back),
-        summary["primary_label"],
+        summary["supplier_label"],
         extra,
         summary["status_tone"],
-        summary["status_label"],
+        "" if is_said else summary["status_label"],
     )
 
 
@@ -292,6 +315,17 @@ def supply_column(cell: Callable[[Any, str], SafeString], request: HttpRequest) 
 # --- A plan's own cells ----------------------------------------------------------
 
 
+def unsupplied(plan: Plan) -> tuple[str, str] | None:
+    """The tone and the words for a plan nobody can buy because of its suppliers."""
+    if plan.supplier_stock != 0:
+        return None
+    said = {
+        str(supplier_watch.OUT_OF_STOCK): supplier_watch.NOBODY_HAS_IT,
+        str(supplier_watch.STOPPED_FOR_LOSS): supplier_watch.FOR_LOSS,
+    }.get(getattr(plan, "supply_state", None) or "")
+    return (said.tone, str(said.label)) if said else ("attention", str(UNSUPPLIED))
+
+
 def sale_state(plan: Plan) -> tuple[str, str]:
     """Whether the plan can be bought now, and if not, what stops it: the tone and the words.
 
@@ -306,7 +340,7 @@ def sale_state(plan: Plan) -> tuple[str, str]:
         return "closed", gettext("فروش متوقف")
     if plan.stock_quantity == 0:
         return "attention", gettext("موجودی تمام شده")
-    return "done", gettext("در حال فروش")
+    return unsupplied(plan) or ("done", gettext("در حال فروش"))
 
 
 def pill(tone: str, label: str) -> SafeString:
@@ -319,6 +353,6 @@ def pill(tone: str, label: str) -> SafeString:
 
 
 def stock_cell(plan: Plan) -> SafeString:
-    if plan.stock_quantity is None:
+    if plan.stock_left is None:
         return format_html('<span class="cell-quiet">{}</span>', gettext("نامحدود"))
-    return format_html("<span>{}</span>", _counted(gettext("%(count)s عدد"), plan.stock_quantity))
+    return format_html("<span>{}</span>", _counted(gettext("%(count)s عدد"), plan.stock_left))

@@ -19,14 +19,14 @@ from django.utils.translation import gettext_lazy as _
 from apps.catalog import plan_matching, supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
-    PlanWatchState,
     Product,
     SupplierAlert,
     SupplierSettings,
     SupplierSnapshot,
 )
+from apps.catalog.supplier_offers_admin import RATE_IS_OLD_AFTER
 from apps.catalog.supplier_watch_admin import linked_plan_rows
-from apps.core.formatting import to_panel_digits
+from apps.core.formatting import panel_moment, to_panel_digits
 from apps.core.panel_links import with_return_to
 from apps.orders.admin import queue_overview
 from apps.orders.models import DiscountCode, Order, Review
@@ -34,6 +34,8 @@ from apps.orders.work import Job, by_urgency, expiry_check, order_jobs, stopped_
 
 # Long enough to notice on a day off, short enough not to list every running offer.
 ENDING_SOON = timedelta(hours=48)
+# Where the Tether rate is typed, on the page of suppliers (_supply_rate.html).
+RATE_BOX = "#supplier-usdt-rate"
 # Cap inline lists on the home screen so a large draft catalogue never stretches the dashboard.
 DASHBOARD_LIST_LIMIT = 8
 
@@ -70,12 +72,9 @@ def _is_owner(request: HttpRequest) -> bool:
     return bool(request.user.is_active and request.user.is_superuser)
 
 
-def _plans_url(
-    found: list[tuple[dict[str, Any], int]], watch_url: str, problem: str = "attention"
-) -> str:
+def _plans_url(rows: list[dict[str, Any]], watch_url: str, problem: str) -> str:
     """A single plan opens on its own page, where it is settled; several open their list."""
-    plans = {row["plan"].pk: str(row["plan_url"]) for row, _count in found}
-    return next(iter(plans.values())) if len(plans) == 1 else f"{watch_url}?filter={problem}"
+    return str(rows[0]["plan_url"]) if len(rows) == 1 else f"{watch_url}?filter={problem}"
 
 
 def _owner_supply_overview() -> dict[str, Any] | None:
@@ -87,63 +86,64 @@ def _owner_supply_overview() -> dict[str, Any] | None:
     if linked == 0 and unread_alerts == 0:
         return None
     watch_url = reverse("admin:catalog_product_supplier_watch")
-    states = [
-        (row, [supplier_watch.link_state(ev) for ev in row["supply"].link_evals]) for row in rows
-    ]
-    # A link that cannot be confirmed as it stands waits for another offer, not for a yes.
-    misfits = [
-        (row, sum(state.needs_another_offer for state in found))
-        for row, found in states
-        if any(state.needs_another_offer for state in found)
-    ]
-    waiting = [
-        (row, sum(state.can_be_confirmed for state in found))
-        for row, found in states
-        if any(state.can_be_confirmed for state in found)
-    ]
-    below_cost = [
-        row
-        for row in rows
-        if row["margin"].margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE
-    ]
-    told = {row["plan"].pk for row in below_cost}
-    told |= {row["plan"].pk for row, _count in (*misfits, *waiting)}
+    found = {
+        problem: [row for row in rows if problem in row["problems"]]
+        for problem in ("stopped", "misfits", "waiting")
+    }
+    told = {row["plan"].pk for some in found.values() for row in some}
     return {
         "watch_url": watch_url,
         "linked": linked,
         "attention": sum(1 for row in rows if row["needs_attention"]),
-        "below_cost": len(below_cost),
-        # What neither the loss nor the approval line says: no stock, or a code sold at a loss.
+        # What none of the lines above it says: a code sold at a loss, or a stock nobody knows.
         "other_attention": sum(
             1 for row in rows if row["needs_attention"] and row["plan"].pk not in told
         ),
         "unread_alerts": unread_alerts,
-        "links": sum(len(row["supply"].link_evals) for row in rows),
-        # Every link the setup list still counts as unfinished, whatever is missing from it.
-        "unverified": sum(
-            ev.verification_status != "verified" for row in rows for ev in row["supply"].link_evals
-        ),
-        "misfits": sum(count for _row, count in misfits),
-        "misfits_url": _plans_url(misfits, watch_url, "misfits"),
-        "waiting": sum(count for _row, count in waiting),
-        "waiting_url": _plans_url(waiting, watch_url, "waiting"),
-        "unverified_url": _plans_url([*misfits, *waiting], watch_url),
+        **{problem: len(some) for problem, some in found.items()},
+        "misfits_url": _plans_url(found["misfits"], watch_url, "misfits"),
+        "waiting_url": _plans_url(found["waiting"], watch_url, "waiting"),
+        "rate": settings_row.usdt_rate_toman,
+        "rate_at": settings_row.usdt_rate_at,
     }
+
+
+def _rate_job(supply: dict[str, Any]) -> Job | None:
+    """The Tether rate nobody has typed for a day: every cost is counted with it."""
+    rate, saved_at = supply["rate"], supply["rate_at"]
+    is_old = saved_at is not None and timezone.now() - saved_at > RATE_IS_OLD_AFTER
+    if not supply["linked"] or (rate and not is_old):
+        return None
+    if rate:
+        text = gettext("نرخ تتر قدیمی است")
+        note = gettext("آخرین ثبت: %(when)s") % {"when": panel_moment(saved_at)}
+    else:
+        text = gettext("نرخ تتر ثبت نشده است")
+        note = gettext("قیمت تأمین پلن‌ها بدون آن حساب نمی‌شود")
+    return Job(
+        key="rate",
+        count=None,
+        text=text,
+        action=gettext("ثبت نرخ"),
+        url=reverse("admin:catalog_product_supplier") + RATE_BOX,
+        tone="attention",
+        note=note,
+    )
 
 
 def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
     watch_url = supply["watch_url"]
     lines = [
         (
-            "below_cost",
-            supply["below_cost"],
+            "stopped",
+            supply["stopped"],
             ngettext(
-                "پلن با قیمت فعلی ضرر می‌دهد",
-                "پلن با قیمت فعلی ضرر می‌دهد",
-                supply["below_cost"],
+                "پلن تأمین نمی‌شود یا ضرر می‌دهد و فروشش متوقف است",
+                "پلن تأمین نمی‌شود یا ضرر می‌دهد و فروشش متوقف است",
+                supply["stopped"],
             ),
-            gettext("اصلاح قیمت"),
-            f"{watch_url}?filter=below_cost",
+            gettext("بررسی"),
+            f"{watch_url}?filter=stopped",
             "problem",
         ),
         (
@@ -162,23 +162,23 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
             "misfits",
             supply["misfits"],
             ngettext(
-                "اتصال با پلن هم‌خوان نیست",
-                "اتصال با پلن هم‌خوان نیست",
+                "پلن به پیشنهاد دیگری نیاز دارد",
+                "پلن به پیشنهاد دیگری نیاز دارد",
                 supply["misfits"],
             ),
-            gettext("انتخاب پیشنهاد دیگر"),
+            gettext("انتخاب پیشنهاد"),
             supply["misfits_url"],
             "problem",
         ),
         (
-            "unverified",
+            "waiting",
             supply["waiting"],
             ngettext(
-                "اتصال پلن به تأمین‌کننده در انتظار تأیید",
-                "اتصال پلن به تأمین‌کننده در انتظار تأیید",
+                "پلن پیشنهادی دارد که منتظر تأیید شماست",
+                "پلن پیشنهادی دارد که منتظر تأیید شماست",
                 supply["waiting"],
             ),
-            gettext("تأیید"),
+            gettext("مقایسه و تأیید"),
             supply["waiting_url"],
             "attention",
         ),
@@ -193,11 +193,13 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
             "attention",
         ),
     ]
-    return [
+    jobs = [
         Job(key=key, count=count, text=text, action=action, url=url, tone=tone)
         for key, count, text, action, url, tone in lines
         if count
     ]
+    rate = _rate_job(supply)
+    return [*jobs, rate] if rate else jobs
 
 
 def _lists_job(suppliers: list[SupplierSnapshot]) -> Job | None:
@@ -296,9 +298,7 @@ def _left(left: int, total: int, some: str, every: str) -> str:
     }
 
 
-def _setup_steps(
-    supply: dict[str, Any] | None, drafts: int, suppliers: list[SupplierSnapshot]
-) -> list[SetupStep]:
+def _setup_steps(drafts: int, suppliers: list[SupplierSnapshot]) -> list[SetupStep]:
     """What is left before the shop runs on real suppliers and prices, in the order it is done.
 
     Empty once nothing is left: a finished checklist is noise on a page opened all day.
@@ -346,30 +346,6 @@ def _setup_steps(
                 following=following,
             )
         )
-    if supply and supply["links"]:
-        steps.append(
-            SetupStep(
-                key="links",
-                title=_("تأیید اتصال پلن‌ها"),
-                left=_left(
-                    supply["unverified"],
-                    supply["links"],
-                    ngettext(
-                        "از %(total)s اتصال، %(left)s اتصال هنوز تأیید نشده است.",
-                        "از %(total)s اتصال، %(left)s اتصال هنوز تأیید نشده است.",
-                        supply["unverified"],
-                    ),
-                    ngettext(
-                        "%(left)s اتصال هنوز تأیید نشده است.",
-                        "%(left)s اتصال هنوز تأیید نشده است.",
-                        supply["unverified"],
-                    ),
-                ),
-                action=_("بررسی و تأیید"),
-                url=supply["unverified_url"],
-                is_done=supply["unverified"] == 0,
-            )
-        )
     if plans or drafts:
         steps.append(
             SetupStep(
@@ -407,6 +383,7 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
     plans = reverse("admin:catalog_plan_changelist")
     offers = reverse("admin:catalog_product_supplier_offers")
     watch = reverse("admin:catalog_product_supplier_watch")
+    suppliers = reverse("admin:catalog_product_supplier")
     support = reverse("admin:orders_order_support_lookup")
     codes = reverse("admin:orders_discountcode_changelist")
     holiday = reverse("admin:orders_order_holiday")
@@ -428,7 +405,22 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             f"{products}?status__exact=draft",
             products,
         ),
-        (is_owner, True, "offers", _("انتخاب تأمین‌کننده برای پلن‌ها"), offers, offers),
+        (
+            is_owner,
+            True,
+            "unlinked",
+            _("انتخاب تأمین‌کننده برای پلن‌ها"),
+            f"{watch}?filter=missing",
+            watch,
+        ),
+        (
+            is_owner,
+            True,
+            "compare",
+            _("مقایسه‌ی پیشنهادهای همه‌ی تأمین‌کننده‌ها"),
+            offers,
+            offers,
+        ),
         (
             is_owner,
             False,
@@ -437,14 +429,7 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             f"{watch}?filter=attention",
             watch,
         ),
-        (
-            is_owner,
-            False,
-            "unlinked",
-            _("پلن‌های بدون تأمین‌کننده"),
-            f"{watch}?filter=missing",
-            watch,
-        ),
+        (is_owner, False, "rate", _("ثبت نرخ تتر"), f"{suppliers}{RATE_BOX}", suppliers),
         (
             bool(admin.site.get_model_admin(Plan).has_change_permission(request)),
             True,
@@ -541,13 +526,14 @@ def _catalogue_facts() -> dict[str, Any]:
             "promo_starts_at",
             "promo_ends_at",
             "stock_quantity",
+            "supplier_stock",
             "is_available",
             "product__name",
         )
     )
     soon = timezone.now() + ENDING_SOON
     on_sale = [plan for plan in plans if plan.promotion_is_active]
-    sold_out_all = [plan for plan in plans if not plan.is_available or plan.stock_quantity == 0]
+    sold_out_all = [plan for plan in plans if not plan.is_in_stock]
     ending_all = sorted(
         (plan for plan in on_sale if plan.promo_ends_at and plan.promo_ends_at <= soon),
         key=lambda plan: plan.promo_ends_at or soon,
@@ -584,9 +570,7 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
         _catalogue_facts() if _opens(request, Product) and _opens(request, Plan) else {}
     )
     context["setup_steps"] = (
-        _setup_steps(supply, context["attention"].get("drafts_total", 0), suppliers)
-        if is_owner
-        else []
+        _setup_steps(context["attention"].get("drafts_total", 0), suppliers) if is_owner else []
     )
     context["tasks"] = frequent_tasks(request)
     return context

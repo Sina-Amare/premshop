@@ -55,7 +55,6 @@ PANEL_CODE = [
     "apps/catalog/supplier_watch.py",
     "apps/catalog/supplier_watch_admin.py",
     "apps/catalog/placements.py",
-    "apps/catalog/promise_history.py",
     "apps/catalog/dashboard.py",
     "apps/catalog/panel_guide.py",
     "apps/accounts/admin.py",

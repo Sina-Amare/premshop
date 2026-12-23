@@ -159,7 +159,7 @@ class PlanDeleteMixin(DeletePageMixin):
         ]
         if links := _supplier_links(request, plan=obj):
             losses.append(_count(gettext("%(count)s اتصال به تأمین‌کننده حذف می‌شود."), links))
-        if not obj.product.plans.exclude(pk=obj.pk).filter(is_available=True).exists():
+        if not any(plan.is_in_stock for plan in obj.product.plans.exclude(pk=obj.pk)):
             losses.append(
                 gettext(
                     "محصول «%(product)s» پلن دیگری برای فروش ندارد و بعد از این حذف، خرید آن ممکن "

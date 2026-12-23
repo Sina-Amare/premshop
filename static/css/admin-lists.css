@@ -163,6 +163,9 @@ html body .list-pages .list-pages__step:hover { border-color: var(--panel-contro
 /* Products and plans have the most columns: with less room the state and the price stand under the
    name, as they do on a phone. */
 @container (min-width: 67.5rem) {
+  /* The longest reason of a stopped sale takes two lines, or it pushes the last column out. */
+  #result_list .field-sale_state { min-inline-size: 12rem; }
+  #result_list .field-sale_state .panel-pill { white-space: normal; }
   #result_list :is(th.field-product, th.field-plan) { min-inline-size: 16rem; }
   #result_list .panel-range { white-space: nowrap; }
   .model-notification #result_list td.field-template_name { white-space: nowrap; }

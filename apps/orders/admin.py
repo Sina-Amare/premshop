@@ -49,7 +49,7 @@ from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
-from apps.catalog.models import SupplierItem
+from apps.catalog.models import Plan, Product, SupplierItem
 from apps.core import workers
 from apps.core.admin_lists import PanelChangeList
 from apps.core.admin_return import MissingRecordMixin, place_name
@@ -983,9 +983,30 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 },
             )
         self.message_user(request, done, messages.SUCCESS)
+        if typed["reason"] == OrderItem.CancelReason.SUPPLY_FAILURE:
+            self._say_it_is_still_sold(request, item.plan_id)
         if action in ("reject", "cancel"):
             return self._to_order(request, order_id)
         return redirect(panel_steps.deliver_url(item, read_return_to(request)))
+
+    def _say_it_is_still_sold(self, request: HttpRequest, plan_id: int) -> None:
+        """A supplier that could not deliver may still say it can, and the next customer orders."""
+        on_sale = Plan.objects.filter(pk=plan_id, product__status=Product.Status.ACTIVE).first()
+        if not (request.user.is_superuser and on_sale is not None and on_sale.is_in_stock):
+            return
+        self.message_user(
+            request,
+            format_html(
+                '{} <a href="{}">{}</a>',
+                _(
+                    "این پلن هنوز در سایت فروخته می‌شود. اگر تأمین‌کننده‌اش واقعاً آن را ندارد،"
+                    " تأمین‌کننده را عوض کنید یا فروش پلن را ببندید."
+                ),
+                reverse("admin:catalog_product_supplier_watch_plan", args=[plan_id]),
+                _("بررسی تأمین پلن"),
+            ),
+            messages.WARNING,
+        )
 
     def reveal_view(
         self, request: HttpRequest, order_id: int, item_id: int, target: str
@@ -1145,7 +1166,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             if renewed_end and renewed_end >= start:
                 start = renewed_end
             expires = start + timedelta(days=days) if days else None
-            cost = int(item.cost_snapshot)
+            # What it costs now: a plan's cost follows its supplier, and the order may be days old.
+            cost = int(item.plan.cost_price)
         return DeliveryForm(
             data,
             initial={
@@ -1256,6 +1278,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     reverse("admin:catalog_product_supplier_watch_plan", args=[item.plan_id]), here
                 ),
                 "supplier_url": supplier_url,
+                "moved": supply.moved_since_ordered([item]) if mode == "deliver" else [],
                 "has_supply": bool(
                     can_deliver or sources or supplier_url or product.delivery_template
                 ),
@@ -1542,6 +1565,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 telegram=(obj.user.telegram_username or "") if sees_account else "",
             ),
             "sections": sections,
+            "moved": (
+                supply.moved_since_ordered(
+                    line.item for line in view.lines if line.state == "unpaid"
+                )
+                if rights.act
+                else []
+            ),
             # What the customer wrote stands with the step that answers it.
             "claim": (
                 _open_claim(view.step.line.item)

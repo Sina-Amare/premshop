@@ -887,16 +887,16 @@ UNFOLD = {
                 ],
             },
             {
-                # Owner only. Four pages of one job: link offers to plans, then watch the price.
+                # Owner only. Four pages of one job: compare and link offers, then watch the plans.
                 "title": _("تأمین و قیمت"),
                 "separator": True,
                 "items": [
                     {
-                        "title": _("پیشنهادها و اتصال به پلن"),
+                        "title": _("همه‌ی پیشنهادها"),
                         "icon": "link",
                         "link": reverse_lazy("admin:catalog_product_supplier_offers"),
                         "about": _(
-                            "برای هر پلن، از پیشنهادهای تأمین‌کننده‌ها یکی را انتخاب و به آن وصل می‌کنید."
+                            "محصولات همه‌ی تأمین‌کننده‌ها را یک‌جا فیلتر و مقایسه می‌کنید و به پلن‌ها وصل می‌کنید."
                         ),
                         "active": _in_section("admin:catalog_product_supplier_offers"),
                         "permission": _is_owner,

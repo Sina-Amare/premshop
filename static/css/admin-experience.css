@@ -708,7 +708,7 @@ html[dir="rtl"] input[dir="auto"]:placeholder-shown{direction:rtl}
 /* Supplier links on the product and plan pages; the supply pages add admin-supply.css. */
 .supplier-link-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-block-size:44px;padding:0 16px;border-radius:8px;border:1px solid var(--panel-control-line);background:var(--panel-control);font-size:13px;font-weight:600;color:var(--panel-ink);cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease}
 .supplier-link-btn:hover{border-color:var(--panel-control-line-hover);background:var(--panel-control-hover);color:var(--panel-ink)}
-.panel-supply-cell{display:inline-grid;gap:4px;justify-items:start;color:var(--panel-ink);font-size:13px;max-inline-size:16rem}
+.panel-supply-cell{display:inline-grid;gap:4px;justify-items:start;min-inline-size:8.5rem;color:var(--panel-ink);font-size:13px;max-inline-size:16rem}
 .panel-supply-cell:hover .panel-supply-cell__name{color:var(--panel-accent)}
 .panel-supply-cell__name{display:flex;flex-wrap:wrap;gap:4px 8px;font-weight:500;overflow-wrap:anywhere;line-height:1.45}
 .panel-supply-cell__name bdi{min-inline-size:0}

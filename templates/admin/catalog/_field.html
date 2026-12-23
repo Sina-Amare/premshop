@@ -5,6 +5,9 @@ One field: its label and, at the end of the same line, the way to its place in t
 
 `stock_version` is the form's own mark of the values it was opened with. It is a hidden box, and
 someone who may only look was shown its name with nothing beside it.
+
+A box that is disabled for this row holds a value the shop keeps by itself, a plan's cost that
+follows its supplier: it is shown like any other value nobody types here.
 {% endcomment %}
 {% if not field.is_readonly and field.field.is_hidden %}{{ field.field }}{% elif field.field.name != "stock_version" %}
 <div class="field-line {% if field.field.name %}field-{{ field.field.name }}{% endif %}{% if field.is_checkbox %} field-line--switch{% endif %}{% if not field.is_readonly and field.errors %} errors{% endif %}">
@@ -19,16 +22,20 @@ someone who may only look was shown its name with nothing beside it.
     <div class="grow relative">
       {% if field.is_readonly %}
         {% include "unfold/helpers/field_readonly_value.html" with value=field|readonly_value %}
+      {% elif field.field.field.disabled %}
+        <output class="readonly" id="{{ field.field.id_for_label }}">{{ field|kept_value }}</output>
       {% else %}
         {{ field.field }}
       {% endif %}
       {% if field.is_readonly and field.field.name == "slug" and opts.model_name == "product" and original.status != "draft" %}
         <p class="placement-note">{% translate "نام در لینک پس از انتشار ثابت می‌ماند. برای تغییرش، اول محصول را پیش‌نویس کنید." %}</p>
       {% elif field.is_readonly and field.field.name == "is_available" %}{# It says what the switch does, and here there is none. #}
+      {% elif field.field.field.disabled %}
       {% else %}
         {% include "unfold/helpers/help_text.html" with help_text=field.field.help_text %}
         {% if not field.is_readonly %}{{ field.errors }}{% endif %}
       {% endif %}
+      {% if not field.is_readonly %}{% supply_note field as note %}{% if note %}<p class="supply-note">{{ note }}</p>{% endif %}{% endif %}
     </div>
   {% endif %}
 </div>

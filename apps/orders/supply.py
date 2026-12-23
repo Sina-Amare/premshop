@@ -1,25 +1,25 @@
 """Where a product is bought: the supplier offers linked to its plan, for the delivery page.
 
 The operator who delivers has to know which offer to order, from whom and at what price. The
-link itself is made and confirmed on the supply pages; here it is only read.
+link itself is made on the supply pages; here it is only read.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from django.db.models import prefetch_related_objects
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.translation import gettext
 
-from apps.catalog.models import Plan, PlanSupplierLink, SupplierSettings, SupplierSnapshot
+from apps.catalog.models import Plan, SupplierSnapshot
 from apps.core.formatting import panel_toman, to_panel_digits
 from apps.core.panel_links import with_return_to
+from apps.orders.models import OrderItem
 
-# The main supplier and the one that stands in for it; the rest are on the plan's own page.
+# The one to buy from now and the next that has it; the rest are on the plan's own page.
 SHOWN = 2
 _TELEGRAM_NAME = re.compile(r"@?([A-Za-z]\w{3,31})", re.ASCII)
 
@@ -29,6 +29,8 @@ class Source:
     """One linked offer: what to order, from whom, and whether it can be ordered now."""
 
     role: str
+    # The one the plan is sold from now, and has it: what the operator buys unless told otherwise.
+    is_current: bool
     supplier: str
     supplier_url: str
     # Where the supplier is written to: a Telegram name is a link, anything else is text.
@@ -54,36 +56,34 @@ def _handle_url(supplier: SupplierSnapshot) -> str:
 
 
 def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
-    """The plan's main offer and its first stand-in, and how many offers it has in all."""
+    """The offer to buy now and the next one after it, and how many offers the plan has in all.
+
+    The order in hand is itself one of the plan's open orders, so none are kept back here: the
+    last one a supplier has is there for this very order.
+    """
     # The supply pages import the panel's order pages in turn (catalog/dashboard.py).
     from apps.catalog import supplier_feed, supplier_offers_admin, supplier_watch
     from apps.catalog.supplier_watch_admin import _quote_display
 
-    links = list(
-        PlanSupplierLink.objects.filter(plan=plan)
-        .select_related("supplier_item__supplier")
-        # The last raw answer and the logo are the heaviest columns, and nothing here reads them.
-        .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
-        .order_by("priority", "id")
-    )
+    links = list(supplier_watch.plan_links([plan.pk]))
     if not links:
         return [], 0
-    # Each offer is compared with the same promises to the customer: read once for all of them.
-    prefetch_related_objects([plan], "product__specs", "product__sections")
-    settings = SupplierSettings.objects.filter(pk=1).first() or SupplierSettings(pk=1)
-    rate = int(settings.usdt_rate_toman) if settings.usdt_rate_toman is not None else None
-    now = timezone.now()
+    rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
+    supply = supplier_watch.evaluate_plan_supply(
+        plan, links, usdt_rate_toman=rate, state=getattr(plan, "watch_state", None), reserved=0
+    )
+    places = {ev.link.pk: place for place, ev in enumerate(supply.link_evals)}
+    ready = {ev.link.pk for ev in supply.ready_backups}
+    in_use = supply.current_eval.link.pk if supply.current_eval is not None else None
+    # What the operator buys first, then what stands in for it, each in the operator's own order.
+    evals = sorted(
+        supply.link_evals, key=lambda ev: (ev.link.pk != in_use, ev.link.pk not in ready)
+    )
     sources = []
-    for place, link in enumerate(links[:SHOWN]):
-        item, supplier = link.supplier_item, link.supplier_item.supplier
-        state = supplier_watch.link_state(
-            supplier_watch.evaluate_link_usability(link, plan, now=now)
-        )
-        estimate = (
-            supplier_feed.estimate_toman(str(item.usd_equivalent_price), rate)
-            if item.usd_equivalent_price is not None and rate is not None
-            else None
-        )
+    for ev in evals[:SHOWN]:
+        item, supplier = ev.item, ev.supplier
+        state = supplier_watch.link_state(ev)
+        estimate = supplier_watch.offer_cost(item, rate)
         # An offer the supplier no longer lists still holds the last stock it had.
         stock_status = item.stock_status if item.is_active else "out_of_stock"
         stock: Any = supplier_feed.STOCK_LABELS.get(
@@ -93,7 +93,12 @@ def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
             stock = gettext("%(count)s موجود") % {"count": to_panel_digits(f"{item.available:,}")}
         sources.append(
             Source(
-                role=gettext("تأمین‌کننده‌ی جایگزین") if place else gettext("تأمین‌کننده‌ی اصلی"),
+                role=(
+                    gettext("تأمین‌کننده‌ی جایگزین")
+                    if places[ev.link.pk]
+                    else gettext("تأمین‌کننده‌ی اصلی")
+                ),
+                is_current=ev.link.pk == in_use and ev.usable,
                 supplier=supplier.label,
                 supplier_url=with_return_to(
                     reverse("admin:catalog_product_supplier_detail", args=[supplier.key]), back
@@ -112,3 +117,52 @@ def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
             )
         )
     return sources, len(links)
+
+
+def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
+    """What an order in hand can no longer count on, said before its money is taken and before
+    it is bought: a supplier that has it, and a cost below what this customer pays."""
+    from apps.catalog import supplier_watch
+
+    ordered: dict[int, list[OrderItem]] = {}
+    for item in items:
+        ordered.setdefault(item.plan_id, []).append(item)
+    links: dict[int, list[Any]] = {}
+    for link in supplier_watch.plan_links(ordered):
+        links.setdefault(link.plan_id, []).append(link)
+    if not links:
+        return []
+    rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
+    notes = []
+    for plan_id, linked in links.items():
+        units = ordered[plan_id]
+        plan, state = units[0].plan, getattr(units[0].plan, "watch_state", None)
+        supply = supplier_watch.evaluate_plan_supply(
+            # Its own units are what the supplier's stock is for, so only the others count.
+            plan,
+            linked,
+            usdt_rate_toman=rate,
+            state=state,
+            reserved=len(units) - 1,
+        )
+        paid = min(item.paid_amount for item in units)
+        # A loss the operator has agreed to is no news.
+        covered = max(paid, (state.accepted_cost if state else None) or 0)
+        # By the names it was ordered under, as the rest of the page has them.
+        bought = units[0].product_snapshot
+        values = {
+            "product": f"\u2068{bought['name']}\u2069",
+            "plan": f"\u2068{bought['plan_title']}\u2069",
+        }
+        if supply.supply_state == supplier_watch.OUT_OF_STOCK:
+            text = gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را موجود ندارد.")
+        elif supply.is_decided and supply.cost is not None and supply.cost > covered:
+            text = gettext(
+                "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت"
+                " %(paid)s سفارش داده است."
+            )
+            values |= {"cost": panel_toman(supply.cost), "paid": panel_toman(paid)}
+        else:
+            continue
+        notes.append(text % values)
+    return notes
