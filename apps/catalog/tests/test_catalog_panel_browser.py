@@ -126,8 +126,7 @@ def test_a_filtered_list_is_there_again_after_a_save_on_a_phone(
 
     with page.expect_navigation():
         page.locator("#result_list th a", has_text="Claude Pro").click(no_wait_after=True)
-    arrow = page.locator("header a[title='بازگشت'], a[aria-label='بازگشت']").first
-    assert arrow.evaluate("e => e.href") == listing
+    assert page.locator(".panel-back a").evaluate("e => e.href") == listing
     save(page, "_save")
 
     assert page.url == listing
@@ -141,7 +140,7 @@ def test_the_way_back_is_the_first_thing_on_a_phone(
     page = open_panel(f"{change_form(product)}?{urlencode({RETURN_PARAM: back})}", PHONE)
 
     link = page.get_by_role("link", name="بازگشت به پیشنهادها").first
-    box = page.locator(".panel-way-back a").bounding_box()
+    box = page.locator(".panel-back a").bounding_box()
     assert box and box["y"] < 400 and box["height"] >= 44, box
     expect(link).to_be_visible()
     save(page, "_save")

@@ -27,14 +27,14 @@ save refused, arrives open.
                     {% include "unfold/helpers/edit_inline/inline_delete.html" %}
                   </div>
                   <details class="row-card__fold"{% if not inline_admin_form.original or inline_admin_form.errors %} open{% endif %}>
-                    <summary>
+                    <summary><span class="row-card__title">
                       {% if inline_admin_form.original %}
                         <span class="row-card__name" dir="auto">{{ inline_admin_form.original|row_name }}</span>
                         {% with note=inline_admin_form.original|row_note %}{% if note %}<span class="row-card__fact">{{ note }}</span>{% endif %}{% endwith %}
                       {% else %}
                         <span class="row-card__name">{{ opts.verbose_name|capfirst }} <span class="stacked-counter">{{ forloop.counter }}</span></span>
                       {% endif %}
-                    </summary>
+                    </span></summary>
                     {% for fieldset in inline_admin_form %}{% include "admin/catalog/_field_rows.html" %}{% endfor %}
                   </details>
                 {% else %}

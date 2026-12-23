@@ -1,4 +1,4 @@
-{% load i18n fa %}
+{% load i18n %}
 {% comment %}
 The product form's steps, in the order the work is done (apps/catalog/admin_guide.py). Each
 says whether it is done and links to the field that is still missing; for the owner, one step
@@ -14,7 +14,7 @@ keyboard in the field. After a refused save the page starts here, one Tab before
     <ol class="form-guide__steps">
       {% for step in guide.steps %}
         <li class="form-guide__step" data-step="{{ step.key }}" data-state="{% if step.gaps %}missing{% elif step.done %}done{% else %}open{% endif %}">
-          <span class="form-guide__mark" aria-hidden="true">{% if step.done %}{% include "storefront/icon.html" with name="check" only %}{% else %}{{ forloop.counter|panel_digits }}{% endif %}</span>
+          <span class="form-guide__mark" aria-hidden="true">{% if step.done and not step.gaps %}{% include "storefront/icon.html" with name="check" only %}{% endif %}</span>
           <a class="form-guide__name" href="#{{ step.anchor }}">{{ step.title }}{% if step.gaps %}<span class="sr-only">{% translate "،" %} {% translate "ناقص" %}</span>{% elif step.done %}<span class="sr-only">{% translate "،" %} {% translate "کامل" %}</span>{% endif %}</a>
           {% if step.note and not step.gaps %}<span class="form-guide__note">{{ step.note }}</span>{% endif %}
           {% if step.gaps %}

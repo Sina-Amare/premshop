@@ -10,7 +10,6 @@ database can never disagree; models.ChecksNameTheirField files each message).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, ClassVar, cast
@@ -110,6 +109,7 @@ from apps.core.formatting import (
     to_panel_digits,
 )
 from apps.core.panel_dates import ends_the_day
+from apps.core.panel_files import PanelFileInput
 from apps.core.panel_links import read_return_to
 from apps.core.richtext import isolate_latin
 
@@ -129,22 +129,6 @@ STATUS_VARIANTS: dict[str, str] = {
     Product.Status.DRAFT: "draft",
     Product.Status.UNAVAILABLE: "danger",
 }
-
-
-@dataclass(frozen=True)
-class Thumbnail:
-    """What Unfold's header display wants in the image slot.
-
-    It reads `.path` and puts it straight into an <img src>, so despite the
-    name it must be a URL. Handing it Django's ImageFieldFile instead renders
-    `file:///C:/...`, which every browser refuses to load — the whole column
-    of marks was broken that way before this existed, with nothing failing
-    server-side to say so.
-    """
-
-    path: str
-    squared: bool = True
-    borderless: bool = False
 
 
 class SuggestingTextInput(UnfoldAdminTextInputWidget):
@@ -289,11 +273,20 @@ class ProductForm(KeepsNewerValues):
 
     class Meta:
         widgets = {"additional_categories": UnfoldAdminCheckboxSelectMultipleWidget}
+        # Said here and not on the model, where a changed word is a migration.
         help_texts = {
             "renewable": _(
                 "صفحه‌ی محصول تمدید همین اکانت با قیمت روز را وعده می‌دهد. فقط اگر شدنی است، روشنش"
                 " کنید."
-            )
+            ),
+            "delivery_note": _(
+                "در سایت به جای «تحویل تا … ساعت» دیده می‌شود. مهلت تحویل عوض نمی‌شود."
+            ),
+            "delivery_template": _("فقط در پنل، کنار فرم تحویل سفارش دیده می‌شود."),
+            "refund_note": _("فقط تفاوت با شرایط بازگشت وجه فروشگاه را در یک جمله بنویسید."),
+            # What the date is for stands in the note under it (placements.py).
+            "facts_checked_on": "",
+            "sources": _("هر لینک رسمی را در یک سطر بنویسید. فقط در پنل دیده می‌شود."),
         }
 
     def clean(self) -> dict[str, Any]:
@@ -355,9 +348,24 @@ class PlanForm(KeepsNewerValues):
 
     class Meta:
         # Said here and not on the model, where a changed word is a migration.
+        labels = {"is_available": _("در حال فروش")}
         help_texts = {
+            "duration_days": _(
+                "اگر خالی بماند، اشتراک تاریخ پایان ندارد، مثل گیفت کارت یا لایسنس دائمی."
+            ),
+            "cost_price": _("فقط در پنل دیده می‌شود و سود فروش با آن حساب می‌شود."),
+            "promo_starts_at": _("اگر خالی بماند، تخفیف از همین حالا شروع می‌شود."),
+            "promo_ends_at": _(
+                "اگر خالی بماند، تخفیف پایان ندارد. با تاریخ پایان، سایت شمارش معکوس نشان می‌دهد."
+            ),
+            "stock_quantity": _(
+                "اگر خالی بماند، نامحدود است. با هر سفارش کم و با لغو پیش از پرداخت یا لغو خودکار "
+                "زیاد می‌شود."
+            ),
             "telegram_required": _("با انتخاب نوع اطلاعات فعال‌سازی، این هم باید مشخص شود."),
             "is_available": _("خاموش که باشد، این پلن فروخته نمی‌شود."),
+            "supplier_url": _("فقط در پنل دیده می‌شود و برای تهیه‌ی محصول است."),
+            "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
         }
 
     form_mark = None  # type: ignore[assignment]  # its place is taken by the next line
@@ -440,10 +448,17 @@ class ReadableHistoryMixin(ModelAdmin):
         return response
 
 
-@admin.display(description=_("وضعیت موجودی"))
+def without_deleting(form: Any, name: str) -> None:
+    """The menu beside a choice of another record opens it or adds one. Its red «حذف» would take a
+    whole category, or a product with its plans, from the middle of a form about something else."""
+    if name in form.base_fields:
+        form.base_fields[name].widget.can_delete_related = False
+
+
+@admin.display(description=_("موجودی فعلی"))
 def stock_levels(obj: Plan) -> str:
     if obj.stock_quantity is None:
-        return gettext("بدون محدودیت موجودی")
+        return gettext("نامحدود")
     return gettext("%(available)s تا مانده") % {"available": to_panel_digits(obj.stock_quantity)}
 
 
@@ -520,7 +535,10 @@ class ProductSectionForm(DraggedRowForm):
     class Meta:
         model = ProductSection
         fields = ["kind", "title", "body", "image", "image_alt", "video", "poster", "sort_order"]
-        widgets = {"video": forms.ClearableFileInput(attrs={"accept": "video/mp4"})}
+        widgets = {"video": PanelFileInput(attrs={"accept": "video/mp4"})}
+        help_texts = {
+            "title": _("اگر خالی بماند، نام همین نوع تیتر می‌شود. «متن آزاد» بی‌تیتر می‌ماند."),
+        }
 
 
 class ProductSectionInline(StackedInline):
@@ -561,6 +579,10 @@ class ProductQuestionForm(DraggedRowForm):
         fields = ["question", "answer", "sort_order"]
         # An answer is a sentence or two; the default box is ten lines.
         widgets = {"answer": UnfoldAdminTextareaWidget(attrs={"rows": 4})}
+        help_texts = {
+            "question": _("سؤال را به زبان خود خریدار بنویسید، همان‌طور که در تلگرام می‌پرسد."),
+            "answer": _("اصل جواب را در جمله‌ی اول بنویسید. معمولاً یکی دو جمله کافی است."),
+        }
 
 
 class ProductQuestionInline(StackedInline):
@@ -763,11 +785,18 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
         )
 
 
+class CategoryForm(KeepsNewerValues):
+    class Meta:
+        help_texts = {
+            "sort_order": _("هرچه عدد کمتر باشد، دسته‌بندی در منو بالاتر می‌آید."),
+        }
+
+
 @admin.register(Category)
 class CategoryAdmin(
     CategoryDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmFormMixin, PreviewAdminMixin
 ):
-    form = KeepsNewerValues
+    form = CategoryForm
     list_display = ["name", "slug", "product_count"]
     list_before_template = "admin/list_note.html"
     list_note = _("ترتیب دسته‌بندی‌ها را با کشیدن ردیف‌ها عوض کنید و «ذخیره» را بزنید.")
@@ -1209,14 +1238,14 @@ class ProductAdmin(
         """Mark, name, department and address in one column.
 
         The mark is how a Persian shopper, and the operator, finds a product first. The
-        address is there because two products can have one name. Unfold's header display
-        takes (title, subtitle, initials, image) and falls back to the initials when a
-        product has no picture yet.
+        address is there because two products can have one name. The parts are the ones
+        display_header.html draws; the picture is its address, since a file handed over
+        whole became `file:///…` and the column of marks was empty.
 
-        A phone has no room for the status and price columns, so the same facts stand under
-        the name, shown only there.
+        A list with no room for the status and price columns shows the same facts under the
+        name, and only then (admin-lists.css).
         """
-        mark = Thumbnail(obj.image.url) if obj.image else None
+        mark = obj.image.url if obj.image else ""
         badge = render_to_string(
             "unfold/helpers/label.html",
             {"text": obj.get_status_display(), "type": STATUS_VARIANTS.get(obj.status)},
@@ -1380,7 +1409,7 @@ class ProductAdmin(
             price_note(obj),
         )
 
-    @admin.display(description=_("آخرین بررسی"), ordering="facts_checked_on")
+    @admin.display(description=_("بررسی اطلاعات"), ordering="facts_checked_on")
     def facts_checked(self, obj: Product) -> str:
         if obj.facts_checked_on is None:
             return NOTHING
@@ -1483,6 +1512,7 @@ class ProductAdmin(
             field.widget = BrandColourWidget(obj, attrs=field.widget.attrs)
         if "status" in form.base_fields:
             form.base_fields["status"].help_text = status_meaning()
+        without_deleting(form, "category")
         if "additional_categories" in form.base_fields:
             # The menu beside «دسته‌بندی اصلی» opens and adds categories already.
             field = form.base_fields["additional_categories"]
@@ -1612,6 +1642,10 @@ TONE_GRAPHITE = _("زغالی")
 class BannerForm(KeepsNewerValues):
     class Meta:
         widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
+        help_texts = {
+            "starts_at": _("ساعت به وقت تهران است."),
+            "ends_at": _("ساعت به وقت تهران است."),
+        }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -1768,12 +1802,12 @@ class PlanAdmin(
     form = PlanForm
     # The list has no add button: a plan belongs to a product.
     list_before_template = "admin/list_note.html"
-    list_note = _("پلن جدید را در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه کنید.")
+    list_note = _("پلن جدید در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه می‌شود.")
     list_display = ["plan", "sale_state", "price", "margin", "stock", "price_checked"]
     readonly_fields = ["stock_levels"]
     stock_levels = staticmethod(stock_levels)
     fieldsets = [
-        (_("پلن"), {"fields": ["product", ("title", "duration_days")]}),
+        (_("پلن"), {"fields": ["product", ("title", "duration_days"), "sort_order"]}),
         (_("قیمت"), {"fields": [("cost_price", "sale_price")]}),
         (
             _("قیمت تخفیفی"),
@@ -1796,10 +1830,9 @@ class PlanAdmin(
             {"fields": [("input_type", "telegram_required"), "customer_input_label"]},
         ),
         (_("تأمین‌کننده"), {"fields": ["supplier_url"], "classes": ["section-supply"]}),
-        (_("ترتیب نمایش"), {"fields": ["sort_order"]}),
     ]
     list_filter = [
-        ("is_available", SellingFilter),
+        SellingFilter,
         PublicStockFilter,
         "product__category",
         PromoFilter,
@@ -1807,7 +1840,7 @@ class PlanAdmin(
     ]
     main_filters = (
         "product__category__id__exact",
-        "is_available__exact",
+        SellingFilter.parameter_name,
         PlanSupplierFilter.parameter_name,
     )
     empty_text = _("هر پلن در صفحه‌ی محصول خودش اضافه می‌شود و بعد اینجا دیده می‌شود.")
@@ -1816,6 +1849,17 @@ class PlanAdmin(
     search_help_text = _("نام محصول یا پلن")
     list_select_related = ["product"]
     ordering = ["product__name", "sort_order"]
+
+    def list_note_for(self, changelist: PanelChangeList) -> str:
+        note = super().list_note_for(changelist)
+        url = reverse("admin:catalog_product_changelist")
+        link = format_html('<a href="{}">{}</a>', url, gettext("انتخاب محصول"))
+        return note and format_html("{} {}", note, link)
+
+    def get_form(self, request: Any, obj: Any = None, change: bool = False, **kwargs: Any) -> Any:
+        form = super().get_form(request, obj, change=change, **kwargs)
+        without_deleting(form, "product")
+        return form
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         # A plan with no product is meaningless; it is added on the product.
@@ -1916,8 +1960,8 @@ class PlanAdmin(
     @display(description=_("پلن"), header=True, ordering="product__name")
     def plan(self, obj: Plan) -> list[Any]:
         """The product, the plan, and the address that tells two products of one name apart.
-        A phone shows the state and the price under them."""
-        mark = Thumbnail(obj.product.image.url) if obj.product.image else None
+        Without room for their columns, the state and the price stand under them."""
+        mark = obj.product.image.url if obj.product.image else ""
         under = format_html(
             '<span class="row-facts"><span class="row-title">{}</span><bdi>{}</bdi></span>'
             '<span class="panel-narrow">{}<span>{}</span></span>',

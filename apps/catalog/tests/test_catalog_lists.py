@@ -105,18 +105,19 @@ def test_a_product_row_says_what_is_missing_and_opens_the_steps(
 
 
 @pytest.mark.parametrize(
-    "fields, status, state",
+    "fields, status, state, sale",
     [
-        ({}, "active", "در حال فروش"),
-        ({"is_available": False}, "active", "فروش متوقف"),
-        ({"stock_quantity": 0}, "active", "موجودی تمام شده"),
-        ({}, "draft", "محصول: پیش‌نویس"),
-        ({}, "unavailable", "محصول: ناموجود"),
+        ({}, "active", "در حال فروش", "open"),
+        ({"is_available": False}, "active", "فروش متوقف", "stopped"),
+        ({"stock_quantity": 0}, "active", "موجودی تمام شده", "sold_out"),
+        ({}, "draft", "محصول: پیش‌نویس", "product"),
+        ({}, "unavailable", "محصول: ناموجود", "product"),
     ],
 )
-def test_a_plan_row_says_why_it_is_not_for_sale(
-    client, operator, catalogue, fields, status, state  # noqa: F811
+def test_a_plan_row_says_why_it_is_not_for_sale_and_only_that_filter_finds_it(
+    client, operator, catalogue, fields, status, state, sale  # noqa: F811
 ):
+    """The filter «باز» also found the plans of a draft, which nobody can buy."""
     product = catalogue["live"]
     Product.objects.filter(pk=product.pk).update(status=status)
     Plan.objects.filter(product=product).update(**fields or {"is_available": True})
@@ -124,6 +125,12 @@ def test_a_plan_row_says_why_it_is_not_for_sale(
     body = client.get(reverse(PLANS), {"q": "live"}).content.decode()
 
     assert words(cell(body, "sale_state", 'class="field-plan')) == state
+    found = {
+        value
+        for value in ("open", "stopped", "sold_out", "product")
+        if client.get(reverse(PLANS), {"q": "live", "sale": value}).context["cl"].result_count
+    }
+    assert found == {sale}
 
 
 def test_the_supplier_column_leads_there_and_back_to_the_same_list(

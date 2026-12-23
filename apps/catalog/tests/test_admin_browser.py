@@ -574,7 +574,7 @@ def test_the_bulk_action_bar_never_covers_the_focused_row_on_a_phone(open_panel,
 
 ICON_WORDS = re.compile(
     r"\b(add|search|calendar_today|schedule|expand_more|more_vert|more_horiz|check_small"
-    r"|filter_list|history|upload|download|drag_indicator|delete|dock_to_right|storefront"
+    r"|filter_list|history|upload|download|drag_indicator|delete|dock_to_right|dock_to_left|storefront"
     r"|arrow_circle_down|arrow_circle_up|cancel|chevron_left|warning|update|Image preview)\b"
 )
 
@@ -630,7 +630,8 @@ def test_no_icon_is_read_aloud_as_its_english_name(open_panel, product):
     assert page.get_by_role("link", name="افزودن محصول").count() == 1
     page = open_panel(change_form(product))
     open_fold(page, "plans-0-promo_ends_at_0")
-    assert page.get_by_role("button", name="تقویم").count() >= 2
+    for name in ("انتخاب تاریخ", "انتخاب ساعت"):
+        assert page.get_by_role("button", name=name).count() >= 2, name
 
 
 def test_the_struck_price_in_the_plan_list_is_readable(open_panel, product):

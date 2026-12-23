@@ -1185,7 +1185,7 @@ class Product(ChecksNameTheirField, models.Model):
         )
 
 
-NO_AVAILABLE_PLAN = _("هیچ پلن موجودی ندارد.")
+NO_AVAILABLE_PLAN = _("برای انتشار، حداقل یک پلن «در حال فروش» لازم است.")
 
 
 def unreviewed_input(plan: Plan) -> str:

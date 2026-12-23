@@ -74,7 +74,7 @@ class _Box(_ProjectWidget):
 
 
 class PanelDateInput(_Box, forms.DateInput):
-    opener = _("تقویم")
+    opener = _("انتخاب تاریخ")
 
     def __init__(self, attrs: dict[str, Any] | None = None) -> None:
         super().__init__({**BOX, "data-format": "date", "data-panel-date": "", **(attrs or {})})
@@ -84,7 +84,7 @@ class PanelDateInput(_Box, forms.DateInput):
 
 
 class PanelTimeInput(_Box, forms.TimeInput):
-    opener = _("انتخاب")
+    opener = _("انتخاب ساعت")
 
     def __init__(self, attrs: dict[str, Any] | None = None) -> None:
         super().__init__({**BOX, "data-format": "time", "data-panel-time": "", **(attrs or {})})
@@ -169,7 +169,6 @@ class PanelSplitDateTimeField(forms.SplitDateTimeField):
     widget = PanelSplitDateTimeWidget
     default_error_messages: ClassVar[dict[str, Any]] = {
         "invalid_date": _("تاریخ را هم بنویسید، مثل ۱۴۰۵/۰۹/۱۵."),
-        "invalid_time": _("ساعت را هم بنویسید، مثل ۲۳:۵۹."),
     }
 
     def __init__(self, **kwargs: Any) -> None:
@@ -191,6 +190,14 @@ class PanelSplitDateTimeField(forms.SplitDateTimeField):
         time_box.attrs["aria-label"] = gettext("ساعت %(label)s") % {"label": bound.label}
         return bound
 
+    def clean(self, value: Any) -> Any:
+        """A day without an hour is the whole day: a period starts at 00:00 of it and ends at
+        23:59, as the box itself writes where its script runs."""
+        if isinstance(value, list) and value[0] and not (value[1] or "").strip():
+            ends = "data-day-end" in self.widget.widgets[1].attrs
+            value = [value[0], "23:59" if ends else "00:00"]
+        return super().clean(value)
+
 
 def _with_example(kwargs: dict[str, Any]) -> dict[str, Any]:
     """How a date is written, in front of whatever else the field's help says."""
@@ -202,8 +209,7 @@ def _with_example(kwargs: dict[str, Any]) -> dict[str, Any]:
 
 
 def ends_the_day(form: forms.BaseForm, *names: str) -> None:
-    """Mark the ends of a period. A day picked for one of them brings 23:59 when its time is
-    still empty, where a start brings 00:00."""
+    """Mark the ends of a period: a day alone ends at 23:59, where a start begins at 00:00."""
     for name in names:
         if name in form.fields:
             time_box = form.fields[name].widget.widgets[1]

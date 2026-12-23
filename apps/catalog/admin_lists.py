@@ -25,7 +25,6 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog.admin_guide import choose_supplier_url, manage_supply_url
 from apps.catalog.models import Plan, PlanSupplierLink, Product
-from apps.core.admin_lists import yes_no_filter
 from apps.core.formatting import format_countdown, panel_join, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
 
@@ -38,8 +37,31 @@ URGENCY = ("problem", "attention", "progress", "neutral", "done")
 
 # --- The filters ----------------------------------------------------------------
 
-# «موجود» with «بله» and «خیر» did not say what was being asked.
-SellingFilter = yes_no_filter(_("فروش پلن"), _("باز"), _("متوقف"))
+
+class SellingFilter(admin.SimpleListFilter):
+    """The words of the column «وضعیت فروش» (`sale_state` below), each finding the rows that say it.
+    A filter on the plan's own switch called a plan of an unpublished product open for sale."""
+
+    title = _("وضعیت فروش")
+    parameter_name = "sale"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
+        return [
+            ("open", _("در حال فروش")),
+            ("stopped", _("فروش متوقف")),
+            ("sold_out", _("موجودی تمام شده")),
+            ("product", _("محصول پیش‌نویس یا ناموجود")),
+        ]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
+        live = Q(product__status=Product.Status.ACTIVE)
+        rows = {
+            "open": live & Q(is_available=True) & ~Q(stock_quantity=0),
+            "stopped": live & Q(is_available=False),
+            "sold_out": live & Q(is_available=True, stock_quantity=0),
+            "product": ~live,
+        }
+        return queryset.filter(rows[value]) if (value := self.value()) in rows else queryset
 
 
 class SupplierFilter(admin.SimpleListFilter):

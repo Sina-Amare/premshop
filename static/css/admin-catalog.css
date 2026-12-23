@@ -40,6 +40,8 @@ html body .form-section h2:focus { outline: none; }
   gap: 20px 16px;
   align-items: start;
 }
+/* A start stands over its end, day under day and hour under hour. */
+.form-section .field-row:has(.datetime):not(.hidden) { grid-template-columns: minmax(0, 1fr); }
 /* The heads of one line share a row and the boxes the next, so a label of two lines on a phone
    does not push its box under the one beside it. A switch stands where the boxes stand. */
 .form-section .field-line { position: relative; display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: span 2; row-gap: 0; min-inline-size: 0; }
@@ -55,16 +57,20 @@ html body .form-section h2:focus { outline: none; }
 }
 html body .field-line__head label { margin: 0; color: var(--panel-ink); font-size: 14px; font-weight: 500; line-height: 1.7; }
 html body .field-line__head label.required::after { color: var(--panel-danger); }
-.form-section .field-line :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"]), select) { min-block-size: 44px; }
+.form-section .field-line :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], .file-box__name), select),
+.form-section[data-inline-type="tabular"] td input[type="text"] { min-block-size: 44px; }
+/* A value that only shows stands on the line of the text in the box beside it. */
+.form-section .field-line .readonly { padding-block: 10px; line-height: 1.7; }
 .form-section .field-line :is(input, select, textarea) { max-inline-size: 100%; }
 .form-section .field-line > .grow > :is(input:not([type="checkbox"]), select, textarea) { inline-size: 100%; }
 /* Unfold stops a box, or the wrapper it puts around one, short of the column. */
 html body .form-section .field-line .max-w-2xl { max-inline-size: none; }
-/* A figure is written left to right and stands under its label all the same. */
-html[dir="rtl"] body .form-section input[dir="ltr"] { text-align: right; }
+/* The menu beside a choice of another record: a button like the panel's others, not a dim mark. */
+html body .related-widget-wrapper [x-ref^="relatedWidgetWrapper"] { border-color: var(--panel-control-line); background: var(--panel-control); color: var(--panel-ink); }
+html body .related-widget-wrapper [x-ref^="relatedWidgetWrapper"]:hover { border-color: var(--panel-control-line-hover); background: var(--panel-control-hover); }
 /* A number of a few digits does not need the whole column. Beside another box it fills its half,
    so the two end where the lines above and below them end. */
-html body .form-section .field-line:only-child .grow input:is([type="number"], [data-format="number"], [data-money], [name$="_price"], #id_code) { max-inline-size: 14rem; }
+html body .form-section .field-line:only-child .grow input:is([type="number"], [data-format="number"], [data-money], [name$="_price"], #id_code, #id_phone, #id_brand_colour) { max-inline-size: 14rem; }
 /* A text box is as tall as its text, from three lines up: ten empty lines each was a third
    of this form. */
 .form-section .field-line textarea { field-sizing: content; min-block-size: 6rem; max-block-size: 36rem; line-height: 1.9; }
@@ -105,7 +111,9 @@ html[dir] .form-section .errorlist > *::before { flex: none; margin: 0; line-hei
 .field-preview::before { font: 400 16px/1 "Material Symbols Outlined"; font-feature-settings: "liga"; content: "visibility" / ""; }
 .field-line:is(:hover, :focus-within) .field-preview,
 .field-preview:focus-visible { opacity: 1; }
+.field-line--switch > .field-preview { grid-row: 2 / 3; inset-block-start: 8px; }
 html body .placement-note .field-preview { position: static; display: inline-flex; margin-inline-start: 4px; vertical-align: middle; opacity: 1; }
+#spec-placement-note { margin-block: 0 8px; }
 .field-preview:hover { background: var(--panel-hover-bg); }
 
 /* --- A folded section ------------------------------------------------------- */
@@ -113,10 +121,11 @@ html body .placement-note .field-preview { position: static; display: inline-fle
    .panel-fold). Here the closed line also says what the part holds. */
 :is(.form-fold, .row-card__fold) > summary { list-style: none; cursor: pointer; }
 :is(.form-fold, .row-card__fold) > summary::-webkit-details-marker { display: none; }
-.form-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-block-size: 44px; padding-block: 8px; }
+.form-fold > summary { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; gap: 0 8px; min-block-size: 44px; padding-inline-end: 8px; border-radius: 6px; }
 html body :is(.form-fold, .row-card__fold) > summary::after { content: none; }
 html body :is(.form-fold, .row-card__fold) > summary::before {
   flex: none;
+  align-self: center;
   color: var(--panel-text);
   font: 400 20px/1 "Material Symbols Outlined";
   font-feature-settings: "liga";
@@ -129,7 +138,8 @@ html[dir="ltr"] body :is(.form-fold, .row-card__fold)[open] > summary::before { 
 .form-fold > summary:hover :is(h2, h4) { color: var(--panel-accent); }
 .form-fold__note { min-inline-size: 0; margin-inline-start: 4px; color: var(--panel-text); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
 html body fieldset.form-section > .form-fold { border-block-start: 1px solid var(--panel-line); }
-html body fieldset.form-section > .form-fold > summary h2 { margin: 0; padding: 0; border: 0; font: 600 14px/1.7 Vazirmatn, sans-serif; }
+/* admin.css keeps every heading of a form 42px high, which lifted the title above the note beside it. */
+html body fieldset.form-section > .form-fold > summary :is(h2, h4) { min-block-size: 0; margin: 0; padding: 0; border: 0; font: 600 14px/1.7 Vazirmatn, sans-serif; }
 html body fieldset.form-section > .form-fold[open] { padding-block-end: 24px; }
 html body fieldset.form-section > .form-fold[open] > .form-rows { padding-block-start: 12px; }
 /* Folded sections in a row are one list, not separate islands. */
@@ -157,32 +167,44 @@ html body .row-card h4 { margin: 0; color: var(--panel-ink); font-size: 14px; fo
 html body .row-card { container: plan-row / inline-size; }
 .row-card__part .field-row:not(.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .row-card__part .field-row > .field-line:only-child { grid-column: 1 / -1; }
-@container plan-row (min-width: 34rem) {
-  .section-price .field-row:has(> .field-stock_quantity) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @container plan-row (max-width: 33.99rem) {
   .section-promo .field-line, .section-activation .field-line { grid-column: 1 / -1; }
   /* Half a phone wide, a label has no room beside it. «پیش‌نمایش» in the save bar is as near. */
   .row-card__part.section-price .field-line > .field-preview { display: none; }
 }
-/* What a box is for is said in the first row; the same six sentences under every plan were most
+/* What a box is for is said in the first plan; the same six sentences under every plan were most
    of the section. A screen reader still hears them in each. */
-.row-list > .form-group ~ .form-group .row-card :is([id$="_helptext"], .placement-note) { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+#plans-group .form-group ~ .form-group .row-card :is([id$="_helptext"], .placement-note) { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .row-card__fold { --field-min: 16rem; }
-/* The handle that moves the row stands before the chevron, and what deletes it at the end. */
-.row-card__fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-block-size: 52px; padding-block: 8px; padding-inline: 48px 72px; }
-.row-card__fold > summary .row-card__fact { margin-inline-start: 4px; }
+/* The handle that moves the row stands before the chevron, and what deletes it at the end, all
+   level with the first line of a title of two. */
+.row-card__fold > summary { display: flex; align-items: flex-start; gap: 8px; min-block-size: 52px; padding-block: 13px; padding-inline: 48px 72px; }
+html body .row-card__fold > summary::before { align-self: flex-start; margin-block-start: 3px; }
+.row-card__title { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; }
 .row-card__fold > summary:hover .row-card__name { color: var(--panel-accent); }
 .row-card__fold[open] > summary { border-block-end: 1px solid var(--panel-line); }
 .row-card__fold > .form-rows { padding: 16px; }
-.row-card__tools { position: absolute; inset-block-start: 7px; inset-inline: 8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.row-card__tools { position: absolute; inset-block-start: 8px; inset-inline: 8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .row-card__tools > * { pointer-events: auto; }
+/* A new row has no handle, and its «حذف» stands where the others have theirs. */
+.row-card__tools .row-delete { margin-inline-start: auto; }
 .row-delete { display: inline-flex; flex: none; align-items: center; justify-content: center; min-block-size: 36px; min-inline-size: 44px; padding: 0 8px; border-radius: 6px; color: var(--panel-text); font-size: 13px; line-height: 1.6; cursor: pointer; transition: background-color 140ms, color 140ms; }
 .row-delete:hover { background: var(--panel-problem-bg); color: var(--panel-problem-text); }
 .row-delete:has(input:focus-visible) { outline: 2px solid var(--panel-accent); outline-offset: 2px; }
 .row-delete input { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; clip-path: inset(50%); }
+/* Over a row that will be deleted: its name and the way out stay on the line of its head, the rest
+   steps back, and the save bar, which is pressed next, stays above it. */
+.row-undo { position: absolute; inset: 0; z-index: 2; border-radius: 9px; background: color-mix(in srgb, var(--panel-surface) 80%, transparent); }
+.row-undo__line { display: flex; align-items: center; gap: 6px; min-block-size: 52px; padding-inline: 16px; border-radius: inherit; background: var(--panel-surface); color: var(--panel-ink); font-size: 14px; }
+.row-undo__name { min-inline-size: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.row-undo__line > span { flex: none; }
+.row-undo label { display: inline-flex; flex: none; align-items: center; min-block-size: 44px; margin-inline-start: auto; padding-inline: 8px; border-radius: 6px; color: var(--panel-accent); font-size: 13px; font-weight: 500; cursor: pointer; }
+.row-undo label:hover { background: var(--panel-hover-bg); }
+/* The tick itself is under the sheet and keeps the keyboard; its ring is drawn where the word is. */
+.form-group:has(.row-delete input:focus-visible) .row-undo label { outline: 2px solid var(--panel-accent); outline-offset: -2px; }
+.form-group:has(.row-delete input:checked) .row-card__title { visibility: hidden; }
+[data-inline-type="tabular"] .row-undo { display: grid; align-items: center; background: var(--panel-surface); }
 .row-add { padding: 0; border: 0; }
-html body .row-add .add-row { gap: 6px; color: var(--panel-accent); font-size: 14px; }
 .row-add .material-symbols-outlined { font-size: 18px; }
 
 .plan-supply { display: grid; gap: 8px; margin-block: 8px 16px; }
@@ -197,38 +219,43 @@ html body .row-add .add-row { gap: 6px; color: var(--panel-accent); font-size: 1
 .plan-supply__empty { margin: 0; color: var(--panel-text); font-size: 13px; line-height: 1.8; }
 
 /* --- The steps beside a product --------------------------------------------- */
-.form-guide { min-inline-size: 0; }
+.form-guide { min-inline-size: 0; max-inline-size: 22rem; }
 .form-guide h2 { margin: 0; color: var(--panel-ink); font: 600 16px/1.6 Estedad, Vazirmatn, sans-serif; }
 .form-guide__lead { margin: 4px 0 0; color: var(--panel-text); font-size: 13px; line-height: 1.8; }
 .form-guide__steps { margin: 12px 0 0; padding: 0; list-style: none; }
 .form-guide__step { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 0 8px; padding-block: 4px; }
 .form-guide__step > :not(.form-guide__mark, .form-guide__name) { grid-column: 2; }
-.form-guide__mark { display: inline-grid; place-items: center; color: var(--panel-text); font-size: 13px; font-weight: 500; }
+/* A ring for a step still open, a full dot for one with something missing, a tick for one done. */
+.form-guide__mark { display: inline-grid; place-items: center; }
+.form-guide__step:not([data-state="done"]) .form-guide__mark::before { inline-size: 12px; block-size: 12px; border: 2px solid var(--panel-field-line); border-radius: 50%; content: ""; }
+.form-guide__step[data-state="missing"] .form-guide__mark::before { border-color: var(--panel-attention-text); background: var(--panel-attention-text); }
+.form-guide[data-tone="problem"] .form-guide__step[data-state="missing"] .form-guide__mark::before { border-color: var(--panel-problem-text); background: var(--panel-problem-text); }
 .form-guide__mark svg { inline-size: 18px; block-size: 18px; fill: none; stroke: var(--panel-done-text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .form-guide__name { display: flex; align-items: center; min-block-size: 32px; color: var(--panel-ink); font-size: 14px; font-weight: 500; line-height: 1.6; }
 .form-guide a:hover { color: var(--panel-accent); text-decoration: underline; text-underline-offset: 4px; }
 .form-guide__note { color: var(--panel-text); font-size: 12px; line-height: 1.6; }
-.form-guide__step[data-state="missing"] .form-guide__mark { color: var(--panel-attention-text); font-weight: 700; }
-.form-guide[data-tone="problem"] .form-guide__step[data-state="missing"] .form-guide__mark { color: var(--panel-problem-text); }
 .form-guide :is(.form-guide__gaps, .form-guide__plans) { margin: 0; padding: 0; list-style: none; }
-.form-guide__gaps a, .form-guide__gaps li:not(:has(a)) { display: block; padding-block: 5px; color: var(--panel-attention-text); font-size: 13px; line-height: 1.7; }
-.form-guide[data-tone="problem"] .form-guide__gaps a { color: var(--panel-problem-text); }
-.form-guide__plan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-block-size: 32px; color: var(--panel-ink); font-size: 13px; line-height: 1.6; }
+.form-guide__gaps a, .form-guide__gaps li:not(:has(a)) { display: block; padding-block: 5px; font-size: 13px; line-height: 1.7; }
+.form-guide :is(.form-guide__gaps, .form-guide__parts) a { color: var(--panel-accent); }
+.form-guide__plan { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-block-size: 32px; color: var(--panel-ink); font-size: 13px; line-height: 1.6; }
 .form-guide__plan bdi { min-inline-size: 0; overflow-wrap: anywhere; }
 .form-guide__plan a { display: inline-flex; align-items: center; min-block-size: 32px; color: var(--panel-accent); font-weight: 500; }
 .form-guide__parts { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; }
-.form-guide__parts a { display: inline-flex; align-items: center; min-block-size: 28px; color: var(--panel-text); font-size: 12px; }
+.form-guide__parts a { display: inline-flex; align-items: center; min-block-size: 28px; font-size: 13px; }
 
 @media (min-width: 80rem) {
-  body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form { display: grid; grid-template-columns: minmax(0, 45rem) 17rem; gap: 0 48px; align-items: start; }
+  body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form { display: grid; grid-template-columns: minmax(0, 45rem) minmax(17rem, 1fr); gap: 0 48px; align-items: start; }
   body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form > .flex { grid-area: 1 / 1; min-inline-size: 0; }
-  body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form > .form-guide { grid-area: 1 / 2; position: sticky; inset-block-start: 80px; max-block-size: calc(100dvh - 170px); overflow-y: auto; overscroll-behavior: contain; }
+  body.app-catalog.model-product.change-form:not(.snapshot-open) #product_form > .form-guide { grid-area: 1 / 2; position: sticky; inset-block-start: 80px; max-block-size: calc(100dvh - 170px); padding-inline-end: 12px; overflow-y: auto; overscroll-behavior: contain; }
+  /* The preview takes the place beside the form. Above it, the guide pushed the box being
+     written in off the screen. */
+  body.snapshot-open .form-guide { display: none; }
 }
 /* Above the form it is short: finished steps stand side by side as links, and only a step with
    something to do takes a line of its own. */
 @media (max-width: 79.99rem) {
-  .form-guide { margin-block-end: 32px; padding: 16px; border: 1px solid var(--panel-line); border-radius: 10px; background: var(--panel-surface); }
-  .form-guide__steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: 0 12px; margin-block-start: 8px; }
+  .form-guide { max-inline-size: 45rem; margin-block-end: 32px; padding: 16px; border: 1px solid var(--panel-line); border-radius: 10px; background: var(--panel-surface); }
+  .form-guide__steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: 0 12px; margin-block-start: 8px; }
   .form-guide__step { align-content: start; }
   .form-guide__step:is([data-state="missing"], :has(.form-guide__plans)) { grid-column: 1 / -1; }
   .form-guide__step:not([data-state="missing"]) :is(.form-guide__parts, .form-guide__note) { display: none; }
@@ -236,12 +263,11 @@ html body .row-add .add-row { gap: 6px; color: var(--panel-accent); font-size: 1
   .form-guide__gaps a, .form-guide__plan, .form-guide__plan a, .form-guide__parts a { min-block-size: 44px; }
   .form-guide__gaps a { display: flex; align-items: center; }
 }
-body.snapshot-open .form-guide { margin-block-end: 32px; }
 
 /* --- Saving ------------------------------------------------------------------ */
 html body #submit-row.save-bar { position: sticky; inset-block-end: 0; z-index: 40; margin: 0; padding: 0; border-block-start: 1px solid var(--panel-line); background: var(--panel-surface); }
 .save-bar__inner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 10px; padding-inline: 16px; }
-.save-bar .snapshot-toolbar { margin-inline-start: auto; }
+.save-bar .snapshot-toolbar:not(:first-child) { margin-inline-start: 16px; }
 .save-bar__spare { display: none; }
 @media (max-width: 29.99rem) {
   /* Three buttons in one row, so the bar covers one line of the form and not two. */
@@ -274,6 +300,7 @@ html:has(.save-bar) { scroll-padding-block-end: 88px; }
 .form-section[data-inline-type="tabular"] .formset-wrapper { border-color: var(--panel-line); border-radius: 10px; }
 /* Unfold gives the line between two rows of a phone no dark colour. */
 html body .form-section[data-inline-type="tabular"] tbody.form-group { border-color: var(--panel-line); }
+.form-section[data-inline-type="tabular"] .form-actions { border: 0; }
 .form-section[data-inline-type="tabular"] td .row-delete { margin-inline-start: auto; }
 @media (max-width: 63.99rem) {
   html body .form-section[data-inline-type="tabular"] tr.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 8px 12px 12px; }
@@ -284,12 +311,12 @@ html body .form-section[data-inline-type="tabular"] tbody.form-group { border-co
 
 /* --- Deleting ------------------------------------------------------------------ */
 .delete-page { max-inline-size: 44rem; color: var(--panel-ink); font-size: 14px; line-height: 1.9; }
-.delete-page h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; line-height: 1.7; overflow-wrap: anywhere; }
+.delete-page h2 { margin: 0 0 12px; }
 .delete-page p { margin-block: 12px; }
 .delete-page__losses { margin: 0; padding-inline-start: 20px; list-style: disc; }
 .delete-page__losses li { padding-block: 2px; }
 .delete-page__instead { padding-block-start: 12px; border-block-start: 1px solid var(--panel-line); }
-.delete-page__instead a { color: var(--panel-accent); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
+.delete-page__instead a { color: var(--panel-accent); font-weight: 500; white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; }
 .delete-page__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 24px; }
 html body .order-input-action.delete-page__confirm { border-color: #b3262e; background: #b3262e; color: #fff; }
 html body .order-input-action.delete-page__confirm:hover { border-color: #92191f; background: #92191f; color: #fff; }
@@ -298,4 +325,5 @@ html body .order-input-action.delete-page__confirm:hover { border-color: #92191f
 .delete-page__all summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 .delete-page__list { margin: 0; padding-inline-start: 20px; color: var(--panel-text); font-size: 13px; list-style: disc; overflow-wrap: anywhere; }
 .delete-page__list ul { padding-inline-start: 20px; list-style: circle; }
+.delete-page__list + form { margin-block-start: 16px; }
 .delete-page__list a { color: var(--panel-accent); text-decoration: underline; text-underline-offset: 3px; }

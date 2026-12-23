@@ -23,7 +23,7 @@ someone who may only look was shown its name with nothing beside it.
         {{ field.field }}
       {% endif %}
       {% if field.is_readonly and field.field.name == "slug" and opts.model_name == "product" and original.status != "draft" %}
-        <p class="placement-note">{% translate "نشانی محصول پس از انتشار ثابت می‌ماند. برای تغییرش، اول محصول را پیش‌نویس کنید." %}</p>
+        <p class="placement-note">{% translate "نام در لینک پس از انتشار ثابت می‌ماند. برای تغییرش، اول محصول را پیش‌نویس کنید." %}</p>
       {% elif field.is_readonly and field.field.name == "is_available" %}{# It says what the switch does, and here there is none. #}
       {% else %}
         {% include "unfold/helpers/help_text.html" with help_text=field.field.help_text %}

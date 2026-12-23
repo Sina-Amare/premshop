@@ -76,7 +76,7 @@ class PreviewAdminMixin(ModelAdmin):
             placements.pop(f"{self.opts.model_name}.slug", None)
         context["field_placements"] = placements
         context["snapshot_text"] = {
-            "open": _("دیدن در پیش‌نمایش"),
+            "open": _("مشاهده در پیش‌نمایش"),
             "see": _("پیش‌نمایش"),
             "stale": _("برای دیدن تغییرات فرم، پیش‌نمایش را به‌روز کنید."),
             "busy": _("در حال آماده کردن پیش‌نمایش…"),

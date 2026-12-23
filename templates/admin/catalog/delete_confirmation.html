@@ -11,12 +11,12 @@ buttons with their own names. The full list of rows waits under a press.
 {% way_back as back %}
 <section class="delete-page" aria-labelledby="delete-title">
   {% if perms_lacking %}
-    <h2 id="delete-title">{% blocktranslate with name=object %}حساب شما اجازه‌ی حذف «{{ name }}» را ندارد{% endblocktranslate %}</h2>
+    <h2 id="delete-title">{% blocktranslate with name=object|panel_name %}حساب شما اجازه‌ی حذف «{{ name }}» را ندارد{% endblocktranslate %}</h2>
     <p>{% translate "این موارد هم با آن حذف می‌شود و دسترسی حذفشان به حساب شما داده نشده است:" %}</p>
     <ul class="delete-page__list">{% for item in perms_lacking %}<li>{{ item }}</li>{% endfor %}</ul>
     <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت" %}</a></p>
   {% elif protected %}
-    <h2 id="delete-title">{% blocktranslate with name=object %}«{{ name }}» حذف نمی‌شود{% endblocktranslate %}</h2>
+    <h2 id="delete-title">{% blocktranslate with name=object|panel_name %}«{{ name }}» حذف نمی‌شود{% endblocktranslate %}</h2>
     <p>{{ blocked.text }}</p>
     <p class="delete-page__actions">
       {% if blocked.url %}<a class="order-input-action order-input-primary" href="{{ blocked.url }}">{{ blocked.label }}</a>{% endif %}
@@ -24,7 +24,7 @@ buttons with their own names. The full list of rows waits under a press.
     </p>
     <details class="delete-page__all"><summary>{% translate "موارد وابسته" %}</summary><ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul></details>
   {% else %}
-    <h2 id="delete-title">{% blocktranslate with name=object kind=object_name|panel_noun %}{{ kind }} «{{ name }}» حذف شود؟{% endblocktranslate %}</h2>
+    <h2 id="delete-title">{% blocktranslate with name=object|panel_name kind=object_name|panel_noun %}{{ kind }} «{{ name }}» حذف شود؟{% endblocktranslate %}</h2>
     <ul class="delete-page__losses">{% for loss in losses %}<li>{{ loss }}</li>{% endfor %}</ul>
     <p>{% translate "حذف برگشت‌پذیر نیست." %}</p>
     {% if instead %}<p class="delete-page__instead">{{ instead.text }} <a href="{{ instead.url }}">{{ instead.label }}</a></p>{% endif %}

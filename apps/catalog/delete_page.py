@@ -173,14 +173,14 @@ class PlanDeleteMixin(DeletePageMixin):
         return Instead(
             text,
             reverse("admin:catalog_plan_change", args=[obj.pk]) + "#id_is_available",
-            gettext("توقف فروش پلن"),
+            gettext("مشاهده‌ی صفحه‌ی پلن"),
         )
 
     def delete_instead(self, request: HttpRequest, obj: Plan) -> Instead | None:
         return self._stop_selling(
             obj,
             gettext(
-                "اگر فقط نمی‌خواهید فروخته شود، «موجود» را در صفحه‌ی پلن خاموش کنید. قیمت و "
+                "اگر فقط نمی‌خواهید فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید. قیمت و "
                 "تأمین‌کننده‌اش می‌ماند."
             ),
         )
@@ -188,13 +188,13 @@ class PlanDeleteMixin(DeletePageMixin):
     def delete_blocked(self, request: HttpRequest, obj: Plan, blocking: int) -> Instead:
         if _is_sold(pk=obj.pk):
             text = gettext(
-                "این پلن سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، «موجود» را "
-                "در صفحه‌ی پلن خاموش کنید."
+                "این پلن سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، "
+                "«در حال فروش» را در صفحه‌ی پلن خاموش کنید."
             )
         else:
             text = gettext(
                 "این پلن در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، "
-                "«موجود» را در صفحه‌ی پلن خاموش کنید."
+                "«در حال فروش» را در صفحه‌ی پلن خاموش کنید."
             )
         return self._stop_selling(obj, text)
 
