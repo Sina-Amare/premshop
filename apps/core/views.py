@@ -220,6 +220,7 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "plan_title": "یک ماهه",
         "ends_on": date(2026, 12, 8),
         "ends_today": False,
+        "time_left": "یک هفته",
         "pill_state": "delivered",
     },
     "telegram_changed": {

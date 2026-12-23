@@ -18,6 +18,7 @@ from apps.core import support, telegram, workers
 from apps.core import telegram_emoji as emoji
 from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
+from apps.core.formatting import to_persian_digits
 from apps.core.richtext import absolute_markdown_links
 from apps.notifications.models import ConfirmationSweep, Notification
 from apps.orders import status as order_status
@@ -154,8 +155,10 @@ def enqueue_event(
         context["amount"] = refund.amount if refund is not None else 0
     if template_name == Notification.Template.RENEWAL:
         context["order_url"] += f"#renew-{items[0].pk}"
-        context["ends_on"] = items[0].expires_at
-        context["ends_today"] = items[0].expires_at == timezone.localdate()
+        context["ends_on"] = ends = items[0].expires_at
+        days = (ends - timezone.localdate()).days if ends else 7
+        context["ends_today"] = not days
+        context["time_left"] = "یک هفته" if days == 7 else f"{to_persian_digits(days)} روز"
     # The state the message reports, in the site's words: its item's, or for a message about
     # the whole order, the state the order leads with.
     now = timezone.now()
@@ -296,11 +299,12 @@ def _enqueue_customer_claim(
 
 def queue_renewal_reminders() -> int:
     """The daily run, on the Tehran date: a renewable subscription a week before it ends and
-    on its last day. The key holds the item, the end date and the days ahead, so a rerun or a
-    second worker finds the rows already there."""
+    on its last day. The key holds the item, the end date and which of the two it is, so a rerun
+    or a second worker finds the rows already there."""
     today = timezone.localdate()
     queued = 0
-    for days in (7, 0):
+    # A plan is out of stock while no supplier has it: the week's reminder waits up to four days.
+    for days in (7, 6, 5, 4, 3, 0):
         # An item a standing purchase already renews is not ending for the buyer.
         due = (
             OrderItem.objects.filter(
@@ -318,7 +322,7 @@ def queue_renewal_reminders() -> int:
             if not renewable(item):
                 continue
             item_id, order_id, ends = item.pk, item.order_id, item.expires_at
-            occurrence = f"{item_id}-{ends:%Y%m%d}-{days}"
+            occurrence = f"{item_id}-{ends:%Y%m%d}-{7 if days else 0}"
             try:
                 queued += (
                     enqueue_event(

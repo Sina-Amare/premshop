@@ -103,7 +103,7 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 | `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders in isolated transactions and updates `UnpaidExpirySweep`. |
 | `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's billing-cycle usage into `MailCycleReading`. |
 | `orders.tasks.climb_input_ladder` | hourly (acts 10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders and cancels at 21:00 on day 21. |
-| `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues renewal reminders 7 days before expiry and on the final day. |
+| `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues one renewal reminder 7–3 days before expiry, one that day. |
 | `cart.tasks.clean_guest_carts` | daily 03:00 | Purges guest carts idle over 30 days. |
 | `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail attempt/cycle rows. |
 | `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs and wipes encrypted deliveries, inputs and claim text past ADR-0007 retention. |
