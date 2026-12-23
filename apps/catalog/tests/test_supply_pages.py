@@ -42,6 +42,7 @@ from apps.catalog.tests.test_supplier_worker import _configure_primary
 from apps.core.panel_links import with_return_to
 from apps.orders.models import OrderItem
 from apps.orders.services import OrderLine, place_order
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
 
 DIRECTORY = reverse("admin:catalog_product_supplier")
 CHANGES = reverse("admin:catalog_product_supplier_changes")

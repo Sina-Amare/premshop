@@ -22,6 +22,7 @@ from apps.catalog.models import (
 from apps.catalog.supplier_watch_admin import build_plan_sourcing_panel, summarize_plan_links_light
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
 from apps.orders.services import OrderLine, place_order
+from apps.orders.tests.conftest import encryption_keys as encryption_keys
 
 HOME = reverse("admin:index")
 WATCH = reverse("admin:catalog_product_supplier_watch")
