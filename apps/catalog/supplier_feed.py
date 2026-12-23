@@ -785,7 +785,7 @@ class SupplierRateLimitError(SupplierFeedError):
 def error_message(code: str, *, wait_seconds: int | None = None) -> str:
     if code == "refresh_in_progress" and updates_are_off():
         # Nothing runs then: the refresh asked for before is still waiting for the program.
-        return gettext("این فهرست از قبل در صف به‌روزرسانی است.")
+        return gettext("این فهرست از قبل در صف دریافت است.")
     base = str(ERROR_MESSAGES.get(code, ERROR_MESSAGES["upstream_error"]))
     if wait_seconds and wait_seconds > 0 and code in {"cooldown", "rate_limited"}:
         unit = gettext("ثانیه")

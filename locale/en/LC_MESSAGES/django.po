@@ -3994,7 +3994,7 @@ msgstr "Warranty summary"
 msgid "در صف"
 msgstr "Queued"
 
-msgid "در صف به‌روزرسانی"
+msgid "در صف دریافت"
 msgstr "Queued for refresh"
 
 msgid "درخواست به‌روزرسانی تأمین‌کننده"
@@ -7934,7 +7934,7 @@ msgstr "Product status: %(value)s"
 msgid "بررسی خودکار خاموش شده بود و این درخواست لغو شد."
 msgstr "The automatic check was turned off, so this request was cancelled."
 
-msgid "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را دوباره باز کنید."
+msgid "فهرست %(supplier)s در صف دریافت است. چند دقیقه‌ی دیگر صفحه را دوباره باز کنید."
 msgstr "The list of %(supplier)s is waiting to be refreshed. Open the page again in a few minutes."
 
 msgid "نرخ تتر از %(old)s به %(new)s تغییر کرد."
@@ -8798,7 +8798,7 @@ msgid_plural "%(late)s پیام دیر شده است"
 msgstr[0] "%(late)s message is late"
 msgstr[1] "%(late)s messages are late"
 
-msgid "فهرست %(supplier)s در صف به‌روزرسانی است."
+msgid "فهرست %(supplier)s در صف دریافت است."
 msgstr "The list of %(supplier)s is waiting for its refresh."
 
 msgid "درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد."
@@ -8932,13 +8932,13 @@ msgstr "Open the code's page"
 msgid "این کاربر رمز عبور دارد. با تغییر شماره، از دستگاه‌هایش خارج نمی‌شود و ورود بعدی با شماره‌ی جدید است. بدون شماره، ورود ممکن نیست."
 msgstr "This user has a password. A new number does not sign them out of their devices, and their next sign-in uses the new number. Without a number they cannot sign in."
 
-msgid "%(count)s فهرست از قبل در صف به‌روزرسانی است."
+msgid "%(count)s فهرست از قبل در صف دریافت است."
 msgstr "Lists already waiting for a refresh: %(count)s."
 
 msgid "فهرست %(supplier)s در صف ماند، چون به‌روزرسانی تأمین‌کننده‌ها متوقف است."
 msgstr "The list of %(supplier)s is waiting in the queue, because supplier refreshes have stopped."
 
-msgid "این فهرست از قبل در صف به‌روزرسانی است."
+msgid "این فهرست از قبل در صف دریافت است."
 msgstr "This list is already waiting for its refresh."
 
 msgid "اجتماعی و اداری"

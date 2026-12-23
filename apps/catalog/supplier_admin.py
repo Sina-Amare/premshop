@@ -135,7 +135,7 @@ CHANGE_TONES: dict[str, str] = {
 }
 
 JOB_STATUS_LABELS: dict[str, Any] = {
-    "queued": _("در صف به‌روزرسانی"),
+    "queued": _("در صف دریافت"),
     "running": _("در حال دریافت"),
     "succeeded": _("به‌روزرسانی انجام شد"),
     "failed": _("به‌روزرسانی ناموفق"),
@@ -994,7 +994,7 @@ def _say_skipped(request: HttpRequest, count: int) -> None:
     if not count:
         return
     text = (
-        gettext("%(count)s فهرست از قبل در صف به‌روزرسانی است.")
+        gettext("%(count)s فهرست از قبل در صف دریافت است.")
         if supplier_feed.updates_are_off()
         else gettext(
             "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
@@ -1250,8 +1250,7 @@ def supplier_refresh_one_view(
         messages.success(
             request,
             gettext(
-                "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را دوباره باز "
-                "کنید."
+                "فهرست %(supplier)s در صف دریافت است. چند دقیقه‌ی دیگر صفحه را دوباره باز " "کنید."
             )
             % {"supplier": label},
         )

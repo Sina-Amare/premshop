@@ -761,7 +761,7 @@ def test_a_queued_refresh_names_its_supplier(
     address = reverse("admin:catalog_product_supplier_refresh_one", args=[supplier.key])
     page = panel.post(address, {"next": _plan_url(link.plan)}, follow=True)
     (message,) = page.context["messages"]
-    assert supplier.label in str(message) and "در صف به‌روزرسانی است" in str(message)
+    assert supplier.label in str(message) and "در صف دریافت است" in str(message)
 
 
 @pytest.mark.django_db
@@ -833,7 +833,7 @@ def test_the_supply_pages_say_that_no_list_is_read_in_place_of_a_progress(
     for page in (DIRECTORY, OFFERS):
         assert not notice(page)
         assert progress(page) == "در حال به‌روزرسانی · ۰ از ۱ انجام شد"
-    assert not notice(own_page) and progress(own_page) == "در حال دریافت فهرست"
+    assert not notice(own_page) and progress(own_page) == "در حال دریافت"
     assert flag() is False
     cache.clear()
     for page in (DIRECTORY, OFFERS):
@@ -870,7 +870,7 @@ def test_a_refresh_is_promised_soon_only_while_its_program_runs(
     # Each press with what it is answered while nothing carries it out.
     for address, data, still_waiting, waits in (
         (refresh_all, {}, False, "درخواست به‌روزرسانی ۱ تأمین‌کننده ثبت شد."),
-        (refresh_all, {}, True, "۱ فهرست از قبل در صف به‌روزرسانی است."),
+        (refresh_all, {}, True, "۱ فهرست از قبل در صف دریافت است."),
         (
             reverse("admin:catalog_product_supplier_retry_failed"),
             {},
@@ -884,7 +884,7 @@ def test_a_refresh_is_promised_soon_only_while_its_program_runs(
             in_the_queue,
         ),
         (own_page, {"action": "refresh"}, False, "درخواست به‌روزرسانی ثبت شد."),
-        (own_page, {"action": "refresh"}, True, "این فهرست از قبل در صف به‌روزرسانی است."),
+        (own_page, {"action": "refresh"}, True, "این فهرست از قبل در صف دریافت است."),
     ):
         if not still_waiting:
             # Free again, as if its last refresh were long over.

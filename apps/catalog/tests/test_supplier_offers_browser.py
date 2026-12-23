@@ -788,7 +788,7 @@ def _next_look(page: Page) -> None:
         ("offers", "۱ فهرست در صف", "در حال به‌روزرسانی · ۰ از ۱ انجام شد"),
         ("directory", "۱ فهرست در صف", "در حال به‌روزرسانی · ۰ از ۱ انجام شد"),
         # One supplier's page follows its own list, so there is nothing to count.
-        ("supplier", "", "در حال دریافت فهرست"),
+        ("supplier", "", "در حال دریافت"),
     ],
 )
 def test_the_notice_stands_in_place_of_the_progress_until_the_program_is_back(

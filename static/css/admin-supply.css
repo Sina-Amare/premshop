@@ -398,7 +398,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supply-table--suppliers tbody tr:hover{background:none}
 .supply-table--suppliers .supply-table__name{min-inline-size:14rem}
 .supply-table--suppliers [data-supplier-fetched-cell]{white-space:nowrap}
-.supply-table--suppliers [data-supplier-diff-chips]{max-inline-size:max(10rem,100cqi - 54.5rem)}
+.supply-table--suppliers [data-supplier-diff-chips]{max-inline-size:max(10rem,100cqi - 55.5rem)}
 .supply-table__mode{display:block;line-height:24px;white-space:nowrap}
 .supply-table--suppliers .supply-table__again{padding-inline-start:0}
 .supply-table__wallet bdi{white-space:nowrap}
@@ -406,7 +406,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
    stay where they are when a refresh begins and ends. */
 .supply-table__state:has([data-supplier-job-pill]:not([hidden])) [data-supplier-freshness-pill]{display:none}
 @container not (max-width:900px){
-  .supply-table--suppliers .supply-table__state{inline-size:9.5rem}
+  .supply-table--suppliers .supply-table__state{inline-size:8.5rem}
   /* On one line the longest name of a button would take its width from every other row. */
   .supply-table__again [data-supplier-drop-link]{white-space:normal;text-align:center}
   .supply-table__again:has([data-supplier-drop-link]:not([hidden])){min-inline-size:7.25rem}
