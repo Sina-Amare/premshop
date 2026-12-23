@@ -13,6 +13,7 @@
   data-status-url="{{ status_url }}"
   {% if has_active_jobs %}data-supplier-active-jobs="true"{% if batch_summary %} data-tracked-batch="{{ batch_summary.id }}"{% endif %}{% endif %}
 >
+  {% include "admin/catalog/_updates_off.html" %}
   <div class="supply-head">
     <p class="supply-head__state">
       {% if suppliers %}
@@ -22,85 +23,57 @@
       {% endif %}
       <a href="{{ changes_url }}">{% translate "تغییرات پیشنهادها" %}</a>
     </p>
-    <div class="supply-head__job">
-      <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite"{% if not has_active_jobs %} hidden{% endif %}>
-        {% if batch_summary %}
-          {% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال به‌روزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}
-        {% elif has_active_jobs %}
-          {% translate "به‌روزرسانی در حال اجرا" %}
-        {% endif %}
-      </span>
-      <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
-      <button type="button" class="supplier-link-btn" data-supplier-show-fresh hidden>{% translate "نمایش فهرست جدید" %}</button>
-      {% if overview.failed_connected_count %}
-        <form method="post" action="{{ retry_failed_url }}" class="supplier-refresh-form" data-dir-bulk-retry-form>
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{{ return_url }}">
-          <button type="submit" class="supplier-btn supplier-btn--secondary"><span>{% translate "تلاش دوباره برای ناموفق‌ها" %} (<span data-overview-count="failed_connected_count">{{ overview.failed_connected_count|panel_digits }}</span>)</span></button>
-        </form>
-      {% endif %}
-    </div>
-    <details class="panel-fold panel-fold--inline supply-tools"{% if form_open or rate_error %} open{% endif %}>
-      <summary>{% translate "ابزارها" %}</summary>
-      <div class="supply-head__actions">
-        {% include "admin/catalog/_supply_rate.html" %}
-        {% if configured_count %}
-          <form method="post" action="{{ refresh_all_url }}" class="supplier-refresh-form">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ return_url }}">
-            <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "به‌روزرسانی همه" %}</button>
-          </form>
-        {% endif %}
-      </div>
-      <details class="panel-fold supplier-add" id="supplier-add"{% if form_open %} open{% endif %}>
-        <summary>
-          <h2>{% translate "افزودن تأمین‌کننده" %}</h2>
-          <span class="supplier-add__hint">{% translate "ثبت دستی فروشنده‌ای که در فهرست نیست" %}</span>
-        </summary>
-        <div class="supplier-add__body">
-          {% if form_error %}<p role="alert" class="supply-field-error">{{ form_error }}</p>{% endif %}
-          <form method="post" enctype="multipart/form-data" class="supplier-profile-form">
-            {% csrf_token %}
-            <div class="supplier-profile-grid">
-              <div class="supplier-filter-field">
-                <label for="new-sup-name">{% translate "نام تأمین‌کننده" %}</label>
-                <input id="new-sup-name" name="display_name" type="text" required maxlength="120" value="{{ form_values.display_name }}">
-              </div>
-              <div class="supplier-filter-field">
-                <label for="new-sup-kind">{% translate "نوع تأمین‌کننده" %}</label>
-                <select id="new-sup-kind" name="kind">
-                  {% for val, label in kind_choices %}<option value="{{ val }}"{% if form_values.kind == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-              </div>
-              <div class="supplier-filter-field">
-                <label for="new-sup-handle">{% translate "شناسه یا آدرس" %}</label>
-                <input id="new-sup-handle" name="handle" type="text" dir="ltr" maxlength="160" value="{{ form_values.handle }}">
-              </div>
-              <div class="supplier-filter-field">
-                <label for="new-sup-ext">{% translate "شناسه‌ی عددی" %}</label>
-                <input id="new-sup-ext" name="external_id" type="text" dir="ltr" maxlength="64" value="{{ form_values.external_id }}">
-              </div>
-              <div class="supplier-filter-field">
-                <label for="new-sup-lang">{% translate "زبان" %}</label>
-                <input id="new-sup-lang" name="language" type="text" dir="ltr" maxlength="24" value="{{ form_values.language }}">
-              </div>
-              <div class="supplier-filter-field">
-                <label for="new-sup-avatar">{% translate "تصویر پروفایل" %}</label>
-                <input id="new-sup-avatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp">
-              </div>
-            </div>
-            <div class="supplier-filter-field">
-              <label for="new-sup-notes">{% translate "توضیحات" %}</label>
-              <textarea id="new-sup-notes" name="notes" rows="3" maxlength="2000">{{ form_values.notes }}</textarea>
-            </div>
-            <div class="supplier-profile-actions">
-              <button type="submit" name="action" value="add_supplier" class="supplier-btn supplier-btn--primary">{% translate "ثبت تأمین‌کننده" %}</button>
-            </div>
-          </form>
-        </div>
-      </details>
-    </details>
+    {% include "admin/catalog/_refresh_all.html" with has_active_jobs=False %}
+    {% include "admin/catalog/_supply_rate.html" %}
   </div>
+
+  <details class="panel-fold supplier-add" id="supplier-add"{% if form_open %} open{% endif %}>
+    <summary>
+      <h2>{% translate "افزودن تأمین‌کننده" %}</h2>
+      <span class="supplier-add__hint">{% translate "ثبت دستی فروشنده‌ای که در فهرست نیست" %}</span>
+    </summary>
+    <div class="supplier-add__body">
+      {% if form_error %}<p role="alert" class="supply-field-error">{{ form_error }}</p>{% endif %}
+      <form method="post" enctype="multipart/form-data" class="supplier-profile-form">
+        {% csrf_token %}
+        <div class="supplier-profile-grid">
+          <div class="supplier-filter-field">
+            <label for="new-sup-name">{% translate "نام تأمین‌کننده" %}</label>
+            <input id="new-sup-name" name="display_name" type="text" required maxlength="120" value="{{ form_values.display_name }}">
+          </div>
+          <div class="supplier-filter-field">
+            <label for="new-sup-kind">{% translate "نوع تأمین‌کننده" %}</label>
+            <select id="new-sup-kind" name="kind">
+              {% for val, label in kind_choices %}<option value="{{ val }}"{% if form_values.kind == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="supplier-filter-field">
+            <label for="new-sup-handle">{% translate "شناسه یا آدرس" %}</label>
+            <input id="new-sup-handle" name="handle" type="text" dir="ltr" maxlength="160" value="{{ form_values.handle }}">
+          </div>
+          <div class="supplier-filter-field">
+            <label for="new-sup-ext">{% translate "شناسه‌ی عددی" %}</label>
+            <input id="new-sup-ext" name="external_id" type="text" dir="ltr" maxlength="64" value="{{ form_values.external_id }}">
+          </div>
+          <div class="supplier-filter-field">
+            <label for="new-sup-lang">{% translate "زبان" %}</label>
+            <input id="new-sup-lang" name="language" type="text" dir="ltr" maxlength="24" value="{{ form_values.language }}">
+          </div>
+          <div class="supplier-filter-field">
+            <label for="new-sup-avatar">{% translate "تصویر پروفایل" %}</label>
+            {{ avatar_box }}
+          </div>
+        </div>
+        <div class="supplier-filter-field">
+          <label for="new-sup-notes">{% translate "توضیحات" %}</label>
+          <textarea id="new-sup-notes" name="notes" rows="3" maxlength="2000">{{ form_values.notes }}</textarea>
+        </div>
+        <div class="supplier-profile-actions">
+          <button type="submit" name="action" value="add_supplier" class="supplier-btn supplier-btn--primary">{% translate "ثبت تأمین‌کننده" %}</button>
+        </div>
+      </form>
+    </div>
+  </details>
 
   {% if not configured_count %}
     <p class="supply-lead">{% translate "هیچ تأمین‌کننده‌ای به سرور متصل نیست و فهرست‌ها خودکار دریافت نمی‌شود. اتصال هر تأمین‌کننده در فایل تنظیمات سرور ثبت می‌شود." %}</p>
@@ -117,7 +90,7 @@
     <section class="supply-section" aria-label='{% translate "فهرست تأمین‌کننده‌ها" %}'>
       <nav class="order-queue-tabs" aria-label='{% translate "وضعیت تأمین‌کننده‌ها" %}'>
         {% for tab in tabs %}
-          <a href="{{ tab.href }}" data-dir-status="{{ tab.key }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }} <span data-overview-count="{{ tab.count_key }}">{{ tab.count|panel_digits }}</span></a>
+          <a href="{{ tab.href }}" data-dir-status="{{ tab.key }}"{% if tab.active %} aria-current="page"{% endif %}{% if not tab.count %} data-empty{% endif %}>{{ tab.label }} <span data-overview-count="{{ tab.count_key }}">{{ tab.count|panel_digits }}</span></a>
         {% endfor %}
       </nav>
       <form method="get" action="{{ dir_url }}" class="offer-toolbar" role="search" data-dir-form>
@@ -134,28 +107,27 @@
           <button type="submit" class="supplier-btn supplier-btn--primary" data-dir-submit>{% translate "اعمال" %}</button>
         </div>
       </form>
-      <p class="offer-results__count" data-dir-results-count role="status" aria-live="polite">{% blocktranslate with shown=shown_count|panel_digits total=supplier_count|panel_digits %}نمایش {{ shown }} از {{ total }} تأمین‌کننده{% endblocktranslate %}</p>
+      <p class="offer-results__count{% if not dir_filters.q %} sr-only{% endif %}" data-dir-results-count role="status" aria-live="polite">{% blocktranslate with shown=shown_count|panel_digits total=supplier_count|panel_digits %}نمایش {{ shown }} از {{ total }} تأمین‌کننده{% endblocktranslate %}</p>
 
       <div class="supply-table-box" data-dir-table-wrap{% if not shown_count %} hidden{% endif %}>
-        <table class="supply-table supply-table--suppliers">
+        <table class="supply-table supply-table--suppliers" data-dir-rows>
           <thead>
             <tr>
               <th scope="col">{% translate "تأمین‌کننده" %}</th>
               <th scope="col">{% translate "وضعیت" %}</th>
               <th scope="col">{% translate "پیشنهاد موجود" %}</th>
-              <th scope="col">{% translate "کیف پول" %}</th>
+              {% if has_wallets %}<th scope="col">{% translate "کیف پول" %}</th>{% endif %}
               <th scope="col">{% translate "آخرین دریافت" %}</th>
-              <th scope="col"><span class="sr-only">{% translate "عملیات" %}</span></th>
+              <th scope="col" colspan="2"><span class="sr-only">{% translate "عملیات" %}</span></th>
             </tr>
           </thead>
-          <tbody data-dir-tbody>
-            {% for sup in suppliers %}{% include "admin/catalog/_directory_row.html" %}{% endfor %}
-          </tbody>
+          {% for sup in suppliers %}{% include "admin/catalog/_directory_row.html" %}{% endfor %}
         </table>
       </div>
       <div class="supply-empty" data-dir-empty{% if shown_count %} hidden{% endif %}>
-        <p>{% translate "تأمین‌کننده‌ای با این فیلترها پیدا نکردیم." %}</p>
-        <a class="supplier-btn supplier-btn--secondary" href="{{ dir_url }}" data-dir-reset>{% translate "پاک کردن فیلترها" %}</a>
+        <h2>{% translate "تأمین‌کننده‌ای پیدا نکردیم" %}</h2>
+        <p>{% translate "تأمین‌کننده‌ای با این وضعیت یا جستجو در فهرست نیست." %}</p>
+        <a class="supplier-btn supplier-btn--secondary" href="{{ dir_url }}" data-dir-reset>{% translate "پاک کردن جستجو و فیلترها" %}</a>
       </div>
     </section>
   {% endif %}

@@ -6,7 +6,7 @@ inside the closed section: a browser opens a section for a target within it, not
 <details class="panel-fold"{% if settings_refused %} open{% endif %}>
   <summary>
     <h2>{% translate "بررسی خودکار" %}</h2>
-    <span class="panel-fold__state">{% if settings_row.watch_enabled %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هر {{ interval }} دقیقه · هشدار افزایش {{ hike }}٪ · هشدار کاهش {{ drop }}٪{% endblocktranslate %}{% else %}{% translate "خاموش" %}{% endif %}</span>
+    {% if settings_row.watch_enabled %}<span class="panel-fold__state">{% blocktranslate with hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هشدار با {{ hike }}٪ افزایش یا {{ drop }}٪ کاهش قیمت{% endblocktranslate %}</span>{% endif %}
   </summary>
   <div class="supply-fold__body" id="watch-settings">
     <p class="supply-lead">{% translate "تأمین‌کننده‌های پلن‌های متصل خودکار بررسی می‌شود. اگر قیمت یا موجودی تغییر مهمی کند، اینجا هشدار می‌بینید. قیمت و فروش هیچ پلنی بدون تأیید شما تغییر نمی‌کند." %}</p>

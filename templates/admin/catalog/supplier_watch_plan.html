@@ -4,6 +4,7 @@
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page plan-page"{% if approval_error %} data-posted="{{ plan_url }}"{% endif %}>
+  {% include "admin/catalog/_updates_off.html" %}
   <p class="panel-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
 
   <section class="plan-facts" aria-labelledby="watch-plan-title">
@@ -21,7 +22,7 @@
     <dl class="plan-facts__list">
       <div>
         <dt>{% translate "قیمت فعلی" %}</dt>
-        <dd>{{ pre_code_display }}{% if margin.promo_active %}<small>{% translate "بدون تخفیف" %}: {{ sale_price_display }}</small>{% endif %}</dd>
+        <dd>{{ pre_code_display }}{% if margin.promo_active %}<small>{% translate "بدون تخفیف" %}: {{ sale_price_display }}</small>{% endif %}<small>{% translate "آخرین بررسی قیمت" %}: {% if plan.price_confirmed_at %}<time datetime="{{ plan.price_confirmed_at|date:'c' }}">{{ plan.price_confirmed_at|panel_when }}</time>{% else %}{% translate "ثبت‌نشده" %}{% endif %}</small></dd>
       </div>
       <div>
         <dt>{% translate "قیمت تأمین هر عدد" %}</dt>
@@ -42,9 +43,11 @@
     </dl>
   </section>
 
-  <section class="panel-section" aria-labelledby="watch-decisions-heading">
-    <header class="panel-section__head"><h2 id="watch-decisions-heading">{% translate "کارهای این پلن" %}</h2></header>
-    {% if decisions %}
+  {% comment %}A part without anything in it gets no heading: what it has to say is one quiet line. The one
+  task of a plan without a supplier is to choose one, so it stands where the suppliers will be.{% endcomment %}
+  {% if decisions %}
+    <section class="panel-section"{% if link_cards %} aria-labelledby="watch-decisions-heading"{% else %} id="plan-suppliers" aria-labelledby="watch-chain-heading"{% endif %}>
+      <header class="panel-section__head">{% if link_cards %}<h2 id="watch-decisions-heading">{% translate "کارهای این پلن" %}</h2>{% else %}<h2 id="watch-chain-heading">{% translate "تأمین‌کننده‌های این پلن" %}</h2>{% endif %}</header>
       <ul class="plan-decisions">
         {% for step in decisions %}
           <li>
@@ -53,33 +56,28 @@
           </li>
         {% endfor %}
       </ul>
-    {% else %}
-      <p class="supply-lead">{% translate "کاری باقی نمانده است: تأمین‌کننده‌ی اصلی آماده است و قیمت فعلی، قیمت تأمین را پوشش می‌دهد." %}</p>
-    {% endif %}
-  </section>
+    </section>
+  {% else %}
+    <p class="supply-lead">{% translate "کاری باقی نمانده است: تأمین‌کننده‌ی اصلی آماده است و قیمت فعلی، قیمت تأمین را پوشش می‌دهد." %}</p>
+  {% endif %}
 
-  <section class="panel-section" id="plan-suppliers" aria-labelledby="watch-chain-heading">
-    <header class="panel-section__head">
-      <h2 id="watch-chain-heading">{% translate "تأمین‌کننده‌های این پلن" %}</h2>
-      {% if link_cards %}<a href="{{ offers_url }}" class="supplier-btn supplier-btn--secondary">{% translate "افزودن تأمین‌کننده‌ی جایگزین" %}</a>{% endif %}
-    </header>
-    {% if link_cards %}
+  {% if link_cards %}
+    <section class="panel-section" id="plan-suppliers" aria-labelledby="watch-chain-heading">
+      <header class="panel-section__head">
+        <h2 id="watch-chain-heading">{% translate "تأمین‌کننده‌های این پلن" %}</h2>
+        <a href="{{ offers_url }}" class="supplier-btn supplier-btn--secondary">{% translate "افزودن تأمین‌کننده‌ی جایگزین" %}</a>
+      </header>
       <div class="plan-suppliers">{% for card in link_cards %}{% include "admin/catalog/_plan_supplier.html" %}{% endfor %}</div>
-    {% else %}
-      <p class="supply-lead">{% translate "پس از اتصال اولین پیشنهاد، مشخصات آن را اینجا با پلن مقایسه و تأیید می‌کنید." %}</p>
-    {% endif %}
-  </section>
+    </section>
+  {% endif %}
 
-  <section class="panel-section" aria-labelledby="watch-approval-heading">
-    <header class="panel-section__head">
-      <h2 id="watch-approval-heading">{% translate "ثبت قیمت پلن" %}</h2>
-      <span class="offer__minor">{% translate "آخرین بررسی قیمت" %}: {% if plan.price_confirmed_at %}{{ plan.price_confirmed_at|panel_when }}{% else %}{% translate "ثبت‌نشده" %}{% endif %}</span>
-    </header>
+  <section class="panel-section">
+    {% if approval_token or price_wait or approval_error %}<header class="panel-section__head"><h2 id="watch-approval-heading">{% translate "ثبت قیمت پلن" %}</h2></header>{% endif %}
     <div class="plan-price">
       {% if approval_error %}<p class="supply-field-error" role="alert" id="approval-error" tabindex="-1" data-focus-on-load>{{ approval_error }}</p>{% endif %}
       {% if price_wait %}
         <div class="plan-price__wait">
-          <p>{{ price_wait.text }} {% blocktranslate with name=price_wait.supplier.label when=price_wait.fetched_at|panel_when %}آخرین دریافت <bdi>{{ name }}</bdi>: {{ when }}{% endblocktranslate %}</p>
+          <p>{{ price_wait.text }} <small>{% translate "آخرین دریافت" %} <bdi>{{ price_wait.supplier.label }}</bdi>: <time datetime="{{ price_wait.fetched_at|date:'c' }}">{{ price_wait.fetched_at|panel_when }}</time></small></p>
           {% include "admin/catalog/_plan_step.html" with step=price_wait primary=False %}
         </div>
       {% endif %}
@@ -88,18 +86,18 @@
       {% elif price_wait %}
         <p class="supply-lead">{% translate "قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید." %}</p>
       {% else %}
-        <p class="supply-lead">{% translate "ثبت قیمت از این صفحه به یک تأمین‌کننده‌ی تأییدشده، فهرست به‌روز و نرخ تتر نیاز دارد. قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید." %}</p>
+        <p class="supply-lead"{% if not approval_error %} id="watch-approval-heading"{% endif %}>{% translate "ثبت قیمت از این صفحه به یک تأمین‌کننده‌ی تأییدشده، فهرست به‌روز و نرخ تتر نیاز دارد. قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید." %}</p>
       {% endif %}
       {% if margin.single_unit_codes or margin.cart_dependent_warnings %}{% include "admin/catalog/_plan_discounts.html" %}{% endif %}
     </div>
   </section>
 
-  <section class="panel-section" aria-labelledby="watch-history-heading">
-    <header class="panel-section__head">
-      <h2 id="watch-history-heading">{% translate "تاریخچه" %}</h2>
-      {% if history %}<a href="{{ plan_history_url }}" class="supplier-link-btn">{% translate "همه‌ی تغییرات پلن" %}</a>{% endif %}
-    </header>
-    {% if history %}
+  {% if history %}
+    <section class="panel-section" aria-labelledby="watch-history-heading">
+      <header class="panel-section__head">
+        <h2 id="watch-history-heading">{% translate "تاریخچه" %}</h2>
+        <a href="{{ plan_history_url }}" class="supplier-link-btn">{% translate "همه‌ی تغییرات پلن" %}</a>
+      </header>
       <ol class="plan-history">
         {% for event in history %}
           <li>
@@ -108,9 +106,7 @@
           </li>
         {% endfor %}
       </ol>
-    {% else %}
-      <p class="supply-lead">{% translate "هنوز تغییری برای این پلن ثبت نشده است. ثبت قیمت و هشدارهای بررسی خودکار اینجا دیده می‌شود." %}</p>
-    {% endif %}
-  </section>
+    </section>
+  {% endif %}
 </div>
 {% endblock %}

@@ -94,7 +94,7 @@ STATES: list[tuple[Callable[[PlanSupplierLink], None], str, str, str]] = [
     (lambda link: None, "ready", "آماده", "done"),
     # The price approval's own limit is stricter, and says so there; the state does not move.
     (lambda link: _list_from(link, hours=2), "ready", "آماده", "done"),
-    (lambda link: _list_from(link, hours=7), "old_list", "تأییدشده، فهرست قدیمی است", "attention"),
+    (lambda link: _list_from(link, hours=7), "old_list", "فهرست قدیمی", "attention"),
     (_unverify, "unverified", "در انتظار تأیید", "attention"),
     (_unverified_on_an_old_list, "unverified", "در انتظار تأیید", "attention"),
     (_unverified_out_of_stock, "unverified", "در انتظار تأیید", "attention"),
@@ -208,14 +208,17 @@ def test_home_offers_and_suppliers_count_the_same_lists(
 
     offers = panel.get(reverse("admin:catalog_product_supplier_offers")).context
     assert offers["stale_count"] == behind
-    steps = {step.key: step for step in panel.get(HOME).context["setup_steps"]}
-    if behind:
-        assert steps["suppliers"].url == lists.url
-        opened = panel.get(lists.url).context
-        if tab:
-            assert opened["shown_count"] == behind
+    home = panel.get(HOME).context
+    jobs = {job.key: job for job in home["work"]["jobs"]}
+    unread = list(ages.values()).count(None)
+    # A list that never came is a step of the setup; any other one behind is a line of work.
+    assert [step.key for step in home["setup_steps"]] == ["suppliers"] * unread
+    if behind > unread:
+        assert (jobs["lists"].count, jobs["lists"].url) == (behind, lists.url)
     else:
-        assert "suppliers" not in steps or steps["suppliers"].is_done
+        assert "lists" not in jobs
+    if tab:
+        assert panel.get(lists.url).context["shown_count"] == behind
 
 
 @pytest.mark.django_db

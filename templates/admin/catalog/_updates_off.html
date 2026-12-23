@@ -1,0 +1,10 @@
+{% load i18n %}
+{% comment %}
+The program that reads the suppliers' lists is off, so a refresh would wait for ever. The page
+says so in place of a progress that never moves; the script hides it once the program is back.
+{% endcomment %}
+<section role="status" class="site-notice" data-panel-notice="warning" data-updates-off{% if not updates_off %} hidden{% endif %}>
+  {% include "admin/notice_cue.html" with tone="warning" only %}
+  <p class="panel-notice__body"><strong>{% translate "به‌روزرسانی تأمین‌کننده‌ها متوقف است." %}</strong> {% translate "درخواست‌های به‌روزرسانی در صف می‌ماند و بعد از روشن شدن برنامه انجام می‌شود." %}</p>
+  <a class="site-notice__go" href="{{ start_url }}">{% translate "راهنمای روشن کردن" %}</a>
+</section>

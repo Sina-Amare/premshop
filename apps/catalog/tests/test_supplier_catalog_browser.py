@@ -117,7 +117,7 @@ def test_directory_opens_supplier_catalog_and_escapes_hostile_profile_text(open_
 
     page = open_panel(reverse("admin:catalog_product_supplier"))
     assert page.evaluate("window.__xss") is None
-    row = page.locator("tr[data-dir-row]").first
+    row = page.locator("[data-dir-row]").first
     expect(row).to_contain_text("<script>window.__xss=9</script> Bot One")
     expect(row).to_contain_text("@example_supplier_bot")
     row.locator(".supply-table__action a.supplier-btn").click()
@@ -228,8 +228,8 @@ def test_responsive_layout_has_no_horizontal_overflow_and_meets_touch_floor(
         # A phone keeps the rate behind «ابزارها».
         page.locator(".supply-tools > summary").click()
         for selector in (
-            "#supplier-q",
-            "#supplier-section",
+            "#searchbar",
+            "[data-offer-section]",
             ".supply-tools > summary",
             ".supply-rate > summary",
             ".offer-more > summary",
@@ -322,23 +322,23 @@ def test_filtering_sorting_and_sections_answer_from_the_server_without_a_page_re
     expect(offers).to_have_count(3)
 
     # Choosing a section filters at once and puts the section in the address.
-    page.locator("#supplier-section").select_option("ai_api_credits")
+    page.locator('[data-offer-section="ai_api_credits"]').click()
     expect(offers).to_have_count(1)
     expect(offers).to_contain_text("Claude API")
     assert page.evaluate("window.__noReloadToken") == 42
     assert "section=ai_api_credits" in page.url
 
     # Return to all sections and search while typing.
-    page.locator("#supplier-section").select_option("all")
+    page.locator('[data-offer-section=""]').click()
     expect(offers).to_have_count(3)
-    page.locator("#supplier-q").fill("hostile")
+    page.locator("#searchbar").fill("hostile")
     expect(offers).to_have_count(1)
     expect(offers).to_contain_text("hostile-item")
     assert "q=hostile" in page.url and "section=" not in page.url
     assert page.evaluate("window.__noReloadToken") == 42
 
     # Warranty 28+ includes conditional 28D offers, and the closed filters count what is used.
-    page.locator("#supplier-q").fill("")
+    page.locator("#searchbar").fill("")
     expect(offers).to_have_count(3)
     page.locator(".offer-more > summary").click()
     page.locator("#supplier-warranty").select_option("days_28_plus")
@@ -358,7 +358,7 @@ def test_filtering_sorting_and_sections_answer_from_the_server_without_a_page_re
     # A live region announces match and zero-match updates while focus stays on search.
     announced = page.locator("[data-offer-announce]")
     expect(announced).to_have_attribute("role", "status")
-    search = page.locator("#supplier-q")
+    search = page.locator("#searchbar")
     search.focus()
     search.fill("zzz-no-match")
     expect(offers).to_have_count(0)
@@ -405,12 +405,12 @@ def test_live_search_and_name_sort_match_a_reload_on_unicode_folding(open_panel)
     offers = page.locator("article.offer")
 
     # Searching "strasse" must match "Straße" both live AND after reloading the synced URL.
-    page.locator("#supplier-q").fill("strasse")
+    page.locator("#searchbar").fill("strasse")
     expect(offers).to_have_count(1)
     assert _names(page) == ["Stra\u00dfe Plan"]
     page.reload(wait_until="load")
     assert _names(page) == ["Stra\u00dfe Plan"]
-    expect(page.locator("#supplier-q")).to_have_value("strasse")
+    expect(page.locator("#searchbar")).to_have_value("strasse")
 
     # Name sort order must agree between the live answer and a reload.
     page = open_panel(_detail_url())
@@ -428,7 +428,7 @@ def test_a_keyboard_choice_on_a_filtered_link_keeps_the_page_the_focus_and_the_d
 
     # The arrow answers at once with the search still being typed: nothing typed is lost, the
     # page is not left, and the list box keeps the focus for the next arrow.
-    page.locator("#supplier-q").fill("plus")
+    page.locator("#searchbar").fill("plus")
     page.locator(".offer-more > summary").click()
     stock_select = page.locator("#supplier-stock")
     stock_select.focus()
@@ -533,12 +533,12 @@ def test_long_search_clamps_by_unicode_code_points_live_and_after_a_reload(
         ):
             page.goto(live_server.url + _detail_url())
             expect(page.locator("article.offer")).to_have_count(2)
-            page.fill("#supplier-q", typed)
+            page.fill("#searchbar", typed)
             expect(page.locator("article.offer")).to_have_count(1)
             assert _names(page) == [f"Plan {found}"]
             page.reload()
             assert _names(page) == [f"Plan {found}"]
-            expect(page.locator("#supplier-q")).to_have_value(kept)
+            expect(page.locator("#searchbar")).to_have_value(kept)
     finally:
         context.close()
 
@@ -656,12 +656,9 @@ def test_multi_supplier_offers_and_changes_responsive(
             "ChatGPT Local Offer",
         ]
         assert rows.nth(2).locator("[data-supplier-estimate]").count() == 0
-        expected_unverified = (
-            "Not confirmed (the last refresh failed)"
-            if lang == "en"
-            else "تأییدنشده (خطای آخرین به‌روزرسانی)"
+        expect(rows.nth(1).locator(".offer__fact--limit")).to_have_text(
+            "Fetch failed" if lang == "en" else "خطای دریافت"
         )
-        expect(rows.nth(1)).to_contain_text(expected_unverified)
         overflow_offers = page.evaluate(
             "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
         )
@@ -674,7 +671,7 @@ def test_multi_supplier_offers_and_changes_responsive(
         )
         assert overflow_changes <= 1, f"changes overflow {overflow_changes}px ({width}, {lang})"
         if width <= 390:
-            for control in ("#changes-q", "#changes-kind", ".offer-toolbar .supplier-btn"):
+            for control in ("#searchbar", "#changes-kind", ".offer-toolbar .supplier-btn"):
                 box = page.locator(control).first.bounding_box()
                 assert box is not None and box["height"] >= 44, control
     finally:
@@ -733,14 +730,20 @@ def test_live_and_paginated_sort_parity_across_nfc_names_and_sections(open_panel
         expect(page.locator(".offer-results")).to_have_attribute("data-sort", sort_key)
         assert _names(page) == expected
 
-    # 2. On pages of two, turned without leaving the page, the sequence is the same.
+    # 2. One section has pages: on pages of two, turned without leaving the page, the sequence
+    # is the same as on one page.
+    SupplierItem.objects.update(section_key="other")
+    whole = {}
+    for sort_key in ("name", "price_asc"):
+        whole[sort_key] = _names(open_panel(f"{_detail_url()}?sort={sort_key}"))
+        assert len(whole[sort_key]) == 6
     monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 2)
-    for sort_key, expected in (("name", by_name), ("price_asc", by_price)):
+    for sort_key, expected in whole.items():
         page = open_panel(f"{_detail_url()}?sort={sort_key}")
         page.evaluate("() => { window.__samePage = true; }")
         collected = _names(page)
         for number in (2, 3):
-            page.locator('.supplier-pagination a[rel="next"]').click()
+            page.locator('.list-pages a[rel="next"]').click()
             page.wait_for_url(f"**page={number}**")
             expect(page.locator(".offer-results")).to_be_focused()
             collected += _names(page)
@@ -828,7 +831,7 @@ def test_directory_32_supplier_scale_search_and_status_filter(open_panel, settin
 
     page = open_panel(reverse("admin:catalog_product_supplier"), width=width)
     page.evaluate("() => { window.__dirToken = 99; }")
-    rows = page.locator("tr[data-dir-row]:visible")
+    rows = page.locator("[data-dir-row]:visible")
     expect(rows).to_have_count(32)
     expect(page.locator("[data-overview-wallet-total]")).to_contain_text("$10.00")
     expect(page.locator("[data-overview-wallet-total]")).to_contain_text("50,000 VND")
@@ -2092,28 +2095,28 @@ def test_saving_the_rate_leads_back_to_the_directory_as_it_is_filtered_now(open_
     expect(page.locator("[data-dir-search]")).to_have_value("Shop 2")
 
 
-def test_a_phone_shows_the_suppliers_before_the_tools(open_panel):
+def test_a_phone_opens_on_the_suppliers_with_every_tool_at_hand(open_panel):
     page = _directory(open_panel, width=390)
-    tools = page.locator(".supply-tools")
     first = page.locator("[data-dir-row]").first
+    # Nothing waits behind a word: the head with its rate, the search and the list, in one screen.
     places = [
         page.locator(selector).first.bounding_box()["y"]
-        for selector in ("[data-dir-search]", ".supply-tools > summary", "[data-dir-row]")
+        for selector in (
+            ".supply-head__state",
+            ".supply-rate",
+            "[data-dir-search]",
+            "[data-dir-row]",
+        )
     ]
     assert places == sorted(places), places
     expect(first).to_be_in_viewport()
     # Name, state, what it has and when it was read; the rest is one press away in the row.
     expect(first.locator("[data-supplier-items-cell]")).to_be_visible()
     expect(first.locator(".supplier-cell__notes")).to_be_hidden()
-    expect(first.locator(".supply-table__action")).to_be_hidden()
+    expect(first.locator(".supply-table__action a")).to_be_hidden()
     first.locator(".supplier-more > summary").click()
     expect(first.locator(".supplier-cell__notes")).to_be_visible()
-    expect(first.locator(".supply-table__action")).to_be_visible()
-    # Nothing left the page: every tool is behind one word.
-    expect(page.locator(".supply-rate")).to_be_hidden()
-    tools.locator("> summary").click()
-    expect(page.locator(".supply-rate")).to_be_visible()
-    expect(page.locator("#supplier-add > summary")).to_be_visible()
+    expect(first.locator(".supply-table__action a")).to_be_visible()
     page.locator("#supplier-add > summary").click()
     expect(page.locator("#new-sup-name")).to_be_visible()
     overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -2125,7 +2128,6 @@ def test_a_wide_directory_needs_no_press_to_show_its_tools_and_facts(open_panel)
     expect(page.locator(".supply-rate > summary")).to_be_visible()
     expect(page.locator("#supplier-add > summary")).to_be_visible()
     expect(page.locator(".supplier-cell__notes").first).to_be_visible()
-    expect(page.locator(".supply-tools > summary")).to_be_hidden()
     expect(page.locator(".supplier-more > summary").first).to_be_hidden()
 
 
@@ -2139,12 +2141,14 @@ def test_a_phone_keeps_the_supplier_tools_in_reach_and_inside_the_page(
     page = open_panel(_detail_url(), width=width)
     overflow = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
     assert page.evaluate(overflow) <= 1
-    expect(page.locator("#supplier-q")).to_be_in_viewport()
+    expect(page.locator("#searchbar")).to_be_in_viewport()
     expect(page.locator(".supply-rate")).to_be_hidden()
     page.locator(".supply-tools > summary").click()
     expect(page.locator(".supply-rate > summary")).to_be_visible()
-    expect(page.locator(".supplier-profile-drawer .panel-pill")).to_have_count(3)
-    page.locator(".supplier-profile-drawer > summary").first.click()
+    changes = page.locator("[data-last-changes] > summary")
+    for change in ("۱ کاهش قیمت", "۱ ناموجود", "۲ حذف"):
+        expect(changes).to_contain_text(change)
+    changes.click()
     page.locator(".supply-rate > summary").click()
     assert page.evaluate(overflow) <= 1
 
@@ -2160,7 +2164,9 @@ def test_a_phone_keeps_the_supplier_tools_in_reach_and_inside_the_page(
 def test_a_refused_rate_is_explained_on_a_phone_without_a_search_for_it(open_panel, url) -> None:
     _seed_snapshot(rate=Decimal("90000"))
     page = open_panel(str(url), width=390)
-    page.locator(".supply-tools > summary").click()
+    if "primary" in str(url):
+        # Only a supplier's own page keeps its tools behind a fold on a phone.
+        page.locator(".supply-tools > summary").click()
     _open_rate(page)
     page.locator("#supplier-usdt-rate").fill("abc")
     page.locator("#supplier-usdt-rate").press("Enter")

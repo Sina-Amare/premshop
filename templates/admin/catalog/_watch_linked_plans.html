@@ -9,7 +9,7 @@
         <th scope="col">{% translate "قیمت فعلی" %}</th>
         <th scope="col">{% translate "قیمت تأمین هر عدد" %}</th>
         <th scope="col">{% translate "سود هر فروش" %}</th>
-        <th scope="col"><span class="sr-only">{% translate "بررسی و قیمت‌گذاری" %}</span></th>
+        <th scope="col"><span class="sr-only">{% translate "تأمین و سود" %}</span></th>
       </tr>
     </thead>
     <tbody>
@@ -53,9 +53,10 @@
             {% endif %}
             {% if row.margin_note %}<span class="offer__minor supply-table__note">{{ row.margin_note }}</span>{% endif %}
           </td>
-          <td class="supply-table__action"><a href="{{ row.review_url }}" class="supplier-btn supplier-btn--secondary">{% translate "بررسی و قیمت‌گذاری" %}<span class="sr-only">: {{ row.product.name }}{% translate "،" %} {{ row.plan.title }}</span></a></td>
+          <td class="supply-table__action"><a href="{{ row.review_url }}" class="supplier-btn supplier-btn--secondary">{% translate "تأمین و سود" %}<span class="sr-only">: {{ row.product.name }}{% translate "،" %} {{ row.plan.title }}</span></a></td>
         </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% if pager %}{% translate "پلن‌ها" as pages_of %}<div class="list-bar">{% include "admin/includes/list_pages.html" with name=pages_of %}</div>{% endif %}
 </div>

@@ -43,6 +43,7 @@ from apps.catalog.promise_history import promise_changes
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, with_return_to
+from apps.core.templatetags import panel_lists
 from apps.core.templatetags.fa import panel_name
 
 
@@ -159,6 +160,8 @@ def plan_money(
             _share_of_price(profit, margin.pre_code_price) if profit is not None else ""
         ),
         "margin_note": note,
+        # The note is a figure of an old list, not the reason why there is none.
+        "margin_is_past": profit is None and estimate is not None,
     }
 
 
@@ -305,11 +308,11 @@ def _confirm_address(link: PlanSupplierLink, way_back: str) -> str:
     return f"{with_return_to(plan_url, list_url)}#link-{link.pk}"
 
 
-# The page's lists, each with its own address.
+# The page's lists, each with its own address: what waits for the operator first.
 WATCH_TABS: tuple[tuple[str, Any], ...] = (
-    ("all", _("متصل")),
     ("attention", _("نیازمند بررسی")),
     ("missing", _("بدون تأمین‌کننده")),
+    ("all", _("متصل")),
 )
 # Narrower views of «نیازمند بررسی». Home links to one of them by its address.
 WATCH_PROBLEM_OPTIONS: tuple[tuple[str, Any], ...] = (
@@ -685,11 +688,12 @@ def _render_overview(
         if row["margin"].margin_state == PlanWatchState.MarginState.BELOW_COST_PRE_CODE
     ]
     missing_count = plan_matching.plans_without_supplier().count()
+    counts = {"attention": len(attention_rows), "missing": missing_count, "all": len(rows)}
 
     filter_key = address.get("filter", "").strip()
     if filter_key not in WATCH_FILTER_KEYS:
-        # With nothing linked yet, the useful list is the one that starts the work.
-        filter_key = "all" if rows or not missing_count else "missing"
+        # The page opens on the first list that has something in it.
+        filter_key = next((key for key, _label in WATCH_TABS if counts[key]), "all")
     tab_key = "attention" if filter_key in WATCH_PROBLEM_KEYS else filter_key
     query = supplier_feed.clamp_search_query(address.get("q", ""))
     status = address.get("status", "all").strip()
@@ -768,7 +772,6 @@ def _render_overview(
         f"{alerts_url}&alerts_page={alerts_page.number}" if alerts_page.number > 1 else alerts_url
     )
 
-    counts = {"all": len(rows), "attention": len(attention_rows), "missing": missing_count}
     kept = [("q", query)] if query else []
     clear_url = _list_url([("filter", tab_key)])
     chips: list[dict[str, str]] = []
@@ -844,23 +847,28 @@ def _render_overview(
         "status_options": [("all", _("همه‌ی وضعیت‌ها")), *Product.Status.choices],
         "status": status,
         "q": query,
-        "page_obj": page_obj,
-        "page_base": f"{_list_url(params)}&page=",
+        "pager": panel_lists._pager(
+            page_obj.paginator, page_obj.number, lambda n: f"{_list_url(params)}&page={n}"
+        ),
         "plan_rows": plan_rows,
         "unsupplied_groups": unsupplied_groups,
         "unread_alerts": unread_alerts,
         "unread_only": unread_only,
         "alerts_open": unread_alerts > 0 or alerts_choice in {"all", "unread"},
-        "alerts_page": alerts_page,
+        "alerts_pager": panel_lists._pager(
+            alerts_page.paginator,
+            alerts_page.number,
+            lambda n: f"{alerts_url}&alerts_page={n}#watch-alerts-heading",
+        ),
         "alerts_list_url": alerts_list_url,
         "alerts_all_url": _list_url([*here, ("alerts", "all")]),
         "alerts_unread_url": _list_url([*here, ("alerts", "unread")]),
-        "alerts_page_base": f"{alerts_url}&alerts_page=",
         "recent_alerts": [
             _decorate_alert(alert, list_url=f"{alerts_list_url}#watch-alerts-list")
             for alert in alerts_page
         ],
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
+        **supplier_admin.refresh_program(request),
     }
     return supplier_admin._private(
         render(
@@ -1021,7 +1029,7 @@ def _link_card(
         "refresh_state": (
             str(supplier_admin.JOB_STATUS_LABELS.get(active_job.status, "")) if active_job else ""
         ),
-        # One refresh button for a supplier: beside the task it settles, else on its own card.
+        # The refresh stands beside each sentence that needs it, else on the supplier's own card.
         "offers_refresh": True,
     }
 
@@ -1119,7 +1127,7 @@ def _plan_decisions(
                     "این پلن هنوز تأمین‌کننده ندارد و قیمت تأمین و سود آن حساب نمی‌شود. یک پیشنهاد هم‌خوان پیدا کنید و به پلن متصل کنید."
                 ),
                 "tone": "attention",
-                "label": gettext("پیدا کردن پیشنهاد"),
+                "label": gettext("انتخاب تأمین‌کننده"),
                 "href": offers_url,
                 "leaves_page": True,
             }
@@ -1324,7 +1332,7 @@ def _price_wait(
         "fetched_at": waiting["eval"].reading.fetched_at,
         "supplier": waiting["supplier"],
     }
-    if waiting["refresh_url"] and waiting["offers_refresh"]:
+    if waiting["refresh_url"]:
         wait |= _refresh_step(waiting)
     return wait
 
@@ -1427,7 +1435,6 @@ def _build_plan_review_context(
         settings_row=settings_row,
         offers_url=offers_url,
     )
-    # After the decisions: a refresh button that stands there is not offered a second time.
     price_wait = _price_wait(link_cards, strict, settings_row, has_form=approval_token is not None)
     state = supplier_watch.plan_state(supply)
     return {
@@ -1505,6 +1512,7 @@ def _build_plan_review_context(
         "code_risk": _has_code_risk(margin),
         "history": _plan_history(plan),
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
+        **supplier_admin.refresh_program(request),
     }
 
 

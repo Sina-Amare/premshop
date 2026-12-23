@@ -2047,6 +2047,7 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
             slug=f"draft-service-{idx:02d}",
             status=Product.Status.DRAFT,
         )
+    Product.objects.get(slug="draft-service-00").save()
     plan = _make_plan(slug="dash-watch-plan")
     _, item = _make_supplier_and_item(key="dash_sup", product_id="d1")
     supplier_watch.add_plan_link(plan.pk, item.pk)
@@ -2065,15 +2066,14 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     ):
         assert group_title in body
 
-    # Dashboard bounds drafts to 8 and links to the full filtered list.
-    assert "Draft Service 00" in body
-    assert "Draft Service 07" in body
-    assert "Draft Service 08" not in body
+    # The eight drafts touched last, newest first, and a link to all of them.
+    drafts = re.findall(r"<bdi>Draft Service (\d\d)</bdi>", body)
+    assert drafts == ["00", "11", "10", "09", "08", "07", "06", "05"]
     assert "مشاهده‌ی همه‌ی ۱۲ پیش‌نویس" in body
 
-    # Owner sees the supply watch summary strip on Home.
-    assert 'id="panel-supply-watch-title"' in body
-    assert watch_url in body
+    # The owner's numbers of the linked plans, each leading to the plans it counts.
+    assert f'href="{watch_url}?filter=all"' in body
+    assert f'href="{watch_url}?filter=attention"' in body
     home_response = client.get(reverse("admin:index"))
     watch_response = client.get(watch_url)
     summary = home_response.context["supply_watch"]
@@ -2082,7 +2082,7 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     assert summary["below_cost"] == watch_response.context["below_cost_count"]
     assert summary["unread_alerts"] == watch_response.context["unread_alerts"]
 
-    # Non-superuser staff with catalog permissions never sees the owner-only supply watch strip.
+    # Staff who may open the catalogue still never see the owner's numbers.
     perms = Permission.objects.filter(
         content_type__app_label="catalog",
         codename__in=["view_product", "view_plan"],
@@ -2090,7 +2090,7 @@ def test_dashboard_bounds_drafts_and_shows_owner_only_supply_watch_and_grouped_s
     staff_user.user_permissions.add(*perms)
     client.force_login(staff_user)
     staff_body = client.get(reverse("admin:index")).content.decode()
-    assert 'id="panel-supply-watch-title"' not in staff_body
+    assert "panel-catalog-title" in staff_body
     assert watch_url not in staff_body
 
 
@@ -2125,7 +2125,7 @@ def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_u
     unread = client.get(watch_url, {"alerts": "unread"})
     assert len(unread.context["recent_alerts"]) == 20
     assert all(not entry["alert"].acknowledged_at for entry in unread.context["recent_alerts"])
-    assert unread.context["alerts_page"].has_next()
+    assert unread.context["alerts_pager"]["next"]
     last_page = client.get(watch_url, {"alerts": "unread", "alerts_page": 3})
     assert [entry["alert"].title for entry in last_page.context["recent_alerts"]] == [
         f"Alert {idx}" for idx in range(90, 101)
@@ -2139,7 +2139,7 @@ def test_watch_links_to_unread_alerts_older_than_the_recent_page(client, owner_u
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     english = client.get(watch_url, {"alerts": "unread"})
     assert english.status_code == 200
-    assert "Every 15 min · alert on a 3% rise or 5% drop" in english.content.decode()
+    assert "Alert on a 3% rise or 5% drop" in english.content.decode()
 
 
 def test_home_watch_and_plan_review_follow_live_supply_when_watch_is_paused(client, owner_user):

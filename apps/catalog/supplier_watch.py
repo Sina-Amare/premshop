@@ -471,7 +471,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         if access_label != offer_type_label:
             offer_type_label = f"{offer_type_label} · {access_label}"
     plan_duration = (
-        f"{formatting.to_panel_digits(plan.duration_days)} {gettext('روز')}"
+        supplier_feed.length_label(plan.duration_days, "d")
         if plan.duration_days
         else gettext("بدون تاریخ پایان")
     )
@@ -716,7 +716,7 @@ def link_state(ev: LinkUsability) -> LinkState:
         if code in ev.reasons:
             return LinkState("blocked", label, tone)
     if ev.reasons:
-        return LinkState("old_list", _("تأییدشده، فهرست قدیمی است"), "attention")
+        return LinkState("old_list", _("فهرست قدیمی"), "attention")
     return LinkState("ready", _("آماده"), "done")
 
 

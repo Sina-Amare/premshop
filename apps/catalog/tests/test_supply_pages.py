@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,6 +15,7 @@ import pytest
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
+from django.core.cache import cache
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -23,7 +25,7 @@ from django.utils.html import escape
 from playwright.sync_api import Browser, Page, expect
 
 from apps.accounts.models import User
-from apps.catalog import supplier_feed, supplier_watch
+from apps.catalog import supplier_admin, supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -31,6 +33,7 @@ from apps.catalog.models import (
     SupplierAlert,
     SupplierItem,
     SupplierItemChange,
+    SupplierRefreshJob,
     SupplierSettings,
     SupplierSnapshot,
 )
@@ -39,6 +42,7 @@ from apps.catalog.tests.test_admin import form_of
 from apps.catalog.tests.test_admin_browser import browser_cookies
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
+from apps.catalog.tests.test_supplier_worker import _configure_primary
 from apps.core.panel_links import with_return_to
 
 DIRECTORY = reverse("admin:catalog_product_supplier")
@@ -156,7 +160,7 @@ def test_plans_of_drafts_can_be_given_a_supplier_too(panel: Client, owner: User)
         address = with_return_to(f"{OFFERS}?plan={plan.pk}", f"{WATCH}?filter=missing")
         assert listed[plan.pk] == address
         assert f'href="{address}"'.replace("&", "&amp;") in page.content.decode()
-    assert "پیدا کردن پیشنهاد" in page.content.decode()
+    assert page.content.decode().count(">انتخاب تأمین‌کننده<") == len(listed)
     # A plan is chosen from the list, not from a select with every plan and every offer.
     assert 'name="plan_id"' not in page.content.decode()
 
@@ -168,14 +172,17 @@ def test_plans_of_drafts_can_be_given_a_supplier_too(panel: Client, owner: User)
 def test_the_plans_page_opens_on_the_list_that_has_something_to_do(
     panel: Client, owner: User
 ) -> None:
+    """One finished plan hid the 438 that had no supplier behind another tab."""
     empty = panel.get(WATCH)
     assert empty.context["tab_key"] == "all"
-    assert "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده متصل نیست" in empty.content.decode()
-    _make_plan(slug="waiting")
-    assert panel.get(WATCH).context["tab_key"] == "missing"
+    assert "هنوز هیچ پلنی تأمین‌کننده ندارد" in empty.content.decode()
     _linked_plan(1, owner)
     assert panel.get(WATCH).context["tab_key"] == "all"
-    assert panel.get(WATCH, {"filter": "nonsense"}).context["tab_key"] == "all"
+    _make_plan(slug="waiting")
+    assert panel.get(WATCH).context["tab_key"] == "missing"
+    _linked_plan(2, owner, verified=False)
+    assert panel.get(WATCH).context["tab_key"] == "attention"
+    assert panel.get(WATCH, {"filter": "nonsense"}).context["tab_key"] == "attention"
 
 
 @pytest.mark.django_db
@@ -187,8 +194,8 @@ def test_the_filter_search_and_page_of_the_plans_stay_in_the_address(panel: Clie
     second = panel.get(WATCH, {"filter": "missing", "q": "streaming", "page": "2"})
     assert second.context["matched_count"] == 45
     assert len(second.context["unsupplied_groups"]) == 20
-    assert second.context["page_obj"].number == 2
-    following = parse_qs(urlsplit(f"{second.context['page_base']}3").query)
+    assert second.context["pager"]["now"] == 2
+    following = parse_qs(urlsplit(second.context["pager"]["next"]).query)
     assert following == {"filter": ["missing"], "q": ["streaming"], "page": ["3"]}
     assert f"{WATCH}?filter=missing&amp;q=streaming&amp;page=3" in second.content.decode()
     # The way back from a product leads to this very page of this very search.
@@ -202,7 +209,7 @@ def test_the_filter_search_and_page_of_the_plans_stay_in_the_address(panel: Clie
     # Another tab keeps the search, and a page past the end is the last one.
     for tab in second.context["tabs"]:
         assert "q=streaming" in tab["href"]
-    assert panel.get(WATCH, {"filter": "missing", "page": "99"}).context["page_obj"].number == 3
+    assert panel.get(WATCH, {"filter": "missing", "page": "99"}).context["pager"]["now"] == 3
     # Each thing that narrows the list is named by its field and can be dropped alone.
     both = panel.get(WATCH, {"filter": "missing", "q": "streaming", "status": "active"})
     assert [chip["label"] for chip in both.context["chips"]] == [
@@ -212,7 +219,7 @@ def test_the_filter_search_and_page_of_the_plans_stay_in_the_address(panel: Clie
     assert both.context["chips"][0]["href"] == f"{WATCH}?filter=missing&status=active"
     nothing = panel.get(WATCH, {"filter": "missing", "q": "zzzz"})
     assert nothing.context["matched_count"] == 0
-    assert "پلنی با این فیلترها پیدا نکردیم" in nothing.content.decode()
+    assert "پلنی پیدا نکردیم" in nothing.content.decode()
 
 
 @pytest.mark.django_db
@@ -225,7 +232,7 @@ def test_linked_plans_show_price_cost_and_profit_and_say_what_is_wrong(
     _, item = _make_supplier_and_item(key="losing", product_id="losing", price="7", usd_price="7")
     supplier_watch.verify_plan_link(supplier_watch.add_plan_link(losing.pk, item.pk).pk, user=owner)
 
-    page = panel.get(WATCH)
+    page = panel.get(WATCH, {"filter": "all"})
     rows = {row["plan"].pk: row for row in page.context["plan_rows"]}
     # The plan with a problem is read first.
     assert next(iter(rows)) == losing.pk
@@ -358,13 +365,13 @@ def test_an_alert_on_the_second_page_leads_back_to_that_page(panel: Client, owne
         )
     address = f"{WATCH}?filter=all&alerts=all&alerts_page=2"
     page = panel.get(address)
-    assert page.context["alerts_page"].number == 2
+    assert page.context["alerts_pager"]["now"] == 2
     entry = page.context["recent_alerts"][0]
     for action in ("ack_url", "retry_url"):
         answer = panel.post(entry[action], {"next": page.context["alerts_list_url"]})
         assert answer["Location"] == address
     # The pager adds the page to the address once, and not beside the page it is on.
-    assert page.context["alerts_page_base"].count("alerts_page=") == 1
+    assert page.context["alerts_pager"]["next"].count("alerts_page=") == 1
 
 
 @pytest.mark.django_db
@@ -427,9 +434,15 @@ def test_a_plan_without_a_supplier_says_so_and_leads_to_the_offers(panel: Client
     page = panel.get(_plan_url(plan))
     (step,) = page.context["decisions"]
     assert step["href"] == with_return_to(f"{OFFERS}?plan={plan.pk}", _plan_url(plan))
-    assert step["label"] == "پیدا کردن پیشنهاد"
+    assert step["label"] == "انتخاب تأمین‌کننده"
     assert str(page.context["supply_label"]) == "بدون تأمین‌کننده"
-    assert 'id="approve-sale"' not in page.content.decode()
+    body = page.content.decode()
+    assert 'id="approve-sale"' not in body
+    # Its one task stands under the only heading: no part is named that has nothing in it.
+    work = body.split('id="watch-plan-title"', 1)[1]
+    assert re.findall(r'<h2 id="([^"]+)"', work) == ["watch-chain-heading"]
+    assert work.index("watch-chain-heading") < work.index(step["text"])
+    assert 'id="plan-suppliers"' in work and 'id="watch-approval-heading"' in work
 
 
 @pytest.mark.django_db
@@ -752,6 +765,138 @@ def test_a_queued_refresh_names_its_supplier(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("read", "failed", "level", "told"),
+    [
+        (3, 0, "success", "به‌روزرسانی تمام شد. ۳ فهرست به‌روز شد."),
+        (
+            2,
+            1,
+            "warning",
+            "به‌روزرسانی تمام شد. ۲ فهرست به‌روز شد و دریافت ۱ فهرست ناموفق بود.",
+        ),
+        (0, 3, "error", "به‌روزرسانی تمام شد، ولی دریافت ۳ فهرست ناموفق بود."),
+    ],
+)
+def test_the_end_of_a_refresh_says_how_many_lists_came(
+    panel: Client, read: int, failed: int, level: str, told: str
+) -> None:
+    """The progress went away by itself, and what had failed was found only by looking for it."""
+    batch, status = "a" * 32, SupplierRefreshJob.Status
+    for number, state in enumerate([status.SUCCEEDED] * read + [status.FAILED] * failed):
+        supplier = SupplierSnapshot.objects.create(key=f"list{number}")
+        SupplierRefreshJob.objects.create(
+            supplier=supplier, token=f"job{number}", batch_id=batch, status=state
+        )
+    for page in (DIRECTORY, OFFERS):
+        (message,) = panel.get(page, {"batch": batch}).context["messages"]
+        assert (message.level_tag, str(message)) == (level, told), page
+    # One list still waits, so nothing is over.
+    SupplierRefreshJob.objects.filter(supplier__key="list0").update(status=status.QUEUED)
+    assert not list(panel.get(DIRECTORY, {"batch": batch}).context["messages"])
+
+
+@pytest.mark.django_db
+def test_the_supply_pages_say_that_no_list_is_read_in_place_of_a_progress(
+    panel: Client, settings: Any
+) -> None:
+    supplier, _ = _make_supplier_and_item(key="primary")
+    # Cut off in the middle of its work, the program leaves a refresh that still reads as running.
+    SupplierRefreshJob.objects.create(
+        supplier=supplier,
+        token="cut-off",  # noqa: S106
+        batch_id="b" * 32,
+        status=SupplierRefreshJob.Status.RUNNING,
+    )
+    own_page = reverse("admin:catalog_product_supplier_detail", args=[supplier.key])
+    start = f"{reverse('admin:notifications_messaging_status')}#background"
+
+    def notice(page: str) -> bool:
+        body = panel.get(page).content.decode()
+        found = re.search(r"<section[^>]* data-updates-off( hidden)?>(.*?)</section>", body, re.S)
+        assert found and f'href="{start}"' in found[2], page
+        return found[1] is None
+
+    def progress(page: str) -> str:
+        body = panel.get(page).content.decode()
+        found = re.search(r"<span[^>]* data-supplier-job-banner[^>]*?( hidden)?>([^<]*)<", body)
+        assert found, page
+        return "" if found[1] else found[2]
+
+    def flag() -> bool:
+        return panel.get(reverse("admin:catalog_product_supplier_status")).json()["updates_off"]
+
+    _configure_primary(settings)
+    plan = _make_plan()
+    waiting = (WATCH, _plan_url(plan))
+    assert not any(notice(page) for page in waiting)
+    for page in (DIRECTORY, OFFERS):
+        assert not notice(page)
+        assert progress(page) == "در حال به‌روزرسانی · ۰ از ۱ انجام شد"
+    assert not notice(own_page) and progress(own_page) == "در حال دریافت فهرست"
+    assert flag() is False
+    cache.clear()
+    for page in (DIRECTORY, OFFERS):
+        assert notice(page)
+        # What waits is counted; nothing says that it moves.
+        assert progress(page) == "۱ فهرست در صف"
+    assert notice(own_page) and progress(own_page) == ""
+    # A price is recorded on a fresh list, so the pages of the plans say it too.
+    assert all(notice(page) for page in waiting)
+    assert flag() is True
+    # Nothing waits for the program on the page of a supplier without a connection.
+    other, _ = _make_supplier_and_item(key="by-hand")
+    by_hand = reverse("admin:catalog_product_supplier_detail", args=[other.key])
+    assert "data-updates-off" not in panel.get(by_hand).content.decode()
+    # A shop without a connection reads no list, so nothing is off there.
+    settings.SUPPLIER_CONNECTIONS = {}
+    assert not any(notice(page) for page in (DIRECTORY, OFFERS, *waiting))
+    assert flag() is False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("is_off", [False, True])
+def test_a_refresh_is_promised_soon_only_while_its_program_runs(
+    panel: Client, settings: Any, is_off: bool
+) -> None:
+    _configure_primary(settings)
+    supplier, _ = _make_supplier_and_item(key="primary", last_error_code="timeout")
+    if is_off:
+        cache.clear()
+    refresh_all = reverse("admin:catalog_product_supplier_refresh_all")
+    own_page = reverse("admin:catalog_product_supplier_detail", args=[supplier.key])
+    label = f"\u2068{supplier.label}\u2069"
+    in_the_queue = f"فهرست {label} در صف ماند، چون به‌روزرسانی تأمین‌کننده‌ها متوقف است."
+    # Each press with what it is answered while nothing carries it out.
+    for address, data, still_waiting, waits in (
+        (refresh_all, {}, False, "درخواست به‌روزرسانی ۱ تأمین‌کننده ثبت شد."),
+        (refresh_all, {}, True, "۱ فهرست از قبل در صف به‌روزرسانی است."),
+        (
+            reverse("admin:catalog_product_supplier_retry_failed"),
+            {},
+            False,
+            "تلاش دوباره برای ۱ تأمین‌کننده ثبت شد.",
+        ),
+        (
+            reverse("admin:catalog_product_supplier_refresh_one", args=[supplier.key]),
+            {},
+            False,
+            in_the_queue,
+        ),
+        (own_page, {"action": "refresh"}, False, "درخواست به‌روزرسانی ثبت شد."),
+        (own_page, {"action": "refresh"}, True, "این فهرست از قبل در صف به‌روزرسانی است."),
+    ):
+        if not still_waiting:
+            # Free again, as if its last refresh were long over.
+            SupplierSnapshot.objects.update(refresh_token="", last_attempted_at=None)
+        (message,) = panel.post(address, data, follow=True).context["messages"]
+        if is_off:
+            assert str(message) == waits
+        else:
+            assert re.search("چند (?:دقیقه|ثانیه)‌ی دیگر", str(message)), message
+
+
+@pytest.mark.django_db
 def test_one_problem_is_told_once_with_one_button(panel: Client, owner: User) -> None:
     supplier_feed.save_shared_usdt_rate(290_000)
     link = _linked_plan(1, owner)
@@ -811,9 +956,8 @@ def test_a_plan_review_costs_the_same_with_many_suppliers_and_alerts(
 # The directory
 
 
-@pytest.mark.django_db
-def test_the_directory_filters_and_sorts_on_the_server(panel: Client, settings: Any) -> None:
-    settings.SUPPLIER_CONNECTIONS = {
+def _connections(*keys: str) -> dict[str, dict[str, str]]:
+    return {
         key: {
             "profile_key": key,
             "adapter": "flat_catalog_v1",
@@ -824,8 +968,13 @@ def test_the_directory_filters_and_sorts_on_the_server(panel: Client, settings: 
             "auth_scheme": "header",
             "catalog_mode": "full",
         }
-        for key in ("fresh", "failed", "stale")
+        for key in keys
     }
+
+
+@pytest.mark.django_db
+def test_the_directory_filters_and_sorts_on_the_server(panel: Client, settings: Any) -> None:
+    settings.SUPPLIER_CONNECTIONS = _connections("fresh", "failed", "stale")
     now = timezone.now()
     for order, (key, fetched, error) in enumerate(
         (("fresh", now, ""), ("manual", None, ""), ("stale", now - timedelta(days=2), "")), start=1
@@ -868,7 +1017,30 @@ def test_the_directory_filters_and_sorts_on_the_server(panel: Client, settings: 
     back = parse_qs(urlsplit(row["detail_url"]).query)["return_to"][0]
     assert back == f"{page.context['return_url']}#supplier-failed" and "q=shop" in back
     assert supplier_feed.error_message("timeout") in body
-    assert "پاک کردن فیلترها" in panel.get(DIRECTORY, {"q": "nobody"}).content.decode()
+    assert "پاک کردن جستجو و فیلترها" in panel.get(DIRECTORY, {"q": "nobody"}).content.decode()
+
+
+@pytest.mark.django_db
+def test_the_directory_has_a_wallet_column_once_a_balance_is_recorded(panel: Client) -> None:
+    """«ثبت نشده» stood in every row of a shop whose suppliers have no wallet."""
+    _make_supplier_and_item(key="shop_a", product_id="a")
+    supplier, _ = _make_supplier_and_item(key="shop_b", product_id="b")
+
+    def column() -> bool:
+        page = panel.get(DIRECTORY).content.decode()
+        return "کیف پول" in page.split("<thead>", 1)[1].split("</thead>", 1)[0]
+
+    assert not column()
+    supplier.wallet_balance_amount, supplier.wallet_balance_currency = Decimal("12.50"), "USD"
+    supplier.save()
+    assert column()
+
+
+@pytest.mark.django_db
+def test_the_rate_opens_in_the_digits_its_box_is_typed_in(panel: Client) -> None:
+    supplier_feed.save_shared_usdt_rate(290_000)
+    for address in (DIRECTORY, OFFERS, WATCH):
+        assert 'value="290,000"' in panel.get(address).content.decode(), address
 
 
 # The changes
@@ -898,12 +1070,40 @@ def test_changes_are_grouped_by_day_with_the_old_and_the_new_price(panel: Client
     ]
     assert days[0]["label"].startswith("امروز، ") and days[1]["label"].startswith("دیروز، ")
     drop, other_currency, sold = page.context["changes"]
-    assert drop["price_change"] == {"label": "۲۵٪ کمتر", "tone": "done"}
+    assert drop["price_change"] == "۲۵٪ کمتر"
     # Two currencies do not compare.
-    assert other_currency["price_change"] is None
+    assert other_currency["price_change"] == ""
     assert not sold["price_moved"] and sold["stock_moved"]
     body = page.content.decode()
     assert "از \u2066$8.00\u2069 به \u2066$6.00\u2069" in body
+
+
+@pytest.mark.django_db
+def test_the_changes_have_numbered_pages_that_keep_the_search_and_the_way_back(
+    panel: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supplier, _ = _make_supplier_and_item()
+    for number in range(5):
+        _change(supplier, f"offer-{number}")
+    monkeypatch.setattr(supplier_admin, "PAGE_SIZE", 2)
+    asked = {"q": "offer", "kind": "price_drop", "return_to": OFFERS}
+    page = panel.get(CHANGES, {**asked, "page": "2"})
+    assert len(page.context["changes"]) == 2
+    body = page.content.decode()
+    pages = body.split('class="list-pages"', 1)[1].split("</nav>", 1)[0]
+    assert '<span aria-current="page">۲</span>' in pages
+    addresses = [unescape(href) for href in re.findall(r'href="([^"]*)"', pages)]
+    for address, number in zip(addresses, ("1", "1", "3", "3"), strict=True):
+        assert parse_qs(urlsplit(address).query) == {
+            key: [value] for key, value in {**asked, "page": number}.items()
+        }
+    # The cross in the search box takes off the search alone.
+    assert parse_qs(urlsplit(page.context["search_clear_url"]).query) == {
+        "kind": ["price_drop"],
+        "return_to": [OFFERS],
+    }
+    nothing = panel.get(CHANGES, {"q": "nobody"}).content.decode()
+    assert "تغییری پیدا نکردیم" in nothing and "پاک کردن جستجو و فیلترها" in nothing
 
 
 @pytest.mark.django_db
@@ -1008,6 +1208,87 @@ def test_the_supply_pages_fit_the_screen_and_the_finger(
 
 @pytest.mark.browser
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("width", [1440, 1920])
+def test_what_is_known_of_a_supplier_takes_one_line_under_its_name(
+    open_panel: Callable[..., Page], settings: Any, width: int
+) -> None:
+    """One fact fell onto a line of its own in most rows, so the list was a stair."""
+    settings.SUPPLIER_CONNECTIONS = _connections("shop0", "shop1", "shop2")
+    for number, handle in enumerate(("@aa_bot", "@sample_store_bot", "@longer_sample_en_bot")):
+        _make_supplier_and_item(key=f"shop{number}", product_id=f"p{number}")
+        SupplierSnapshot.objects.filter(key=f"shop{number}").update(
+            handle=handle,
+            external_id=f"100000000{number}",
+            last_diff_summary={
+                "price_drops": 302,
+                "price_hikes": 83,
+                "restocked": 1,
+                "out_of_stock": 1,
+            },
+        )
+    # One supplier with the longest button must not take the room of the others.
+    SupplierSnapshot.objects.filter(key="shop0").update(
+        last_error_code="suspicious_drop", last_error_at=timezone.now()
+    )
+    page = open_panel(DIRECTORY, width=width)
+    lines = page.locator(".supplier-more .offer__facts").evaluate_all(
+        "(lists) => lists.map((ul) => new Set([...ul.children].map((li) => li.offsetTop)).size)"
+    )
+    assert lines == [1, 1, 1]
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_the_picture_box_of_a_supplier_is_the_panels_own(open_panel: Callable[..., Page]) -> None:
+    """The browser's «Choose File» stood in a Persian form, in the browser's language."""
+    page = open_panel(DIRECTORY, width=1440)
+    page.locator("#supplier-add").evaluate("(fold) => { fold.open = true; }")
+    box, name = page.locator(".file-box"), page.locator("#new-sup-name")
+    expect(box.locator(".file-box__name")).to_have_value("فایلی انتخاب نشده")
+    assert box.locator('[type="file"]').evaluate("(input) => input.offsetWidth") <= 1
+    assert box.evaluate("(own) => own.offsetHeight") == name.evaluate(
+        "(field) => field.offsetHeight"
+    )
+    box.locator('[type="file"]').set_input_files(
+        {"name": "logo.png", "mimeType": "image/png", "buffer": b"x"}
+    )
+    expect(box.locator(".file-box__name")).to_have_value("logo.png")
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("with_wallet", [False, True])
+def test_the_last_button_of_a_supplier_stays_inside_its_table(
+    open_panel: Callable[..., Page], settings: Any, with_wallet: bool
+) -> None:
+    """The box cuts what does not fit: a wallet column pushed «تلاش دوباره» over its edge."""
+    settings.SUPPLIER_CONNECTIONS = _connections("shop0")
+    _make_supplier_and_item(key="shop0", product_id="p0")
+    SupplierSnapshot.objects.filter(key="shop0").update(
+        handle="@a_long_sample_store_bot",
+        last_diff_summary={"price_drops": 12, "out_of_stock": 7},
+        last_error_code="suspicious_drop",
+        last_error_at=timezone.now(),
+        wallet_balance_amount=Decimal("12500.50") if with_wallet else None,
+        wallet_balance_currency="USDT" if with_wallet else "",
+    )
+    page = open_panel(DIRECTORY, width=1440)
+    row = page.locator("[data-dir-row]")
+    expect(row.get_by_role("link", name="بررسی و تأیید کاهش")).to_be_visible()
+    for width in (390, 768, 950, 1024, 1090, 1280, 1366, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        outside = page.locator(".supply-table-box").evaluate("""(box) => {
+              const edge = box.getBoundingClientRect();
+              return [...box.querySelectorAll('tbody a, tbody button, tbody bdi, tbody li')]
+                .filter((part) => part.checkVisibility())
+                .map((part) => part.getBoundingClientRect())
+                .filter((part) => part.left < edge.left || part.right > edge.right).length;
+            }""")
+        assert outside == 0, width
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
 def test_the_directory_and_its_filters_work_when_their_script_does_not_load(
     browser: Browser, live_server: Any
 ) -> None:
@@ -1022,7 +1303,7 @@ def test_the_directory_and_its_filters_work_when_their_script_does_not_load(
         page = context.new_page()
         page.route("**/supplier-catalog*.js*", lambda route: route.abort())
         page.goto(live_server.url + DIRECTORY)
-        rows = page.locator("tr[data-dir-row]:visible")
+        rows = page.locator("[data-dir-row]:visible")
         expect(rows).to_have_count(2)
         page.fill("#supplier-dir-q", "healthy")
         page.locator("[data-dir-submit]").click()
@@ -1339,10 +1620,11 @@ def test_a_cost_or_a_profit_of_nothing_is_a_figure(panel: Client, owner: User) -
 @pytest.mark.django_db
 def test_a_removed_offer_never_reads_as_in_stock(panel: Client, owner: User) -> None:
     link = _linked_plan(1, owner)
-    assert "موجودی: ۱۰" in panel.get(_plan_url(link.plan)).content.decode()
+    stock = re.compile(r"<dt>موجودی</dt>\s*<dd>۱۰</dd>")
+    assert stock.search(panel.get(_plan_url(link.plan)).content.decode())
     # The feed leaves the last stock on an offer that left the list.
     SupplierItem.objects.filter(pk=link.supplier_item_id).update(
         is_active=False, removed_at=timezone.now()
     )
     body = panel.get(_plan_url(link.plan)).content.decode()
-    assert "حذف‌شده از تأمین‌کننده" in body and "موجودی: ۱۰" not in body
+    assert "حذف‌شده از تأمین‌کننده" in body and not stock.search(body)
