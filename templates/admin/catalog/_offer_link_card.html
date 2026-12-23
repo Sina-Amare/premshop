@@ -2,7 +2,7 @@
 {% comment %}One plan this offer supplies: compare, then confirm. The next steps stand above the first card.{% endcomment %}
 <article class="link-card">
   <header class="link-card__head">
-    <h{{ level|default:4 }} class="link-card__title"><bdi>{{ card.product.name }}</bdi>{% translate "،" %} <bdi>{{ card.plan.title }}</bdi></h{{ level|default:4 }}>
+    <h4 class="link-card__title"><bdi>{{ card.product.name }}</bdi>{% translate "،" %} <bdi>{{ card.plan.title }}</bdi></h4>
     <span class="panel-pill" data-tone="{{ card.tone }}">{{ card.state_label }}</span>
     <p class="link-card__money">
       <span>{% if card.is_primary %}{% translate "تأمین‌کننده‌ی اصلی پلن" %}{% else %}{% translate "تأمین‌کننده‌ی جایگزین پلن" %}{% endif %}</span>
@@ -60,7 +60,7 @@
       </form>
     {% endif %}
     {% if card.problems and card.others_url %}<a class="supplier-btn {% if lead and card.is_first %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ card.others_url }}">{% translate "انتخاب پیشنهاد دیگر" %}</a>{% endif %}
-    {% if not lead or not card.is_first %}<a class="supplier-btn supplier-btn--secondary" href="{{ card.product_url }}">{% translate "جزئیات محصول" %}</a>{% endif %}
+    {% if level or card is not lead %}<a class="supplier-btn {% if card is lead and card.verified or card is lead and not card.can_be_confirmed and not card.others_url %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ card.product_url }}">{% translate "جزئیات محصول" %}</a>{% endif %}
     <a class="supplier-btn supplier-btn--secondary" href="{{ card.review_url }}">{% translate "تأمین و سود پلن" %}</a>
     <div class="link-card__quiet">
       {% if not card.is_primary %}

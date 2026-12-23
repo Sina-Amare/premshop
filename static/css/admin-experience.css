@@ -2,8 +2,8 @@
 /* Unfold gives a select its room with an !important inside a cascade layer. Among !important rules
    the earlier layer wins, and this stylesheet loads first, so a layer of our own is the way past it. */
 @layer panel-first{html body select:not([multiple],[size]){padding-inline:12px 36px!important}}
-:root{--panel-accent:#2459d3;--panel-primary:#2459d3;--panel-primary-hover:#1946b0;--panel-field-line:#7e8a9a;--panel-control:#fff;--panel-control-hover:#f5f6f8;--panel-control-line:#cfd6e0;--panel-control-line-hover:#9aa5b5;--panel-active-bg:#edf2ff;--panel-active-ink:#1946b0;--panel-line:#dfe3e9;--panel-surface:#fff;--panel-soft:#f5f6f8;--panel-ink:#20252e;--panel-text:#566170;--panel-time:#92400e;--panel-danger:#bd2d35;--panel-hover-bg:#eef2f7;--panel-hover-ink:#1946b0;--panel-hover-accent:#1946b0;--panel-attention-bg:#fef6e7;--panel-attention-text:#92400e;--panel-attention-line:#f3d5a4;--panel-progress-bg:#e7f6fa;--panel-progress-text:#155e75;--panel-progress-line:#a5dceb;--panel-done-bg:#e9f7ee;--panel-done-text:#166534;--panel-done-line:#b1dfc0;--panel-closed-bg:#f5f6f8;--panel-closed-text:#566170;--panel-closed-line:#dfe3e9;--panel-problem-bg:#fdecec;--panel-problem-text:#991b1b;--panel-problem-line:#f3b9b9}
-html.dark{--panel-accent:#91aff1;--panel-primary:#2563eb;--panel-primary-hover:#1d4ed8;--panel-field-line:#69778d;--panel-control:#202733;--panel-control-hover:#2a3444;--panel-control-line:#475366;--panel-control-line-hover:#64748b;--panel-active-bg:#243352;--panel-active-ink:#aec4f5;--panel-line:#394354;--panel-surface:#181d26;--panel-soft:#202733;--panel-ink:#edf1f7;--panel-text:#bcc6d5;--panel-time:#fbbf24;--panel-danger:#ff939a;--panel-hover-bg:#263143;--panel-hover-ink:#edf1f7;--panel-hover-accent:#aec4f5;--panel-attention-bg:#3a2e14;--panel-attention-text:#fbbf24;--panel-attention-line:#6b5016;--panel-progress-bg:#0f3440;--panel-progress-text:#67e8f9;--panel-progress-line:#1d5a6b;--panel-done-bg:#12321f;--panel-done-text:#86efac;--panel-done-line:#22573a;--panel-closed-bg:#202733;--panel-closed-text:#bcc6d5;--panel-closed-line:#394354;--panel-problem-bg:#3d1c20;--panel-problem-text:#ff939a;--panel-problem-line:#6e2e35}
+:root{--panel-ground:#eff1f5;--panel-accent:#2459d3;--panel-primary:#2459d3;--panel-primary-hover:#1946b0;--panel-field-line:#7e8a9a;--panel-control:#fff;--panel-control-hover:#f5f6f8;--panel-control-line:#cfd6e0;--panel-control-line-hover:#9aa5b5;--panel-active-bg:#edf2ff;--panel-active-ink:#1946b0;--panel-line:#dfe3e9;--panel-surface:#ffffff;--panel-soft:#f5f6f8;--panel-ink:#20252e;--panel-text:#566170;--panel-time:#92400e;--panel-danger:#bd2d35;--panel-hover-bg:#eef2f7;--panel-hover-ink:#1946b0;--panel-hover-accent:#1946b0;--panel-attention-bg:#fef6e7;--panel-attention-text:#92400e;--panel-attention-line:#f3d5a4;--panel-progress-bg:#e7f6fa;--panel-progress-text:#155e75;--panel-progress-line:#a5dceb;--panel-done-bg:#e9f7ee;--panel-done-text:#166534;--panel-done-line:#b1dfc0;--panel-closed-bg:#f5f6f8;--panel-closed-text:#566170;--panel-closed-line:#dfe3e9;--panel-problem-bg:#fdecec;--panel-problem-text:#991b1b;--panel-problem-line:#f3b9b9}
+html.dark{--panel-ground:#11151c;--panel-accent:#91aff1;--panel-primary:#2563eb;--panel-primary-hover:#1d4ed8;--panel-field-line:#69778d;--panel-control:#202733;--panel-control-hover:#2a3444;--panel-control-line:#475366;--panel-control-line-hover:#64748b;--panel-active-bg:#243352;--panel-active-ink:#aec4f5;--panel-line:#394354;--panel-surface:#181d26;--panel-soft:#202733;--panel-ink:#edf1f7;--panel-text:#bcc6d5;--panel-time:#fbbf24;--panel-danger:#ff939a;--panel-hover-bg:#263143;--panel-hover-ink:#edf1f7;--panel-hover-accent:#aec4f5;--panel-attention-bg:#3a2e14;--panel-attention-text:#fbbf24;--panel-attention-line:#6b5016;--panel-progress-bg:#0f3440;--panel-progress-text:#67e8f9;--panel-progress-line:#1d5a6b;--panel-done-bg:#12321f;--panel-done-text:#86efac;--panel-done-line:#22573a;--panel-closed-bg:#202733;--panel-closed-text:#bcc6d5;--panel-closed-line:#394354;--panel-problem-bg:#3d1c20;--panel-problem-text:#ff939a;--panel-problem-line:#6e2e35}
 html body :is(.errorlist,.errorlist *,.errornote){color:var(--panel-danger)}
 /* It takes the focus to be read out; its own frame shows where that is. */
 .errornote:focus{outline:none}
@@ -15,6 +15,12 @@ html{background:var(--panel-surface);scrollbar-gutter:stable;scrollbar-color:#84
 html.dark{color-scheme:dark;scrollbar-color:#69778d transparent}
 body *{scrollbar-width:thin}
 body{background:var(--panel-soft);color:var(--panel-ink)}
+/* The menu, the header and the bar at the bottom are one frame. The page has a ground of its own:
+   on it stand the headings, and under each heading a surface with what belongs to it. When all of
+   it was one colour, nothing said where a page or a part of it began. */
+html body #main{background:var(--panel-ground)}
+.panel-box,.work-list,.setup-list,.home-links,.home-facts,.home-list,.figure-list,.guide-list{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
+.panel-box{min-inline-size:0;padding:20px}
 /* One field for every page: its edge, corner, ground and ink. `:where` keeps it light, so that a page
    can still say more about a field of its own. */
 html body :where(input:not([type=checkbox],[type=radio],[type=hidden],[type=color],[type=file],[type=submit],[type=button]),textarea,select){border-color:var(--panel-field-line);border-radius:8px;background-color:var(--panel-surface);color:var(--panel-ink);font-weight:400;transition:background-color 140ms}
@@ -56,7 +62,7 @@ html body .text-red-600{color:var(--panel-danger)}
 [role=button]:focus:not(:focus-visible){outline:none}
 :where(a:focus-visible){border-radius:4px}
 /* The box around these cuts what stands outside them, so their ring is drawn inside. */
-html body :is(#site-name a,#user-links :is(a,button),.panel-user-toggle,.report-table a,.order-queue-tabs a):focus-visible{outline-offset:-2px}
+html body :is(#site-name a,#user-links :is(a,button),.panel-user-toggle,.report-table a,.figure-list a,.order-queue-tabs a):focus-visible{outline-offset:-2px}
 /* A link in a sentence is underlined, and its line grows under the pointer; one that stands alone
    gets its line there. */
 html body a{text-decoration:none;text-underline-offset:4px}
@@ -71,6 +77,8 @@ html body :is(#nav-sidebar,#nav-sidebar-inner){background:var(--panel-surface)}
 html body #nav-sidebar .panel-nav-item{min-block-size:38px}
 @media(max-width:1279px),(pointer:coarse){html body #nav-sidebar .panel-nav-item{min-block-size:44px}}
 html body #nav-sidebar a{transition:background-color 140ms,color 140ms}
+/* The name of a group is quieter than the pages under it, or the two read as one list. */
+html body #nav-sidebar-apps h2{color:var(--panel-text);font-size:12.5px}
 /* The menu is longer than most windows: its end fades while there is more of it. */
 #nav-sidebar-apps{padding-block-end:32px;mask-image:linear-gradient(to top,transparent,#000 32px);scrollbar-color:var(--panel-control-line) transparent}
 html body #nav-sidebar a:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
@@ -201,7 +209,7 @@ html body .order-payment-form fieldset{background:transparent;border-radius:0}
 .delivery-line{display:grid;gap:12px 16px}
 .delivery-help{font-size:12px;color:var(--panel-text);margin-block:6px 0}
 .order-payment-form textarea{inline-size:100%;border:1px solid var(--panel-field-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);padding:8px 12px;line-height:1.8}
-.delivery-card{border:1px solid var(--panel-line);border-radius:6px;padding:16px;margin-block:20px;line-height:1.9;overflow-wrap:anywhere}
+.delivery-card{line-height:1.9;overflow-wrap:anywhere}
 .delivery-card dl{display:grid;gap:8px;margin:0}.delivery-card dt{color:var(--panel-text);font-size:12px}.delivery-card dd{margin:0;color:var(--panel-ink)}
 .delivery-actions{display:flex;flex-wrap:wrap;gap:12px;margin-block:16px}
 .delivery-error{color:var(--panel-danger);margin-block:16px;line-height:1.9}
@@ -256,9 +264,9 @@ html body .order-payment-form fieldset{background:transparent;border-radius:0}
   .panel-home__work+.panel-home__side~.panel-home__more{grid-template-columns:minmax(0,1fr)}
 }
 .home-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-inline-size:0}
-.home-section h2{margin:0;font:600 16px/1.7 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
+.home-section h2{margin:0;font:600 17px/1.7 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
 .work-empty{margin:0;padding:16px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);color:var(--panel-text);line-height:1.8}
-.work-list,.setup-list{margin:0;padding:0;list-style:none;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);overflow:clip}
+.work-list,.setup-list{margin:0;padding:0;list-style:none;overflow:clip}
 :is(.work-list,.setup-list)>li+li{border-block-start:1px solid var(--panel-line)}
 /* The counts, the sentences and the actions are three columns of the whole list. */
 .work-list{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px}
@@ -297,22 +305,23 @@ html body .work-line:focus-visible{outline-offset:-2px;border-radius:9px}
 .setup-step[data-state=next] .setup-step__go{border-color:var(--panel-primary);background:var(--panel-primary);color:#fff}
 .setup-step[data-state=next] .setup-step__go:hover{border-color:var(--panel-primary-hover);background:var(--panel-primary-hover)}
 /* The lists to look something up in share one open row: what it opens, the second thing to know
-   about it, and a chevron. They stay quiet beside the framed lists, which hold the day's work. */
-.home-links,.home-facts,.home-list{margin:0;padding:0;list-style:none}
-:is(.home-links,.home-list)>li,.home-facts>div{position:relative;min-inline-size:0;min-block-size:45px;padding-block:8px;padding-inline-end:30px;border-block-start:1px solid var(--panel-line);font-size:14px;line-height:1.7}
+   about it, and a chevron. The first line lies on the frame, which cuts it. */
+.home-links,.home-facts,.home-list{margin:0;padding:0;list-style:none;overflow:clip}
+:is(.home-links,.home-list)>li,.home-facts>div{position:relative;min-inline-size:0;min-block-size:45px;margin-block-start:-1px;padding-block:8px;padding-inline:16px 40px;border-block-start:1px solid var(--panel-line);font-size:14px;line-height:1.7;transition:background-color 140ms}
+:is(.home-links>li,.home-facts>div,.home-list>li):has(a):hover{background:var(--panel-soft)}
 :is(.home-links,.home-list)>li{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;justify-content:space-between;gap:0 12px;overflow-wrap:anywhere}
 .home-facts{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
 .home-facts>div{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center}
 /* The whole row is the link; one whose item is gone leads nowhere and has no chevron. */
 :is(.home-links,.home-facts,.home-list) a{color:var(--panel-ink)}
 :is(.home-links,.home-facts,.home-list) a::after{position:absolute;inset:0;content:""}
-:is(.home-links>li,.home-facts>div,.home-list>li:not(.home-list__all)):has(a)::before{position:absolute;inset-block-start:calc(50% - 9px);inset-inline-end:0;font:400 18px/1 "Material Symbols Outlined";font-feature-settings:"liga";color:var(--panel-text);content:"chevron_left"/""}
+:is(.home-links>li,.home-facts>div,.home-list>li:not(.home-list__all)):has(a)::before{position:absolute;inset-block-start:calc(50% - 9px);inset-inline-end:12px;font:400 18px/1 "Material Symbols Outlined";font-feature-settings:"liga";color:var(--panel-text);content:"chevron_left"/""}
 [dir=ltr] :is(.home-links>li,.home-facts>div,.home-list>li:not(.home-list__all)):has(a)::before{content:"chevron_right"/""}
 /* The units of the numbers stand under one another, whichever way the page reads. */
 .home-facts dd{margin:0;font-weight:600;color:var(--panel-ink);text-align:right}
 .home-facts dd[data-tone=attention]{color:var(--panel-attention-text)}
 .home-facts dd[data-empty]{font-weight:400;color:var(--panel-text)}
-.home-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,25rem),1fr));column-gap:32px}
+.home-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,25rem),1fr))}
 .home-list span{font-size:13px;color:var(--panel-text)}
 .home-list>.home-list__all{grid-column:1/-1}
 .home-list__all a{font-size:13px;font-weight:500;color:var(--panel-accent)}
@@ -378,14 +387,13 @@ html body .selector .list-footer-display{display:none;padding:10px 0;border:0;co
   .review-history .panel-history{table-layout:fixed;inline-size:100%}
   .review-history .panel-history td{white-space:normal;overflow-wrap:anywhere;padding-block:8px;padding-inline:10px}
 }
-.holiday-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block:16px 0}
-.holiday-confirm{margin-block:16px 0;padding:16px;border:1px solid var(--panel-accent);border-radius:8px;background:var(--panel-soft)}
-.holiday-confirm p{max-inline-size:32rem;margin:0;line-height:1.85;font-weight:500;color:var(--panel-ink)}
+.holiday-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block:12px 4px}
+.holiday-page .panel-box .report-lead{margin:0}
+.holiday-confirm p{max-inline-size:32rem;margin:12px 0 0;line-height:1.85;font-weight:500;color:var(--panel-ink)}
 .holiday-error p{margin:0}
 /* From when to when and how long, and under it who did it, so a long address has the whole row. */
-.holiday-past{margin:0;padding:0;list-style:none}
-.holiday-past li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 24px;padding-block:10px;border-block-end:1px solid var(--panel-line);line-height:1.7;color:var(--panel-ink)}
-.holiday-past li:last-child{border-block-end:0}
+.holiday-past{list-style:none}
+.holiday-past li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 24px;line-height:1.7;color:var(--panel-ink)}
 .holiday-past li>:last-child{grid-column:1/-1;font-size:13px;color:var(--panel-text);overflow-wrap:anywhere}
 :is(.order-status,.panel-pill)[data-icon=pause]::before{content:"pause_circle"/""}
 :is(.order-status,.panel-pill)[data-icon=draft]::before{content:"edit"/""}
@@ -416,7 +424,7 @@ html body .selector .list-footer-display{display:none;padding:10px 0;border:0;co
     align-items:flex-start;
     gap:8px;
 }
-.order-reference-warning{margin-block:16px 8px}
+.order-reference-warning{margin-block-start:12px}
 .order-reference-warning :is(p,ul){margin:0;padding:0;list-style:none}
 .order-reference-warning li{padding-block:4px}
 .order-reference-warning li a{white-space:nowrap}
@@ -472,11 +480,36 @@ html.dark select option{color:#f3f4f6;background-color:#1f2937}
 /* The order report and the support lookup: one plain page each, read top to bottom. */
 /* The report, the bank check, the holiday and the message status: sections one under another. */
 html body .panel-list-note>a:only-child{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
-.report-page{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}
+/* The guide: three tables of one form. The subject, what is said of it, and where to go. */
+.guide-page{max-inline-size:68rem}
+.guide-index{display:flex;flex-wrap:wrap;gap:4px 24px;margin-block-end:24px;font-size:14px}
+.guide-index a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
+.guide-group{margin:24px 0 8px;color:var(--panel-text);font-size:13px;font-weight:600}
+h2+.guide-group{margin-block-start:0}
+.guide-list{margin:0;overflow:clip}
+.guide-list>div{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr);gap:4px 24px;padding:14px 20px;border-block-start:1px solid var(--panel-line);font-size:14px;line-height:1.9;scroll-margin-block-start:24px}
+.guide-list>div:first-child{border-block-start:0}
+.guide-list>div:target{background:var(--panel-active-bg)}
+.guide-list dt{color:var(--panel-ink);font-weight:600}
+.guide-list dd{margin:0;color:var(--panel-text)}
+.guide-list a{color:var(--panel-accent)}
+.guide-list a:hover,.guide-index a:hover{text-decoration:underline;text-underline-offset:4px}
+.guide-steps{display:grid;gap:10px;margin:0;padding:0;list-style:none;counter-reset:step}
+.guide-steps li{display:grid;grid-template-columns:1.25rem minmax(0,1fr) minmax(0,15rem);gap:4px 12px;align-items:baseline;counter-increment:step}
+.guide-steps li::before{content:counter(step,persian);color:var(--panel-ink);font-weight:600}
+html:not([dir="rtl"]) .guide-steps li::before{content:counter(step)}
+.guide-jobs{display:flex;flex-wrap:wrap;gap:4px 24px;margin:4px 0 0;padding:0;list-style:none}
+@media(max-width:767px){
+  .guide-list>div{grid-template-columns:minmax(0,1fr);padding:14px 16px}
+  .guide-steps li{grid-template-columns:1.25rem minmax(0,1fr)}
+  .guide-steps li>a{grid-column:2}
+}
+.report-page{display:grid;grid-template-columns:minmax(0,1fr);gap:40px}
 /* The gap of the grid is the distance here, so the sections bring none of their own. */
 .report-page section.panel-section.panel-section{margin:0}
 .report-page section{min-inline-size:0}
 .report-page section>:last-child{margin-block-end:0}
+.report-page .panel-box:not(.panel-box--rows){padding:16px}
 /* A count or a state belongs to the name before it. */
 .report-page .panel-section__head{justify-content:flex-start;align-items:baseline;column-gap:12px}
 .report-page .panel-section__head>.panel-pill{margin-block:-4px}
@@ -489,11 +522,11 @@ html body .panel-list-note>a:only-child{display:inline-flex;align-items:center;m
 .report-count{color:var(--panel-text);font-size:13px}
 /* Long terms keep the measure of the other texts; only the page around them is wide. */
 .saved-conditions :is(p,li,h3,h4,dl){max-inline-size:44rem}
-.report-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-items:start}
-@media(min-width:1100px){.report-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:48px}}
+.report-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:40px;align-items:start}
+@media(min-width:1100px){.report-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}}
 /* Figures with their names, one per line: money and counts are compared by reading down a column. */
 .figure-list{margin:0}
-.figure-list>div{display:grid;grid-template-columns:minmax(0,19rem) minmax(0,1fr);align-items:baseline;gap:2px 24px;padding-block:10px;border-block-end:1px solid var(--panel-line)}
+.figure-list>div{display:grid;grid-template-columns:minmax(0,19rem) minmax(0,1fr);align-items:baseline;gap:2px 24px;padding:10px 16px;border-block-end:1px solid var(--panel-line)}
 .figure-list>div:last-child{border-block-end:0}
 .figure-list dt{font-size:14px;line-height:1.7;color:var(--panel-text)}
 .figure-list dd{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;margin:0;line-height:1.7;color:var(--panel-ink)}
@@ -507,9 +540,7 @@ html body .panel-list-note>a:only-child{display:inline-flex;align-items:center;m
 .program-start{display:grid;flex:0 0 100%;gap:8px;margin-block-start:4px;font-size:13px}
 .program-start p{margin:0;color:var(--panel-text)}
 .program-start code{justify-self:start;max-inline-size:100%;padding:8px 12px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-soft);color:var(--panel-ink);font-size:13px;overflow-wrap:anywhere;user-select:all}
-/* The line under the heading is the first line of the rows, level with the frame of a list beside
-   them. The number and its unit have a column each, so the digits stand under one another. */
-.report-page :is(h2,.panel-section__head):has(+.figure-list,+.holiday-past){margin-block-end:0}
+/* The number and its unit have a column each, so the digits stand under one another. */
 .report-money{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:4px}
 .report-money>div,.report-money dd{display:grid;grid-template-columns:subgrid;column-gap:4px}
 .report-money>div{grid-column:1/-1;align-content:center;min-block-size:53px}
@@ -530,27 +561,30 @@ html body .status-section__all{color:var(--panel-accent);font-size:13px;font-wei
 @media(min-width:601px){.status-section .figure-list dd:not(.status-reports){display:grid;grid-template-columns:9rem minmax(0,1fr)}.status-section .program-start{grid-column:1/-1}}
 @media(max-width:600px){.status-section__all{flex-basis:100%}}
 /* When a provider's own counts were read, and the button that reads them again right after it. */
-.status-reading{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-block-end:12px;color:var(--panel-text)}
+.status-reading{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;color:var(--panel-text)}
 .status-reading p{max-inline-size:44rem;margin:0;line-height:1.9}
 .status-reading strong{color:var(--panel-ink);font-weight:500}
 .status-reading__waits{display:inline-flex;align-items:center;min-block-size:44px;font-size:13px}
-.status-fold{margin-block-start:8px;border-block-start:1px solid var(--panel-line)}
+.panel-box--rows>.status-fold{padding-block:4px}
+.status-fold>.report-scroll{margin:4px -16px -4px;border-width:1px 0 0;border-radius:0}
+.status-fold>.report-scroll+.report-note{margin-block:16px 8px}
 .status-fold .status-subhead{margin:0;color:inherit;font:inherit}
 .status-subhead{margin-block:16px 8px;color:var(--panel-ink);font:600 14px/1.6 Estedad,Vazirmatn,sans-serif}
-.report-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(12rem,16rem));gap:12px 24px;margin-block:16px}
+.report-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(12rem,16rem));gap:12px 24px;margin:0}
 .report-facts dt{color:var(--panel-text);font-size:13px}
 .report-facts dd{margin:0;color:var(--panel-ink);font-weight:600}
-.report-scroll{overflow-x:auto;margin-block:16px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
+.report-scroll{overflow-x:auto;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
 .report-table tbody tr:last-child td{border:0}
 .report-table{inline-size:100%;border-collapse:collapse}
 .report-table :is(th,td){padding:12px;border-block-end:1px solid var(--panel-line);text-align:start;vertical-align:middle}
-.report-table thead th{padding-block:10px;background:var(--panel-soft);color:var(--panel-text);font-size:12px;font-weight:500;white-space:nowrap}
+@media(min-width:601px){:is(.report-table,.panel-history) :is(th,td):first-child{padding-inline-start:16px}:is(.report-table,.panel-history) :is(th,td):last-child{padding-inline-end:16px}}
+:is(.report-table,.panel-history) thead th{padding-block:10px;background:var(--panel-soft);color:var(--panel-text);font-size:12px;font-weight:500;white-space:nowrap}
 .report-table tbody tr:hover{background:var(--panel-soft)}
 .report-table td{color:var(--panel-ink)}
 /* A link in a row is as tall to press as the row itself; the text keeps its line. */
 .report-table td>a:only-child,.status-section__all,.figure-list dd>a,#result_list :is(.field-requested_at,.field-order_shown) a{display:inline-block;padding-block:13px;margin-block:-13px}
 /* The focus ring stands inside the row, clear of the number's first and last digit. */
-.report-table td>a:only-child{padding-inline:6px;margin-inline:-6px}
+.report-table td>a:only-child,.figure-list dd>a{padding-inline:6px;margin-inline:-6px}
 .report-table small{display:block;font-size:13px;line-height:1.7;color:var(--panel-text)}
 /* The same columns in every group of the report, so the eye goes straight down from one to the next. */
 @media(min-width:900px){
@@ -578,7 +612,7 @@ html body .status-section__all{color:var(--panel-accent);font-size:13px;font-wei
 /* On a phone each row is a small card of label and value, so no figure breaks mid-number. */
 @media(max-width:600px){
   .report-table thead{display:none}
-  .report-table tr{display:grid;gap:6px;padding:12px;border-block-end:1px solid var(--panel-line)}
+  .report-table tr{display:grid;gap:6px;padding:12px 16px;border-block-end:1px solid var(--panel-line)}
   .report-table tbody tr:last-child{border:0}
   .report-table td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
   .report-table td::before{content:attr(data-label);color:var(--panel-text);font-size:13px}
@@ -603,8 +637,10 @@ html body .status-section__all{color:var(--panel-accent);font-size:13px;font-wei
 html body .readonly a{color:var(--panel-accent)}
 /* The page of a message, an email or an SMS only tells: a name and its value on one line, as on
    the page of an account. */
-body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .form-rows{max-inline-size:45rem;border:0;border-block-start:1px solid var(--panel-line);border-radius:0;box-shadow:none}
-body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .field-line{display:grid;grid-template-columns:12rem minmax(0,1fr);align-items:baseline;gap:0 24px;min-block-size:0;padding:10px 0;border-block-end:1px solid var(--panel-line)}
+body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form fieldset{background:none}
+body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .form-rows{max-inline-size:45rem;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);box-shadow:none}
+body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .field-line{display:grid;grid-template-columns:12rem minmax(0,1fr);align-items:baseline;gap:0 24px;min-block-size:0;padding:10px 20px;border-block-end:1px solid var(--panel-line)}
+body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .last>.field-line{border:0}
 body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .field-line>:first-child{display:block;align-self:baseline;inline-size:auto;min-inline-size:0;block-size:auto;line-height:1.7}
 body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .field-line label{margin:0;color:var(--panel-text);font-size:14px;font-weight:400;line-height:1.7}
 body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .readonly{color:var(--panel-ink);font-size:14px;font-weight:500;line-height:1.7}
@@ -612,7 +648,7 @@ body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .r
 html body .readonly>.message-text{inline-size:fit-content;max-inline-size:100%;font-weight:400;line-height:1.9}
 html body .readonly>small{display:block;margin-block-start:4px;color:var(--panel-text);font-size:13px;font-weight:400}
 @media(max-width:600px){
-  body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .field-line{grid-template-columns:9rem minmax(0,1fr);column-gap:16px}
+  body:is(.model-notification,.model-mailattempt,.model-smsattempt).change-form .field-line{grid-template-columns:9rem minmax(0,1fr);column-gap:16px;padding-inline:16px}
   body.model-notification.change-form .field-line:has(.message-text){grid-template-columns:minmax(0,1fr);row-gap:4px}
 }
 /* On a phone the header keeps only the page's own name; a history keeps whose it is. */
@@ -625,6 +661,19 @@ h1 .truncate{line-height:28px}
    it out of sight, so it has room of its own for the ring around a link. */
 .panel-heading h1{margin:-4px;padding:4px}
 html body .panel-heading h1>:not(.material-symbols-outlined,:last-child){font-weight:500;color:var(--panel-text)}
+/* What the page is for, under its name; on a narrow window the first line of the page. */
+.panel-about{margin:0;color:var(--panel-text);font-size:13px;font-weight:400;line-height:1.8}
+.panel-about--page{margin-block-end:16px}
+.panel-about--header{display:none}
+@media(min-width:1024px){
+  .panel-about--page{display:none}
+  .panel-about--header{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+/* The guide, at the same place of every page's header. */
+.panel-help{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;padding-inline:10px;border-radius:8px;color:var(--panel-text);font-size:13px;font-weight:500;white-space:nowrap;transition:background-color 140ms,color 140ms}
+.panel-help:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
+.panel-help .material-symbols-outlined{font-size:20px}
+@media(max-width:1023px){.panel-help__text{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}}
 .panel-menu-toggle{border-radius:8px;transition:background-color 140ms}
 .panel-menu-toggle:hover{background:var(--panel-hover-bg);color:var(--panel-hover-ink)}
 @media(min-width:1024px){html body .panel-more{display:none}}
@@ -692,17 +741,25 @@ html body :is(.panel-fold,.order-page details:not(.review-hide),.supplier-profil
 html body .panel-fold>summary::after{content:none}
 .panel-fold>summary :is(h2,h3,h4){min-block-size:0;margin:0;font:inherit;color:inherit}
 
-/* A section of a page: one heading, one hairline, open space. No box around it. */
+/* A section of a page: its heading, a sentence where the heading does not say enough
+   (.panel-section__lead), then the surface with what belongs to it: a table or a list with a frame
+   of its own, or a .panel-box. Never a box in a box. */
 .panel-section{min-inline-size:0}
-.panel-section+.panel-section{margin-block-start:32px}
-.panel-section>h2,.panel-section__head{margin:0 0 16px;padding-block-end:12px;border-block-end:1px solid var(--panel-line);color:var(--panel-ink)}
-.panel-section>h2,.panel-section__head h2{font:600 16px/1.7 Estedad,Vazirmatn,sans-serif}
-/* A list with a frame of its own brings its line with it. */
-.panel-section>h2:has(+:is(.work-list,.list-frame,.supply-table-box,.report-scroll,.unsupplied)),.panel-section__head:has(+:is(.work-list,.list-frame,.supply-table-box,.report-scroll,.unsupplied)){margin-block-end:12px;padding-block-end:0;border:0}
+.panel-section+.panel-section{margin-block-start:40px}
+.panel-section>h2,.panel-section__head{margin:0 0 12px;color:var(--panel-ink)}
+.panel-section>h2,.panel-section__head h2{font:600 17px/1.7 Estedad,Vazirmatn,sans-serif}
+.panel-section__lead{max-inline-size:44rem;margin:-8px 0 12px;color:var(--panel-text);font-size:13px;line-height:1.9}
 /* The name of what a page is about. */
 html body :is(.order-now,.review-detail,.supplier-title-row,.plan-facts__name,.offer-page,.delete-page)>h2{font:600 20px/1.7 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink);overflow-wrap:anywhere}
 .panel-section__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
 .panel-section__head h2{margin:0}
+/* A surface whose parts follow each other: rows, figures, a table, a note, a fold. None of them has
+   a frame or a margin of its own, and the line between two goes from edge to edge. */
+.panel-box--rows{padding:0;overflow:clip}
+.panel-box--rows>:where(:not(.sr-only)){max-inline-size:none;margin:0;padding:12px var(--box-pad,16px);border:0;border-radius:0}
+.panel-box--rows>:where(:not(.sr-only)~:not(.sr-only)){border-block-start:1px solid var(--panel-line)}
+.panel-box--rows>:is(dl,ol,ul,.report-scroll){padding:0}
+.panel-box--rows:not(:has(>*)){padding:12px var(--box-pad,16px)}
 
 /* The way back, the first line of a page that was opened from another one:
    <p class="panel-back"><a href="…">بازگشت به …</a></p> (templates/admin/includes/way_back.html). */

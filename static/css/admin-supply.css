@@ -1,3 +1,7 @@
+/* --box-pad: from the frame of a surface to what stands in it, and to the text of its rows. */
+.supplier-page{--box-pad:20px}
+@media(max-width:767px){.supplier-page{--box-pad:16px}}
+.panel-box:where(:not(.panel-box--rows)){padding-inline:var(--box-pad)}
 /* The offers list: one toolbar, one line per offer, and the offer's own panel under it. */
 .supply-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
 .supply-head>:is(.supply-rate,.supply-head__actions){margin-inline-start:auto}
@@ -29,11 +33,14 @@
     html body .supplier-page .supply-tools.panel-fold>summary{display:none}
   }
 }
-.supplier-add{scroll-margin-block-start:88px;min-inline-size:0}
+.supplier-add{scroll-margin-block-start:88px}
+/* A fold is a row of a surface: one alone is that surface, several that follow each other share it. */
+.supplier-add,.supply-folds{padding:0}
+.supply-folds>.panel-fold:first-child{border:0}
+html body .supplier-page :is(.supplier-add,.supply-folds>.panel-fold)>summary{min-block-size:52px;padding-inline:var(--box-pad);outline-offset:-2px}
 .supplier-page .supplier-add>summary h2{min-block-size:0;margin:0;font:inherit}
 .supplier-add__hint{font-size:13px;font-weight:400;color:var(--panel-text)}
-.supplier-add__body{display:grid;gap:16px;padding-block:4px 16px}
-.supply-empty{display:grid;justify-items:start;gap:12px;padding:40px 24px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);text-align:start}
+.supply-empty{display:grid;justify-items:start;gap:12px;padding:40px var(--box-pad);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);text-align:start}
 html body .supplier-page .supply-empty :is(h2,h3){margin:0;font-size:16px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .supply-empty p{margin:0;max-inline-size:34rem;font-size:14px;line-height:1.9;color:var(--panel-text)}
 .supply-field-error{margin:0;font-size:13px;line-height:1.7;color:var(--panel-problem-text)}
@@ -245,19 +252,15 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 .offer-panel__error>a{flex:none}
 .offer__panel>.offer-panel__error{padding:16px 16px 0}
 .offer-panel__columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
-.offer-panel__plans{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-inline-size:0}
-/* Nothing to choose here: the offer's own text takes the room, its facts beside it. */
+.offer-panel__plans,.offer-panel__box{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-inline-size:0}
+/* Nothing to choose here: the offer's own text takes the room, and with room its facts stand beside it. */
 .offer-panel__columns--reading{grid-template-columns:minmax(0,1fr);gap:16px}
-.offer-panel__columns--reading .offer-panel__text{grid-template:"title title" auto "text facts" auto "text tools" 1fr/minmax(0,1fr) minmax(0,20rem);gap:12px 24px}
-.offer-panel__columns--reading .offer-panel__title{grid-area:title}
-.offer-panel__columns--reading :is(.offer-panel__description,.offer-panel__none){grid-area:text}
-.offer-panel__columns--reading .offer-panel__facts{grid-area:facts;align-content:start}
 .offer-panel__columns--reading .offer-panel__facts div:has(.supplier-id){grid-template-columns:minmax(0,1fr);justify-items:start}
-.offer-panel__columns--reading .offer-panel__tools{grid-area:tools;align-content:start}
 :is(.offer-panel__title,.link-card__title){margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .offer-panel__next{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
 .offer-panel__gone{margin:0;font-size:14px;line-height:1.8;color:var(--panel-attention-text)}
 .offer-panel__direct{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
+.offer-panel__direct .offer-panel__hint{flex:1 1 100%}
 :is(.offer-panel__direct,.offer-panel__ways) .supplier-btn{white-space:normal;overflow-wrap:anywhere;line-height:1.6;padding-block:8px}
 /* In the corner across from the first words of the panel, beside the button that opened it. */
 .offer-panel__end{position:absolute;inset-block-start:6px;inset-inline-end:4px;margin:0}
@@ -265,9 +268,9 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 .offer-panel__add{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent);font-size:13px}
 .offer-panel__add:hover{text-decoration:underline;text-underline-offset:4px}
 .offer-panel__text{display:grid;gap:12px;min-inline-size:0;font-size:13px}
-.offer-panel__description{max-block-size:60rem;overflow:auto;padding:12px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-wrap;overflow-wrap:anywhere;text-align:start}
+.offer-panel__description{max-block-size:60rem;overflow:auto;font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-wrap;overflow-wrap:anywhere;text-align:start}
 .offer-panel__none{margin:0;color:var(--panel-text)}
-.offer-panel__facts{display:grid;gap:6px;margin:0}
+.offer-panel__facts{display:grid;gap:6px;margin:0;padding-block-start:12px;border-block-start:1px solid var(--panel-line)}
 .offer-panel__facts div{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:8px}
 .offer-panel__facts dt{color:var(--panel-text);line-height:1.8}
 .offer-panel__facts dd{margin:0;min-inline-size:0;color:var(--panel-ink);line-height:1.8;overflow-wrap:anywhere}
@@ -282,8 +285,8 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 :is(.plan-choices__empty,.plan-choices__missing){margin:0;font-size:13px;line-height:1.9;color:var(--panel-text)}
 .plan-choices__missing{margin-block-start:8px}
 :is(.plan-choices__empty,.plan-choices__missing) a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
-.plan-choices ul{margin:0;padding:0;list-style:none;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface)}
-.plan-choice{display:grid;grid-template-columns:minmax(0,11rem) minmax(0,1fr);gap:8px 16px;align-items:center;padding:10px 12px}
+.plan-choices ul{margin:0;padding:0;list-style:none}
+.plan-choice{display:grid;grid-template-columns:minmax(0,11rem) minmax(0,1fr);gap:8px 16px;align-items:center;padding-block:10px}
 .plan-choice+.plan-choice{border-block-start:1px solid var(--panel-line)}
 .plan-choice__product{margin:0;font-size:14px;font-weight:500;line-height:1.7;color:var(--panel-ink);overflow-wrap:anywhere}
 .plan-choice__status{display:block;font-size:12px;font-weight:400;color:var(--panel-text)}
@@ -298,7 +301,18 @@ button.plan-option:hover{border-color:var(--panel-accent);background:var(--panel
 .plan-option--linked{border-color:var(--panel-line);background:var(--panel-soft)}
 .plan-option--linked .material-symbols-outlined{font-size:18px;color:var(--panel-done-text)}
 
-.link-card{display:grid;gap:12px;padding:16px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);min-inline-size:0}
+.link-card{display:grid;gap:12px;padding:20px var(--box-pad);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);min-inline-size:0}
+/* A row that is open is part of its list, so what it holds has hairlines and no frames. */
+.offer__panel .link-card{padding:0;border:0;border-radius:0;background:none}
+.offer__panel .link-card+.link-card{margin-block-start:4px;padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.offer__panel .offer-panel__columns:not(.offer-panel__columns--reading)>.offer-panel__text{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+@container not (max-width:760px){
+  .offer-panel__columns--reading .offer-panel__box{grid-template:"text facts" auto "text tools" 1fr/minmax(0,1fr) minmax(0,20rem);gap:12px 24px}
+  .offer-panel__columns--reading :is(.offer-panel__description,.offer-panel__none){grid-area:text}
+  .offer-panel__columns--reading .offer-panel__facts{grid-area:facts;align-content:start;padding:0;border:0}
+  .offer-panel__columns--reading .offer-panel__tools{grid-area:tools;align-content:start}
+  .offer__panel .offer-panel__columns:not(.offer-panel__columns--reading)>.offer-panel__text{padding:0;padding-inline-start:24px;border-block-start:0;border-inline-start:1px solid var(--panel-line)}
+}
 .link-card__head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
 .link-card__title{min-inline-size:0;overflow-wrap:anywhere}
 .link-card__money{display:flex;flex-wrap:wrap;flex:1 1 100%;margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
@@ -333,20 +347,30 @@ html[dir="rtl"] .link-card :is(th,td){padding:8px 0 8px 12px;text-align:right}
 .plan-bar__actions{grid-area:actions;display:flex;flex-wrap:wrap;gap:8px}
 .plan-bar__short{display:none}
 
-.offer-page{display:grid;gap:12px;container-type:inline-size}
+.offer-page{display:grid;gap:12px}
 .offer-page>h2{margin:0;text-align:start}
 html[dir="rtl"] .offer-page>h2[dir="auto"]{text-align:right}
 .offer-page .offer__facts{font-size:13px}
 .offer-page__price{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0;font-size:13px;color:var(--panel-text)}
-.offer-page .offer-panel{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-soft)}
+/* Under its card the plans and the text of an offer are two parts of the page. */
+.supplier-page>.offer-panel{container-type:inline-size;margin-block-start:16px;padding:0}
+.supplier-page>.offer-panel .offer-panel__columns{gap:40px 24px}
+.supplier-page>.offer-panel :is(.panel-section__head,.offer-panel__text>.offer-panel__title,.plan-picker>.offer-panel__title){display:flex;align-items:center;min-block-size:44px;margin:0}
+.supplier-page>.offer-panel .offer-panel__title{font:600 17px/1.7 Estedad,Vazirmatn,sans-serif}
+.supplier-page>.offer-panel .plan-picker+.offer-panel__title{margin-block-start:28px}
 
 .supplier-profile{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
 .supplier-profile__identity{display:flex;gap:12px;flex:1 1 24rem;min-inline-size:0}
 .supplier-profile__body{display:grid;gap:4px;min-inline-size:0}
 .supplier-profile__facts{font-size:13px}
 .supplier-profile__warning{margin:0;font-size:13px;line-height:1.8;color:var(--panel-attention-text)}
-.supplier-profile>:is(.supplier-notice,.supplier-action-note){flex:1 1 100%;text-align:start;max-inline-size:none}
-.supplier-profile__more{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 24px;flex:1 1 100%;min-inline-size:0}
+.supplier-profile>.supplier-action-note{flex:1 1 100%;text-align:start;max-inline-size:none}
+.supplier-profile__more{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 24px;flex:1 1 100%;min-inline-size:0;margin-block-start:4px;padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+/* The list of changes takes the card from edge to edge, as the rows of a surface do. */
+.supplier-profile .change-list{margin-inline:calc(var(--box-pad)*-1);border-width:1px 0 0;border-radius:0}
+.supplier-profile :is(.change-row,.offer-list__all){padding-inline:var(--box-pad)}
+.supplier-profile-drawer[open]+.supplier-profile-drawer[open]>.supplier-profile-drawer__body{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.supplier-page>.panel-section__head{margin-block:24px 0}
 .supplier-profile__more>.supplier-profile-drawer[open]{flex:1 1 100%}
 html body .supplier-page .supplier-profile__more .supplier-profile-drawer>summary{flex-wrap:wrap;max-inline-size:100%}
 .supplier-profile-drawer__note{font-size:13px;font-weight:400;color:var(--panel-text)}
@@ -490,7 +514,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .supply-table--suppliers tbody .supply-table__message td{padding:0}
 }
 
-.supply-fold__body{display:grid;gap:16px;padding:4px 16px 16px;min-inline-size:0;scroll-margin-block-start:144px;container-type:inline-size}
+.supply-fold__body{display:grid;gap:16px;padding:4px var(--box-pad) 20px;min-inline-size:0;scroll-margin-block-start:144px;container-type:inline-size}
 
 /* Product, plan and price are as wide as the longest of the page and stand next to each other;
    the button closes the row. */
@@ -521,10 +545,10 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 }
 
 .supplier-page.plan-page{gap:0}
-.plan-page>.plan-facts~*{margin-block-start:32px}
+.plan-page>.plan-facts~*{margin-block-start:40px}
 .plan-page time{white-space:nowrap}
 #watch-approval-heading{scroll-margin-block-start:88px}
-.plan-facts{display:grid;gap:16px;min-inline-size:0}
+.plan-facts{display:grid;gap:16px}
 .plan-facts__head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
 .plan-facts__name{display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:4px 12px;min-inline-size:0;min-block-size:44px}
 .supplier-page .plan-facts__name h2{margin:0}
@@ -536,10 +560,8 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-facts__list [data-tone="problem"]{color:var(--panel-problem-text)}
 .plan-facts__list [data-tone="attention"]{color:var(--panel-attention-text)}
 
-.plan-decisions{margin:0;padding:0;list-style:none}
-.plan-decisions li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-block:12px}
-.plan-decisions li:first-child{padding-block-start:0}
-.plan-decisions li+li{border-block-start:1px solid var(--panel-line)}
+.plan-decisions{list-style:none}
+.plan-decisions li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .plan-decisions p{flex:0 1 auto;min-inline-size:0;max-inline-size:44rem;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink);overflow-wrap:anywhere}
 .plan-decisions p[data-tone="problem"]{color:var(--panel-problem-text)}
 .plan-decisions p[data-tone="attention"]{color:var(--panel-attention-text)}
@@ -555,7 +577,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supply-waiting a:hover{text-decoration:underline;text-underline-offset:4px}
 
 .plan-suppliers{display:grid;gap:12px;min-inline-size:0;container-type:inline-size}
-.plan-supplier{border-radius:10px;scroll-margin-block-start:88px}
+.plan-supplier{scroll-margin-block-start:88px}
 .plan-supplier:target{border-color:var(--panel-accent)}
 .supplier-page .plan-supplier .link-card__head h3{margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .plan-supplier__offer{margin:0;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
@@ -567,7 +589,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-supplier dd a:hover{text-decoration:underline;text-underline-offset:4px}
 /* The end of a card: the comparison on one line with the actions, and across the card, over
    them, once it is open. */
-.plan-supplier__foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-block-end:-8px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
+.plan-supplier__foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-block-end:-12px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
 .plan-supplier__foot>details{flex:1 1 auto;border:0}
 .plan-supplier__foot>details[open],.plan-supplier__foot>details[open]+.link-card__actions{flex:1 1 100%}
 .plan-supplier__foot>details[open]+.link-card__actions{justify-content:flex-end;margin-block-start:8px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
@@ -581,7 +603,9 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supplier-page .link-card__reasons>:first-child{margin:0;font-size:13px;font-weight:600;line-height:1.8;color:var(--panel-ink)}
 .link-card__issues[data-tone="quiet"]{color:var(--panel-text)}
 
-.plan-price{display:grid;gap:16px;min-inline-size:0}
+.plan-price{display:grid;gap:16px}
+.plan-price>.panel-fold{margin-block-end:-12px;padding-block-start:8px}
+.plan-price .supply-fold__body{padding-inline:0}
 .plan-price__wait{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .plan-price__wait p{flex:0 1 auto;max-inline-size:44rem;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink)}
 .plan-price__wait small{display:block;font-size:13px;color:var(--panel-text)}
@@ -595,10 +619,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-codes li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-block:8px}
 .plan-codes li+li{border-block-start:1px solid var(--panel-line)}
 
-.plan-history{margin:0;padding:0;list-style:none;font-size:13px;line-height:1.9;color:var(--panel-ink)}
-.plan-history>li{padding-block:12px}
-.plan-history>li+li{border-block-start:1px solid var(--panel-line)}
-.plan-history>li:first-child{padding-block-start:0}
+.plan-history{list-style:none;font-size:13px;line-height:1.9;color:var(--panel-ink)}
 .plan-history .offer__minor{font-variant-numeric:normal}
 .plan-history p{margin:0;overflow-wrap:anywhere}
 .plan-history ul{margin:0;padding-inline-start:18px;list-style:disc}
@@ -650,10 +671,10 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .watch-settings>.supplier-btn{margin-block-start:24px}
 .panel-fold>summary .panel-fold__state{font-size:13px;font-weight:400;color:var(--panel-text)}
 .panel-fold>summary:has(.panel-fold__state) h2{flex:none}
-.panel-fold>.supply-fold__body{padding-inline:0}
 /* The reader is put on this line by script to read it; it is not a control. */
 .supply-field-error:focus{outline:none}
-.watch-page>.panel-fold,.plan-price .panel-fold{scroll-margin-block-start:88px}
+.watch-page>.supply-folds{margin-block-start:24px}
+.supply-folds>.panel-fold,.plan-price .panel-fold{scroll-margin-block-start:88px}
 
 /* The warranty goes under the facts, and the name keeps the room. */
 @container(max-width:1000px){
@@ -680,8 +701,6 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .offer-group__price{grid-area:price}
   .offer-panel__columns{grid-template-columns:minmax(0,1fr)}
   .offer-panel__end{position:static}
-  .offer-panel__columns--reading .offer-panel__text{grid-template:none}
-  .offer-panel__columns--reading .offer-panel__text>*{grid-area:auto}
   .plan-choice{grid-template-columns:minmax(0,1fr)}
 }
 /* A plan's name and its state need a line of their own beside a price. */
@@ -707,9 +726,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   /* One line of the plan stays on top while the list moves under it; the rest scrolls away. */
   .plan-bar{display:contents}
   .plan-bar :is(h2,.plan-bar__facts,.plan-bar__next,.plan-bar__actions){grid-area:auto}
-  .plan-bar__line{display:flex;position:sticky;z-index:10;inset-block-start:0;align-items:center;justify-content:space-between;gap:12px;min-block-size:56px;margin-inline:-4px;padding:5px 4px;border-block-end:1px solid var(--panel-accent);background:var(--panel-surface)}
-  /* The dark page is not the colour of a surface, and this line lies on the page itself. */
-  html.dark .plan-bar__line{background:var(--color-base-900)}
+  .plan-bar__line{display:flex;position:sticky;z-index:10;inset-block-start:0;align-items:center;justify-content:space-between;gap:12px;min-block-size:56px;margin-inline:-4px;padding:5px 4px;border-block-end:1px solid var(--panel-accent);background:var(--panel-ground)}
   .plan-bar h2{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
   .plan-bar__next{flex:none}
   .plan-bar__long{display:none}
@@ -720,7 +737,12 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .supplier-add__hint{display:none}
   .supply-head>:is(.supply-rate,.supply-head__actions){margin-inline-start:0}
   .supply-tools[open]{flex:1 1 100%}
+  /* The names stand under each other here, so each part opens under its own. */
+  .supplier-profile__more>.supplier-profile-drawer{display:block;flex:1 1 100%}
+  .supplier-profile .change-list{margin-block-start:8px}
   .supply-rate[open]{inline-size:100%}
+  /* In a card the form of the rate opens as a part of it, not as a box of its own. */
+  :is(.supplier-profile,.plan-facts) .supply-rate__form{padding:4px 0 0;border:0}
   .offer-toolbar__main{gap:8px 12px}
   .offer-toolbar__main .offer-field{flex:1 1 max(calc(40% - 6px),7.75rem)}
   /* The orders have longer names than the sections. */
@@ -762,7 +784,7 @@ html.dark .supplier-btn--danger:hover:not(:disabled){background:#4c2227;border-c
 .supplier-drop-confirm{margin-block-start:10px;max-inline-size:100%}
 .supplier-drop-confirm .supplier-btn{white-space:normal;text-align:center;padding:8px 14px;line-height:1.45}
 
-.supplier-filter-field{display:grid;align-content:start;gap:6px;min-inline-size:0}
+.supplier-filter-field{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:6px;min-inline-size:0}
 .supplier-filter-field label{font-size:14px;font-weight:500;color:var(--panel-ink)}
 .supplier-filter-field>:is(input,select){inline-size:100%;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);font-size:14px}
 .supplier-filter-field input[type="search"]{padding-inline-start:38px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:17px 17px;background-position:right 12px center}
@@ -771,7 +793,7 @@ html[dir="ltr"] .supplier-filter-field input[type="search"]{background-position:
 html[dir="ltr"] .supplier-filter-field select{background-position:right 12px center}
 html.dark .supplier-filter-field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")}
 
-.supplier-desc{padding:14px 16px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-soft);font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-line;overflow-wrap:anywhere;word-break:break-word;text-align:start}
+.supplier-desc{font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-line;overflow-wrap:anywhere;word-break:break-word;text-align:start}
 
 .supplier-id{display:inline-block;max-inline-size:100%;padding:6px 10px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-soft);font-size:12px;color:var(--panel-ink);user-select:all;overflow-wrap:anywhere;word-break:break-all}
 .supplier-copy-btn{min-block-size:44px;padding:0 16px;border:1px solid var(--panel-control-line);border-radius:8px;background:var(--panel-control);color:var(--panel-ink);font-size:13px;font-weight:600;cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease}

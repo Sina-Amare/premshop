@@ -16,9 +16,9 @@
   </dl>
 </section>
 {% if not closed %}
-<section class="order-section" aria-labelledby="manual-payment-form-title">
+<section class="panel-section" aria-labelledby="manual-payment-form-title">
   <h2 id="manual-payment-form-title">{% if refund_transfer %}{% translate "مشخصات واریز" %}{% else %}{% translate "مشخصات پرداخت" %}{% endif %}</h2>
-  <form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
+  <div class="panel-box"><form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
     {% csrf_token %}{% include "admin/orders/_back.html" %}
     {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
     {% if refund_transfer %}<p class="delivery-help">{% translate "پس از واریز، این مشخصات را از روی رسید بانک بنویسید." %}</p>{% endif %}
@@ -28,7 +28,7 @@
     {% endfor %}
     <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{% if refund_transfer %}{% translate "با ثبت، اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبر واریز را می‌گیرد. این ثبت برگشت ندارد و مشخصات واریز دیگر تغییر نمی‌کند." %}{% else %}{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}{% endif %}</p></div>
     <button type="submit" class="order-input-action order-input-primary">{{ title }}</button>
-  </form>
+  </form></div>
 </section>
 {% endif %}
 {% endblock %}

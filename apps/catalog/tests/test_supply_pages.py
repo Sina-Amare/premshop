@@ -438,9 +438,10 @@ def test_a_plan_without_a_supplier_says_so_and_leads_to_the_offers(panel: Client
     assert str(page.context["supply_label"]) == "بدون تأمین‌کننده"
     body = page.content.decode()
     assert 'id="approve-sale"' not in body
-    # Its one task stands under the only heading: no part is named that has nothing in it.
+    # Its one task stands first, where the suppliers will be; the price part says what it needs.
     work = body.split('id="watch-plan-title"', 1)[1]
-    assert re.findall(r'<h2 id="([^"]+)"', work) == ["watch-chain-heading"]
+    headings = re.findall(r'<h2 id="([^"]+)"', work)
+    assert headings == ["watch-chain-heading", "watch-approval-heading"]
     assert work.index("watch-chain-heading") < work.index(step["text"])
     assert 'id="plan-suppliers"' in work and 'id="watch-approval-heading"' in work
 

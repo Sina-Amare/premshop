@@ -17,7 +17,7 @@
     {% include "admin/notice_cue.html" with tone="error" only %}
     <p class="panel-notice__body">{{ error }}</p>
   </div>{% endif %}
-  <p class="report-lead">{% translate "در تعطیلی سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد. مهلت مشتری برای فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد." %}</p>
+  <div class="panel-box panel-box--rows">
   <dl class="figure-list holiday-facts">
     {% blocktranslate asvar queued with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}
     <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% if facts.item_count and perms.orders.view_order %}<a href="{{ orders_url }}?tab=queued">{{ queued }}</a>{% else %}{{ queued }}{% endif %}{% if late %}<span class="panel-pill" data-tone="problem">{{ late }}</span>{% endif %}</dd></div>
@@ -33,6 +33,8 @@
       <div><dt>{% translate "منتظر اطلاعات مشتری" %}</dt><dd>{% if facts.waiting and perms.orders.view_order %}<a href="{{ orders_url }}?tab=waiting">{{ waiting }}</a>{% else %}{{ waiting }}{% endif %}</dd></div>
     {% endif %}
   </dl>
+  <div>
+  <p class="report-lead">{% translate "در تعطیلی سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد. مهلت مشتری برای فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد." %}</p>
   {% if confirming %}
     <form method="post" class="holiday-confirm" aria-labelledby="holiday-confirm-title">
       {% csrf_token %}
@@ -52,11 +54,13 @@
       <button type="submit" name="step" value="review" class="order-input-action order-input-primary">{% if facts.opened %}{% translate "پایان تعطیلی" %}{% else %}{% translate "شروع تعطیلی" %}{% endif %}</button>
     </form>
   {% endif %}
+  </div>
+  </div>
 </section>
 <section class="panel-section" aria-labelledby="holiday-past-title">
   <h2 id="holiday-past-title">{% translate "تعطیلی‌های گذشته" %}</h2>
   {% if past %}
-    <ol class="holiday-past">
+    <ol class="holiday-past panel-box panel-box--rows">
       {% for row in past %}{% with h=row.holiday %}
         <li>
           <span>{{ h.started_at|panel_moment }} {% translate "تا" %} {{ h.ended_at|panel_moment }}</span>
@@ -66,9 +70,9 @@
       {% endwith %}{% endfor %}
     </ol>
   {% elif facts.opened %}
-    <p class="report-note">{% translate "این اولین تعطیلی است." %}</p>
+    <p class="work-empty">{% translate "این اولین تعطیلی است." %}</p>
   {% else %}
-    <p class="report-note">{% translate "هنوز تعطیلی‌ای ثبت نشده است." %}</p>
+    <p class="work-empty">{% translate "هنوز تعطیلی‌ای ثبت نشده است." %}</p>
   {% endif %}
 </section>
 </div>

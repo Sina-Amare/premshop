@@ -46,6 +46,42 @@
     }
   });
 
+  // The form is many screens long: the list beside it marks the step of the part on the screen.
+  document.addEventListener("DOMContentLoaded", () => {
+    const steps = new Map();
+    for (const link of document.querySelectorAll(".form-guide__name")) {
+      const target = find(decodeURIComponent(link.hash.slice(1)));
+      const part = target?.closest(".form-section") || target;
+      if (part && !steps.has(part)) steps.set(part, link);
+    }
+    if (steps.size < 2) return;
+    const parts = [...steps.keys()];
+    const mark = () => {
+      const line = window.innerHeight * 0.4;
+      // At the end of the page the last part cannot come any higher.
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const here = parts.findLast((part) => atEnd || part.getBoundingClientRect().top <= line);
+      for (const [part, link] of steps) {
+        if (part === (here || parts[0])) link.setAttribute("aria-current", "true");
+        else link.removeAttribute("aria-current");
+      }
+    };
+    let waiting = false;
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (waiting) return;
+        waiting = true;
+        window.requestAnimationFrame(() => {
+          waiting = false;
+          mark();
+        });
+      },
+      { passive: true },
+    );
+    mark();
+  });
+
   // The browser brings the caret of a textarea into view, not the box: Tab left the lower half
   // of one under the save bar.
   document.addEventListener("keyup", (event) => {

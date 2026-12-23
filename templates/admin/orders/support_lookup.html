@@ -2,8 +2,8 @@
 {% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
 {% block content %}
 <div class="order-page">
-<section class="order-now order-now--plain" aria-labelledby="support-lookup-title"{% if request.method == "POST" %} data-posted{% endif %}>
-  <h2 id="support-lookup-title">{% translate "جستجوی شناسه‌ی پشتیبانی" %}</h2>
+<section class="order-now" aria-labelledby="support-lookup-title"{% if request.method == "POST" %} data-posted{% endif %}>
+  <h2 id="support-lookup-title">{% translate "پیدا کردن سفارش مشتری" %}</h2>
   <p class="order-now__text">{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید، یا کل پیامش را بچسبانید. سفارشی که این شناسه را دارد، با مشتری و پرداختش، همین‌جا نشان داده می‌شود." %}</p>
   <form method="post" class="order-payment-form order-inline-form" novalidate>{% csrf_token %}
     <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی" %}</label><input id="support-token" name="support_token" type="text" dir="ltr" maxlength="2000" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus data-focus-on-load aria-describedby="{% if outcome %}support-outcome {% endif %}support-format"></div>
@@ -31,25 +31,25 @@
   </dl>
 </section>
 <div class="order-halves">
-<section class="order-section" aria-labelledby="support-customer-title">
+<section class="panel-section" aria-labelledby="support-customer-title">
   <h2 id="support-customer-title">{% translate "مشتری" %}</h2>
-  <dl class="order-facts">{% if sees_account %}
+  <div class="panel-box"><dl class="order-facts">{% if sees_account %}
     <div><dt>{% translate "شماره‌ی موبایل" %}</dt><dd>{% if order.user.phone %}<bdi dir="ltr">{{ order.user.phone|panel_name }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
     <div><dt>{% translate "ایمیل" %}</dt><dd>{% if order.user.email %}<bdi dir="ltr">{{ order.user.email }}</bdi>{% else %}{% translate "ثبت نشده" %}{% endif %}</dd></div>
     <div><dt>{% translate "تلگرام" %}</dt><dd>{% if order.user.telegram_username %}<bdi dir="ltr">@{{ order.user.telegram_username }}</bdi>{% elif order.user.telegram_id %}{% translate "وصل است" %}{% else %}{% translate "وصل نیست" %}{% endif %}</dd></div>
     <div><dt>{% translate "حساب کاربری" %}</dt><dd>{% if order.user.is_active %}{% translate "فعال" %}{% else %}{% translate "غیرفعال" %}{% endif %}</dd></div>{% else %}
     <div><dt>{% translate "حساب کاربری" %}</dt><dd><bdi>{{ order.user|panel_name }}</bdi></dd></div>{% endif %}
   </dl>
-  {% if sees_account %}<div class="order-actions"><a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب کاربری مشتری" %}</a></div>{% endif %}
+  {% if sees_account %}<div class="order-actions"><a class="order-input-action" href="{% url 'admin:accounts_user_change' order.user_id %}">{% translate "باز کردن حساب کاربری مشتری" %}</a></div>{% endif %}</div>
 </section>
-{% if payments is not None %}<section class="order-section" aria-labelledby="support-payment-title">
+{% if payments is not None %}<section class="panel-section" aria-labelledby="support-payment-title">
   <h2 id="support-payment-title">{% translate "پرداخت" %}</h2>
-  {% for payment in payments %}<dl class="order-facts">
+  <div class="panel-box">{% for payment in payments %}<dl class="order-facts">
     <div><dt>{% translate "مبلغ دریافتی" %}</dt><dd>{{ payment.amount|panel_toman_plain }} {% translate "تومان" %}</dd></div>
     <div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ payment.verified_at|panel_moment }}</dd></div>
     <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi></dd></div>
     {% if payment.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi>{{ payment.matched_by|panel_name }}</bdi></dd></div>{% endif %}
-  </dl>{% empty %}<p class="order-now__text">{% translate "پرداخت تأییدشده‌ای برای این سفارش ثبت نشده است." %}</p>{% endfor %}
+  </dl>{% empty %}<p class="order-now__text">{% translate "پرداخت تأییدشده‌ای برای این سفارش ثبت نشده است." %}</p>{% endfor %}</div>
 </section>{% endif %}
 </div>
 {% endif %}

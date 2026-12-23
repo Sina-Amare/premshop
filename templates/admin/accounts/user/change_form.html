@@ -6,16 +6,18 @@ new number, so the last orders stand above the fields.{% endcomment %}
 {% endblock %}
 {% block form_top %}{{ block.super }}
 {% if recent_orders is not None %}
-<section class="account-orders" aria-labelledby="account-orders-title">
+<section class="panel-section account-orders" aria-labelledby="account-orders-title">
   <h2 id="account-orders-title">{% translate "سفارش‌ها" %}</h2>
   {% if order_total %}
+  <div class="panel-box panel-box--rows">
   <ul>
     {% for order, address, states in recent_orders %}
     <li><a href="{{ address }}">{% blocktranslate with number=order.order_number|panel_digits %}سفارش {{ number }}{% endblocktranslate %}</a><span>{{ order.created_at|panel_date }}</span><span>{{ states }}</span><span>{{ order.total_amount|panel_toman }}</span></li>
     {% endfor %}
   </ul>
   {% if order_total > recent_orders|length and orders_url %}<p><a href="{{ orders_url }}">{% blocktranslate with total=order_total|panel_digits %}همه‌ی {{ total }} سفارش{% endblocktranslate %}</a></p>{% endif %}
-  {% else %}<p>{% translate "هنوز سفارشی ثبت نکرده است." %}</p>{% endif %}
+  </div>
+  {% else %}<p class="work-empty">{% translate "هنوز سفارشی ثبت نکرده است." %}</p>{% endif %}
 </section>
 {% endif %}
 {% endblock %}

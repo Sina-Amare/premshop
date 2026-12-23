@@ -124,11 +124,15 @@ def site_badges() -> dict[str, tuple[str, str]]:
     return badges
 
 
-def panel_tones(theme: str) -> dict[str, tuple[str, str]]:
+def panel_tokens(theme: str) -> dict[str, str]:
     source = (CSS / "admin-experience.css").read_text(encoding="utf-8")
     block = re.search(r"html\.dark\{([^}]*)\}" if theme == "dark" else r":root\{([^}]*)\}", source)
     assert block, theme
-    tokens = hex_tokens(block[1])
+    return hex_tokens(block[1])
+
+
+def panel_tones(theme: str) -> dict[str, tuple[str, str]]:
+    tokens = panel_tokens(theme)
     return {
         tone: (tokens[f"--panel-{tone}-text"], tokens[f"--panel-{tone}-bg"]) for tone in PANEL_TONES
     }
@@ -145,6 +149,15 @@ def test_each_site_tone_reads_on_its_own_tint(tone):
 def test_each_panel_tone_reads_on_its_own_tint(theme, tone):
     text, tint = panel_tones(theme)[tone]
     assert contrast(rgb(text), rgb(tint)) >= 4.5, (theme, tone, text, tint)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_words_and_links_read_on_the_ground_of_the_page(theme):
+    tokens = panel_tokens(theme)
+    ground = rgb(tokens["--panel-ground"])
+    assert tokens["--panel-surface"] != tokens["--panel-ground"], "a section would not stand apart"
+    for name in ("ink", "text", "accent", "danger", "time"):
+        assert contrast(rgb(tokens[f"--panel-{name}"]), ground) >= 4.5, (theme, name)
 
 
 @pytest.mark.parametrize(

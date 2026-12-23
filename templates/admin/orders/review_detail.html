@@ -5,7 +5,7 @@
 {% block way_back %}<p class="panel-back"><a href="{{ list_url }}">{% translate "بازگشت به فهرست نظرها" %}</a></p>{% endblock %}
 {% block content %}
 <div class="order-page">
-<section class="review-detail" aria-labelledby="review-product">
+<section class="review-detail panel-box" aria-labelledby="review-product">
   <p class="order-now__state"><span class="panel-pill" data-tone="{% if review.status == 'pending' %}attention{% elif review.status == 'published' %}done{% else %}closed{% endif %}">{{ review.get_status_display }}</span>
   <span class="review-rating">{{ review.rating|panel_digits }} {% translate "از" %} {{ 5|panel_digits }}</span>
   <time datetime="{{ review.created_at|date:'c' }}">{{ review.created_at|panel_jalali }}</time></p>

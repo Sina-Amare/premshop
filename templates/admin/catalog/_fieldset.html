@@ -7,7 +7,7 @@ sections the steps do not link to have no id of their own.
 {% fold fieldset as state %}
 <fieldset class="module form-section {{ fieldset.classes }}"{% if anchor %} id="{{ anchor }}"{% endif %}{% if fieldset.name and not state.foldable %} aria-labelledby="{{ title_id }}"{% endif %}>
   {% if state.foldable %}
-    <details class="form-fold"{% if state.is_open %} open{% endif %}>
+    <details class="form-fold panel-box"{% if state.is_open %} open{% endif %}>
       <summary><h2>{{ fieldset.name|capfirst }}</h2>{% if state.note %}<span class="form-fold__note" dir="auto">{{ state.note }}</span>{% endif %}</summary>
       {% if fieldset.description %}<p class="form-section__lead">{{ fieldset.description }}</p>{% endif %}
       {% include "admin/catalog/_field_rows.html" %}
@@ -15,7 +15,9 @@ sections the steps do not link to have no id of their own.
   {% else %}
     {% if fieldset.name %}<h2 id="{{ title_id }}">{{ fieldset.name|capfirst }}</h2>{% endif %}
     {% if fieldset.description %}<p class="form-section__lead">{{ fieldset.description }}</p>{% endif %}
-    {% if "section-supply" in fieldset.classes and request.user.is_superuser %}<div class="plan-supply">{% plan_supply original "section-supply" %}</div>{% endif %}
-    {% include "admin/catalog/_field_rows.html" %}
+    <div class="panel-box">
+      {% if "section-supply" in fieldset.classes and request.user.is_superuser %}<div class="plan-supply">{% plan_supply original "section-supply" %}</div>{% endif %}
+      {% include "admin/catalog/_field_rows.html" %}
+    </div>
   {% endif %}
 </fieldset>

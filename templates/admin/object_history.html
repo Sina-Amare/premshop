@@ -8,7 +8,7 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
 
 {% block content %}
     {% if action_list %}
-        <div tabindex="0" role="region" aria-label="{% translate "تاریخچه‌ی تغییرات" %}" class="panel-history-scroll{% if review_history %} review-history{% endif %} border border-base-200 mb-3 overflow-auto scrollbar-default w-full rounded-default shadow-xs dark:border-base-800">
+        <div tabindex="0" role="region" aria-label="{% translate "تاریخچه‌ی تغییرات" %}" class="panel-history-scroll{% if review_history %} review-history{% endif %} report-scroll scrollbar-default">
             <table class="panel-history border-spacing-none border-separate w-full">
                 <thead class="text-important whitespace-nowrap">
                     <tr class="*:font-semibold *:px-3 *:py-2">
@@ -46,7 +46,7 @@ plural string Django's Persian leaves empty, so it read «۳ entries».
             </table>
         </div>
 
-        <div class="bg-base-50 flex my-4 items-center p-3 rounded-default dark:bg-base-800">
+        <div class="flex items-center mt-4">
             {% if pagination_required %}
                 {% for i in page_range %}
                     <span class="panel-page">

@@ -10,8 +10,8 @@ so what is off is explained first: what waits for it, that nothing is broken, ho
       <span class="panel-pill" data-tone="{% if background.any_off %}problem{% elif background.unknown %}attention{% else %}done{% endif %}">{% if background.any_off %}{% translate "متوقف" %}{% elif background.unknown %}{% translate "نامشخص" %}{% else %}{% translate "روشن" %}{% endif %}</span>
     </div>
   </header>
-  {% if background.any_off %}<p class="report-lead">{% translate "سایت و اطلاعاتش سالم است. هر بخش زیر برنامه‌ی جداگانه‌ای دارد که باید همیشه کنار سایت روشن باشد. بعد از روشن شدن، کارهای مانده هم انجام می‌شود." %}</p>{% endif %}
-  {% if background.unknown %}<p class="report-lead">{% translate "ارتباط با Redis برقرار نیست. تا وصل نشود، هیچ‌کدام از کارهای زیر انجام نمی‌شود." %}</p>{% endif %}
+  {% if background.any_off %}<p class="panel-section__lead">{% translate "سایت و اطلاعاتش سالم است. هر بخش زیر برنامه‌ی جداگانه‌ای دارد که باید همیشه کنار سایت روشن باشد. بعد از روشن شدن، کارهای مانده هم انجام می‌شود." %}</p>{% endif %}
+  {% if background.unknown %}<p class="panel-section__lead">{% translate "ارتباط با Redis برقرار نیست. تا وصل نشود، هیچ‌کدام از کارهای زیر انجام نمی‌شود." %}</p>{% endif %}
   <dl class="figure-list">
     {% for program in background.programs %}<div{% if program.state.is_off %} data-tone="problem"{% endif %} data-program="{{ program.key }}">
       <dt>{{ program.name }}<small>{{ program.work }}</small></dt>

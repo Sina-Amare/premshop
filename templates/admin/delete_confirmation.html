@@ -17,7 +17,7 @@ straight quotes, which scripts/compile_messages.py cannot read inside a msgid.
 
 {% block content %}
     {% if perms_lacking %}
-        <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
+        <div class="panel-box panel-box--rows">
             <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
                 {% blocktranslate with escaped_object=object %}حذف {{ object_name }} «{{ escaped_object }}» این موارد را هم حذف می‌کند و حساب شما اجازه‌ی حذفشان را ندارد:{% endblocktranslate %}
             </p>
@@ -33,7 +33,7 @@ straight quotes, which scripts/compile_messages.py cannot read inside a msgid.
             </div>
         </div>
     {% elif protected %}
-        <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
+        <div class="panel-box panel-box--rows">
             <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
                 {% blocktranslate with escaped_object=object %}{{ object_name }} «{{ escaped_object }}» حذف نمی‌شود، چون این موارد به آن وابسته است:{% endblocktranslate %}
             </p>
@@ -49,7 +49,7 @@ straight quotes, which scripts/compile_messages.py cannot read inside a msgid.
             </div>
         </div>
     {% else %}
-        <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
+        <div class="panel-box panel-box--rows">
             <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
                 {% blocktranslate with escaped_object=object %}{{ object_name }} «{{ escaped_object }}» حذف شود؟ همه‌ی موارد زیر حذف می‌شود:{% endblocktranslate %}
             </p>

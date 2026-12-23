@@ -7,7 +7,7 @@
   {% include "admin/catalog/_updates_off.html" %}
   <p class="panel-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
 
-  <section class="plan-facts" aria-labelledby="watch-plan-title">
+  <section class="panel-box plan-facts" aria-labelledby="watch-plan-title">
     <div class="plan-facts__head">
       <div class="plan-facts__name">
         <h2 id="watch-plan-title"><bdi>{{ product.name }}</bdi>{% translate "،" %} <bdi>{{ plan.title }}</bdi></h2>
@@ -41,14 +41,15 @@
         <dd>{{ product.get_status_display }}</dd>
       </div>
     </dl>
+    {% if not decisions %}<p class="supply-lead">{% translate "کاری باقی نمانده است: تأمین‌کننده‌ی اصلی آماده است و قیمت فعلی، قیمت تأمین را پوشش می‌دهد." %}</p>{% endif %}
   </section>
 
-  {% comment %}A part without anything in it gets no heading: what it has to say is one quiet line. The one
-  task of a plan without a supplier is to choose one, so it stands where the suppliers will be.{% endcomment %}
+  {% comment %}The one task of a plan without a supplier is to choose one, so it stands where the suppliers
+  will be.{% endcomment %}
   {% if decisions %}
     <section class="panel-section"{% if link_cards %} aria-labelledby="watch-decisions-heading"{% else %} id="plan-suppliers" aria-labelledby="watch-chain-heading"{% endif %}>
       <header class="panel-section__head">{% if link_cards %}<h2 id="watch-decisions-heading">{% translate "کارهای این پلن" %}</h2>{% else %}<h2 id="watch-chain-heading">{% translate "تأمین‌کننده‌های این پلن" %}</h2>{% endif %}</header>
-      <ul class="plan-decisions">
+      <ul class="panel-box panel-box--rows plan-decisions">
         {% for step in decisions %}
           <li>
             <p data-tone="{{ step.tone }}">{{ step.text }}</p>
@@ -57,8 +58,6 @@
         {% endfor %}
       </ul>
     </section>
-  {% else %}
-    <p class="supply-lead">{% translate "کاری باقی نمانده است: تأمین‌کننده‌ی اصلی آماده است و قیمت فعلی، قیمت تأمین را پوشش می‌دهد." %}</p>
   {% endif %}
 
   {% if link_cards %}
@@ -71,9 +70,9 @@
     </section>
   {% endif %}
 
-  <section class="panel-section">
-    {% if approval_token or price_wait or approval_error %}<header class="panel-section__head"><h2 id="watch-approval-heading">{% translate "ثبت قیمت پلن" %}</h2></header>{% endif %}
-    <div class="plan-price">
+  <section class="panel-section" aria-labelledby="watch-approval-heading">
+    <header class="panel-section__head"><h2 id="watch-approval-heading">{% translate "ثبت قیمت پلن" %}</h2></header>
+    <div class="panel-box plan-price">
       {% if approval_error %}<p class="supply-field-error" role="alert" id="approval-error" tabindex="-1" data-focus-on-load>{{ approval_error }}</p>{% endif %}
       {% if price_wait %}
         <div class="plan-price__wait">
@@ -86,7 +85,7 @@
       {% elif price_wait %}
         <p class="supply-lead">{% translate "قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید." %}</p>
       {% else %}
-        <p class="supply-lead"{% if not approval_error %} id="watch-approval-heading"{% endif %}>{% translate "ثبت قیمت از این صفحه به یک تأمین‌کننده‌ی تأییدشده، فهرست به‌روز و نرخ تتر نیاز دارد. قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید." %}</p>
+        <p class="supply-lead">{% translate "ثبت قیمت از این صفحه به یک تأمین‌کننده‌ی تأییدشده، فهرست به‌روز و نرخ تتر نیاز دارد. قیمت فروش را بدون آن هم می‌توانید در جزئیات محصول تغییر دهید." %}</p>
       {% endif %}
       {% if margin.single_unit_codes or margin.cart_dependent_warnings %}{% include "admin/catalog/_plan_discounts.html" %}{% endif %}
     </div>
@@ -98,7 +97,7 @@
         <h2 id="watch-history-heading">{% translate "تاریخچه" %}</h2>
         <a href="{{ plan_history_url }}" class="supplier-link-btn">{% translate "همه‌ی تغییرات پلن" %}</a>
       </header>
-      <ol class="plan-history">
+      <ol class="panel-box panel-box--rows plan-history">
         {% for event in history %}
           <li>
             <p class="offer__minor"><span>{{ event.at|panel_when }}</span> · <bdi>{{ event.who }}</bdi></p>

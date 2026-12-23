@@ -54,6 +54,21 @@ def test_a_step_opens_the_part_it_names_and_puts_the_keyboard_there(
     page.wait_for_function(f"({ON_SCREEN})(document.querySelector('#id_aliases'))")
 
 
+def test_the_list_beside_the_form_marks_the_part_on_the_screen(
+    open_panel: Open, product: Product  # noqa: F811
+):
+    page = open_panel(change_form(product), DESKTOP)
+    marked = page.locator('.form-guide__name[aria-current="true"]')
+    expect(marked).to_contain_text("مشخصات اصلی")
+    # The middle of the form, then its end, where the last part cannot reach the top any more.
+    page.locator("#id_warranty").evaluate("e => e.scrollIntoView({block: 'start'})")
+    expect(marked).to_contain_text("تحویل و گارانتی")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    expect(marked).to_contain_text("جستجو")
+    page.evaluate("window.scrollTo(0, 0)")
+    expect(marked).to_contain_text("مشخصات اصلی")
+
+
 @pytest.mark.parametrize("width", [1440, PHONE])
 def test_a_refused_save_starts_the_keyboard_at_the_reason_and_enter_saves(
     open_panel: Open, product: Product, width: int  # noqa: F811

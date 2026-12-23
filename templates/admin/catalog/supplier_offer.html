@@ -6,7 +6,7 @@
 <div class="supplier-page">
   {% if plan_bar %}{% include "admin/catalog/_plan_bar.html" with bar=plan_bar only %}{% endif %}
   <p class="supply-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
-  <section class="offer-page" aria-labelledby="offer-page-title">
+  <section class="panel-box offer-page" aria-labelledby="offer-page-title">
     <h2 id="offer-page-title" dir="auto">{{ offer.name }}</h2>
     <ul class="offer__facts">
       <li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto">{{ offer.supplier_label }}</a></li>
@@ -20,7 +20,7 @@
       {% if offer.estimated_toman_display %}<span>{{ offer.estimated_toman_display }}</span>{% endif %}
       {% if offer.is_listed %}{% include "admin/catalog/_offer_stock.html" %}{% endif %}
     </p>
-    <div class="offer-panel">{% include "admin/catalog/_offer_body.html" with level=3 %}</div>
   </section>
+  <div class="offer-panel">{% include "admin/catalog/_offer_body.html" with level=3 %}</div>
 </div>
 {% endblock %}

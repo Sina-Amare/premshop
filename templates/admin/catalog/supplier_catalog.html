@@ -12,7 +12,7 @@
 >
   {% if configured %}{% include "admin/catalog/_updates_off.html" %}{% endif %}
   <p class="supply-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
-  <section class="supplier-profile" aria-labelledby="supplier-page-title">
+  <section class="panel-box supplier-profile" aria-labelledby="supplier-page-title">
     <div class="supplier-profile__identity">
       {% if supplier_avatar_url %}
         <img src="{{ supplier_avatar_url }}" alt="" class="supplier-avatar" width="48" height="48">
@@ -48,25 +48,6 @@
       <p class="supplier-action-note">{% if is_primary_slot %}{% translate "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید." %}{% else %}{% translate "برای این تأمین‌کننده اتصال API تنظیم نشده است." %}{% endif %}</p>
     {% elif wait_message %}
       <p class="supplier-action-note" data-supplier-wait-note>{{ wait_message }}</p>
-    {% endif %}
-
-    {% if last_error_message %}
-      <div id="supplier-drop-review" role="alert" class="supplier-notice" data-panel-notice="error">
-        {% include "admin/notice_cue.html" with tone="error" only %}
-        <div class="panel-notice__body">
-          <p>
-            {{ last_error_message }}
-            {% if snapshot and snapshot.fetched_at %}{% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).{% endif %}
-          </p>
-          {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
-            <form method="post" class="supplier-drop-confirm">
-              {% csrf_token %}
-              <input type="hidden" name="confirm_drop_token" value="{{ drop_confirm_token }}">
-              <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--danger" {% if wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "دریافت دوباره و جایگزینی فهرست" %}</button>
-            </form>
-          {% endif %}
-        </div>
-      </div>
     {% endif %}
 
     <details class="panel-fold panel-fold--inline supply-tools"{% if profile_error or rate_error %} open{% endif %}>
@@ -163,6 +144,26 @@
     </details>
   </section>
 
+  {% if last_error_message %}
+    <div id="supplier-drop-review" role="alert" class="supplier-notice" data-panel-notice="error">
+      {% include "admin/notice_cue.html" with tone="error" only %}
+      <div class="panel-notice__body">
+        <p>
+          {{ last_error_message }}
+          {% if snapshot and snapshot.fetched_at %}{% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).{% endif %}
+        </p>
+        {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
+          <form method="post" class="supplier-drop-confirm">
+            {% csrf_token %}
+            <input type="hidden" name="confirm_drop_token" value="{{ drop_confirm_token }}">
+            <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--danger" {% if wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "دریافت دوباره و جایگزینی فهرست" %}</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  <header class="panel-section__head"><h2>{% translate "پیشنهادها" %}</h2></header>
   {% if stats.total %}
     {% include "admin/catalog/_offer_toolbar.html" %}
     <p class="sr-only" role="status" data-offer-announce></p>
@@ -170,14 +171,14 @@
   {% else %}
     <div class="supply-empty">
       {% if configured %}
-        <h2>{% translate "هنوز پیشنهادی دریافت نشده است" %}</h2>
+        <h3>{% translate "هنوز پیشنهادی دریافت نشده است" %}</h3>
         <p>{% translate "با «به‌روزرسانی فهرست»، پیشنهادهای این تأمین‌کننده اینجا دیده می‌شود." %}</p>
         <form method="post">
           {% csrf_token %}
           <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary"{% if wait_seconds %} data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
         </form>
       {% else %}
-        <h2>{% translate "این تأمین‌کننده پیشنهادی ندارد" %}</h2>
+        <h3>{% translate "این تأمین‌کننده پیشنهادی ندارد" %}</h3>
         <p>{% translate "آدرس و کلید API آن در تنظیمات سرور ثبت نشده است. بعد از ثبت، پیشنهادها اینجا دیده می‌شود." %}</p>
         <a class="supplier-btn supplier-btn--secondary" href="{{ offers_url }}">{% translate "پیشنهادهای تأمین‌کننده‌های دیگر" %}</a>
       {% endif %}

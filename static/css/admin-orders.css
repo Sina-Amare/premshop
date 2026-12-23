@@ -107,15 +107,19 @@ body.model-order.change-list #changelist{container:orders/inline-size}
 }
 
 /* One order. Its parts read the page's own width too: one column first, then what fits beside. */
-.order-page{container:order/inline-size;display:grid;gap:32px;color:var(--panel-ink)}
-.order-page__ways{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 24px;margin-block-end:-24px}
+.order-page{--box-pad:20px;container:order/inline-size;display:grid;gap:40px;color:var(--panel-ink)}
+/* The gap of the grid is the distance here, so the sections bring none of their own. */
+.order-page .panel-section{margin:0}
+.order-page .panel-box:not(.panel-box--rows){padding:var(--box-pad)}
+.order-page__ways{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 24px;margin-block-end:-32px}
 html body .order-page__ways a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent);font-size:13px;font-weight:500}
 html body .order-page__ways a:hover{text-decoration:underline;text-underline-offset:4px}
-.order-now{display:grid;grid-template-columns:minmax(0,1fr);padding:24px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
+.order-now{display:grid;grid-template-columns:minmax(0,1fr);padding:var(--box-pad);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
 .order-now>.order-facts:last-child{margin-block-start:20px;padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
 .order-now>.order-now__text+.order-facts:last-child{margin-block-start:0}
 .order-now__state{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0 0 12px;font-size:13px;color:var(--panel-text)}
 .order-now h2{margin:0 0 8px}
+:is(.order-now,.order-page .panel-box)>:last-child{margin-block-end:0}
 .order-now__text{margin:0 0 20px;max-inline-size:38rem;line-height:1.9;color:var(--panel-text)}
 .order-now>h2+.order-actions{margin-block-start:12px}
 .order-now>.order-now__claim{margin-block-end:20px;max-inline-size:44rem}
@@ -134,22 +138,24 @@ html body .order-page__ways a:hover{text-decoration:underline;text-underline-off
 html body .order-facts a{color:var(--panel-accent)}
 html body .order-facts a:hover{text-decoration:underline;text-underline-offset:4px}
 
-.order-section>h2{margin:0;padding-block-end:12px;border-block-end:1px solid var(--panel-line);font:600 16px/1.7 Estedad,Vazirmatn,sans-serif}
-:is(.order-section,.order-now) h3{margin:0;font-size:14px;font-weight:600;line-height:1.8;overflow-wrap:anywhere}
+.order-page h3{margin:0;font-size:14px;font-weight:600;line-height:1.8;overflow-wrap:anywhere}
 /* Its name, with what can be done with it at the end of the same line; its facts under both. */
-.order-product{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center;padding-block:16px;border-block-end:1px solid var(--panel-line)}
+.order-product{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center;padding:var(--box-pad)}
 .order-product>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
 .order-product>header .order-now__state{margin:0}
 .order-product h3>span{margin-inline-end:8px;font-weight:400;color:var(--panel-text)}
 .order-product>.order-actions{justify-content:flex-end}
 .order-product>:is(.order-facts,.order-more){grid-column:1/-1}
+/* The summary is as tall as a finger; its words end where the other facts of the row do. */
+.order-more{margin-block-end:-10px}
 .order-more ul{display:grid;margin:0;padding:0;list-style:none}
 .order-more li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding-block:12px;border-block-start:1px solid var(--panel-line)}
 .order-more p{flex:1 1 20rem;margin:0;max-inline-size:42rem;font-size:13px;line-height:1.9;color:var(--panel-text)}
 
 /* What it is, its amount at the end of the line, and what is known about it below. */
 .order-ledger{display:grid;align-content:start;margin:0;font-size:14px;line-height:24px}
-.order-ledger>div,.order-ledger-empty{margin:0;padding-block:12px;border-block-end:1px solid var(--panel-line)}
+.order-ledger>div{padding:12px var(--box-pad)}
+.order-ledger>div+div{border-block-start:1px solid var(--panel-line)}
 .order-ledger>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 16px}
 .order-ledger :is(dt,dd){min-inline-size:0;margin:0;overflow-wrap:anywhere}
 /* A pill leaves its line as tall as the one beside it. */
@@ -158,47 +164,46 @@ html body .order-facts a:hover{text-decoration:underline;text-underline-offset:4
 .order-ledger dd:nth-of-type(2){grid-column:1/-1}
 .order-ledger small{display:block;font-size:12px;line-height:1.8;color:var(--panel-text)}
 .order-ledger__total{font-weight:600}
-.order-money>div>.order-actions{padding-block-start:12px}
-.order-halves{display:grid;gap:32px}
+/* What was bought, and what was paid for it: a surface each. */
+.order-money{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 24px}
+.order-money>h2{grid-column:1/-1;margin:0}
+.order-halves{display:grid;gap:40px 24px}
 
 .order-page .order-timeline{padding:0}
-.order-page .order-timeline li{padding:12px 0}
+.order-page .order-timeline li{padding:12px var(--box-pad)}
+.order-page .order-records-more .order-timeline li{padding-inline:0}
 .order-page .order-timeline li::before{display:none}
 .order-page .order-timeline :is(.order-timeline__meta,.order-timeline__note){margin:0;font-size:13px}
 /* The state and its time share a line, so a long history stays short. */
 .order-page .order-history-rows .order-timeline__head{flex-flow:row wrap;align-items:center;justify-content:space-between}
-.order-records-more{border-block-start:1px solid var(--panel-line)}
-/* A delivered product has no other errand here: no line above nothing. */
+/* A delivered product has no other errand here: no frame around nothing. */
 .order-records-more:not(:has(> *)){display:none}
-.order-records-more>details{border-block-end:1px solid var(--panel-line);margin:0}
-.order-records-more>details[open]{padding-block-end:16px}
+.order-records-more>details{padding-block:4px}
+.order-records-more>details[open]{padding-block-end:var(--box-pad)}
 .order-records-more>details>p{margin:0 0 12px;max-inline-size:42rem;line-height:1.9;color:var(--panel-text);font-size:13px}
 .order-inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:0}
 .order-inline-form>div{flex:1 1 16rem}
 
 /* A page opened from an order: its name, then the work beside what the work needs. */
-.order-now--plain{display:block;padding:0;border:0;background:none}
-.order-now--plain>:last-child{margin-block-end:0}
-.order-work{display:grid;gap:32px;align-items:start}
-.order-work__side{display:grid;gap:24px;font-size:13px;line-height:1.9}
+.order-work{display:grid;gap:40px 24px;align-items:start}
+.order-work__side{display:grid;gap:40px;font-size:13px;line-height:1.9}
 .order-work__side:not(:has(>section)){display:none}
-.order-work__main{min-inline-size:0;max-inline-size:45rem}
-.order-work :is(h3,legend){margin:0 0 8px;font-size:14px;font-weight:600;line-height:1.8}
+.order-work__main{min-inline-size:0}
+.order-work h3{margin:0 0 8px}
+.order-work :is(.panel-section,.order-work__main)>h3{margin:0 0 12px;font:600 17px/1.7 Estedad,Vazirmatn,sans-serif}
 /* Where the page opens after a press: read from there, not pressed. */
 .order-page [tabindex="-1"]:focus{outline:none}
-.order-work__side>section{display:grid;gap:8px}
-.order-work__side>section+section{padding-block-start:24px;border-block-start:1px solid var(--panel-line)}
-.order-work__side :is(h3,p){margin:0}
+.order-work__side .panel-box{display:grid;gap:8px}
+.order-work__side p{margin:0}
 html body .order-work p>a:not(.order-input-action){color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
 .order-page .order-payment-form{margin-block:0;max-inline-size:45rem}
-.order-section>:is(.order-payment-form,.order-facts,.order-now__text){margin-block:16px 0}
-.order-section>.order-facts+.order-facts{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
-.order-section>.order-facts+.order-actions{margin-block-start:20px}
+.panel-box>.order-facts+.order-facts{margin-block-start:16px;padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.panel-box>.order-facts+.order-actions{margin-block-start:20px}
 .order-page .order-payment-form :is(label,fieldset>legend){font-size:14px;font-weight:500;line-height:1.8;color:var(--panel-ink)}
 .order-page .order-payment-form fieldset:not(.delivery-lines) label{font-weight:400}
 /* The height of a tick box's row, which every fieldset here gets, stood empty over a text box. */
 .order-payment-form .delivery-line label{display:block;min-block-size:0}
-.order-work__main>.order-payment-form+.order-records-more{margin-block-start:32px}
+.order-work__main>.order-records-more{margin-block-start:40px}
 /* What the press does for good: read last, right before its button. */
 .order-final{display:flex;align-items:flex-start;gap:4px 8px}
 .delivery-lines .delivery-help{margin:0 0 4px}
@@ -208,13 +213,12 @@ html[dir] .delivery-more>summary::after{content:none}
 .delivery-more>.delivery-line+.delivery-line,.delivery-more>summary+.delivery-line{margin-block-start:12px}
 .order-page .delivery-help{line-height:1.9;font-size:13px}
 .order-page .order-payment-form>.delivery-error{margin-block:0}
-.order-page .delivery-card{display:grid;gap:12px;margin:0;border-radius:8px;background:var(--panel-surface)}
+.order-work__main .panel-box>.delivery-error{margin-block:0 12px}
+.order-page .delivery-card{display:grid;gap:12px}
 .order-page .delivery-card :is(h3,p){margin:0}
-.order-page .delivery-help+.delivery-card{margin-block-start:12px}
-.order-page .delivery-card+p{margin-block-start:16px}
-.order-page .order-now--plain .delivery-card+*{margin-block-start:20px}
-/* What stays inside the panel stands apart from the card the customer sees. */
-.delivery-private{margin:0;font-size:13px;line-height:1.9;color:var(--panel-text)}
+.order-now>.delivery-card+*{margin-block-start:20px}
+/* What stays inside the panel stands under a line, apart from what the customer sees. */
+.delivery-private{margin:16px 0 0;padding-block-start:16px;border-block-start:1px solid var(--panel-line);font-size:13px;line-height:1.9;color:var(--panel-text)}
 /* Each linked offer: whether it can be ordered, then what to ask for and from whom. */
 .delivery-sources{display:grid;gap:16px;margin:0;padding:0;list-style:none}
 .delivery-sources li{display:grid;gap:4px;min-inline-size:0}
@@ -225,28 +229,25 @@ html body .order-work .delivery-sources__offer>a:not(.order-input-action):hover{
 .delivery-sources dd[data-tone=problem]{color:var(--panel-problem-text)}
 .delivery-sources__id{padding:2px 6px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-soft);font-size:12px;user-select:all;overflow-wrap:anywhere}
 .order-payment-form [data-required]::after{content:"*"/"";color:var(--panel-danger)}
-.order-records-more>details>div{padding-block:4px 20px}
 .order-records-more>details>div>p{margin:0 0 12px;max-inline-size:42rem;line-height:1.9;font-size:13px;color:var(--panel-text)}
-.order-records-more>.delivery-claim{padding-block:16px;font-size:13px;line-height:1.9;color:var(--panel-text)}
-.order-page .order-inline-form{max-inline-size:36rem;margin-block-end:16px}
+.order-records-more>.delivery-claim{font-size:13px;line-height:1.9;color:var(--panel-text)}
+.order-page .order-inline-form{max-inline-size:36rem}
+.order-now>.order-inline-form{margin-block-end:16px}
 .order-inline-form>.delivery-help{flex-basis:100%;margin:0}
 /* The answer is as wide as the question. */
 .order-page .report-result{max-inline-size:36rem;margin-block:0 16px}
 /* A found order: its products as lines between its number and the way into it. */
-.order-now>.order-product{padding-block:12px}
+.order-now>.order-product{padding:12px 0}
+.order-now>.order-product+.order-product{border-block-start:1px solid var(--panel-line)}
 .order-now>.order-product+.order-actions{margin-block-start:20px}
 html body .order-now__text a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
 
-@media(max-width:767px){
-  .order-page{gap:24px}
-  .order-page__ways{margin-block-end:-16px}
-}
+@media(max-width:767px){.order-page{--box-pad:16px}}
 @container order (max-width:39.99rem){
-  .order-now:not(.order-now--plain){padding:16px}
   .order-now h2{font-size:18px}
   .order-product{grid-template-columns:minmax(0,1fr)}
   .order-product>.order-actions{justify-content:flex-start}
-  .order-facts--wide{grid-template-columns:repeat(auto-fill,minmax(9rem,1fr))}
+  .order-facts--wide{grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
   .order-actions>.order-input-action,.order-actions>.order-action-form>.order-input-action{flex:1 1 auto}
   /* The button is under the box here, so what the box takes stands between them. */
   .order-inline-form>.order-input-action{order:1}
@@ -258,25 +259,19 @@ html body .order-now__text a{color:var(--panel-accent);text-decoration:underline
   .delivery-line{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 }
 @container order (min-width:52rem){
-  .order-now:not(.order-now--plain){grid-template-columns:minmax(0,1fr) fit-content(24rem);gap:0 48px}
+  .order-now{grid-template-columns:minmax(0,1fr) fit-content(24rem);gap:0 48px}
   .order-now>*{grid-column:1}
   /* Its first line is level with the state across from it. */
   .order-now>.order-facts:last-child{grid-column:2;grid-row:1/7;margin:0;padding:2px 0 0;border:0}
-  :is(.order-money,.order-halves){grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 48px}
-  .order-money{display:grid}
-  .order-money>h2{grid-column:1/-1}
+  :is(.order-money,.order-halves){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .order-history-rows .order-timeline li{display:grid;grid-template-columns:10rem 9rem minmax(0,1fr);align-items:baseline;gap:0 16px}
   .order-page .order-history-rows .order-timeline__head{display:contents}
   .order-history-rows .order-timeline .order-status{justify-self:start}
   .order-history-rows .order-timeline__head>span:last-child{font-size:13px}
   .order-history-rows .order-timeline__note{grid-column:3}
   /* The work, then what it needs under each other, or in a third column where there is room. */
-  .order-work{grid-template-columns:minmax(0,45rem) repeat(auto-fit,minmax(20rem,1fr));grid-template-rows:auto 1fr;gap:32px 48px}
+  .order-work{grid-template-columns:minmax(0,45rem) repeat(auto-fit,minmax(20rem,1fr));grid-template-rows:auto 1fr}
   .order-work__main{grid-column:1;grid-row:1/3}
-}
-@container order (min-width:52rem) and (max-width:90.99rem){
-  .order-work:has(>.order-work__side>section){row-gap:24px}
-  .order-work__side:has(>section)~.order-work__facts{padding-block-start:24px;border-block-start:1px solid var(--panel-line)}
 }
 
 /* Reviews: one framed list, the text first, what it is about and the decision under it. */
@@ -291,7 +286,6 @@ html body :is(.review-about,.review-order) a:hover{text-decoration:underline}
 .review-rating{color:var(--panel-ink)}
 .review-copy{inline-size:fit-content;max-inline-size:44rem;margin:0;color:var(--panel-ink);line-height:1.9;overflow-wrap:anywhere;white-space:pre-wrap}
 .review-copy[data-empty]{color:var(--panel-text)}
-.review-detail{max-inline-size:44rem}
 .review-detail h2{margin:0}
 .review-detail .review-copy{margin-block:4px 16px}
 .review-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
@@ -307,18 +301,18 @@ html body :is(.review-about,.review-order) a:hover{text-decoration:underline}
 .review-hide .delivery-help{flex-basis:100%;margin:0}
 
 /* A discount code: what it does, in words, beside the numbers that make it. */
-.code-summary{padding:16px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
+.code-summary{padding:clamp(16px,2.2vw,20px);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
 .code-summary h2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 8px;font:600 16px/1.7 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
 .code-summary ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .code-summary :is(li,p){margin:0;color:var(--panel-text);font-size:14px;line-height:1.9;overflow-wrap:anywhere}
 .code-summary li:first-child{color:var(--panel-ink)}
 @media(min-width:80rem){
-  #discountcode_form{display:grid;grid-template-columns:minmax(0,45rem) minmax(20rem,24rem);gap:0 48px;align-items:start}
+  #discountcode_form{display:grid;grid-template-columns:minmax(0,45rem) minmax(20rem,24rem);gap:0 24px;align-items:start}
   .code-summary{position:sticky;inset-block-start:80px}
 }
 /* First on a narrow window: whether the code works, and what the figure being typed would do. */
 @media(max-width:79.99rem){
-  #discountcode_form{display:flex;flex-direction:column;gap:24px}
+  #discountcode_form{display:flex;flex-direction:column;gap:40px}
   .code-summary{order:-1;max-inline-size:45rem}
 }
 /* What the form only tells is quieter than what it asks. */
@@ -337,18 +331,19 @@ html body .code-uses td a{color:var(--panel-accent)}
 
 /* An account: its last orders above the form, as wide as the form, so the lines end together.
    The date of an order stands where the values of the facts below it do. */
-.account-orders{max-inline-size:45rem;margin-block-end:32px}
-.account-orders h2{margin:0;padding-block-end:12px;border-block-end:1px solid var(--panel-line);font:600 16px/1.7 Estedad,Vazirmatn,sans-serif;color:var(--panel-ink)}
-.account-orders ul{display:grid;grid-template-columns:12rem auto minmax(0,1fr) auto;column-gap:24px;margin:0;padding:0;list-style:none}
-.account-orders li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline;border-block-end:1px solid var(--panel-line);font-size:14px;color:var(--panel-text)}
+.account-orders{--box-pad:20px;max-inline-size:45rem;margin-block-end:40px}
+.account-orders ul{display:grid;grid-template-columns:12rem auto minmax(0,1fr) auto;column-gap:24px;list-style:none}
+.account-orders li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline;padding:4px var(--box-pad);font-size:14px;color:var(--panel-text)}
+.account-orders li+li{border-block-start:1px solid var(--panel-line)}
 .account-orders li>:nth-child(2){white-space:nowrap}
 .account-orders li>:last-child{text-align:end;color:var(--panel-ink)}
 .account-orders li>:nth-child(3){display:flex;flex-wrap:wrap;gap:4px 8px}
-.account-orders p{margin:0;padding-block-start:12px;color:var(--panel-text)}
+.account-orders .panel-box>p{padding-block:4px}
 /* What the page only tells: a name and its value on one line. */
 .model-user .form-rows:has(.readonly){row-gap:0}
 .model-user .field-row:has(input:not([type=checkbox])){margin-block-end:12px}
-.model-user .field-line:has(.readonly){grid-template:auto/12rem minmax(0,1fr);align-items:baseline;gap:0 24px;padding-block:10px;border-block-end:1px solid var(--panel-line)}
+.model-user .field-line:has(.readonly){grid-template:auto/12rem minmax(0,1fr);align-items:baseline;gap:0 24px;padding-block:10px}
+.model-user .field-row+.field-row>.field-line:has(.readonly){border-block-start:1px solid var(--panel-line)}
 .model-user .field-line:has(.readonly) .field-line__head{align-self:auto;min-block-size:0;margin:0}
 html body.model-user .field-line:has(.readonly) label{color:var(--panel-text);font-weight:400}
 .model-user .field-line .readonly{font-size:14px;font-weight:500;line-height:1.7;color:var(--panel-ink)}

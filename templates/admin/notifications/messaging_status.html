@@ -22,8 +22,9 @@
     <a class="status-section__all" href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a>
   </header>
 
-  {% if email_section.off %}<p class="report-lead">{{ email_section.off }}</p>{% endif %}
+  {% if email_section.off %}<p class="panel-section__lead">{{ email_section.off }}</p>{% endif %}
   {% for line in email_section.lines %}<p class="report-result" data-tone="{{ line.status_tone }}">{{ line.text }}</p>{% endfor %}
+  <div class="panel-box panel-box--rows">
   {% if not email_section.quota.unavailable %}
   {% with reading=email_section.reading %}{% if reading %}
   <div class="status-reading">
@@ -69,6 +70,7 @@
   {% if email_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}فقط {{ shown }} ایمیل آخر را می‌بینید.{% endblocktranslate %} <a href="{% url 'admin:core_mailattempt_changelist' %}">{% translate "سابقه‌ی ارسال ایمیل‌ها" %}</a></p>{% endif %}
   </details>
   {% else %}<p class="report-note">{% translate "در این دوره ایمیلی فرستاده نشده است." %}</p>{% endif %}
+  </div>
 </section>
 {% endif %}
 
@@ -82,8 +84,9 @@
     <a class="status-section__all" href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی ارسال پیامک‌ها" %}</a>
   </header>
 
-  {% if sms_section.off %}<p class="report-lead">{{ sms_section.off }}</p>{% endif %}
+  {% if sms_section.off %}<p class="panel-section__lead">{{ sms_section.off }}</p>{% endif %}
   {% for line in sms_section.lines %}<p class="report-result" data-tone="{{ line.status_tone }}">{{ line.text }}</p>{% endfor %}
+  <div class="panel-box panel-box--rows">
   {% if not sms_section.quota.unavailable %}
   {% with reading=sms_section.reading %}{% if reading %}
   <div class="status-reading">
@@ -136,6 +139,7 @@
   {% if sms_section.period_counts.total > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}فقط {{ shown }} پیامک آخر را می‌بینید.{% endblocktranslate %} <a href="{% url 'admin:core_smsattempt_changelist' %}">{% translate "سابقه‌ی ارسال پیامک‌ها" %}</a></p>{% endif %}
   </details>
   {% else %}<p class="report-note">{% translate "در این دوره پیامکی فرستاده نشده است." %}</p>{% endif %}
+  </div>
 </section>
 {% endif %}
 

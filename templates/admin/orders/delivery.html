@@ -7,7 +7,7 @@ On a phone the work stands under all that it needs, so the preview, or the first
 focus. What is typed is stored nowhere before it is recorded: leaving with it asks first (warn-unsaved-form).{% endcomment %}
 {% block extrahead %}{{ block.super }}{{ form.media }}{% endblock %}
 {% block page %}
-<section class="order-now order-now--plain" aria-labelledby="delivery-title"{% if request.method == "POST" %} data-posted="{{ here }}"{% endif %}>
+<section class="order-now" aria-labelledby="delivery-title"{% if request.method == "POST" %} data-posted="{{ here }}"{% endif %}>
   <p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}{% if line.deadline and mode == "deliver" %}<span>{% translate "مهلت تحویل" %}: {{ line.deadline|panel_moment }}</span>{% endif %}</p>
   <h2 id="delivery-title">{{ title }}: <bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h2>
   <p class="order-now__text">{% translate "سفارش" %} {{ order.order_number|panel_digits }}{% translate "،" %} {% translate "محصول" %} {{ item_number|panel_digits }}{% translate "،" %} {% translate "مشتری" %}: <bdi dir="ltr" class="order-customer">{{ order.user|panel_name }}</bdi></p>
@@ -16,43 +16,45 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
 
 <div class="order-work">
   <div class="order-work__side">
-    {% if mode == "replace" %}<section aria-labelledby="claim-title">
+    {% if mode == "replace" %}<section class="panel-section" aria-labelledby="claim-title">
       <h3 id="claim-title">{% translate "درخواست مشتری" %}</h3>
-      <dl class="order-facts">
+      <div class="panel-box"><dl class="order-facts">
         {% include "admin/orders/_claim.html" %}
         <div><dt>{% translate "ثبت‌کننده" %}</dt><dd>{{ claim.get_actor_display }}</dd></div>
         {% if claim_telegram %}<div><dt>{% translate "نام کاربری تلگرام مشتری" %}</dt><dd><a href="https://t.me/{{ claim_telegram }}" rel="noopener noreferrer"><bdi dir="ltr">@{{ claim_telegram }}</bdi></a></dd></div>{% endif %}
       </dl>
-      {% if claim_has_detail %}<form method="post" action="{% url 'admin:orders_order_reveal_claim_detail' order.pk item.pk %}">{% csrf_token %}{% include "admin/orders/_back.html" %}<button type="submit" class="order-input-action">{% translate "نمایش توضیح مشتری" %}</button></form>{% endif %}
+      {% if claim_has_detail %}<form method="post" action="{% url 'admin:orders_order_reveal_claim_detail' order.pk item.pk %}">{% csrf_token %}{% include "admin/orders/_back.html" %}<button type="submit" class="order-input-action">{% translate "نمایش توضیح مشتری" %}</button></form>{% endif %}</div>
     </section>{% endif %}
-    {% if item.product_snapshot.requires_customer_input %}<section aria-labelledby="delivery-input-title">
+    {% if item.product_snapshot.requires_customer_input %}<section class="panel-section" aria-labelledby="delivery-input-title">
       <h3 id="delivery-input-title">{% translate "اطلاعات مشتری" %}</h3>
-      <p>{% if item.input_received_at %}{% blocktranslate with moment=item.input_received_at|panel_moment %}در {{ moment }} رسیده{% endblocktranslate %}{% elif item.status == "AWAITING_INPUT" %}{% translate "هنوز نرسیده" %}{% else %}{% translate "هنگام خرید یا در تلگرام داده می‌شود" %}{% endif %}.</p>
+      <div class="panel-box"><p>{% if item.input_received_at %}{% blocktranslate with moment=item.input_received_at|panel_moment %}در {{ moment }} رسیده{% endblocktranslate %}{% elif item.status == "AWAITING_INPUT" %}{% translate "هنوز نرسیده" %}{% else %}{% translate "هنگام خرید یا در تلگرام داده می‌شود" %}{% endif %}.</p>
       <form method="post" action="{% url 'admin:orders_order_reveal_customer_input' order.pk item.pk %}">{% csrf_token %}{% include "admin/orders/_back.html" %}<button type="submit" class="order-input-action" data-customer-input-reveal>{% translate "نمایش اطلاعات" %}</button></form>
-      <p class="delivery-help">{% translate "هر بار دیدن این اطلاعات در تاریخچه‌ی سفارش ثبت می‌شود." %}</p>
+      <p class="delivery-help">{% translate "هر بار دیدن این اطلاعات در تاریخچه‌ی سفارش ثبت می‌شود." %}</p></div>
     </section>{% endif %}
     {% if has_supply %}{% include "admin/orders/_supply.html" %}{% endif %}
   </div>
 
   <div class="order-work__main">
-    {% if error or form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if error or form.non_field_errors %} data-focus-on-load{% endif %}>{% if error %}<p>{{ error }}</p>{% endif %}{{ form.non_field_errors }}{% if form.errors and not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
     {% if preview %}
       <h3 tabindex="-1" data-focus-on-load>{% translate "پیش‌نمایش" %}</h3>
-      <p class="delivery-help">{% if mode == "replace" %}{% translate "مشتری پس از ثبت تعویض این را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است." %}{% else %}{% translate "مشتری پس از ثبت تحویل این را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است." %}{% endif %}</p>
-      {% include "admin/orders/_delivery_card.html" with content=preview only %}
+      <p class="panel-section__lead">{% if mode == "replace" %}{% translate "مشتری پس از ثبت تعویض این را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است." %}{% else %}{% translate "مشتری پس از ثبت تحویل این را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است." %}{% endif %}</p>
+      <div class="panel-box">{% include "admin/orders/_delivery_card.html" with content=preview only %}
       <p class="delivery-private">{% translate "فقط در پنل" %}{% translate "،" %} {% if mode == "replace" %}{% translate "قیمت تأمین محصول جدید" %}{% else %}{% translate "قیمت تأمین واقعی" %}{% endif %}: {{ form.cleaned_data.actual_cost|panel_toman }}</p>
       <form method="post" action="{{ here }}" class="delivery-actions warn-unsaved-form" data-holds-typed autocomplete="off">
         {% csrf_token %}{% include "admin/orders/_back.html" %}
         {% for field in form %}{{ field.as_hidden }}{% endfor %}
         <button type="submit" name="step" value="confirm" class="order-input-action order-input-primary">{% if mode == "replace" %}{% translate "ثبت تعویض" %}{% else %}{% translate "ثبت تحویل" %}{% endif %}</button>
         <button type="submit" name="step" value="edit" class="order-input-action">{% translate "ویرایش" %}</button>
-      </form>
-    {% elif can_deliver %}
+      </form></div>
+    {% else %}
+      <h3 id="delivery-form-title">{% if mode == "claim" %}{% translate "درخواست مشتری" %}{% else %}{% translate "اطلاعات تحویل" %}{% endif %}</h3>
+      <div class="panel-box">
+      {% if error or form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if error or form.non_field_errors %} data-focus-on-load{% endif %}>{% if error %}<p>{{ error }}</p>{% endif %}{{ form.non_field_errors }}{% if form.errors and not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
+      {% if can_deliver %}
       <form method="post" action="{{ here }}" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} autocomplete="off" novalidate>
         {% csrf_token %}{% include "admin/orders/_back.html" %}
         {{ form.expected_event_id }}
-        <fieldset class="delivery-lines">
-          <legend>{% translate "اطلاعات تحویل" %}</legend>
+        <fieldset class="delivery-lines" aria-labelledby="delivery-form-title">
           <p class="delivery-help">{% translate "هر چه مشتری لازم دارد، هر کدام در یک سطر. مثلاً در «عنوان» بنویسید «نام کاربری» و در «مقدار» خود نام کاربری را. سطرهای خالی ثبت نمی‌شود." %}</p>
           <datalist id="delivery-titles">{% for title in line_titles %}<option value="{{ title }}"></option>{% endfor %}</datalist>
           {% for title, value in form.lines|slice:":2" %}{% include "admin/orders/_delivery_line.html" %}{% endfor %}
@@ -66,7 +68,7 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
         <button type="submit" name="step" value="preview" class="order-input-action order-input-primary">{% translate "پیش‌نمایش" %}</button>
         <p class="delivery-help">{% translate "در قدم بعد همان چیزی را که مشتری می‌بیند نشان می‌دهیم. تا تأیید آن چیزی ثبت نمی‌شود." %}</p>
       </form>
-    {% elif mode == "claim" %}{% with said=refused.claim %}
+      {% elif mode == "claim" %}{% with said=refused.claim %}
       <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'claim' %}" class="order-payment-form warn-unsaved-form"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate>
         {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
         <div><label for="claim-reason" data-required>{% translate "دلیل درخواست تعویض" %}</label><select id="claim-reason" name="reason" required{% if said.focus == "reason" %} autofocus data-focus-on-load{% endif %}{% if said.wrong.reason %} aria-invalid="true" aria-describedby="claim-reason-error"{% elif said.focus == "reason" %} aria-describedby="claim-refused"{% endif %}><option value="">{% translate "انتخاب دلیل" %}</option>{% for reason, label in claim_choices %}<option value="{{ reason }}"{% if said.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% if said.wrong.reason %}<ul class="errorlist" id="claim-reason-error"><li>{{ said.wrong.reason }}</li></ul>{% endif %}</div>
@@ -76,13 +78,15 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
         <button type="submit" class="order-input-action order-input-primary">{% translate "ثبت درخواست تعویض" %}</button>
         <p class="delivery-help">{% translate "پس از ثبت، همین صفحه فرم اطلاعات جدید یا رد درخواست را نشان می‌دهد." %}</p>
       </form>{% endwith %}
-    {% elif item.status == "QUEUED" and item.sla_paused_at %}
-      <p>{% translate "در این تعطیلی تحویل بسته است و مهلت تحویل نمی‌گذرد. پس از پایان تعطیلی، فرم تحویل همین‌جا باز می‌شود." %}</p>
-    {% else %}
-      <p>{% translate "این محصول در صف تحویل نیست." %} {% translate "وضعیت" %}: {{ item.get_status_display }}</p>
+      {% elif item.status == "QUEUED" and item.sla_paused_at %}
+      <p class="order-now__text">{% translate "در این تعطیلی تحویل بسته است و مهلت تحویل نمی‌گذرد. پس از پایان تعطیلی، فرم تحویل همین‌جا باز می‌شود." %}</p>
+      {% else %}
+      <p class="order-now__text">{% translate "این محصول در صف تحویل نیست." %} {% translate "وضعیت" %}: {{ item.get_status_display }}</p>
+      {% endif %}
+      </div>
     {% endif %}
 
-    {% if not preview %}<div class="order-records-more">
+    {% if not preview %}<div class="panel-box panel-box--rows order-records-more">
       {% if mode == "deliver" %}<details><summary>{% translate "اطلاعات مشتری کم یا اشتباه است" %}</summary>
         <div id="ask">
           <p>{% translate "با «درخواست اطلاعات از مشتری»، مهلت تحویل متوقف می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، برایش پیام می‌رود. اگر تا ۲۱ روز دریافت اطلاعات ثبت نشود، خرید خودکار لغو می‌شود. رمز یا کد ورودی را که مشتری در تلگرام می‌فرستد، در پنل ننویسید." %}</p>
@@ -134,15 +138,15 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
       </details>{% endwith %}{% elif cancel_refusal %}<p class="delivery-claim">{{ cancel_refusal }}</p>{% endif %}
     </div>{% endif %}
   </div>
-  <section class="order-work__facts" aria-labelledby="delivery-purchase-title">
+  <section class="panel-section order-work__facts" aria-labelledby="delivery-purchase-title">
     <h3 id="delivery-purchase-title">{% translate "خرید و پرداخت" %}</h3>
-    <dl class="order-facts">
+    <div class="panel-box"><dl class="order-facts">
       <div><dt>{% translate "قیمت تأمین زمان خرید" %}</dt><dd>{{ item.cost_snapshot|panel_toman }}</dd></div>
       <div><dt>{% translate "قیمت فروش زمان خرید" %}</dt><dd>{{ item.price_snapshot|panel_toman }}</dd></div>
       <div><dt>{% translate "جمع نهایی سفارش" %}</dt><dd>{{ order.total_amount|panel_toman }}</dd></div>
       {% if item.paid_at %}<div><dt>{% translate "زمان تأیید پرداخت" %}</dt><dd>{{ item.paid_at|panel_moment }}</dd></div>{% endif %}
       {% if bank_ref %}<div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ bank_ref }}</bdi></dd></div>{% endif %}
-    </dl>
+    </dl></div>
   </section>
 </div>
 {% endblock %}
