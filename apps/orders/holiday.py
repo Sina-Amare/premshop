@@ -60,7 +60,8 @@ def hold(item: OrderItem, started: datetime, opened: Holiday | None) -> None:
 
 def summary(now: datetime) -> dict[str, Any]:
     """What the holiday page states: what starting would stop, or what ending would move.
-    Ending's figures are an estimate for `now`; the end recomputes them at its own moment."""
+    Ending's figures are an estimate for `now`; the end recomputes them at its own moment.
+    A deadline that has passed is counted as late and is not the nearest one."""
     opened = current()
     if opened is None:
         running = OrderItem.objects.filter(
@@ -70,26 +71,24 @@ def summary(now: datetime) -> dict[str, Any]:
             "opened": None,
             "item_count": running.count(),
             "order_count": running.values("order_id").distinct().count(),
-            "earliest": running.aggregate(earliest=Min("due_at"))["earliest"],
+            "late_count": running.filter(due_at__lte=now).values("order_id").distinct().count(),
+            "earliest": running.filter(due_at__gt=now).aggregate(next=Min("due_at"))["next"],
             "waiting": OrderItem.objects.filter(status=OrderItem.Status.AWAITING_INPUT).count(),
         }
-    paused = list(
-        OrderItem.objects.filter(
+    paused = [
+        (order_id, cast(datetime, due), cast(datetime, stopped))
+        for order_id, due, stopped in OrderItem.objects.filter(
             status=OrderItem.Status.QUEUED, sla_paused_at__isnull=False
         ).values_list("order_id", "due_at", "sla_paused_at")
-    )
+    ]
+    resumed = [resumed_deadline(due, stopped, now) for _, due, stopped in paused]
     return {
         "opened": opened,
         "elapsed": now - opened.started_at,
         "item_count": len(paused),
         "order_count": len({order_id for order_id, *_ in paused}),
-        "earliest": min(
-            (
-                resumed_deadline(cast(datetime, due), cast(datetime, stopped), now)
-                for _, due, stopped in paused
-            ),
-            default=None,
-        ),
+        "late_count": len({order_id for order_id, due, stopped in paused if due <= stopped}),
+        "earliest": min((due for due in resumed if due > now), default=None),
     }
 
 

@@ -136,6 +136,33 @@ def test_the_codes_sentences_follow_the_picker(browser, live_server, plan):
         page.context.close()
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_products_of_a_code_are_moved_with_worded_buttons(browser, live_server, plan, width):
+    """The two lists were moved between with two bare arrows of 16px."""
+    page = panel_page(browser, live_server, width)
+    try:
+        page.goto(live_server.url + reverse("admin:orders_discountcode_add"))
+        page.select_option("#id_scope", "selected")
+        add = page.get_by_role("button", name="افزودن محصولات انتخاب‌شده", exact=True)
+        remove = page.get_by_role("button", name="حذف محصولات انتخاب‌شده", exact=True)
+        for button in (add, remove):
+            expect(button).to_be_visible()
+            expect(button).to_be_disabled()
+            assert button.bounding_box()["height"] >= 44
+        every, chosen = page.locator("#id_products_from"), page.locator("#id_products_to")
+        for part in (every, chosen):
+            assert part.bounding_box()["height"] >= 160, "several products at once"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        every.select_option(label=every.locator("option").first.inner_text())
+        add.click()
+        expect(chosen.locator("option")).to_have_count(1)
+        chosen.select_option(label=chosen.locator("option").first.inner_text())
+        remove.click()
+        expect(chosen.locator("option")).to_have_count(0)
+    finally:
+        page.context.close()
+
+
 @pytest.mark.parametrize("why", ["signed out", "server error", "offline"])
 def test_a_summary_that_was_not_updated_says_so(browser, live_server, why):
     """The answer to a signed-out browser is the login page. It was drawn inside the box, over

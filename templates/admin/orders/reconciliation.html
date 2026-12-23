@@ -7,15 +7,17 @@
   <p class="panel-back"><a href="{% url 'admin:orders_order_report' %}">{% translate "بازگشت به گزارش سفارش‌ها" %}</a></p>
   <h2 id="reconciliation-title" class="sr-only">{% translate "تطبیق یک روز با حساب بانکی" %}</h2>
   <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداخت این صفحه یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
-  <form method="get" class="order-payment-form reconciliation-form" novalidate>
-    <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>
-    <button type="submit" class="order-input-action order-input-primary">{% translate "نمایش روز" %}</button>
-  </form>
+  <div class="reconciliation-choice">
+    <form method="get" class="order-payment-form reconciliation-form" novalidate>
+      <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>
+      <button type="submit" class="order-input-action order-input-primary">{% translate "نمایش روز" %}</button>
+    </form>
+    {% if day_links %}<nav class="order-actions" aria-label="{% translate 'رفتن به روزهای دیگر' %}">{% for link in day_links %}<a class="order-input-action" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</nav>{% endif %}
+  </div>
 </section>
 {% if not form.errors %}
 <section class="panel-section" aria-labelledby="reconciliation-day">
-  <header class="panel-section__head"><h2 id="reconciliation-day">{{ day_name }}</h2>
-    <nav class="order-actions" aria-label="{% translate 'رفتن به روزهای دیگر' %}">{% for link in day_links %}<a class="order-input-action" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</nav></header>
+  <h2 id="reconciliation-day">{{ day_name }}</h2>
   <p class="report-lead">{% translate "تاریخ گزارش به وقت تهران است. هر پرداخت در روز تأییدش آمده است، نه روز واریز مشتری." %}</p>
   <dl class="report-facts">
     <div><dt>{% translate "پرداخت‌های تأییدشده" %}</dt><dd>{{ payment_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
@@ -32,7 +34,7 @@
       <td data-label="{% translate 'سفارش' %}"><a href="{% url 'admin:orders_order_change' payment.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "سفارش" %} {{ payment.order.order_number|panel_digits }}</a></td>
       <td data-label="{% translate 'مبلغ' %}">{{ payment.amount|panel_toman }}</td>
       <td data-label="{% translate 'زمان تأیید' %}"><span>{{ payment.verified_at|panel_moment:"s" }}</span>{% if payment.matched_by %}<small><bdi dir="ltr">{{ payment.matched_by|panel_name }}</bdi></small>{% endif %}</td>
-      <td data-label="{% translate 'شماره‌ی پیگیری بانک' %}" class="is-labelled">{% if payment.bank_ref %}<bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention">{% translate "تکراری" %}</span>{% endif %}{% else %}—{% endif %}</td>
+      <td data-label="{% translate 'شماره‌ی پیگیری بانک' %}" class="is-labelled">{% if payment.bank_ref %}<bdi dir="ltr" class="order-bank-reference">{{ payment.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention" data-icon="alert">{% translate "تکراری" %}</span>{% endif %}{% else %}—{% endif %}</td>
     </tr>{% endwith %}{% endfor %}</tbody>
   </table></div>
   {% else %}<p class="report-note">{% translate "پرداختی در این روز تأیید نشده است." %}</p>{% endif %}
@@ -47,7 +49,7 @@
       <td data-label="{% translate 'مبلغ' %}">{{ refund.amount|panel_toman }}</td>
       <td data-label="{% translate 'وضعیت در این روز' %}">{% if row.owed_today %}<span class="order-status" data-tone="attention">{% translate "بدهی در این روز ثبت شد" %}</span> {% endif %}{% if row.sent_today %}<span class="order-status" data-tone="done">{% translate "در این روز واریز شد" %}</span>{% endif %}</td>
       <td data-label="{% translate 'ثبت بدهی' %}" class="is-labelled"><span>{{ refund.created_at|panel_moment:"s" }}</span><small>{% if refund.created_by %}<bdi dir="ltr">{{ refund.created_by|panel_name }}</bdi>{% else %}{% translate "سیستم" %}{% endif %}</small></td>
-      <td data-label="{% translate 'واریز' %}" class="is-labelled">{% if refund.executed_at %}<span>{{ refund.executed_at|panel_moment:"s" }}</span><small><bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></small><small>{{ refund.get_destination_kind_display }}{% translate "،" %} <bdi dir="ltr">{{ refund.destination_last4|panel_digits }}</bdi></small><small>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention">{% translate "تکراری" %}</span>{% endif %}</small>{% else %}{% translate "هنوز واریز نشده" %}{% endif %}</td>
+      <td data-label="{% translate 'واریز' %}" class="is-labelled">{% if refund.executed_at %}<span>{{ refund.executed_at|panel_moment:"s" }}</span><small><bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></small><small>{{ refund.get_destination_kind_display }}{% translate "،" %} <bdi dir="ltr">{{ refund.destination_last4|panel_digits }}</bdi></small><small>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention" data-icon="alert">{% translate "تکراری" %}</span>{% endif %}</small>{% else %}{% translate "هنوز واریز نشده" %}{% endif %}</td>
     </tr>{% endwith %}{% endfor %}</tbody>
   </table></div>
   {% else %}<p class="report-note">{% translate "در این روز نه بدهی جدیدی ثبت شد، نه بازپرداختی واریز شد." %}</p>{% endif %}

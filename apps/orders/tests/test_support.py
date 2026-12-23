@@ -179,7 +179,9 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
         response = client.post(url, {"support_token": supplied})
         body = response.content.decode()
         assert response.status_code == 200 and message in body
-        assert "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند" in body
+        # What a match does not prove is said where there is a match to misread.
+        caution = "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند"
+        assert (caution in body) is (supplied == order.support_identifier.support_token)
         assert supplied not in body and order.support_identifier.support_token not in body
         assert "no-store" in response["Cache-Control"]
         assert response["Referrer-Policy"] == "no-referrer"

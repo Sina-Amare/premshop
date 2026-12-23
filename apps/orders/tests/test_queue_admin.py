@@ -244,6 +244,25 @@ def test_a_tab_pressed_during_a_search_shows_what_it_counts(client, operator, bu
     assert [*anew.context["cl"].result_list] == [waiting]
 
 
+def test_a_typed_order_number_leads_the_results(client, operator, buyer, plan):
+    """The digits of 1002 are also in phone numbers and bank references, and such orders stood
+    before the order itself."""
+    now = timezone.now()
+    order = make_order(buyer, plan, due_at=now + timedelta(hours=5))
+    number = str(order.order_number)
+    namesake = User.objects.create_user(f"buyer{number}@example.test")
+    newer = make_order(namesake, plan, due_at=now + timedelta(hours=1))
+
+    def found(**query):
+        return list(client.get(listing(), query).context["cl"].result_list)
+
+    for tab in ("queued", "all"):
+        assert found(tab=tab, q=number) == [order, newer], tab
+        assert found(tab=tab, q=f"سفارش {to_persian_digits(number)}")[0] == order, tab
+    # A column that was asked for keeps its own order.
+    assert found(tab="all", q=number, o="-1") == [newer, order]
+
+
 def test_pagination_preserves_search_and_tab(client, operator, buyer, plan):
     for _ in range(26):
         make_order(buyer, plan)

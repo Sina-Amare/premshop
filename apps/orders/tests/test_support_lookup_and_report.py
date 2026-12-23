@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.core.formatting import format_toman, to_persian_digits
+from apps.orders.models import Order
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.test_paid_cancellation import paid_order
 
@@ -141,6 +142,11 @@ def test_report_groups_orders_and_counts_the_periods_money(client, operator, buy
     assert money["received"] == {"total": paid.total_amount, "count": 1}
     assert money["net"] == paid.total_amount
     assert response.context["products"][0]["count"] == 1
+    # Past its time it still holds its stock; it is not among the cancelled ones yet.
+    Order.objects.filter(pk=unpaid.pk).update(unpaid_expires_at=timezone.now() - timedelta(hours=2))
+    response = client.get(reverse("admin:orders_order_report"), {"period": "today"})
+    groups = {group["key"]: group for group in response.context["groups"]}
+    assert [row["order"] for row in groups["unpaid"]["rows"]] == [unpaid]
     # An unknown period falls back to the default rather than failing.
     assert client.get(reverse("admin:orders_order_report"), {"period": "x"}).status_code == 200
 

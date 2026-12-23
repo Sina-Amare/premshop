@@ -162,33 +162,38 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
 
 
 @pytest.mark.parametrize(
-    ("action", "data", "message", "kept"),
+    ("action", "data", "said", "kept"),
     [
         (
             "delay",
             {"hours": "90", "note": "تأمین‌کننده جواب نداد"},
-            "عددی از ۱ تا ۷۲",
+            {"hours": "عددی از ۱ تا ۷۲"},
             'value="90"',
         ),
-        ("cancel", {"reason": "supply_failure", "note": ""}, "توضیح لغو را بنویسید.", ""),
-        ("delay", {"hours": "5", "note": ""}, "دلیل تأخیر را بنویسید.", 'value="5"'),
-        ("reject", {"note": ""}, "دلیل رد درخواست را بنویسید.", ""),
+        (
+            "cancel",
+            {"reason": "supply_failure", "note": ""},
+            {"note": "توضیح لغو را بنویسید."},
+            "",
+        ),
+        ("delay", {"hours": "5", "note": ""}, {"note": "دلیل تأخیر را بنویسید."}, 'value="5"'),
+        ("reject", {"note": ""}, {"note": "دلیل رد درخواست را بنویسید."}, ""),
         (
             "claim",
             {"reason": "", "note": "رمز کار نمی‌کند"},
-            "یکی از دلیل‌ها را انتخاب کنید.",
+            {"reason": "یکی از دلیل‌ها را انتخاب کنید."},
             "رمز کار نمی‌کند</textarea>",
         ),
         (
             "claim",
             {"reason": "", "note": ""},
-            "یکی از دلیل‌ها را انتخاب کنید. یادداشت را بنویسید.",
+            {"reason": "یکی از دلیل‌ها را انتخاب کنید.", "note": "یادداشت را بنویسید."},
             "",
         ),
     ],
 )
 def test_a_refused_action_returns_its_form_open_with_what_was_typed(
-    client, buyer, plan, operator, action, data, message, kept
+    client, buyer, plan, operator, action, data, said, kept
 ):
     _, item = queued(buyer, plan, operator)
     if action in ("claim", "reject"):
@@ -204,10 +209,14 @@ def test_a_refused_action_returns_its_form_open_with_what_was_typed(
     # The whole page of the product, not a page with one sentence and a way back.
     assert "delivery.html" in str([template.name for template in response.templates])
     form = body.split(f'action="{item_action_url(item, action)}"', 1)[1].split("</form>", 1)[0]
-    alert = f'<p role="alert" id="{action}-refused" class="delivery-error">'
-    assert message in form.split(alert, 1)[1].split("</p>", 1)[0]
+    # Each wrong box says what is wrong with it, under itself; the first one has the focus.
+    for box, message in said.items():
+        error = f"{action}-{box}-error"
+        assert message in form.split(f'<ul class="errorlist" id="{error}">')[1].split("</ul>")[0]
+        assert f'aria-invalid="true" aria-describedby="{error}"' in form
+    assert form.count('aria-invalid="true"') == len(said)
+    assert form.count("autofocus data-focus-on-load") == 1
     assert kept in form and data["note"] in form
-    assert f'autofocus data-focus-on-load aria-describedby="{action}-refused"' in form
     if action != "claim":
         assert body.count("<details open>") == 1
     # Coming back to it opens the page itself, not an address that takes no visit.

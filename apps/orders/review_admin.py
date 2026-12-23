@@ -16,7 +16,7 @@ from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.core.admin_return import MissingRecordMixin
-from apps.core.panel_links import page_address, read_return_to
+from apps.core.panel_links import page_address, read_return_to, with_return_to
 from apps.orders.models import Review
 from apps.orders.review_moderation import HideReason, moderate_review
 
@@ -48,8 +48,15 @@ class ReviewAdmin(MissingRecordMixin, ModelAdmin):
         return (
             super()
             .get_queryset(request)
-            .select_related("order_item__plan__product")
-            .only("status", "text", "rating", "created_at", "order_item__plan__product__name")
+            .select_related("order_item__plan__product", "order_item__order")
+            .only(
+                "status",
+                "text",
+                "rating",
+                "created_at",
+                "order_item__plan__product__name",
+                "order_item__order__order_number",
+            )
         )
 
     @method_decorator(require_safe)
@@ -103,6 +110,11 @@ class ReviewAdmin(MissingRecordMixin, ModelAdmin):
             raise PermissionDenied
         review = get_object_or_404(self.get_queryset(request), pk=review_id)
         list_url = reverse("admin:orders_review_changelist")
+        # A complaint is answered in its order.
+        order_url = ""
+        if request.user.has_perm("orders.view_order"):
+            order = reverse("admin:orders_order_change", args=[review.order_item.order_id])
+            order_url = with_return_to(order, request.get_full_path())
         return render(
             request,
             "admin/orders/review_detail.html",
@@ -113,6 +125,7 @@ class ReviewAdmin(MissingRecordMixin, ModelAdmin):
                 "original": review,
                 "review": review,
                 "return_to": read_return_to(request),
+                "order_url": order_url,
                 "list_url": read_return_to(request) or f"{list_url}?status={review.status}",
                 "can_moderate": request.user.has_perm("orders.change_review"),
                 "hide_reasons": HideReason.choices,

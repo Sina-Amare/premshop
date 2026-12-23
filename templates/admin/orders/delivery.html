@@ -1,7 +1,8 @@
 {% extends "admin/orders/_page.html" %}{% load i18n fa %}
 {% comment %}What the operator needs is beside the form that records it; what is rarely done waits closed
 below. The fragments #delay and #cancel are inside the closed parts, so a link to one opens it.
-A refused form is drawn open again with what was typed in it and the reason beside its button.
+A refused form is drawn open again with what was typed in it, each mistake under its own box and any
+other reason beside the button.
 On a phone the work stands under all that it needs, so the preview, or the first box to correct, takes the
 focus. What is typed is stored nowhere before it is recorded: leaving with it asks first (warn-unsaved-form).{% endcomment %}
 {% block extrahead %}{{ block.super }}{{ form.media }}{% endblock %}
@@ -18,9 +19,8 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
     {% if mode == "replace" %}<section aria-labelledby="claim-title">
       <h3 id="claim-title">{% translate "درخواست مشتری" %}</h3>
       <dl class="order-facts">
-        <div><dt>{% translate "دلیل درخواست تعویض" %}</dt><dd>{{ claim_reason|default:claim_note }}</dd></div>
-        {% if claim_reason and claim_note %}<div><dt>{% translate "یادداشت" %}</dt><dd>{{ claim_note }}</dd></div>{% endif %}
-        <div><dt>{% translate "ثبت‌کننده" %}</dt><dd>{{ claim_actor }}</dd></div>
+        {% include "admin/orders/_claim.html" %}
+        <div><dt>{% translate "ثبت‌کننده" %}</dt><dd>{{ claim.get_actor_display }}</dd></div>
         {% if claim_telegram %}<div><dt>{% translate "نام کاربری تلگرام مشتری" %}</dt><dd><a href="https://t.me/{{ claim_telegram }}" rel="noopener noreferrer"><bdi dir="ltr">@{{ claim_telegram }}</bdi></a></dd></div>{% endif %}
       </dl>
       {% if claim_has_detail %}<form method="post" action="{% url 'admin:orders_order_reveal_claim_detail' order.pk item.pk %}">{% csrf_token %}{% include "admin/orders/_back.html" %}<button type="submit" class="order-input-action">{% translate "نمایش توضیح مشتری" %}</button></form>{% endif %}
@@ -48,7 +48,7 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
         <button type="submit" name="step" value="edit" class="order-input-action">{% translate "ویرایش" %}</button>
       </form>
     {% elif can_deliver %}
-      <form method="post" action="{{ here }}" class="order-payment-form delivery-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} autocomplete="off" novalidate>
+      <form method="post" action="{{ here }}" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} autocomplete="off" novalidate>
         {% csrf_token %}{% include "admin/orders/_back.html" %}
         {{ form.expected_event_id }}
         <fieldset class="delivery-lines">
@@ -61,20 +61,21 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
           </details>
         </fieldset>
         {% for field in form %}{% if field.name == "note" or field.name == "expires_on" or field.name == "actual_cost" %}
-          <div><label for="{{ field.id_for_label }}"{% if field.field.required %} data-required{% endif %}>{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
+          <div{% if field.name != "note" %} class="order-half"{% endif %}><label for="{{ field.id_for_label }}"{% if field.field.required %} data-required{% endif %}>{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}</div>
         {% endif %}{% endfor %}
         <button type="submit" name="step" value="preview" class="order-input-action order-input-primary">{% translate "پیش‌نمایش" %}</button>
         <p class="delivery-help">{% translate "در قدم بعد همان چیزی را که مشتری می‌بیند نشان می‌دهیم. تا تأیید آن چیزی ثبت نمی‌شود." %}</p>
       </form>
-    {% elif mode == "claim" %}
-      <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'claim' %}" class="order-payment-form delivery-form warn-unsaved-form"{% if refused.action == "claim" %} data-holds-typed{% endif %} autocomplete="off" novalidate>
+    {% elif mode == "claim" %}{% with said=refused.claim %}
+      <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'claim' %}" class="order-payment-form warn-unsaved-form"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate>
         {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
-        <div><label for="claim-reason" data-required>{% translate "دلیل درخواست تعویض" %}</label><select id="claim-reason" name="reason" required{% if refused.action == "claim" and refused.focus == "reason" %} autofocus data-focus-on-load aria-describedby="claim-refused"{% endif %}><option value="">{% translate "انتخاب دلیل" %}</option>{% for reason, label in claim_choices %}<option value="{{ reason }}"{% if refused.action == "claim" and refused.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-        <div><label for="claim-note" data-required>{% translate "یادداشت" %}</label><textarea id="claim-note" name="note" rows="3" maxlength="2000" required{% if refused.action == "claim" and refused.focus == "note" %} autofocus data-focus-on-load aria-describedby="claim-refused"{% endif %}>{% if refused.action == "claim" %}{{ refused.note }}{% endif %}</textarea><p class="delivery-help">{% translate "یادداشت در تاریخچه‌ی سفارش می‌ماند. اطلاعات ورود را اینجا ننویسید." %}</p></div>
+        <div><label for="claim-reason" data-required>{% translate "دلیل درخواست تعویض" %}</label><select id="claim-reason" name="reason" required{% if said.focus == "reason" %} autofocus data-focus-on-load{% endif %}{% if said.wrong.reason %} aria-invalid="true" aria-describedby="claim-reason-error"{% elif said.focus == "reason" %} aria-describedby="claim-refused"{% endif %}><option value="">{% translate "انتخاب دلیل" %}</option>{% for reason, label in claim_choices %}<option value="{{ reason }}"{% if said.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% if said.wrong.reason %}<ul class="errorlist" id="claim-reason-error"><li>{{ said.wrong.reason }}</li></ul>{% endif %}</div>
+        {% translate "یادداشت" as label %}{% translate "یادداشت در تاریخچه‌ی سفارش می‌ماند. اطلاعات ورود را اینجا ننویسید." as help %}
+        {% include "admin/orders/_note_box.html" with action="claim" %}
         {% include "admin/orders/_refused.html" with action="claim" %}
         <button type="submit" class="order-input-action order-input-primary">{% translate "ثبت درخواست تعویض" %}</button>
         <p class="delivery-help">{% translate "پس از ثبت، همین صفحه فرم اطلاعات جدید یا رد درخواست را نشان می‌دهد." %}</p>
-      </form>
+      </form>{% endwith %}
     {% elif item.status == "QUEUED" and item.sla_paused_at %}
       <p>{% translate "در این تعطیلی تحویل بسته است و مهلت تحویل نمی‌گذرد. پس از پایان تعطیلی، فرم تحویل همین‌جا باز می‌شود." %}</p>
     {% else %}
@@ -88,44 +89,49 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
           <form method="post" action="{% url 'admin:orders_order_input_action' order.pk item.pk 'request' %}">{% csrf_token %}{% include "admin/orders/_back.html" %}<button type="submit" name="expected_event_id" value="{{ event_id }}" class="order-input-action">{% translate "درخواست اطلاعات از مشتری" %}</button></form>
         </div>
       </details>
-      <details{% if refused.action == "delay" %} open{% endif %}><summary>{% translate "تأمین دیرتر از مهلت می‌رسد" %}</summary>
+      {% with said=refused.delay %}<details{% if said %} open{% endif %}><summary>{% translate "تأمین دیرتر از مهلت می‌رسد" %}</summary>
         <div id="delay">
         {% if item.sla_paused_at %}<p>{% translate "تا پایان تعطیلی لازم نیست تأخیر ثبت کنید." %}</p>
         {% elif item.due_at %}<form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'delay' %}" class="order-payment-form" autocomplete="off" novalidate>
           {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
-          <div><label for="delay-hours" data-required>{% translate "چند ساعت دیرتر (۱ تا ۷۲)" %}</label><input id="delay-hours" name="hours" type="text" inputmode="numeric" dir="ltr" maxlength="3" data-format="digits" pattern="[1-9۱-۹]|[1-6۱-۶][0-9۰-۹]|[7۷][0-2۰-۲]" title="{% translate 'عددی از ۱ تا ۷۲' %}"{% if refused.action == "delay" %} value="{{ refused.hours }}"{% endif %} required{% if refused.action == "delay" and refused.focus == "hours" %} autofocus data-focus-on-load aria-describedby="delay-refused"{% endif %}></div>
-          <div><label for="delay-note" data-required>{% translate "دلیل تأخیر" %}</label><textarea id="delay-note" name="note" rows="2" maxlength="2000" required{% if refused.action == "delay" and refused.focus == "note" %} autofocus data-focus-on-load aria-describedby="delay-refused"{% endif %}>{% if refused.action == "delay" %}{{ refused.note }}{% endif %}</textarea><p class="delivery-help">{% translate "فقط در تاریخچه‌ی سفارش می‌ماند. مشتری زمان جدید تحویل را می‌بیند، نه این دلیل را." %}</p></div>
+          <div><label for="delay-hours" data-required>{% translate "چند ساعت دیرتر (۱ تا ۷۲)" %}</label><input id="delay-hours" name="hours" type="text" inputmode="numeric" dir="ltr" maxlength="3" data-format="digits" pattern="[1-9۱-۹]|[1-6۱-۶][0-9۰-۹]|[7۷][0-2۰-۲]" title="{% translate 'عددی از ۱ تا ۷۲' %}" value="{{ said.hours }}" required{% if said.focus == "hours" %} autofocus data-focus-on-load{% endif %}{% if said.wrong.hours %} aria-invalid="true" aria-describedby="delay-hours-error"{% elif said.focus == "hours" %} aria-describedby="delay-refused"{% endif %}>{% if said.wrong.hours %}<ul class="errorlist" id="delay-hours-error"><li>{{ said.wrong.hours }}</li></ul>{% endif %}</div>
+          {% translate "دلیل تأخیر" as label %}{% translate "فقط در تاریخچه‌ی سفارش می‌ماند. مشتری زمان جدید تحویل را می‌بیند، نه این دلیل را." as help %}
+          {% include "admin/orders/_note_box.html" with action="delay" %}
           {% include "admin/orders/_refused.html" with action="delay" %}
           <button type="submit" class="order-input-action">{% translate "ثبت تأخیر تأمین" %}</button>
         </form>{% endif %}
         </div>
-      </details>{% endif %}
-      {% if mode == "replace" %}<details{% if refused.action == "reject" %} open{% endif %}><summary>{% translate "درخواست پذیرفتنی نیست" %}</summary>
+      </details>{% endwith %}{% endif %}
+      {% if mode == "replace" %}{% with said=refused.reject %}<details{% if said %} open{% endif %}><summary>{% translate "درخواست پذیرفتنی نیست" %}</summary>
         <div id="reject">
           <h3 id="reject-title" class="delivery-reject">{% translate "رد درخواست" %}</h3>
-          <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'reject' %}" class="order-payment-form delivery-form" autocomplete="off" novalidate aria-labelledby="reject-title">
+          <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'reject' %}" class="order-payment-form" autocomplete="off" novalidate aria-labelledby="reject-title">
             {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
-            <div><label for="reject-note" data-required>{% translate "دلیل رد درخواست" %}</label><textarea id="reject-note" name="note" rows="3" maxlength="2000" required{% if refused.action == "reject" %} autofocus data-focus-on-load aria-describedby="reject-refused"{% endif %}>{% if refused.action == "reject" %}{{ refused.note }}{% endif %}</textarea><p class="delivery-help">{% translate "فقط در تاریخچه‌ی سفارش می‌ماند. پیام رد درخواست از مشتری می‌خواهد دلیل را از پشتیبانی بپرسد." %}</p></div>
+            {% translate "دلیل رد درخواست" as label %}{% translate "فقط در تاریخچه‌ی سفارش می‌ماند. پیام رد درخواست از مشتری می‌خواهد دلیل را از پشتیبانی بپرسد." as help %}
+            {% include "admin/orders/_note_box.html" with action="reject" %}
             {% include "admin/orders/_refused.html" with action="reject" %}
             <button data-danger type="submit" class="order-input-action">{% translate "رد درخواست تعویض" %}</button>
           </form>
         </div>
-      </details>{% endif %}
-      {% if cancel_options %}<details{% if refused.action == "cancel" %} open{% endif %}><summary>{% translate "محصول تأمین نمی‌شود یا پول مشتری باید برگردد" %}</summary>
+      </details>{% endwith %}{% endif %}
+      {% if cancel_options %}{% with said=refused.cancel %}<details{% if said %} open{% endif %}><summary>{% translate "محصول تأمین نمی‌شود یا پول مشتری باید برگردد" %}</summary>
         <div id="cancel">
           <h3 id="cancel-title" class="delivery-reject">{% translate "لغو و بازپرداخت" %}</h3>
-          <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'cancel' %}" class="order-payment-form delivery-form" autocomplete="off" novalidate aria-labelledby="cancel-title">
+          <form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'cancel' %}" class="order-payment-form" autocomplete="off" novalidate aria-labelledby="cancel-title">
             {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ event_id }}">
-            <div><label for="cancel-reason">{% translate "دلیل لغو" %}</label><select id="cancel-reason" name="reason">{% for reason, label, amount in cancel_options %}<option value="{{ reason }}"{% if refused.action == "cancel" and refused.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-            {% if cancel_options.0.2 %}<p>{% translate "مبلغ بازپرداخت" %}: {{ cancel_options.0.2|panel_toman }}</p>
-<p class="delivery-help">{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این مبلغ تا ثبت واریز، «در انتظار واریز» می‌ماند." %}</p>{% else %}<p>{% translate "مبلغ بازپرداخت: ندارد." %}</p>
-<p class="delivery-help">{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود." %}</p>{% endif %}
-            <div><label for="cancel-note" data-required>{% translate "توضیح لغو" %}</label><textarea id="cancel-note" name="note" rows="2" maxlength="2000" required{% if refused.action == "cancel" %} autofocus data-focus-on-load aria-describedby="cancel-refused"{% endif %}>{% if refused.action == "cancel" %}{{ refused.note }}{% endif %}</textarea><p class="delivery-help">{% translate "این توضیح فقط در تاریخچه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند." %}</p></div>
+            <div><label for="cancel-reason">{% translate "دلیل لغو" %}</label><select id="cancel-reason" name="reason">{% for reason, label, amount in cancel_options %}<option value="{{ reason }}"{% if said.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+            {% translate "توضیح لغو" as label %}{% translate "این توضیح فقط در تاریخچه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند." as help %}
+            {% include "admin/orders/_note_box.html" with action="cancel" %}
+            <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<div class="panel-notice__body">
+              {% if cancel_options.0.2 %}<p><strong>{% translate "مبلغ بازپرداخت" %}: {{ cancel_options.0.2|panel_toman }}</strong></p>
+              <p>{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این مبلغ تا ثبت واریز، «در انتظار واریز» می‌ماند." %}</p>{% else %}<p><strong>{% translate "مبلغ بازپرداخت: ندارد." %}</strong></p>
+              <p>{% translate "لغو برگشت ندارد. اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود." %}</p>{% endif %}
+            </div></div>
             {% include "admin/orders/_refused.html" with action="cancel" %}
             <button data-danger type="submit" class="order-input-action">{% if cancel_options.0.2 %}{% translate "لغو و ثبت بدهی بازپرداخت" %}{% else %}{% translate "لغو بدون بازپرداخت" %}{% endif %}</button>
           </form>
         </div>
-      </details>{% elif cancel_refusal %}<p class="delivery-claim">{{ cancel_refusal }}</p>{% endif %}
+      </details>{% endwith %}{% elif cancel_refusal %}<p class="delivery-claim">{{ cancel_refusal }}</p>{% endif %}
     </div>{% endif %}
   </div>
   <section class="order-work__facts" aria-labelledby="delivery-purchase-title">

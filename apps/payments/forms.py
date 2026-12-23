@@ -81,9 +81,9 @@ class RefundTransferForm(ManualPaymentForm):
     field_order = [
         "refund_ids",
         "amount",
+        "bank_ref",
         "destination_kind",
         "destination_last4",
-        "bank_ref",
         "bank_date",
         "bank_time",
     ]
@@ -119,8 +119,8 @@ class RefundTransferForm(ManualPaymentForm):
         if len(transfers) == 1:
             # One transfer to record needs no choosing; the amount is still typed as a check.
             self.initial["refund_ids"] = [transfers[0][0]]
-        now = timezone.localtime(timezone.now(), TEHRAN)
-        self.initial.update(bank_date=now.date(), bank_time=now.time())
+        # The hour is on the receipt; the hour this page was opened would be recorded as if it were.
+        self.initial["bank_date"] = timezone.localtime(timezone.now(), TEHRAN).date()
 
     def clean(self) -> dict[str, Any]:
         data = super().clean() or {}

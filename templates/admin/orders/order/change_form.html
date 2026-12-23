@@ -6,6 +6,7 @@
 first, then each product with the customer's details and delivery, then the money, then what happened.
 Every control is a link or a small form of its own.{% endcomment %}
 {% block footer %}{% endblock %}
+{% block way_back %}{% endblock %}
 {% block content %}
 <div class="order-page">
   <nav class="order-page__ways" aria-label="{% translate 'رفتن به سفارش‌های دیگر' %}">
@@ -17,6 +18,7 @@ Every control is a link or a small form of its own.{% endcomment %}
     {% if panel.line %}<p class="order-now__state">{% include "admin/orders/_state.html" with line=panel.line only %}{% if panel.line.deadline %}<span>{% translate "مهلت" %}: {{ panel.line.deadline|panel_moment }}</span>{% endif %}</p>{% endif %}
     <h2 id="order-now-title">{{ panel.title }}</h2>
     <p class="order-now__text">{{ panel.text }}</p>
+    {% if claim %}<dl class="order-facts order-now__claim">{% include "admin/orders/_claim.html" %}</dl>{% endif %}
     {% if panel.actions or panel.done and next_order %}<div class="order-actions">
       {% for action in panel.actions %}{% include "admin/orders/_action.html" %}{% endfor %}
       {% if panel.done and next_order %}<a class="order-input-action order-input-primary" href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}

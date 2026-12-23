@@ -1,40 +1,42 @@
-{% extends "admin/change_list.html" %}{% load fa i18n %}
+{% extends "admin/change_list.html" %}{% load fa i18n unfold_list %}
 {% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
 {% block content %}{% load i18n %}
-{% comment %}While unpaid orders are not cancelled, their stock is held and nothing else says so: one line above the work, open for the details. A healthy check is a quiet line under the list.{% endcomment %}
-<div data-orders-live-expiry>{% if expiry_stale %}<details class="order-expiry" data-panel-notice="error">
-  <summary>{% include "admin/notice_cue.html" with tone="error" only %}<span class="panel-notice__body">{% translate "لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند" %}</span></summary>
-  <p>{% translate "لغو خودکار سفارش‌های پرداخت‌نشده بیش از ۳ دقیقه است که اجرا نشده و موجودی آن‌ها آزاد نمی‌شود. کارهای زمان‌بندی‌شده‌ی سرور را بررسی کنید." %}</p>
-  <p>{% translate "آخرین بررسی مهلت پرداخت" %}: {% if expiry_last %}{{ expiry_last|panel_moment }}{% else %}{% translate "هنوز اجرا نشده است" %}{% endif %}{% translate "،" %} {% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}</p>
-</details>{% endif %}</div>
+{% comment %}While unpaid orders are not cancelled, their stock is held and nothing else says so: the cause in one line above the lists that hold them, with the way to end it. The other lists, and a healthy check, have a quiet line under the rows.{% endcomment %}
+<div data-orders-live-expiry>{% if expiry_notice %}<section role="status" class="site-notice" data-panel-notice="error" data-expiry-notice>
+  {% include "admin/notice_cue.html" with tone="error" only %}
+  <p class="panel-notice__body"><strong>{% if program_off %}{% translate "کارهای خودکار فروشگاه متوقف است." %}{% else %}{% translate "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد." %}{% endif %}</strong>
+    {% if program_off %}{% translate "تا روشن نشود، سفارش‌های پرداخت‌نشده لغو نمی‌شود، موجودی‌شان آزاد نمی‌شود و پیام‌های سفارش فرستاده نمی‌شود." %}{% if not start_url %} {% translate "به مدیر فروشگاه خبر بدهید." %}{% endif %}{% else %}{% translate "بیش از ۳ دقیقه است که انجام نشده و موجودی این سفارش‌ها آزاد نمی‌شود. خطای آن در گزارش خطاهای سرور است." %}{% endif %}
+    {% if expiry_backlog %}{% blocktranslate count number=expiry_backlog with count=expiry_backlog|panel_digits %}{{ count }} سفارش پس از مهلت پرداخت باز مانده است.{% plural %}{{ count }} سفارش پس از مهلت پرداخت باز مانده است.{% endblocktranslate %}{% endif %}
+    {% translate "آخرین بررسی مهلت پرداخت" %}: {% if expiry_last %}{{ expiry_last|panel_when }}{% else %}{% translate "هنوز انجام نشده است" %}{% endif %}.</p>
+  {% if start_url %}<a class="site-notice__go" href="{{ start_url }}">{% translate "راهنمای روشن کردن" %}</a>{% endif %}
+</section>{% endif %}</div>
 <nav class="order-queue-tabs" aria-label="{% translate 'صف سفارش‌ها' %}" data-orders-live-tabs>
   {% for tab in queue_tabs %}<a href="{{ tab.url }}"{% if tab.name == queue_tab %} aria-current="page"{% endif %}{% if tab.count == 0 %} data-empty{% endif %}>{{ tab.label }}{% if tab.count != None %} <span>{{ tab.count|panel_digits }}</span>{% endif %}</a>{% endfor %}
 </nav>
 {{ block.super }}
 {% endblock %}
-{% block search %}{{ block.super }}
-<div data-orders-live-meta>
-  <p class="order-queue-as-of">
-    {% if queue_late %}<strong data-tone="problem">{% blocktranslate with count=queue_late|panel_digits %}مهلت تحویل {{ count }} سفارش گذشته است.{% endblocktranslate %}</strong>{% endif %}
-    <span>{% translate "آخرین به‌روزرسانی صفحه" %}: {{ queue_as_of|panel_moment }}</span>
-    <a href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a>
-  </p>
-  {% if queue_hint %}<p class="order-queue-hint">{{ queue_hint }}</p>{% endif %}
-</div>
-{% endblock %}
 {% block result_list %}
 <div data-orders-live-results>
-{% if cl.result_count %}{{ block.super }}{% else %}{% include "admin/includes/list_head.html" %}
+{# One line over the rows: how many, how many are late, what stands first, and how old the page is. #}
+<div class="order-queue-line">
+  {% include "admin/includes/list_head.html" %}
+  {% if queue_late %}<strong class="order-queue-late">{% blocktranslate count number=queue_late with count=queue_late|panel_digits %}{{ count }} سفارش دیر شده{% plural %}{{ count }} سفارش دیر شده{% endblocktranslate %}</strong>{% endif %}
+  {% if queue_hint and cl.result_count > 1 %}<span class="order-queue-hint">{{ queue_hint }}</span>{% endif %}
+  <p class="order-queue-as-of"><span>{% translate "آخرین به‌روزرسانی صفحه" %}: {{ queue_as_of|panel_moment }}</span> <a href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a></p>
+</div>
+{% if cl.result_count %}{% unfold_result_list cl %}{% else %}
 <section class="order-queue-empty">
-  <p>{% if cl.query %}{% translate "سفارشی پیدا نکردیم." %}{% else %}{{ queue_empty }}{% endif %}</p>
+  <h2>{% if cl.query %}{% translate "سفارشی پیدا نکردیم" %}{% else %}{{ queue_empty }}{% endif %}</h2>
   {% if cl.query %}<p>{% translate "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید." %}</p>
   <a class="order-input-action" href="?tab={{ request.GET.tab|default:'queued'|urlencode }}" data-orders-clear-search>{% translate "پاک کردن جستجو" %}</a>
-  {% elif queue_busy %}<p>{% translate "سفارش‌های دیگر اینجا است:" %}</p>
+  {% elif queue_busy %}<p>{% if queue_tab == "queued" %}{% translate "با تأیید پرداخت، سفارش به این فهرست می‌آید." %} {% endif %}{% translate "سفارش‌های دیگر اینجا است:" %}</p>
   <p class="order-queue-empty__links">{% for tab in queue_busy %}<a class="order-input-action" href="{{ tab.url }}">{{ tab.label }} ({{ tab.count|panel_digits }})</a>{% endfor %}</p>
-  {% else %}<a class="order-input-action" href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a>{% endif %}
+  {% else %}{% if queue_tab == "queued" %}<p>{% translate "با تأیید پرداخت، سفارش به این فهرست می‌آید." %}</p>{% endif %}
+  <a class="order-input-action" href="{{ request.get_full_path }}">{% translate "به‌روزرسانی" %}</a>{% endif %}
 </section>
 {% endif %}
-{% if expiry_last and not expiry_stale %}<p class="order-expiry-ok">{% translate "آخرین بررسی مهلت پرداخت" %}: {{ expiry_last|panel_moment }}{% if expiry_backlog %}{% translate "،" %} {% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}{% endif %}</p>{% endif %}
+{% if expiry_stale and not expiry_notice %}<p class="order-expiry-off">{% if program_off %}{% translate "کارهای خودکار فروشگاه متوقف است." %}{% else %}{% translate "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد." %}{% endif %}{% if start_url %} <a href="{{ start_url }}">{% translate "راهنمای روشن کردن" %}</a>{% endif %}</p>
+{% elif expiry_last and not expiry_stale %}<p class="order-expiry-ok">{% translate "آخرین بررسی مهلت پرداخت" %}: {{ expiry_last|panel_moment }}{% if expiry_backlog %}{% translate "،" %} {% translate "سفارش‌های پرداخت‌نشده پس از مهلت" %}: {{ expiry_backlog|panel_digits }}{% endif %}</p>{% endif %}
 </div>
 {% endblock %}
 {% block pagination %}<div class="order-queue-pagination" data-orders-live-pagination>{{ block.super }}</div>{% endblock %}

@@ -55,7 +55,7 @@ def test_a_customer_kept_by_orders_is_shown_the_orders_that_keep_them(client, bu
 
     assert str(order) in body
     assert "<li>سفارش</li>" not in body
-    assert "در صفحه‌ی کاربر خودش" in body and "همین کاربر" not in body
+    assert "در صفحه‌ی هر کاربر" in body and "همین کاربر" not in body
 
 
 @pytest.mark.parametrize("sees_items", [False, True])

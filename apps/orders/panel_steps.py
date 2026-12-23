@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext, pgettext
 from django.utils.translation import gettext_lazy as _
 
@@ -27,6 +28,7 @@ from apps.orders.services import (
     input_escalation_cutoff,
     input_timeout_day,
 )
+from apps.orders.work import expiry_check
 
 S = OrderItem.Status
 # A deadline is coloured only when it is this close: a list where every clock is amber says
@@ -367,7 +369,7 @@ def step_panel(
             ),
             line,
             (
-                [Action(gettext("تعویض یا رد درخواست"), deliver_url(item, back), primary=True)]
+                [Action(gettext("رسیدگی به تعویض"), deliver_url(item, back), primary=True)]
                 if rights.act
                 else []
             ),
@@ -379,14 +381,24 @@ def step_panel(
             gettext("واریز بازپرداخت %(owed)s") % {"owed": panel_toman(step.owed)},
             (
                 gettext(
-                    "این مبلغ را به کارت یا حساب مشتری واریز کنید، سپس شماره‌ی پیگیری بانک را ثبت"
+                    "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. شناسه"
+                    " را با این سفارش تطبیق دهید، مبلغ را واریز کنید و شماره‌ی پیگیری بانک را ثبت"
                     " کنید."
                 )
                 if rights.execute_refunds
                 else gettext("این مبلغ هنوز به مشتری برنگشته است.") + " " + str(_NO_RIGHT)
             ),
             line,
-            [refund_action(order_id, back, primary=True)] if rights.execute_refunds else [],
+            (
+                [
+                    refund_action(order_id, back, primary=True),
+                    # The page's own check of an identifier, closed further down.
+                    Action(gettext("تطبیق شناسه‌ی پشتیبانی"), "#support-token"),
+                    *chat,
+                ]
+                if rights.execute_refunds
+                else []
+            ),
         )
     if step.state == "awaiting_input":
         if can_submit_customer_input(item):
@@ -524,7 +536,7 @@ def _section(
         elif item.status == S.AWAITING_INPUT:
             actions.append(receive_action(item, event_ids, back))
         elif item.status == S.REPLACEMENT_REQUESTED:
-            actions.append(Action(gettext("تعویض یا رد درخواست"), page))
+            actions.append(Action(gettext("رسیدگی به تعویض"), page))
     if rights.act and item.status == S.DELIVERED:
         actions.append(Action(gettext("درخواست تعویض"), page))
     if rights.act and item.status == S.QUEUED:
@@ -568,6 +580,24 @@ def _section(
     )
 
 
+def _past_payment(line: Line | None) -> Panel:
+    """Only the check that cancels an unpaid order is left to act on it. While nothing runs it,
+    the page says what that means for this order; the line above it says how to start it."""
+    check = expiry_check(timezone.now())
+    if check.program_off:
+        text = gettext(
+            "تا کارهای خودکار فروشگاه روشن نشود، این سفارش لغو نمی‌شود و موجودی آن آزاد نمی‌شود."
+        )
+    elif check.stale:
+        text = gettext(
+            "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد. تا درست نشود، این سفارش لغو نمی‌شود و"
+            " موجودی آن آزاد نمی‌شود. خطای آن در گزارش خطاهای سرور است."
+        )
+    else:
+        text = gettext("کاری لازم نیست. سفارش تا چند دقیقه‌ی دیگر خودکار لغو می‌شود.")
+    return Panel(gettext("مهلت پرداخت این سفارش تمام شده است"), text, line, done=True)
+
+
 def _closing(lines: list[Line], rights: Rights, back: str, holiday_open: bool) -> Panel:
     """An order that asks nothing of the operator still says why, and what may come later."""
     states = {line.state for line in lines}
@@ -598,12 +628,7 @@ def _closing(lines: list[Line], rights: Rights, back: str, holiday_open: bool) -
             done=True,
         )
     if any(line.item.status == S.PENDING_PAYMENT for line in lines):
-        return Panel(
-            gettext("مهلت پرداخت این سفارش تمام شده است"),
-            gettext("کاری لازم نیست. سفارش تا چند دقیقه‌ی دیگر خودکار لغو می‌شود."),
-            first,
-            done=True,
-        )
+        return _past_payment(first)
     if states:
         return Panel(
             gettext("این سفارش لغو شده است"),
