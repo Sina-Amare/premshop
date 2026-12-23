@@ -277,6 +277,10 @@ html body .work-line:focus-visible{outline-offset:-2px;border-radius:9px}
 .work-line__go{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px;font-weight:500;color:var(--panel-accent)}
 .work-line__go::after{align-self:center;font-family:"Material Symbols Outlined";font-size:18px;line-height:1;font-weight:400;font-feature-settings:"liga";content:"chevron_left"/""}
 [dir=ltr] .work-line__go::after{content:"chevron_right"/""}
+/* On a phone the one long action takes two lines, so that every sentence keeps its room. On the
+   narrowest screens each action stands under its sentence. */
+@container(max-width:24rem){.work-line__go{max-inline-size:6.25rem}}
+@container(max-width:19rem){.work-list{grid-template-columns:auto minmax(0,1fr)}.work-line__go{grid-column:2;max-inline-size:none}}
 .setup-step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:12px 16px}
 .setup-step__mark{display:inline-grid;place-items:center;font:600 16px/1.6 Estedad,Vazirmatn,sans-serif;color:var(--panel-text)}
 .setup-step__mark svg{inline-size:20px;block-size:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
