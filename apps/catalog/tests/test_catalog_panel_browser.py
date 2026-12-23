@@ -69,6 +69,25 @@ def test_the_list_beside_the_form_marks_the_part_on_the_screen(
     expect(marked).to_contain_text("مشخصات اصلی")
 
 
+def test_the_step_that_was_pressed_is_the_one_that_is_marked(
+    open_panel: Open, product: Product  # noqa: F811
+):
+    """Two steps share a part of the form, and the last parts cannot come up to the line that is
+    read from: on a large screen three steps of eight marked another one."""
+    page = open_panel(change_form(product), 1920, 1080)
+    names = page.locator(".form-guide__name")
+    marked = page.locator('.form-guide__name[aria-current="true"]')
+    for index in range(names.count()):
+        names.nth(index).click()
+        page.wait_for_function("() => new Promise(done => requestAnimationFrame(() => done(true)))")
+        assert marked.count() == 1
+        assert marked.inner_text() == names.nth(index).inner_text()
+    # Reading on from there, the list follows the page again.
+    page.mouse.move(900, 500)
+    page.mouse.wheel(0, -20_000)
+    expect(marked).to_contain_text("مشخصات اصلی")
+
+
 @pytest.mark.parametrize("width", [1440, PHONE])
 def test_a_refused_save_starts_the_keyboard_at_the_reason_and_enter_saves(
     open_panel: Open, product: Product, width: int  # noqa: F811

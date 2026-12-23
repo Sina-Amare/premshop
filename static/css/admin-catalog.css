@@ -234,8 +234,6 @@ html body .row-card__fold > summary::before { align-self: flex-start; margin-blo
 .form-guide[data-tone="problem"] .form-guide__step[data-state="missing"] .form-guide__mark::before { border-color: var(--panel-problem-text); background: var(--panel-problem-text); }
 .form-guide__mark svg { inline-size: 18px; block-size: 18px; fill: none; stroke: var(--panel-done-text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .form-guide__name { display: flex; align-items: center; min-block-size: 32px; color: var(--panel-ink); font-size: 14px; font-weight: 500; line-height: 1.6; }
-/* The part of the form that is on the screen (admin-catalog.js). */
-.form-guide__name[aria-current] { color: var(--panel-accent); font-weight: 600; }
 .form-guide a:hover { color: var(--panel-accent); text-decoration: underline; text-underline-offset: 4px; }
 .form-guide__note { color: var(--panel-text); font-size: 12px; line-height: 1.6; }
 .form-guide :is(.form-guide__gaps, .form-guide__plans) { margin: 0; padding: 0; list-style: none; }
@@ -254,6 +252,8 @@ html body .row-card__fold > summary::before { align-self: flex-start; margin-blo
   /* The preview takes the place beside the form. Above it, the guide pushed the box being
      written in off the screen. */
   body.snapshot-open .form-guide { display: none; }
+  /* The part of the form that is on the screen (admin-catalog.js). */
+  .form-guide__name[aria-current] { margin-inline: -8px; padding-inline: 8px; border-radius: 6px; background: var(--panel-active-bg); color: var(--panel-active-ink); font-weight: 600; }
 }
 /* Above the form it is short: finished steps stand side by side as links, and only a step with
    something to do takes a line of its own. */
