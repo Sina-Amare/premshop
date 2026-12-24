@@ -280,15 +280,17 @@ def test_other_staff_hear_what_stopped_without_the_supplier(
     assert ("۱,۷۴۰,۰۰۰" in warning) == (stock > 0), warning
 
 
+@pytest.mark.parametrize("right", ["change_product", "add_plan"])
 def test_who_may_not_change_plans_hears_that_a_sale_stopped_and_not_the_cost(
-    client, suppliers, plan  # noqa: F811
+    client, suppliers, plan, right  # noqa: F811
 ):
-    """A product's text is saved by people who read its plans' cost nowhere else."""
+    """A product's text is saved by people who read its plans' cost nowhere else. Who may add a
+    plan typed that cost, so they are told it."""
     _link(plan, suppliers.says("first", 6, 5))
     Plan.objects.filter(pk=plan.pk).update(sale_price=1_500_000)
     writer = User.objects.create_user("writer@example.test", "x", is_staff=True)
     writer.user_permissions.set(
-        Permission.objects.filter(codename__in=["view_product", "change_product"])
+        Permission.objects.filter(codename__in=["view_product", "change_product", right])
     )
     client.force_login(writer)
     url = change_url(plan.product)
@@ -296,7 +298,7 @@ def test_who_may_not_change_plans_hears_that_a_sale_stopped_and_not_the_cost(
     [warning] = warnings_of(client.post(url, form_of(client, url), follow=True))
 
     assert plan.title in warning and "متوقف" in warning
-    assert "۱,۷۴۰,۰۰۰" not in warning and "قیمت" not in warning, warning
+    assert ("۱,۷۴۰,۰۰۰" in warning) is ("قیمت" in warning) is (right == "add_plan"), warning
 
 
 def test_a_plan_without_a_supplier_keeps_the_warning_about_its_own_cost(
