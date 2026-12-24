@@ -13,6 +13,8 @@ The script runs with the server's own `python3` and needs nothing installed beyo
 | `PREMSHOP_BACKUP_DIR` | where each deploy's database backup goes, one `premshop-<time>.dump` per deploy, readable by its owner alone; `python3 scripts/deploy.py backup` writes one at any time |
 | `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on a host `ALLOWED_HOSTS` accepts |
 
+After the first deploy, make the panel's first account: `manage.py createsuperuser` in the `web` service, with a long random password and never with `--noinput`, which skips the password rules. `manage.py changepassword <number>` replaces a forgotten one and ends that account's sign-ins.
+
 Keep every image the state file names: `docker image prune` would remove the one a failed deploy returns to.
 
 ## Migrations the previous image survives
@@ -25,9 +27,9 @@ A failed deploy and a rollback both run the previous image on the schema the new
 ## Each deploy
 
 1. Take the hosting provider's snapshot of the server.
-2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>` with the full 40-character hash, the value `/healthz` reports. The image reaches the server as an archive, loaded with `--load`, or by a pull.
+2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>` with the full 40-character hash, the value `/healthz` reports.
 3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. The deploy tests `deploy/nginx/` with `nginx -t` before anything else and reloads nginx after the switch, so a changed file takes effect with it.
-4. Run `python3 scripts/deploy.py deploy premshop:<commit>`, adding `--load <archive>` when the image came as a file.
+4. Run `python3 scripts/deploy.py deploy premshop:<commit>`, adding `--load <archive>` when the image comes as a file, not by a pull.
 5. Read the lines it prints, each starting `deploy:`. A deploy that worked ends with `premshop:<commit> is running and healthy` and status 0, and names the backup it took.
 6. Copy that backup off the server.
 
@@ -36,8 +38,8 @@ A failed deploy and a rollback both run the previous image on the schema the new
 - **`another command holds`**: nothing changed. A deploy, rollback or restore is already running: wait for it to end.
 - **`changes the db or redis service`**: nothing changed. The compose file defines the database or Redis differently from the containers running, and a deploy never recreates either: see "Changing db or redis" below.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.
-- **`nginx refuses the files in deploy/nginx/`**: nothing changed, and the old image still serves under nginx's old configuration. A rollback and a restore test the files too. nginx's error is printed above. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main` and deploy that commit.
-- **`stopped: ... migrate --noinput exited with 1`**: nothing switched, and the old image is still serving. The migration's error is printed above. A migration that failed part way leaves the tables it already added, which the old image ignores.
+- **`nginx refuses the files in deploy/nginx/`**: nothing changed, and the old image still serves under nginx's old configuration. A rollback and a restore test the files too. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main` and deploy that commit.
+- **`stopped: ... migrate --noinput exited with 1`**: nothing switched, and the old image is still serving. A migration that failed part way leaves the tables it already added, which the old image ignores.
 - **`the encryption key does not read every stored value`**: nothing switched, and the old image is still serving. The lines above name the values. `Field encryption key <id> is missing`: put that key back in the environment file, after a rotation in `FIELD_ENCRYPTION_KEY_FALLBACKS`. `Cannot decrypt encrypted field`: a damaged value, to repair from a backup.
 - **`returning to premshop:<old>` then `back on premshop:<old>`**: the new image failed its health check and the site is back on the old one; the status is 1. The last `/healthz` answer, or the worker's state, is printed. Read the new image's logs before trying again.
 - **`is not healthy either`**: neither image answers, and visitors see the maintenance page. The cause is usually outside the image: the database, Redis or the environment file. Follow "When the return fails" in [rollback.md](rollback.md).

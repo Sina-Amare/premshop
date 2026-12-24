@@ -1,6 +1,6 @@
 # Architecture
 
-PremShop is a Django modular monolith rendering Persian, right-to-left pages on the server. One codebase runs as two processes — `web` and a Huey `worker` — sharing PostgreSQL and Redis behind nginx. Related references: [order lifecycle](order-lifecycle.md), [design language](design-language.md), [Persian voice](persian-voice.md), [development](development.md), [runbooks](runbooks/deploy.md) and [decision records](decisions/README.md).
+PremShop is a Django modular monolith rendering Persian, right-to-left pages on the server. One codebase runs as `web` and two Huey workers, sharing PostgreSQL and Redis behind nginx. See also: [order lifecycle](order-lifecycle.md), [design language](design-language.md), [Persian voice](persian-voice.md), [development](development.md), [runbooks](runbooks/deploy.md), [decisions](decisions/README.md).
 
 - [System context](#system-context)
 - [Applications and boundaries](#applications-and-boundaries)
@@ -36,7 +36,7 @@ flowchart LR
 | `nginx` | Terminates TLS, serves hashed `/static/` assets, forwards application traffic to `web`, serves a static 503 maintenance page while `web` is down, and overwrites `X-Real-IP`. |
 | `web` | Non-root Django under gunicorn: storefront, customer account and order pages, synchronous sign-in and delivery-proof SMS/email sends, and the operator panel. |
 | `worker` | Single two-thread Huey consumer (`manage.py run_huey`): one thread keeps the Telegram long-poll open and the other runs scheduled sweeps, outbox deliveries and cleanups. |
-| PostgreSQL | System of record, enforcing row-lock ordering, `CheckConstraint` / partial `UniqueConstraint` rules, and SQL triggers on item history and refunds. |
+| PostgreSQL | System of record, enforcing row-lock ordering, `CheckConstraint` / partial `UniqueConstraint` rules, and triggers on item history and refunds. |
 | Redis | Sign-in and delivery-proof hashes, rate-limit counters and Huey's queue. Sign-in fails closed (503) if Redis is unreachable. |
 | SMS.ir | Sends sign-in and delivery-proof SMS codes directly from `web` (`core.sms`). |
 | SMTP2GO | Transactional SMTP relay and monthly quota API ([ADR-0022](decisions/0022-transactional-email.md)). |
@@ -61,7 +61,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | `cms` | Five legal and information pages with protected draft previews ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
 | `cart` | Guest (30-day session) and account carts, sign-in merge and plan availability endpoint. |
 | `orders` | Orders, items, immutable `OrderItemEvent` history, deliveries, customer input, warranty claims (`ClaimDetail`), reviews, renewals, holidays, discount codes/redemptions, support identifiers, delivery-proof codes, order/invoice/tracking pages and the Telegram order panel. |
-| `payments` | Checkout coordination, `Payment` and `Refund` ledgers, operator manual payment confirmation, manual refund execution and daily Tehran reconciliation. Online gateway initiation/callback verification is not built yet. |
+| `payments` | Checkout coordination, `Payment` and `Refund` ledgers, operator manual payment confirmation, manual refund execution and daily Tehran reconciliation. The online gateway is not built yet. |
 | `notifications` | Durable email/Telegram outbox, purchase-confirmation and claim discovery, Telegram-first customer routing with 15-minute email fallback, and renewal reminders. |
 
 `orders.services.place_order` accepts plain `OrderLine` values bridged from the cart by `payments.services.checkout` ([ADR-0018](decisions/0018-shopping-cart-and-guest-checkout.md)), while `cart` and `orders` link renewals (`CartItem.renews`, `cart.services.renewable`). Cross-app reads also connect `accounts` → `orders.selectors` (current order on `/account/`), `catalog` → `orders` (published reviews and panel queue counts), `orders` → `payments.models` (`Payment` and `Refund` state), and `orders.telegram_panel` registering with `accounts` at startup.
@@ -125,4 +125,4 @@ Every email template is a trio in `templates/email/` (`<name>.{subject.txt,txt,h
 
 ## Cross-cutting conventions
 
-Settings split across `config/settings/{base,dev,prod}.py` (every variable documented in `.env.example`, enforced by test). Absolute URLs build from `SITE_URL`; titles append « | PremShop» once in `base.html`; styles compile Tailwind v4 from `static/css/input.css` over `templates/` without utility classes in markup; customer UI is Persian while code and logs stay English, isolating dynamic Latin values in `<bdi>` or U+2068/U+2069. Deliberate exclusions and their flip conditions live in [ADR-0014](decisions/0014-deliberate-simplifications.md).
+Settings split across `config/settings/{base,dev,prod}.py` (every variable is in `.env.example`, enforced by test). Absolute URLs build from `SITE_URL`; styles compile with Tailwind v4 from `static/css/input.css`, without utility classes in markup; customer UI is Persian while code and logs stay English, isolating dynamic Latin values in `<bdi>` or U+2068/U+2069. Deliberate exclusions: [ADR-0014](decisions/0014-deliberate-simplifications.md).
