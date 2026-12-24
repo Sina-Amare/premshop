@@ -3980,9 +3980,6 @@ msgstr "Warranty summary"
 msgid "در صف"
 msgstr "Queued"
 
-msgid "در صف به‌روزرسانی"
-msgstr "Queued for refresh"
-
 msgid "درخواست به‌روزرسانی تأمین‌کننده"
 msgstr "Supplier refresh job"
 

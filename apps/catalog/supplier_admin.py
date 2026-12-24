@@ -148,7 +148,7 @@ CHANGE_TONES: dict[str, str] = {
 }
 
 JOB_STATUS_LABELS: dict[str, Any] = {
-    "queued": _("در صف به‌روزرسانی"),
+    "queued": _("در صف"),
     "running": _("در حال دریافت"),
     "succeeded": _("به‌روزرسانی انجام شد"),
     "failed": _("به‌روزرسانی ناموفق"),

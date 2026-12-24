@@ -1246,7 +1246,7 @@ def test_a_refresh_leaves_the_columns_of_the_suppliers_where_they_are(
     failed.last_error_code, failed.last_error_at = "timeout", timezone.now()
     failed.save(update_fields=["last_error_code", "last_error_at"])
     page.reload()
-    expect(page.locator("[data-supplier-job-pill]:visible")).to_have_text("در صف به‌روزرسانی")
+    expect(page.locator("[data-supplier-job-pill]:visible")).to_have_text("در صف")
     expect(page.get_by_role("button", name="تلاش دوباره", exact=True)).to_be_visible()
     assert page.evaluate(edges) == before
 
