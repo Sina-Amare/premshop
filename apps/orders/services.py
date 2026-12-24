@@ -344,13 +344,12 @@ def open_claim(
 
 def operator_claim_reasons(item: OrderItem) -> list[str]:
     # The operator's note says what is wrong, so another problem is the buyer's choice only.
-    if item.expires_at is None:
-        return [OrderItemEvent.ClaimReason.DETAILS]
-    return [
-        reason
-        for reason in OrderItemEvent.ClaimReason.values
-        if reason != OrderItemEvent.ClaimReason.OTHER
-    ]
+    reasons: list[str] = [OrderItemEvent.ClaimReason.DETAILS]
+    if item.expires_at is not None:
+        reasons.append(OrderItemEvent.ClaimReason.SUBSCRIPTION)
+    if item.expires_at is not None or order_status.warranty_last_day(item) is not None:
+        reasons.append(OrderItemEvent.ClaimReason.STOPPED)
+    return reasons
 
 
 def available_claim_reasons(
@@ -369,7 +368,7 @@ def available_claim_reasons(
         if item.expires_at is not None:
             reasons.append(OrderItemEvent.ClaimReason.SUBSCRIPTION)
     end = order_status.warranty_last_day(item)
-    if item.expires_at is not None and end is not None and timezone.localdate(now) <= end:
+    if end is not None and timezone.localdate(now) <= end:
         reasons.append(OrderItemEvent.ClaimReason.STOPPED)
     # Another problem, in the buyer's words, within the same windows as the named ones.
     if reasons:
