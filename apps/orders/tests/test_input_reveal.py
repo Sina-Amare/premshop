@@ -197,7 +197,7 @@ def test_reveals_are_individual_and_history_needs_no_key(client, input_order, op
     client.force_login(operator)
     url = reveal_url(input_order)
     for _ in range(2):
-        assert VALUE in client.post(url).content.decode()
+        assert VALUE in client.post(url, REMOTE_ADDR="203.0.113.9").content.decode()
     assert models.CredentialAccessLog.objects.count() == 2
     settings.FIELD_ENCRYPTION_KEY = ""
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
@@ -209,7 +209,9 @@ def test_reveals_are_individual_and_history_needs_no_key(client, input_order, op
     assert all(row.user_id == operator.pk for row in rows)
     assert "order_item" not in rows[0]._state.fields_cache
     assert operator.email in response.content.decode()
-    assert 'id="input-access-history"' in response.content.decode()
+    # From where, or a view from a copied session looks like the operator's own.
+    access = response.text.split('id="input-access-history"', 1)[1].split("</details>", 1)[0]
+    assert access.count('<bdi dir="ltr">203.0.113.9</bdi>') == 2
     response = client.get(url)
     assert response.status_code == 302 and response.url == detail
     assert models.CredentialAccessLog.objects.count() == 2

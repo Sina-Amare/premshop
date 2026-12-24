@@ -23,7 +23,7 @@
       {% for row in input_access_log %}
         <li>
           <div class="order-timeline__head"><strong><bdi>{{ row.item_name|default_if_none:"" }}</bdi>{% translate "،" %} <bdi>{{ row.item_plan|default_if_none:"" }}</bdi></strong><time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|panel_moment }}</time></div>
-          <p class="order-timeline__meta">{% translate "محصول" %} {{ item_numbers|item_place:row.order_item_id|panel_digits }}{% translate "،" %} {{ row.get_target_display }}{% translate "،" %} {{ row.get_source_display }}{% translate "،" %} <bdi dir="ltr">{{ row.user|panel_name }}</bdi></p>
+          <p class="order-timeline__meta">{% translate "محصول" %} {{ item_numbers|item_place:row.order_item_id|panel_digits }}{% translate "،" %} {{ row.get_target_display }}{% translate "،" %} {{ row.get_source_display }}{% translate "،" %} <bdi dir="ltr">{{ row.user|panel_name }}</bdi>{% if row.ip %}{% translate "،" %} {% translate "نشانی شبکه" %} <bdi dir="ltr">{{ row.ip }}</bdi>{% endif %}</p>
         </li>
       {% empty %}
         <li>{% translate "هنوز کسی این اطلاعات را ندیده است." %}</li>
