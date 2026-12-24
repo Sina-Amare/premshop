@@ -1499,9 +1499,9 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
         display_name="Limited Gamma",
         item_count=1,
         fetched_at=old_fetch,
-        last_attempted_at=old_attempt,
+        last_attempted_at=now,
         last_error_code="rate_limited",
-        last_error_at=old_attempt,
+        last_error_at=now,
         retry_after_until=now + timedelta(minutes=4),
     )
     snap_drop = SupplierSnapshot.objects.create(
@@ -1982,9 +1982,9 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
         display_name="Short Limit Shop",
         item_count=1,
         fetched_at=now - timedelta(hours=4),
-        last_attempted_at=now - timedelta(minutes=2),
+        last_attempted_at=now,
         last_error_code="rate_limited",
-        last_error_at=now - timedelta(minutes=2),
+        last_error_at=now,
         retry_after_until=now + timedelta(seconds=2),
     )
     monkeypatch.setattr(supplier_queue, "execute_supplier_refresh_job", MagicMock())

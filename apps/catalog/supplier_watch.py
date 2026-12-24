@@ -540,6 +540,17 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     )
 
 
+def _is_silent(supplier: SupplierSnapshot, *, now: datetime) -> bool:
+    """`OfferReading.is_silent`, which is the same for all of a supplier's offers."""
+    return (
+        supplier.fetched_at is not None
+        and now - supplier.fetched_at > supplier_feed.STALE_AFTER
+        and (
+            bool(supplier.last_error_code) or not supplier_feed.is_api_configured_for(supplier.key)
+        )
+    )
+
+
 def classify_offer_reading(
     item: SupplierItem, supplier: SupplierSnapshot, *, now: datetime | None = None
 ) -> OfferReading:
@@ -571,14 +582,7 @@ def classify_offer_reading(
         error_code=supplier.last_error_code,
         fetched_at=supplier.fetched_at,
         age_minutes=None if age is None else int(age.total_seconds() // 60),
-        is_silent=(
-            age is not None
-            and age > supplier_feed.STALE_AFTER
-            and (
-                bool(supplier.last_error_code)
-                or not supplier_feed.is_api_configured_for(supplier.key)
-            )
-        ),
+        is_silent=_is_silent(supplier, now=ref),
         available=item.available,
         has_wallet_warning=bool(supplier.wallet_error_code),
         wallet_error_code=supplier.wallet_error_code,
@@ -2231,13 +2235,60 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
     return queued
 
 
+def _tell_of_old_lists(*, now: datetime) -> int:
+    """Say once of every list that it has grown old, however often its supplier has failed since.
+    A plan without another supplier is still sold by it."""
+    linked = PlanSupplierLink.objects.filter(
+        plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE]
+    )
+    created = 0
+    for supplier in (
+        SupplierSnapshot.objects.defer("items", "avatar_data")
+        .filter(pk__in=linked.values("supplier_item__supplier_id"))
+        .filter(fetched_at__lt=now - supplier_feed.STALE_AFTER)
+        .order_by("pk")
+    ):
+        if supplier.fetched_at is None or not _is_silent(supplier, now=now):
+            continue
+        reason = supplier_feed.explain_error(
+            supplier.last_error_code or "not_configured", supplier.last_error_detail
+        )
+        title = f"فهرست این تأمین‌کننده بیشتر از شش ساعت است که به‌روز نشده: {supplier.label}"
+        alert = _record_alert(
+            dedupe_key=f"supplier:{supplier.pk}:stale:{int(supplier.fetched_at.timestamp())}",
+            kind=SupplierAlert.Kind.SUPPLIER_STALE,
+            severity=SupplierAlert.Severity.URGENT,
+            silent=False,
+            supplier=supplier,
+            title=title,
+            body_html=_format_alert_body(
+                headline=title,
+                lines=[
+                    f"خطا: {reason}",
+                    "پلنی که جایگزین ندارد، هنوز با همان قیمت و موجودی قبلی فروخته می‌شود.",
+                    "قیمت و موجودی امروز را از خود تأمین‌کننده بپرسید.",
+                ],
+                panel_url=_watch_overview_url(),
+            ),
+            now=now,
+        )
+        if alert is not None:
+            created += 1
+            # So that its return is told as well.
+            SupplierSnapshot.objects.filter(
+                pk=supplier.pk, fetched_at=supplier.fetched_at, unverified_alerted_at=None
+            ).update(unverified_alerted_at=now)
+    return created
+
+
 def evaluate_periodic_watch_conditions(*, now: datetime | None = None) -> int:
     """Settle every linked plan for what moves without a refresh: a discount that starts or ends,
     an order that is placed, paid for or cancelled, a supplier silent for too long."""
+    ref = now or timezone.now()
+    created = _tell_of_old_lists(now=ref)
     with transaction.atomic():
-        return _lock_and_settle_plans(
-            set(PlanSupplierLink.objects.values_list("plan_id", flat=True)),
-            now=now or timezone.now(),
+        return created + _lock_and_settle_plans(
+            set(PlanSupplierLink.objects.values_list("plan_id", flat=True)), now=ref
         )
 
 

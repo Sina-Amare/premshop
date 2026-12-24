@@ -273,6 +273,63 @@ def test_a_night_with_the_program_off_changes_nothing(suppliers: Suppliers, plan
     assert _now(plan)[2] == "spare", "a supplier without a connection is never read again"
 
 
+def test_a_supplier_that_wants_a_day_without_questions_is_asked_again_within_the_hour(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    """A day with the old price could be a day of sales at a loss."""
+    _link(plan, suppliers.says("main", 7, 5))
+    suppliers.lists["main"] = UpstreamResponse(
+        status=429, error_code="rate_limited", retry_after="86400"
+    )
+    suppliers.read("main")
+    rows = SupplierSnapshot.objects.filter(key="main")
+    row = rows.get()
+    assert row.retry_after_until == row.last_error_at + timedelta(hours=1)
+
+    def refused(ago: timedelta) -> None:
+        at = timezone.now() - ago
+        rows.update(
+            last_attempted_at=at, last_error_at=at, retry_after_until=at + timedelta(hours=1)
+        )
+
+    # The owner has a reason to ask, and waits a minute. The clock waits for the hour.
+    refused(timedelta(seconds=30))
+    for ask in (supplier_feed.enqueue_supplier_refresh, supplier_feed.refresh_snapshot):
+        with pytest.raises(supplier_feed.SupplierRateLimitError) as wait:
+            ask(key="main")
+        assert 20 <= (wait.value.wait_seconds or 0) <= 30
+    refused(timedelta(minutes=59))
+    assert supplier_watch.enqueue_due_linked_refreshes() == []
+    assert supplier_feed.enqueue_supplier_refresh("main").status == "queued"
+    rows.update(refresh_token="")
+    refused(timedelta(minutes=61))
+    assert len(supplier_watch.enqueue_due_linked_refreshes()) == 1
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_the_operator_hears_once_that_a_list_has_grown_old(
+    suppliers: Suppliers, plan: Plan, failures: int
+) -> None:
+    def kinds() -> list[str]:
+        alerts = SupplierAlert.objects.filter(plan=None).order_by("pk")
+        return list(alerts.values_list("kind", flat=True))
+
+    _link(plan, suppliers.says("main", 7, 5))
+    for _ in range(failures):
+        suppliers.fails("main")
+    before = kinds()
+    assert _check(timedelta(hours=5, minutes=59)) == 0
+    assert _check(timedelta(hours=6, minutes=1)) == 1
+    assert _check(timedelta(hours=9)) == 0
+    told = SupplierAlert.objects.latest("pk")
+    assert kinds() == [*before, "supplier_stale"]
+    assert (told.severity, told.silent) == ("urgent", False)
+    assert supplier_feed.error_message("timeout") in told.body_html
+    suppliers.says("main", 7, 5)
+    assert kinds() == [*before, "supplier_stale", "supplier_recovered"]
+    assert _check(timedelta(hours=9)) == 0, "nobody asked since, and that is no failure"
+
+
 def test_stock_nobody_knows_leaves_the_sale_as_it_was(suppliers: Suppliers, plan: Plan) -> None:
     main = suppliers.says("main", 7, 5)
     _link(plan, main)

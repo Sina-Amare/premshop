@@ -87,7 +87,8 @@ HISTORY_RETENTION_DAYS = 90
 MAX_QUERY_CODEPOINTS = 120
 MAX_QUERY_WORDS = 8
 FALLBACK_RETRY_AFTER_SECONDS = 60
-MAX_RETRY_AFTER_SECONDS = 30 * 86_400
+# A longer wait is not believed: its plans would be sold at an old price for as long.
+MAX_RETRY_AFTER_SECONDS = 3600
 MAX_ITEM_COUNT_DROP_FLOOR = 20
 DIFF_HIGHLIGHT_LIMIT = 10
 # How an update is read: what ran out, then what costs more, the largest moves first.
@@ -1079,6 +1080,15 @@ def parse_retry_after(header_value: str, *, now: datetime | None = None) -> int:
     if delta <= 0:
         return FALLBACK_RETRY_AFTER_SECONDS
     return min(delta, MAX_RETRY_AFTER_SECONDS)
+
+
+def owner_waits_until(row: SupplierSnapshot) -> datetime | None:
+    """When the owner may ask a supplier again that wants to be left alone: after a minute at the
+    most. The scheduled reads keep to the whole wait."""
+    if row.retry_after_until is None or row.last_error_at is None:
+        return row.retry_after_until
+    minute = timedelta(seconds=FALLBACK_RETRY_AFTER_SECONDS)
+    return min(row.retry_after_until, row.last_error_at + minute)
 
 
 def _note_failure(row: SupplierSnapshot, code: str, at: datetime, *, detail: str = "") -> None:
@@ -2665,8 +2675,10 @@ def enqueue_supplier_refresh(
             active_drop_token = drop_warning_token(row)
             if not _tokens_match(active_drop_token, confirm_drop_token):
                 raise SupplierFeedError("stale_drop_confirmation")
-        if row.retry_after_until and row.retry_after_until > now:
-            wait = max(1, int((row.retry_after_until - now).total_seconds()))
+        is_scheduled = trigger == SupplierRefreshJob.Trigger.SCHEDULED
+        waits_until = row.retry_after_until if is_scheduled else owner_waits_until(row)
+        if waits_until and waits_until > now:
+            wait = max(1, int((waits_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
         if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
@@ -3093,8 +3105,9 @@ def refresh_snapshot(
             active_drop_token = drop_warning_token(row)
             if not _tokens_match(active_drop_token, confirm_drop_token):
                 raise SupplierFeedError("stale_drop_confirmation")
-        if row.retry_after_until and row.retry_after_until > now:
-            wait = max(1, int((row.retry_after_until - now).total_seconds()))
+        waits_until = owner_waits_until(row)
+        if waits_until and waits_until > now:
+            wait = max(1, int((waits_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
         if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()

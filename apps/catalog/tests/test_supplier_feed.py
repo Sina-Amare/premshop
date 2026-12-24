@@ -488,13 +488,15 @@ class TestSubprocessTransport:
 
 
 class TestRetryAfterAndParsing:
-    def test_retry_after_honors_delta_long_duration_http_date_and_fallback(self) -> None:
+    def test_retry_after_honors_delta_and_http_date_up_to_an_hour_and_fallback(self) -> None:
         from apps.catalog.supplier_feed import parse_retry_after
 
         now = datetime.datetime(2026, 12, 13, 12, 0, 0, tzinfo=datetime.UTC)
         assert parse_retry_after("120", now=now) == 120
-        assert parse_retry_after("43200", now=now) == 43200  # 12 hours honored verbatim
-        assert parse_retry_after("Sun, 13 Dec 2026 22:00:00 GMT", now=now) == 36000
+        assert parse_retry_after("43200", now=now) == 3600
+        assert parse_retry_after("9" * 40, now=now) == 3600
+        assert parse_retry_after("Sun, 13 Dec 2026 12:30:00 GMT", now=now) == 1800
+        assert parse_retry_after("Sun, 13 Dec 2026 22:00:00 GMT", now=now) == 3600
         assert parse_retry_after("", now=now) == 60
         assert parse_retry_after("0", now=now) == 60
         assert parse_retry_after("nonsense", now=now) == 60
@@ -3336,9 +3338,9 @@ class TestSupplierDirectoryRecovery:
             display_name="Rate Limited Shop",
             item_count=1,
             fetched_at=old_fetch,
-            last_attempted_at=old_attempt,
+            last_attempted_at=now,
             last_error_code="rate_limited",
-            last_error_at=old_attempt,
+            last_error_at=now,
             retry_after_until=now + timedelta(minutes=5),
         )
         snap_drop = SupplierSnapshot.objects.create(
@@ -3379,7 +3381,7 @@ class TestSupplierDirectoryRecovery:
         )
         assert rl_resp.status_code == 429
         assert rl_resp.json()["code"] == "rate_limited"
-        assert rl_resp.json()["wait_seconds"] >= 200
+        assert 1 <= rl_resp.json()["wait_seconds"] <= 60, "the owner waits a minute at the most"
         assert SupplierRefreshJob.objects.filter(supplier=snap_rl).count() == 0
 
         # Status JSON carries recovery metadata and overview counts.
@@ -3390,7 +3392,7 @@ class TestSupplierDirectoryRecovery:
         assert data["overview"]["attention_count"] == 2
         assert by_key["shop_a"]["recovery_kind"] == "rate_limited"
         assert by_key["shop_a"]["next_action_kind"] == "wait"
-        assert by_key["shop_a"]["wait_seconds"] >= 200
+        assert 1 <= by_key["shop_a"]["wait_seconds"] <= 60
         assert by_key["shop_a"]["fetched_at"] is not None
         assert by_key["shop_a"]["last_attempted_display"]
 

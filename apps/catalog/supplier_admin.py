@@ -510,9 +510,10 @@ def _supplier_wait_info(
 ) -> tuple[int | None, str, Any | None]:
     if active_job is not None:
         return None, "active_job", None
-    if snapshot.retry_after_until and snapshot.retry_after_until > now:
-        wait = max(1, int((snapshot.retry_after_until - now).total_seconds()))
-        return wait, "rate_limited", snapshot.retry_after_until
+    waits_until = supplier_feed.owner_waits_until(snapshot)
+    if waits_until and waits_until > now:
+        wait = max(1, int((waits_until - now).total_seconds()))
+        return wait, "rate_limited", waits_until
     if snapshot.refresh_token and snapshot.refresh_expires_at and snapshot.refresh_expires_at > now:
         wait = max(1, int((snapshot.refresh_expires_at - now).total_seconds()))
         return wait, "refresh_in_progress", snapshot.refresh_expires_at
@@ -1569,8 +1570,9 @@ def supplier_catalog_view(
     active_job = None
     if snapshot is not None:
         active_job = _active_jobs_by_supplier().get(snapshot.pk)
-        if snapshot.retry_after_until and snapshot.retry_after_until > now:
-            wait_seconds = max(1, int((snapshot.retry_after_until - now).total_seconds()))
+        waits_until = supplier_feed.owner_waits_until(snapshot)
+        if waits_until and waits_until > now:
+            wait_seconds = max(1, int((waits_until - now).total_seconds()))
             wait_reason = "rate_limited"
         elif (
             snapshot.refresh_token
