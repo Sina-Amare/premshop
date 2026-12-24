@@ -411,6 +411,12 @@ def test_unpaid_order_message_explains_the_block_without_a_false_action(client, 
     assert explanation in response.content.decode()
     assert "منتظر تأیید پرداخت بمانید." in response.content.decode()
     assert reverse("order-detail", args=[order.order_number]) in response.content.decode()
+    kept = "محصولات تا آن زمان در سبد خریدتان می‌مانند."
+    assert kept in response.content.decode()
+    # Placing an order empties the cart: there is nothing left to keep.
+    cart.items.all().delete()
+    emptied = client.get(reverse("checkout")).content.decode()
+    assert explanation in emptied and kept not in emptied
     with pytest.raises(UnpaidOrderExists) as caught:
         quote_checkout(user=buyer)
     assert explanation in caught.value.messages[0]
