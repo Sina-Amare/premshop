@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import time
+import tracemalloc
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,7 @@ from django.conf import settings
 from apps.catalog.supplier_adapters import (
     ADAPTER_REGISTRY,
     MAX_PAGES,
+    NormalizedSupplierItem,
     SupplierAdapterError,
     SupplierConnection,
     UpstreamResponse,
@@ -23,7 +26,9 @@ from apps.catalog.supplier_adapters import (
     parse_buyer_envelope_products,
     parse_dual_currency_products,
     parse_dual_currency_wallet,
+    verify_items_json_safe,
 )
+from apps.catalog.supplier_adapters.base import string_contains_secret
 
 
 def _conn(
@@ -959,6 +964,42 @@ class TestHmacSigningAndExtendedSlotConfig:
                 deadline=time.monotonic() + 30.0,
             )
         assert exc.value.code == "secret_echoed"
+
+
+def _peak_megabytes(work: Callable[[], Any]) -> float:
+    tracemalloc.start()
+    try:
+        work()
+        return tracemalloc.get_traced_memory()[1] / 2**20
+    finally:
+        tracemalloc.stop()
+
+
+def test_looking_for_our_key_in_a_list_takes_little_memory() -> None:
+    """Beside the few megabytes the list itself takes, on a small server."""
+    codes = "+%2B+%252B+%25252B+%2525252B+%252525252B %F0%9F%98%80"
+    text = "a" * 1_000_000 + codes
+    assert _peak_megabytes(lambda: string_contains_secret(text, ("our key",))) < 30
+    offer = NormalizedSupplierItem(
+        product_id="1",
+        source_index=0,
+        name="Plan",
+        description="a" * 19_900 + codes,
+        product_type="account",
+        price_amount="5",
+        price_currency="USD",
+        stock_status="in_stock",
+        available=3,
+        sold=0,
+    )
+    assert _peak_megabytes(lambda: verify_items_json_safe([offer] * 50, ("our key",))) < 30
+
+
+@pytest.mark.parametrize("written", ["our+key/1", "our key/1", "our%2Bkey%2F1", "our+key%25252F1"])
+def test_our_key_is_found_however_an_address_writes_it(written: str) -> None:
+    assert string_contains_secret(f"see {written} here", ("our+key/1",))
+    assert string_contains_secret(f"see {written} here", ("our key/1",))
+    assert not string_contains_secret(f"see {written} here", ("our key/2",))
 
 
 class TestFlatCatalogV1Adapter:

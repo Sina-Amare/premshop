@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol
-from urllib.parse import quote, quote_plus, unquote, unquote_plus
+from urllib.parse import quote, quote_plus, unquote
 
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_FEED_BYTES = 20 * 1024 * 1024
@@ -53,7 +53,6 @@ _CHILD_COUNT_KEYS = (
     "total_plans",
 )
 MAX_SECRET_DECODE_PASSES = 5
-MAX_SECRET_DECODE_VARIANTS = 24
 USD_EQUIVALENT_CURRENCIES = frozenset({"USD", "USDT"})
 
 
@@ -321,31 +320,22 @@ def _says_no(payload: Any) -> bool:
 
 
 def string_contains_secret(text: str, secrets: tuple[str, ...]) -> bool:
-    """Return True if `text` contains any secret raw or after bounded percent-decoding."""
-    live = tuple(s for s in secrets if s)
+    """Return True if `text` contains any secret raw or after bounded percent-decoding.
+
+    A plus stands for a space in some addresses, so the two count as one character here.
+    """
+    live = tuple(s.replace("+", " ") for s in secrets if s)
     if not live or not text:
         return False
-    if any(secret in text for secret in live):
-        return True
-    if "%" not in text and "+" not in text:
-        return False
-    seen: set[str] = {text}
-    frontier: list[str] = [text]
-    for _ in range(MAX_SECRET_DECODE_PASSES):
-        next_frontier: list[str] = []
-        for candidate in frontier:
-            for decoded in (unquote(candidate), unquote_plus(candidate)):
-                if decoded in seen:
-                    continue
-                if any(secret in decoded for secret in live):
-                    return True
-                seen.add(decoded)
-                next_frontier.append(decoded)
-                if len(seen) >= MAX_SECRET_DECODE_VARIANTS:
-                    return False
-        if not next_frontier:
+    for _ in range(MAX_SECRET_DECODE_PASSES + 1):
+        plain = text.replace("+", " ")
+        if any(secret in plain for secret in live):
+            return True
+        # One copy at a time: a list may be megabytes long.
+        decoded = unquote(text)
+        if decoded == text:
             break
-        frontier = next_frontier
+        text = decoded
     return False
 
 
@@ -948,6 +938,6 @@ def verify_items_json_safe(items: list[NormalizedSupplierItem], secrets: tuple[s
         serialized = json.dumps(payload, allow_nan=False)
     except TypeError, ValueError:
         raise SupplierAdapterError("invalid_payload") from None
-    live = tuple(s for s in secrets if s)
-    if string_contains_secret(serialized, live):
+    # Every value was decoded and checked above.
+    if any(secret in serialized for secret in secrets if secret):
         raise SupplierAdapterError("secret_echoed")
