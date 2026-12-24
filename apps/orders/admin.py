@@ -1260,6 +1260,14 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "item_number": item_numbers([order.pk])[item.pk],
                 "form": form,
                 "preview": preview,
+                # The end the plan's length gives, when a first delivery was typed with another.
+                "usual_end": (
+                    form.initial["expires_on"]
+                    if mode == "deliver"
+                    and preview
+                    and preview.expires_at != form.initial["expires_on"]
+                    else None
+                ),
                 "error": error,
                 "event_id": event_id,
                 "bank_ref": bank_ref,

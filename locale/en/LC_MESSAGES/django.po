@@ -1657,6 +1657,15 @@ msgstr "The extra supply cost is not valid."
 msgid "چند ساعت دیرتر (۱ تا ۷۲)"
 msgstr "Hours later (1 to 72)"
 
+msgid "طبق مدت این پلن، اشتراک باید تا %(usual)s باشد، ولی شما %(typed)s را نوشته‌اید."
+msgstr "By this plan's length the subscription should end on %(usual)s, but you typed %(typed)s."
+
+msgid "طبق مدت این پلن، اشتراک باید تا %(usual)s باشد، ولی شما پایان اشتراک را خالی گذاشته‌اید."
+msgstr "By this plan's length the subscription should end on %(usual)s, but you left the end date empty."
+
+msgid "بعد از ثبت تحویل، نمی‌توانید این تاریخ را اصلاح کنید."
+msgstr "You cannot correct this date once the delivery is recorded."
+
 msgid "تاریخ حذف اطلاعات تحویل آن سفارش"
 msgstr "That order's delivery details are deleted on"
 
