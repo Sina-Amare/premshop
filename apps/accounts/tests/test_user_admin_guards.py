@@ -3,6 +3,8 @@ no staff account, no panel switch, no account of their own."""
 
 from __future__ import annotations
 
+from html import unescape
+
 import pytest
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
@@ -44,6 +46,18 @@ def test_a_helper_still_moves_a_customer_to_a_new_number(client, helper):
     assert response.status_code == 302
     customer.refresh_from_db()
     assert customer.phone == "09124445566"
+
+
+def test_the_history_keeps_the_old_and_the_new_number(client, helper):
+    """«شماره‌ی موبایل» alone did not say which number to give back after a slip."""
+    customer = User.objects.create_user(phone="09121112233")
+
+    client.post(change_url(customer), {"phone": "09124445566", "is_active": ""})
+    client.post(change_url(customer), {"phone": "", "is_active": ""})
+
+    page = client.get(reverse("admin:accounts_user_history", args=[customer.pk])).text
+    assert "شماره‌ی موبایل از ۰۹۱۲۱۱۱۲۲۳۳ به ۰۹۱۲۴۴۴۵۵۶۶ و فعال" in unescape(page)
+    assert "شماره‌ی موبایل از ۰۹۱۲۴۴۴۵۵۶۶ به خالی" in unescape(page)
 
 
 def test_the_number_says_who_is_signed_out_when_it_changes(client):

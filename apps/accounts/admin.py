@@ -18,6 +18,7 @@ from django.db import models
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
+from django.utils import translation
 from django.utils.html import format_html
 from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
@@ -232,6 +233,23 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
         if "password" in changed:
             # The old number's Telegram would receive the new number's sign-in codes.
             telegram.unlink(obj)
+
+    def construct_change_message(
+        self, request: HttpRequest, form: Any, formsets: Any, add: bool = False
+    ) -> list[dict[str, Any]]:
+        """With the old number and the new one, as the history of a price has both, so that a slip
+        can be put right."""
+        message = super().construct_change_message(request, form, formsets, add)
+        if "phone" in form.changed_data:
+            with translation.override(None):
+                label = str(form.fields["phone"].label)
+                old, new = (
+                    to_panel_digits(values.get("phone") or "") or "خالی"
+                    for values in (form.initial, form.cleaned_data)
+                )
+            fields = message[0]["changed"]["fields"]
+            fields[fields.index(label)] = f"{label} از {old} به {new}"
+        return message
 
     # The row's link: the number, with the address under it. With no number the address, or
     # the account's own name, is the link itself, so every row can be opened.
