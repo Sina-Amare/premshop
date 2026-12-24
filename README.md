@@ -4,7 +4,7 @@
 
 An online shop for digital subscriptions and accounts for Iranian customers (premshop.ir). One operator runs it and delivers every order by hand, so the software's job is to take orders accurately, keep customers' account details safe and make every printed promise true. The scope is small; the stakes — real money and other people's credentials — are not.
 
-**Status:** pre-launch. The storefront, phone and linked-Telegram sign-in, persistent cart, checkout, manual payment confirmation, encrypted delivery and code-gated reveal, warranty claims, manual refunds, buyer reviews, renewals, holiday pause and email/Telegram notifications are built. Online payment-gateway integration and production deployment are not built yet.
+**Status:** live at [premshop.ir](https://premshop.ir). The storefront, phone and linked-Telegram sign-in, persistent cart, checkout, manual payment confirmation, encrypted delivery and code-gated reveal, warranty claims, manual refunds, buyer reviews, renewals, holiday pause and email/Telegram notifications are built. Online payment-gateway integration is not built yet.
 
 ![PremShop storefront](docs/storefront.png)
 
