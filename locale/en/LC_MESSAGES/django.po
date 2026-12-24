@@ -9341,6 +9341,9 @@ msgstr "The last known cost is %(amount)s more than the customer pays."
 msgid "اصلاح تخفیف"
 msgstr "Correct the discount"
 
+msgid "فروش پلن «%(plan)s» متوقف است. به مدیر فروشگاه خبر بدهید."
+msgstr "The plan “%(plan)s” is not on sale. Tell the shop's manager."
+
 msgid "مشتری برای پلن «%(plan)s» کمتر از قیمت تأمین (%(cost)s) می‌پردازد و فروشش متوقف شد. قیمت یا تخفیف را درست کنید، یا به مدیر فروشگاه خبر بدهید."
 msgstr "The customer pays less for the plan “%(plan)s” than it costs (%(cost)s), so its sale has stopped. Correct the price or the discount, or tell the shop's manager."
 

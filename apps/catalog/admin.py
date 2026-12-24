@@ -883,7 +883,12 @@ def supply_line(request: HttpRequest, plan: Plan) -> str:
             gettext("تأمین و سود پلن"),
         )
     state = plan.watch_state.supply_state
-    if state == supplier_watch.STOPPED_FOR_LOSS:
+    if state == supplier_watch.STOPPED_FOR_LOSS and not request.user.has_perm(
+        "catalog.change_plan"
+    ):
+        # They read the cost nowhere else, and the price is not theirs to correct.
+        text = gettext("فروش پلن «%(plan)s» متوقف است. به مدیر فروشگاه خبر بدهید.")
+    elif state == supplier_watch.STOPPED_FOR_LOSS:
         text = gettext(
             "مشتری برای پلن «%(plan)s» کمتر از قیمت تأمین (%(cost)s) می‌پردازد و "
             "فروشش متوقف شد. قیمت یا تخفیف را درست کنید، یا به مدیر فروشگاه خبر "
