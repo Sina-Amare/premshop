@@ -2448,22 +2448,12 @@ def _publish_refresh_result_under_lock(
                 job.finished_at = finished
                 job.save(update_fields=["status", "error_code", "finished_at"])
 
-        if (
-            row.refresh_token != claim_token
-            or row.refresh_expires_at is None
-            or row.refresh_expires_at <= finished
+        if row.refresh_token == claim_token and (
+            row.refresh_expires_at is None or row.refresh_expires_at <= finished
         ):
-            if row.refresh_token == claim_token:
-                # Clear the still-matching expired claim and mark latest refresh unverified.
-                _clear_claim(row)
-                _note_failure(row, "claim_expired", finished)
-                row.save(
-                    update_fields=[
-                        "refresh_token",
-                        "refresh_expires_at",
-                        *_ERROR_FIELDS,
-                    ]
-                )
+            # Whatever was read came too late, and that is a failure like the others.
+            err_code, err_detail, retry_wait = "claim_expired", "", None
+        if row.refresh_token != claim_token:
             _fail_job("claim_expired")
             pending_error = SupplierFeedError("claim_expired")
         elif err_code:

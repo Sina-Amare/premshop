@@ -97,6 +97,7 @@ CATALOG_FAILURE_CODES = frozenset(
         "secret_echoed",
         "invalid_payload",
         "worker_interrupted",
+        "claim_expired",
         "invalid_config",
     }
 )

@@ -330,6 +330,25 @@ def test_the_operator_hears_once_that_a_list_has_grown_old(
     assert _check(timedelta(hours=9)) == 0, "nobody asked since, and that is no failure"
 
 
+def test_a_read_that_takes_too_long_counts_as_a_failure(
+    suppliers: Suppliers, plan: Plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _link(plan, suppliers.says("main", 7, 5))
+    in_time = supplier_feed.fetch_upstream_products
+
+    def too_long(**asked: Any) -> UpstreamResponse:
+        SupplierSnapshot.objects.update(refresh_expires_at=timezone.now())
+        return in_time(**asked)
+
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", too_long)
+    kinds = SupplierAlert.objects.filter(plan=None).values_list("kind", flat=True)
+    for failures, told in ((1, []), (2, ["supplier_unverified"]), (3, ["supplier_unverified"])):
+        suppliers.read("main")
+        row = SupplierSnapshot.objects.get(key="main")
+        assert (row.last_error_code, row.consecutive_failures) == ("claim_expired", failures)
+        assert list(kinds.all()) == told
+
+
 def test_stock_nobody_knows_leaves_the_sale_as_it_was(suppliers: Suppliers, plan: Plan) -> None:
     main = suppliers.says("main", 7, 5)
     _link(plan, main)
