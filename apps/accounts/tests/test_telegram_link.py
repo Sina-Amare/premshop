@@ -152,6 +152,13 @@ def last_sent(bot):
     return next(call for call in reversed(bot) if call[0] != "deleteMessage")
 
 
+def mailed():
+    """The mail that went out, once the worker has done what was queued."""
+    while (task := HUEY.dequeue()) is not None:
+        HUEY.execute(task)
+    return mail.outbox
+
+
 def linked(user, telegram_id=555, username="buyer_tg"):
     User.objects.filter(pk=user.pk).update(
         telegram_id=telegram_id, telegram_username=username, telegram_linked_at=timezone.now()
@@ -214,7 +221,9 @@ def test_confirm_links_once_and_emails_the_holder(bot, user):
         "answerCallbackQuery",
         "sendRichMessage",
     ]
-    assert len(mail.outbox) == 1 and mail.outbox[0].to == [user.email]
+    # A slow mail server must not keep the bot from its other customers: the worker mails.
+    assert mail.outbox == []
+    assert len(mailed()) == 1 and mail.outbox[0].to == [user.email]
     assert "@buyer_tg" in mail.outbox[0].body and token not in mail.outbox[0].body
     assert links.link_owner(token) is None
     links.handle_update(press(f"link:{token}", telegram_id=777, username="someone_else"))
@@ -225,7 +234,7 @@ def test_confirm_links_once_and_emails_the_holder(bot, user):
 def test_the_alert_never_names_a_telegram_by_its_display_name(bot, user):
     # A display name is free text: a scammer can call theirs «پشتیبانی رسمی PremShop».
     links.confirm_link(links.start_link(user), {"id": 555, "first_name": "پشتیبانی رسمی PremShop"})
-    message = mail.outbox[0]
+    [message] = mailed()
     for part in (message.body, message.alternatives[0][0]):
         assert "رسمی" not in part and "555" in part
 
@@ -233,7 +242,7 @@ def test_the_alert_never_names_a_telegram_by_its_display_name(bot, user):
 def test_relinking_the_same_telegram_sends_no_second_email(bot, user):
     links.confirm_link(links.start_link(user), {"id": 555, "username": "buyer_tg"})
     links.confirm_link(links.start_link(user), {"id": 555, "username": "buyer_tg"})
-    assert len(mail.outbox) == 1
+    assert len(mailed()) == 1
 
 
 def test_changes_from_the_account_page_have_a_daily_limit(bot, client, user):
@@ -250,7 +259,7 @@ def test_changes_from_the_account_page_have_a_daily_limit(bot, client, user):
     linked(user)
     client.post(url, {"action": "unlink"})
     assert User.objects.get(pk=user.pk).telegram_id is None
-    assert [message.to for message in mail.outbox] == [[user.email]]
+    assert [message.to for message in mailed()] == [[user.email]]
 
 
 def test_one_telegram_can_confirm_only_a_few_links_a_day(bot, user):
@@ -317,6 +326,24 @@ def test_expired_link_for_another_account_says_expired_when_telegram_is_already_
     assert user.telegram_id == 555 and other.telegram_id is None
 
 
+@pytest.mark.parametrize("failing", ["queue", "mail"])
+def test_a_link_stands_when_its_notice_cannot_go(bot, user, monkeypatch, caplog, failing):
+    def broken(*args, **kwargs):
+        raise ConnectionError(f"no answer for {user.email}")
+
+    if failing == "queue":
+        monkeypatch.setattr(account_tasks, "send_link_notice", broken)
+    else:
+        monkeypatch.setattr(links, "send_templated_email", broken)
+    with caplog.at_level(logging.ERROR, logger="apps.accounts.telegram"):
+        links.handle_update(press(f"link:{links.start_link(user)}"))
+        assert mailed() == []
+    assert User.objects.get(pk=user.pk).telegram_id == 555
+    [record] = [r for r in caplog.records if r.name == links.logger.name]
+    assert f"user {user.pk}: ConnectionError" in record.getMessage()
+    assert user.email not in record.getMessage()
+
+
 def test_an_expired_or_made_up_token_links_nothing(bot, user, settings):
     token = links.start_link(user)
     with time_machine.travel(timezone.now() + timedelta(minutes=11), tick=False):
@@ -366,7 +393,7 @@ def test_a_telegram_linked_elsewhere_moves_and_its_old_account_is_told(bot, user
     earlier.refresh_from_db()
     assert earlier.telegram_id is None and earlier.telegram_username == ""
     assert User.objects.get(pk=user.pk).telegram_id == 555
-    assert sorted(message.to[0] for message in mail.outbox) == sorted([earlier.email, user.email])
+    assert sorted(message.to[0] for message in mailed()) == sorted([earlier.email, user.email])
 
 
 @pytest.mark.parametrize("text", ["/start", "سلام، سفارشم کی می‌رسد؟"])
@@ -479,7 +506,7 @@ def test_unlink_needs_a_post_from_the_signed_in_holder(bot, client, user):
     other.refresh_from_db()
     assert user.telegram_id is None and user.telegram_linked_at is None
     assert other.telegram_id == 777
-    assert [message.to for message in mail.outbox] == [[user.email]]
+    assert [message.to for message in mailed()] == [[user.email]]
 
 
 def test_the_account_page_moves_through_its_three_states(bot, client, user, settings):

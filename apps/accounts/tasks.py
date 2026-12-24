@@ -1,5 +1,6 @@
 import logging
 import time
+from datetime import datetime
 
 from django.conf import settings
 from django.core.cache import cache
@@ -30,6 +31,13 @@ def send_telegram_code(
 @db_task()
 def delete_login_message(chat_id: int, message_id: int) -> None:
     telegram_codes.delete_message(chat_id, message_id)
+
+
+@db_task()
+def send_link_notice(
+    user_id: int, email: str, state: str, handle: str, changed_at: datetime
+) -> None:
+    telegram.mail_notice(user_id, email, state, handle, changed_at)
 
 
 @db_periodic_task(crontab(minute="*"))

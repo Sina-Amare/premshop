@@ -13,6 +13,7 @@ import secrets
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime
 from functools import partial
 from html import escape
 from typing import Any
@@ -296,22 +297,36 @@ def _notify(user: User, state: str, handle: str) -> None:
     # when the account has one.
     if not user.email:
         return
+    # Imported here because the tasks module imports this one.
+    from apps.accounts import tasks
+
+    try:
+        # The worker mails it: the bot answers everybody in one loop, and a slow mail server
+        # would hold them all.
+        tasks.send_link_notice(user.pk, user.email, state, handle, timezone.now())
+    except Exception as error:  # noqa: BLE001 - a notice cannot undo the link
+        logger.error(
+            "telegram link notice not queued for user %s: %s", user.pk, type(error).__name__
+        )
+
+
+def mail_notice(user_id: int, email: str, state: str, handle: str, changed_at: datetime) -> None:
     try:
         send_templated_email(
             "telegram_changed",
-            to=[user.email],
+            to=[email],
             context={
                 "state": state,
                 "telegram": handle,
-                "changed_at": timezone.now(),
+                "changed_at": changed_at,
                 "account_url": _account_url(),
             },
         )
-    except Exception as error:  # noqa: BLE001 - a notice cannot undo the link
+    except Exception as error:  # noqa: BLE001 - nothing retries it, so the log says so
         status = getattr(error, "smtp_code", None)
         logger.error(
             "telegram link notice not sent for user %s: %s%s",
-            user.pk,
+            user_id,
             type(error).__name__,
             f" (SMTP {status})" if isinstance(status, int) else "",
         )
