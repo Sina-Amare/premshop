@@ -20,7 +20,7 @@ from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import InterfaceError, OperationalError, connection, transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -604,6 +604,11 @@ def poll(seconds: float = 55) -> int:
                     error.status or "network",
                 )
             except Exception as error:  # noqa: BLE001 - one bad update must not block the rest
+                # A lost database is not the update's fault: Telegram keeps it for the next poll,
+                # which the worker starts on a new connection.
+                lost = isinstance(error, (OperationalError, InterfaceError))
+                if lost and not connection.is_usable():
+                    raise
                 logger.error(
                     "telegram update %s failed: %s", update.get("update_id"), type(error).__name__
                 )

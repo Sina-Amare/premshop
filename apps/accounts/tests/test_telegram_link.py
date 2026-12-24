@@ -9,6 +9,7 @@ import pytest
 import time_machine
 from django.core import mail
 from django.core.cache import cache
+from django.db import OperationalError, close_old_connections, connection
 from django.urls import reverse
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
@@ -546,6 +547,36 @@ def test_the_poll_keeps_its_place_and_survives_a_bad_update(bot, monkeypatch, ca
         assert [links.poll(seconds=0) for _ in range(3)] == [1, 1, 0]
     assert handled == [6] and offsets == [None, 6, 7]
     assert "KeyError" in caplog.text and TOKEN not in caplog.text
+
+
+def test_a_message_that_meets_a_restarting_database_is_answered_later(bot, monkeypatch):
+    handled = []
+
+    def handle(update):
+        handled.append((update["update_id"], User.objects.count()))
+
+    monkeypatch.setattr(
+        telegram_api,
+        "get_updates",
+        lambda offset, timeout: [{"update_id": number} for number in (5, 6) if number >= offset],
+    )
+    monkeypatch.setattr(links, "handle_update", handle)
+    cache.set(links.OFFSET_KEY, 5, timeout=None)
+    connection.ensure_connection()
+    kept = connection.connection.info.backend_pid
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [kept])
+    finally:
+        other.close()
+
+    with pytest.raises(OperationalError):
+        links.poll(seconds=0)
+    assert cache.get(links.OFFSET_KEY) == 5
+    close_old_connections()  # as the worker does after every task
+    assert [links.poll(seconds=0) for _ in range(2)] == [1, 1]
+    assert handled == [(5, 0), (6, 0)]
 
 
 def test_a_slow_poll_ends_on_time_and_the_next_one_takes_the_rest(bot, monkeypatch):
