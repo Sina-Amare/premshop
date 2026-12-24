@@ -1076,26 +1076,26 @@ def _plan_is_monitored(plan: Plan) -> bool:
     return plan.product.status in (Product.Status.ACTIVE, Product.Status.UNAVAILABLE)
 
 
-def offer_links() -> QuerySet[PlanSupplierLink]:
+def offer_links(*, now: datetime | None = None) -> QuerySet[PlanSupplierLink]:
     """Links as every evaluation reads them: with their offers and suppliers, but without the raw
     lists and the logos, which are the heaviest columns of the panel.
 
     Each says what the supplier's list cannot know of: the plan's `units_waiting`, ordered and
     not yet delivered, and its `units_delivered` since that list was asked for, replacements too.
+    An order nobody has paid for waits here for `SUPPLIER_HOLD` only.
 
     shortcut: counted for the plan alone, so two plans sold from one offer do not see each
     other's orders; count by offer once a supplier with little stock serves two plans.
     """
-    from apps.orders.models import OrderItem
+    from apps.orders.models import SUPPLIER_HOLD, OrderItem
 
-    waiting = [
-        OrderItem.Status.PENDING_PAYMENT,
-        OrderItem.Status.AWAITING_INPUT,
-        OrderItem.Status.QUEUED,
-    ]
+    status = OrderItem.Status
+    paid = Q(status__in=[status.AWAITING_INPUT, status.QUEUED])
+    held_since = (now or timezone.now()) - SUPPLIER_HOLD
+    unpaid = Q(status=status.PENDING_PAYMENT, order__created_at__gt=held_since)
 
-    def units(**which: Any) -> Coalesce:
-        found = OrderItem.objects.filter(plan_id=OuterRef("plan_id"), **which).order_by()
+    def units(which: Q) -> Coalesce:
+        found = OrderItem.objects.filter(which, plan_id=OuterRef("plan_id")).order_by()
         return Coalesce(
             Subquery(found.values("plan_id").annotate(units=Count("pk")).values("units")), 0
         )
@@ -1104,16 +1104,18 @@ def offer_links() -> QuerySet[PlanSupplierLink]:
         PlanSupplierLink.objects.select_related("supplier_item__supplier")
         .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
         .annotate(
-            units_waiting=units(status__in=waiting),
+            units_waiting=units(paid | unpaid),
             units_delivered=units(
-                deliveries__created_at__gt=OuterRef("supplier_item__supplier__fetched_at")
+                Q(deliveries__created_at__gt=OuterRef("supplier_item__supplier__fetched_at"))
             ),
         )
     )
 
 
-def plan_links(plan_ids: Iterable[int]) -> QuerySet[PlanSupplierLink]:
-    return offer_links().filter(plan_id__in=plan_ids).order_by("pk")
+def plan_links(
+    plan_ids: Iterable[int], *, now: datetime | None = None
+) -> QuerySet[PlanSupplierLink]:
+    return offer_links(now=now).filter(plan_id__in=plan_ids).order_by("pk")
 
 
 def usdt_rate_of(settings_row: SupplierSettings) -> int | None:
@@ -1555,7 +1557,7 @@ def _plans_to_settle(
     The same evaluation on rows read without a lock, and thrown away: most minutes nothing has
     moved, and then no customer's checkout waits for this.
     """
-    links = _grouped(plan_links(plan_ids))
+    links = _grouped(plan_links(plan_ids, now=now))
     states = {row.plan_id: row for row in PlanWatchState.objects.filter(plan_id__in=links)}
     rate = usdt_rate_of(settings_row)
     sent = _units_sent(links)
@@ -1596,7 +1598,7 @@ def _lock_and_settle_plans(
         .order_by("pk")
     )
     states = _watch_states_locked(plans)
-    links = _grouped(plan_links(due).select_for_update(of=("self",)))
+    links = _grouped(plan_links(due, now=now).select_for_update(of=("self",)))
     return _settle_locked(
         # A plan can lose its last link while this waits for it.
         [plan for plan in plans if plan.pk in links],

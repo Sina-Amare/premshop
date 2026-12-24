@@ -266,6 +266,37 @@ def test_a_late_payment_warns_when_two_units_are_no_longer_there(
     assert "پرداخت ثبت شد." in said and (SHORT in said) is short
 
 
+@pytest.mark.parametrize(
+    "hours, suppliers, state, short",
+    [
+        (1, 0, "all_supply_oos", False),
+        (3, 1, "primary_usable", True),
+        (3, 2, "primary_usable", False),
+        (3, None, "primary_usable", False),
+        (3, 0, "stopped_for_loss", False),
+    ],
+)
+def test_a_payment_after_the_suppliers_two_hours_warns_when_its_units_are_gone(
+    client, buyer, plan, operator, hours, suppliers, state, short
+):
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=2)
+    plan.refresh_from_db()
+    order = place_order(user=buyer, lines=[OrderLine(plan, 2)])
+    Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(hours=hours))
+    # Its own two units of the shop's stock are kept for it, so only the supplier can be short.
+    Plan.objects.filter(pk=plan.pk).update(supplier_stock=suppliers)
+    PlanWatchState.objects.update_or_create(plan=plan, defaults={"supply_state": state})
+    client.force_login(operator)
+    body = client.get(url(order)).content.decode()
+    assert (SHORT in body) is short
+    assert "این سفارش به‌موقع پرداخت نشد و لغو شد" not in body
+    response = client.post(
+        url(order), {"amount": order.total_amount, "bank_ref": "ref"}, follow=True
+    )
+    said = " ".join(str(message) for message in response.context["messages"])
+    assert "پرداخت ثبت شد." in said and (SHORT in said) is short
+
+
 @pytest.mark.parametrize("typed", ["۲۰۰,۰۰۰", "200,000", "۲۰۰٬۰۰۰", "۲۰۰،۰۰۰", " 200 000 "])
 def test_amount_accepts_the_grouping_the_page_shows(client, order, operator, typed):
     client.force_login(operator)

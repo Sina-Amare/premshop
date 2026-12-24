@@ -35,6 +35,7 @@ from apps.orders import holiday
 from apps.orders import status as order_status
 from apps.orders.clock import TEHRAN, delivery_deadline, in_support_window, resumed_deadline
 from apps.orders.models import (
+    SUPPLIER_HOLD,
     SUPPORT_ALPHABET,
     ClaimDetail,
     CredentialAccessLog,
@@ -1547,7 +1548,8 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
     opened = holiday.current()
     plans: dict[int, Plan] = {}
     code: DiscountCode | None = None
-    if order.cancelled_at:
+    let_go = order.created_at <= timezone.now() - SUPPLIER_HOLD
+    if order.cancelled_at or let_go:
         plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
         code = (
             DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
@@ -1559,6 +1561,8 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
         raise ValidationError(gettext_lazy("الان نمی‌توانید برای این سفارش پرداخت ثبت کنید."))
     if order.cancelled_at:
         _reclaim(order, items, plans, code)
+    elif let_go:
+        _take_from_suppliers(items, plans)
     events.emit("payment_confirmed", payment.pk, order.pk)
     for item in items:
         before = item.status
@@ -1594,6 +1598,17 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             )
 
 
+def _take_from_suppliers(items: Sequence[OrderItem], plans: dict[int, Plan]) -> None:
+    """The check of the supply counts a paid order from the next minute on. Until then nobody
+    else buys its units."""
+    for item in items:
+        plan = plans[item.plan_id]
+        if plan.supplier_stock:
+            plan.supplier_stock -= 1
+    for plan in plans.values():
+        Plan.objects.filter(pk=plan.pk).update(supplier_stock=plan.supplier_stock)
+
+
 def _reclaim(
     order: Order, items: Sequence[OrderItem], plans: dict[int, Plan], code: DiscountCode | None
 ) -> None:
@@ -1606,12 +1621,9 @@ def _reclaim(
         item.stock_debited = bool(plan.stock_quantity)
         if plan.stock_quantity:
             plan.stock_quantity -= 1
-        if plan.supplier_stock:
-            plan.supplier_stock -= 1
     for plan in plans.values():
-        Plan.objects.filter(pk=plan.pk).update(
-            stock_quantity=plan.stock_quantity, supplier_stock=plan.supplier_stock
-        )
+        Plan.objects.filter(pk=plan.pk).update(stock_quantity=plan.stock_quantity)
+    _take_from_suppliers(items, plans)
     redemption = DiscountRedemption.objects.filter(order=order, released_at__isnull=False)
     if code is not None and redemption.update(released_at=None):
         code.used_count += 1

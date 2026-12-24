@@ -22,7 +22,7 @@ from apps.catalog.models import Plan, PlanWatchState, SupplierSnapshot
 from apps.catalog.pricing import effective_price
 from apps.core.formatting import panel_toman, to_panel_digits
 from apps.core.panel_links import with_return_to
-from apps.orders.models import DiscountRedemption, Order, OrderItem
+from apps.orders.models import SUPPLIER_HOLD, DiscountRedemption, Order, OrderItem
 from apps.orders.services import refuse_ended_code
 
 # The one to buy from now and the next that has it; the rest are on the plan's own page.
@@ -134,20 +134,25 @@ def _ordered_as(item: OrderItem) -> dict[str, str]:
     }
 
 
-def _stock_left(plan: Plan) -> int | None:
+def _stock_left(plan: Plan, *, keeps_own: bool) -> int | None:
+    own = None if keeps_own else plan.stock_quantity
     # A sale stopped for its cost also reads as none left, and that has a note of its own.
     state = getattr(plan, "watch_state", None)
     if state is not None and state.supply_state == PlanWatchState.SupplyState.STOPPED_FOR_LOSS:
-        return plan.stock_quantity
-    return plan.stock_left
+        return own
+    return plan.supplier_stock if own is None else plan.stock_left
 
 
-def short_since_released(items: Sequence[OrderItem]) -> list[str]:
-    """A cancelled order gave its units back, and others may have bought them since."""
+def short_since_released(order: Order, items: Sequence[OrderItem]) -> list[str]:
+    """An order that waits for its money keeps the shop's own units, but its suppliers' for two
+    hours only, and a cancelled one gave all back. Others may have bought them since."""
+    is_cancelled = order.cancelled_at is not None
+    if not is_cancelled and order.created_at > timezone.now() - SUPPLIER_HOLD:
+        return []
     units = Counter(item.plan_id for item in items)
     notes = []
     for item in {item.plan_id: item for item in items}.values():
-        left = _stock_left(item.plan)
+        left = _stock_left(item.plan, keeps_own=not is_cancelled)
         if left is not None and left < units[item.plan_id]:
             text = gettext(
                 "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر "

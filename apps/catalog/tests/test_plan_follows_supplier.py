@@ -1034,6 +1034,59 @@ def test_an_unpaid_order_that_ends_starts_no_sale_its_supplier_had_stopped(
     assert _now(plan)[1] == 1
 
 
+@pytest.mark.parametrize("is_known", [True, False])
+def test_an_unpaid_order_holds_a_suppliers_unit_for_two_hours(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+    is_known: bool,
+) -> None:
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=9)
+    _link(plan, suppliers.says("main", 7, 3))
+    if not is_known:
+        suppliers.says("main", 7, None)
+        assert _state(plan) == supplier_watch.UNDECIDED
+    dropped, expired, paid = order(plan), order(plan), order(plan)
+    clock.shift(timedelta(hours=1, minutes=59))
+    _check()
+    assert _now(plan)[1] == 0
+    clock.shift(60)
+    _check()
+    assert _now(plan)[1] == 3, "they can be sold again"
+    assert plan.stock_quantity == 6, "the shop's own units wait the whole day"
+    # Whatever becomes of these orders, nothing is given back a second time.
+    order_services.cancel_unpaid_order(order_id=dropped.order_id, actor=dropped.order.user)
+    _expire(expired)
+    _check()
+    assert (_now(plan)[1], plan.stock_quantity) == (3, 8)
+    _pay(paid, operator)
+    assert _now(plan)[1] == 2, "taken at once, before another customer can order it"
+    _check()
+    assert (_now(plan)[1], plan.stock_quantity) == (2, 8)
+    order(plan)
+    _check()
+    assert (_now(plan)[1], plan.stock_quantity) == (1, 7)
+
+
+def test_a_payment_within_two_hours_takes_nothing_twice(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 3))
+    item = order(plan)
+    clock.shift(timedelta(hours=1))
+    _pay(item, operator)
+    assert _now(plan)[1] == 2
+    clock.shift(timedelta(hours=2))
+    _check()
+    assert _now(plan)[1] == 2, "a paid order holds its unit until it is delivered"
+
+
 def test_a_replacement_is_taken_from_the_last_number_nobody_can_renew(
     suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
 ) -> None:

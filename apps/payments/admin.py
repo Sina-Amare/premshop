@@ -113,7 +113,7 @@ class PaymentOrderAdmin(OrderAdmin):
             if payable
             else []
         )
-        short = supply.short_since_released(units) if late else []
+        short = supply.short_since_released(order, units)
         form = ManualPaymentForm(request.POST if request.method == "POST" else None)
         if request.method == "POST" and form.is_valid():
             try:
@@ -128,7 +128,7 @@ class PaymentOrderAdmin(OrderAdmin):
             else:
                 self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                # Said again: the form may have been open since before the order was cancelled.
+                # Said again: the form may have been open since before the units were given back.
                 for note in short:
                     self.message_user(request, note, messages.WARNING)
                 return self._to_order(request, order.pk)
