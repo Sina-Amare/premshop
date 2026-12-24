@@ -362,7 +362,7 @@ def _card_facts(
     dues = [due for item in items if (due := order_status.running_deadline(item))]
     # Late items promised at different times share no one date; each line prints its own.
     apart = lead == "late" and len({due.replace(second=0, microsecond=0) for due in dues}) > 1
-    hours = [found for item in items if (found := _hours_after_details(item)) is not None]
+    hours = [_hours_after_details(item) for item in items]
     today = timezone.localdate()
     return {
         "reason": next(iter(by_reason)) if len(by_reason) == 1 else "",
@@ -370,7 +370,7 @@ def _card_facts(
         "paid": any(item.paid_at for item in items),
         # The promise covers every item; a delay counts from the first time missed.
         "due_at": (None if held or apart else (min if lead == "late" else max)(dues, default=None)),
-        "hours": None if held else max(hours, default=None),
+        "hours": None if held or None in hours else max(filter(None, hours), default=None),
         "paused": bool(held),
         "partly_paused": 0 < held < len(items),
         "delivered_at": items[0].delivered_at,
@@ -412,9 +412,11 @@ def claim_answer(item: OrderItem) -> str:
 
 def _hours_after_details(item: OrderItem) -> int | None:
     """What the delivery promise will be once the details arrive: a paused clock keeps what
-    was left of it, and a first request starts the product's full time."""
+    was left of it, nothing if it was already late, and a first request starts the product's
+    full time."""
     if item.sla_paused_at and item.due_at:
-        return max(1, ceil((item.due_at - item.sla_paused_at).total_seconds() / 3600))
+        left = (item.due_at - item.sla_paused_at).total_seconds()
+        return ceil(left / 3600) if left > 0 else None
     hours = item.product_snapshot.get("delivery_hours")
     return int(hours) if hours else None
 

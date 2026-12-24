@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -71,6 +72,20 @@ def test_invalid_identifier_changes_neither_input_state_clock_nor_history(
         submit(item, buyer, value)
     assert OrderItem.objects.filter(pk=item.pk).values().get() == before
     assert item.events.count() == 3
+
+
+@pytest.mark.parametrize(("asked_after", "promised"), [(4, "تا ۲ ساعت"), (6, None), (30, None)])
+def test_the_page_promises_hours_after_the_details_only_while_some_are_left(
+    client, buyer, plan, operator, asked_after, promised
+):
+    order, item = purchase(buyer, plan, operator, telegram=False, kind="email")
+    with time_machine.travel(MONDAY + timedelta(hours=asked_after), tick=False):
+        act(services.request_input, item, operator)
+        client.force_login(buyer)
+        page = client.get(f"/account/orders/{order.order_number}/").content.decode()
+    assert "به اطلاعات شما نیاز داریم" in page
+    line = re.search(r"پس از دریافت اطلاعات، (.*?) تحویل می‌دهیم", page)
+    assert (line[1] if line else None) == promised
 
 
 def test_username_policy_normalizes_a_customer_identifier(buyer, plan, operator):

@@ -1657,6 +1657,9 @@ msgstr "The extra supply cost is not valid."
 msgid "چند ساعت دیرتر (۱ تا ۷۲)"
 msgstr "Hours later (1 to 72)"
 
+msgid "چند ساعت از حالا (۱ تا ۷۲)"
+msgstr "Hours from now (1 to 72)"
+
 msgid "گارانتی این محصول تا پایان اشتراک است، پس تاریخ پایان اشتراک را وارد کنید."
 msgstr "This item's warranty runs to the end of the period; enter the subscription's last day."
 

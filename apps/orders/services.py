@@ -487,7 +487,8 @@ def delay_supply(
         raise ValidationError(
             gettext_lazy("مهلت را فقط برای محصولی می‌توانید عوض کنید که در صف تحویل باشد.")
         )
-    item.due_at = in_support_window(item.due_at + timedelta(hours=hours))
+    # A deadline already missed moves from now, or the customer is promised a time that has passed.
+    item.due_at = in_support_window(max(item.due_at, timezone.now()) + timedelta(hours=hours))
     item.save(update_fields=["due_at"])
     due = timezone.localtime(item.due_at)
     when = f"{format_jalali(due)}، {to_persian_digits(due.strftime('%H:%M'))}"

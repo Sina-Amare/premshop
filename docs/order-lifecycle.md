@@ -96,7 +96,7 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 `record_manual_payment` verifies an exact whole-toman amount and `bank_ref` under buyer and order locks (`payment_one_verified_per_order` backs it in SQL) and calls `confirm_payment` (`A2`), setting `paid_at` and moving items to `QUEUED`. `can_pay_order` accepts an order expired or cancelled by its customer but blocks one the operator cancelled, missing non-Telegram input or conflicting open payment attempts.
 
-`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Elapsed purchased `delivery_hours` snap forward when landing outside Tehran's daily **10:00–22:00** support window, capped at **start + 48 hours** even outside support hours ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline by 1–72 hours with a required note.
+`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Elapsed purchased `delivery_hours` snap forward when landing outside Tehran's daily **10:00–22:00** support window, capped at **start + 48 hours** even outside support hours ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline (from now once late) by 1–72 hours with a required note.
 
 ## Input requests, timeout ladder and holiday
 
