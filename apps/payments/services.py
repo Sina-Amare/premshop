@@ -349,7 +349,9 @@ def checkout(
     customer_inputs: Mapping[str, str | None],
     email: str = "",
     discount_code: str | None = None,
+    save_email: bool = False,
 ) -> Order:
+    """`save_email` gives this order's address to an account that has none."""
     account = _account(user, lock=True)
     payload = _payload(quote, account)
     if discount_code is not None and (
@@ -419,6 +421,7 @@ def checkout(
         checkout_id=checkout_id,
         submission_digest=digest,
         expected_terms=payload["terms"],
+        save_email=save_email,
     )
     _check_quote_age(quote)
     cart.items.all().delete()

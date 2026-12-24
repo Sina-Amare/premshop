@@ -1290,6 +1290,7 @@ def place_order(
     checkout_id: uuid.UUID | None = None,
     submission_digest: str = "",
     expected_terms: dict[str, Any] | str | None = None,
+    save_email: bool = False,
 ) -> Order:
     account = (
         User.objects.select_for_update(no_key=True).filter(pk=user.pk, is_active=True).first()
@@ -1465,8 +1466,8 @@ def place_order(
         )
         code.used_count += 1
         code.save(update_fields=["used_count"])
-    # The order's address becomes the account's when it has none, as the checkout says.
-    if email and not account.email:
+    # The checkout says so when it asks for this.
+    if save_email and email and not account.email:
         User.objects.filter(pk=account.pk).update(email=email)
     return order
 

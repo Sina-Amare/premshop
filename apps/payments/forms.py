@@ -161,8 +161,7 @@ class CheckoutForm(forms.Form):
         required=False,
         help_text=(
             "فقط ایمیل Gmail را می‌پذیریم. "
-            "رسید، خبرهای این سفارش و کد نمایش اطلاعات تحویل به همین ایمیل می‌رسد. "
-            "اگر در حساب کاربری ایمیلی ثبت نکرده‌اید، همین ایمیل در حسابتان هم ثبت می‌شود."
+            "رسید، خبرهای این سفارش و کد نمایش اطلاعات تحویل به همین ایمیل می‌رسد."
         ),
         error_messages={"invalid": GMAIL_ERROR},
         widget=forms.EmailInput(
@@ -180,11 +179,16 @@ class CheckoutForm(forms.Form):
         *args: Any,
         purchase: Purchase | None = None,
         account: User | None = None,
+        save_email: bool = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
+        email = self.fields["email"]
+        if save_email:
+            email.help_text += (
+                " اگر در حساب کاربری ایمیلی ثبت نکرده‌اید، همین ایمیل در حسابتان هم ثبت می‌شود."
+            )
         if account is not None and checkout_email_required(account):
-            email = self.fields["email"]
             email.required = True
             email.label = "ایمیل"
             email.error_messages["required"] = CHECKOUT_EMAIL_REQUIRED

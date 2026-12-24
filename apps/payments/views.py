@@ -11,6 +11,7 @@ from django.views.decorators.http import require_http_methods
 
 from apps.accounts import telegram
 from apps.accounts.forms import CodeForm, PhoneForm
+from apps.accounts.services import signed_in_lately
 from apps.cart.services import cart_summary, get_cart
 from apps.orders import holiday
 from apps.orders.selectors import current_unpaid_order
@@ -82,7 +83,12 @@ def _page(
         for line in purchase.lines:
             key = f"customer_input_{line.plan.pk}"
             initial[key] = request.POST.get(key, "")[:2000]
-    form = CheckoutForm(initial=initial, purchase=purchase, account=account)
+    form = CheckoutForm(
+        initial=initial,
+        purchase=purchase,
+        account=account,
+        save_email=signed_in_lately(request),
+    )
     if (
         request.method == "POST"
         and request.POST.get("action") == "checkout"
@@ -169,6 +175,8 @@ def checkout(request: HttpRequest) -> HttpResponse:
                 if key.startswith("customer_input_")
             },
             discount_code=form.cleaned_data["discount_code"],
+            # As on the account page: only a recent sign-in gives the account an address.
+            save_email=signed_in_lately(request),
         )
     except UnpaidOrderExists:
         return _page(request, discount_code=code, status=409)
