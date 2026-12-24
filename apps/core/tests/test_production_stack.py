@@ -34,6 +34,9 @@ def test_only_nginx_publishes_a_port():
     published = {name for name, service in services().items() if service.get("ports")}
     assert published == {"nginx"}
     assert not any(service.get("network_mode") == "host" for service in services().values())
+    # On IPv6 Docker hands nginx its own gateway as every visitor's address, and the
+    # limits that count by address would count them all as one person.
+    assert all(port.startswith("0.0.0.0:") for port in services()["nginx"]["ports"])
 
 
 def test_every_service_log_is_size_capped():
@@ -185,6 +188,11 @@ def test_the_proxy_overwrites_the_client_address_headers():
     assert "proxy_set_header X-Real-IP $remote_addr" in lines
     assert "proxy_set_header X-Forwarded-For $remote_addr" in lines
     assert not any("$proxy_add_x_forwarded_for" in line for line in lines)
+
+
+def test_only_ciphers_with_forward_secrecy_are_offered():
+    [ciphers] = [line for _, line in nginx_directives() if line.startswith("ssl_ciphers ")]
+    assert all(name.startswith("ECDHE-") for name in ciphers.split()[1].split(":"))
 
 
 def test_a_missing_application_answers_with_the_maintenance_page():
