@@ -57,6 +57,14 @@ def test_the_from_address_is_at_the_verified_sender_domain():
     assert settings.DEFAULT_FROM_EMAIL.strip().rstrip(">").endswith("@premshop.ir")
 
 
+def test_a_blank_line_in_the_env_file_keeps_the_default(reload_base):
+    """.env.example lists these blank. An empty backend boots, then fails every email."""
+    reloaded = reload_base(EMAIL_BACKEND="", EMAIL_PORT="", SERVER_EMAIL="", DEFAULT_FROM_EMAIL="")
+    assert reloaded.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+    assert reloaded.EMAIL_PORT == 2525
+    assert reloaded.SERVER_EMAIL == reloaded.DEFAULT_FROM_EMAIL == "PremShop <support@premshop.ir>"
+
+
 def test_production_refuses_to_boot_without_relay_credentials(reload_base):
     # Every value this depends on is set here. It used to lean on the developer's
     # .env for EMAIL_HOST_USER, so it passed locally and failed in CI, where the

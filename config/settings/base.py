@@ -48,7 +48,8 @@ def _load_dotenv(path: Path) -> None:
 
 
 def env(key: str, default: str = "", *, required: bool = False) -> str:
-    value = os.environ.get(key, default)
+    # A line copied from .env.example and left blank is a value not given, not an empty one.
+    value = os.environ.get(key) or default
     if required and not value:
         raise ImproperlyConfigured(
             f"Missing required environment variable: {key}. See .env.example."
