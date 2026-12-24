@@ -456,6 +456,14 @@ def _pressed(callback: dict[str, Any]) -> None:
     if chat_id is None:
         return
     sender = callback["from"]
+    # Each press costs calls in the one loop that serves everybody, whoever presses whatever:
+    # past the limit the first is told to wait, and the rest cost nothing.
+    limit = ratelimit.TELEGRAM_PANEL_PRESSES
+    presses = ratelimit.count(limit, str(sender["id"]))
+    if presses > limit.times:
+        if presses == limit.times + 1:
+            _answer(callback["id"], SLOW)
+        return
     data = str(callback.get("data") or "")
     if data.startswith("p:"):
         _pressed_panel(callback, chat_id, int(message["message_id"]), data.removeprefix("p:"))
@@ -518,9 +526,6 @@ def _pressed_panel(callback: dict[str, Any], chat_id: int, message_id: int, scre
     user = User.objects.filter(telegram_id=presser, is_active=True).first()
     if user is None:
         _show(callback, chat_id, message_id, _pointer(), hero=True)
-        return
-    if not ratelimit.hit(ratelimit.TELEGRAM_PANEL_PRESSES, str(presser)):
-        _answer(callback["id"], SLOW)
         return
     if screen == "support":
         _show(callback, chat_id, message_id, _support_screen(linked=True))
