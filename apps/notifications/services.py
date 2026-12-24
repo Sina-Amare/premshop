@@ -28,6 +28,11 @@ from apps.orders.services import renewed_items
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
 _FALLBACK_DELAY = timedelta(minutes=15)
+_ABOUT_DETAILS = (
+    Notification.Template.INPUT,
+    Notification.Template.INPUT_REMINDER,
+    Notification.Template.INPUT_FINAL,
+)
 
 
 def _order_url(order_number: int) -> str:
@@ -64,8 +69,9 @@ def _occurrence(key: str) -> int:
 
 
 def _superseded(event_id: int) -> bool:
-    """A delay's item has changed since: a pause, a details request, a delivery, a
-    cancellation or a newer delay. The new time the notice names is no longer true."""
+    """The notice's item has changed since: for a delay a pause, a details request, a delivery,
+    a cancellation or a newer delay, so the new time it names is no longer true; for a word
+    about details, the details or a cancellation."""
     return OrderItemEvent.objects.filter(order_item__events__pk=event_id, pk__gt=event_id).exists()
 
 
@@ -78,11 +84,24 @@ def _stale_delay(row: Notification) -> bool:
     return _superseded(event_id)
 
 
+def _stale_renewal(row: Notification) -> bool:
+    """The day its key names has passed, or the buyer has renewed since."""
+    item_id, ends, _ = row.dedupe_key.split(":")[1].split("-")
+    return (
+        ends < f"{timezone.localdate():%Y%m%d}" or renewed_items().filter(pk=int(item_id)).exists()
+    )
+
+
 def _outdated(row: Notification) -> bool:
-    """What the notice says is no longer true: the time a delay names, or the cancellation of an
-    unpaid order that a late payment has opened again."""
+    """What the notice says is no longer true: the time a delay names, details that have come,
+    a subscription that has ended or been renewed, or the cancellation of an unpaid order that a
+    late payment has opened again."""
     if row.template_name == Notification.Template.DELAY:
         return _stale_delay(row)
+    if row.template_name in _ABOUT_DETAILS:
+        return _superseded(_occurrence(row.dedupe_key))
+    if row.template_name == Notification.Template.RENEWAL:
+        return _stale_renewal(row)
     return (
         row.template_name == Notification.Template.CANCELLATION
         and OrderItemEvent.objects.filter(

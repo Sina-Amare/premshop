@@ -1,6 +1,7 @@
 """A delay notice promises a new time; anything that happens to its item after it makes that
 time untrue, so the notice is never sent: not at creation, not on a retry, not by a sweep.
-Nor is the cancellation of an unpaid order that a late payment has opened again."""
+Nor is the cancellation of an unpaid order that a late payment has opened again, nor a word
+about details the customer has sent since."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -296,3 +297,30 @@ def test_a_cancellation_undone_by_a_late_payment_is_not_sent_after_it(
     cancel(order.items.get(), operator)
     send_all()
     assert rows.filter(status="sent", channel="telegram").count() == 1
+
+
+@pytest.mark.parametrize("template", ["input_requested", "input_reminder", "input_final_warning"])
+def test_a_word_about_details_stops_once_they_have_come(
+    buyer, plan, operator, both_channels, template
+):
+    _, item = queued(buyer, plan, operator)
+    act(orders.request_input, item, operator)
+    request = item.events.latest("pk")
+    Notification.objects.update(status="sent")
+    services.enqueue_event(template, request.pk, item.order_id, item_id=item.pk)
+    rows = Notification.objects.filter(template_name=template)
+    rows.update(status="pending", next_attempt_at=timezone.now())
+    act(orders.resume_input, item, operator)
+    Notification.objects.exclude(template_name=template).update(status="sent")
+    assert send_all() == 0 and mail.outbox == [] and both_channels.sent == []
+    assert set(rows.values_list("channel", "status", "last_error_class")) == {
+        ("telegram", "failed", "superseded"),
+        ("email", "failed", "superseded"),
+    }
+
+    # Details asked for again are a new request, and its own word still goes.
+    act(orders.request_input, item, operator)
+    Notification.objects.filter(status="held").update(
+        status="pending", next_attempt_at=timezone.now()
+    )
+    assert send_all() == 2

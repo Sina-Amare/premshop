@@ -5,6 +5,7 @@ from datetime import date
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.utils import timezone
 
 from apps.core.formatting import format_jalali
 from apps.notifications import services
@@ -210,3 +211,35 @@ def test_a_subscription_already_renewed_gets_no_reminder(buyer, plan, operator):
     OrderItem.objects.filter(pk=renewal.pk).update(renews=item)
     run_on(date(2026, 12, 1))
     assert not reminders().exists()
+
+
+@pytest.mark.parametrize(
+    "queued_on, sent_on, renewed, goes",
+    [
+        (date(2026, 12, 1), date(2026, 12, 4), False, True),
+        (date(2026, 12, 1), date(2026, 12, 4), True, False),
+        (date(2026, 12, 1), date(2026, 12, 9), False, False),
+        (ENDS, ENDS, False, True),
+        (ENDS, date(2026, 12, 9), False, False),
+    ],
+)
+def test_a_reminder_held_back_goes_only_while_it_is_still_true(
+    buyer, plan, operator, telegram, queued_on, sent_on, renewed, goes
+):
+    # A spent mail allowance or a Telegram outage can hold a reminder for days.
+    renewable(plan)
+    linked(buyer)
+    _, item = delivered(buyer, plan, operator)
+    if renewed:
+        with tehran(2026, 11, 20):
+            _, renewal = queued(buyer, plan, operator)
+    run_on(queued_on)
+    if renewed:
+        OrderItem.objects.filter(pk=renewal.pk).update(renews=item)
+    Notification.objects.exclude(template_name="renewal_reminder").update(status="sent")
+    reminders().update(status="pending")
+    with tehran(sent_on.year, sent_on.month, sent_on.day):
+        reminders().update(next_attempt_at=timezone.now())
+        sent = services.send_due_notifications() + services.send_due_telegram()
+    assert sent == (2 if goes else 0)
+    assert set(reminders().values_list("status", flat=True)) == {"sent" if goes else "failed"}
