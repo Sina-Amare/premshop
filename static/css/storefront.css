@@ -1096,6 +1096,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__facts .fact::after{display:none} @media(max-width:509px){.pdp__facts .fact:nth-child(odd):last-child{grid-column:1/-1}}
 .pdp__facts .fact__k{font-size:13px}
 .pdp__facts .fact__v{font-size:16px;font-weight:700;line-height:1.6}
+.pdp__facts .fact__note{margin:0;font-size:13px;color:var(--v-text)}
 .pdp__main{min-inline-size:0}
 /* The page index rides under the header for the whole main column. Each entry carries its section's marker colour, and the one on screen wears that section's wash. storefront.js sets --pdp-index-top to the header's height, or 0 while the phone header is away; 58px is the bar's own height. */
 .pdp__index{position:sticky;inset-block-start:var(--pdp-index-top,var(--hdr-h));z-index:20;margin-block-start:20px;padding:6px;border:1px solid var(--v-line);border-radius:16px;background:#fff;transition:inset-block-start 200ms ease,box-shadow 200ms ease}

@@ -101,7 +101,7 @@
           <dl class="checkout-totals"><div><dt>جمع محصولات</dt><dd>{{ quote.purchase.subtotal|price_html }}</dd></div>{% if quote.purchase.code %}<div><dt>تخفیف <bdi>{{ quote.purchase.code.code }}</bdi></dt><dd>{{ quote.purchase.discount|price_html }}</dd></div>{% endif %}</dl>
           <div class="cart-cta{% if purchase.lines|length > 2 %} cart-cta--bar{% endif %}"><div class="cart-summary__grand"><div class="cart-summary__label">مبلغ نهایی سفارش</div><div class="cart-summary__total cart-money">{{ quote.purchase.total|price_html }}</div></div>
           <button class="btn btn--primary" type="submit" name="action" value="checkout">ثبت سفارش</button></div>
-          {% include 'storefront/notice.html' with tone='info' css='small' body='در این مرحله چیزی پرداخت نمی‌کنید. پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید.' only %}
+          {% include 'storefront/notice.html' with tone='info' css='small' body='در این مرحله چیزی پرداخت نمی‌کنید. پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید. از ساعت '|add:support.hours_range|add:' تحویل می‌دهیم.' only %}
           {% for legal_page in legal_pages %}{% if legal_page.slug == 'terms' %}<p class="small"><a class="cart-back" href="{{ legal_page.get_absolute_url }}" target="_blank" rel="noopener">قوانین خرید</a></p>{% endif %}{% endfor %}
         {% endif %}
       </aside>{% endif %}

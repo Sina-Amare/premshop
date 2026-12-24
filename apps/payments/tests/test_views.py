@@ -8,6 +8,7 @@ from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
 from apps.cms.models import Page
 from apps.core import sms
+from apps.core.support import details
 from apps.orders import holiday
 from apps.orders.models import DiscountCode, Order
 from apps.orders.tests.test_input_clock import operator as operator
@@ -427,6 +428,7 @@ def test_checkout_explains_that_payment_is_not_taken_at_order_creation(client, b
     response = client.get(reverse("checkout"))
     assert "در این مرحله چیزی پرداخت نمی‌کنید." in response.content.decode()
     assert "۲۴ ساعت" in response.content.decode()
+    assert f"{details()['hours_range']} تحویل می‌دهیم." in response.content.decode()
 
 
 def test_a_placed_order_is_greeted_on_its_own_page(client, buyer, cart):

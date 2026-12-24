@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from django.http import HttpRequest
 
 from apps.catalog.models import Product
+from apps.core import support
 from apps.core.formatting import to_persian_digits
 
 # The CHECK product_delivery_hours_1_to_48 (ADR-0009, amended 2026-10-18).
@@ -27,7 +28,10 @@ from apps.core.formatting import to_persian_digits
 # edits one product is not a promise.
 DELIVERY_CAP_HOURS = 48
 # The FAQ's answer, so in its conversational register (docs/persian-voice.md, Register).
-DELIVERY_COMMITMENT = f"تا {to_persian_digits(DELIVERY_CAP_HOURS)} ساعت بعد از تأیید پرداخت، سفارشتون رو تحویل می‌دیم."
+DELIVERY_COMMITMENT = (
+    f"تا {to_persian_digits(DELIVERY_CAP_HOURS)} ساعت بعد از تأیید پرداخت، سفارشتون رو تحویل می‌دیم. "
+    f"تحویل‌ها {support.details()['hours']} انجام می‌شه."
+)
 
 
 @dataclass(frozen=True)

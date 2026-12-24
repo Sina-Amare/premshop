@@ -5,6 +5,7 @@ from django.test import Client
 
 from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
+from apps.core.support import details
 
 pytestmark = pytest.mark.django_db
 
@@ -265,6 +266,7 @@ def test_cart_summary_promises_the_longest_time_among_its_own_lines(client, plan
 
     assert slower.product.delivery_sentence == "تحویل تا ۳۰ ساعت"
     assert "تحویل تا ۳۰ ساعت" in help_text
+    assert f"{details()['hours_range']} تحویل می‌دهیم." in help_text
     assert "حداکثر ۴۸" not in help_text
     assert "تحویل تا ۱۲ ساعت" in page.content.decode()
 
