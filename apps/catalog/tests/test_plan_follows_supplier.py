@@ -528,6 +528,41 @@ def test_without_a_count_the_sale_goes_on_but_never_at_a_loss(
     assert order(plan).cost_snapshot == 2_030_000
 
 
+def test_an_offer_that_became_another_product_is_shown_to_the_operator(
+    suppliers: Suppliers, plan: Plan, panel: Client
+) -> None:
+    def waiting() -> Any:
+        return panel.get(
+            reverse("admin:catalog_product_supplier_watch"), {"filter": "waiting"}
+        ).context["plan_rows"]
+
+    (link,) = _link(plan, suppliers.says("main", 7, 5))
+    suppliers.says("main", 7, 5, name="ChatGPT Plus 1 month, new accounts")
+    assert not SupplierAlert.objects.exists() and not waiting(), "it is still the same product"
+    for _ in range(2):
+        suppliers.says("main", 7, 5, name="Canva Pro 1 month")
+    assert _now(plan) == (2_030_000, 5, "main"), "a new name stops no sale"
+    told = SupplierAlert.objects.get()
+    assert told.kind == SupplierAlert.Kind.VERIFICATION_INVALIDATED and told.silent
+    assert "Canva Pro 1 month" in told.body_html and "main" in told.body_html
+    assert told.acknowledged_at is None
+    (row,) = waiting()
+    said = "نام محصول شما در عنوانش نیست"
+    assert row["plan"] == plan and any(said in issue["text"] for issue in row["issues"])
+    page = panel.get(reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk]))
+    (step,) = page.context["decisions"]
+    assert said in step["text"] and step["href"] == f"#link-{link.pk}"
+    # The operator's word settles it, until the offer changes again.
+    supplier_watch.verify_plan_link(link.pk, user=None)
+    suppliers.says("main", 7, 5, name="Canva Pro 1 month")
+    told.refresh_from_db()
+    assert told.acknowledged_at is not None and not waiting()
+    assert SupplierAlert.objects.count() == 1
+    suppliers.says("main", 7, 5, name="Netflix 1 month")
+    supplier_watch.remove_plan_link(link.pk)
+    assert not SupplierAlert.objects.filter(acknowledged_at=None).exists()
+
+
 def test_a_price_nobody_can_count_is_told_and_later_moves_are_too(
     suppliers: Suppliers, plan: Plan
 ) -> None:

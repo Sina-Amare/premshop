@@ -197,6 +197,14 @@ def _why_not_used(ev: supplier_watch.LinkUsability) -> str:
     }
 
 
+def _renamed(plan: Plan, ev: supplier_watch.LinkUsability) -> str:
+    """Says of an offer that it may have become another product, or nothing."""
+    if not supplier_watch.may_be_another_product(ev.link, plan):
+        return ""
+    text = gettext("متن پیشنهاد %(supplier)s عوض شده و نام محصول شما در عنوانش نیست.")
+    return text % {"supplier": _isolated(ev.supplier.label)}
+
+
 def _no_cost_reason(supply: supplier_watch.PlanSupplySummary, usdt_rate: int | None) -> str:
     """Why the supplier in use gives no cost in toman, or nothing where it does."""
     ev = supply.current_eval
@@ -532,14 +540,16 @@ def _plan_problems(
 ) -> set[str]:
     """What of a linked plan waits for the operator, by the keys of `WATCH_PROBLEM_OPTIONS`.
 
-    A plan sold from a backup or an offer whose text has changed waits for nobody.
+    A plan sold from a backup waits for nobody, nor does an offer whose text has changed, as
+    long as it still names the product.
     """
     states = [supplier_watch.link_state(ev) for ev in supply.link_evals]
     ev = supply.current_eval
     found = {
         "stopped": supply.is_stopped,
         "below_cost": supply.supply_state == supplier_watch.STOPPED_FOR_LOSS,
-        "waiting": any(state.key == "unverified" for state in states),
+        "waiting": any(state.key == "unverified" for state in states)
+        or any(_renamed(plan, one) for one in supply.link_evals),
         "misfits": any(state.needs_another_offer for state in states),
         "supply": any(_waits_for_rate(one) for one in supply.link_evals)
         or ev is not None
@@ -566,6 +576,9 @@ def _plan_issues(
         state = supply.state_of(ev)
         if state.key == "unverified" or state.needs_another_offer or _waits_for_rate(ev):
             issues.append({"text": _why_not_used(ev), "tone": state.tone})
+    for ev in supply.link_evals:
+        if renamed := _renamed(supply.plan, ev):
+            issues.append({"text": renamed, "tone": "attention"})
     if supply.supply_state == supplier_watch.UNDECIDED:
         unclear = _undecided_eval(supply)
         if unclear is not first and unclear.fits:
@@ -1151,8 +1164,11 @@ def _plan_decisions(
     step: dict[str, Any]
     for card in cards:
         state = card["state"]
+        compare = {"label": gettext("مقایسه و تأیید"), "href": f"#link-{card['link'].pk}"}
+        if renamed := _renamed(plan, card["eval"]):
+            decisions.append({"text": renamed, "tone": "attention", **compare})
         if state.key == "unverified":
-            step = {"label": gettext("مقایسه و تأیید"), "href": f"#link-{card['link'].pk}"}
+            step = compare
         elif state.needs_another_offer:
             # Confirming is refused here, so the step leads to another offer.
             step = another

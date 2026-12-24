@@ -375,6 +375,16 @@ def compute_offer_fingerprint(item: SupplierItem) -> str:
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
 
+def may_be_another_product(link: PlanSupplierLink, plan: Plan) -> bool:
+    """Whether an offer has changed since the operator took it and does not name the product."""
+    item = link.supplier_item
+    return (
+        link.verified_at is not None
+        and link.verified_offer_fingerprint != compute_offer_fingerprint(item)
+        and plan_matching.names_differ(plan, item)
+    )
+
+
 def compute_promise_fingerprint(plan: Plan) -> str:
     """Hash what a plan promises that an offer is compared with (`compare_plan_and_offer`).
 
@@ -1711,7 +1721,61 @@ def evaluate_supplier_after_refresh(
 
     if plan_ids:
         created += _lock_and_settle_plans(plan_ids, now=finished, refresh_job=refresh_job)
+    if catalog_succeeded and serves_the_shop:
+        # After the settling: an alert holds the row of its plan, which comes after the products.
+        created += _tell_of_other_products(supplier, refresh_job=refresh_job, now=finished)
     return created
+
+
+def _tell_of_other_products(
+    supplier: SupplierSnapshot, *, refresh_job: SupplierRefreshJob | None, now: datetime
+) -> int:
+    """Suppliers use an offer's number again for something else. The sale goes on, as after any
+    change of its text (ADR-0035), and the operator is asked to look at it once."""
+    links = PlanSupplierLink.objects.filter(
+        supplier_item__supplier=supplier.pk,
+        supplier_item__is_active=True,
+        plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE],
+    ).select_related("plan__product", "supplier_item")
+    created = 0
+    for link in links.order_by("plan_id", "pk"):
+        plan, verified_at = link.plan, link.verified_at
+        if verified_at is None or not may_be_another_product(link, plan):
+            continue
+        title = f"پیشنهاد متصل به این پلن عوض شده است: {plan.product.name} · {plan.title}"
+        alert = _record_alert(
+            dedupe_key=f"link:{link.pk}:renamed:{int(verified_at.timestamp())}",
+            kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
+            severity=SupplierAlert.Severity.INFO,
+            silent=True,
+            supplier=supplier,
+            plan=plan,
+            link=link,
+            refresh_job=refresh_job,
+            title=title,
+            body_html=_format_alert_body(
+                headline=title,
+                lines=[
+                    f"تأمین‌کننده: {supplier.label}",
+                    f"نام پیشنهاد: {link.supplier_item.name}",
+                    "نام محصول شما در عنوانش نیست. شاید حالا محصول دیگری باشد.",
+                    "این تغییر فروش پلن را متوقف نمی‌کند. اگر پیشنهاد درست است، تأییدش کنید، "
+                    "وگرنه پیشنهاد دیگری انتخاب کنید.",
+                ],
+                panel_url=_plan_review_url(plan.pk),
+            ),
+            now=now,
+        )
+        created += alert is not None
+    return created
+
+
+def _put_link_alerts_away(link: PlanSupplierLink, *, now: datetime) -> None:
+    SupplierAlert.objects.filter(
+        link_id=link.pk,
+        kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
+        acknowledged_at__isnull=True,
+    ).update(acknowledged_at=now)
 
 
 def settle_after_rate_change() -> None:
@@ -1922,11 +1986,7 @@ def verify_plan_link(
     _confirm(link, user=user, note=note or "", now=now)
     _reset_price_baseline(link, now=now)
     link.save()
-    SupplierAlert.objects.filter(
-        link_id=link.pk,
-        kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
-        acknowledged_at__isnull=True,
-    ).update(acknowledged_at=now)
+    _put_link_alerts_away(link, now=now)
     _settle_plan(plan, state, links, now=now)
     return link
 
@@ -1971,6 +2031,7 @@ def remove_plan_link(link_id: int) -> None:
     now = timezone.now()
     link, plan, state, links = _lock_link(link_id)
     links.remove(link)
+    _put_link_alerts_away(link, now=now)
     link.delete()
     state.current_link = None
     if links:

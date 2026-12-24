@@ -9050,6 +9050,9 @@ msgstr "a loss of %(amount)s"
 msgid "%(supplier)s بیش از شش ساعت است جواب نمی‌دهد."
 msgstr "%(supplier)s has not answered for more than six hours."
 
+msgid "متن پیشنهاد %(supplier)s عوض شده و نام محصول شما در عنوانش نیست."
+msgstr "The text of %(supplier)s's offer has changed, and its title does not have your product's name."
+
 msgid "%(supplier)s موجودی ندارد."
 msgstr "%(supplier)s is out of stock."
 
