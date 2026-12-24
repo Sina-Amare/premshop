@@ -8,11 +8,11 @@
 
 It runs on the server with the system Python and its standard library alone, and
 drives deploy/compose.yaml through docker compose. A deploy tests nginx's files,
-backs up the database, migrates with the new image, switches web and worker to it
-and checks /healthz; when the check fails it switches back to the image that was
-running. Migrations
-only go forward and the previous image runs on the new schema, so going back never
-needs a down-migration, and nothing here runs one.
+backs up the database, migrates with the new image, checks that the encryption key
+reads what is stored, switches web and worker to the image and checks /healthz; when
+/healthz fails it switches back to the image that was running. Migrations only go
+forward and the previous image runs on the new schema, so going back never needs a
+down-migration, and nothing here runs one.
 """
 
 from __future__ import annotations
@@ -308,6 +308,13 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     say(f"database backed up to {backup(stack, image, options.backup_dir)}")
     stack.fetch_image(image, options.load)
     stack.manage(image, "migrate", "--noinput")
+    # Under another key /healthz stays green while no delivery opens and new values are
+    # written that the right key cannot read. A new shop has nothing encrypted yet.
+    if stack.manage(image, "verify_decrypt", "--allow-empty", check=False).returncode:
+        raise Failed(
+            "the encryption key does not read every stored value, so nothing was switched; "
+            "read what manage.py verify_decrypt printed above"
+        )
     if not stack.switch_or_return(image, current):
         return 1
     write_state(options.state_file, image, current)

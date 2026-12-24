@@ -195,7 +195,7 @@ def test_a_deploy_backs_up_fetches_migrates_switches_then_checks_health(paths):
     record(paths, OLD)
     docker = Docker(running=OLD)
     assert main(docker, paths, "deploy", NEW) == 0
-    assert docker.steps() == ["backup", "image", "migrate", "switch", "health"]
+    assert docker.steps() == ["backup", "image", "migrate", "decrypt", "switch", "health"]
     assert docker.running == NEW
     assert recorded(paths) == {"current": NEW, "previous": OLD}
     [backup] = paths["backups"].iterdir()
@@ -205,6 +205,9 @@ def test_a_deploy_backs_up_fetches_migrates_switches_then_checks_health(paths):
 def test_a_first_deploy_needs_no_previous_image(paths):
     docker = Docker()
     assert main(docker, paths, "deploy", NEW) == 0
+    # A new shop has nothing encrypted yet, which the check would refuse.
+    [check] = [args for args in docker.calls if "verify_decrypt" in args]
+    assert check[-2:] == ["verify_decrypt", "--allow-empty"]
     assert docker.running == NEW
     assert recorded(paths) == {"current": NEW, "previous": None}
 
@@ -213,7 +216,16 @@ def test_a_failed_health_check_returns_to_the_previous_image_and_fails(paths):
     record(paths, OLD)
     docker = Docker(running=OLD, broken={NEW})
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["backup", "image", "migrate", "switch", "health", "switch", "health"]
+    assert docker.steps() == [
+        "backup",
+        "image",
+        "migrate",
+        "decrypt",
+        "switch",
+        "health",
+        "switch",
+        "health",
+    ]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 
@@ -315,12 +327,24 @@ def test_a_failed_migration_stops_the_deploy_before_the_switch(paths):
     assert recorded(paths) == {"current": OLD, "previous": None}
 
 
+def test_a_key_that_does_not_read_the_stored_values_stops_the_deploy_before_the_switch(
+    paths, capsys
+):
+    record(paths, OLD)
+    docker = Docker(running=OLD, decrypts=False)
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert docker.steps() == ["backup", "image", "migrate", "decrypt"]
+    assert docker.running == OLD
+    assert recorded(paths) == {"current": OLD, "previous": None}
+    assert "verify_decrypt" in capsys.readouterr().out
+
+
 def test_a_switch_that_fails_returns_to_the_previous_image(paths):
     record(paths, OLD)
     docker = Docker(running=OLD)
     docker.unstartable = {NEW}
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["backup", "image", "migrate", "switch", "health"]
+    assert docker.steps() == ["backup", "image", "migrate", "decrypt", "switch", "health"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 
@@ -410,7 +434,16 @@ def test_the_return_to_the_previous_image_runs_no_nginx_test_that_could_stop_it(
     record(paths, OLD)
     docker = FullDisk(running=OLD, broken={NEW})
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["backup", "image", "migrate", "switch", "health", "switch", "health"]
+    assert docker.steps() == [
+        "backup",
+        "image",
+        "migrate",
+        "decrypt",
+        "switch",
+        "health",
+        "switch",
+        "health",
+    ]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 

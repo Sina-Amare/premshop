@@ -1,6 +1,6 @@
 # Deploy
 
-`scripts/deploy.py deploy` backs up the database, migrates with the new image, switches `web`, `worker` and `supplier-worker` behind nginx's maintenance page, waits for `/healthz`, and checks that each worker runs without restarts or tracebacks. On failure it returns to the prior image (stopping `supplier-worker` if the prior image predates it) and exits 1. Migrations only add, so rollbacks never down-migrate as long as each migration follows the rule below. CI rehearses this via `deploy/rehearse.sh`.
+`scripts/deploy.py deploy` backs up the database, migrates with the new image, checks that the encryption key reads the stored values, switches `web`, `worker` and `supplier-worker` behind nginx's maintenance page, waits for `/healthz`, and checks that each worker runs without restarts or tracebacks. On failure it returns to the prior image and exits 1. Migrations only add, so rollbacks never down-migrate as long as each migration follows the rule below. CI rehearses this via `deploy/rehearse.sh`.
 
 ## Once per server
 
@@ -26,21 +26,22 @@ A failed deploy and a rollback both run the previous image on the schema the new
 
 1. Take the hosting provider's snapshot of the server.
 2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>` with the full 40-character hash, the value `/healthz` reports. The image reaches the server as an archive, loaded with `--load`, or by a pull.
-3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. nginx reads `deploy/nginx/` from the checkout: the deploy tests those files with `nginx -t` before it backs up or migrates anything and reloads nginx after the switch, so a changed file takes effect with the deploy that brings it.
+3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. The deploy tests `deploy/nginx/` with `nginx -t` before anything else and reloads nginx after the switch, so a changed file takes effect with it.
 4. Run `python3 scripts/deploy.py deploy premshop:<commit>`, adding `--load <archive>` when the image came as a file.
 5. Read the lines it prints, each starting `deploy:`. A deploy that worked ends with `premshop:<commit> is running and healthy` and status 0, and names the backup it took.
 6. Copy that backup off the server.
 
 ## When it stops
 
-- **`another command holds`**: nothing changed. A deploy, rollback or restore is already running on this server, and only one runs at a time: wait for it to end.
+- **`another command holds`**: nothing changed. A deploy, rollback or restore is already running: wait for it to end.
 - **`changes the db or redis service`**: nothing changed. The compose file defines the database or Redis differently from the containers running, and a deploy never recreates either: see "Changing db or redis" below.
-- **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. Every backup is read whole by `pg_restore` before the deploy goes on. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.
-- **`nginx refuses the files in deploy/nginx/`**: nothing changed, and the old image still serves under nginx's old configuration: a deploy, a rollback and a restore test the files before anything else, and a switch back to the old image never tests them. nginx's error is printed above. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main` and deploy that commit.
+- **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.
+- **`nginx refuses the files in deploy/nginx/`**: nothing changed, and the old image still serves under nginx's old configuration. A rollback and a restore test the files too. nginx's error is printed above. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main` and deploy that commit.
 - **`stopped: ... migrate --noinput exited with 1`**: nothing switched, and the old image is still serving. The migration's error is printed above. A migration that failed part way leaves the tables it already added, which the old image ignores.
+- **`the encryption key does not read every stored value`**: nothing switched, and the old image is still serving. The lines above name the values. `Field encryption key <id> is missing`: put that key back in the environment file, after a rotation in `FIELD_ENCRYPTION_KEY_FALLBACKS`. `Cannot decrypt encrypted field`: a damaged value, to repair from a backup.
 - **`returning to premshop:<old>` then `back on premshop:<old>`**: the new image failed its health check and the site is back on the old one; the status is 1. The last `/healthz` answer, or the worker's state, is printed. Read the new image's logs before trying again.
 - **`is not healthy either`**: neither image answers, and visitors see the maintenance page. The cause is usually outside the image: the database, Redis or the environment file. Follow "When the return fails" in [rollback.md](rollback.md).
-- **Interrupted** (a closed terminal, a dropped connection): run the same deploy again. The state file changes only after a health check passes, so it still names the image that ran before, and `rollback` would go one release further back.
+- **Interrupted**: run the same deploy again. The state file changes only after a health check passes, so it still names the image that ran before, and `rollback` would go one release further back.
 
 ## Changing db or redis
 

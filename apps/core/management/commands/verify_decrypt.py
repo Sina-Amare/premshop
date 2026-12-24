@@ -1,7 +1,7 @@
 """Decrypt every stored encrypted value and report counts only (ADR-0007).
 
-A restore that cannot decrypt is a failed restore, so `scripts/deploy.py restore`
-runs this before the restored site opens.
+A site that cannot decrypt is a failed one, so `scripts/deploy.py` runs this before a
+restored site opens and before a deploy switches to the new image.
 """
 
 from typing import Any
