@@ -78,6 +78,22 @@ def _stale_delay(row: Notification) -> bool:
     return _superseded(event_id)
 
 
+def _outdated(row: Notification) -> bool:
+    """What the notice says is no longer true: the time a delay names, or the cancellation of an
+    unpaid order that a late payment has opened again."""
+    if row.template_name == Notification.Template.DELAY:
+        return _stale_delay(row)
+    return (
+        row.template_name == Notification.Template.CANCELLATION
+        and OrderItemEvent.objects.filter(
+            order_item__order_id=row.order_id,
+            pk__gt=_occurrence(row.dedupe_key),
+            from_status=OrderItem.Status.CANCELLED,
+            to_status=OrderItem.Status.QUEUED,
+        ).exists()
+    )
+
+
 def _drop(row: Notification) -> None:
     # Not an attempt: nothing was sent, and nothing should be sent again.
     row.status, row.next_attempt_at, row.last_error_class = "failed", None, "superseded"
@@ -512,7 +528,7 @@ def send_due_notifications() -> int:
             )
             if row is None:
                 return sent
-            if row.template_name == Notification.Template.DELAY and _stale_delay(row):
+            if _outdated(row):
                 _drop(row)
                 row.save()
                 continue
@@ -620,7 +636,7 @@ def send_due_telegram() -> int:
                 .values_list("telegram_id", flat=True)
                 .first()
             )
-            if row.template_name == Notification.Template.DELAY and _stale_delay(row):
+            if _outdated(row):
                 _drop(row)
                 row.save()
                 _finish_fallback(row, Notification.Status.FAILED, timezone.now())
