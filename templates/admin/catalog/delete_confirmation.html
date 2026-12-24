@@ -22,7 +22,7 @@ buttons with their own names. The full list of rows waits under a press.
       {% if blocked.url %}<a class="order-input-action order-input-primary" href="{{ blocked.url }}">{{ blocked.label }}</a>{% endif %}
       <a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت" %}</a>
     </p>
-    <details class="delete-page__all"><summary>{% translate "موارد وابسته" %}</summary><ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul></details>
+    <details class="delete-page__all"><summary>{% translate "موارد وابسته" %}</summary><ul class="delete-page__list">{% for item in protected %}{% ifchanged %}<li>{{ item }}</li>{% endifchanged %}{% endfor %}</ul></details>
   {% else %}
     <h2 id="delete-title">{% blocktranslate with name=object|panel_name kind=object_name|panel_noun %}{{ kind }} «{{ name }}» حذف شود؟{% endblocktranslate %}</h2>
     <ul class="delete-page__losses">{% for loss in losses %}<li>{{ loss }}</li>{% endfor %}</ul>

@@ -15,7 +15,7 @@
   {% elif protected %}
     <h2 id="delete-title">{% translate "موارد انتخاب‌شده حذف نشد" %}</h2>
     <p>{% translate "بعضی از انتخاب‌هایتان حذف نمی‌شود، چون موارد زیر به آن‌ها وصل است. تیک آن انتخاب‌ها را بردارید و برای بقیه دوباره حذف را بزنید." %}</p>
-    <ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul>
+    <ul class="delete-page__list">{% for item in protected %}{% ifchanged %}<li>{{ item }}</li>{% endifchanged %}{% endfor %}</ul>
     <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت به فهرست" %}</a></p>
   {% else %}
     <h2 id="delete-title">{% block delete_question %}{% blocktranslate with count=queryset|length|panel_count kind=opts.verbose_name %}{{ count }} {{ kind }} حذف شود؟{% endblocktranslate %}{% endblock %}</h2>
