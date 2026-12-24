@@ -34,6 +34,7 @@ class FakeConnection:
         {"status": 1, "message": "موفق", "data": {"messageIds": [86522023], "cost": 1.0}},
     )
     error: Exception | None = None
+    sock = None
 
     def __init__(self, host: str, timeout: float) -> None:
         self.host, self.timeout = host, timeout
@@ -49,7 +50,7 @@ class FakeConnection:
     def getresponse(self) -> SimpleNamespace:
         status, body = FakeConnection.reply
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
-        return SimpleNamespace(status=status, read=lambda: raw)
+        return SimpleNamespace(status=status, read=lambda limit: raw[:limit])
 
     def close(self) -> None:
         pass

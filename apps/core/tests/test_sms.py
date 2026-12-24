@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import socket
+import threading
+import time
+from http.client import HTTPConnection
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +23,7 @@ class FakeConnection:
     reply: tuple[int, object] = ACCEPTED
     error: Exception | None = None
     unreachable: Exception | None = None
+    sock = None  # the send's own limit never runs out against this one
 
     def __init__(self, host: str, timeout: float) -> None:
         self.host, self.timeout = host, timeout
@@ -34,7 +40,7 @@ class FakeConnection:
     def getresponse(self) -> SimpleNamespace:
         status, body = FakeConnection.reply
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
-        return SimpleNamespace(status=status, read=lambda: raw)
+        return SimpleNamespace(status=status, read=lambda limit: raw[:limit])
 
     def close(self) -> None:
         pass
@@ -133,6 +139,46 @@ def test_an_answer_lost_on_the_way_back_leaves_the_send_uncertain(smsir):
         sms.send_code(PHONE, CODE)
 
     assert lost.value.uncertain and not unreachable.value.uncertain
+
+
+@pytest.mark.parametrize("start", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n"])
+def test_an_answer_that_comes_byte_by_byte_ends_with_the_whole_calls_limit(
+    smsir, monkeypatch, start
+):
+    """A limit for each read never ends it, and the customer's page waited for minutes."""
+
+    def drip() -> None:
+        peer, _ = server.accept()
+        with peer, contextlib.suppress(OSError):
+            peer.recv(65536)
+            peer.sendall(start)
+            for _ in range(60):
+                peer.sendall(b"1")
+                time.sleep(0.1)
+
+    monkeypatch.setattr(sms, "TIMEOUT", 1)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        monkeypatch.setattr(
+            sms, "HTTPSConnection", lambda host, timeout: HTTPConnection("127.0.0.1", port, timeout)
+        )
+        threading.Thread(target=drip, daemon=True).start()
+        began = time.monotonic()
+        with pytest.raises(sms.SmsNotSent) as raised:
+            sms.send_code(PHONE, CODE)
+        took = time.monotonic() - began
+
+    assert took < 3, f"the page waited {took:.1f} s"
+    assert raised.value.uncertain
+
+
+def test_an_answer_of_any_size_is_read_only_so_far(smsir):
+    smsir.reply = (200, b" " * 1_000_000 + json.dumps(ACCEPTED[1]).encode())
+
+    with pytest.raises(sms.SmsNotSent) as raised:
+        sms.send_code(PHONE, CODE)
+
+    assert raised.value.uncertain
 
 
 def test_a_broken_connection_raises_without_its_text(smsir):
