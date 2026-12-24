@@ -74,8 +74,9 @@ def test_a_holiday_from_start_to_end_by_keyboard(
         check(holiday_page, "نزدیک‌ترین مهلت بعد از تعطیلی")
         press("پایان تعطیلی")
         press("تأیید و پایان تعطیلی")
-        check(holiday_page, "تعطیلی‌های گذشته")
-        expect(page.get_by_text("تعطیلات تمام شد و برگشتیم.", exact=False)).to_be_visible()
+        # The heading of the past holidays is on every step, so it does not say the page has changed.
+        check(holiday_page, "تعطیلات تمام شد و برگشتیم.")
+        expect(page.get_by_role("heading", name="تعطیلی‌های گذشته")).to_be_visible()
         page.screenshot(path=tmp_path / f"holiday-reopened-{width}.png")
         expect(page.locator(".holiday-past li")).to_have_count(1)
         expect(page.locator("[data-holiday-banner]")).to_have_count(0)
