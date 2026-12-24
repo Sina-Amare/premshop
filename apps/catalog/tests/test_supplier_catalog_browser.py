@@ -657,7 +657,7 @@ def test_multi_supplier_offers_and_changes_responsive(
         ]
         assert rows.nth(2).locator("[data-supplier-estimate]").count() == 0
         expect(rows.nth(1).locator(".offer__fact--limit")).to_have_text(
-            "Fetch failed" if lang == "en" else "خطای دریافت"
+            "Fetch failed" if lang == "en" else "به‌روز نشد"
         )
         overflow_offers = page.evaluate(
             "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -1165,7 +1165,7 @@ def test_long_batch_progress_survives_20_minutes_completes_with_unrelated_jobs_a
 
         banner = page.locator("[data-supplier-job-banner]")
         expect(banner).to_have_attribute("data-tone", "attention")
-        expect(banner).to_contain_text("به‌روزرسانی خودکار این صفحه متوقف شد")
+        expect(banner).to_contain_text("صفحه را دوباره باز کنید تا وضعیت جدید را ببینید")
         expect(retry_btn).to_be_visible()
 
         SupplierRefreshJob.objects.filter(pk=job_b.pk).update(
@@ -1547,7 +1547,7 @@ def test_directory_needs_review_and_single_supplier_retry_preserves_state(
     rl_card = page.locator('[data-dir-row][data-supplier-key="sup_rl"]')
     expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
     expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text(
-        "تعداد درخواست‌ها را محدود"
+        "می‌توانید دوباره امتحان کنید"
     )
 
     drop_card = page.locator('[data-dir-row][data-supplier-key="sup_drop"]')
@@ -2017,19 +2017,21 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
         rl_card = page.locator('[data-dir-row][data-supplier-key="rl_shop"]')
         expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_disabled()
         expect(rl_card.locator("[data-supplier-next-hint]")).to_contain_text(
-            "تعداد درخواست‌ها را محدود"
+            "می‌توانید دوباره امتحان کنید"
         )
         page.clock.run_for(3_000)
         expect(rl_card.locator("[data-supplier-retry-btn]")).to_be_enabled()
         expect(rl_card.locator("[data-supplier-next-hint]")).not_to_contain_text(
-            "تعداد درخواست‌ها را محدود"
+            "می‌توانید دوباره امتحان کنید"
         )
         expect(rl_card.locator("[data-supplier-error-text]")).to_be_hidden()
 
         # 2. Idle page starts retry on wallet_shop, then 3 status polls fail -> recovery control appears.
         w_card = page.locator('[data-dir-row][data-supplier-key="wallet_shop"]')
         expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("$10.00")
-        expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("آخرین بررسی ناموفق")
+        expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text(
+            "به‌روز نشد، موجودی قبلی"
+        )
         expect(page.locator("[data-overview-wallet-total]")).to_have_text("$10.00")
 
         w_card.locator("[data-supplier-retry-btn]").click()
@@ -2069,7 +2071,7 @@ def test_idle_page_poll_recovery_refreshes_wallet_diffs_and_clears_rate_limit(
         # Wallet balance, cleared wallet error, wallet total KPI, and diff chips are all refreshed.
         expect(w_card.locator("[data-supplier-wallet-cell]")).to_contain_text("$88.25")
         expect(w_card.locator("[data-supplier-wallet-cell]")).not_to_contain_text(
-            "آخرین بررسی ناموفق"
+            "به‌روز نشد، موجودی قبلی"
         )
         expect(page.locator("[data-overview-wallet-total]")).to_have_text("$88.25")
         expect(w_card.locator("[data-supplier-diff-chips]")).to_be_visible()

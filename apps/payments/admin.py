@@ -90,7 +90,8 @@ class PaymentOrderAdmin(OrderAdmin):
             self.message_user(
                 request,
                 _(
-                    "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. تراکنش را در حساب بانکی بررسی کنید."
+                    "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. در گردش "
+                    "حساب بانکی ببینید پول هر دو سفارش آمده است یا نه."
                 ),
                 messages.WARNING,
             )
@@ -279,7 +280,7 @@ class PaymentOrderAdmin(OrderAdmin):
             {
                 **self.admin_site.each_context(request),
                 "opts": self.opts,
-                "title": _("تطبیق یک روز با حساب بانکی"),
+                "title": _("مقایسه‌ی یک روز با حساب بانکی"),
                 "form": form,
                 # An order opened from this day leads back to this day.
                 "here": page_address(request),
@@ -354,8 +355,8 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
 
     list_filter = ("status", "method")
     empty_text = _(
-        "پرداخت هر سفارش با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از درگاه را از صفحه‌ی"
-        " همان سفارش ثبت کنید."
+        "همه‌ی پرداخت‌ها با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از "
+        "درگاه را در صفحه‌ی همان سفارش ثبت کنید."
     )
     search_fields = ("bank_ref",)
     search_help_text = _("شماره‌ی پیگیری، سفارش یا مبلغ")

@@ -119,7 +119,7 @@ def _rate_job(supply: dict[str, Any]) -> Job | None:
         note = gettext("آخرین ثبت: %(when)s") % {"when": panel_moment(saved_at)}
     else:
         text = gettext("نرخ تتر ثبت نشده است")
-        note = gettext("قیمت تأمین پلن‌ها بدون آن حساب نمی‌شود")
+        note = gettext("بدون آن، قیمت تأمین پلن‌ها حساب نمی‌شود")
     return Job(
         key="rate",
         count=None,
@@ -138,8 +138,8 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
             "stopped",
             supply["stopped"],
             ngettext(
-                "پلن تأمین نمی‌شود یا ضرر می‌دهد و فروشش متوقف است",
-                "پلن تأمین نمی‌شود یا ضرر می‌دهد و فروشش متوقف است",
+                "پلن به‌خاطر ضرر یا تمام شدن موجودی فروخته نمی‌شود",
+                "پلن به‌خاطر ضرر یا تمام شدن موجودی فروخته نمی‌شود",
                 supply["stopped"],
             ),
             gettext("بررسی"),
@@ -174,8 +174,8 @@ def _supply_jobs(supply: dict[str, Any]) -> list[Job]:
             "waiting",
             supply["waiting"],
             ngettext(
-                "پلن پیشنهادی دارد که منتظر تأیید شماست",
-                "پلن پیشنهادی دارد که منتظر تأیید شماست",
+                "پلن با پیشنهادی که باید تأییدش کنید",
+                "پلن با پیشنهادی که باید تأییدش کنید",
                 supply["waiting"],
             ),
             gettext("مقایسه و تأیید"),
@@ -484,7 +484,7 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             orders and user.has_perms(["payments.view_payment", "payments.view_refund"]),
             True,
             "reconciliation",
-            _("تطبیق پرداخت‌های یک روز با حساب بانکی"),
+            _("مقایسه‌ی پرداخت‌های یک روز با حساب بانکی"),
             reverse("admin:orders_order_reconciliation"),
             reverse("admin:orders_order_report"),
         ),

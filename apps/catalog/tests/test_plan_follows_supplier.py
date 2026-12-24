@@ -193,7 +193,7 @@ def test_the_next_supplier_takes_over_with_its_own_cost_and_gives_way_again(
     assert _now(plan) == (2_610_000, 4, "spare")
     assert _state(plan) == supplier_watch.FROM_A_BACKUP
     alert = SupplierAlert.objects.get()
-    assert alert.silent and alert.title.startswith("تأمین از جایگزین")
+    assert alert.silent and alert.title.startswith("رفتن به تأمین‌کننده‌ی جایگزین")
     assert order(plan).cost_snapshot == 2_610_000, "an order keeps the cost it was sold at"
 
     suppliers.says("main", 7, 3)
@@ -326,9 +326,9 @@ def test_a_stock_larger_than_the_column_is_cut_to_what_it_holds(
 @pytest.mark.parametrize(
     ("last", "is_loud", "says"),
     [
-        (0, True, "فروش این پلن متوقف می‌ماند"),
+        (0, True, "فروش این پلن متوقف است"),
         (2, False, "فقط ۲ عدد دیگر از این پلن فروخته می‌شود"),
-        (None, False, "موجودی این پلن در سایت همان می‌ماند که بود"),
+        (None, False, "موجودی این پلن در سایت عوض نمی‌شود"),
     ],
 )
 def test_an_unclear_stock_says_what_becomes_of_the_sale(
@@ -343,7 +343,7 @@ def test_an_unclear_stock_says_what_becomes_of_the_sale(
     assert says in told.body_html
     assert (told.severity == SupplierAlert.Severity.URGENT, not told.silent) == (is_loud, is_loud)
     sentence, _tone = supplier_watch_admin.outcome(plan.pk)
-    assert ("متوقف می‌ماند" in sentence) == (last == 0)
+    assert ("فعلاً فروش پلن متوقف است" in sentence) == (last == 0)
 
 
 def test_without_a_count_the_sale_goes_on_but_never_at_a_loss(
@@ -372,7 +372,7 @@ def test_a_price_nobody_can_count_is_told_and_later_moves_are_too(
     suppliers.says("main", 0, 5)
     assert _now(plan) == (1_450_000, 5, "main"), "a zero is a mistake in a list, not a gift"
     uncounted = SupplierAlert.objects.get()
-    assert uncounted.title.startswith("قیمت تأمین حساب نمی‌شود") and not uncounted.silent
+    assert uncounted.title.startswith("قیمت تأمین معلوم نیست") and not uncounted.silent
     suppliers.says("main", 5, 5)
     uncounted.refresh_from_db()
     assert uncounted.acknowledged_at is not None, "the price is there again"
@@ -429,10 +429,10 @@ def test_a_sale_that_stands_still_is_not_said_to_have_stopped_again(
         for alert in SupplierAlert.objects.order_by("pk")
     ]
     assert told == [
-        ("فروش متوقف شد، تأمین‌کننده موجودی ندارد", False),
+        ("فروش متوقف شد، چون هیچ تأمین‌کننده‌ای موجودی ندارد", False),
         # The operator can do something about a price, and nothing about an empty stock.
-        ("فروش همچنان متوقف است، قیمت تأمین بیشتر است", False),
-        ("فروش همچنان متوقف است، تأمین‌کننده موجودی ندارد", True),
+        ("فروش همچنان متوقف است، چون ضرر می‌دهد", False),
+        ("فروش همچنان متوقف است، چون هیچ تأمین‌کننده‌ای موجودی ندارد", True),
     ]
 
 
@@ -494,7 +494,7 @@ def test_an_offer_whose_price_cannot_be_counted_is_the_last_resort(
     suppliers.says("spare", 9, 0)
     assert _now(plan) == (2_610_000, 5, "main"), "a sale is not stopped for it"
     told = SupplierAlert.objects.latest("pk")
-    assert "سود یا ضرر هر فروش معلوم نیست" in told.body_html
+    assert "سود هر فروش معلوم نیست" in told.body_html
     assert not told.silent and told.acknowledged_at is None
 
 
@@ -883,7 +883,7 @@ def test_removing_a_supplier_starts_no_stopped_sale_unseen(
         url = reverse("admin:catalog_product_supplier_watch_link_remove", args=[link.pk])
         return str([*panel.post(url, follow=True).context["messages"]][-1])
 
-    assert "تا تأییدش نکنید، فروش پلن متوقف می‌ماند" in remove(main)
+    assert "تأییدش کنید تا این پلن دوباره فروخته شود" in remove(main)
     assert _now(plan) == (4_060_000, 0, "")
     # With nobody left the plan is the operator's own again, and they read what that means.
     told = remove(spare)
@@ -951,7 +951,7 @@ def test_the_program_does_all_of_it_every_minute_by_itself(
     a_minute_passes()
     assert _now(plan)[1] == 0
     moved, stopped = told
-    assert "تأمین از جایگزین" in moved and "فروش متوقف شد" in stopped
+    assert "رفتن به تأمین‌کننده‌ی جایگزین" in moved and "فروش متوقف شد" in stopped
 
 
 def test_a_message_that_is_no_longer_so_is_not_sent_late(
@@ -1030,18 +1030,16 @@ def test_a_new_rate_says_which_sales_it_stopped_and_started(
 ) -> None:
     _link(plan, suppliers.says("main", 7, 5))
     told, _ = _save_rates(panel, usdt_rate="600000", confirmed_usdt_rate="600000")
-    assert (
-        "قیمت تأمین ۱ پلن از قیمت فروششان بالاتر رفت" in told[-1] and "?filter=stopped" in told[-1]
-    )
+    assert "۱ پلن ضرر می‌دهد و فروششان متوقف شد" in told[-1] and "?filter=stopped" in told[-1]
     assert (_now(plan)[:2], _state(plan)) == ((4_200_000, 0), supplier_watch.STOPPED_FOR_LOSS)
     told, _ = _save_rates(panel, usdt_rate="300000", confirmed_usdt_rate="300000")
-    assert "فروش ۱ پلن که متوقف شده بود" in told[-1]
+    assert "فروش ۱ پلن دوباره شروع شد" in told[-1]
     assert _now(plan) == (2_100_000, 5, "main")
     # The same rate again only says that it was saved.
     assert len(_save_rates(panel, usdt_rate="300000")[0]) == 1
     # Without a rate the last cost stays, and the page says so.
     told, _ = _save_rates(panel, usdt_rate="")
-    assert "قیمت تأمین پلن‌ها عوض نمی‌شود" in told[0]
+    assert "نرخ جدید را ثبت کنید تا قیمت تأمین پلن‌ها دوباره به‌روز شود" in told[0]
     assert _now(plan)[:2] == (2_100_000, 5)
 
 

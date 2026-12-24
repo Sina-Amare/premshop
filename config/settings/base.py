@@ -802,7 +802,7 @@ UNFOLD = {
                     },
                     {
                         # A customer's support identifier in, their order out.
-                        "title": _("جستجوی شناسه‌ی پشتیبانی"),
+                        "title": _("جستجو با شناسه‌ی پشتیبانی"),
                         "icon": "person_search",
                         "link": reverse_lazy("admin:orders_order_support_lookup"),
                         "about": _(
@@ -816,7 +816,7 @@ UNFOLD = {
                         "title": _("بررسی نظرها"),
                         "icon": "rate_review",
                         "link": reverse_lazy("admin:orders_review_changelist"),
-                        "about": _("تا نظر خریدار را منتشر نکنید، در صفحه‌ی محصول دیده نمی‌شود."),
+                        "about": _("نظر خریدارها را می‌خوانید و منتشر یا پنهان می‌کنید."),
                         "permission": lambda request: request.user.has_perm("orders.view_review"),
                     },
                     # Customers are looked up while an order is handled, so they are here and not
@@ -906,7 +906,8 @@ UNFOLD = {
                         "icon": "price_check",
                         "link": reverse_lazy("admin:catalog_product_supplier_watch"),
                         "about": _(
-                            "می‌بینید تأمین‌کننده‌ی هر پلن موجودی دارد یا نه و فروش آن با قیمت امروز چقدر سود دارد."
+                            "موجودی تأمین‌کننده‌ی هر پلن و سود فروش آن با قیمت امروز را "
+                            "می‌بینید."
                         ),
                         "active": _in_section("admin:catalog_product_supplier_watch"),
                         "permission": _is_owner,
@@ -924,7 +925,8 @@ UNFOLD = {
                         "icon": "history",
                         "link": reverse_lazy("admin:catalog_product_supplier_changes"),
                         "about": _(
-                            "می‌بینید قیمت یا موجودی کدام پیشنهادها عوض شده و چه پیشنهادی اضافه یا حذف شده است."
+                            "تغییر قیمت و موجودی پیشنهادها و پیشنهادهای جدید یا حذف‌شده "
+                            "را می‌بینید."
                         ),
                         "active": _in_section("admin:catalog_product_supplier_changes"),
                         "permission": _is_owner,
@@ -956,7 +958,8 @@ UNFOLD = {
                         "icon": "pause_circle",
                         "link": reverse_lazy("admin:orders_order_holiday"),
                         "about": _(
-                            "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را اینجا متوقف می‌کنید. تا «پایان تعطیلی» را نزنید، فروش باز نمی‌شود."
+                            "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را اینجا می‌بندید. "
+                            "برای باز کردنش، «پایان تعطیلی» را بزنید."
                         ),
                         "permission": lambda request: request.user.has_perm(
                             "orders.change_holiday"
@@ -992,7 +995,7 @@ UNFOLD = {
                         "icon": "cell_tower",
                         "link": reverse_lazy("admin:notifications_messaging_status"),
                         "about": _(
-                            "می‌بینید ایمیل، پیامک و کارهای خودکار فروشگاه درست کار می‌کند یا نه."
+                            "ببینید ایمیل، پیامک و کارهای خودکار فروشگاه درست کار می‌کند یا نه."
                         ),
                         "permission": lambda request: request.user.has_perm("core.view_mailattempt")
                         or request.user.has_perm("core.view_smsattempt")
@@ -1016,7 +1019,7 @@ UNFOLD = {
                         ),
                     },
                     {
-                        "title": _("سابقه‌ی ارسال ایمیل‌ها"),
+                        "title": _("تاریخچه‌ی ارسال ایمیل‌ها"),
                         "icon": "mail",
                         "link": reverse_lazy("admin:core_mailattempt_changelist"),
                         "about": _(
@@ -1027,7 +1030,7 @@ UNFOLD = {
                         ),
                     },
                     {
-                        "title": _("سابقه‌ی ارسال پیامک‌ها"),
+                        "title": _("تاریخچه‌ی ارسال پیامک‌ها"),
                         "icon": "sms",
                         "link": reverse_lazy("admin:core_smsattempt_changelist"),
                         "about": _(

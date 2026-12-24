@@ -46,7 +46,7 @@ def test_a_helper_still_moves_a_customer_to_a_new_number(client, helper):
 def test_the_number_says_who_is_signed_out_when_it_changes(client):
     """Only the mark of an account without a password is made anew (save_model), so a lost phone
     stays signed in to the account of whoever has one."""
-    signed_out = "مشتری از همه‌ی دستگاه‌ها خارج می‌شود"
+    signed_out = "مشتری از همه‌ی دستگاه‌هایش خارج می‌شود"
     owner = User.objects.create_superuser("owner@example.test", "pw", phone="09125556677")
     customer = User.objects.create_user(phone="09121112233")
     client.force_login(owner, backend=PASSWORD_BACKEND)
@@ -130,7 +130,7 @@ def test_a_refused_bulk_delete_names_only_the_accounts_that_stay(admin_client):
     listed = page.content.decode().split('class="delete-page__list"', 1)[1].split("</ul>", 1)[0]
     assert change_url(buyer) in listed and str(order) in listed
     assert change_url(stranger) not in listed
-    assert "این‌ها را از انتخاب بردارید و بقیه را دوباره حذف کنید." in page.content.decode()
+    assert "تیک این‌ها را بردارید و برای بقیه دوباره حذف را بزنید." in page.content.decode()
 
 
 def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_user):

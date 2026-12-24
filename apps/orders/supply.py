@@ -145,8 +145,8 @@ def short_since_released(items: Sequence[OrderItem]) -> list[str]:
         left = _stock_left(item.plan)
         if left is not None and left < units[item.plan_id]:
             text = gettext(
-                "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر تأمین نمی‌شود، باید لغو و"
-                " بازپرداخت شود."
+                "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر "
+                "نمی‌توانید تهیه‌اش کنید، خرید را لغو کنید و پول مشتری را برگردانید."
             )
             notes.append(text % _ordered_as(item))
     return notes
@@ -183,7 +183,7 @@ def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
         covered = max(paid, (state.accepted_cost if state else None) or 0)
         values = _ordered_as(units[0])
         if supply.supply_state == supplier_watch.OUT_OF_STOCK:
-            text = gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را موجود ندارد.")
+            text = gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را ندارد.")
         elif supply.is_decided and supply.cost is not None and supply.cost > covered:
             text = gettext(
                 "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت"

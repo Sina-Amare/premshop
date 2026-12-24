@@ -408,7 +408,7 @@ def _unfilled(action: str, typed: dict[str, str]) -> dict[str, Any]:
     if action == "delay" and not (
         re.fullmatch(r"[0-9]{1,3}", hours) and 1 <= int(hours) <= MAX_DELAY_HOURS
     ):
-        wrong["hours"] = _("برای تمدید مهلت، عددی از ۱ تا ۷۲ ساعت وارد کنید.")
+        wrong["hours"] = _("تأخیر را به ساعت بنویسید، از ۱ تا ۷۲.")
     if not typed["note"].strip():
         wrong["note"] = _NOTE_MISSING[action]
     return wrong
@@ -427,7 +427,7 @@ class DeliveryForm(forms.Form):
         gregorian=False,
         label=_("پایان اشتراک"),
         required=False,
-        help_text=_("اگر خالی بماند، پایان ندارد."),
+        help_text=_("اگر پایان ندارد، خالی بگذارید."),
     )
     actual_cost = forms.DecimalField(
         label=_("قیمت تأمین واقعی (تومان)"),
@@ -639,7 +639,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         context: dict[str, Any] = {
             **self.admin_site.each_context(request),
             "opts": self.opts,
-            "title": _("جستجوی شناسه‌ی پشتیبانی"),
+            "title": _("جستجو با شناسه‌ی پشتیبانی"),
             "outcome": outcome,
         }
         if order is not None:
@@ -838,7 +838,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 **self._ways(request, order.pk),
                 "opts": self.opts,
                 "order": order,
-                "title": _("تطبیق شناسه‌ی پشتیبانی"),
+                "title": _("بررسی شناسه‌ی پشتیبانی"),
                 "matched": matched,
             },
             status=503 if matched is None else 200,
@@ -871,9 +871,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 expected = int(request.POST.get("expected_event_id", ""))
             except ValueError:
                 raise ValidationError(
-                    _(
-                        "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید."
-                    )
+                    _("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید.")
                 ) from None
             service(
                 order_id=order_id,
@@ -898,7 +896,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         self.message_user(
             request,
             (
-                _("درخواست اطلاعات ثبت شد و مهلت تحویل تا رسیدن اطلاعات متوقف است.")
+                _("درخواست اطلاعات ثبت شد. وقتی اطلاعات برسد، مهلت تحویل ادامه پیدا می‌کند.")
                 if action == "request"
                 else _("دریافت اطلاعات ثبت شد. محصول در صف تحویل است.")
             ),
@@ -947,9 +945,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 expected = int(request.POST.get("expected_event_id", ""))
             except ValueError:
                 raise ValidationError(
-                    _(
-                        "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید."
-                    )
+                    _("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید.")
                 ) from None
             if action == "delay":
                 changes["hours"] = int(to_latin_digits(typed["hours"]))
@@ -1085,14 +1081,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if request.method == "POST" and form.is_valid():
             content = form.cleaned_data["content"]
             if step == "preview" and not can_deliver:
-                error = str(_("در وضعیت فعلی نمی‌توانید اطلاعات تحویل را ثبت کنید."))
+                error = str(_("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."))
             elif step == "preview" and form.cleaned_data["expected_event_id"] != event_id:
                 # A preview of a page the item has moved past would only be refused at confirm.
-                error = str(
-                    _(
-                        "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید."
-                    )
-                )
+                error = str(_("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
             elif step == "preview":
                 preview = content
             elif step == "confirm":
@@ -1861,8 +1853,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
         if by_name or looks_like_one:
             results.append(
                 PanelSearchResult(
-                    title=str(_("جستجوی شناسه‌ی پشتیبانی")),
-                    description=str(_("باز کردن فرم امن بررسی شناسه‌ی پشتیبانی")),
+                    title=str(_("جستجو با شناسه‌ی پشتیبانی")),
+                    description=str(_("پیدا کردن سفارش از روی شناسه‌ای که مشتری فرستاده است")),
                     link=reverse("admin:orders_order_support_lookup"),
                     icon="person_search",
                     is_private=False,

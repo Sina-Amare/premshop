@@ -154,7 +154,7 @@ def test_a_repeated_bank_reference_is_named_once_with_every_order_it_belongs_to(
 
     client.force_login(operator)
     body = client.get(reverse("admin:orders_order_reconciliation")).content.decode()
-    assert body.count("تراکنش آن را در حساب بانکی بررسی کنید.") == 1
+    assert body.count("در گردش حساب بانکی ببینید پول همه‌ی آن سفارش‌ها آمده است یا نه.") == 1
     warning = body.split('class="order-reference-warning"', 1)[1].split("</ul>", 1)[0]
     for order in orders:
         assert reverse("admin:orders_order_change", args=[order.pk]) in warning
@@ -172,7 +172,7 @@ def test_a_repeated_bank_reference_is_named_once_with_every_order_it_belongs_to(
     ("name", "query", "place"),
     [
         ("payments_payment_changelist", "?q=BANK-77&status__exact=verified", "پرداخت‌ها"),
-        ("orders_order_reconciliation", "?day=today", "تطبیق یک روز با حساب بانکی"),
+        ("orders_order_reconciliation", "?day=today", "مقایسه‌ی یک روز با حساب بانکی"),
         ("orders_order_report", "?range=today", "گزارش سفارش‌ها"),
     ],
 )

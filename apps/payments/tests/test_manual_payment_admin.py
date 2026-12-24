@@ -176,7 +176,7 @@ def test_the_payment_page_of_an_expired_order_says_what_has_changed_since(
     Plan.objects.filter(pk=plan.pk).update(stock_quantity=1)
     plan.refresh_from_db()
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
-    reopens, newer_order = "این سفارش با پایان مهلت پرداخت لغو شده است.", "این مشتری بعداً"
+    reopens, newer_order = "این سفارش به‌موقع پرداخت نشد و لغو شد", "این مشتری بعداً"
     # It holds the last unit itself, so nothing is short.
     body = client.get(url(order)).content.decode()
     assert reopens not in body and SHORT not in body

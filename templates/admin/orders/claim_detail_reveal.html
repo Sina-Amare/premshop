@@ -5,7 +5,7 @@
   {% if detail %}
     <p class="delivery-card order-customer" data-revealed-claim-detail>{{ detail|linebreaksbr }}</p>
   {% else %}
-    <p>{% translate "توضیحی ثبت نشده یا پس از مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
+    <p>{% translate "توضیحی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
   {% endif %}
   {% if deliver_href %}<div class="order-actions"><a class="order-input-action order-input-primary" href="{{ deliver_href }}">{% translate "ادامه‌ی رسیدگی" %}</a></div>{% endif %}
 </section>

@@ -487,15 +487,15 @@ def test_a_new_product_opens_on_its_own_page_and_says_what_is_left(
     assert "اضافه شد." in said[0]
     left = len(made.publish_findings())
     assert bool(left) is missing
-    assert ("مورد مانده است" in said[0]) is missing
+    assert ("مورد دیگر را کامل کنید" in said[0]) is missing
     if missing:
-        assert f"{to_persian_digits(left)} مورد مانده است" in said[0]
+        assert f"{to_persian_digits(left)} مورد دیگر را کامل کنید" in said[0]
 
 
 @pytest.mark.parametrize(
     ("typed", "said"),
     [
-        ({"stock_quantity": ["-3"]}, "عدد منفی پذیرفته نیست."),
+        ({"stock_quantity": ["-3"]}, "موجودی نمی‌تواند منفی باشد."),
         ({"sale_price": ["0"]}, "قیمت فروش باید بیشتر از صفر باشد."),
         ({"sale_price": ["1" * 16]}, "عدد خیلی بزرگ است."),
         ({"cost_price": ["10.5"]}, "عدد را بدون اعشار بنویسید."),
@@ -1219,7 +1219,7 @@ def test_the_delete_confirmation_reads_as_persian(client, operator, catalogue):
     # What goes with the product, in the shop's words and in Persian digits.
     assert "حذف شود؟" in body
     assert "۱ پلن با قیمت و تخفیف آن حذف می‌شود." in body
-    assert "حذف برگشت‌پذیر نیست." in body
+    assert "حذف برگشت ندارد." in body
 
 
 def test_deleting_a_product_lists_no_category_link_rows(client, operator, catalogue):
@@ -1487,8 +1487,8 @@ def test_the_form_refuses_to_publish_without_usage_notes(client, operator, catal
 
     assert response.status_code == 200, "a product with no usage notes was published"
     body = response.content.decode()
-    assert "نکات استفاده نوشته نشده است." in errors_under(body, "usage_notes")
-    assert "تا موارد مشخص‌شده کامل نشود، محصول منتشر نمی‌شود" in errors_under(body, "status")
+    assert "نکات استفاده را بنویسید." in errors_under(body, "usage_notes")
+    assert "محصول منتشر نشد، چون هنوز کامل نیست." in errors_under(body, "status")
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
     # The form holds the refused «فعال»; the page it links to is still a preview.
@@ -1520,7 +1520,7 @@ def test_the_form_refuses_to_publish_with_no_plan_on_sale(client, operator, cata
 
     assert response.status_code == 200
     group = response.content.decode().split('id="plans-group"', 1)[1]
-    assert "برای انتشار، حداقل یک پلن «در حال فروش» لازم است." in group
+    assert "برای انتشار، حداقل یک پلن باید «در حال فروش» باشد." in group
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
 
@@ -1625,7 +1625,7 @@ def test_no_plan_on_sale_stops_an_operator_who_may_not_change_the_plans(
     response = client.post(change_url(draft), data)
 
     assert response.status_code == 200, "a product with nothing to buy was published"
-    assert reasons_on(response) == ["برای انتشار، حداقل یک پلن «در حال فروش» لازم است."]
+    assert reasons_on(response) == ["برای انتشار، حداقل یک پلن باید «در حال فروش» باشد."]
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
 
@@ -1706,8 +1706,8 @@ def test_a_row_added_in_another_tab_is_asked_before_the_product_goes_live(
     assert product.status == status
     body = refused.content.decode()
     section = body.split(f'id="{group}-group"', 1)[1].split("</fieldset>", 1)[0]
-    assert "۱ ردیف ناقص از زمان باز کردن فرم" in section and said in section
-    assert f"محصول را با وضعیت «{label}» ذخیره کنید و صفحه‌اش را دوباره باز کنید" in section
+    assert "۱ ردیف ناقص جدید به این محصول اضافه شده" in section and said in section
+    assert f"با وضعیت «{label}» ذخیره کنید، بعد صفحه را دوباره باز کنید" in section
     page = FormFields.read(body, "product_form")
     page["status"] = [status]
     assert client.post(url, page).status_code == 302
@@ -1732,9 +1732,9 @@ def test_two_rows_added_in_another_tab_are_not_spoken_of_as_one(client, operator
     refused = client.post(change_url(draft), page | {"status": ["active"]})
 
     assert refused.status_code == 200
-    [said] = [reason for reason in reasons_on(refused) if "از زمان باز کردن فرم" in reason]
-    assert said.startswith("۲ ردیف ناقص ")
-    assert said.endswith("صفحه‌اش را دوباره باز کنید تا موارد ناقص را کامل کنید.")
+    [said] = [reason for reason in reasons_on(refused) if "ردیف ناقص جدید" in reason]
+    assert said.startswith("۲ ردیف ناقص جدید ")
+    assert said.endswith("بعد صفحه را دوباره باز کنید و آن ردیف‌ها را کامل کنید.")
 
 
 def test_a_ready_plan_added_in_another_tab_is_a_plan_on_sale(client, operator, catalogue):
@@ -1794,7 +1794,10 @@ def test_two_before_buying_sections_in_one_save_are_refused(client, operator, ca
     response = client.post(change_url(draft), data)
 
     assert response.status_code == 200
-    assert "هر محصول حداکثر یک بخش «پیش از خرید» دارد." in response.content.decode()
+    assert (
+        "هر محصول فقط یک بخش «پیش از خرید» دارد. بخش اضافه را حذف کنید."
+        in response.content.decode()
+    )
     assert not draft.sections.exists()
 
 
@@ -1851,7 +1854,7 @@ def test_each_reason_a_bulk_publish_gives_is_a_line_of_its_own(client, operator,
     assert headline == "«\u2068draft\u2069» منتشر نشد.", error
     reasons = re.findall(r"<li>(.*?)</li>", rest)
     assert "معرفی کوتاه محصول را بنویسید." in reasons
-    assert any(r.startswith("نکات استفاده نوشته نشده است.") for r in reasons), reasons
+    assert any(r.startswith("نکات استفاده را بنویسید.") for r in reasons), reasons
     assert "&lt;li&gt;" not in response.content.decode()
 
 
@@ -1872,7 +1875,7 @@ def test_a_refused_publish_lists_its_reasons_at_the_top(client, operator, catalo
     for reason in ("معرفی کوتاه محصول را بنویسید.", "نکات استفاده", "پاسخ هنوز جای خالی"):
         assert any(reason in item for item in items), (reason, items)
     assert not any(
-        "تا موارد مشخص‌شده کامل نشود، محصول منتشر نمی‌شود" in item for item in items
+        "محصول منتشر نشد، چون هنوز کامل نیست." in item for item in items
     ), "the summary is not a reason"
 
 
@@ -1900,8 +1903,8 @@ def test_a_drafts_form_lists_what_it_still_lacks(client, operator, catalogue):
 
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the draft's form"
-    assert ">پیش از انتشار</h2>" in readiness.group(0)
-    assert "نکات استفاده نوشته نشده است." in readiness.group(0)
+    assert ">مانده تا انتشار</h2>" in readiness.group(0)
+    assert "نکات استفاده را بنویسید." in readiness.group(0)
 
 
 def test_an_unavailable_product_with_nothing_missing_is_not_told_it_is_ready_to_publish(
@@ -1918,7 +1921,7 @@ def test_an_unavailable_product_with_nothing_missing_is_not_told_it_is_ready_to_
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no note on the unavailable product's form"
     assert "آماده‌ی انتشار" not in readiness.group(0)
-    assert "روی سایت باز است، ولی خریدش بسته است" in readiness.group(0)
+    assert "مشتری صفحه‌ی محصول را می‌بیند، ولی نمی‌تواند بخرد." in readiness.group(0)
 
 
 def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, operator, catalogue):
@@ -1932,8 +1935,8 @@ def test_a_live_product_that_could_not_go_back_up_says_so_on_its_form(client, op
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no readiness list on the live product's form"
     assert "پیش از انتشار دوباره" in readiness.group(0)
-    assert ">پیش از انتشار</h2>" not in readiness.group(0)
-    assert "نکات استفاده نوشته نشده است." in readiness.group(0)
+    assert ">مانده تا انتشار</h2>" not in readiness.group(0)
+    assert "نکات استفاده را بنویسید." in readiness.group(0)
 
 
 def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operator, catalogue):
@@ -1953,7 +1956,7 @@ def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operat
     headline, _, rest = note.partition('<ul class="panel-reasons">')
     assert headline == "برای انتشار دوباره‌ی «\u2068live\u2069»، موارد زیر را کامل کنید.", note
     assert re.findall(r"<li>(.*?)</li>", rest) == [
-        "نکات استفاده نوشته نشده است. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
+        "نکات استفاده را بنویسید. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
     ]
 
 
@@ -1978,7 +1981,7 @@ def page_link(body: str, label: str) -> str:
 
 
 @pytest.mark.parametrize(
-    "slug, label", [("draft", "پیش‌نمایش نسخه‌ی ذخیره‌شده"), ("live", "صفحه‌ی ذخیره‌شده در سایت")]
+    "slug, label", [("draft", "پیش‌نمایش نسخه‌ی ذخیره‌شده"), ("live", "مشاهده در سایت")]
 )
 def test_the_product_form_links_to_the_page(client, operator, catalogue, slug, label):
     """A draft opens in the panel's preview, a live product at its own address."""
@@ -2002,7 +2005,7 @@ def test_an_unavailable_product_offers_no_page_to_open(client, operator, catalog
     """«ناموجود» is off the shop for staff as well, so a link to it opened a 404."""
     body = client.get(change_url(catalogue["gone"])).content.decode()
 
-    for label in ("پیش‌نمایش نسخه‌ی ذخیره‌شده", "صفحه‌ی ذخیره‌شده در سایت"):
+    for label in ("پیش‌نمایش نسخه‌ی ذخیره‌شده", "مشاهده در سایت"):
         with pytest.raises(AssertionError, match="no link reads"):
             page_link(body, label)
 
@@ -2106,7 +2109,10 @@ def test_a_copy_never_gives_a_product_a_second_before_buying(client, operator, c
     response = copy_from(client, source, target, follow=True)
 
     assert list(target.sections.values_list("body", flat=True)) == ["خودش"]
-    assert any("بخش «پیش از خرید» کپی نشد" in str(m) for m in response.context["messages"])
+    assert any(
+        "خودش بخش «پیش از خرید» دارد، برای همین این بخش کپی نشد" in str(m)
+        for m in response.context["messages"]
+    )
 
 
 def test_section_copies_and_history_roll_back_across_all_targets(

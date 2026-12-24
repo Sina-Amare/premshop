@@ -135,12 +135,12 @@ def test_an_order_nothing_cancels_does_not_promise_it(client, operator, buyer, p
     # The program runs, and the check itself fails.
     UnpaidExpirySweep.objects.update(last_success_at=now - timedelta(hours=1))
     text = first_section(client, order)
-    assert "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد." in text
+    assert "لغو خودکار سفارش‌های پرداخت‌نشده خطا داده است" in text
     assert promise not in text and start not in text
 
     cache.clear()
     text = first_section(client, order)
-    assert "تا کارهای خودکار فروشگاه روشن نشود، این سفارش لغو نمی‌شود" in text
+    assert "لغو خودکار سفارش‌ها فعلاً انجام نمی‌شود، برای همین این سفارش لغو نشده" in text
     assert promise not in text
 
 
@@ -166,7 +166,7 @@ def test_money_that_comes_after_the_deadline_still_has_its_place(client, operato
     assert "پولی به مشتری بدهکار نیستید" in text and pay not in text and received not in text
 
 
-STOPPED = "کارهای خودکار فروشگاه متوقف است."
+STOPPED = "کارهای خودکار فروشگاه انجام نمی‌شود."
 
 
 def test_a_page_that_promises_the_programs_work_says_that_it_is_off(client, operator, buyer, plan):
@@ -366,11 +366,11 @@ def test_the_waiting_step_names_the_way_the_customer_can_answer(client, operator
     order, item = purchase(buyer, plan, operator, telegram=False, kind="email")
     act(request_input, item, operator)
     text = first_section(client, order)
-    assert "مشتری می‌تواند اطلاعات فعال‌سازی را در صفحه‌ی سفارشش وارد کند" in text
+    assert "مشتری می‌تواند اطلاعات را در صفحه‌ی سفارشش بنویسد" in text
     # The customer has no such form when the plan is activated over Telegram.
     order, _ = purchase(buyer, plan, operator, telegram=True, kind="email")
     text = first_section(client, order)
-    assert "در صفحه‌ی سفارشش وارد کند" not in text and "تلگرام" in text
+    assert "در صفحه‌ی سفارشش بنویسد" not in text and "تلگرام" in text
 
 
 def test_details_that_arrived_after_a_request_are_not_called_unneeded(

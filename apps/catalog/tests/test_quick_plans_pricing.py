@@ -19,10 +19,7 @@ pytestmark = pytest.mark.django_db
 
 QUARTER = "معادل ماهی حدود ۱۴۰,۰۰۰ تومان، ۲۶٪ کمتر از خرید ماهانه"
 QUARTER_AFTER = "معادل ماهی حدود ۱۶۳,۰۰۰ تومان، ۱۴٪ کمتر از خرید ماهانه"
-REFUSAL = (
-    "تخفیف را اینجا ننویسید. "
-    "سایت درصد آن را از قیمت تخفیفی پلن حساب می‌کند و کنار قیمت نشان می‌دهد."
-)
+REFUSAL = "تخفیف را اینجا ننویسید. سایت خودش درصد آن را از قیمت تخفیفی پلن حساب می‌کند."
 SECONDARY = "rgb(86, 97, 112)"  # --color-secondary on the storefront
 TIME_TEXT = "rgb(146, 64, 14)"  # --color-time-text, the amber kept for attention
 OLD_ORANGE = "rgb(154, 52, 18)"  # #9a3412, which the sheet's offer line used

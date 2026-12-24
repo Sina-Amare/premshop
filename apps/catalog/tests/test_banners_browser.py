@@ -35,8 +35,12 @@ def test_banner_panel_on_phone_and_desktop(
         page.goto(live_server.url + add_path)
         expect(page).to_have_url(live_server.url + add_path)
         expect(page.get_by_text("پیام بنر را در کادر متن بنویسید، نه روی تصویر.")).to_be_visible()
-        expect(page.get_by_text("اگر خالی بماند، بنر دکمه ندارد.")).to_be_visible()
-        expect(page.get_by_text("عیناً از متن بنر کپی کنید.")).to_be_visible()
+        expect(page.get_by_text("اگر بنر دکمه نمی‌خواهد، خالی بگذارید.")).to_be_visible()
+        expect(
+            page.get_by_text(
+                "کلمه‌هایی که می‌خواهید رنگی باشد، دقیقاً همان‌طور که در متن بنر نوشته‌اید."
+            )
+        ).to_be_visible()
         expect(page.locator("#id_target")).to_have_attribute("dir", "ltr")
         page.locator("#id_target").fill("//example.com")
         page.locator("#banner_form").evaluate(
@@ -45,7 +49,7 @@ def test_banner_panel_on_phone_and_desktop(
         # Under its field, and in the list at the top that leads there.
         for place in (".field-target .errorlist", '.form-refusals a[href="#id_target"]'):
             expect(page.locator(place)).to_be_visible()
-            expect(page.locator(place)).to_contain_text("مسیر صفحه‌ی فروشگاه را با")
+            expect(page.locator(place)).to_contain_text("لینک باید با")
         page.screenshot(path=str(tmp_path / f"banner-invalid-{width}.png"), full_page=True)
 
         label = "دیدن اشتراک‌های هوش مصنوعی و ابزارهای برنامه‌نویسی"

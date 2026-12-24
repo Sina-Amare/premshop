@@ -267,7 +267,9 @@ def test_blank_input_is_neutral_and_not_logged(client, input_order, operator):
     client.force_login(operator)
     response = client.post(reveal_url(input_order))
     assert response.status_code == 200
-    assert "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است" in response.content.decode()
+    assert (
+        "اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است" in response.content.decode()
+    )
     assert not models.CredentialAccessLog.objects.exists()
 
 
@@ -550,7 +552,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         item.save(update_fields=["customer_input"])
         page.locator("[data-customer-input-reveal]").click()
         expect(page.locator("body")).to_contain_text(
-            "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است."
+            "اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است."
         )
         assert page.url.endswith(shown_at)
         page.screenshot(path=str(tmp_path / f"blank-{width}-{javascript}.png"), full_page=True)

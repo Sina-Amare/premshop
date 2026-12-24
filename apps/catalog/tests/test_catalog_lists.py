@@ -250,8 +250,8 @@ def test_a_longer_list_costs_no_more_queries(client, page, owner, request):
 def test_an_empty_list_says_what_belongs_there(client, operator):  # noqa: F811
     for model, sentence in (
         ("product", "محصول"),
-        ("plan", "هر پلن در صفحه‌ی محصول خودش اضافه می‌شود"),
-        ("category", "دسته‌بندی‌ها منوی فروشگاه را می‌سازد"),
+        ("plan", "پلن‌ها را در صفحه‌ی هر محصول اضافه می‌کنید"),
+        ("category", "هر محصول باید دسته‌بندی داشته باشد"),
         ("banner", "بنر پیامی کوتاه با تصویر و لینک است"),
     ):
         body = client.get(reverse(f"admin:catalog_{model}_changelist")).content.decode()
@@ -327,7 +327,7 @@ def test_deleting_a_product_says_what_goes_with_it(client, operator, catalogue):
         "۲ پلن با قیمت و تخفیف آن حذف می‌شود.",
         "۱ اتصال به تأمین‌کننده حذف می‌شود.",
         "متن‌های صفحه هم حذف می‌شود: ۱ سؤال.",
-        "حذف برگشت‌پذیر نیست.",
+        "حذف برگشت ندارد.",
     ):
         assert sentence in page, sentence
     # The gentler way, and a way out that is not a delete.
@@ -361,14 +361,14 @@ def test_a_plan_that_is_only_in_a_cart_is_not_said_to_have_orders(
 
     for model, pk in pages:
         page = delete_page(client, model, pk)
-        assert "در سبد خرید مشتری است" in page and "سفارش دارد" not in page, model
+        assert "در سبد خرید مشتری است" in page and "سفارش ثبت شده" not in page, model
 
     # The same two pages once somebody has bought it, with the cart as it was.
     buyer = User.objects.create_user("buyer@example.test")
     place_order(user=buyer, lines=[OrderLine(plan, 1)])
     for model, pk in pages:
         page = delete_page(client, model, pk)
-        assert "سفارش دارد" in page and "سبد خرید مشتری" not in page, model
+        assert "سفارش ثبت شده" in page and "سبد خرید مشتری" not in page, model
 
 
 def test_a_category_with_products_says_why_it_stays(client, operator, catalogue):  # noqa: F811

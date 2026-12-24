@@ -140,10 +140,7 @@ def check_no_typed_discount(row: Product | Plan, *fields: str) -> None:
     """A discount is worked out from the plan's own prices and printed beside them.
     Typed into the text it outlives the offer and can contradict that figure."""
     refused = {
-        field: _(
-            "تخفیف را اینجا ننویسید. "
-            "سایت درصد آن را از قیمت تخفیفی پلن حساب می‌کند و کنار قیمت نشان می‌دهد."
-        )
+        field: _("تخفیف را اینجا ننویسید. سایت خودش درصد آن را از قیمت تخفیفی پلن حساب می‌کند.")
         for field in fields
         if any(mark in normalize_for_search(getattr(row, field)) for mark in ("٪", "%", "تخفیف"))
     }
@@ -190,7 +187,9 @@ def validate_image_upload(file: Any, *, max_bytes: int = MAX_UPLOAD_BYTES) -> No
     if kind not in IMAGE_SUFFIXES:
         raise ValidationError(_("این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است."))
     if width * height > MAX_UPLOAD_PIXELS:
-        raise ValidationError(_("ابعاد تصویر بیشتر از ۲۵ مگاپیکسل است."))
+        raise ValidationError(
+            _("این تصویر خیلی بزرگ است. تصویری کوچک‌تر از ۲۵ مگاپیکسل انتخاب کنید.")
+        )
 
 
 def oriented_image(file: Any) -> tuple[Image.Image, str, bytes | None]:
@@ -245,7 +244,9 @@ def encode_private_avatar(file: Any, *, max_side: int = 256) -> tuple[bytes, str
     if kind not in IMAGE_SUFFIXES:
         raise ValidationError(_("این فایل PNG،\u200f JPEG یا WebP نیست، یا خراب است."))
     if width * height > MAX_UPLOAD_PIXELS:
-        raise ValidationError(_("ابعاد تصویر بیشتر از ۲۵ مگاپیکسل است."))
+        raise ValidationError(
+            _("این تصویر خیلی بزرگ است. تصویری کوچک‌تر از ۲۵ مگاپیکسل انتخاب کنید.")
+        )
     content_file, generated_name = reencoded(file, max_side)
     raw_bytes = content_file.read()
     suffix = Path(generated_name).suffix.lower()
@@ -305,7 +306,10 @@ def validate_banner_target(value: str) -> None:
         or any(ord(character) < 33 or ord(character) == 127 for character in value)
     ):
         raise ValidationError(
-            _("مسیر صفحه‌ی فروشگاه را با %(shop)s یا لینک تلگرام را با %(telegram)s شروع کنید."),
+            _(
+                "لینک باید با %(shop)s شروع شود (صفحه‌ای از فروشگاه) یا با %(telegram)s "
+                "(لینک تلگرام)."
+            ),
             params={"shop": "\u2066/\u2069", "telegram": f"\u2066{TELEGRAM_PREFIX}\u2069"},
         )
 
@@ -364,7 +368,10 @@ class BannerImageField(models.ImageField):
                 file._banner_prepared = True
                 return
         raise ValidationError(
-            _("حجم تصویر بعد از فشرده‌سازی هنوز بیشتر از %(size)s کیلوبایت است."),
+            _(
+                "این تصویر بعد از فشرده شدن هم از %(size)s کیلوبایت بیشتر است. تصویر "
+                "ساده‌تری انتخاب کنید."
+            ),
             params={"size": to_panel_digits(self.kib)},
         )
 
@@ -1041,11 +1048,14 @@ class Product(ChecksNameTheirField, models.Model):
                 refused.setdefault(field, []).append(message)
             if refused:
                 why = (
-                    gettext("محصول منتشرشده با جای خالی پرنشده ذخیره نمی‌شود.")
+                    gettext(
+                        "این محصول روی سایت است و متنش هنوز جای خالی دارد. جاهای "
+                        "خالی را پر کنید و دوباره ذخیره کنید."
+                    )
                     if live
                     else gettext(
-                        "تا موارد مشخص‌شده کامل نشود، محصول منتشر نمی‌شود. برای ذخیره بدون انتشار،"
-                        " وضعیت «پیش‌نویس» را انتخاب کنید."
+                        "محصول منتشر نشد، چون هنوز کامل نیست. قسمت‌های مشخص‌شده را "
+                        "کامل کنید، یا فعلاً آن را «پیش‌نویس» ذخیره کنید."
                     )
                 )
                 refused.setdefault("status", []).append(why)
@@ -1077,7 +1087,7 @@ class Product(ChecksNameTheirField, models.Model):
         """What publishing needs from this row's own fields, by the field to fix."""
         problems: dict[str, str] = {}
         if self.delivery_type not in self.DeliveryType.values:
-            problems["delivery_type"] = gettext("نوع تحویل انتخاب نشده است.")
+            problems["delivery_type"] = gettext("نوع تحویل را انتخاب کنید.")
         if not self.short_description.strip():
             problems["short_description"] = gettext("جمع‌بندی یک‌خطی خالی است.")
         if not re.search(
@@ -1086,11 +1096,12 @@ class Product(ChecksNameTheirField, models.Model):
             problems["aliases"] = gettext("حداقل یک نام فارسی برای جستجو بنویسید.")
         if not self.usage_notes.strip():
             problems["usage_notes"] = gettext(
-                "نکات استفاده نوشته نشده است. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
+                "نکات استفاده را بنویسید. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
             )
         if self.time_sensitive and not self.facts_are_fresh:
             problems["facts_checked_on"] = gettext(
-                "این محصول حساس به زمان است و اطلاعاتش در ۷ روز اخیر بررسی نشده است."
+                "اطلاعات این محصول زود عوض می‌شود و در ۷ روز اخیر بررسی نشده است. "
+                "دوباره بررسی کنید و تاریخش را بنویسید."
             )
         return problems
 
@@ -1185,7 +1196,7 @@ class Product(ChecksNameTheirField, models.Model):
         )
 
 
-NO_AVAILABLE_PLAN = _("برای انتشار، حداقل یک پلن «در حال فروش» لازم است.")
+NO_AVAILABLE_PLAN = _("برای انتشار، حداقل یک پلن باید «در حال فروش» باشد.")
 
 
 def unreviewed_input(plan: Plan) -> str:
@@ -1532,7 +1543,7 @@ class Plan(ChecksNameTheirField, PageRow):
             .exclude(product_id=self.product_id)
             .exists()
         ):
-            errors["product"] = _("پس از ثبت سفارش، محصول این پلن را نمی‌توانید عوض کنید.")
+            errors["product"] = _("از این پلن سفارش ثبت شده، برای همین محصولش عوض نمی‌شود.")
         if self.input_type != self.InputType.UNREVIEWED:
             self.requires_customer_input = self.input_type in (
                 self.InputType.EMAIL,
@@ -1542,13 +1553,14 @@ class Plan(ChecksNameTheirField, PageRow):
                 errors["telegram_required"] = _("نیاز به تلگرام را مشخص کنید.")
             if self.requires_customer_input and self.max_quantity != 1:
                 errors["max_quantity"] = _(
-                    "این پلن اطلاعات فعال‌سازی می‌خواهد، پس حداکثر تعداد در هر سفارش باید ۱ باشد."
+                    "این پلن اطلاعات فعال‌سازی می‌خواهد، برای همین در هر سفارش فقط "
+                    "یک عدد می‌شود خرید. حداکثر تعداد را ۱ بگذارید."
                 )
         # Whatever the product's status: a draft's label is what goes live.
         if ASKS_FOR_A_SECRET.search(normalize_for_search(self.customer_input_label)):
             errors["customer_input_label"] = _(
-                "رمز اکانت یا کدی را که سرویس می‌فرستد از مشتری نپرسید."
-                " صفحه‌ی محصول از مشتری می‌خواهد این‌ها را در سایت وارد نکند."
+                "رمز اکانت یا کدی را که سرویس می‌فرستد از مشتری نخواهید. خود سایت به "
+                "مشتری می‌گوید این‌ها را ننویسد."
             )
         if errors:
             raise ValidationError(errors)

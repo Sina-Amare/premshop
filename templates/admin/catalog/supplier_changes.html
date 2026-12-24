@@ -5,7 +5,7 @@
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page">
   {% if return_to %}<p class="supply-back"><a href="{{ return_to }}">{{ back_label }}</a></p>{% endif %}
-  <p class="supply-lead">{% translate "هر به‌روزرسانی با فهرست قبلی همان تأمین‌کننده مقایسه می‌شود و تفاوت‌ها تا ۹۰ روز اینجا می‌ماند. اولین دریافت هر تأمین‌کننده مبنای مقایسه است." %}</p>
+  <p class="supply-lead">{% translate "هر بار که فهرستی به‌روز شود، فرقش با فهرست قبلی را اینجا می‌بینید. هر تغییر تا ۹۰ روز می‌ماند. اولین فهرست هر تأمین‌کننده تغییری نشان نمی‌دهد." %}</p>
 
   <form method="get" action="{{ base_url }}" class="offer-toolbar offer-toolbar--offers" role="search" data-apply-on-change>
     {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
@@ -23,7 +23,7 @@
       <select id="changes-kind" name="kind">{% for key, label in kind_options %}<option value="{{ key }}"{% if filters.kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </div>
     <div class="offer-field">
-      <label for="changes-days">{% translate "بازه‌ی زمانی" %}</label>
+      <label for="changes-days">{% translate "زمان" %}</label>
       <select id="changes-days" name="days">{% for key, label in days_options %}<option value="{{ key }}"{% if filters.days == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </div>
     <div class="offer-field">
@@ -66,7 +66,7 @@
                   <li>{{ change.section_label }}</li>
                   <li><bdi dir="ltr">{{ change.product_id }}</bdi></li>
                   {% if not change.item_offer_url and change.kind != "removed" %}<li>{% translate "دیگر در فهرست نیست" %}</li>{% endif %}
-                  {% if change.inferred %}<li>{% translate "نتیجه‌ی مقایسه، نه اعلام تأمین‌کننده" %}</li>{% endif %}
+                  {% if change.inferred %}<li>{% translate "در فهرست جدید نبود، احتمالاً ناموجود است" %}</li>{% endif %}
                 </ul>
                 {% if change.plans %}
                   <ul class="change-row__plans">
@@ -87,7 +87,7 @@
           <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن جستجو و فیلترها" %}</a>
         {% else %}
           <h2>{% translate "هنوز تغییری ثبت نشده است" %}</h2>
-          <p>{% translate "از دومین دریافت هر تأمین‌کننده، تغییر قیمت و موجودی اینجا ثبت می‌شود." %}</p>
+          <p>{% translate "وقتی فهرست یک تأمین‌کننده برای بار دوم به‌روز شود، تغییر قیمت و موجودی‌اش را اینجا می‌بینید." %}</p>
           <a class="supplier-btn supplier-btn--secondary" href="{{ suppliers_url }}">{% translate "تأمین‌کننده‌ها" %}</a>
         {% endif %}
       </div>

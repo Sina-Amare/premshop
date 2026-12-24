@@ -272,8 +272,8 @@ def test_panel_schedule_switches_at_the_end_without_a_restart(admin_client, medi
     scheduled, showing, hidden, ended = (
         "زمان‌بندی‌شده",
         "در حال نمایش",
-        "پنهان پشت بنر دیگر",
-        "پایان‌یافته",
+        "بنر دیگری جایش را گرفته",
+        "تمام شده",
     )
     moment = START
     monkeypatch.setattr("apps.catalog.models.timezone.now", lambda: moment)

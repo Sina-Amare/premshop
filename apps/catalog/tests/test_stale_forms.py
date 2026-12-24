@@ -35,7 +35,7 @@ from apps.orders.models import DiscountCode
 
 pytestmark = pytest.mark.django_db
 
-CHANGED = "این مقدار از زمان باز کردن فرم عوض شده است."
+CHANGED = "این قسمت در همین فاصله عوض شده و الان این است:"
 
 
 def text_of(response: Any) -> str:
@@ -437,7 +437,7 @@ def test_a_plan_added_meanwhile_stays_and_a_deleted_one_does_not_come_back(
 
     assert refused.status_code == 200, "the page says a plan of it is gone"
     said = text_of(refused)
-    assert "۱ ردیف این بخش از زمان باز کردن فرم حذف شده" in said
+    assert "در همین فاصله، ۱ ردیف از این بخش حذف شده است" in said
     second = FormFields.read(refused.content.decode(), "product_form")
     saved = client.post(change_url(product), second)
     assert saved.status_code == 302, text_of(saved)
@@ -612,7 +612,7 @@ def test_the_address_a_refused_page_shows_is_guarded_like_the_other_boxes(
     refused = client.post(change_url(product), second | {"slug": ["adobe-all"]})
 
     assert refused.status_code == 200
-    assert f"{CHANGED} مقدار فعلی: adobe-now." in text_of(refused)
+    assert f"{CHANGED} adobe-now." in text_of(refused)
     assert client.post(change_url(product), second).status_code == 302
     product.refresh_from_db()
     assert product.slug == "adobe-now"
@@ -730,7 +730,7 @@ def test_two_people_moving_one_account_are_told(client, operator, meanwhile, wor
     refused = client.post(url, data)
 
     assert refused.status_code == 200
-    assert f"{CHANGED} مقدار فعلی: {words}." in text_of(refused)
+    assert f"{CHANGED} {words}." in text_of(refused)
     user.refresh_from_db()
     assert user.phone == meanwhile
     second = FormFields.read(refused.content.decode(), "user_form")

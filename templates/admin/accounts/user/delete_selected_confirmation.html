@@ -7,7 +7,7 @@
 {% way_back as back %}
 <section class="delete-page" aria-labelledby="delete-title">
   <h2 id="delete-title">{% translate "موارد انتخاب‌شده حذف نشد" %}</h2>
-  <p>{% translate "کارهای این حساب‌ها در سابقه‌ی فروش ثبت شده است و باید بماند. به‌جای حذف، «فعال» را در صفحه‌ی هر کاربر خاموش کنید تا دیگر نتواند وارد شود." %}{% if protected|length != queryset|length %} {% translate "این‌ها را از انتخاب بردارید و بقیه را دوباره حذف کنید." %}{% endif %}</p>
+  <p>{% translate "کارهایی که با این حساب‌ها انجام شده در تاریخچه‌ی فروش ثبت است، برای همین حذف نمی‌شوند. اگر نمی‌خواهید وارد شوند، «فعال» را در صفحه‌ی هر کاربر خاموش کنید." %}{% if protected|length != queryset|length %} {% translate "تیک این‌ها را بردارید و برای بقیه دوباره حذف را بزنید." %}{% endif %}</p>
   <ul class="delete-page__list">
     {% for account in protected %}<li><a href="{% url 'admin:accounts_user_change' account.pk %}#id_is_active"><bdi dir="ltr">{{ account|panel_name }}</bdi></a>{% for order in account.orders.all|slice:":5" %}{% if forloop.first %}: {% else %}{% translate "،" %} {% endif %}{{ order }}{% endfor %}{% with more=account.orders_total|add:"-5" %}{% if more > 0 %} {% blocktranslate with count=more|panel_count %}و {{ count }} سفارش دیگر{% endblocktranslate %}{% endif %}{% endwith %}</li>{% endfor %}
   </ul>

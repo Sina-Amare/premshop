@@ -74,10 +74,10 @@ def test_back_and_reload_after_a_refused_form_open_the_page_not_a_resend_questio
     deliver = live_server.url + reverse("admin:orders_order_deliver", args=[item.order_id, item.pk])
     try:
         page.goto(deliver)
-        page.get_by_text("تأمین دیرتر از مهلت می‌رسد", exact=True).click()
+        page.get_by_text("محصول دیرتر از مهلت می‌رسد", exact=True).click()
         page.locator("#delay-hours").fill("۹۰")
         page.locator("#delay-note").fill("تأمین‌کننده جواب نداد")
-        page.get_by_role("button", name="ثبت تأخیر تأمین", exact=True).click()
+        page.get_by_role("button", name="ثبت تأخیر در تحویل", exact=True).click()
         expect(page.locator("#delay-hours-error")).to_be_visible()
         expect(page.locator("#delay-hours")).to_be_focused()
         expect(page.locator("#delay-note")).to_have_value("تأمین‌کننده جواب نداد")

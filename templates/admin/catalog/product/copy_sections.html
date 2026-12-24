@@ -13,7 +13,7 @@ action and selection, as Django's own delete confirmation does.
 {% with can_copy=form.fields.source.queryset.exists %}
 <section class="delete-page" aria-labelledby="copy-title">
   <h2 id="copy-title">{% translate "بخش‌ها از کدام محصول کپی شود؟" %}</h2>
-  <p>{% translate "بخش‌های محصولی که انتخاب می‌کنید به انتهای محتوای این محصولات اضافه می‌شود. «پیش از خرید» فقط به محصولی اضافه می‌شود که آن را ندارد:" %}</p>
+  <p>{% translate "اگر محصولی خودش بخش «پیش از خرید» دارد، این بخش برایش کپی نمی‌شود. بخش‌ها به آخر این محصولات اضافه می‌شود:" %}</p>
   <ul class="delete-page__list">{% for target in targets %}<li><bdi>{{ target }}</bdi></li>{% endfor %}</ul>
   <form method="post">
     {% csrf_token %}

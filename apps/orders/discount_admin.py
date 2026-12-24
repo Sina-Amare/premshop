@@ -30,7 +30,7 @@ from apps.core.panel_dates import ends_the_day
 from apps.orders import discount_words
 from apps.orders.models import DiscountCode, DiscountRedemption, Order
 
-WRONG_CODE = _("کد باید ۴ تا ۸ حرف لاتین یا رقم باشد.")
+WRONG_CODE = _("کد باید ۴ تا ۸ حرف انگلیسی یا عدد باشد.")
 
 
 def reduction(code: DiscountCode) -> str:
@@ -61,22 +61,22 @@ class DiscountForm(KeepsNewerValues):
         )
         labels = {"value": _("میزان تخفیف"), "scope": _("روی کدام محصولات")}
         help_texts = {
-            "code": _("۴ تا ۸ حرف لاتین یا رقم."),
-            "value": _("تخفیف درصدی به درصد، تخفیف ثابت به تومان."),
+            "code": _("۴ تا ۸ حرف انگلیسی یا عدد."),
+            "value": _("برای «درصدی» عدد درصد را بنویسید و برای «مبلغ ثابت» مبلغ را به تومان."),
             "max_uses": _(
-                "اگر خالی بماند، نامحدود است. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت"
-                " لغو شود، یا همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شود، آن استفاده آزاد می‌شود."
+                "هر سفارش یک بار حساب می‌شود. اگر محصولات تخفیف‌دارش پیش از تحویل "
+                "لغو شود، دیگر حساب نمی‌شود. اگر محدودیت ندارد، خالی بگذارید."
             ),
-            "per_user_limit": _("اگر خالی بماند، نامحدود است."),
+            "per_user_limit": _("اگر محدودیت ندارد، خالی بگذارید."),
             "min_order_amount": _(
-                "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. اگر خالی بماند،"
-                " حداقل ندارد."
+                "جمع همه‌ی محصولات سفارش پیش از تخفیف، حتی آن‌هایی که کد رویشان کار "
+                "نمی‌کند. اگر حداقل ندارد، خالی بگذارید."
             ),
-            "valid_from": _("اگر خالی بماند، از همین حالا شروع می‌شود."),
-            "valid_until": _("اگر خالی بماند، پایان ندارد."),
+            "valid_from": _("اگر باید از همین حالا شروع شود، خالی بگذارید."),
+            "valid_until": _("اگر پایان ندارد، خالی بگذارید."),
             "is_active": _(
-                "برای از کار انداختن کد، آن را غیرفعال کنید. کدی که در سفارشی به کار رفته پاک"
-                " نمی‌شود، چون سفارش به آن وابسته است."
+                "کدی که در سفارشی استفاده شده حذف نمی‌شود. اگر نمی‌خواهید دیگر کار "
+                "کند، «فعال» را خاموش کنید."
             ),
         }
 
@@ -136,8 +136,9 @@ class DiscountForm(KeepsNewerValues):
                 self.add_error(
                     "value",
                     _(
-                        "سفارش با مبلغ صفر ثبت نمی‌شود. درصد را کمتر کنید یا فقط بعضی محصولات را"
-                        " انتخاب کنید."
+                        "با این درصد، مبلغ سفارش صفر می‌شود و سفارش صفر تومانی را "
+                        "نمی‌شود ثبت کرد. درصد را کمتر کنید یا فقط بعضی محصولات را "
+                        "انتخاب کنید."
                     ),
                 )
         minimum = cleaned.get("min_order_amount")
@@ -213,7 +214,7 @@ class DiscountAdmin(DeletePageMixin, MissingRecordMixin, ListPageMixin, CalmForm
     filter_horizontal = ("products",)
     readonly_fields = ("active_uses", "created")
     inlines = (RedemptionInline,)
-    empty_text = _("با اولین کد، مشتری می‌تواند هنگام پرداخت آن را وارد کند و تخفیف بگیرد.")
+    empty_text = _("یک کد بسازید تا مشتری هنگام پرداخت آن را وارد کند و تخفیف بگیرد.")
     ordering = ("-created_at", "-pk")
     # In the order one thinks: what the customer types, what it takes off, how often, how long.
     fieldsets = (
@@ -222,7 +223,7 @@ class DiscountAdmin(DeletePageMixin, MissingRecordMixin, ListPageMixin, CalmForm
             {"classes": ("section-code",), "fields": ("code", ("kind", "value"))},
         ),
         (
-            _("محصولات مشمول"),
+            _("محصولات این کد"),
             {"classes": ("section-products",), "fields": ("scope", "products")},
         ),
         (

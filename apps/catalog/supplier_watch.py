@@ -73,7 +73,7 @@ MIN_WATCH_INTERVAL_MINUTES = 5
 MAX_WATCH_INTERVAL_MINUTES = 120
 MIN_ALERT_THRESHOLD_PERCENT = 1
 MAX_ALERT_THRESHOLD_PERCENT = 50
-RESEND_PREFIX_HTML = "<b>ارسال مجدد (تأیید ارسال قبلی دریافت نشد)</b>"
+RESEND_PREFIX_HTML = "<b>ارسال دوباره (شاید پیام قبلی نرسیده باشد)</b>"
 _EMPTY_ATTEMPT = ""
 MAX_TOMAN = 999_999_999_999
 
@@ -104,12 +104,12 @@ CATALOG_FAILURE_CODES = frozenset(
 USABILITY_REASON_LABELS: dict[str, Any] = {
     "catalog_never_fetched": _("فهرست این تأمین‌کننده هنوز دریافت نشده است."),
     "offer_inactive": _("این پیشنهاد از فهرست تأمین‌کننده حذف شده است."),
-    "confirmed_oos": _("تأمین‌کننده این پیشنهاد را ناموجود اعلام کرده است."),
-    "inferred_oos": _("پیشنهاد در آخرین فهرست موجودی تأمین‌کننده دیده نشد."),
-    "all_reserved": _("همه‌ی موجودی این تأمین‌کننده را مشتری‌های همین پلن سفارش داده‌اند."),
-    "stock_unknown": _("وضعیت موجودی این پیشنهاد مشخص نیست."),
+    "confirmed_oos": _("این پیشنهاد الان ناموجود است."),
+    "inferred_oos": _("این پیشنهاد در آخرین فهرست تأمین‌کننده نبود. احتمالاً تمام شده است."),
+    "all_reserved": _("همه‌ی موجودی این تأمین‌کننده برای سفارش‌های همین پلن کنار گذاشته شده است."),
+    "stock_unknown": _("موجودی این پیشنهاد معلوم نیست."),
     "incompatible_min_quantity": _(
-        "حداقل سفارش تأمین‌کننده بیشتر از ۱ است و سفارش تکی مشتری را پوشش نمی‌دهد."
+        "تأمین‌کننده این پیشنهاد را تکی نمی‌فروشد، ولی مشتری ممکن است فقط یک عدد بخواهد."
     ),
     "incompatible_delivery": _("نوع تحویل این پیشنهاد با پلن یکی نیست."),
     "duration_mismatch": _("مدت این پیشنهاد با مدت پلن یکی نیست."),
@@ -421,7 +421,8 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
             (
                 "incompatible_delivery",
                 gettext(
-                    "این پیشنهاد روی اکانت مشتری فعال می‌شود، ولی پلن از مشتری اطلاعاتی نمی‌گیرد."
+                    "این پیشنهاد روی اکانت خود مشتری فعال می‌شود، ولی این پلن از "
+                    "مشتری اطلاعاتی نمی‌گیرد."
                 ),
             )
         )
@@ -436,7 +437,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
             (
                 "incompatible_delivery",
                 gettext(
-                    "محصول روی اکانت شخصی فعال می‌شود ولی پیشنهاد تأمین‌کننده اکانت آماده است."
+                    "این محصول روی اکانت خود مشتری فعال می‌شود، ولی این پیشنهاد اکانت آماده است."
                 ),
             )
         )
@@ -446,7 +447,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         differences.append(
             (
                 "duration_mismatch",
-                gettext("مدت پلن با مدت ثبت‌شده در پیشنهاد تأمین‌کننده یکسان نیست."),
+                gettext("مدت این پیشنهاد با مدت پلن یکی نیست."),
             )
         )
 
@@ -459,14 +460,14 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
             warnings.append(
                 (
                     "warranty_shorter",
-                    gettext("گارانتی پیشنهاد تأمین‌کننده از وعده‌ی گارانتی این محصول کمتر است."),
+                    gettext("گارانتی این پیشنهاد از گارانتی محصول شما کمتر است."),
                 )
             )
         elif item.warranty_min_days is not None and item.warranty_min_days < promised_days:
             warnings.append(
                 (
                     "warranty_shorter",
-                    gettext("حداقل روز گارانتی تأمین‌کننده کمتر از وعده‌ی محصول است."),
+                    gettext("گارانتی این پیشنهاد ممکن است از گارانتی محصول شما کمتر باشد."),
                 )
             )
         elif item.warranty_bucket in {"conditional", "unknown"}:
@@ -474,7 +475,8 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
                 (
                     "warranty_conditional",
                     gettext(
-                        "گارانتی تأمین‌کننده مشروط یا نامشخص است؛ متن توضیحات را کامل بخوانید."
+                        "گارانتی این پیشنهاد شرط دارد یا مشخص نیست. توضیحات "
+                        "تأمین‌کننده را کامل بخوانید."
                     ),
                 )
             )
@@ -504,7 +506,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
 
     rows = (
         {
-            "label": gettext("نوع تحویل و اطلاعات"),
+            "label": gettext("نوع تحویل و اطلاعات لازم"),
             "plan": (
                 f"{product.get_delivery_type_display()} · {plan.get_input_type_display()}"
                 + (f" ({gettext('نیاز به تلگرام')})" if plan.telegram_required else "")
@@ -634,8 +636,8 @@ def evaluate_link_usability(
 
 
 NO_SUPPLIER = LinkState("none", _("بدون تأمین‌کننده"), "attention")
-FROM_BACKUP = LinkState("backup", _("از جایگزین"), "attention")
-FOR_LOSS = LinkState("loss", _("فروش متوقف، قیمت تأمین بیشتر است"), "problem")
+FROM_BACKUP = LinkState("backup", _("خرید از جایگزین"), "attention")
+FOR_LOSS = LinkState("loss", _("فروش متوقف به‌خاطر ضرر"), "problem")
 TOO_DEAR = LinkState("dear", _("گران‌تر از قیمت فروش"), "attention")
 NO_PRICE = LinkState("unpriced", _("قیمت نامشخص"), "attention")
 NOBODY_HAS_IT = LinkState("out", _("هیچ تأمین‌کننده‌ای موجود ندارد"), "problem")
@@ -661,9 +663,9 @@ def link_state(ev: LinkUsability) -> LinkState:
     sends the operator in a circle. What does not keep the offer from being used comes last.
     """
     if MISMATCH_CODES.intersection(ev.reasons):
-        return LinkState("mismatch", _("با پلن هم‌خوان نیست"), "problem")
+        return LinkState("mismatch", _("به پلن نمی‌خورد"), "problem")
     if "offer_inactive" in ev.reasons:
-        return LinkState("removed", _("حذف‌شده از تأمین‌کننده"), "problem")
+        return LinkState("removed", _("حذف‌شده از فهرست"), "problem")
     if DIFFERENCE_CODES.intersection(ev.reasons):
         return LinkState("unverified", _("در انتظار تأیید"), "attention")
     for code, (label, tone) in _BLOCKED_LABELS.items():
@@ -1301,7 +1303,7 @@ def _tell_of_supply(
     stood_still = news.was_stopped and news.supply_was not in {FROM_THE_FIRST, FROM_A_BACKUP}
     if stood_still:
         stopped = "فروش همچنان متوقف است"
-    cost_line = "قیمت تأمین به تومان حساب نمی‌شود و سود یا ضرر هر فروش معلوم نیست."
+    cost_line = "سود هر فروش معلوم نیست، چون قیمت تأمین به تومان حساب نشده است."
     if supply.cost is not None:
         cost_line = f"قیمت تأمین: {_toman(plan.cost_price)}"
         if plan.cost_price != cost_was:
@@ -1314,7 +1316,10 @@ def _tell_of_supply(
         lines = [f"تأمین‌کننده: {ev.supplier.label}", cost_line, profit_line, code_line]
         severity, silent, handled = SupplierAlert.Severity.INFO, True, True
     elif supply.supply_state == FROM_A_BACKUP:
-        kind, title = SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY, "تأمین از جایگزین"
+        kind, title = (
+            SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY,
+            "رفتن به تأمین‌کننده‌ی جایگزین",
+        )
         was = news.link_was
         lines = [
             f"تأمین‌کننده‌ی فعلی: {ev.supplier.label}",
@@ -1326,17 +1331,20 @@ def _tell_of_supply(
         ]
         severity, silent = SupplierAlert.Severity.INFO, True
     elif supply.supply_state == OUT_OF_STOCK:
-        kind, title = SupplierAlert.Kind.ALL_SUPPLY_OOS, f"{stopped}، تأمین‌کننده موجودی ندارد"
+        kind, title = (
+            SupplierAlert.Kind.ALL_SUPPLY_OOS,
+            f"{stopped}، چون هیچ تأمین‌کننده‌ای موجودی ندارد",
+        )
         lines = [
             f"تأمین‌کننده: {ev.supplier.label}",
             f"علت: {supply.blocking_summary}",
-            "با موجود شدن هر تأمین‌کننده‌ی این پلن، فروش خودش دوباره شروع می‌شود.",
+            ("با موجود شدن یکی از تأمین‌کننده‌ها، فروش دوباره شروع می‌شود."),
         ]
         if stood_still:
             # No sale is lost by it, and there is no price left to decide on.
             severity, silent = SupplierAlert.Severity.INFO, True
     elif supply.supply_state == STOPPED_FOR_LOSS:
-        kind, title = SupplierAlert.Kind.BELOW_COST, f"{stopped}، قیمت تأمین بیشتر است"
+        kind, title = SupplierAlert.Kind.BELOW_COST, f"{stopped}، چون ضرر می‌دهد"
         if supply.cost is None:
             cost_line = (
                 "قیمت این تأمین‌کننده به تومان حساب نمی‌شود. آخرین قیمت تأمین پلن: "
@@ -1345,7 +1353,7 @@ def _tell_of_supply(
         lines = [
             f"تأمین‌کننده: {ev.supplier.label}",
             cost_line,
-            f"قیمت فعلی مشتری (پیش از کد تخفیف): {_toman(price)}",
+            f"پرداختی مشتری (بدون کد تخفیف): {_toman(price)}",
             f"ضرر در هر فروش: {_toman(plan.cost_price - price)}" if supply.cost else "",
             ("تخفیف را اصلاح یا حذف کنید" if price < plan.sale_price else "قیمت فروش را بیشتر کنید")
             + "، یا اگر عمداً با ضرر می‌فروشید، در صفحه‌ی پلن تأییدش کنید.",
@@ -1353,16 +1361,16 @@ def _tell_of_supply(
     else:
         kind, title = SupplierAlert.Kind.NO_CONFIRMED_BACKUP, "وضعیت تأمین مشخص نیست"
         left = plan.supplier_stock
-        until_then = "موجودی این پلن در سایت همان می‌ماند که بود"
+        until_then = "موجودی این پلن در سایت عوض نمی‌شود"
         if left == 0:
-            until_then = "فروش این پلن متوقف می‌ماند"
+            until_then = "فروش این پلن متوقف است"
         elif left is not None:
             count = formatting.to_persian_digits(left)
             until_then = f"فقط {count} عدد دیگر از این پلن فروخته می‌شود"
         lines = [
             f"تأمین‌کننده: {ev.supplier.label}",
             f"علت: {supply.blocking_summary}",
-            f"تا مشخص شدن وضعیت، {until_then}.",
+            f"فعلاً {until_then}.",
         ]
         if supply.current_eval is not None and left != 0:
             # The sale goes on, and the next list usually settles it.
@@ -1372,7 +1380,7 @@ def _tell_of_supply(
     if supply.is_decided and supply.cost is None and not supply.is_stopped:
         severity, silent, handled = SupplierAlert.Severity.URGENT, False, False
         if news.link_was == ev.link and not news.was_stopped:
-            kind, title = SupplierAlert.Kind.NO_CONFIRMED_BACKUP, "قیمت تأمین حساب نمی‌شود"
+            kind, title = SupplierAlert.Kind.NO_CONFIRMED_BACKUP, "قیمت تأمین معلوم نیست"
     alert = _record_alert(
         dedupe_key=f"plan:{plan.pk}:supply:ep{state.supply_episode_seq}:{supply.supply_state}",
         kind=kind,
@@ -1565,7 +1573,7 @@ def evaluate_supplier_after_refresh(
             )
         if was_alerted is not None and serves_the_shop:
             ep = int((failed_at or finished).timestamp())
-            title = f"رفع خطای به‌روزرسانی تأمین‌کننده: {supplier.label}"
+            title = f"این تأمین‌کننده دوباره به‌روز شد: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
@@ -1607,13 +1615,13 @@ def evaluate_supplier_after_refresh(
         )
         if should_alert:
             ep = int(supplier.first_failed_at.timestamp())
-            title = f"خطای پیاپی به‌روزرسانی تأمین‌کننده: {supplier.label}"
+            title = f"این تأمین‌کننده چند بار پشت سر هم به‌روز نشد: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
                     f"خطا: {supplier_feed.explain_error(error_code, supplier.last_error_detail)}",
-                    "تا رفع خطا، پلن‌هایی که از این تأمین‌کننده تأمین می‌شوند آخرین قیمت و موجودی را دارند.",
-                    "اگر شش ساعت بگذرد، پلنی که جایگزین دارد از جایگزین تأمین می‌شود.",
+                    ("فعلاً پلن‌های این تأمین‌کننده با همان قیمت و موجودی قبلی فروخته می‌شود."),
+                    ("اگر بیشتر از شش ساعت طول بکشد، پلن به تأمین‌کننده‌ی جایگزینش می‌رود."),
                 ],
                 panel_url=_watch_overview_url(),
             )
@@ -1735,7 +1743,9 @@ def _lock_link(
         plan, state, links = _lock_plan(*found)
         if link := next((one for one in links if one.pk == link_id), None):
             return link, plan, state, links
-    raise WatchServiceError("link_not_found", gettext("اتصال موردنظر را پیدا نکردیم."))
+    raise WatchServiceError(
+        "link_not_found", gettext("این اتصال را پیدا نکردیم. شاید حذف شده باشد.")
+    )
 
 
 def _settle_plan(
@@ -1792,8 +1802,8 @@ def add_plan_link(
         raise WatchServiceError("offer_inactive", str(USABILITY_REASON_LABELS["offer_inactive"]))
     if chosen_name is not None and chosen_name.split() != item.name.split():
         text = gettext(
-            "نام این پیشنهاد بعد از باز شدن صفحه به «%(name)s» تغییر کرده است. اگر همین را می‌خواهید،"
-            " دوباره متصل کنید."
+            "نام این پیشنهاد به «%(name)s» تغییر کرده است. اگر همین را می‌خواهید، "
+            "دوباره متصل کنید."
         )
         raise WatchServiceError(
             "offer_changed_since_review", text % {"name": f"\u2068{item.name}\u2069"}
@@ -1830,16 +1840,12 @@ def verify_plan_link(
     if expected_offer_fingerprint not in (None, compute_offer_fingerprint(link.supplier_item)):
         raise WatchServiceError(
             "offer_changed_since_review",
-            gettext(
-                "مشخصات پیشنهاد تأمین‌کننده از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
-            ),
+            gettext("این پیشنهاد عوض شده است. صفحه را دوباره باز کنید."),
         )
     if expected_promise_fingerprint not in (None, compute_promise_fingerprint(plan)):
         raise WatchServiceError(
             "promise_changed_since_review",
-            gettext(
-                "شرایط محصول یا پلن فروشگاه از زمان باز کردن صفحه تغییر کرده است. صفحه را دوباره باز کنید."
-            ),
+            gettext("محصول یا پلن عوض شده است. صفحه را دوباره باز کنید."),
         )
     comparison = compare_plan_and_offer(plan, link.supplier_item)
     if comparison.hard_issues:
@@ -1976,7 +1982,7 @@ def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None
 APPROVED_OFFER = "پیشنهاد مرجع:"
 APPROVED_QUOTE = "نقل‌قول تأمین‌کننده:"
 APPROVED_COST = "قیمت تأمین"
-APPROVED_LOSS = "تأیید آگاهانه‌ی فروش زیر قیمت تأمین"
+APPROVED_LOSS = "تأیید فروش با ضرر"
 
 
 def public_change_message(raw: str, *, with_cost: bool) -> str:
@@ -2072,17 +2078,21 @@ def save_sale_price(
     except signing.SignatureExpired:
         raise StaleApprovalError(
             "token_expired",
-            gettext("مهلت این فرم تمام شده است. صفحه را دوباره باز کنید."),
+            gettext(
+                "این صفحه مدت زیادی باز مانده است. دوباره بازش کنید و قیمت را از نو وارد کنید."
+            ),
         ) from None
     except signing.BadSignature:
         seen = None
     if not isinstance(seen, dict) or seen.get("plan_id") != plan_id:
         raise StaleApprovalError(
             "invalid_token",
-            gettext("این فرم دیگر معتبر نیست. صفحه را دوباره باز کنید."),
+            gettext("این صفحه قدیمی شده است. دوباره بازش کنید."),
         )
     if promo_action not in {"keep", "update", "clear"}:
-        raise ApprovalValidationError("invalid_promo_action", gettext("گزینه‌ی تخفیف معتبر نیست."))
+        raise ApprovalValidationError(
+            "invalid_promo_action", gettext("یکی از گزینه‌های تخفیف را انتخاب کنید.")
+        )
 
     plan, state, links = _lock_plan(plan_id, seen["product_id"])
     # Read after the locks: a discount can start or end while this waits for them.
@@ -2091,8 +2101,8 @@ def save_sale_price(
         raise StaleApprovalError(
             "plan_changed",
             gettext(
-                "قیمت تأمین، قیمت فروش یا تخفیف این پلن بعد از باز شدن فرم عوض شده است. مبلغ‌ها را یک بار"
-                " دیگر ببینید و دوباره ثبت کنید."
+                "قیمت تأمین، قیمت فروش یا تخفیف این پلن در همین فاصله عوض شده است. "
+                "مبلغ‌ها را دوباره ببینید و ثبت کنید."
             ),
         )
     if new_sale_price <= 0:
@@ -2114,7 +2124,8 @@ def save_sale_price(
                 gettext("قیمت تخفیفی باید کمتر از قیمت فروش باشد.")
                 if promo_action == "update"
                 else gettext(
-                    "قیمت تخفیفی فعلی کمتر از قیمت فروش جدید نیست؛ تخفیف را ویرایش یا حذف کنید."
+                    "قیمت تخفیفی باید از قیمت فروش جدید کمتر باشد. آن را کمتر کنید "
+                    "یا تخفیف را حذف کنید."
                 )
             ),
         )
@@ -2132,18 +2143,21 @@ def save_sale_price(
         cost = {"cost": formatting.panel_toman(plan.cost_price)}
         if price >= plan.cost_price:
             message = gettext(
-                "قیمت تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (%(cost)s) است. آن را بیشتر کنید، یا"
-                " اگر درست است، گزینه‌ی زیر قیمت‌ها را بزنید."
+                "تخفیف این پلن هنوز شروع نشده، ولی قیمت تخفیفی از قیمت تأمین "
+                "(%(cost)s) کمتر است. آن را بیشتر کنید، یا اگر عمداً با ضرر "
+                "می‌فروشید، تیک بالای «ذخیره‌ی قیمت» را بزنید."
             )
         elif price == new_sale_price:
             message = gettext(
-                "قیمت فروش کمتر از قیمت تأمین (%(cost)s) است. قیمت فروش را بیشتر کنید، یا اگر عمداً"
-                " با ضرر می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+                "قیمت فروش کمتر از قیمت تأمین (%(cost)s) است. قیمت فروش را بیشتر "
+                "کنید، یا اگر عمداً با ضرر می‌فروشید، تیک بالای «ذخیره‌ی قیمت» را "
+                "بزنید."
             )
         else:
             message = gettext(
-                "قیمت با تخفیف کمتر از قیمت تأمین (%(cost)s) است. تخفیف را اصلاح یا حذف کنید، یا اگر"
-                " عمداً با ضرر می‌فروشید، گزینه‌ی زیر قیمت‌ها را بزنید."
+                "قیمت با تخفیف کمتر از قیمت تأمین (%(cost)s) است. تخفیف را اصلاح یا "
+                "حذف کنید، یا اگر عمداً با ضرر می‌فروشید، تیک بالای «ذخیره‌ی قیمت» "
+                "را بزنید."
             )
         raise ApprovalValidationError("loss_confirmation_required", message % cost)
 
@@ -2431,13 +2445,15 @@ def manual_retry_alert(alert_id: int) -> SupplierAlert:
     if not _telegram_configured():
         raise WatchServiceError(
             "telegram_not_configured",
-            gettext("تنظیمات ربات یا کانال تلگرام اپراتور در سرور کامل نیست."),
+            gettext(
+                "هشدارها به تلگرام فرستاده نمی‌شود، چون تنظیمات ربات یا کانال در سرور کامل نیست."
+            ),
         )
     now = timezone.now()
     with transaction.atomic():
         row = SupplierAlert.objects.select_for_update().filter(pk=alert_id).first()
         if row is None:
-            raise WatchServiceError("alert_not_found", gettext("هشدار موردنظر را پیدا نکردیم."))
+            raise WatchServiceError("alert_not_found", gettext("این هشدار را پیدا نکردیم."))
         if row.status not in (SupplierAlert.Status.FAILED, SupplierAlert.Status.SKIPPED):
             raise WatchServiceError(
                 "alert_not_retryable",

@@ -8,13 +8,13 @@
 {% way_back as back %}
 <section class="delete-page" aria-labelledby="delete-title">
   {% if perms_lacking %}
-    <h2 id="delete-title">{% translate "حساب شما اجازه‌ی این حذف را ندارد" %}</h2>
-    <p>{% translate "این موارد هم با آن حذف می‌شود و دسترسی حذفشان به حساب شما داده نشده است:" %}</p>
+    <h2 id="delete-title">{% translate "اجازه‌ی حذف این‌ها را ندارید" %}</h2>
+    <p>{% translate "با حذف آن، این‌ها هم حذف می‌شود و شما اجازه‌ی حذفشان را ندارید:" %}</p>
     <ul class="delete-page__list">{% for item in perms_lacking %}<li>{{ item }}</li>{% endfor %}</ul>
     <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت" %}</a></p>
   {% elif protected %}
     <h2 id="delete-title">{% translate "موارد انتخاب‌شده حذف نشد" %}</h2>
-    <p>{% translate "موارد زیر به آن‌ها وابسته است و باید بماند. انتخابی را که وابسته دارد بردارید و بقیه را دوباره حذف کنید." %}</p>
+    <p>{% translate "بعضی از انتخاب‌هایتان حذف نمی‌شود، چون موارد زیر به آن‌ها وصل است. تیک آن انتخاب‌ها را بردارید و برای بقیه دوباره حذف را بزنید." %}</p>
     <ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul>
     <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت به فهرست" %}</a></p>
   {% else %}
@@ -22,7 +22,7 @@
     <ul class="delete-page__list">{% for item in queryset %}<li><bdi dir="{{ item|name_direction }}">{{ item|panel_name }}</bdi></li>{% endfor %}</ul>
     <p>{% translate "در مجموع این‌ها حذف می‌شود:" %}</p>
     <ul class="delete-page__losses">{% for name, count in model_count %}<li>{{ name }}: {{ count|panel_count }}</li>{% endfor %}</ul>
-    <p>{% translate "حذف برگشت‌پذیر نیست." %}</p>
+    <p>{% translate "حذف برگشت ندارد." %}</p>
     <form method="post" class="delete-page__actions">
       {% csrf_token %}
       {% for item in queryset %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ item.pk|unlocalize }}">{% endfor %}

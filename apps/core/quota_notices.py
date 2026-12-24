@@ -61,7 +61,7 @@ def mail_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
     if quota.get("exhausted"):
         lines.append(
             QuotaLine(
-                _("سهمیه‌ی ایمیل تمام شده است. تا آزاد شود، هیچ ایمیلی نمی‌فرستیم."),
+                _("سهمیه‌ی ایمیل تمام شده است و فعلاً هیچ ایمیلی نمی‌فرستیم."),
                 "error",
                 stops_sending=True,
             )
@@ -70,16 +70,17 @@ def mail_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
         lines.append(
             QuotaLine(
                 _(
-                    "سهمیه‌ی ماهانه‌ی SMTP2GO پر شده است. فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم، اگر SMTP2GO بپذیرد."
+                    "سهمیه‌ی ماهانه‌ی SMTP2GO تمام شده است. فعلاً فقط ایمیل‌های "
+                    "امنیتی را می‌فرستیم، آن هم اگر SMTP2GO قبول کند."
                 ),
                 "error",
                 stops_sending=True,
             )
         )
     provider_errors = {
-        "gap": _("شمارش فروشگاه و SMTP2GO بیش از ۵ ایمیل با هم فرق دارد."),
-        "failed": _("آخرین بار نتوانستیم شمارش SMTP2GO را بخوانیم."),
-        "stale": _("شمارش SMTP2GO به‌روز نیست."),
+        "gap": _("تعداد ایمیل‌ها در فروشگاه و SMTP2GO بیش از ۵ تا فرق دارد."),
+        "failed": _("آخرین تلاش برای گرفتن تعداد ایمیل‌ها از SMTP2GO ناموفق بود."),
+        "stale": _("تعداد ایمیل‌هایی که از SMTP2GO گرفته‌ایم به‌روز نیست."),
         "cycle": _(
             "ماه SMTP2GO از %(provider)s شروع شده، ولی فروشگاه آن را از %(shop)s حساب می‌کند."
         )
@@ -118,16 +119,14 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
     if quota.get("daily_exhausted"):
         lines.append(
             QuotaLine(
-                _(
-                    "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است. تا آزاد شود، پیامکی فرستاده نمی‌شود."
-                ),
+                _("سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است و فعلاً پیامکی نمی‌فرستیم."),
                 "error",
                 stops_sending=True,
             )
         )
     provider_errors = {
-        "empty": _("اعتبار SMS.ir تمام شده است. تا شارژ نشود، پیامکی فرستاده نمی‌شود."),
-        "failed": _("آخرین بار نتوانستیم وضعیت SMS.ir را بخوانیم."),
+        "empty": _("اعتبار SMS.ir تمام شده است و پیامکی فرستاده نمی‌شود. آن را شارژ کنید."),
+        "failed": _("آخرین تلاش برای گرفتن وضعیت SMS.ir ناموفق بود."),
         "stale": _("وضعیت SMS.ir به‌روز نیست."),
     }
     provider_error = quota.get("provider_error")
@@ -146,9 +145,7 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
             QuotaLine(_("اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید."), "warning")
         )
     if quota.get("daily_warning"):
-        lines.append(
-            QuotaLine(_("تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است."), "warning")
-        )
+        lines.append(QuotaLine(_("در این ۲۴ ساعت پیامک‌های زیادی فرستاده شده است."), "warning"))
     elif quota.get("daily_unavailable"):
         lines.append(
             QuotaLine(
@@ -158,9 +155,9 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
             )
         )
     report_errors = {
-        "failed": _("اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم."),
+        "failed": _("اعتبار SMS.ir را گرفتیم، ولی گزارش تحویلش را نتوانستیم بگیریم."),
         "stale": _("گزارش تحویل SMS.ir به‌روز نیست."),
-        "archive_failed": _("آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم."),
+        "archive_failed": _("آخرین تلاش برای گرفتن آرشیو گزارش‌های SMS.ir ناموفق بود."),
         "archive_partial": _(
             "آرشیو ۳۰ روزه‌ی SMS.ir بیش از ۵۰۰۰ پیامک دارد و فقط ۵۰۰۰ مورد جدیدتر خوانده شد."
         ),

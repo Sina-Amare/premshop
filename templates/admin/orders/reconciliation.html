@@ -5,8 +5,8 @@
 <div class="report-page">
 <section aria-labelledby="reconciliation-title">
   <p class="panel-back"><a href="{% url 'admin:orders_order_report' %}">{% translate "بازگشت به گزارش سفارش‌ها" %}</a></p>
-  <h2 id="reconciliation-title" class="sr-only">{% translate "تطبیق یک روز با حساب بانکی" %}</h2>
-  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌هایی که برای یک روز ثبت شده است. آن‌ها را با گردش همان روز حساب بانکی مقایسه کنید: هر واریز خارج از درگاه باید اینجا یک پرداخت داشته باشد و هر بازپرداختی که در این روز واریز شده است، یک برداشت در حساب. شماره‌ی پیگیری تکراری با هشدار مشخص می‌شود." %}</p>
+  <h2 id="reconciliation-title" class="sr-only">{% translate "مقایسه‌ی یک روز با حساب بانکی" %}</h2>
+  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌های یک روز را با گردش حساب بانکی همان روز مقایسه کنید. هر پولی که خارج از درگاه به حساب آمده باید در فهرست پرداخت‌های این صفحه باشد، و هر بازپرداختی که واریز کرده‌اید باید یک برداشت در حساب داشته باشد. کنار شماره‌ی پیگیری تکراری هشدار می‌بینید." %}</p>
   <div class="reconciliation-choice">
     <form method="get" class="order-payment-form reconciliation-form" novalidate>
       <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>
@@ -18,10 +18,10 @@
 {% if not form.errors %}
 <section class="panel-section" aria-labelledby="reconciliation-day">
   <h2 id="reconciliation-day">{{ day_name }}</h2>
-  <p class="panel-section__lead">{% translate "تاریخ گزارش به وقت تهران است. هر پرداخت در روز تأییدش آمده است، نه روز واریز مشتری." %}</p>
+  <p class="panel-section__lead">{% translate "هر پرداخت در روز تأییدش می‌آید، نه روزی که مشتری پول را واریز کرده است. تاریخ‌ها به وقت تهران است." %}</p>
   <div class="panel-box"><dl class="report-facts">
     <div><dt>{% translate "پرداخت‌های تأییدشده" %}</dt><dd>{{ payment_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
-    <div><dt>{% translate "بدهی جدید بازپرداخت" %}</dt><dd>{{ owed_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "بدهی جدید به مشتری‌ها" %}</dt><dd>{{ owed_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
     <div><dt>{% translate "بازپرداخت‌های واریزشده" %}</dt><dd>{{ sent_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
   </dl></div>
   {% if repeated %}{% include "admin/orders/reference_warning.html" %}{% endif %}
@@ -41,7 +41,7 @@
 </section>
 <section class="panel-section" aria-labelledby="reconciliation-refunds">
   <h2 id="reconciliation-refunds">{% translate "بازپرداخت‌ها" %}</h2>
-  {% if refunds %}<p class="panel-section__lead">{% translate "هر ردیف برای یک محصول است. یک واریز می‌تواند بازپرداخت چند محصول از همان سفارش را پوشش دهد." %}</p>
+  {% if refunds %}<p class="panel-section__lead">{% translate "هر ردیف برای یک محصول است. شاید پول چند محصول یک سفارش را یک‌جا واریز کرده باشید." %}</p>
   <div class="report-scroll"><table class="report-table reconciliation-table">
     <thead><tr><th scope="col">{% translate "سفارش و محصول" %}</th><th scope="col">{% translate "مبلغ" %}</th><th scope="col">{% translate "وضعیت در این روز" %}</th><th scope="col">{% translate "ثبت بدهی" %}</th><th scope="col">{% translate "واریز" %}</th></tr></thead>
     <tbody>{% for row in refunds %}{% with refund=row.refund %}<tr>

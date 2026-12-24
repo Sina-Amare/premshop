@@ -50,7 +50,7 @@ def test_a_code_in_sentences():
     assert "تعداد استفاده محدود نیست." in words()
     fixed = words(kind="fixed", value=Decimal(50000), max_uses=100, per_user_limit=1)
     assert "۵۰,۰۰۰ تومان از جمع سفارش کم می‌کند." in fixed
-    assert "در کل ۱۰۰ بار و هر مشتری حداکثر ۱ بار" in fixed
+    assert "در کل ۱۰۰ بار کار می‌کند و هر مشتری حداکثر ۱ بار" in fixed
     assert "فقط برای سفارش‌های ۲۰۰,۰۰۰ تومان به بالا." in words(min_order_amount=Decimal(200000))
     assert "مشتری نمی‌تواند از آن استفاده کند" in words(is_active=False)
 
@@ -69,7 +69,7 @@ def test_the_state_of_a_code_in_one_word():
                 {"max_uses": 5, "used_count": 5},
             )
         ]
-    assert read == ["فعال", "غیرفعال", "پایان‌یافته", "هنوز شروع نشده", "ظرفیت تمام شده"]
+    assert read == ["فعال", "غیرفعال", "تمام شده", "هنوز شروع نشده", "ظرفیت تمام شده"]
 
 
 def test_the_list_and_the_page_read_like_the_code_itself(client, owner):
@@ -82,7 +82,7 @@ def test_the_list_and_the_page_read_like_the_code_itself(client, owner):
     page = client.get(reverse("admin:orders_discountcode_change", args=[saved.pk])).text
     assert "۱۰ درصد از قیمت همه‌ی محصولات کم می‌کند." in page
     # The groups follow the order one thinks in.
-    names = ["کد و مقدار تخفیف", "محصولات مشمول", "محدودیت استفاده", "زمان اعتبار"]
+    names = ["کد و مقدار تخفیف", "محصولات این کد", "محدودیت استفاده", "زمان اعتبار"]
     places = [page.index(name) for name in names]
     assert places == sorted(places)
 
@@ -109,7 +109,7 @@ def test_the_summary_follows_the_form_and_saves_nothing(client, owner):
                 "valid_until_0": "1410/01/01",
                 "valid_until_1": "10:00",
             },
-            "بدون پایان",
+            "تاریخ پایان ندارد",
         ),
         ({"max_uses": "0"}, "تعداد استفاده محدود نیست"),
         ({"per_user_limit": "-3"}, "تعداد استفاده محدود نیست"),
@@ -120,7 +120,7 @@ def test_a_wrong_field_is_not_read_as_no_limit(client, owner, wrong, unsaid):
     url = reverse("admin:orders_discountcode_summary")
     typed = {"code": "SAVE", "kind": "percent", "value": "15", "scope": "all", "is_active": "on"}
     whole = client.post(url, typed).content.decode()
-    assert "بدون پایان" in whole and "تعداد استفاده محدود نیست" in whole, "positive control"
+    assert "تاریخ پایان ندارد" in whole and "تعداد استفاده محدود نیست" in whole, "positive control"
 
     body = client.post(url, {**typed, **wrong}).content.decode()
 
@@ -138,7 +138,7 @@ def test_a_refused_code_still_says_what_was_typed(client, owner):
 
     assert page.status_code == 200
     body = page.content.decode()
-    assert "کد باید ۴ تا ۸ حرف لاتین یا رقم باشد." in body
+    assert "کد باید ۴ تا ۸ حرف انگلیسی یا عدد باشد." in body
     assert "۱۵ درصد از قیمت همه‌ی محصولات کم می‌کند." in body
 
 
@@ -147,12 +147,12 @@ def test_a_long_code_is_refused_and_not_cut(client, owner):
     body = client.get(url).content.decode()
     box = re.search(r'<input[^>]*name="code"[^>]*>', body)
     assert box and "maxlength" not in box[0], "the browser stopped taking letters in silence"
-    assert "۴ تا ۸ حرف لاتین یا رقم." in body
+    assert "۴ تا ۸ حرف انگلیسی یا عدد." in body
 
     refused = posted(client, url, code="NOWRUZ1405", value="15")
 
     assert refused.context["adminform"].form.errors["code"] == [
-        "کد باید ۴ تا ۸ حرف لاتین یا رقم باشد."
+        "کد باید ۴ تا ۸ حرف انگلیسی یا عدد باشد."
     ]
     assert not DiscountCode.objects.exists()
 
@@ -209,7 +209,7 @@ def test_a_fixed_code_on_some_products_says_it_is_taken_off_once(buyer, plan):
 
     with translation.override("fa"):
         said = discount_words.of_code(fixed)[0]
-    assert said.startswith("۵۰,۰۰۰ تومان یک بار از جمع این محصولات در هر سفارش کم می‌کند: ")
+    assert said.startswith("در هر سفارش، یک بار ۵۰,۰۰۰ تومان از جمع این محصولات کم می‌کند: ")
 
     order = place_order(
         user=buyer, lines=[OrderLine(plan, 1), OrderLine(second, 1)], discount_code=fixed.code
@@ -231,7 +231,7 @@ def test_the_summary_keeps_the_forms_permissions_and_its_token(client, owner):
 
 def test_an_empty_list_says_what_a_code_is_for(client, owner):
     body = client.get(reverse("admin:orders_discountcode_changelist")).content.decode()
-    assert "با اولین کد، مشتری می‌تواند هنگام پرداخت آن را وارد کند و تخفیف بگیرد." in body
+    assert "یک کد بسازید تا مشتری هنگام پرداخت آن را وارد کند و تخفیف بگیرد." in body
     assert re.search(r'href="/admin/orders/discountcode/add/[^"]*"[^>]*>\s*افزودن کد تخفیف', body)
 
 

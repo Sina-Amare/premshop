@@ -1,7 +1,7 @@
 {% load i18n fa %}
 {% comment %}What the live discount codes leave of this plan's price, by the checkout's own rules.{% endcomment %}
 <details class="panel-fold plan-codes-fold"{% if code_risk %} open{% endif %}>
-  <summary><h3>{% translate "اثر کدهای تخفیف فعال" %}</h3></summary>
+  <summary><h3>{% translate "قیمت پلن با کدهای تخفیف فعال" %}</h3></summary>
   <div class="supply-fold__body" id="watch-discounts">
     {% if margin.single_unit_codes %}
       <ul class="plan-codes">
@@ -24,11 +24,11 @@
           <li>
             <bdi dir="ltr">{{ warn.code }}</bdi>:
             {% if warn.reason == "zero_line_in_mixed_cart" %}
-              {% translate "این کد مبلغ خرید تکی این پلن را صفر می‌کند و سفارش ثبت نمی‌شود. کنار محصولات دیگر، ممکن است این پلن کمتر از قیمت تأمین یا حتی با ۰ تومان فروخته شود." %}
+              {% translate "با این کد، خرید تکی همین پلن ۰ تومان می‌شود و سفارش ثبت نمی‌شود. ولی همراه محصولات دیگر، ممکن است با ضرر یا حتی ۰ تومان فروخته شود." %}
             {% elif warn.kind == "percent" %}
-              {% blocktranslate with val=warn.value|panel_digits min_amt=warn.min_order_amount|panel_toman %}{{ val }}٪ تخفیف برای سبدهای از {{ min_amt }} به بالا. اگر این پلن کنار محصولات دیگر خریده شود، قیمت نهایی‌اش کمتر می‌شود.{% endblocktranslate %}
+              {% blocktranslate with val=warn.value|panel_digits min_amt=warn.min_order_amount|panel_toman %}{{ val }}٪ تخفیف برای خریدهای {{ min_amt }} به بالا. اگر مشتری این پلن را همراه محصولات دیگر بخرد، قیمت نهایی‌اش کمتر می‌شود.{% endblocktranslate %}
             {% else %}
-              {% blocktranslate with val=warn.value|panel_toman min_amt=warn.min_order_amount|panel_toman %}{{ val }} تخفیف برای سبدهای از {{ min_amt }} به بالا. این مبلغ میان محصولات مشمول تقسیم می‌شود و ممکن است بخش زیادی از آن از قیمت این پلن کم شود.{% endblocktranslate %}
+              {% blocktranslate with val=warn.value|panel_toman min_amt=warn.min_order_amount|panel_toman %}{{ val }} تخفیف برای خریدهای {{ min_amt }} به بالا. این مبلغ بین محصولاتی که کد رویشان کار می‌کند تقسیم می‌شود و شاید بیشترش به این پلن برسد.{% endblocktranslate %}
             {% endif %}
           </li>
         {% endfor %}

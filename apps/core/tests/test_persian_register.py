@@ -37,7 +37,7 @@ from apps.catalog.tests.test_panel_translations import ROOT, compile_messages, p
 BANNED = [
     (r"می‌باشد", "«است», or drop the copula"),
     (r"نمایید|فرمایید", "«کنید»"),
-    (r"می‌گردد(?<!بر می‌گردد)|گردید\b", "«می‌شود» / «شد»"),
+    (r"(?<!بر)(?<!بر )(?<!برن)می‌گردد|گردید\b", "«می‌شود» / «شد»"),
     (r"(?<![\w‌])جهت(?= )(?!(?: نوشتار| متن| راست| چپ))", "«برای»"),
     (r"توسط", "active voice: name who did it"),
     (r"انجام می‌پذیرد", "a plain verb"),
@@ -53,6 +53,10 @@ BANNED = [
     # docs/persian-voice.md bans the em dash in body copy; two help strings had slipped.
     (r"—", "«:» or a full stop"),
     (r"بهترین|سریع‌ترین", "a number, not a superlative"),
+    (
+        r"(?<![\w‌])تا [^.،:]*(?<![\w‌])ن\w+، [^.]*(?<![\w‌])نمی‌",
+        "what to do and what it brings: «… را بزنید تا …»",
+    ),
     # The glossary's panel words (docs/persian-voice.md, Glossary).
     (r"رکورد", "«مورد»"),
     (r"(?<![\w‌])تازه(?:‌(?:ای|ها|های))?(?![\w‌])", "«جدید»"),
@@ -172,13 +176,18 @@ def test_no_model_string_uses_a_banned_form(pattern, instead):
     assert not bad, f"write {instead} — {bad}"
 
 
+def persian_catalogue() -> dict[str, str]:
+    """Its words are shown in place of the source's, so they are the ones to check."""
+    return compile_messages().parse_po(ROOT / "locale" / "fa" / "LC_MESSAGES" / "django.po")
+
+
 def panel_strings() -> list[tuple[str, str]]:
     """The panel's words that are not a model's: Django's and Unfold's strings
     as the Persian catalogue words them, and the Persian the panel's own code
     and templates hand to gettext."""
-    catalogue = compile_messages().parse_po(ROOT / "locale" / "fa" / "LC_MESSAGES" / "django.po")
+    catalogue = persian_catalogue()
     found = [(f"django.po: {msgid[:40]!r}", text) for msgid, text in catalogue.items() if msgid]
-    return found + [("panel code", msgid) for msgid in persian_msgids()]
+    return found + [("panel code", catalogue.get(msgid) or msgid) for msgid in persian_msgids()]
 
 
 def test_the_panel_walk_reads_the_catalogue_and_the_code():
@@ -206,6 +215,7 @@ def test_no_panel_string_is_spoken_persian(pattern, instead):
 def ui_source_strings():
     root = Path(settings.BASE_DIR)
     found = []
+    catalogue = persian_catalogue()
     for base, suffixes in (("templates", {".html", ".txt"}), ("static/js", {".js"})):
         for path in sorted((root / base).rglob("*")):
             if path.suffix not in suffixes:
@@ -231,7 +241,7 @@ def ui_source_strings():
                 if node.body and isinstance(node.body[0], ast.Expr):
                     docs.add(id(node.body[0].value))
         found.extend(
-            (f"{path.relative_to(root)}:{node.lineno}", node.value)
+            (f"{path.relative_to(root)}:{node.lineno}", catalogue.get(node.value) or node.value)
             for node in ast.walk(tree)
             if isinstance(node, ast.Constant)
             and isinstance(node.value, str)
@@ -334,6 +344,7 @@ def test_quantities_are_written_in_persian_digits():
         ("این کد را در اختیار کسی نگذارید.", "translated «do not share»"),
         ("این کد تخفیف به تعداد مجاز استفاده رسیده است.", "translated «allowed count»"),
         ("ارسال ایمیل به سقف مجاز رسیده است.", "translated «allowed ceiling»"),
+        ("تا برنامه‌اش روشن نشود، قیمت‌ها عوض نمی‌شود.", "«not until» as two negatives"),
         ("تعداد ایمیل‌های ارسالی خوانده نشد.", "translated «sent count was not read»"),
     ],
 )
@@ -360,6 +371,8 @@ def test_the_lint_catches_what_it_is_meant_to_catch(text, why):
         "ظرفیت این کد تخفیف تمام شده است.",
         "تعداد ایمیل‌های فرستاده‌شده در دسترس نیست.",
         "خوانده نشده",
+        "اگر تا ۲۱ روز اطلاعات نرسد، خرید خودکار لغو می‌شود.",
+        "تا پایان تعطیلی، سفارش جدید نمی‌گیریم.",
     ],
 )
 def test_the_lint_leaves_good_persian_alone(text):

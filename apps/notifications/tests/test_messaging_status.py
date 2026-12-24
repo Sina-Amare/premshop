@@ -258,7 +258,7 @@ def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_sta
         pending = HUEY.pending()
         assert [task.name for task in pending] == ["read_sms_status"]
         sms_body = sms_resp.content.decode()
-        assert "درخواست به‌روزرسانی ثبت شد." in sms_body
+        assert "به‌روزرسانی شروع شد." in sms_body
         assert "در انتظار به‌روزرسانی" in sms_body
 
         # Immediate second SMS refresh hits SMS cooldown and does not enqueue another task.
@@ -290,7 +290,7 @@ def test_manual_refresh_queues_huey_tasks_per_permission_and_reports_reading_sta
         partial = client.post(url, follow=True)
         assert sync_calls == []
         assert [task.name for task in HUEY.pending()] == ["read_sms_status"]
-        assert "فقط بخشی از درخواست‌های به‌روزرسانی ثبت شد" in partial.content.decode()
+        assert "به‌روزرسانی فقط برای بعضی بخش‌ها شروع شد" in partial.content.decode()
 
 
 def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client, settings):
@@ -321,7 +321,7 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
     assert sms_reports(resp) == {"credit": FRESH, "live": FRESH, "archive": FAILED_FOR_NOW}
     assert FAILED_FOR_NOW in body
     assert "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." in body
-    assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." in body
+    assert "آخرین تلاش برای گرفتن آرشیو گزارش‌های SMS.ir ناموفق بود." in body
 
     # Rate limit on page 2 retains cursor 2 with FAILED outcome: must show failure + cooldown,
     # never "Waiting for remaining pages".
@@ -364,7 +364,7 @@ def test_readings_strip_shows_succeeded_failed_cooldown_and_resume_states(client
     body2 = resp2.content.decode()
     assert sms_reports(resp2)["archive"] == "در حال دریافت"
     assert "در حال دریافت" in body2
-    assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." not in body2
+    assert "آخرین تلاش برای گرفتن آرشیو گزارش‌های SMS.ir ناموفق بود." not in body2
 
     # Archive capped at 5,000 rows reports a terminal partial state and warning banner,
     # and keeps that warning even when manual Refresh is clicked 20m later on the same day.
@@ -685,7 +685,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
             resp_post = client.post(url, follow=True)
     assert resp_post.status_code == 200
     assert enqueued == []
-    assert "درخواست به‌روزرسانی ثبت نشد" in resp_post.content.decode()
+    assert "به‌روزرسانی شروع نشد" in resp_post.content.decode()
 
     # 3. Enqueue fails AND cooldown cleanup cache.delete also fails: clean error, no 500/503.
     with monkeypatch.context() as mp:
@@ -695,7 +695,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
         with travel(NOW, tick=False):
             resp_del = client.post(url, follow=True)
     assert resp_del.status_code == 200
-    assert "درخواست به‌روزرسانی ثبت نشد" in resp_del.content.decode()
+    assert "به‌روزرسانی شروع نشد" in resp_del.content.decode()
 
     # 4. Enqueue succeeds, then pending-marker cache.set fails: still reports queued cleanly.
     with monkeypatch.context() as mp:
@@ -704,7 +704,7 @@ def test_redis_outage_preserves_stored_readings_and_reports_clean_refresh_error(
             resp_set = client.post(url, follow=True)
     assert resp_set.status_code == 200
     assert enqueued == ["email", "sms"]
-    assert "درخواست به‌روزرسانی ثبت شد." in resp_set.content.decode()
+    assert "به‌روزرسانی شروع شد." in resp_set.content.decode()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -813,11 +813,11 @@ def test_the_figures_name_what_is_used_up_and_when_it_frees_up(client, settings)
     section = response.content.decode().split('data-section="email"', 1)[1]
     section = section.split('data-section="sms"', 1)[0]
     figures = section.split('<dl class="figure-list">', 1)[1].split("</dl>", 1)[0].split("<div")
-    daily = next(row for row in figures if "۲۴ ساعت گذشته" in row)
-    monthly = next(row for row in figures if "ماه جاری" in row)
+    daily = next(row for row in figures if "سهمیه‌ی ۲۴ ساعته" in row)
+    monthly = next(row for row in figures if "سهمیه‌ی این ماه" in row)
     assert 'data-tone="problem"' in monthly and "باقی‌مانده: ۰" in monthly
     assert "data-tone" not in daily
-    assert "سهمیه‌ی ماه بعد از" in section
+    assert "سهمیه‌ی ماهانه از" in section
     assert "سهمیه‌ی ایمیل تمام شده است" in section
 
 
@@ -968,7 +968,7 @@ def test_programs_whose_traces_cannot_be_read_are_not_called_on(client, monkeypa
     assert together == "نامشخص"
     assert "نامشخص" in programs["orders"] and "روشن" not in programs["orders"]
     page = client.get(reverse("admin:notifications_messaging_status")).content.decode()
-    assert "ارتباط با Redis برقرار نیست." in page
+    assert "ارتباط با Redis قطع است" in page
 
 
 def test_a_refresh_asked_for_while_the_program_is_off_says_that_it_waits(client, settings):
@@ -980,7 +980,10 @@ def test_a_refresh_asked_for_while_the_program_is_off_says_that_it_waits(client,
     cache.clear()
     page = client.post(reverse("admin:notifications_messaging_status"), follow=True)
     [message] = page.context["messages"]
-    assert str(message) == "درخواست به‌روزرسانی در صف ماند، چون کارهای خودکار فروشگاه متوقف است."
+    assert str(message) == (
+        "برنامه‌ی کارهای خودکار فروشگاه خاموش است. وقتی روشنش کنید، این به‌روزرسانی "
+        "هم انجام می‌شود."
+    )
 
 
 @pytest.mark.django_db(transaction=True)

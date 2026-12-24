@@ -117,7 +117,11 @@ def test_moderation_from_the_panel_home_through_history(
         hide.press("Enter")
         check("queue-hidden-one", published_queue, page.get_by_text("نظر پنهان شد.", exact=True))
         page.goto(live_server.url + detail)
-        check("detail-hidden", detail, page.get_by_text("نظر پنهان‌شده دوباره منتشر نمی‌شود."))
+        check(
+            "detail-hidden",
+            detail,
+            page.get_by_text("این نظر پنهان شده است و دیگر نمی‌توانید منتشرش کنید."),
+        )
         expect(hide).to_have_count(0)
         open_history()
         check("history", history, page.get_by_text("اطلاعات شخصی یا رمز ورود", exact=False))

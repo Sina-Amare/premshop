@@ -65,8 +65,12 @@ def test_a_filter_that_hides_everything_offers_the_way_back(client, owner, name,
 @pytest.mark.parametrize(
     "name,recipient,words",
     [
-        ("core_mailattempt", "nobody@example.test", "فقط ایمیل‌های نشانی جستجوشده"),
-        ("core_smsattempt", "09129999999", "فقط پیامک‌های شماره‌ی جستجوشده"),
+        (
+            "core_mailattempt",
+            "nobody@example.test",
+            "فقط ایمیل‌های همین نشانی را می‌بینید",
+        ),
+        ("core_smsattempt", "09129999999", "فقط پیامک‌های همین شماره را می‌بینید"),
     ],
 )
 def test_a_search_in_a_log_says_that_it_is_on(client, owner, name, recipient, words):

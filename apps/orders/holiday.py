@@ -137,7 +137,7 @@ def end(*, actor: User, expected_open: int) -> Holiday:
     lock(exclusive=True)
     opened = current()
     if opened is None:
-        raise ValidationError(gettext_lazy("فروشگاه در حالت تعطیلی نیست."))
+        raise ValidationError(gettext_lazy("فروشگاه الان تعطیل نیست."))
     if opened.pk != expected_open:
         raise ValidationError(STALE)
     ended = timezone.now()

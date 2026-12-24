@@ -77,7 +77,8 @@ class Page(models.Model):
                     errors[name] = _("برای انتشار، این قسمت را کامل کنید.")
                 elif PLACEHOLDER.search(value):
                     errors[name] = _(
-                        "عبارت‌های داخل کروشه را پیش از انتشار با اطلاعات نهایی جایگزین کنید."
+                        "پیش از انتشار، به‌جای عبارت‌های داخل کروشه [ ] اطلاعات "
+                        "واقعی را بنویسید."
                     )
         if errors:
             raise ValidationError(errors)

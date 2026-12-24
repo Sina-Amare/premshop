@@ -34,7 +34,7 @@ def test_the_list_shows_the_text_and_both_decisions(client, buyer, plan, operato
     assert ">انتشار نظر</button>" in row and ">پنهان کردن نظر</button>" in row
     # Hiding is final, so its form is closed until asked for and needs a reason.
     assert "<details" in row and "<details open" not in row
-    assert "نظر پنهان‌شده دوباره منتشر نمی‌شود." in row and "required" in row
+    assert "نظری را که پنهان کنید، دیگر نمی‌توانید منتشر کنید." in row and "required" in row
     assert row.count("csrfmiddlewaretoken") == 2
 
 
@@ -103,7 +103,7 @@ def test_a_hidden_review_offers_nothing_and_says_so(client, buyer, plan, operato
     client.force_login(operator)
     review_for(buyer, plan, status=HIDDEN)
     body = client.get(panel_url(), {"status": "hidden"}).content.decode()
-    assert "دیده نمی‌شود و دوباره منتشر نمی‌شود." in body and "review-actions" not in body
+    assert "دیده نمی‌شود و دیگر نمی‌توانید منتشرشان کنید." in body and "review-actions" not in body
 
 
 def test_an_empty_list_says_what_will_come_here(client, operator):
@@ -113,8 +113,8 @@ def test_an_empty_list_says_what_will_come_here(client, operator):
         for status in ("pending", "published", "hidden")
     }
     assert "پیش از انتشار اینجا می‌آید" in texts["pending"]
-    assert "از همین‌جا می‌توانید پنهانشان کنید" in texts["published"]
-    assert "نظرهایی که پنهان می‌کنید اینجا می‌مانند" in texts["hidden"]
+    assert "می‌توانید پنهانشان کنید" in texts["published"]
+    assert "نظرهایی که پنهان کنید اینجا می‌آید" in texts["hidden"]
 
 
 def test_more_reviews_cost_no_more_queries(client, buyer, plan, operator):

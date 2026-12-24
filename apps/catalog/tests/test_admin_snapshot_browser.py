@@ -229,9 +229,9 @@ def test_only_current_sidebar_destination_has_the_selected_surface(open_panel, p
 def test_panel_guidance_is_natural_and_publishing_requirements_stay_precise(open_panel, product):
     page = open_panel(change_form(product))
     expect(page.locator("label[for=id_slug]")).to_contain_text("نام در لینک")
-    expect(page.locator(".field-delivery_hours")).to_contain_text("از ۱ تا ۴۸ ساعت")
-    expect(page.locator(".field-delivery_note")).to_contain_text("مهلت تحویل عوض نمی‌شود")
-    expect(page.locator(".panel-readiness")).to_contain_text("نکات استفاده نوشته نشده است")
+    expect(page.locator(".field-delivery_hours")).to_contain_text("بین ۱ تا ۴۸ ساعت")
+    expect(page.locator(".field-delivery_note")).to_contain_text("مهلت تحویل سفارش عوض نمی‌شود")
+    expect(page.locator(".panel-readiness")).to_contain_text("نکات استفاده را بنویسید")
     expect(page.locator(".field-usage_notes")).to_contain_text("موضوعیت ندارد")
     page.fill("#id_name", "")
     with page.expect_navigation():
@@ -246,7 +246,7 @@ def test_plan_guidance_applies_to_costs_and_supplier_links(open_panel, product):
     page = open_panel(change_form(product))
     for field in ("supplier_url", "cost_price"):
         guidance = page.locator(f"#id_plans-0-{field}_helptext")
-        expect(guidance).to_contain_text("فقط در پنل")
+        expect(guidance).to_contain_text("مشتری آن را نمی‌بیند")
     expect(page.locator("#id_plans-0-cost_price_helptext")).to_contain_text("سود فروش")
     expect(page.locator("#id_plans-0-supplier_url_helptext")).not_to_contain_text("سود فروش")
 

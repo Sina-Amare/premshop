@@ -141,12 +141,12 @@ def test_operator_matches_in_existing_panel_without_javascript(
     check = "بررسی شناسه" if language == "fa" else "Check identifier"
     back = "بازگشت به سفارش" if language == "fa" else "Back to order"
     mismatch = (
-        "شناسه با این سفارش مطابقت ندارد."
+        "این شناسه برای این سفارش نیست."
         if language == "fa"
         else "The identifier does not match this order."
     )
     matched = (
-        "شناسه با این سفارش مطابقت دارد."
+        "این شناسه برای همین سفارش است."
         if language == "fa"
         else "The identifier matches this order."
     )
@@ -215,7 +215,7 @@ def test_enter_in_the_identifier_field_compares_instead_of_revealing_input(
         field.fill(identifier.grouped_token)
         field.press("Enter")
         expect(page.locator(".order-page [role=status]")).to_have_text(
-            "شناسه با این سفارش مطابقت دارد."
+            "این شناسه برای همین سفارش است."
         )
         assert page.url.endswith(reverse("admin:orders_order_support_match", args=[order.pk]))
         assert not CredentialAccessLog.objects.exists()

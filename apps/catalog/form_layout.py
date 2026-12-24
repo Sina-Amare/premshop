@@ -104,9 +104,9 @@ def _terms_note(form: Any) -> str:
     product: Any = form.instance
     parts = [
         (
-            gettext("یادداشت بازگشت وجه دارد")
+            gettext("شرایط خاص بازگشت وجه دارد")
             if _filled(form, "refund_note")
-            else gettext("بدون استثنا در بازگشت وجه")
+            else gettext("بدون شرایط خاص بازگشت وجه")
         )
     ]
     if product.facts_checked_on:

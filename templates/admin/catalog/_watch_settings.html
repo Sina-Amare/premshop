@@ -9,8 +9,8 @@ inside the closed section: a browser opens a section for a target within it, not
     <span class="panel-fold__state">{% blocktranslate with hike=settings_row.price_alert_threshold_percent|panel_digits drop=settings_row.price_drop_alert_threshold_percent|panel_digits %}هشدار با {{ hike }}٪ افزایش یا {{ drop }}٪ کاهش قیمت{% endblocktranslate %}</span>
   </summary>
   <div class="supply-fold__body" id="watch-settings">
-    <p class="supply-lead">{% translate "قیمت و موجودی تأمین‌کننده‌های متصل همیشه خودکار بررسی می‌شود. قیمت تأمین و موجودی پلن‌ها و رفتن سراغ تأمین‌کننده‌ی جایگزین خودش انجام می‌شود، ولی قیمت فروش را فقط خودتان عوض می‌کنید." %}</p>
-    {% if not telegram_configured %}<p class="supply-lead" data-tone="attention">{% translate "تلگرام اپراتور تنظیم نشده است. هشدارها فقط در همین صفحه دیده می‌شود." %}</p>{% endif %}
+    <p class="supply-lead">{% translate "قیمت و موجودی تأمین‌کننده‌های متصل مرتب بررسی می‌شود و قیمت تأمین و موجودی پلن‌ها همراهش به‌روز می‌شود. اگر تأمین‌کننده‌ای موجودی نداشته باشد، جایگزین جای او را می‌گیرد. قیمت فروش را فقط خودتان عوض می‌کنید." %}</p>
+    {% if not telegram_configured %}<p class="supply-lead" data-tone="attention">{% translate "هشدارها را فقط در همین صفحه می‌بینید، چون ربات یا کانال تلگرام آن‌ها در سرور تنظیم نشده است." %}</p>{% endif %}
     <form method="post" action="{{ watch_settings_url }}" class="watch-settings" novalidate>
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ list_url }}">

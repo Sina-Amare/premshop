@@ -404,7 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const showLiveError = () => {
     errorBanner.textContent = isPersian
-      ? 'جستجوی زنده انجام نشد. برای بارگذاری کامل نتایج، Enter را بزنید.'
+      ? 'نتیجه‌ی جستجو نرسید. Enter را بزنید تا نتیجه‌ها را ببینید.'
       : 'Live search failed. Press Enter to reload with this search.';
     errorBanner.hidden = false;
   };

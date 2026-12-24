@@ -36,9 +36,9 @@ def test_several_failures_stay_one_notice_and_what_stops_sending_reads_first():
     [html] = drawn(sms={**quota, "report_error": "archive_failed"})
     assert html.count('role="status"') == 1 and 'data-panel-notice="error"' in html
     assert html.count('class="panel-notice__body"') == 1
-    exhausted = "<strong>سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است."
+    exhausted = "<strong>سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است و فعلاً پیامکی نمی‌فرستیم."
     assert exhausted in html
-    for text in ("وضعیت SMS.ir به‌روز نیست.", "نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم."):
+    for text in ("وضعیت SMS.ir به‌روز نیست.", "گرفتن آرشیو گزارش‌های SMS.ir ناموفق بود."):
         assert html.index(exhausted) < html.index(text)
     assert f'href="{reverse("admin:notifications_messaging_status")}"' in html
 
@@ -90,7 +90,7 @@ def test_an_old_reading_shows_on_the_first_page_and_in_its_own_log_alone(client,
     def page(name):
         return client.get(reverse(f"admin:{name}")).content.decode()
 
-    old = "شمارش SMTP2GO به‌روز نیست."
+    old = "تعداد ایمیل‌هایی که از SMTP2GO گرفته‌ایم به‌روز نیست."
     shown = ("index", "core_mailattempt_changelist", "notifications_notification_changelist")
     for name in shown:
         assert old in page(name), name
@@ -111,7 +111,10 @@ def test_mail_and_sms_are_told_apart():
         mail={**MAIL, "error": True, "exhausted": True},
         sms={**SMS, "error": True, "unavailable": 1},
     )
-    assert "data-mail-quota" in mail and "<strong>سهمیه‌ی ایمیل تمام شده است." in mail
+    assert (
+        "data-mail-quota" in mail
+        and "<strong>سهمیه‌ی ایمیل تمام شده است و فعلاً هیچ ایمیلی نمی‌فرستیم." in mail
+    )
     assert "data-sms-quota" in sms and "وضعیت ارسال پیامک در دسترس نیست" in sms
 
 
@@ -120,10 +123,10 @@ def test_mail_and_sms_are_told_apart():
     [
         ({"unavailable": True}, "فقط ایمیل‌های امنیتی"),
         ({"exhausted": True}, "سهمیه‌ی ایمیل تمام شده است"),
-        ({"provider_full": True}, "سهمیه‌ی ماهانه‌ی SMTP2GO پر شده است"),
-        ({"provider_error": "gap"}, "بیش از ۵ ایمیل"),
-        ({"provider_error": "failed"}, "نتوانستیم شمارش SMTP2GO را بخوانیم"),
-        ({"provider_error": "stale"}, "شمارش SMTP2GO به‌روز نیست"),
+        ({"provider_full": True}, "سهمیه‌ی ماهانه‌ی SMTP2GO تمام شده است"),
+        ({"provider_error": "gap"}, "بیش از ۵ تا فرق دارد"),
+        ({"provider_error": "failed"}, "گرفتن تعداد ایمیل‌ها از SMTP2GO ناموفق بود"),
+        ({"provider_error": "stale"}, "تعداد ایمیل‌هایی که از SMTP2GO گرفته‌ایم به‌روز نیست"),
         ({"reserve": True, "warning": True}, "نگه داشته‌ایم"),
         ({"warning": True}, "بیشتر سهمیه‌ی ایمیل مصرف شده است"),
     ],
@@ -138,14 +141,14 @@ def test_every_mail_problem_has_its_sentence(state, words):
         ({"unavailable": True}, "در دسترس نیست"),
         ({"daily_exhausted": True}, "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است"),
         ({"provider_error": "empty"}, "اعتبار SMS.ir تمام شده است"),
-        ({"provider_error": "failed"}, "نتوانستیم وضعیت SMS.ir را بخوانیم"),
+        ({"provider_error": "failed"}, "گرفتن وضعیت SMS.ir ناموفق بود"),
         ({"provider_error": "stale"}, "وضعیت SMS.ir به‌روز نیست"),
         ({"low_credit": True}, "اعتبار SMS.ir کم شده است"),
-        ({"daily_warning": True}, "بالا رفته است"),
+        ({"daily_warning": True}, "پیامک‌های زیادی فرستاده شده است"),
         ({"daily_unavailable": True}, "شمارش پیامک‌های ۲۴ ساعت گذشته"),
-        ({"report_error": "failed"}, "گزارش تحویل SMS.ir را بخوانیم"),
+        ({"report_error": "failed"}, "گزارش تحویلش را نتوانستیم بگیریم"),
         ({"report_error": "stale"}, "گزارش تحویل SMS.ir به‌روز نیست"),
-        ({"report_error": "archive_failed"}, "آرشیو گزارش‌های SMS.ir را بخوانیم"),
+        ({"report_error": "archive_failed"}, "گرفتن آرشیو گزارش‌های SMS.ir ناموفق بود"),
         ({"report_error": "archive_partial"}, "۵۰۰۰"),
         ({"report_error": "archive_stale"}, "آرشیو گزارش‌های SMS.ir به‌روز نیست"),
     ],

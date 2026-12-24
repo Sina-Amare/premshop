@@ -27,9 +27,10 @@ class PageForm(KeepsNewerValues):
         # Up to 300 characters do not fit a one-line box; a phone showed the middle of it.
         widgets = {"description": UnfoldAdminTextareaWidget(attrs={"rows": 2})}
         help_texts = {
-            "description": _("در نتایج جستجو و پیش‌نمایش لینک دیده می‌شود."),
+            "description": _("در نتایج جستجو و وقتی لینک صفحه را جایی می‌فرستید دیده می‌شود."),
             "is_published": _(
-                "فقط وقتی روشنش کنید که متن نهایی باشد و به همه‌ی وعده‌هایش عمل کنیم."
+                "فقط وقتی روشنش کنید که متن نهایی باشد و بتوانید به قول‌هایی که در "
+                "آن داده‌اید عمل کنید."
             ),
         }
 

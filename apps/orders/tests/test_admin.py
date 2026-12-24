@@ -82,11 +82,11 @@ def test_operator_sees_live_expiry_backlog_and_stale_sweep_warning(client, buyer
     notice = strip_tags(body.split("data-expiry-notice>", 1)[1].split("</section>", 1)[0])
     # What fails, what it holds back, where its cause is written, how much waits, since when.
     for words in (
-        "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد.",
-        "بیش از ۳ دقیقه است که انجام نشده و موجودی این سفارش‌ها آزاد نمی‌شود.",
-        "خطای آن در گزارش خطاهای سرور است.",
-        "۱ سفارش پس از مهلت پرداخت باز مانده است.",
-        f"آخرین بررسی مهلت پرداخت: {panel_moment(last)}.",
+        "لغو خودکار سفارش‌های پرداخت‌نشده از کار افتاده است.",
+        "بیش از ۳ دقیقه است که کار نمی‌کند و موجودی این سفارش‌ها آزاد نشده است.",
+        "متن خطا در گزارش خطاهای سرور است.",
+        "مهلت پرداخت ۱ سفارش گذشته، ولی هنوز لغو نشده است.",
+        f"آخرین بررسی سفارش‌های پرداخت‌نشده: {panel_moment(last)}.",
     ):
         assert words in notice, words
 

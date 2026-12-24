@@ -49,7 +49,7 @@ def test_operator_records_a_grouped_refund_and_reconciles_it_with_the_keyboard(
             choices.nth(index).focus()
             page.keyboard.press("Space")
         page.get_by_label("مبلغ واریزشده (تومان)", exact=True).fill("399999")
-        page.get_by_label("چهار رقم آخر مقصد", exact=True).fill("6037")
+        page.get_by_label("چهار رقم آخر کارت یا شبا", exact=True).fill("6037")
         page.get_by_label("شماره‌ی پیگیری بانک", exact=True).fill(reference)
         # The receipt's hour is asked for, never filled with the hour the page was opened.
         hour = page.get_by_label("ساعت واریز (تهران)", exact=True)

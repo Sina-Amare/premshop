@@ -2436,7 +2436,7 @@ class TestMultiSupplierPanelViews:
         ids_p2 = {it["product_id"] for it in p2.context["offers"]}
         assert ids_p1.isdisjoint(ids_p2)
         assert len(ids_p1 | ids_p2) == 65
-        assert "خطای دریافت" in p1.content.decode()
+        assert "به‌روز نشد" in p1.content.decode()
 
 
 class TestExpandedCategoriesAndMigration:
@@ -3406,7 +3406,7 @@ class TestSupplierDirectoryRecovery:
         row_url = f"{reverse('admin:catalog_product_supplier')}#supplier-shop_b"
         review_url = with_return_to(by_key["shop_b"]["drop_review_url"], row_url)
         assert review_url.endswith("#supplier-drop-review") and escape(review_url) in body
-        assert "بررسی و تأیید کاهش" in body
+        assert "بررسی و تأیید فهرست جدید" in body
 
     def test_status_endpoint_reads_consistent_job_snapshot_wallet_and_diff_chips(
         self, client: Any, settings: Any, django_assert_num_queries: Any
@@ -3465,4 +3465,4 @@ class TestSupplierDirectoryRecovery:
         assert payload["overview"]["wallet_totals_display"] == "$42.50"
         assert len(row["diff_chips"]) == 2
         assert any("کاهش قیمت" in chip["label"] for chip in row["diff_chips"])
-        assert any("بازگشت به موجودی" in chip["label"] for chip in row["diff_chips"])
+        assert any("دوباره موجود شد" in chip["label"] for chip in row["diff_chips"])

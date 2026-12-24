@@ -131,7 +131,7 @@ def test_adobe_like_unavailable_product_explains_its_missing_content_in_panel(
     listed = [gap.message for step in response.context["guide"].steps for gap in step.gaps]
     assert sorted(listed) == sorted(product.publish_problems())
     body = response.content.decode()
-    assert "صفحه‌ی این محصول نمایش داده نمی‌شود" in body
+    assert "مشتری صفحه‌ی این محصول را نمی‌بیند" in body
     for reason in product.publish_problems():
         assert reason in body
 

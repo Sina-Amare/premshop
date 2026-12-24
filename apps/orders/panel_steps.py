@@ -207,7 +207,7 @@ def item_line(item: OrderItem, unpaid_until: datetime, at: datetime, *, sees_ref
         elif item.sla_paused_at is not None:
             stopped = time_left(item.due_at, item.sla_paused_at)
             facts = {
-                "clock": gettext("در تعطیلی، %(time)s") % {"time": stopped},
+                "clock": gettext("متوقف در تعطیلی، %(time)s") % {"time": stopped},
                 "kind": "paused",
             }
         else:
@@ -375,8 +375,8 @@ def step_panel(
             gettext("رسیدگی به درخواست تعویض %(product)s") % _names(line),
             (
                 gettext(
-                    "دلیل مشتری را بخوانید. سپس محصول جدید بدهید، یا درخواست را با نوشتن دلیل رد"
-                    " کنید."
+                    "دلیل مشتری را بخوانید. بعد یا محصول جدید بدهید، یا دلیلش را "
+                    "بنویسید و درخواست را رد کنید."
                 )
                 if rights.act
                 else str(_NO_RIGHT)
@@ -395,9 +395,9 @@ def step_panel(
             gettext("واریز بازپرداخت %(owed)s") % {"owed": panel_toman(step.owed)},
             (
                 gettext(
-                    "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. شناسه"
-                    " را با این سفارش تطبیق دهید، مبلغ را واریز کنید و شماره‌ی پیگیری بانک را ثبت"
-                    " کنید."
+                    "مشتری شماره‌ی کارت یا شبا و شناسه‌ی پشتیبانی‌اش را در تلگرام "
+                    "می‌فرستد. اول مطمئن شوید شناسه برای همین سفارش است. بعد مبلغ را "
+                    "واریز کنید و شماره‌ی پیگیری بانک را ثبت کنید."
                 )
                 if rights.execute_refunds
                 else gettext("این مبلغ هنوز به مشتری برنگشته است.") + " " + str(_NO_RIGHT)
@@ -407,7 +407,7 @@ def step_panel(
                 [
                     refund_action(order_id, back, primary=True),
                     # The page's own check of an identifier, closed further down.
-                    Action(gettext("تطبیق شناسه‌ی پشتیبانی"), "#support-token"),
+                    Action(gettext("بررسی شناسه‌ی پشتیبانی"), "#support-token"),
                     *chat,
                 ]
                 if rights.execute_refunds
@@ -418,24 +418,24 @@ def step_panel(
         if can_submit_customer_input(item):
             # The customer has a form on the order page, and sending it resumes the clock.
             text = gettext(
-                "مشتری می‌تواند اطلاعات فعال‌سازی را در صفحه‌ی سفارشش وارد کند و بعد از آن مهلت"
-                " تحویل خودکار ادامه پیدا می‌کند. اگر اطلاعات را در تلگرام فرستاد، دریافت آن را"
-                " ثبت کنید."
+                "مشتری می‌تواند اطلاعات را در صفحه‌ی سفارشش بنویسد تا مهلت تحویل "
+                "ادامه پیدا کند. اگر در تلگرام فرستاد، خودتان «ثبت دریافت اطلاعات» "
+                "را بزنید."
             )
         elif item.due_at is None:
             text = gettext(
-                "اطلاعات فعال‌سازی را در تلگرام از مشتری بگیرید. وقتی رسید، دریافت آن را ثبت کنید"
-                " تا مهلت تحویل شروع شود."
+                "اطلاعات فعال‌سازی را در تلگرام از مشتری بگیرید. وقتی رسید، «ثبت "
+                "دریافت اطلاعات» را بزنید تا مهلت تحویل شروع شود."
             )
         else:
             text = gettext(
-                "اطلاعات فعال‌سازی را در تلگرام از مشتری بگیرید. وقتی رسید، دریافت آن را ثبت کنید"
-                " تا مهلت تحویل از همان‌جا ادامه پیدا کند."
+                "اطلاعات فعال‌سازی را در تلگرام از مشتری بگیرید. وقتی رسید، «ثبت "
+                "دریافت اطلاعات» را بزنید تا مهلت تحویل از همان‌جا ادامه پیدا کند."
             )
         if line.cancel_on is not None:
-            text += " " + gettext("اگر تا %(day)s ثبت نشود، خرید این محصول خودکار لغو می‌شود.") % {
-                "day": panel_jalali(line.cancel_on)
-            }
+            text += " " + gettext(
+                "اگر تا %(day)s دریافت اطلاعات ثبت نشود، خرید این محصول خودکار لغو می‌شود."
+            ) % {"day": panel_jalali(line.cancel_on)}
         return Panel(
             gettext("گرفتن اطلاعات فعال‌سازی از مشتری"),
             text if rights.act else str(_NO_RIGHT),
@@ -451,8 +451,8 @@ def step_panel(
         actions.append(_payment_action(order_id, back, primary=True))
     elif rights.record_payment:
         text += " " + gettext(
-            "فعلاً نمی‌توانید پرداخت ثبت کنید، چون پرداخت دیگری در جریان است یا اطلاعات"
-            " فعال‌سازی کامل نیست."
+            "فعلاً نمی‌توانید پرداخت ثبت کنید. یا پرداخت دیگری در جریان است، یا "
+            "اطلاعات فعال‌سازی کامل نیست."
         )
     return Panel(gettext("منتظر پرداخت مشتری"), text, line, [*actions, *chat])
 
@@ -555,16 +555,16 @@ def _section(
                 post=True,
                 event_id=event_ids.get(item.pk),
                 note=gettext(
-                    "مهلت تحویل متوقف می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد،"
-                    " برایش پیام می‌رود. اگر تا ۲۱ روز دریافت اطلاعات ثبت نشود، خرید خودکار لغو"
-                    " می‌شود."
+                    "مهلت تحویل متوقف می‌شود و اگر ایمیل یا تلگرام مشتری را داشته "
+                    "باشیم، به او پیام می‌دهیم. اگر تا ۲۱ روز دریافت اطلاعات ثبت "
+                    "نشود، خرید خودکار لغو می‌شود."
                 ),
             )
         )
         if can_deliver(item, holiday_open) and not line.paused and item.due_at is not None:
             more.append(
                 Action(
-                    gettext("ثبت تأخیر تأمین"),
+                    gettext("ثبت تأخیر در تحویل"),
                     f"{page}#delay",
                     note=gettext("مهلت تحویل عقب می‌رود و مشتری زمان جدید را می‌بیند."),
                 )
@@ -575,7 +575,10 @@ def _section(
                 gettext("لغو و بازپرداخت"),
                 f"{page}#cancel",
                 danger=True,
-                note=gettext("وقتی محصول تأمین نمی‌شود. پیش از ثبت، مبلغ بازپرداخت را می‌بینید."),
+                note=gettext(
+                    "برای وقتی که محصول تأمین نمی‌شود یا پول مشتری باید برگردد. مبلغ "
+                    "بازپرداخت را پیش از لغو می‌بینید."
+                ),
             )
         )
     return Section(
@@ -595,15 +598,16 @@ def _past_payment(line: Line | None, payment: list[Action]) -> Panel:
     check = expiry_check(timezone.now())
     if check.program_off:
         text = gettext(
-            "تا کارهای خودکار فروشگاه روشن نشود، این سفارش لغو نمی‌شود و موجودی آن آزاد نمی‌شود."
+            "لغو خودکار سفارش‌ها فعلاً انجام نمی‌شود، برای همین این سفارش لغو نشده و "
+            "موجودی‌اش آزاد نشده است."
         )
     elif check.stale:
         text = gettext(
-            "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد. تا درست نشود، این سفارش لغو نمی‌شود و"
-            " موجودی آن آزاد نمی‌شود. خطای آن در گزارش خطاهای سرور است."
+            "لغو خودکار سفارش‌های پرداخت‌نشده خطا داده است، برای همین این سفارش لغو "
+            "نشده و موجودی‌اش آزاد نشده است. متن خطا در گزارش خطاهای سرور است."
         )
     else:
-        text = gettext("کاری لازم نیست. سفارش تا چند دقیقه‌ی دیگر خودکار لغو می‌شود.")
+        text = gettext("لازم نیست کاری کنید. سفارش تا چند دقیقه‌ی دیگر خودکار لغو می‌شود.")
     if payment:
         text += " " + gettext("اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید.")
     return Panel(gettext("مهلت پرداخت این سفارش تمام شده است"), text, line, payment, done=True)
@@ -617,7 +621,7 @@ def _closing(
     states = {line.state for line in lines}
     line = _stopped(lines)
     if line is not None:
-        text = gettext("مهلت تحویل تا پایان تعطیلی نمی‌گذرد و لازم نیست کاری کنید.")
+        text = gettext("در تعطیلی فروشگاه، مهلت تحویل متوقف است. فعلاً لازم نیست کاری کنید.")
         actions = []
         if rights.act and can_deliver(line.item, holiday_open):
             text += " " + gettext("اگر محصول آماده است، همین حالا هم می‌توانید تحویلش بدهید.")
@@ -644,13 +648,15 @@ def _closing(
     if any(line.item.status == S.PENDING_PAYMENT for line in lines):
         return _past_payment(first, payment)
     if states:
-        text = gettext("کاری لازم نیست و پولی به مشتری بدهکار نیستید.")
+        text = gettext("لازم نیست کاری کنید و پولی به مشتری بدهکار نیستید.")
         if payment:
             text += " " + gettext(
                 "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید تا سفارش دوباره باز شود."
             )
         return Panel(gettext("این سفارش لغو شده است"), text, first, payment, done=True)
-    return Panel(gettext("این سفارش محصولی ندارد"), gettext("کاری لازم نیست."), None, done=True)
+    return Panel(
+        gettext("این سفارش محصولی ندارد"), gettext("لازم نیست کاری کنید."), None, done=True
+    )
 
 
 def can_deliver(item: OrderItem, holiday_open: bool) -> bool:

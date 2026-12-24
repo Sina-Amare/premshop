@@ -116,7 +116,7 @@ def test_a_quiet_shop_says_so_in_one_line(client, operator):
     client.force_login(operator)
     body = client.get(reverse("admin:index")).content.decode()
     assert lines(body) == {}
-    assert body.count("فعلاً کاری منتظر رسیدگی نیست.") == 1
+    assert body.count("فعلاً کاری نمانده است.") == 1
 
 
 def test_the_order_report_shows_the_same_work_as_the_first_page(client, buyer, plan, operator):
@@ -137,10 +137,10 @@ def test_the_queue_raises_the_expiry_check_only_when_something_is_wrong(
     assert "data-expiry-notice" not in healthy
     # The healthy check is one quiet line under the list, never above the work.
     quiet = healthy.split('<p class="order-expiry-ok">', 1)[1][:200]
-    assert "آخرین بررسی مهلت پرداخت" in quiet
+    assert "آخرین بررسی سفارش‌های پرداخت‌نشده" in quiet
     UnpaidExpirySweep.objects.update(last_success_at=timezone.now() - timedelta(hours=1))
     order_for_state(buyer, plan, operator, "overdue")
-    cause = "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد."
+    cause = "لغو خودکار سفارش‌های پرداخت‌نشده از کار افتاده است."
     # Above the lists that hold the order, before their tabs: a held stock is not found by
     # scrolling.
     notice = (
@@ -161,7 +161,7 @@ def test_the_queue_raises_the_expiry_check_only_when_something_is_wrong(
         body = client.get(reverse(page)).content.decode()
         line = re.search(r'<a class="work-line" href="([^"]+)" data-job="([a-z_]+)">', body)
         assert line is not None and line.groups() == (f"{queue}?tab=unpaid", "expiry")
-        assert "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد" in body
+        assert "لغو خودکار سفارش‌های پرداخت‌نشده از کار افتاده است" in body
         assert 'data-job="stopped"' not in body
 
 
@@ -174,17 +174,17 @@ def start_address() -> str:
     [
         (
             {workers.ORDERS},
-            "کارهای خودکار فروشگاه متوقف است",
+            "کارهای خودکار فروشگاه انجام نمی‌شود",
             "پیام‌های سفارش و لغو سفارش‌های پرداخت‌نشده",
         ),
         (
             {workers.SUPPLIERS},
-            "به‌روزرسانی تأمین‌کننده‌ها متوقف است",
-            "قیمت و موجودی پیشنهادها قدیمی می‌ماند",
+            "به‌روزرسانی تأمین‌کننده‌ها کار نمی‌کند",
+            "قیمت و موجودی پیشنهادها به‌روز نمی‌شود",
         ),
         (
             {workers.ORDERS, workers.SUPPLIERS},
-            "کارهای خودکار فروشگاه متوقف است",
+            "کارهای خودکار فروشگاه انجام نمی‌شود",
             "پیام‌های سفارش، لغو سفارش‌های پرداخت‌نشده و به‌روزرسانی تأمین‌کننده‌ها",
         ),
     ],
@@ -243,16 +243,16 @@ def test_the_orders_list_says_what_waits_for_the_program_and_who_can_start_it(
     client.force_login(operator)
     shown = notice()
     for words in (
-        "<strong>کارهای خودکار فروشگاه متوقف است.</strong>",
-        "سفارش‌های پرداخت‌نشده لغو نمی‌شود، موجودی‌شان آزاد نمی‌شود و پیام‌های سفارش "
-        "فرستاده نمی‌شود.",
-        "۱ سفارش پس از مهلت پرداخت باز مانده است.",
-        "آخرین بررسی مهلت پرداخت: هنوز انجام نشده است.",
+        "<strong>کارهای خودکار فروشگاه انجام نمی‌شود.</strong>",
+        "سفارش‌های پرداخت‌نشده لغو نمی‌شود و موجودی‌شان آزاد نمی‌شود. پیام‌های سفارش "
+        "هم فرستاده نمی‌شود.",
+        "مهلت پرداخت ۱ سفارش گذشته، ولی هنوز لغو نشده است.",
+        "آخرین بررسی سفارش‌های پرداخت‌نشده: هنوز انجام نشده است.",
         f'<a class="site-notice__go" href="{start_address()}">راهنمای روشن کردن</a>',
     ):
         assert words in shown, words
     assert "به مدیر فروشگاه خبر بدهید." not in shown
-    stopped = "کارهای خودکار فروشگاه متوقف است."
+    stopped = "کارهای خودکار فروشگاه انجام نمی‌شود."
     assert quiet_line() == f'{stopped} <a href="{start_address()}">راهنمای روشن کردن</a>'
 
     # Whoever may not open the page where it is started is not sent there. The suppliers are the

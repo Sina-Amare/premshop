@@ -33,7 +33,7 @@
           {% if stats.total %}<li>{% blocktranslate count number=stats.total with shown=stats.total|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}: {% blocktranslate with count=stats.in_stock|panel_count %}{{ count }} موجود{% endblocktranslate %}{% if stats.manual %}{% translate "،" %} {{ stats.manual|panel_count }} {% translate "تحویل دستی" %}{% endif %}{% if stats.out_of_stock %}{% translate "،" %} {{ stats.out_of_stock|panel_count }} {% translate "ناموجود" %}{% endif %}</li>{% endif %}
           {% if wallet_balance_display %}<li>{% translate "کیف پول" %}: <bdi dir="ltr">{{ wallet_balance_display }}</bdi>{% if wallet_balance_updated_at %} ({{ wallet_balance_updated_at|panel_when }}){% endif %}</li>{% endif %}
         </ul>
-        {% if wallet_error_code %}<p class="supplier-profile__warning">{% if wallet_balance_display %}{% translate "آخرین بررسی کیف پول ناموفق بود و موجودی قبلی دیده می‌شود." %}{% else %}{% translate "موجودی کیف پول در دسترس نیست." %}{% endif %}</p>{% endif %}
+        {% if wallet_error_code %}<p class="supplier-profile__warning">{% if wallet_balance_display %}{% translate "موجودی کیف پول به‌روز نشد. این عدد از دفعه‌ی قبل مانده است." %}{% else %}{% translate "موجودی کیف پول در دسترس نیست." %}{% endif %}</p>{% endif %}
         {% if snapshot and snapshot.notes %}<p class="supplier-identity-notes" dir="auto">{{ snapshot.notes }}</p>{% endif %}
       </div>
     </div>
@@ -45,13 +45,13 @@
       </form>
     {% endif %}
     {% if not configured and stats.total %}
-      <p class="supplier-action-note">{% if is_primary_slot %}{% translate "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید." %}{% else %}{% translate "برای این تأمین‌کننده اتصال API تنظیم نشده است." %}{% endif %}</p>
+      <p class="supplier-action-note">{% if is_primary_slot %}{% translate "برای به‌روزرسانی خودکار فهرست، آدرس و کلید API تأمین‌کننده را در تنظیمات سرور ثبت کنید." %}{% else %}{% translate "این فهرست خودکار به‌روز نمی‌شود، چون آدرس و کلید API تأمین‌کننده در تنظیمات سرور نیست." %}{% endif %}</p>
     {% elif wait_message %}
       <p class="supplier-action-note" data-supplier-wait-note>{{ wait_message }}</p>
     {% endif %}
 
     <details class="panel-fold panel-fold--inline supply-tools"{% if profile_error or rate_refused %} open{% endif %}>
-    <summary>{% translate "ابزارها" %}</summary>
+    <summary>{% translate "نرخ، تغییرات و مشخصات" %}</summary>
     <div class="supplier-profile__more">
     {% include "admin/catalog/_supply_rate.html" with rate_action="save_rate" %}
     {% if diff_chips %}
@@ -150,7 +150,7 @@
       <div class="panel-notice__body">
         <p>
           {{ last_error_message }}
-          {% if snapshot and snapshot.fetched_at %}{% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).{% endif %}
+          {% if snapshot and snapshot.fetched_at %}{% translate "پیشنهادهای زیر از فهرست قبلی است" %} ({{ snapshot.fetched_at|panel_when }}).{% endif %}
         </p>
         {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
           <form method="post" class="supplier-drop-confirm">
@@ -175,14 +175,14 @@
     <div class="supply-empty">
       {% if configured %}
         <h3>{% translate "هنوز پیشنهادی دریافت نشده است" %}</h3>
-        <p>{% translate "با «به‌روزرسانی فهرست»، پیشنهادهای این تأمین‌کننده اینجا دیده می‌شود." %}</p>
+        <p>{% translate "«به‌روزرسانی فهرست» را بزنید تا پیشنهادهای این تأمین‌کننده را اینجا ببینید." %}</p>
         <form method="post">
           {% csrf_token %}
           <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary"{% if wait_seconds %} data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
         </form>
       {% else %}
         <h3>{% translate "این تأمین‌کننده پیشنهادی ندارد" %}</h3>
-        <p>{% translate "آدرس و کلید API آن در تنظیمات سرور ثبت نشده است. بعد از ثبت، پیشنهادها اینجا دیده می‌شود." %}</p>
+        <p>{% translate "برای گرفتن فهرست، اول آدرس و کلید API را در تنظیمات سرور ثبت کنید." %}</p>
         <a class="supplier-btn supplier-btn--secondary" href="{{ offers_url }}">{% translate "پیشنهادهای تأمین‌کننده‌های دیگر" %}</a>
       {% endif %}
     </div>

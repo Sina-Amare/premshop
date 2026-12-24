@@ -166,21 +166,21 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
     assert client.get(url).status_code == 405
     detail_body = client.get(detail).content.decode()
     assert order.support_identifier.support_token not in detail_body
-    assert "با شناسه‌ی همین سفارش مقایسه شود" in detail_body
+    assert "تا ببینید برای همین سفارش است یا نه" in detail_body
     csrf = Client(enforce_csrf_checks=True)
     csrf.force_login(operator)
     assert (
         csrf.post(url, {"support_token": order.support_identifier.support_token}).status_code == 403
     )
     for supplied, message in (
-        (order.support_identifier.support_token, "شناسه با این سفارش مطابقت دارد."),
-        ("PRIVATE-BAD-INPUT", "شناسه با این سفارش مطابقت ندارد."),
+        (order.support_identifier.support_token, "این شناسه برای همین سفارش است."),
+        ("PRIVATE-BAD-INPUT", "این شناسه برای این سفارش نیست."),
     ):
         response = client.post(url, {"support_token": supplied})
         body = response.content.decode()
         assert response.status_code == 200 and message in body
         # What a match does not prove is said where there is a match to misread.
-        caution = "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند"
+        caution = "شناسه‌ی درست به‌تنهایی ثابت نمی‌کند"
         assert (caution in body) is (supplied == order.support_identifier.support_token)
         assert supplied not in body and order.support_identifier.support_token not in body
         assert "no-store" in response["Cache-Control"]
@@ -328,7 +328,8 @@ def test_missing_key_preserves_order_reads_and_shows_unavailable_without_control
     )
     assert response.status_code == 503
     assert (
-        "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." in response.content.decode()
+        "الان نمی‌توانیم شناسه را بررسی کنیم و معلوم نیست درست است یا نه."
+        in response.content.decode()
     )
 
 
