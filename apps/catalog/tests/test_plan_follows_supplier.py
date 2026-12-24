@@ -1118,6 +1118,22 @@ def test_the_operator_reorders_and_removes_suppliers_with_effect_at_once(
     assert plan.is_in_stock
 
 
+def test_removing_the_supplier_in_use_does_not_make_the_stock_endless(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+) -> None:
+    waiting = suppliers.says("spare", 8, 5, name="ChatGPT Plus 3 months")
+    main, spare = _link(plan, suppliers.says("main", 7, 2), waiting)
+    supplier_watch.remove_plan_link(main.pk)
+    assert (_now(plan), _state(plan)) == ((2_030_000, 2, ""), supplier_watch.UNDECIDED)
+    order(plan)
+    _check()
+    order(plan)
+    _check()
+    assert _now(plan)[1] == 0
+    supplier_watch.verify_plan_link(spare.pk, user=None)
+    assert _now(plan) == (2_320_000, 3, "spare")
+
+
 def test_removing_a_supplier_starts_no_stopped_sale_unseen(
     suppliers: Suppliers, plan: Plan, panel: Client
 ) -> None:

@@ -1922,16 +1922,14 @@ def remove_plan_link(link_id: int) -> None:
     links.remove(link)
     link.delete()
     state.current_link = None
-    # What the plan has left was this supplier's word too. The others speak for themselves below,
-    # and with none left the stock is the operator's own again. Only a stopped sale stays so until
-    # one of the others is known to have it.
-    if not links or plan.supplier_stock != 0:
-        plan.supplier_stock = None
-        Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
     if links:
+        # The last count stays until one of the others is known to have it: without one the plan
+        # would be sold without end, and a stopped sale would start.
         _normalize_priorities_locked(links)
         _settle_plan(plan, state, links, now=now)
         return
+    # With none left the stock is the operator's own again.
+    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
     # The row stays, so that its count of episodes never repeats and an alert of a later outage
     # is never taken for one that was already sent.
     state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN
