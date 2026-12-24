@@ -18,6 +18,12 @@ PROTECTED = {"telegram_changed", "sms_budget", "delivery_code"}
 COUNTED = ["in_flight", "accepted", "uncertain"]
 DAILY_LIMIT, MONTHLY_LIMIT = 200, 1000
 DAILY_RESERVE, MONTHLY_RESERVE = 20, 100
+# Mail about orders nobody has paid for has at most half of the ordinary allowance, so paid
+# orders always have the rest. A paid order's cancellation is recorded under the same name and
+# counts here too; that only makes the half smaller.
+UNPAID = ["purchase_confirmation", "item_cancelled"]
+DAILY_UNPAID = (DAILY_LIMIT - DAILY_RESERVE) // 2
+MONTHLY_UNPAID = (MONTHLY_LIMIT - MONTHLY_RESERVE) // 2
 PROVIDER_GAP = 5
 PROVIDER_MAX_AGE = timedelta(minutes=15)
 
@@ -70,17 +76,30 @@ def _usage(cursor: Any, now: datetime) -> dict[str, Any]:
     cursor.execute(
         "SELECT COUNT(*) FILTER (WHERE created_at > %s), "
         "COUNT(*) FILTER (WHERE created_at >= %s), "
-        "MIN(created_at) FILTER (WHERE created_at > %s) "
+        "MIN(created_at) FILTER (WHERE created_at > %s), "
+        "COUNT(*) FILTER (WHERE created_at > %s AND template = ANY(%s)), "
+        "COUNT(*) FILTER (WHERE created_at >= %s AND template = ANY(%s)) "
         "FROM core_mailattempt WHERE status = ANY(%s) AND created_at >= %s",
-        [daily_start, start, daily_start, COUNTED, min(start, daily_start)],
+        [
+            daily_start,
+            start,
+            daily_start,
+            daily_start,
+            UNPAID,
+            start,
+            UNPAID,
+            COUNTED,
+            min(start, daily_start),
+        ],
     )
-    daily, monthly, first_daily = cursor.fetchone()
+    daily, monthly, first_daily, unpaid_daily, unpaid_monthly = cursor.fetchone()
     return {
         "daily": daily,
         "monthly": monthly + baseline,
         "daily_reset": first_daily + timedelta(hours=24) if first_daily else now,
         "monthly_reset": end,
         "monthly_start": start,
+        "unpaid_full": unpaid_daily >= DAILY_UNPAID or unpaid_monthly >= MONTHLY_UNPAID,
     }
 
 
@@ -180,6 +199,14 @@ def usage() -> dict[str, Any]:
                 totals["monthly"], _provider_total(cursor, totals["monthly_start"])
             ),
         }
+
+
+def unpaid_share_spent() -> bool:
+    try:
+        return bool(usage().get("unpaid_full"))
+    except Exception as error:  # noqa: BLE001 — without counts, reserve() refuses all other mail
+        accounting_error(error)
+        return False
 
 
 def reserve(name: str, recipients: list[str]) -> list[int]:

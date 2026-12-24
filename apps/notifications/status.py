@@ -139,7 +139,7 @@ def _email_health(quota: dict[str, Any], off: bool) -> tuple[str, Any]:
     # Security mail leaves with the request that asks for it, order mail only with the program.
     if quota.get("reserve") or workers.is_off(workers.ORDERS):
         return "attention", _("فقط ایمیل‌های امنیتی")
-    if quota.get("warning"):
+    if quota.get("warning") or quota.get("unpaid_full"):
         return "attention", _("سهمیه کم مانده")
     return "done", _("عادی")
 

@@ -13,6 +13,7 @@ from smtplib import (
 from unittest.mock import patch
 
 import pytest
+import time_machine
 from django.core import mail
 from django.core.mail.backends.locmem import EmailBackend
 from django.db import transaction
@@ -21,9 +22,10 @@ from django.utils import timezone
 
 from apps.core import events
 from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.models import MailAttempt
 from apps.core.templatetags.fa import toman_plain
 from apps.notifications import services
-from apps.notifications.models import Notification
+from apps.notifications.models import ConfirmationSweep, Notification
 from apps.notifications.tests.test_telegram_messages import linked
 from apps.notifications.tests.test_telegram_messages import telegram as telegram
 from apps.orders import services as orders
@@ -379,6 +381,40 @@ def test_cancellation_and_refund_messages_distinguish_unpaid_owed_sent_and_zero(
     for body in (zero_row.text_body, zero_row.html_body):
         assert "این خرید بازگشت وجهی ندارد." in body
         assert "شماره‌ی کارت یا شبای" not in body
+
+
+def test_the_mail_of_unpaid_orders_waits_for_its_own_share_and_holds_no_other(
+    buyer, plan, operator
+):
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        withdrawn = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 1)])
+        services.discover_confirmations()
+        orders.cancel_unpaid_order(order_id=withdrawn.pk, actor=buyer)
+        MailAttempt.objects.bulk_create(
+            MailAttempt(template=template, recipient_hash="a" * 64, status="accepted")
+            for template in ("purchase_confirmation", "item_cancelled")
+            for _ in range(45)
+        )
+        clock.shift(1)
+        paid, item = queued(buyer, plan, operator)
+        cancel(item, operator)
+        services.discover_confirmations()
+        assert services.send_due_notifications() == 3
+        sent = Notification.objects.filter(status="sent")
+        assert set(sent.values_list("order", "template_name")) == {
+            (paid.pk, "purchase_confirmation"),
+            (paid.pk, "payment_confirmed"),
+            (paid.pk, "item_cancelled"),
+        }
+        waiting = Notification.objects.filter(order=withdrawn)
+        assert set(waiting.values_list("status", "attempts", "next_attempt_at")) == {
+            ("pending", 0, timezone.now() + timedelta(minutes=15))
+        }
+        # Neither a refused attempt a quarter of an hour nor a pause of all mail.
+        assert not MailAttempt.objects.filter(status="blocked").exists()
+        assert ConfirmationSweep.objects.get().quota_wait_until is None
+        clock.shift(timedelta(hours=24))
+        assert services.send_due_notifications() == 2
 
 
 def test_each_notice_names_its_state_in_words_and_colour(buyer, plan, operator, telegram):

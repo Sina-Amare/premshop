@@ -11,7 +11,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import CharField, Exists, OuterRef, Value
+from django.db.models import CharField, Exists, OuterRef, QuerySet, Value
 from django.db.models.functions import Cast, Concat
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -20,7 +20,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.cart.services import renewable
 from apps.catalog.models import Product
-from apps.core import support, telegram, workers
+from apps.core import email_log, support, telegram, workers
 from apps.core import telegram_emoji as emoji
 from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
@@ -540,6 +540,16 @@ def _out_of_reach(error: Exception) -> bool:
     )
 
 
+def _due_unpaid_mail(now: datetime) -> QuerySet[Notification]:
+    """The due mail about orders nobody has paid for."""
+    return Notification.objects.filter(
+        channel="email",
+        status="pending",
+        next_attempt_at__lte=now,
+        template_name__in=email_log.UNPAID,
+    ).exclude(order__payments__status="verified")
+
+
 def send_due_notifications() -> int:
     ConfirmationSweep.objects.get_or_create(pk=1)
     sent = 0
@@ -569,6 +579,11 @@ def send_due_notifications() -> int:
             if _outdated(row):
                 _drop(row)
                 row.save()
+                continue
+            unpaid = _due_unpaid_mail(now)
+            if unpaid.filter(pk=row.pk).exists() and email_log.unpaid_share_spent():
+                # Only these wait, without an attempt; the mail of paid orders goes on.
+                unpaid.update(next_attempt_at=now + timedelta(minutes=15))
                 continue
             out_of_reach = False
             try:

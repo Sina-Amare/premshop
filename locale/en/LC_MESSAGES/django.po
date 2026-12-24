@@ -8284,6 +8284,9 @@ msgstr "Quota running low"
 msgid "بیشتر سهمیه‌ی ایمیل مصرف شده است."
 msgstr "Most of the email quota is used up."
 
+msgid "سفارش‌های پرداخت‌نشده نصف سهمیه‌ی ایمیل را مصرف کرده‌اند. ایمیل ثبت و لغو آن‌ها در صف می‌ماند تا سهمیه آزاد شود و بقیه‌ی ایمیل‌ها فرستاده می‌شود."
+msgstr "Unpaid orders have used half of the email quota. Emails about placing and cancelling them wait in the queue until it frees up. All other email still goes out."
+
 msgid "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است و فعلاً پیامکی نمی‌فرستیم."
 msgstr "The shop's daily SMS quota is used up. No SMS is sent until it frees up."
 
