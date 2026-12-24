@@ -54,6 +54,21 @@ def link_offers(plan, *names):
     SupplierSnapshot.objects.update(fetched_at=timezone.now())
 
 
+def test_an_order_bought_with_a_mistyped_length_can_still_be_delivered(
+    client, buyer, plan, operator
+):
+    """The order keeps the days it was bought with, so correcting the plan did not open it."""
+    Plan.objects.filter(pk=plan.pk).update(duration_days=3_900_000)
+    plan.refresh_from_db()
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+
+    page = client.get(delivery_url(item))
+
+    assert page.status_code == 200
+    assert page.context["form"].initial["expires_on"] is None
+
+
 def test_the_owner_sees_which_offer_to_order_and_from_whom(client, buyer, plan, operator):
     _, item = queued(buyer, plan, operator)
     link_offers(plan, "Main offer 1M", "Stand-in offer 1M", "Third offer 1M")

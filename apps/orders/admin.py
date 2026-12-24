@@ -49,7 +49,7 @@ from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
-from apps.catalog.models import Plan, Product, SupplierItem
+from apps.catalog.models import MAX_PLAN_DAYS, Plan, Product, SupplierItem
 from apps.core import workers
 from apps.core.admin_lists import PanelChangeList
 from apps.core.admin_return import MissingRecordMixin, place_name
@@ -1158,7 +1158,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             )
             if renewed_end and renewed_end >= start:
                 start = renewed_end
-            expires = start + timedelta(days=days) if days else None
+            # An order keeps the length it was bought with, a mistyped one too.
+            expires = start + timedelta(days=days) if days and days <= MAX_PLAN_DAYS else None
             # What it costs now: a plan's cost follows its supplier, and the order may be days old.
             cost = int(item.plan.cost_price)
         return DeliveryForm(

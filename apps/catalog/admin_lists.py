@@ -35,6 +35,7 @@ NOTHING = format_html('<span class="is-nothing">{}</span>', "—")
 # From the state that needs somebody first to the one that needs nobody.
 URGENCY = ("problem", "attention", "progress", "neutral", "done")
 UNSUPPLIED = _("فعلاً تأمین نمی‌شود")
+UNDECIDED = _("اطلاعات فعال‌سازی مشخص نشده")
 
 
 # --- The filters ----------------------------------------------------------------
@@ -53,13 +54,17 @@ class SellingFilter(admin.SimpleListFilter):
             ("stopped", _("فروش متوقف")),
             ("sold_out", _("موجودی تمام شده")),
             ("unsupplied", UNSUPPLIED),
+            ("undecided", UNDECIDED),
             ("product", _("محصول پیش‌نویس یا ناموجود")),
         ]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
         live = Q(product__status=Product.Status.ACTIVE)
+        undecided = Q(is_available=True, input_type=Plan.InputType.UNREVIEWED)
+        in_stock = Q(is_available=True) & ~Q(stock_quantity=0) & ~Q(supplier_stock=0)
         rows = {
-            "open": live & Q(is_available=True) & ~Q(stock_quantity=0) & ~Q(supplier_stock=0),
+            "open": live & in_stock & ~undecided,
+            "undecided": live & in_stock & undecided,
             "stopped": live & Q(is_available=False),
             "sold_out": live & Q(is_available=True, stock_quantity=0),
             "unsupplied": live & Q(is_available=True, supplier_stock=0) & ~Q(stock_quantity=0),
@@ -343,7 +348,11 @@ def sale_state(plan: Plan) -> tuple[str, str]:
         return "closed", gettext("فروش متوقف")
     if plan.stock_quantity == 0:
         return "attention", gettext("موجودی تمام شده")
-    return unsupplied(plan) or ("done", gettext("در حال فروش"))
+    if said := unsupplied(plan):
+        return said
+    if plan.lacks_input_decision:
+        return "problem", str(UNDECIDED)
+    return "done", gettext("در حال فروش")
 
 
 def pill(tone: str, label: str) -> SafeString:

@@ -76,13 +76,17 @@ FACTS_FRESH_DAYS = 7
 # the provider says, so it needs no source and the page prints nothing about Iran.
 NOT_APPLICABLE = normalize_for_search("موضوعیت ندارد")
 
+# Ten years. A longer one is a price typed in the wrong box, and its end date may not even exist.
+MAX_PLAN_DAYS = 3660
+
 # The fields whose change re-dates a plan's price confirmation.
 PRICE_FIELDS = ("cost_price", "sale_price", "promo_price")
 
 # Uploads are redrawn by Pillow before they are stored, so the file on disk is a
 # new encoding with no metadata, and the original never reaches MEDIA_ROOT,
 # which the proxy serves as it is. SVG is not on the list: it can carry script.
-IMAGE_SUFFIXES = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
+# "MPO" is Pillow's name for a phone's JPEG with a second picture inside; the first is kept.
+IMAGE_SUFFIXES = {"PNG": ".png", "JPEG": ".jpg", "MPO": ".jpg", "WEBP": ".webp"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 # Decoding is what costs memory, at four bytes a pixel: 25 megapixels is a
 # phone photo with room to spare, and 100 MB of RAM at most.

@@ -20,6 +20,7 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import connection, transaction
 from django.db.models import (
     Case,
@@ -83,6 +84,7 @@ from apps.catalog.delete_page import (
 )
 from apps.catalog.form_layout import cost_source, offer_in_use
 from apps.catalog.models import (
+    MAX_PLAN_DAYS,
     NO_AVAILABLE_PLAN,
     PRICE_FIELDS,
     Banner,
@@ -224,7 +226,12 @@ class ProductRowsFormSet(NewerRowsFormSet):
                     _("هر محصول فقط یک بخش «پیش از خرید» دارد. بخش اضافه را حذف کنید.")
                 )
         product = self.instance
-        if product.status != Product.Status.ACTIVE or product.is_live_in_db():
+        if product.status != Product.Status.ACTIVE:
+            return
+        if product.is_live_in_db():
+            if self.model is Plan:
+                for form in rows:
+                    ask_for_activation(form)
             return
         # A row added elsewhere since this page was opened is not on it, and goes live with it.
         on_page = [form.instance.pk for form in self.initial_forms]
@@ -353,6 +360,14 @@ class ProductSpecInline(TabularInline):
         return 0 if obj is not None and obj.specs.exists() else 1
 
 
+def ask_for_activation(form: forms.ModelForm) -> None:
+    """A plan put on sale now needs the decision checkout asks for. One left undecided long ago
+    holds up no other edit; its state in the list says it (`sale_state`)."""
+    put_on_sale = form.instance.pk is None or {"input_type", "is_available"} & {*form.changed_data}
+    if put_on_sale and form.instance.lacks_input_decision and "input_type" not in form.errors:
+        form.add_error("input_type", unreviewed_input(form.instance))
+
+
 class PlanForm(KeepsNewerValues):
     """A plan on its own page and as a row of its product's form.
 
@@ -404,6 +419,13 @@ class PlanForm(KeepsNewerValues):
             self.fields["stock_quantity"].error_messages["min_value"] = _(
                 "موجودی نمی‌تواند منفی باشد."
             )
+        if "duration_days" in self.fields:
+            self.fields["duration_days"].validators.append(
+                MaxValueValidator(
+                    MAX_PLAN_DAYS,
+                    _("مدت پلن نمی‌تواند بیشتر از ۱۰ سال (۳۶۶۰ روز) باشد."),
+                )
+            )
         if "cost_price" in self.fields and self.instance.pk:
             box = self.add_prefix("cost_price")
             offer, cost = offer_in_use(self.instance)
@@ -438,6 +460,13 @@ class PlanForm(KeepsNewerValues):
         if typed and cleaned.get("promo_price") and end and end <= timezone.now():
             self.add_error("promo_ends_at", ValidationError(_("این تاریخ گذشته است."), "past"))
         return cleaned
+
+    def _post_clean(self) -> None:
+        super()._post_clean()  # type: ignore[misc]
+        # On the plan's own page. A row of the product's form is asked by its formset, which knows
+        # whether the product stays on the site.
+        if self.prefix is None and self.instance.pk and self.instance.product.is_live_in_db():
+            ask_for_activation(self)
 
     def locked_row(self) -> Plan:
         """Checkout locks products before plans, so this does too."""

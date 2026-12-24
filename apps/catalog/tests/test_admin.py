@@ -2253,6 +2253,60 @@ def test_a_row_added_on_the_form_goes_last(client, operator, catalogue):
     assert list(draft.sections.values_list("kind", flat=True)) == ["benefits", "includes", "free"]
 
 
+def test_a_plan_put_on_sale_under_a_live_product_needs_its_activation_decision(
+    client, operator, catalogue
+):
+    """It was saved without a word and shown on the shop, where every buyer was refused."""
+    live = catalogue["live"]
+    row, _label, decided = INCOMPLETE_ROWS["plans"]
+    url = change_url(live)
+    data = form_of(client, url)
+    new = add_row(data, "plans", **row)
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200, "the plan was put on sale undecided"
+    assert row["title"] in errors_under(refused.content.decode(), f"{new}-input_type")
+    data.update({f"{new}-{name}": [value] for name, value in decided.items()})
+    assert client.post(url, data).status_code == 302
+    assert live.plans.count() == 2
+
+
+@pytest.mark.parametrize("page", ["plan", "product"])
+def test_a_plan_left_undecided_holds_up_no_other_edit_and_cannot_be_put_on_sale(
+    client, operator, catalogue, page
+):
+    plan = catalogue["live"].plans.get()
+    Plan.objects.filter(pk=plan.pk).update(input_type="unreviewed", telegram_required=None)
+    if page == "plan":
+        url, form_id, box = reverse("admin:catalog_plan_change", args=[plan.pk]), "plan_form", ""
+    else:
+        url, form_id, box = change_url(plan.product), "product_form", "plans-0-"
+
+    data = form_of(client, url, form_id) | {f"{box}sale_price": ["250000"]}
+    assert client.post(url, data).status_code == 302
+    Plan.objects.filter(pk=plan.pk).update(is_available=False)
+    data = form_of(client, url, form_id) | {f"{box}is_available": ["on"]}
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200, "the plan was put on sale undecided"
+    assert plan.title in errors_under(refused.content.decode(), f"{box}input_type")
+    plan.refresh_from_db()
+    assert plan.sale_price == Decimal("250000") and not plan.is_available
+
+
+def test_a_price_typed_as_the_days_of_a_plan_is_refused(client, operator, catalogue):
+    plan = catalogue["live"].plans.get()
+    url = reverse("admin:catalog_plan_change", args=[plan.pk])
+    data = form_of(client, url, "plan_form")
+
+    refused = client.post(url, data | {"duration_days": ["3900000"]})
+
+    assert refused.status_code == 200, "the plan now runs for ten thousand years"
+    assert "۱۰ سال" in errors_under(refused.content.decode(), "duration_days")
+    assert client.post(url, data | {"duration_days": ["3660"]}).status_code == 302
+
+
 def test_a_product_with_sixty_plans_can_still_be_saved(client, operator, catalogue):
     """A gift card in many countries and amounts: every save was answered with an error page."""
     draft = catalogue["draft"]
@@ -2392,6 +2446,28 @@ def test_a_logo_uploaded_in_the_panel_is_stored_redrawn(client, operator, catalo
     assert response.status_code == 302, response.content.decode()[:3000]
     live.refresh_from_db()
     assert Image.open(live.image.path).size == (512, 512)
+
+
+@pytest.mark.parametrize("route", ["save", "preview"])
+def test_a_phone_photo_with_a_second_picture_inside_is_taken(
+    client, operator, catalogue, media, route
+):
+    """Some phones keep two pictures in one .jpg. It opens everywhere, and was «damaged» here."""
+    out = BytesIO()
+    second = Image.new("RGB", (60, 40), "red")
+    Image.new("RGB", (600, 400), "teal").save(out, "MPO", save_all=True, append_images=[second])
+    live = catalogue["live"]
+    data = form_of(client, change_url(live))
+    data["image"] = SimpleUploadedFile("photo.jpg", out.getvalue(), content_type="image/jpeg")
+
+    if route == "preview":
+        page = client.post(reverse("admin:catalog_product_preview", args=[live.pk]), data)
+        assert page.status_code == 200 and "data:image/jpeg;base64," in page.content.decode()
+        return
+    assert client.post(change_url(live), data).status_code == 302
+    live.refresh_from_db()
+    with Image.open(live.image.path) as stored:
+        assert (stored.format, stored.size[0]) == ("JPEG", 512)
 
 
 def test_an_svg_logo_is_refused_in_persian(client, operator, catalogue, media):

@@ -8867,6 +8867,12 @@ msgstr "After this change, plan “%(plan)s” has to be compared with its suppl
 msgid "فروش پلن «%(plan)s» متوقف است، چون فعلاً تأمین‌کننده‌ای برای آن نداریم."
 msgstr "Plan “%(plan)s” cannot be supplied for now. It is not sold until it can be."
 
+msgid "اطلاعات فعال‌سازی مشخص نشده"
+msgstr "Activation details undecided"
+
+msgid "مدت پلن نمی‌تواند بیشتر از ۱۰ سال (۳۶۶۰ روز) باشد."
+msgstr "A plan cannot be longer than 10 years (3,660 days)."
+
 msgid "فعلاً تأمین نمی‌شود"
 msgstr "Cannot be supplied for now"
 
