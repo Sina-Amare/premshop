@@ -1155,11 +1155,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         else:
             days = item.product_snapshot.get("duration_days")
             start = timezone.localdate()
-            # A renewal continues the renewed subscription while it still runs.
+            # A renewal continues the renewed subscription while it still runs, and the renewal
+            # bought in its place when this one was paid after its deadline.
+            ended = [OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED]
             renewed_end = (
-                OrderItem.objects.filter(pk=item.renews_id)
-                .values_list("expires_at", flat=True)
-                .first()
+                OrderItem.objects.filter(
+                    Q(pk=item.renews_id) | Q(renews_id=item.renews_id) & ~Q(status__in=ended)
+                ).aggregate(end=Max("expires_at"))["end"]
                 if item.renews_id
                 else None
             )

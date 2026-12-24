@@ -12,7 +12,7 @@ from apps.cart.services import merge_carts
 from apps.catalog.models import Plan, Product
 from apps.core.formatting import format_jalali, to_persian_digits
 from apps.orders import services
-from apps.orders.models import OrderItem
+from apps.orders.models import Order, OrderItem
 from apps.orders.services import OrderLine
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import operator as operator
@@ -260,6 +260,23 @@ def test_a_renewal_ending_today_continues_from_today(client, operator, renewal):
     OrderItem.objects.filter(pk=renewal.renews_id).update(expires_at=timezone.localdate())
     end = timezone.localdate() + timedelta(days=30)
     assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
+
+
+def test_a_renewal_paid_late_continues_from_the_one_bought_in_its_place(
+    client, operator, delivered
+):
+    user, line = delivered.order.user, OrderLine(delivered.plan, 1, renews_id=delivered.pk)
+    late = services.place_order(user=user, lines=[line])
+    Order.objects.filter(pk=late.pk).update(unpaid_expires_at=timezone.now())
+    assert services.expire_unpaid_orders() == 1
+    _, [newer] = paid_order(user, operator, [line])
+    end = timezone.localdate() + timedelta(days=40)
+    deliver(newer, operator, expires_at=end)
+    payments.record_manual_payment(
+        order_id=late.pk, amount=late.total_amount, bank_ref="late", actor=operator
+    )
+    offered = expiry_offered(client, operator, late.items.get())
+    assert offered == format_jalali(end + timedelta(days=30), with_month_name=False)
 
 
 def test_an_item_already_renewed_offers_no_second_renewal_of_the_same_days(
