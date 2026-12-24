@@ -1,7 +1,7 @@
 """A delay notice promises a new time; anything that happens to its item after it makes that
 time untrue, so the notice is never sent: not at creation, not on a retry, not by a sweep.
 Nor is the cancellation of an unpaid order that a late payment has opened again, nor a word
-about details the customer has sent since."""
+about details the customer has sent since, nor how to pay for an order that is cancelled."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -324,3 +324,18 @@ def test_a_word_about_details_stops_once_they_have_come(
         status="pending", next_attempt_at=timezone.now()
     )
     assert send_all() == 2
+
+
+def test_how_to_pay_is_not_sent_for_a_cancelled_order(buyer, plan):
+    # The mail server was out of reach all the while.
+    withdrawn = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 2)])
+    services.discover_confirmations()
+    orders.cancel_unpaid_order(order_id=withdrawn.pk, actor=buyer)
+    standing = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 2)])
+    services.discover_confirmations()
+    assert services.send_due_notifications() == 2
+    assert set(Notification.objects.values_list("order", "template_name", "status")) == {
+        (withdrawn.pk, "purchase_confirmation", "failed"),
+        (withdrawn.pk, "item_cancelled", "sent"),
+        (standing.pk, "purchase_confirmation", "sent"),
+    }

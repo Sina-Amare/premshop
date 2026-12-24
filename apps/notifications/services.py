@@ -98,9 +98,12 @@ def _stale_renewal(row: Notification) -> bool:
 
 
 def _outdated(row: Notification) -> bool:
-    """What the notice says is no longer true: the time a delay names, details that have come,
-    a subscription that has ended or been renewed, or the cancellation of an unpaid order that a
-    late payment has opened again."""
+    """What the notice says is no longer true: how to pay for an order of which nothing stands,
+    the time a delay names, details that have come, a subscription that has ended or been
+    renewed, or the cancellation of an unpaid order that a late payment has opened again."""
+    if row.template_name == Notification.Template.PURCHASE:
+        over = (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED)
+        return not OrderItem.objects.filter(order=row.order_id).exclude(status__in=over).exists()
     if row.template_name == Notification.Template.DELAY:
         return _stale_delay(row)
     if row.template_name in _ABOUT_DETAILS:

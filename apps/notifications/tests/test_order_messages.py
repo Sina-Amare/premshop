@@ -20,6 +20,7 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.core import events
 from apps.core.formatting import format_jalali, to_persian_digits
 from apps.core.models import MailAttempt
@@ -388,27 +389,36 @@ def test_the_mail_of_unpaid_orders_waits_for_its_own_share_and_holds_no_other(
 ):
     with time_machine.travel(timezone.now(), tick=False) as clock:
         withdrawn = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 1)])
-        services.discover_confirmations()
         orders.cancel_unpaid_order(order_id=withdrawn.pk, actor=buyer)
+        second = User.objects.create_user("second@example.test")
+        unpaid = orders.place_order(user=second, lines=[orders.OrderLine(plan, 1)])
+        services.discover_confirmations()
         MailAttempt.objects.bulk_create(
             MailAttempt(template=template, recipient_hash="a" * 64, status="accepted")
             for template in ("purchase_confirmation", "item_cancelled")
             for _ in range(45)
         )
         clock.shift(1)
-        paid, item = queued(buyer, plan, operator)
+        refunded, item = queued(buyer, plan, operator)
         cancel(item, operator)
+        paid, _ = queued(buyer, plan, operator)
         services.discover_confirmations()
-        assert services.send_due_notifications() == 3
+        assert services.send_due_notifications() == 4
         sent = Notification.objects.filter(status="sent")
         assert set(sent.values_list("order", "template_name")) == {
+            (refunded.pk, "payment_confirmed"),
+            (refunded.pk, "item_cancelled"),
             (paid.pk, "purchase_confirmation"),
             (paid.pk, "payment_confirmed"),
-            (paid.pk, "item_cancelled"),
         }
-        waiting = Notification.objects.filter(order=withdrawn)
-        assert set(waiting.values_list("status", "attempts", "next_attempt_at")) == {
-            ("pending", 0, timezone.now() + timedelta(minutes=15))
+        again = timezone.now() + timedelta(minutes=15)
+        waiting = Notification.objects.filter(status="pending")
+        assert set(
+            waiting.values_list("order", "template_name", "attempts", "next_attempt_at")
+        ) == {
+            (withdrawn.pk, "purchase_confirmation", 0, again),
+            (withdrawn.pk, "item_cancelled", 0, again),
+            (unpaid.pk, "purchase_confirmation", 0, again),
         }
         # Neither a refused attempt a quarter of an hour nor a pause of all mail.
         assert not MailAttempt.objects.filter(status="blocked").exists()
