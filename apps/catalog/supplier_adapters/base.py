@@ -6,6 +6,7 @@ domain, or endpoint path; real endpoints and credentials live only in `.env`.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import time
@@ -33,6 +34,8 @@ RETRY_STATUSES = frozenset({500, 502, 503, 504, *range(520, 525)})
 RETRY_WAITS = (1.0, 3.0)
 
 _CURRENCY_RE = re.compile(r"^[A-Z0-9]{2,12}$")
+# No character has a number this long, and past 4,300 digits Python refuses to read one.
+_NO_CHARACTER_RE = re.compile(r"&#[0-9]{9,};?")
 _CURSOR_KEYS = ("nextCursor", "next_cursor", "nextUrl", "next_url", "nextPageUrl", "next_page_url")
 _URL_CONTINUATION_KEYS = ("nextUrl", "next_url", "nextPageUrl", "next_page_url")
 _NEXT_PAGE_KEYS = ("nextPage", "next_page")
@@ -483,6 +486,10 @@ def read_text(raw: Any, *, most: int | None = None) -> str:
     if not isinstance(raw, str):
         return ""
     return raw[:most].replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
+
+
+def unescape_html(text: str) -> str:
+    return html.unescape(_NO_CHARACTER_RE.sub("", text))
 
 
 def read_id(raw: Any) -> str:

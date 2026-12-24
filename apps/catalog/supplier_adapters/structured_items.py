@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import re
 from decimal import Decimal
 from typing import Any
@@ -38,6 +37,7 @@ from apps.catalog.supplier_adapters.base import (
     read_stock,
     read_text,
     reject_incomplete_child_list,
+    unescape_html,
 )
 
 _BLOCK_BREAK_RE = re.compile(r"(?:<br\s*/?>|</(?:p|div|li|blockquote)>)", re.I)
@@ -67,7 +67,7 @@ def clean_markup_text(raw: str, *, single_line: bool = False) -> str:
     if "<" in text or "&" in text:
         text = _BLOCK_BREAK_RE.sub("\n", text)
         text = _ANY_TAG_RE.sub("", text)
-        text = html.unescape(text)
+        text = unescape_html(text)
     if single_line:
         return " ".join(text.split())
     lines = [

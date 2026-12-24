@@ -28,7 +28,13 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.catalog import supplier_feed, supplier_watch
-from apps.catalog.models import Plan, SupplierItem, SupplierItemChange, SupplierSnapshot
+from apps.catalog.models import (
+    Plan,
+    SupplierItem,
+    SupplierItemChange,
+    SupplierRefreshJob,
+    SupplierSnapshot,
+)
 from apps.catalog.supplier_adapters import (
     AdapterCatalogResult,
     NormalizedSupplierItem,
@@ -1028,3 +1034,47 @@ def test_long_texts_are_read_before_the_supplier_is_locked(
     monkeypatch.setattr(supplier_feed, "resolve_warranty", watched)
     assert suppliers.says("main", 7, 5, description="30 days warranty").warranty_min_days == 30
     assert locked == [False]
+
+
+def test_a_character_code_of_thousands_of_digits_is_no_character() -> None:
+    sent = f"&#{'9' * 5_000};Netflix &amp; more &#65;"
+    assert _one("flat_catalog_v1", name=sent, description=sent).name == "Netflix & more A"
+    assert supplier_feed.readable_description(sent) == "Netflix & more A"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [(ValueError("unforeseen"), "invalid_payload"), (BlockingIOError(), "upstream_error")],
+)
+def test_a_refresh_that_breaks_down_fails_at_once_with_a_reason(
+    suppliers: Suppliers, monkeypatch: pytest.MonkeyPatch, error: Exception, code: str  # noqa: F811
+) -> None:
+    suppliers.says("main", 7, 5)
+
+    def breaks(**_: Any) -> UpstreamResponse:
+        raise error
+
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", breaks)
+    suppliers.read("main")
+    row, job = SupplierSnapshot.objects.get(), SupplierRefreshJob.objects.latest("pk")
+    assert (row.last_error_code, row.refresh_token, row.consecutive_failures) == (code, "", 1)
+    assert (job.status, job.error_code) == ("failed", code)
+
+
+def test_a_balance_that_breaks_down_costs_no_list(
+    suppliers: Suppliers, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    suppliers.says("main", 7, 5)
+    connection_of_main = suppliers.settings.SUPPLIER_CONNECTIONS["main"]
+    connection_of_main["balance_url"] = "https://supplier.example/balance"
+    answer = supplier_feed.fetch_upstream_products
+
+    def breaks(*, url: str, **rest: Any) -> UpstreamResponse:
+        if url.endswith("/balance"):
+            raise ValueError("unforeseen")
+        return answer(url=url, **rest)
+
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", breaks)
+    suppliers.read("main")
+    row = SupplierSnapshot.objects.get()
+    assert (row.last_error_code, row.wallet_error_code) == ("", "invalid_payload")

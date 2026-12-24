@@ -9,7 +9,6 @@ PostgreSQL. Network calls run inside a short-lived stdlib subprocess
 from __future__ import annotations
 
 import base64
-import html
 import json
 import logging
 import os
@@ -71,6 +70,7 @@ from apps.catalog.supplier_adapters import (
     UpstreamResponse,
     WalletBalanceResult,
     get_adapter,
+    unescape_html,
     verify_items_json_safe,
 )
 from apps.core import formatting, workers
@@ -516,7 +516,7 @@ def readable_description(text: str) -> str:
         address, words = match[1], match[2]
         return words if address in words else f"{words} ({address})"
 
-    return html.unescape(_MESSAGE_MARKS.sub("", _MESSAGE_LINK.sub(link, text)))
+    return unescape_html(_MESSAGE_MARKS.sub("", _MESSAGE_LINK.sub(link, text)))
 
 
 def product_types_named_like(product_type: str) -> list[str]:
@@ -2328,6 +2328,16 @@ def _trim_decimal_str(value: Decimal) -> str:
     return text or "0"
 
 
+def _reading_error(error: Exception, conn: SupplierConnection) -> SupplierAdapterError:
+    """What a failed read is saved as. One nobody foresaw must not leave the refresh open either."""
+    if isinstance(error, SupplierAdapterError):
+        return error
+    logger.exception("Supplier read broke down key=%s", conn.profile_key)
+    return SupplierAdapterError(
+        "upstream_error" if isinstance(error, OSError) else "invalid_payload"
+    )
+
+
 def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: datetime) -> tuple[
     AdapterCatalogResult | None,
     WalletBalanceResult | None,
@@ -2359,7 +2369,8 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
         if not catalog_result.is_complete:
             err_code = "incomplete_feed"
             catalog_result = None
-    except SupplierAdapterError as exc:
+    except Exception as error:  # noqa: BLE001 — every failure is saved with its reason
+        exc = _reading_error(error, conn)
         err_code, err_detail = exc.code, exc.detail
         if err_code == "rate_limited":
             retry_wait = parse_retry_after(exc.retry_after)
@@ -2380,8 +2391,8 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
                 deadline=balance_deadline,
                 all_secrets=all_secrets,
             )
-        except SupplierAdapterError as exc:
-            wallet_error_code = exc.code
+        except Exception as error:  # noqa: BLE001 — the list is saved without its balance
+            wallet_error_code = _reading_error(error, conn).code
             logger.warning(
                 "Supplier balance read failed key=%s code=%s",
                 conn.profile_key,
