@@ -2341,6 +2341,19 @@ def test_a_photo_cut_off_in_transit_is_refused_in_persian(client, operator, cata
     assert not [path for path in media.rglob("*") if path.is_file()]
 
 
+def test_a_photo_with_a_damaged_orientation_note_is_refused(client, operator, catalogue, media):
+    out = BytesIO()
+    Image.new("RGB", (64, 64)).save(out, "PNG", exif=b"@M\x00*damaged")
+    live = catalogue["live"]
+    data = form_of(client, change_url(live))
+    data["image"] = SimpleUploadedFile("logo.png", out.getvalue(), content_type="image/png")
+
+    response = client.post(change_url(live), data)
+
+    assert response.status_code == 200
+    assert "یا خراب است" in errors_under(response.content.decode(), "image")
+
+
 def test_a_section_image_without_its_description_is_refused(client, operator, catalogue, media):
     draft = catalogue["draft"]
     data = form_of(client, change_url(draft))

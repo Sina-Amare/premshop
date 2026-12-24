@@ -177,10 +177,12 @@ def validate_image_upload(file: Any, *, max_bytes: int = MAX_UPLOAD_BYTES) -> No
         with Image.open(file) as image:
             kind, (width, height) = image.format, image.size
             if kind in IMAGE_SUFFIXES and width * height <= MAX_UPLOAD_PIXELS:
-                # The header alone passes a file cut off in transit, which
-                # then failed in pre_save as a server error.
+                # The header alone passes a file cut off in transit, or one whose
+                # orientation note is damaged, which then failed in pre_save as a
+                # server error.
                 image.load()
-    except OSError, SyntaxError, Image.DecompressionBombError:
+                ImageOps.exif_transpose(image)
+    except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
         kind, width, height = None, 0, 0
     finally:
         file.seek(0)
@@ -237,7 +239,8 @@ def encode_private_avatar(file: Any, *, max_side: int = 256) -> tuple[bytes, str
             kind, (width, height) = image.format, image.size
             if kind in IMAGE_SUFFIXES and width * height <= MAX_UPLOAD_PIXELS:
                 image.load()
-    except OSError, SyntaxError, Image.DecompressionBombError:
+                ImageOps.exif_transpose(image)
+    except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
         kind, width, height = None, 0, 0
     finally:
         file.seek(0)
