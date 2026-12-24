@@ -40,7 +40,7 @@ from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
 from apps.catalog.tests.test_supplier_worker import _configure_primary
 from apps.core.panel_links import with_return_to
-from apps.orders.models import OrderItem
+from apps.orders.models import Delivery, OrderItem
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
 
@@ -1968,7 +1968,10 @@ def test_a_link_counts_the_orders_its_own_list_cannot_know_of(owner: User) -> No
     counted = {}
     delivered = {OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED}
     # A refund needs its own payment record, which this has not.
-    for status in set(OrderItem.Status) - {OrderItem.Status.REFUNDED}:
+    statuses = set(OrderItem.Status) - {OrderItem.Status.REFUNDED}
+    for status in sorted(statuses, key=lambda one: one in delivered):
+        if status in delivered:
+            Delivery.objects.get_or_create(order_item=item, event=item.events.get())
         OrderItem.objects.filter(pk=item.pk).update(
             status=status,
             delivered_at=delivered_at if status in delivered else None,

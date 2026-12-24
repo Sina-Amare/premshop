@@ -1070,7 +1070,7 @@ def offer_links() -> QuerySet[PlanSupplierLink]:
     lists and the logos, which are the heaviest columns of the panel.
 
     Each says what the supplier's list cannot know of: the plan's `units_waiting`, ordered and
-    not yet delivered, and its `units_delivered` since that list was read.
+    not yet delivered, and its `units_delivered` since that list was read, replacements too.
 
     shortcut: counted for the plan alone, so two plans sold from one offer do not see each
     other's orders; count by offer once a supplier with little stock serves two plans.
@@ -1094,7 +1094,9 @@ def offer_links() -> QuerySet[PlanSupplierLink]:
         .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
         .annotate(
             units_waiting=units(status__in=waiting),
-            units_delivered=units(delivered_at__gt=OuterRef("supplier_item__supplier__fetched_at")),
+            units_delivered=units(
+                deliveries__created_at__gt=OuterRef("supplier_item__supplier__fetched_at")
+            ),
         )
     )
 

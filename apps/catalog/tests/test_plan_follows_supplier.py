@@ -553,7 +553,11 @@ def test_a_sale_that_stands_still_is_not_said_to_have_stopped_again(
 
 @pytest.mark.parametrize("seed", range(3))
 def test_a_check_with_nothing_new_changes_nothing(
-    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], seed: int
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    seed: int,
 ) -> None:
     """The choice looks at the last one, so a mistake in it goes back and forth every minute.
     Whatever it chooses, nobody buys below the last cost without the operator's word."""
@@ -585,9 +589,7 @@ def test_a_check_with_nothing_new_changes_nothing(
         if plan.is_in_stock and pick.random() < 0.5:
             item = order(plan)
             if pick.random() < 0.5:
-                OrderItem.objects.filter(pk=item.pk).update(
-                    status=OrderItem.Status.DELIVERED, delivered_at=timezone.now()
-                )
+                _deliver(item, operator)
             _check()
         settled = _now(plan), _state(plan), SupplierAlert.objects.count()
         seen.add(settled[1])
@@ -773,13 +775,11 @@ def test_a_supplier_that_sends_its_stock_as_the_most_one_order_may_hold_is_follo
 
 
 def test_the_last_unit_is_not_sold_again_right_after_its_delivery(
-    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
 ) -> None:
     _link(plan, suppliers.says("main", 7, 1))
     item = order(plan)
-    OrderItem.objects.filter(pk=item.pk).update(
-        status=OrderItem.Status.DELIVERED, delivered_at=timezone.now()
-    )
+    _deliver(item, operator)
     _check()
     assert _now(plan) == (2_030_000, 0, "main"), "the supplier's list is older than the delivery"
     suppliers.fails("main")
@@ -792,16 +792,48 @@ def test_the_last_unit_is_not_sold_again_right_after_its_delivery(
     assert _now(plan) == (2_030_000, 4, "main"), "the next list has counted it"
 
 
+def test_a_unit_sent_as_a_replacement_is_not_sold_again(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 2))
+    item = order(plan)
+    _deliver(item, operator)
+    clock.shift(timedelta(minutes=15))
+    suppliers.says("main", 7, 1)
+    clock.shift(60)
+    of_item = {"order_id": item.order_id, "item_id": item.pk, "actor": operator}
+    order_services.open_claim(
+        **of_item,
+        expected_event_id=item.events.latest("pk").pk,
+        note="It does not work.",
+        reason="details_failed",
+    )
+    order_services.replace_delivery(
+        **of_item,
+        expected_event_id=item.events.latest("pk").pk,
+        lines=[DeliveryLine("Code", "another")],
+        note="",
+        expires_at=None,
+        extra_cost=Decimal(1),
+    )
+    _check()
+    assert _now(plan) == (2_030_000, 0, "main"), "the last one went to the first customer"
+    suppliers.says("main", 7, 3)
+    assert _now(plan) == (2_030_000, 3, "main"), "the next list has counted it"
+
+
 def test_a_delivered_last_unit_does_not_send_the_plan_back_and_forth(
-    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
 ) -> None:
     """Each supplier's stock is weighed against its own list. Weighed against the list of the one
     in use, the empty supplier looked full again as soon as the plan had left it."""
 
     def deliver_the_last_one() -> None:
-        OrderItem.objects.filter(pk=order(plan).pk).update(
-            status=OrderItem.Status.DELIVERED, delivered_at=timezone.now()
-        )
+        _deliver(order(plan), operator)
         _check()
 
     def seen_in_four_minutes() -> set[tuple[int, int | None, str]]:
