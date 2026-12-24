@@ -2253,6 +2253,32 @@ def test_a_row_added_on_the_form_goes_last(client, operator, catalogue):
     assert list(draft.sections.values_list("kind", flat=True)) == ["benefits", "includes", "free"]
 
 
+def test_a_product_with_sixty_plans_can_still_be_saved(client, operator, catalogue):
+    """A gift card in many countries and amounts: every save was answered with an error page."""
+    draft = catalogue["draft"]
+    Plan.objects.bulk_create(
+        Plan(
+            product=draft,
+            title=f"{number} دلاری",
+            cost_price=Decimal("100"),
+            sale_price=Decimal("200000"),
+            input_type="none",
+            telegram_required=False,
+            sort_order=number,
+        )
+        for number in range(1, 60)
+    )
+    url = change_url(draft)
+    data = form_of(client, url) | {"short_description": ["متن تازه"]}
+    assert sum(len(values) for values in data.values()) > 1000, "positive control"
+
+    assert client.post(url, data).status_code == 302
+
+    draft.refresh_from_db()
+    assert draft.short_description == "متن تازه"
+    assert draft.plans.count() == 60
+
+
 def test_only_a_product_with_sections_is_offered_to_copy_from(client, operator, catalogue):
     ProductSection.objects.create(product=catalogue["live"], kind="free", body="متن")
 

@@ -381,6 +381,9 @@ ADMIN_PATH = "admin/"
 # The client's address from X-Real-IP, which only nginx writes; on in prod.py alone.
 TRUST_PROXY_HEADERS = False
 
+# The product form sends about twenty fields for each plan: Django's 1,000 end at some 45 plans.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
+
 INSTALLED_APPS = [
     # unfold must precede django.contrib.admin: it overrides the admin templates,
     # and Django resolves templates in INSTALLED_APPS order. Unfold's own app,
