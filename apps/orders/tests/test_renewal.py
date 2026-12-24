@@ -262,6 +262,17 @@ def test_a_renewal_ending_today_continues_from_today(client, operator, renewal):
     assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
 
 
+def test_a_renewal_of_a_cancelled_purchase_starts_today(client, operator, renewal):
+    OrderItem.objects.filter(pk=renewal.renews_id).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.WARRANTY_REFUND
+    )
+    end = timezone.localdate() + timedelta(days=30)
+    assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
+    page = client.get(reverse("admin:orders_order_change", args=[renewal.order_id]))
+    line = page.content.decode().split("<div data-renews>", 1)[1].split("</div>", 1)[0]
+    assert str(OrderItem.Status.CANCELLED.label) in line
+
+
 def test_a_renewal_paid_late_continues_from_the_one_bought_in_its_place(
     client, operator, delivered
 ):
