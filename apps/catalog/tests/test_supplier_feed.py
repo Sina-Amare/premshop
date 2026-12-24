@@ -82,7 +82,12 @@ def _synthetic_payload(items: list[dict[str, Any]] | None = None, **extra: Any) 
     }
 
 
-def _make_local_tls_cert(tmp_path: Path) -> tuple[Path, Path]:
+def _make_local_tls_cert(
+    tmp_path: Path,
+    *,
+    address: str = "127.0.0.1",
+    lasts: datetime.timedelta = datetime.timedelta(hours=1),
+) -> tuple[Path, Path]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
     now = datetime.datetime.now(datetime.UTC)
@@ -93,9 +98,9 @@ def _make_local_tls_cert(tmp_path: Path) -> tuple[Path, Path]:
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
-        .not_valid_after(now + datetime.timedelta(hours=1))
+        .not_valid_after(now + lasts)
         .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.IPv4Address("127.0.0.1"))]),
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.IPv4Address(address))]),
             critical=False,
         )
         .sign(key, hashes.SHA256())

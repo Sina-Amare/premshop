@@ -38,6 +38,16 @@ ALLOWED_QUERY_PARAMS = frozenset(
     }
 )
 _FORBIDDEN_PARAM_SUBSTRINGS = ("key", "token", "secret", "auth", "pass")
+# The faults of a certificate an operator can act on, by OpenSSL's numbers (X509_V_ERR_...).
+CERTIFICATE_FAULTS = {
+    10: "tls_expired",
+    18: "tls_issuer",  # signed by itself
+    19: "tls_issuer",  # its root is not one this machine trusts
+    20: "tls_issuer",  # the certificate above it was not sent, or is unknown
+    21: "tls_issuer",
+    62: "tls_name",
+    64: "tls_name",
+}
 
 
 def sign_hmac_sha256_request(
@@ -62,6 +72,11 @@ def sign_hmac_sha256_request(
 def _failure_kind(exc: Exception) -> str:
     """Which way a connection failed. Only these words leave this process, never the error's own
     text, which may name the address."""
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return CERTIFICATE_FAULTS.get(exc.verify_code, "tls")
+    if isinstance(exc, ssl.SSLEOFError):
+        # Cut in the middle of the handshake, as a network that blocks an address does it.
+        return "reset"
     if isinstance(exc, ssl.SSLError):
         return "tls"
     if isinstance(exc, socket.gaierror):

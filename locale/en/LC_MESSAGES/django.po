@@ -8971,11 +8971,20 @@ msgstr "The supplier's server was not found at the address in the settings. Chec
 msgid "سرور تأمین‌کننده اتصال ما را نپذیرفت و احتمالاً سرویسش خاموش است. اگر ادامه داشت، به تأمین‌کننده خبر بدهید."
 msgstr "The supplier's server did not accept our connection, so their service is probably down. If it goes on, tell the supplier."
 
-msgid "سرور تأمین‌کننده اتصال را پیش از جواب دادن قطع کرد. اگر ادامه داشت، به تأمین‌کننده خبر بدهید."
-msgstr "The supplier's server cut the connection before it answered. If it goes on, tell the supplier."
+msgid "اتصال پیش از رسیدن جواب قطع شد. اگر ادامه داشت، از تأمین‌کننده بپرسید سرویسش کار می‌کند یا نه. اگر کار می‌کند، راه رسیدن به آن از سرور ما بسته است."
+msgstr "The connection was cut before an answer arrived. If it goes on, ask the supplier whether their service is working. If it is, the way to it is blocked from our server."
 
-msgid "اتصال امن با سرور تأمین‌کننده برقرار نشد و معمولاً گواهی امنیتی سایت او مشکل دارد. به تأمین‌کننده خبر بدهید."
-msgstr "No secure connection to the supplier's server could be made, usually because of a problem with their security certificate. Tell the supplier."
+msgid "گواهی امنیتی سرور تأمین‌کننده منقضی شده است و تا آن را تمدید نکند، نمی‌توانیم فهرستش را بگیریم. به او خبر بدهید."
+msgstr "The security certificate of the supplier's server has expired, and we cannot fetch their list until they renew it. Tell the supplier."
+
+msgid "سروری که جواب داد، گواهی امنیتی آدرس دیگری را دارد. آدرس را در تنظیمات سرور بررسی کنید و اگر درست است، به تأمین‌کننده خبر بدهید."
+msgstr "The server that answered has a security certificate for another address. Check the address in the server settings. If it is right, tell the supplier."
+
+msgid "گواهی امنیتی سرور تأمین‌کننده ناقص یا ناشناس است و برای محافظت از کلید به آن وصل نشدیم. به تأمین‌کننده خبر بدهید."
+msgstr "The security certificate of the supplier's server is incomplete or from an unknown issuer, so we did not connect, to protect the key. Tell the supplier."
+
+msgid "اتصال امن با سرور تأمین‌کننده برقرار نشد. از او بپرسید سرویسش کار می‌کند و آدرسش همان آدرس قبلی است یا نه."
+msgstr "No secure connection to the supplier's server could be made. Ask them whether their service is working and still at the same address."
 
 msgid "سرور ما نتوانست به سرور تأمین‌کننده برسد. اتصال اینترنت سرور خودمان را بررسی کنید."
 msgstr "Our server could not reach the supplier's server. Check our own server's internet connection."

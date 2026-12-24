@@ -430,7 +430,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supply-table--suppliers tbody tr{border:0}
 .supply-table--suppliers tbody tr:hover{background:none}
 .supply-table--suppliers .supply-table__name{min-inline-size:14rem}
-.supply-table--suppliers [data-supplier-fetched-cell]{white-space:nowrap}
+.supply-table--suppliers :is([data-supplier-fetched-cell],[data-supplier-last-attempt]){white-space:nowrap}
 .supply-table--suppliers [data-supplier-diff-chips]{max-inline-size:max(10rem,100cqi - 56rem)}
 .supply-table__mode{display:block;line-height:24px;white-space:nowrap}
 .supply-table--suppliers .supply-table__again{min-inline-size:6.5rem;padding-inline-start:0}

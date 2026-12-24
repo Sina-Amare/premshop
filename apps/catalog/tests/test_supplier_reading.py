@@ -11,8 +11,10 @@ import json
 import re
 import socket
 import ssl
+import threading
 import zlib
 from collections.abc import Callable
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -775,30 +777,71 @@ def test_a_service_that_never_stops_moving(service: Any, second: str) -> None:
     assert len(requests) == 2
 
 
-def test_the_kind_of_a_failed_connection(
-    service: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    def kind(url: str) -> tuple[str, str]:
-        found = supplier_feed.fetch_upstream_products(
-            url=url, header_name="X-Api-Key", api_key=KEY, timeout=10
-        )
-        return found.error_code, found.detail
+def _kind(url: str) -> tuple[str, str]:
+    found = supplier_feed.fetch_upstream_products(
+        url=url, header_name="X-Api-Key", api_key=KEY, timeout=10
+    )
+    return found.error_code, found.detail
 
+
+def test_the_kind_of_a_failed_connection(service: Any) -> None:
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))
         port = closed.getsockname()[1]
-    assert kind(f"https://127.0.0.1:{port}/list") == ("upstream_error", "refused")
-    assert kind("https://nobody.invalid/list") == ("upstream_error", "dns")
+    assert _kind(f"https://127.0.0.1:{port}/list") == ("upstream_error", "refused")
+    assert _kind("https://nobody.invalid/list") == ("upstream_error", "dns")
 
     conn, _requests = service(lambda _request: b"")
-    assert kind(conn.products_url) == ("upstream_error", "reset")
+    assert _kind(conn.products_url) == ("upstream_error", "reset")
     conn, _requests = service(lambda _request: b"SSH-2.0 hello\r\n\r\n")
-    assert kind(conn.products_url) == ("upstream_error", "not_http")
+    assert _kind(conn.products_url) == ("upstream_error", "not_http")
     conn, _requests = service(lambda _request: _http(b"\x8b\x03\x80packed", "Content-Encoding: br"))
-    assert kind(conn.products_url) == ("invalid_payload", "encoding")
+    assert _kind(conn.products_url) == ("invalid_payload", "encoding")
 
-    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "nobody.pem"))
-    assert kind(conn.products_url) == ("upstream_error", "tls")
+
+@pytest.mark.parametrize(
+    ("certificate", "trusted", "reason"),
+    [
+        ({"lasts": timedelta(minutes=-1)}, True, "tls_expired"),
+        ({"address": "127.0.0.2"}, True, "tls_name"),
+        ({}, False, "tls_issuer"),
+    ],
+)
+def test_what_is_wrong_with_a_certificate(
+    certificate: dict[str, Any],
+    trusted: bool,
+    reason: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    path, key = _make_local_tls_cert(tmp_path, **certificate)
+    monkeypatch.setenv("SSL_CERT_FILE", str(path if trusted else tmp_path / "nobody.pem"))
+    asked: list[Any] = []
+    port, stop = _start_tls_server(path, key, asked.append)
+    try:
+        assert _kind(f"https://127.0.0.1:{port}/list") == ("upstream_error", reason)
+    finally:
+        stop.set()
+    assert not asked, "the key is never sent over a connection that is not safe"
+
+
+@pytest.mark.parametrize(
+    ("hello", "reason"), [(b"", "reset"), (b"HTTP/1.1 400 Bad Request\r\n\r\n", "tls")]
+)
+def test_a_connection_that_never_becomes_a_secure_one(hello: bytes, reason: str) -> None:
+    """A network that blocks an address cuts the handshake or answers it with a page of its own.
+    Neither says anything about the supplier's certificate."""
+
+    def answer() -> None:
+        conn, _address = listener.accept()
+        with conn:
+            conn.recv(8192)
+            conn.sendall(hello)
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        threading.Thread(target=answer, daemon=True).start()
+        port = listener.getsockname()[1]
+        assert _kind(f"https://127.0.0.1:{port}/list") == ("upstream_error", reason)
 
 
 @pytest.mark.parametrize(
