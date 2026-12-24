@@ -60,6 +60,17 @@ def test_the_history_keeps_the_old_and_the_new_number(client, helper):
     assert "شماره‌ی موبایل از ۰۹۱۲۴۴۴۵۵۶۶ به خالی" in unescape(page)
 
 
+def test_an_account_that_enters_the_panel_keeps_a_number(client):
+    """The panel is entered with the number, so without one its owner is shut out for good."""
+    owner = User.objects.create_superuser("owner@example.test", "pw", phone="09125556677")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    data = {"phone": "", "email": owner.email, "is_active": "on", "is_staff": "on"}
+    response = client.post(change_url(owner), data)
+    assert "phone" in response.context["adminform"].form.errors
+    owner.refresh_from_db()
+    assert owner.phone == "09125556677"
+
+
 def test_the_number_says_who_is_signed_out_when_it_changes(client):
     """Only the mark of an account without a password is made anew (save_model), so a lost phone
     stays signed in to the account of whoever has one."""

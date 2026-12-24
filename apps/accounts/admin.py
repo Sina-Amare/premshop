@@ -130,7 +130,12 @@ class UserForm(KeepsNewerValues):
 
     def clean_phone(self) -> str | None:
         # One normal form, as the database insists; blank is no number at all.
-        return normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
+        phone = normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
+        if phone is None and self.instance.phone and self.instance.is_staff:
+            raise ValidationError(
+                _("این کاربر با شماره‌ی موبایل وارد پنل می‌شود. شماره‌اش را وارد کنید.")
+            )
+        return phone
 
     def locked_row(self) -> User:
         # As checkout and sign-in lock an account. A full lock also stops rows that only point at it.
