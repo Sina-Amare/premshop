@@ -189,12 +189,17 @@ def _account_url() -> str:
 def start_link(user: User) -> str:
     """Issue the account's one live link token; issuing another replaces it."""
     token = secrets.token_urlsafe(16)
-    previous = cache.get(_current_key(user.pk))
-    if previous:
-        cache.delete(f"telegram-link:{previous}")
+    cancel_link(user)
     cache.set(_record_key(token), user.pk, timeout=LINK_SECONDS)
     cache.set(_current_key(user.pk), _digest(token), timeout=LINK_SECONDS)
     return token
+
+
+def cancel_link(user: User) -> None:
+    """The account's link that is still open, if any, connects nothing from now on."""
+    previous = cache.get(_current_key(user.pk))
+    if previous:
+        cache.delete_many([f"telegram-link:{previous}", _current_key(user.pk)])
 
 
 def deep_link(token: str) -> str:
@@ -274,6 +279,7 @@ def confirm_link(token: str, sender: dict[str, Any]) -> User | None:
 
 
 def unlink(user: User) -> None:
+    cancel_link(user)
     with transaction.atomic():
         holder = User.objects.select_for_update(no_key=True).get(pk=user.pk)
         if holder.telegram_id is None:

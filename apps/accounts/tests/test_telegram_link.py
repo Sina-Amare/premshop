@@ -670,3 +670,24 @@ def test_start_names_no_account_that_has_neither_number_nor_email(bot, user):
     payload = last_sent(bot)[1]
     framed(body(payload), payload["reply_markup"]["inline_keyboard"], success=True)
     assert "<code>" not in body(payload) and "•••" not in body(payload)
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_disconnecting_also_cancels_a_link_that_is_still_open(bot, user, linked):
+    if linked:
+        links.confirm_link(links.start_link(user), {"id": 555, "username": "buyer_tg"})
+    waiting = links.start_link(user)
+
+    links.unlink(User.objects.get(pk=user.pk))
+
+    assert links.confirm_link(waiting, {"id": 777, "username": "other"}) is None
+    assert User.objects.get(pk=user.pk).telegram_id is None
+
+
+def test_signing_out_everywhere_cancels_a_link_that_is_still_open(bot, client, user):
+    waiting = links.start_link(user)
+    client.force_login(user)
+
+    client.post(reverse("logout"), {"everywhere": "1"})
+
+    assert links.confirm_link(waiting, {"id": 777, "username": "other"}) is None

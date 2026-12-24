@@ -227,6 +227,7 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
         if "is_active" in changed:
             # Switched off for a lost device: switching it on again must not open that one.
             obj.end_sessions()
+            telegram.cancel_link(obj)
         if "password" in changed:
             # The old number's Telegram would receive the new number's sign-in codes.
             telegram.unlink(obj)

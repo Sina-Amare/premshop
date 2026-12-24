@@ -310,7 +310,9 @@ def logout(request: HttpRequest) -> HttpResponse:
     """POST only. A GET logout can be triggered by any image tag on any site,
     which is a cross-site request forgery that logs your customers out for fun."""
     if "everywhere" in request.POST and request.user.is_authenticated:
-        cast(User, request.user).end_sessions()
+        request.user.end_sessions()
+        # One of those devices may hold a Telegram link that is still open.
+        telegram.cancel_link(request.user)
     django_logout(request)
     return redirect("home")
 
