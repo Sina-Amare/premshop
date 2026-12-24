@@ -150,6 +150,7 @@ class PaymentOrderAdmin(OrderAdmin):
                 "moved": [
                     *(self._newer_order(request, order) if late else []),
                     *short,
+                    *(supply.old_terms(order, units) if late else []),
                     *supply.moved_since_ordered(units),
                 ],
                 "amount": order.total_amount,

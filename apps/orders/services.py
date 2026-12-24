@@ -1079,11 +1079,7 @@ def _code_name(value: str) -> str:
     return value
 
 
-def _discount(
-    code: DiscountCode | None, user_id: int, lines: Sequence[PricedLine], at: datetime
-) -> tuple[Decimal, dict[str, Any]]:
-    if code is None:
-        return Decimal(0), {}
+def refuse_ended_code(code: DiscountCode, user_id: int, at: datetime) -> None:
     if not code.is_active:
         raise ValidationError("این کد تخفیف غیرفعال است.")
     if code.valid_from and at < code.valid_from:
@@ -1097,6 +1093,14 @@ def _discount(
     )
     if code.per_user_limit is not None and uses.count() >= code.per_user_limit:
         raise ValidationError("از این کد تخفیف قبلاً استفاده کرده‌اید.")
+
+
+def _discount(
+    code: DiscountCode | None, user_id: int, lines: Sequence[PricedLine], at: datetime
+) -> tuple[Decimal, dict[str, Any]]:
+    if code is None:
+        return Decimal(0), {}
+    refuse_ended_code(code, user_id, at)
     subtotal = sum((line.price * line.quantity for line in lines), Decimal(0))
     if code.min_order_amount is not None and subtotal < code.min_order_amount:
         raise ValidationError("برای استفاده از این کد تخفیف، مبلغ سفارش باید بیشتر باشد.")

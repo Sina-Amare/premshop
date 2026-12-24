@@ -10,8 +10,8 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan, PlanWatchState
-from apps.core.formatting import to_persian_digits
-from apps.orders.models import Order
+from apps.core.formatting import panel_toman, to_persian_digits
+from apps.orders.models import DiscountCode, Order
 from apps.orders.services import (
     OrderLine,
     cancel_unpaid_order,
@@ -210,6 +210,30 @@ def test_the_payment_page_says_when_the_customer_cancelled_the_order(client, ord
     body = client.get(url(order)).content.decode()
     assert "مشتری این سفارش را پیش از ثبت پرداخت لغو کرد." in body
     assert "به‌موقع پرداخت نشد" not in body
+
+
+def test_the_payment_page_says_what_an_old_order_is_still_sold_for(client, buyer, plan, operator):
+    code = DiscountCode.objects.create(code="ONCE", kind="fixed", value=100, max_uses=1)
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="ONCE")
+    client.force_login(operator)
+    price, cost, discount = "با قیمت امروز", "قیمت تأمین", "این مشتری دیگر نمی‌تواند از کد تخفیف"
+    placed = "زمان ثبت"
+    body = client.get(url(order)).content.decode()
+    assert not any(note in body for note in (price, cost, discount, placed))
+
+    cancel_unpaid_order(order_id=order.pk, actor=buyer)
+    body = client.get(url(order)).content.decode()
+    assert placed in body and not any(note in body for note in (price, cost, discount))
+
+    # Dearer since, for the customer and for the shop, and the code went to somebody else.
+    other = User.objects.create_user("other@example.test")
+    place_order(user=other, lines=[OrderLine(plan, 1)], discount_code="ONCE")
+    Plan.objects.filter(pk=plan.pk).update(
+        sale_price=order.subtotal * 3, cost_price=order.subtotal * 2
+    )
+    body = client.get(url(order)).content.decode()
+    assert all(note in body for note in (price, cost, discount))
+    assert panel_toman(order.subtotal * 3) in body and code.code in body
 
 
 @pytest.mark.parametrize(

@@ -9296,6 +9296,12 @@ msgstr "No supplier has %(product)s, %(plan)s in stock right now."
 msgid "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر نمی‌توانید تهیه‌اش کنید، خرید را لغو کنید و پول مشتری را برگردانید."
 msgstr "There is not enough of %(product)s, %(plan)s left for this order. If it cannot be supplied, it has to be cancelled and refunded."
 
+msgid "جمع محصولات این سفارش با قیمت امروز %(today)s می‌شود و با قیمت روز سفارش %(then)s است. مشتری همان قیمت روز سفارش را می‌پردازد."
+msgstr "At today's prices this order's products come to %(today)s, and at the prices of the day it was placed to %(then)s. The customer pays the prices of that day."
+
+msgid "این مشتری دیگر نمی‌تواند از کد تخفیف %(code)s استفاده کند، ولی این سفارش هنوز تخفیف آن را دارد."
+msgstr "This customer can no longer use discount code %(code)s, but this order still has its discount."
+
 msgid "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت %(paid)s سفارش داده است."
 msgstr "%(product)s, %(plan)s now costs %(cost)s, but the customer ordered it for %(paid)s."
 

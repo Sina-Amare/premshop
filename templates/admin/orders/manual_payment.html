@@ -14,6 +14,7 @@
   <dl class="order-facts">
     {% if amount %}<div><dt>{% if refund_transfer %}{% translate "مبلغ بازپرداخت" %}{% else %}{% translate "جمع نهایی سفارش" %}{% endif %}</dt><dd><strong>{{ amount|panel_toman }}</strong></dd></div>{% endif %}
     <div><dt>{% translate "سفارش" %}</dt><dd>{{ order.order_number|panel_digits }}</dd></div>
+    {% if late %}<div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ order.created_at|panel_moment }}</dd></div>{% endif %}
     <div><dt>{% translate "مشتری" %}</dt><dd><bdi dir="ltr" class="order-customer">{{ order.user|panel_name }}</bdi></dd></div>
   </dl>
 </section>

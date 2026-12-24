@@ -10,15 +10,20 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
+from django.core.exceptions import ValidationError
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext
 
 from apps.catalog.models import Plan, PlanWatchState, SupplierSnapshot
+from apps.catalog.pricing import effective_price
 from apps.core.formatting import panel_toman, to_panel_digits
 from apps.core.panel_links import with_return_to
-from apps.orders.models import OrderItem
+from apps.orders.models import DiscountRedemption, Order, OrderItem
+from apps.orders.services import refuse_ended_code
 
 # The one to buy from now and the next that has it; the rest are on the plan's own page.
 SHOWN = 2
@@ -152,6 +157,49 @@ def short_since_released(items: Sequence[OrderItem]) -> list[str]:
     return notes
 
 
+def _cost_note(item: OrderItem, cost: Decimal | int, paid: Decimal) -> str:
+    text = gettext(
+        "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت"
+        " %(paid)s سفارش داده است."
+    )
+    return text % (_ordered_as(item) | {"cost": panel_toman(cost), "paid": panel_toman(paid)})
+
+
+def old_terms(order: Order, items: Sequence[OrderItem]) -> list[str]:
+    """What a cancelled order would be sold under that a new one would not: it keeps its price
+    and its discount, and nothing says how long ago it was placed."""
+    notes = []
+    today = sum((effective_price(item.plan) for item in items), Decimal(0))
+    if today > order.subtotal:
+        text = gettext(
+            "جمع محصولات این سفارش با قیمت امروز %(today)s می‌شود و با قیمت روز سفارش %(then)s"
+            " است. مشتری همان قیمت روز سفارش را می‌پردازد."
+        )
+        notes.append(text % {"today": panel_toman(today), "then": panel_toman(order.subtotal)})
+    for item in {item.plan_id: item for item in items}.values():
+        # A plan with suppliers has this note from moved_since_ordered.
+        if (
+            item.plan.cost_price > max(item.paid_amount, item.cost_snapshot)
+            and not item.plan.supplier_links.exists()
+        ):
+            notes.append(_cost_note(item, item.plan.cost_price, item.paid_amount))
+    use = (
+        DiscountRedemption.objects.select_related("discount_code")
+        .filter(order=order, released_at__isnull=False)
+        .first()
+    )
+    if use is not None:
+        try:
+            refuse_ended_code(use.discount_code, order.user_id, timezone.now())
+        except ValidationError:
+            text = gettext(
+                "این مشتری دیگر نمی‌تواند از کد تخفیف %(code)s استفاده کند، ولی این سفارش هنوز"
+                " تخفیف آن را دارد."
+            )
+            notes.append(text % {"code": f"\u2068{use.discount_code.code}\u2069"})
+    return notes
+
+
 def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
     """What an order in hand can no longer count on, said before its money is taken and before
     it is bought: a supplier that has it, and a cost below what this customer pays."""
@@ -181,16 +229,9 @@ def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
         paid = min(item.paid_amount for item in units)
         # A loss the operator has agreed to is no news.
         covered = max(paid, (state.accepted_cost if state else None) or 0)
-        values = _ordered_as(units[0])
         if supply.supply_state == supplier_watch.OUT_OF_STOCK:
             text = gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را ندارد.")
+            notes.append(text % _ordered_as(units[0]))
         elif supply.is_decided and supply.cost is not None and supply.cost > covered:
-            text = gettext(
-                "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت"
-                " %(paid)s سفارش داده است."
-            )
-            values |= {"cost": panel_toman(supply.cost), "paid": panel_toman(paid)}
-        else:
-            continue
-        notes.append(text % values)
+            notes.append(_cost_note(units[0], supply.cost, paid))
     return notes
