@@ -24,6 +24,7 @@ import datetime
 import http.client
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -49,6 +50,9 @@ STORES = ("db", "redis")
 WORKERS = ("worker", "supplier-worker")
 # What an image's worker logs, with one traceback, for a waiting task only another image has.
 UNKNOWN_TASK = "not found in TaskRegistry"
+# An image takes about 400 MB, beside the backup. Below this the last of the disk is what only
+# root may write: the image fits, then the database stops and static files end up empty.
+FREE_BYTES = 1024**3
 
 
 class Failed(Exception):
@@ -322,6 +326,10 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     image, current = options.image, read_state(options.state_file).get("current")
     if image == current:
         raise Failed(f"{image} is already the running image")
+    # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
+    free = shutil.disk_usage(COMPOSE_FILE).free
+    if free < FREE_BYTES:
+        raise Failed(f"only {free // 1024**2} MB free on the disk; nothing was changed")
     if current:
         stack.require(current, "a failed health check would have nothing to return to")
     # First, since the archive may also hold the images of nginx and the stores.

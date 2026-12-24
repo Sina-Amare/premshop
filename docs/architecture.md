@@ -2,16 +2,6 @@
 
 PremShop is a Django modular monolith rendering Persian, right-to-left pages on the server. One codebase runs as `web` and two Huey workers, sharing PostgreSQL and Redis behind nginx. See also: [order lifecycle](order-lifecycle.md), [design language](design-language.md), [Persian voice](persian-voice.md), [development](development.md), [runbooks](runbooks/deploy.md), [decisions](decisions/README.md).
 
-- [System context](#system-context)
-- [Applications and boundaries](#applications-and-boundaries)
-- [Inside an application](#inside-an-application)
-- [Single entry points](#single-entry-points)
-- [Request flows](#request-flows)
-- [Background jobs](#background-jobs)
-- [Notifications, email and Telegram](#notifications-email-and-telegram)
-- [Security and database invariants](#security-and-database-invariants)
-- [Cross-cutting conventions](#cross-cutting-conventions)
-
 ## System context
 
 ```mermaid

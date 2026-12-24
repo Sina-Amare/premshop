@@ -639,6 +639,17 @@ def test_the_way_back_opens_the_shop_before_it_waits_for_the_workers(paths):
     assert "web" in started[0] and "worker" in started[1]
 
 
+def test_a_deploy_on_an_almost_full_disk_starts_nothing(paths, monkeypatch, capsys):
+    """What root still writes there, no service may: the database stops and files end empty."""
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    almost_full = SimpleNamespace(free=deploy.FREE_BYTES - 1)
+    monkeypatch.setattr(deploy.shutil, "disk_usage", lambda path: almost_full)
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert docker.calls == [] and docker.running == OLD
+    assert "free on the disk; nothing was changed" in capsys.readouterr().out
+
+
 def test_a_drill_starts_no_worker_that_would_write_to_customers(paths):
     paths["dump"].write_bytes(DUMP)
     docker = Docker()
