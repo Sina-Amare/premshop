@@ -14,6 +14,8 @@ from psycopg import sql
 
 from apps.core.fields import EncryptedTextField, field_keys
 
+NAMED = 20
+
 
 class Command(BaseCommand):
     help = "Check that every encrypted value decrypts, printing counts and never a value."
@@ -35,7 +37,8 @@ class Command(BaseCommand):
             for field in model._meta.fields:
                 if not isinstance(field, EncryptedTextField):
                     continue
-                query = sql.SQL("SELECT {column} FROM {table} WHERE {column} <> ''").format(
+                query = sql.SQL("SELECT {pk}, {column} FROM {table} WHERE {column} <> ''").format(
+                    pk=sql.Identifier(model._meta.pk.attname),
                     table=sql.Identifier(model._meta.db_table),
                     column=sql.Identifier(field.attname),
                 )
@@ -43,12 +46,17 @@ class Command(BaseCommand):
                 with connection.chunked_cursor() as cursor:
                     cursor.execute(query.as_string())
                     while rows := cursor.fetchmany(500):
-                        for (stored,) in rows:
+                        for row_pk, stored in rows:
                             try:
                                 field.from_db_value(stored, None, connection)
                                 decrypted += 1
-                            except ImproperlyConfigured:
+                            except ImproperlyConfigured as error:
                                 unreadable += 1
+                                # Under a wrong key every row fails; a few names are enough.
+                                if unreadable <= NAMED:
+                                    self.stdout.write(
+                                        f"{model._meta.label}.{field.name} id {row_pk}: {error}"
+                                    )
                 self.stdout.write(
                     f"{model._meta.label}.{field.name}: {decrypted} decrypted, {unreadable} failed"
                 )

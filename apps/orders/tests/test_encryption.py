@@ -6,6 +6,7 @@ from django.core.exceptions import FieldError, ImproperlyConfigured
 from django.core.management import CommandError, call_command
 from django.db import connection
 
+from apps.accounts.models import User
 from apps.catalog.models import Plan
 from apps.core.fields import EncryptedTextField, key_id
 from apps.core.observability import sentry_options
@@ -60,6 +61,36 @@ def test_old_key_reads_and_rotation_rewrites_only_old_ciphertext(buyer, plan, se
     settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
     item.refresh_from_db()
     assert item.customer_input == "target@example.test"
+
+
+def test_one_unreadable_value_is_named_and_the_rest_still_rotate(buyer, plan, settings):
+    buyers = [
+        buyer,
+        *(User.objects.create_user(f"b{n}@gmail.com", phone=f"0912000000{n}") for n in (1, 2)),
+    ]
+    first, broken, last = (
+        place_order(user=each, lines=[OrderLine(plan, 1, "target@example.test")]).items.get()
+        for each in buyers
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE orders_orderitem SET customer_input = left(customer_input, 40) WHERE id = %s",
+            [broken.pk],
+        )
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = [settings.FIELD_ENCRYPTION_KEY]
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    named, stored = f"orders.OrderItem.customer_input id {broken.pk}", raw_input(broken)
+
+    for command in ("reencrypt_fields", "verify_decrypt"):
+        out = StringIO()
+        with pytest.raises(CommandError):
+            call_command(command, stdout=out)
+        assert named in out.getvalue()
+        assert stored not in out.getvalue()
+
+    current = key_id(settings.FIELD_ENCRYPTION_KEY)
+    assert raw_input(first).startswith(current) and raw_input(last).startswith(current)
+    assert raw_input(broken) == stored
 
 
 def test_missing_key_and_corrupt_ciphertext_fail_without_disclosing_values(buyer, plan, settings):

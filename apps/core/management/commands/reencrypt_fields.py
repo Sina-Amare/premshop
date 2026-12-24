@@ -3,6 +3,7 @@
 from typing import Any
 
 from django.apps import apps
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import connection, transaction
 from psycopg import sql
@@ -21,7 +22,7 @@ class Command(BaseCommand):
         if batch_size < 1:
             raise CommandError("Batch size must be positive.")
         current, _ = field_keys()
-        rotated = 0
+        rotated = failed = 0
         for model in apps.get_models():
             for field in model._meta.fields:
                 if not isinstance(field, EncryptedTextField):
@@ -44,14 +45,22 @@ class Command(BaseCommand):
                         cursor.execute(query, [last_pk, batch_size])
                         rows = cursor.fetchall()
                         for row_pk, stored in rows:
-                            if not stored.startswith(current + "$"):
+                            if stored.startswith(current + "$"):
+                                continue
+                            try:
                                 value = field.from_db_value(stored, None, connection)
-                                model._default_manager.filter(pk=row_pk).update(
-                                    **{field.name: value}
+                            except ImproperlyConfigured as error:
+                                failed += 1
+                                self.stdout.write(
+                                    f"{model._meta.label}.{field.name} id {row_pk}: {error}"
                                 )
-                                rotated += 1
+                                continue
+                            model._default_manager.filter(pk=row_pk).update(**{field.name: value})
+                            rotated += 1
                         if rows:
                             last_pk = rows[-1][0]
                     if len(rows) < batch_size:
                         break
         self.stdout.write(f"Rotated {rotated} encrypted values.")
+        if failed:
+            raise CommandError(f"{failed} values were left as they are: keep the old key.")
