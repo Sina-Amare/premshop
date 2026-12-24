@@ -13,6 +13,7 @@ import re
 from unittest import mock
 
 import pytest
+from django.db import close_old_connections, connection
 from django.urls import reverse
 from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -57,6 +58,23 @@ def test_the_outage_page_offers_a_way_back(client):
         body = client.post(reverse("login-code"), {"phone": "09125550011"}).content.decode()
 
     assert reverse("login-code") in body, "a dead end is not an error page"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_first_visitor_after_the_database_restarts_gets_a_page(client):
+    """A web process keeps its connection for a minute, and a restart ends it unseen."""
+    connection.ensure_connection()
+    kept = connection.connection.info.backend_pid
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [kept])
+    finally:
+        other.close()
+
+    # Django does this as each request starts; its test client leaves it out.
+    close_old_connections()
+    assert client.get(reverse("home")).status_code == 200
 
 
 # --- Compression safety ------------------------------------------------------

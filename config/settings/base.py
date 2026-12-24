@@ -359,6 +359,8 @@ def database_from_url(url: str) -> dict[str, Any]:
         "HOST": parsed.hostname or "",
         "PORT": str(parsed.port or ""),
         "CONN_MAX_AGE": 60,
+        # A restart of PostgreSQL ends kept connections; ask before the first query of a request.
+        "CONN_HEALTH_CHECKS": True,
     }
 
 
