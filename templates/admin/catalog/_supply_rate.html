@@ -17,6 +17,8 @@
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ rate_next }}" data-list-url>
     {% for name, value in rates_to_confirm.items %}<input type="hidden" name="confirmed_{{ name }}" value="{{ value }}">{% endfor %}
+    {# What the boxes showed when the page was opened: one left alone never undoes a newer rate. #}
+    <input type="hidden" name="usdt_rate_shown" value="{{ rate_shown }}">
     <label for="supplier-usdt-rate">{% translate "قیمت هر تتر (تومان)" %}</label>
     <input
       id="supplier-usdt-rate"
@@ -34,6 +36,7 @@
       <p role="alert" class="supply-field-error" data-rate-server-error>{{ rate_error }}</p>
     {% endif %}
     {% for other in other_rates %}
+      <input type="hidden" name="{{ other.name }}_shown" value="{{ other.shown }}">
       <label for="supplier-{{ other.name }}">{% blocktranslate with currency=other.currency %}قیمت هر تتر ({{ currency }}){% endblocktranslate %}</label>
       <input
         id="supplier-{{ other.name }}"

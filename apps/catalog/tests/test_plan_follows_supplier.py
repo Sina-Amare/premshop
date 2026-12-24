@@ -1149,6 +1149,35 @@ def test_other_currencies_get_their_rate_in_the_same_box(
     assert re.search(r'<details class="[^"]*supply-tools" open>', page.content.decode())
 
 
+def test_a_box_opened_before_another_save_does_not_bring_its_old_rate_back(
+    panel: Client, plan: Plan, suppliers: Suppliers
+) -> None:
+    """The box posts every rate it showed, also the ones nobody touched."""
+
+    def fields(box: str) -> dict[str, str]:
+        return dict(re.findall(r'name="(\w*rate\w*)"[^>]*?value="([^"]*)"', box))
+
+    _link(plan, suppliers.says("main", 7, 5), suppliers.says("rubles", 800, 5, currency="RUB"))
+    opened = fields(_save_rates(panel, usdt_rate="290000", rate_RUB="80")[1])
+    supplier_feed.save_shared_usdt_rate(350_000)
+
+    # A slip in one box: the page that comes back shows the newer rate in the other.
+    told, box = _save_rates(panel, **{**opened, "rate_RUB": "80 rub"})
+    assert told == [] and fields(box)["usdt_rate"] == "350,000"
+    told, _ = _save_rates(panel, **{**opened, "rate_RUB": "90"})
+    assert told == ["نرخ‌ها ذخیره شد."] and _now(plan)[0] == 2_450_000
+    assert supplier_feed.currency_rates() == {"RUB": Decimal(90)}
+
+    # A rate typed over one that changed meanwhile is asked about once, beside what it is now.
+    told, box = _save_rates(panel, **{**opened, "usdt_rate": "300000", "rate_RUB": "80"})
+    assert told == [] and "در همین فاصله عوض شده و الان این است: ۳۵۰,۰۰۰ تومان" in box
+    assert supplier_feed.get_shared_usdt_rate() == 350_000
+    assert fields(box)["usdt_rate"] == "300000" and fields(box)["rate_RUB"] == "90"
+    told, _ = _save_rates(panel, **fields(box))
+    assert supplier_feed.get_shared_usdt_rate() == 300_000
+    assert supplier_feed.currency_rates() == {"RUB": Decimal(90)}
+
+
 @pytest.mark.parametrize(
     ("typed", "read"),
     [

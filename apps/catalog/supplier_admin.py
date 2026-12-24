@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import (
     Http404,
@@ -42,6 +43,7 @@ from apps.catalog.models import (
 )
 from apps.core import formatting, workers
 from apps.core.admin_return import place_name
+from apps.core.form_snapshot import CHANGED
 from apps.core.panel_files import PanelFileInput
 from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
 
@@ -912,20 +914,32 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     return _private(render(request, "admin/catalog/supplier_directory.html", context))
 
 
+@transaction.atomic
 def _save_typed_rates(request: HttpRequest) -> bool:
     """Save the rates of the shared box. What is refused opens the box again on the page that
-    comes next, whichever of its pages that is, with the reason under its field."""
+    comes next, whichever of its pages that is, with the reason under its field.
+
+    The box posts every rate, also one that another page has changed since it was opened: left
+    alone it keeps the newer rate, and typed over it is asked about (apps/core/form_snapshot.py).
+    """
     from apps.catalog import supplier_offers_admin
 
+    supplier_feed._get_or_create_locked_settings()
+    row = supplier_feed.reconcile_legacy_rate_if_needed()
+    saved = supplier_offers_admin.saved_rates(row)
     fields = {"usdt_rate", *supplier_offers_admin.other_rate_fields()}
-    typed = {name: str(value)[:40] for name, value in request.POST.items() if name in fields}
+    typed = {
+        name: saved.get(name, "") if value == request.POST.get(f"{name}_shown") else str(value)[:40]
+        for name, value in request.POST.items()
+        if name in fields
+    }
     if "usdt_rate" not in typed:
         messages.error(request, _("نرخ تتر ذخیره نشد. دوباره امتحان کنید."))
         return False
     errors: dict[str, str] = {}
     to_confirm: dict[str, str] = {}
-    rate = rate_before = supplier_feed.get_shared_usdt_rate()
-    others = supplier_feed.currency_rates()
+    rate = rate_before = supplier_watch.usdt_rate_of(row)
+    others = supplier_feed.currency_rates(row)
     for name, value in typed.items():
         before: Decimal | int | None
         new: Decimal | int | None
@@ -941,6 +955,11 @@ def _save_typed_rates(request: HttpRequest) -> bool:
                     others[code] = new
         except ValidationError as exc:
             errors[name] = " ".join(exc.messages)
+            continue
+        is_saved = saved.get(name, "")
+        if new != before and request.POST.get(f"{name}_shown", is_saved) != is_saved:
+            now = old if before is not None else gettext("خالی")
+            errors[name] = str(CHANGED) % {"value": now}
             continue
         is_far = (
             new is not None

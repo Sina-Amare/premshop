@@ -998,21 +998,29 @@ def other_rate_fields() -> dict[str, str]:
     }
 
 
+def saved_rates(row: SupplierSettings) -> dict[str, str]:
+    """The stored rates as the shared box shows them, by the name of the field."""
+    rate = supplier_watch.usdt_rate_of(row)
+    others = supplier_feed.currency_rates(row)
+    return {
+        "usdt_rate": f"{rate:,}" if rate is not None else "",
+        **{f"rate_{code}": f"{value:f}" for code, value in others.items()},
+    }
+
+
 def rate_context(row: SupplierSettings, *, next_url: str, request: HttpRequest) -> dict[str, Any]:
     """What the small rate control needs on every supply page. A rate that was just refused
     comes back in its open box, with the reason under it."""
     refused = request.session.pop(REFUSED_RATE, None) or {}
     typed, errors = refused.get("typed", {}), refused.get("errors", {})
-    rate = supplier_watch.usdt_rate_of(row)
-    others = {
-        f"rate_{code}": f"{value:f}" for code, value in supplier_feed.currency_rates(row).items()
-    }
+    saved = saved_rates(row)
     set_at, now = row.usdt_rate_at, timezone.now()
     return {
-        "saved_rate": rate,
+        "saved_rate": supplier_watch.usdt_rate_of(row),
         "rate_url": reverse("admin:catalog_product_supplier_rate"),
         "rate_next": next_url,
-        "rate_input_value": typed.get("usdt_rate", f"{rate:,}" if rate is not None else ""),
+        "rate_input_value": typed.get("usdt_rate", saved["usdt_rate"]),
+        "rate_shown": saved["usdt_rate"],
         "rate_error": errors.get("usdt_rate", ""),
         "rate_refused": bool(errors),
         # Pressing save again on these very numbers is the answer to the question about them.
@@ -1028,7 +1036,8 @@ def rate_context(row: SupplierSettings, *, next_url: str, request: HttpRequest) 
             {
                 "name": name,
                 "currency": currency,
-                "value": typed.get(name, others.get(name, "")),
+                "value": typed.get(name, saved.get(name, "")),
+                "shown": saved.get(name, ""),
                 "error": errors.get(name, ""),
             }
             for name, currency in other_rate_fields().items()
