@@ -34,10 +34,18 @@ services:
 
   # nginx serves the static files from a shared volume. Copying adds this image's
   # hashed names beside the previous image's, so a page loaded before a deploy
-  # still finds its stylesheet.
+  # still finds its stylesheet. Copied aside and then linked into place: on a full
+  # disk a plain copy empties the files the shop is serving.
   static:
     image: ${PREMSHOP_IMAGE}
-    command: ["cp", "-R", "staticfiles/.", "/srv/static/"]
+    command:
+      - sh
+      - -ec
+      - |
+        rm -rf /srv/static/.new
+        cp -R staticfiles /srv/static/.new
+        cp -Rlf /srv/static/.new/. /srv/static/
+        rm -rf /srv/static/.new
     volumes:
       - static:/srv/static
     logging: *logging
