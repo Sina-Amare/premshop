@@ -1758,8 +1758,9 @@ class BannerForm(KeepsNewerValues):
         super().__init__(*args, **kwargs)
         ends_the_day(self, "ends_at")
         # What the upload checks demand, said before the file is chosen. The
-        # model's own help_text stays, so a field's second sentence is kept.
-        for name in ("phone_image", "desktop_image"):
+        # model's own help_text stays, so a field's second sentence is kept. A page that is only
+        # read has none of these fields.
+        for name in {"phone_image", "desktop_image"} & self.fields.keys():
             spec = cast(Any, Banner._meta.get_field(name))
             demand = gettext(
                 "PNG،\u200f JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، "
@@ -1772,10 +1773,11 @@ class BannerForm(KeepsNewerValues):
             self.fields[name].help_text = f"{demand} {self.fields[name].help_text}".strip()
         # The model spells it ذغالی (and a changed choice label is a migration);
         # the category's tone is زغالی, and one shop spells a colour one way.
-        cast(Any, self.fields["tone"]).choices = [
-            (value, TONE_GRAPHITE if value == Banner.Tone.GRAPHITE else label)
-            for value, label in Banner.Tone.choices
-        ]
+        if "tone" in self.fields:
+            cast(Any, self.fields["tone"]).choices = [
+                (value, TONE_GRAPHITE if value == Banner.Tone.GRAPHITE else label)
+                for value, label in Banner.Tone.choices
+            ]
 
 
 @admin.register(Banner)
