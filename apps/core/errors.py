@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.contrib.auth.models import AnonymousUser
-from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, HttpResponseServerError
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseServerError,
+    JsonResponse,
+)
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -84,4 +90,9 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     panel fails here too, and its way back is the panel."""
     if _in_panel(request):
         return _panel_error(request, "form", 403)
+    if "application/json" in request.headers.get("Accept", ""):
+        # A page opened before a sign-in in another tab. Its scripts print this sentence: the
+        # cart reads `message`, the code forms `error`.
+        said = "درخواستتان ثبت نشد. صفحه را دوباره باز کنید و یک بار دیگر امتحان کنید."
+        return JsonResponse({"ok": False, "message": said, "error": said}, status=403)
     return render(request, "403_csrf.html", status=403)
