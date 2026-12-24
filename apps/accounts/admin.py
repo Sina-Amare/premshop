@@ -340,6 +340,9 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
                     rows = relation.related_model._base_manager
                     holds |= Q(Exists(rows.filter(**{relation.field.name: OuterRef("pk")})))
             protected = list(objs.filter(holds).prefetch_related("orders"))
+        elif not request.user.has_perm("orders.view_order"):
+            # The page says that there are orders, and which ones only to who may see them.
+            protected = [gettext("سفارش‌ها")]
         return tree, counts, set(), protected
 
     def delete_losses(self, request: HttpRequest, obj: User) -> list[str]:
