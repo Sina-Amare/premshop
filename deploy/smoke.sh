@@ -102,6 +102,17 @@ font=$(curl -sk "$url$css" | grep -Eo '/static/fonts/[^")]+\.woff2' | head -1)
 curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font" | grep -qi '^access-control-allow-origin: \*' \
     || fail "$font is refused to the panel's preview frame"
 
+# Six requests that are held up leave the shop open for the next visitor.
+stack exec -T web python - <<'EOF' || fail "a few waiting requests stop every other page"
+import socket, urllib.request
+waiting = [socket.create_connection(("127.0.0.1", 8000)) for _ in range(6)]
+for one in waiting:
+    one.sendall(b"GET / HTTP/1.1\r\n")
+headers = {"Host": "localhost", "X-Forwarded-Proto": "https"}
+request = urllib.request.Request("http://127.0.0.1:8000/healthz", headers=headers)
+assert urllib.request.urlopen(request, timeout=10).status == 200
+EOF
+
 [ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
 [ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"
 

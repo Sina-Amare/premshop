@@ -45,4 +45,6 @@ ARG GIT_COMMIT=""
 ENV GIT_COMMIT=$GIT_COMMIT
 EXPOSE 8000
 # No control socket: nothing here uses gunicornc, and the process cannot write one.
-CMD ["gunicorn", "config.wsgi", "--bind", "0.0.0.0:8000", "--workers", "3", "--no-control-socket"]
+# Threads, because a request can wait on somebody else: a sign-in code is sent while its
+# page loads. With one request to a process, three slow answers from SMS.ir closed the shop.
+CMD ["gunicorn", "config.wsgi", "--bind", "0.0.0.0:8000", "--workers", "3", "--worker-class", "gthread", "--threads", "8", "--no-control-socket"]
