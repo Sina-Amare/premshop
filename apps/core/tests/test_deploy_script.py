@@ -458,6 +458,8 @@ def test_backup_alone_writes_a_checked_dump_and_changes_nothing_else(paths):
     assert main(docker, paths, "backup") == 0
     assert docker.steps() == ["backup"]
     assert any("/dev/null" in args for args in docker.calls)
+    [dump] = [args for args in docker.calls if "pg_dump" in args]
+    assert "--exclude-table-data=django_session" in dump
     [backup] = paths["backups"].iterdir()
     assert backup.read_bytes() == DUMP
     assert recorded(paths) == {"current": OLD, "previous": None}

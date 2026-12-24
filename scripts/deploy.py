@@ -273,7 +273,10 @@ def backup(stack: Stack, image: str, directory: str) -> Path:
     kept = False
     try:
         with open(descriptor, "wb") as file:
-            stack.database(image, "pg_dump", "--format", "custom", stdout=file)
+            # A session row is a sign-in as it stands, so a copy holds none: after a
+            # restore everyone signs in again.
+            no_sessions = "--exclude-table-data=django_session"
+            stack.database(image, "pg_dump", "--format", "custom", no_sessions, stdout=file)
         # pg_restore reads the whole archive, so one cut short fails here too.
         with path.open("rb") as file:
             whole = ["exec", "-T", "db", "pg_restore", "--file", "/dev/null"]

@@ -10,11 +10,11 @@
 
 ## Steps
 
-1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first keep a copy of what is there: `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md), writes a checked `premshop-<time>.dump` readable by its owner alone to `PREMSHOP_BACKUP_DIR` and prints its name; take the hosting provider's snapshot of the server as well. Then stop the stack and remove the database volume: `docker compose down` (with the flags in [deploy.md](deploy.md)), then `docker volume rm premshop_db`. Removing the volume deletes the database for good: never skip the copy.
+1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first keep a copy of what is there: `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md), writes a checked `premshop-<time>.dump` to `PREMSHOP_BACKUP_DIR` and prints its name; take the hosting provider's snapshot of the server as well. Then stop the stack and remove the database volume: `docker compose down` (with the flags in [deploy.md](deploy.md)), then `docker volume rm premshop_db`. Removing the volume deletes the database for good: never skip the copy.
 2. Run `python3 scripts/deploy.py restore <dump> premshop:<commit>`, adding `--load <archive>` when the image came as a file.
 3. Read the check: first `Field encryption key fingerprint: <fingerprint>`, eight characters that name the key without revealing it, then one line per encrypted column, such as `orders.OrderItem.customer_input: 12 decrypted, 0 failed`, then `All 12 encrypted values decrypt.`
 4. A restore that worked ends with `restored premshop-<time>.dump; premshop:<commit> is running and healthy` and status 0.
-5. Sign in as a customer whose order the backup holds, and open that order.
+5. Sign in (a backup keeps nobody signed in) as a customer whose order the backup holds, and open that order.
 
 ## When it stops
 

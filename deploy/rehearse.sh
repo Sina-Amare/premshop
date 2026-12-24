@@ -161,6 +161,9 @@ echo "rehearse: rollback returned the stack to $image"
 
 # The last backup, taken before the second deploy, holds the order.
 dump=$PREMSHOP_BACKUP_DIR/$(ls "$PREMSHOP_BACKUP_DIR" | sort | tail -1)
+contents=$(stack exec -T db pg_restore --list <"$dump")
+[[ $contents == *"TABLE DATA public orders_order "* ]] || fail "the backup holds no orders"
+[[ $contents != *"TABLE DATA public django_session "* ]] || fail "the backup holds sign-ins"
 stack down --volumes >/dev/null 2>&1
 deploy restore "$dump" "$image" | tee "$work/restore.log" || fail "the restore failed"
 grep -q "orders.OrderItem.customer_input: 1 decrypted, 0 failed" "$work/restore.log" \
