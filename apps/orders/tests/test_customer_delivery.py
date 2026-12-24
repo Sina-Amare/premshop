@@ -1024,3 +1024,30 @@ def test_the_phone_migration_backfills_from_the_account_and_reverses(buyer, plan
         assert models.Order.objects.get(pk=order.pk).placement_phone == "09123456789"
     finally:
         MigrationExecutor(connection).migrate(newest)
+
+
+def test_a_code_taken_to_another_browser_says_to_get_a_new_one_there(
+    buyer, plan, operator, mailoutbox
+):
+    """The code works only in the browser that asked for it (ADR-0031), and the email's button
+    opens whichever browser the phone prefers."""
+    order, item = delivered(buyer, plan, operator)
+    asked, other = Client(), Client()
+    asked.force_login(buyer)
+    other.force_login(buyer)
+    code, check, _ = urls(order, item)
+    asked.post(code)
+    mail = mailoutbox[-1]
+    for body in (mail.body, mail.alternatives[0][0]):
+        assert "مرورگر دیگری" in body and "کد جدید بگیرید" in body
+
+    json = {"accept": "application/json"}
+    refused = other.post(check, {"code": code_from_mail()}, headers=json)
+    assert refused.status_code == 400
+    assert "مرورگر دیگری" in refused.json()["error"]
+    assert "کد جدید بگیرید" in refused.json()["error"]
+    # Within the first minute the answer must not send them back to the code that failed here.
+    again = other.post(code)
+    assert again.status_code == 400 and "یک دقیقه دیگر کد جدید بگیرید" in again.content.decode()
+    accepted = asked.post(check, {"code": code_from_mail()}, headers=json)
+    assert accepted.status_code == 200

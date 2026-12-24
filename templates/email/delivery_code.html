@@ -11,6 +11,7 @@
 </table>
 {# After '#', which a browser never sends: the order page reads the code from there once. #}
 {% with "#code="|add:code as fragment %}{% include "email/_button.html" with url=order_url|add:fragment label="وارد کردن کد" %}{% endwith %}
-<p style="margin-top:18px;"><strong style="color:#78350F;">اعتبار کد: ۱۰ دقیقه.</strong> این کد را به کسی ندهید.</p>
+<p style="margin-top:18px;">اگر صفحه در مرورگر دیگری باز شد، این کد آنجا کار نمی‌کند. همان‌جا کد جدید بگیرید.</p>
+<p><strong style="color:#78350F;">اعتبار کد: ۱۰ دقیقه.</strong> این کد را به کسی ندهید.</p>
 <p style="margin:0;font-size:13px;line-height:1.8;color:#71717A;">اگر خودتان این کد را نخواسته‌اید، ممکن است کس دیگری وارد حساب کاربری‌تان شده باشد. به پشتیبانی پیام بدهید.</p>
 {% endblock %}

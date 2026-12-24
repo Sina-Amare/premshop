@@ -365,7 +365,10 @@ def delivery_code(
     try:
         if confirm:
             if not proof.confirm_code(**arguments, code=request.POST.get("code", "")):
-                raise ValidationError("کد اشتباه است یا اعتبارش تمام شده است.")
+                raise ValidationError(
+                    "کد اشتباه است یا اعتبارش تمام شده است. "
+                    "اگر آن را در مرورگر دیگری گرفته‌اید، اینجا کد جدید بگیرید."
+                )
         else:
             channel = "sms" if request.POST.get("channel") == "sms" else "email"
             answered = proof.request_code(
