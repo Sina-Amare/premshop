@@ -451,6 +451,29 @@ def test_the_form_says_what_a_change_of_status_did(client, operator, catalogue):
     assert "از فروشگاه برداشته شد." in save("draft")[-1].message
 
 
+@pytest.mark.parametrize("missing", ["nothing", "plan on sale", "notes"])
+def test_the_form_says_whether_the_page_of_a_product_taken_off_sale_still_opens(
+    client, operator, catalogue, missing
+):
+    live = catalogue["live"]
+    url = change_url(live)
+    data = form_of(client, url) | {"status": ["unavailable"]}
+    if missing == "notes":
+        data["usage_notes"] = [""]
+    elif missing == "plan on sale":
+        # Switched off in the same save, as somebody does who stops selling a product.
+        del data["plans-0-is_available"]
+
+    [said] = [str(message) for message in get_messages(client.post(url, data).wsgi_request)]
+
+    opens = client.get(live.get_absolute_url()).status_code == 200
+    assert opens == (missing == "nothing")
+    assert ("مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد." in said) == opens
+    assert ("مشتری صفحه‌اش را نمی‌بیند." in said) == (not opens)
+    assert ("نکات استفاده را بنویسید." in said) == (missing == "notes")
+    assert ("حداقل یک پلن" in said) == (missing == "plan on sale")
+
+
 @pytest.mark.parametrize("missing", [True, False])
 def test_a_new_product_opens_on_its_own_page_and_says_what_is_left(
     client, operator, catalogue, missing

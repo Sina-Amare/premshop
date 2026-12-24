@@ -1342,6 +1342,13 @@ class ProductAdmin(
                 gettext("مشاهده در سایت"),
             )
         if obj.status == Product.Status.UNAVAILABLE:
+            # Read again: this save may have written the rows its page waited for.
+            if problems := Product.objects.get(pk=obj.pk).publish_problems():
+                headline = gettext(
+                    "محصول «%(name)s» ناموجود شد، ولی مشتری صفحه‌اش را نمی‌بیند. برای باز "
+                    "شدن صفحه، موارد زیر را کامل کنید."
+                )
+                return reasons_message(headline % words, problems)
             return (
                 gettext(
                     "محصول «%(name)s» ناموجود شد. مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد."

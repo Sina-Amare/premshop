@@ -6539,8 +6539,8 @@ msgstr "Has its own explanation"
 msgid "موجودی تمام شده است"
 msgstr "Out of stock"
 
-msgid "پیش‌نویس: فقط در پنل دیده می‌شود. منتشرشده: مشتری آن را در سایت می‌بیند. ناموجود: در فهرست‌ها نیست و مشتری نمی‌تواند بخرد، ولی لینک صفحه‌اش باز می‌شود."
-msgstr "A draft appears only in the panel. A published product is on the site and in the lists. An unavailable one leaves the lists: its page stays open, but it cannot be bought."
+msgid "پیش‌نویس: فقط در پنل دیده می‌شود. منتشرشده: مشتری آن را در سایت می‌بیند. ناموجود: در فهرست‌ها نیست و مشتری نمی‌تواند بخرد، ولی اگر صفحه‌اش کامل باشد، لینکش باز می‌شود."
+msgstr "A draft appears only in the panel. A published product is on the site and in the lists. An unavailable one leaves the lists and cannot be bought, but its page stays open if it is complete."
 
 msgid "روی کارت محصول، زیر نام آن دیده می‌شود."
 msgstr "Shown on the product card, below its name."
@@ -7090,6 +7090,9 @@ msgstr "The product “%(name)s” is now on the site."
 
 msgid "محصول «%(name)s» از فروشگاه برداشته شد."
 msgstr "The product “%(name)s” was taken off the shop."
+
+msgid "محصول «%(name)s» ناموجود شد، ولی مشتری صفحه‌اش را نمی‌بیند. برای باز شدن صفحه، موارد زیر را کامل کنید."
+msgstr "The product “%(name)s” is now unavailable, but customers cannot see its page. To open the page, complete the items below."
 
 msgid "محصول «%(name)s» ناموجود شد. مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد."
 msgstr "The product “%(name)s” is now unavailable. Its page stays open, but it cannot be bought."
