@@ -1657,6 +1657,12 @@ msgstr "The extra supply cost is not valid."
 msgid "چند ساعت دیرتر (۱ تا ۷۲)"
 msgstr "Hours later (1 to 72)"
 
+msgid "تاریخ حذف اطلاعات تحویل آن سفارش"
+msgstr "That order's delivery details are deleted on"
+
+msgid "اطلاعات ورود را کامل اینجا بنویسید، حتی اگر همان اکانت قبلی است."
+msgstr "Write the full sign-in details here, even if the account is the same as before."
+
 msgid "چند ساعت از حالا (۱ تا ۷۲)"
 msgstr "Hours from now (1 to 72)"
 

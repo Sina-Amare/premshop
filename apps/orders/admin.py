@@ -92,6 +92,7 @@ from apps.orders.services import (
     delay_supply,
     deliver_item,
     delivery_content,
+    details_deadline,
     find_support_order,
     input_escalation_cutoff,
     match_support_token,
@@ -1121,7 +1122,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     @staticmethod
     def _delivery_item(order_id: int, item_id: int) -> OrderItem:
         return get_object_or_404(
-            OrderItem.objects.defer("customer_input").select_related("plan__product"),
+            OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
+                "plan__product", "renews__order"
+            ),
             pk=item_id,
             order_id=order_id,
         )
@@ -1262,6 +1265,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
+                "renewed_until": details_deadline(item.renews) if item.renews else None,
                 "line": panel_steps.item_line(
                     item,
                     order.unpaid_expires_at,

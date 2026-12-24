@@ -11,6 +11,7 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
   <p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}{% if line.deadline and mode == "deliver" %}<span>{% translate "مهلت تحویل" %}: {{ line.deadline|panel_moment }}</span>{% endif %}</p>
   <h2 id="delivery-title">{{ title }}: <bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h2>
   <p class="order-now__text">{% translate "سفارش" %} {{ order.order_number|panel_digits }}{% translate "،" %} {% translate "محصول" %} {{ item_number|panel_digits }}{% translate "،" %} {% translate "مشتری" %}: <bdi dir="ltr" class="order-customer">{{ order.user|panel_name }}</bdi></p>
+  {% if item.renews %}<p class="order-now__text" data-renews>{% translate "تمدید" %} <a href="{% url 'admin:orders_order_change' item.renews.order_id %}">{% translate "سفارش" %} {{ item.renews.order.order_number|panel_digits }}</a>{% translate "،" %} {{ item.renews.get_status_display }}.{% if can_deliver %} {% if renewed_until %}{% translate "تاریخ حذف اطلاعات تحویل آن سفارش" %}: {{ renewed_until|panel_jalali }}. {% endif %}{% translate "اطلاعات ورود را کامل اینجا بنویسید، حتی اگر همان اکانت قبلی است." %}{% endif %}</p>{% endif %}
   {% if can_deliver and item.sla_paused_at %}<p class="order-now__text">{% translate "در تعطیلی فروشگاه، مهلت تحویل متوقف است. اگر محصول آماده است، همین حالا هم می‌توانید تحویلش بدهید." %}</p>{% endif %}
 </section>
 
