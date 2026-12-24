@@ -479,6 +479,22 @@ def test_applying_a_code_redirects_so_back_lands_on_a_page_and_placing_still_wor
     assert client.get(reverse("checkout")).context["form"]["discount_code"].value() == ""
 
 
+@pytest.mark.parametrize("typed", ["\u200fSAVE1", "save۱ "])
+def test_a_code_the_page_accepted_places_the_order_as_it_was_typed(client, buyer, cart, typed):
+    DiscountCode.objects.create(code="SAVE1", kind="fixed", value=10000)
+    client.force_login(buyer)
+    client.post(reverse("checkout"), {"action": "apply_discount", "discount_code": typed})
+    page = client.get(reverse("checkout"))
+    data = {
+        "action": "checkout",
+        "quote": page.context["quote"].token,
+        "checkout_id": page.context["form"]["checkout_id"].value(),
+        "discount_code": typed,
+    }
+    assert client.post(reverse("checkout"), data).status_code == 302
+    assert Order.objects.get().discount_code.code == "SAVE1"
+
+
 def test_a_typed_but_unapplied_code_is_named_not_blamed_on_the_cart(client, buyer, cart):
     DiscountCode.objects.create(code="SAVE", kind="percent", value=10)
     client.force_login(buyer)

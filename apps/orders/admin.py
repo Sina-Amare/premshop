@@ -915,8 +915,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             and request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
         ):
             raise PermissionDenied
+        if request.method == "GET":
+            # A refused form stands at this address, and a sign-in leads back to it.
+            return self._to_order(request, order_id)
         if request.method != "POST":
-            return HttpResponseNotAllowed(["POST"])
+            return HttpResponseNotAllowed(["GET", "POST"])
         actions: dict[str, tuple[Callable[..., OrderItem], Any]] = {
             "claim": (open_claim, _("درخواست تعویض ثبت شد.")),
             "reject": (reject_claim, _("درخواست تعویض رد شد.")),

@@ -514,7 +514,9 @@ def test_item_actions_need_post_and_change_permission(client, buyer, plan, opera
     data = {"expected_event_id": event_id(item), "note": CLAIM}
     assert client.post(item_action_url(item, "claim"), data).status_code == 403
     client.force_login(operator)
-    assert client.get(item_action_url(item, "claim")).status_code == 405
+    # Where a sign-in leads back to after a refused form.
+    page = client.get(item_action_url(item, "claim"))
+    assert page.status_code == 302 and f"/order/{item.order_id}/" in page.url
     item.refresh_from_db()
     assert item.status == "DELIVERED"
 

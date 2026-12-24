@@ -51,7 +51,9 @@ window.codeCells = function (form, options) {
       cell.value = '';
       if (!digits) { cell.classList.remove('is-filled'); sync(); return; }
       typed();
-      fill(digits, i);                         // handles a single key and an autofill burst alike
+      // A whole code offered after the first digits were typed starts from the first cell too.
+      if (digits.length >= cells.length) { clear(); fill(digits.slice(0, cells.length), 0); }
+      else fill(digits, i);
     });
     cell.addEventListener('keydown', function (e) {
       if (e.key === 'Backspace' && !cell.value && i > 0) {

@@ -614,6 +614,7 @@ def test_an_image_whose_pages_fail_is_not_healthy(paths, capsys):
 
 UNKNOWN_TASK = (
     "Traceback (most recent call last):\n"
+    "    raise HueyException('%s not found in TaskRegistry' % task_str)\n"
     "huey.exceptions.HueyException: apps.orders.tasks.new_job not found in TaskRegistry\n"
 )
 
@@ -627,6 +628,15 @@ def test_a_rollback_survives_the_waiting_tasks_of_the_newer_image(paths, log, st
     docker = Docker(running=NEW)
     docker.worker_log = log
     assert main(docker, paths, "rollback") == status
+
+
+def test_the_way_back_opens_the_shop_before_it_waits_for_the_workers(paths):
+    """A worker may take two minutes to stop, and the web it would wait for may be the broken one."""
+    record(paths, NEW, OLD)
+    docker = Docker(running=NEW)
+    assert main(docker, paths, "rollback") == 0
+    started = [args for args in docker.calls if "up" in args and "db" not in args]
+    assert "web" in started[0] and "worker" in started[1]
 
 
 def test_a_drill_starts_no_worker_that_would_write_to_customers(paths):

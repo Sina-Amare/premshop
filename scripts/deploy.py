@@ -193,7 +193,7 @@ class Stack:
             return ()
         return WORKERS if self.has_supplier_worker(image) else WORKERS[:1]
 
-    def switch(self, image: str) -> None:
+    def switch(self, image: str, *, back: bool = False) -> None:
         # Static files are copied beside the ones already there, so a page loaded
         # before the switch still finds its stylesheet.
         self.compose(image, "run", "--rm", "--no-deps", "static")
@@ -206,9 +206,11 @@ class Stack:
                 self.compose(image, "rm", "--stop", "--force", "supplier-worker")
         # The workers first: each may take two minutes to finish its task, and the old
         # web serves meanwhile. While web is replaced, nginx shows the maintenance page.
-        if workers:
-            self.compose(image, "up", "--detach", "--no-deps", *workers)
-        self.compose(image, "up", "--detach", "--no-deps", "web", "nginx")
+        # On the way back the web that would serve may be the broken one, so it goes first.
+        steps = [workers, ("web", "nginx")]
+        for services in reversed(steps) if back else steps:
+            if services:
+                self.compose(image, "up", "--detach", "--no-deps", *services)
         # nginx reloads its configuration on SIGHUP. Sent from inside: a signal sent with
         # `docker kill` marks the container as stopped by hand, and Docker would not start
         # it again after a crash or a reboot.
@@ -227,7 +229,9 @@ class Stack:
             # Compose writes a container's stderr, where the app logs, to its own stderr.
             logs = self.compose(image, "logs", "--no-color", service, **output)
             log = logs.stdout + logs.stderr
-            faults = log.count("Traceback") - log.count(UNKNOWN_TASK)
+            # At the end of a line only: each such traceback quotes the text once more.
+            unknown = sum(line.rstrip().endswith(UNKNOWN_TASK) for line in log.splitlines())
+            faults = log.count("Traceback") - unknown
             if state != ["running", "0"] or faults > 0:
                 say(
                     f"the {service} on {image} is not running cleanly: "
@@ -256,9 +260,9 @@ class Stack:
                 return False
             time.sleep(HEALTH_POLL_SECONDS)
 
-    def switch_or_return(self, image: str, previous: str | None) -> bool:
+    def switch_or_return(self, image: str, previous: str | None, *, back: bool = False) -> bool:
         try:
-            self.switch(image)
+            self.switch(image, back=back)
             if self.healthy(image):
                 return True
         except subprocess.CalledProcessError as error:
@@ -268,7 +272,7 @@ class Stack:
             return False
         say(f"returning to {previous}")
         try:
-            self.switch(previous)
+            self.switch(previous, back=True)
             back = self.healthy(previous)
         except subprocess.CalledProcessError as error:
             say(f"switching to {previous} failed: {error}")
@@ -348,7 +352,7 @@ def rollback(stack: Stack, options: argparse.Namespace) -> int:
         raise Failed("no previous image is recorded, so there is nothing to roll back to")
     stack.require(previous, "rollback runs it")
     stack.check_nginx(previous)
-    if not stack.switch_or_return(previous, current):
+    if not stack.switch_or_return(previous, current, back=True):
         return 1
     write_state(options.state_file, previous, current)
     say(f"{previous} is running and healthy")

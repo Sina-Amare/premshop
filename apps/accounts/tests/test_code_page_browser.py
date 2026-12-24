@@ -526,6 +526,15 @@ def test_a_code_the_keyboard_offers_fills_every_cell(page, live_server, user):
     page.wait_for_url("**/account/")
 
 
+def test_a_code_offered_after_a_first_digit_is_taken_whole(page, live_server, user):
+    request_code(page, live_server, user.phone)
+    code = code_from(sms.outbox[0])
+    page.locator(".otp__cell").first.focus()
+    page.keyboard.type(code[:2])
+    page.keyboard.insert_text(code)
+    page.wait_for_url("**/account/")
+
+
 def test_a_digit_typed_over_another_replaces_only_that_one(page, live_server, user):
     request_code(page, live_server, user.phone)
     page.keyboard.type("123")

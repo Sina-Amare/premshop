@@ -20,7 +20,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
-from apps.accounts.otp import normalize_email
+from apps.accounts.otp import normalize_digits, normalize_email
 from apps.cart.models import Cart, CartItem
 from apps.catalog.inputs import normalize_customer_input
 from apps.core.formatting import panel_toman
@@ -357,7 +357,7 @@ def checkout(
     if discount_code is not None and (
         not isinstance(discount_code, str)
         or len(discount_code) > 32
-        or discount_code.strip().upper() != payload["code"]
+        or normalize_digits(discount_code).upper() != payload["code"]
     ):
         # Still refused: the total shown was quoted without the code now in the field.
         raise _code_changed()
