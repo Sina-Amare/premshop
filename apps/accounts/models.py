@@ -141,7 +141,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def _get_session_auth_hash(self, secret: str | None = None) -> str:
         # Django's own mark, of the password alone, when nothing was ever ended.
-        mark = super()._get_session_auth_hash(secret=secret)
+        mark = super()._get_session_auth_hash(secret=secret)  # type: ignore[misc]
         return f"{mark}:{self.sessions_ended}" if self.sessions_ended else mark
 
     def end_sessions(self) -> None:
