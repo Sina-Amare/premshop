@@ -24,7 +24,7 @@
       busy = true;
       row.lock();
       fetch(form.action, {
-        method: 'POST', body: new FormData(form), credentials: 'same-origin',
+        method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'manual',
         headers: { 'Accept': 'application/json' }
       }).then(function (r) {
         var isJson = (r.headers.get('content-type') || '').indexOf('application/json') === 0;

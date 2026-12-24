@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from apps.accounts import telegram as links
 from apps.accounts.models import User
+from apps.accounts.services import SIGNED_IN_AT_KEY
 from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
@@ -141,3 +142,34 @@ def test_a_lone_account_panel_takes_the_whole_row_and_two_share_it(
         assert widest > row - 1 if not bot else widest < row * 0.6
     finally:
         context.close()
+
+
+@pytest.mark.parametrize(
+    "action, said",
+    [
+        ("email", "ایمیل جدیدتان ذخیره نشد. یک بار دیگر وارد حساب کاربری شوید"),
+        ("telegram", "برای اتصال تلگرام، یک بار دیگر وارد حساب کاربری شوید."),
+    ],
+)
+def test_an_old_sign_in_is_told_why_it_signs_in_again(
+    browser, live_server, client, settings, action, said
+):
+    """The page's script sends the form, and the notice must be left for the customer to read."""
+    from playwright.sync_api import expect
+
+    settings.TELEGRAM_BOT_TOKEN = "test-token"  # noqa: S105
+    client.force_login(User.objects.create_user("before@gmail.com"))
+    session = client.session
+    session[SIGNED_IN_AT_KEY] = 0
+    session.save()
+    with browser.new_context(viewport={"width": 390, "height": 844}) as context:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.goto(live_server.url + reverse("account"))
+        if action == "email":
+            page.locator("main input[name=email]").fill("after@gmail.com")
+            page.get_by_role("button", name="ذخیره", exact=True).click()
+        else:
+            page.get_by_role("button", name="اتصال تلگرام", exact=True).click()
+        page.wait_for_url("**/login/code/**")
+        expect(page.locator("main [data-notice]")).to_contain_text(said)
