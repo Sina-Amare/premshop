@@ -36,6 +36,8 @@
     {% endfor %}
     <div class="acct-hero"><span class="acct-hero__icon">{% if section == "orders" %}{% include 'storefront/icon.html' with name='cart' %}{% else %}{% include 'storefront/icon.html' with name='user' %}{% endif %}</span><h1 class="acct__title">{% block heading %}{% endblock %}</h1>{% include 'accounts/_hero_art.html' %}</div>
     {% block section %}{% endblock %}
+    {# Added by in-place.js under a form whose request got no answer. #}
+    <template id="form-lost"><div data-lost>{% include 'storefront/notice.html' with tone='error' body='پاسخی از سایت نرسید و شاید درخواستتان ثبت نشده باشد. دوباره امتحان کنید.' live=True only %}</div></template>
   </div>
 </div>
 </div>

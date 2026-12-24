@@ -2,7 +2,8 @@
 // answer into <main> instead of reloading, so the customer keeps their place. The server
 // answers exactly as it does a plain post; without this script the form posts as before.
 // An answer that cannot be read is never posted again: the page loads its own address
-// and shows what the server now holds, so a code is not sent twice.
+// and shows what the server now holds, so a code is not sent twice. Without any answer the
+// form stays as the customer filled it in, and says so.
 (function () {
   'use strict';
   if (!window.fetch || !window.DOMParser || !Element.prototype.replaceChildren) return;
@@ -95,6 +96,10 @@
     event.preventDefault();
     if (form.hasAttribute('data-sending')) return;
     form.setAttribute('data-sending', '');
+    var lost = form.querySelector('[data-lost]');
+    if (lost) lost.remove();
+    var busy = form.querySelector('button[data-busy]');
+    var label = busy && busy.textContent;
     var body = new FormData(form);
     if (by && by.name) body.append(by.name, by.value);
     var at = place(form);
@@ -102,7 +107,12 @@
       finish(Promise.resolve(response.type === 'opaqueredirect'
         ? refresh(location.href, at[0], at[1])
         : settle(response, at[0], at[1])));
-    }, reload);
+    }, function () {
+      form.removeAttribute('data-sending');
+      if (busy) { busy.disabled = false; busy.textContent = label; }
+      form.append(document.getElementById('form-lost').content.cloneNode(true));
+      form.lastElementChild.scrollIntoView({ block: 'nearest' });
+    });
   }, true);
 
   // For a script that already sent its own request and only needs the page brought up to date.

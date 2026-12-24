@@ -174,7 +174,7 @@ html[data-motion=off] .rate__stars label{transition:none}
 .delivery-steps>li:not(:last-child)::before{content:"";position:absolute;inset-block:38px 6px;inset-inline-start:15px;inline-size:2px;border-radius:2px;background:color-mix(in oklab,var(--v-accent) 18%,#fff)}
 .delivery-steps__n{display:grid;place-items:center;inline-size:32px;block-size:32px;border-radius:50%;background:var(--v-accent);font:600 15px/1 var(--font-head);color:#fff}
 .delivery-steps>li:last-child .delivery-steps__n{background:var(--v-mint);color:var(--v-accent)}
-.delivery-steps p{margin:4px 0 12px;font-size:15px;font-weight:600;line-height:1.7;color:var(--v-ink)}
+.delivery-steps p:not([class]){margin:4px 0 12px;font-size:15px;font-weight:600;line-height:1.7;color:var(--v-ink)}
 .delivery-steps .field__label{margin-block:4px 12px;font-size:15px;font-weight:600;color:var(--v-ink)}
 .delivery-steps .field__input{max-inline-size:12rem;font-size:18px;text-align:center;font-variant-numeric:tabular-nums}
 .delivery-steps form>.btn{margin-block-start:14px}

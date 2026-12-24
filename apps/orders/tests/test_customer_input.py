@@ -251,7 +251,8 @@ def test_a_refused_answer_is_said_in_a_notice_beside_its_own_field(client, buyer
     box = body.split('id="order-input"')[1].split("</form>")[0]
     assert response.status_code == 400
     assert 'data-notice="error"' in box and "خطا" in box
-    assert body.count('data-notice="error"') == 1
+    # Before the inert copy that in-place.js shows when a request gets no answer.
+    assert body.split('<template id="form-lost"')[0].count('data-notice="error"') == 1
     # What was typed may be a credential: it is never put back into the page.
     assert "not-an-email" not in body
 

@@ -857,6 +857,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 
 /* Account: the save button had no room under it, and four menu items wrapped on a phone. */
 .acct__form--spaced{margin-block-end:32px}
+[data-lost]{margin-block-start:12px}
 .acct-order{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:20px 24px}
 .acct-order__title{margin:0 0 8px;font:600 16px/1.6 var(--font-head)}
 .acct-order__details{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0;font-size:14px}
