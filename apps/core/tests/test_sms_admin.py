@@ -133,7 +133,7 @@ def test_sms_banner_respects_view_smsattempt_permission_and_tones(client, settin
         changelist = client.get(reverse("admin:core_smsattempt_changelist"))
         assert 'data-sms-quota data-panel-notice="info"' in changelist.content.decode()
 
-    # Stale reading (>= 15m): error banner globally.
+    # Stale reading (>= 15m): told on the first page, where what needs a look is gathered.
     with travel(NOW + timedelta(minutes=17), tick=False):
         index_stale = client.get(reverse("admin:index"))
-        assert 'data-sms-quota data-panel-notice="error"' in index_stale.content.decode()
+        assert 'data-sms-quota data-panel-notice="warning"' in index_stale.content.decode()

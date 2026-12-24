@@ -76,7 +76,8 @@ def test_the_list_and_the_page_read_like_the_code_itself(client, owner):
     saved = code(max_uses=20, used_count=3)
     saved.save()
     row = client.get(reverse("admin:orders_discountcode_changelist")).content.decode()
-    assert "۱۰ درصد" in row and "۳ از ۲۰ بار" in row and "بدون پایان" in row
+    # What it is taken from stands beside the amount: a code for one product read like any other.
+    assert "۱۰ درصد، همه‌ی محصولات" in row and "۳ از ۲۰ بار" in row and "بدون پایان" in row
     assert re.search(r'panel-pill" data-tone="done">فعال</span>', row)
     page = client.get(reverse("admin:orders_discountcode_change", args=[saved.pk])).text
     assert "۱۰ درصد از قیمت همه‌ی محصولات کم می‌کند." in page

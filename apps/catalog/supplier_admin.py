@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import timedelta
+from decimal import Decimal
 from itertools import groupby
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -25,19 +26,23 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
+from django.utils.html import format_html
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import supplier_feed
+from apps.catalog import supplier_feed, supplier_watch
 from apps.catalog.models import (
     PlanSupplierLink,
+    PlanWatchState,
+    Product,
     SupplierItem,
     SupplierItemChange,
     SupplierRefreshJob,
     SupplierSnapshot,
 )
-from apps.core import formatting
+from apps.core import formatting, workers
 from apps.core.admin_return import place_name
+from apps.core.panel_files import PanelFileInput
 from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
 
 PAGE_SIZE = 60
@@ -68,7 +73,7 @@ MATCH_SORT_OPTION: tuple[str, Any] = ("match", _("نزدیک‌ترین به ا�
 
 STOCK_FILTER_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("all", _("همه‌ی وضعیت‌های موجودی")),
-    ("available", _("فقط در دسترس (موجود یا تحویل دستی)")),
+    ("available", _("موجود یا تحویل دستی")),
     ("in_stock", _("موجود با تعداد مشخص")),
     ("manual", _("تحویل دستی")),
     ("out_of_stock", _("ناموجود")),
@@ -97,7 +102,17 @@ CHANGE_DAYS_OPTIONS: tuple[tuple[str, Any], ...] = (
 )
 CHANGE_DAYS_KEYS = {key for key, _ in CHANGE_DAYS_OPTIONS}
 
-FILTER_QUERY_KEYS = ("section", "q", "stock", "warranty", "type", "linked", "sort", "page")
+FILTER_QUERY_KEYS = (
+    "section",
+    "q",
+    "stock",
+    "length",
+    "warranty",
+    "type",
+    "linked",
+    "sort",
+    "page",
+)
 _FILTER_DEFAULTS = {
     "section": "all",
     "q": "",
@@ -105,23 +120,6 @@ _FILTER_DEFAULTS = {
     "warranty": "all",
     "type": "all",
     "sort": "supplier",
-}
-
-WARRANTY_TONES: dict[str, str] = {
-    "days_28_plus": "done",
-    "full_term": "progress",
-    "days_8_27": "progress",
-    "short": "attention",
-    "conditional": "attention",
-    "none": "problem",
-    "unknown": "neutral",
-}
-
-STOCK_TONES: dict[str, str] = {
-    "in_stock": "done",
-    "manual": "progress",
-    "out_of_stock": "problem",
-    "unknown": "neutral",
 }
 
 FRESHNESS_LABELS: dict[str, Any] = {
@@ -145,13 +143,13 @@ CHANGE_TONES: dict[str, str] = {
     "price_hike": "problem",
     "out_of_stock": "problem",
     "currency_changed": "attention",
-    "added": "progress",
+    "added": "",
     "removed": "neutral",
 }
 
 JOB_STATUS_LABELS: dict[str, Any] = {
-    "queued": _("در صف به‌روزرسانی"),
-    "running": _("در حال دریافت فهرست"),
+    "queued": _("در صف دریافت"),
+    "running": _("در حال دریافت"),
     "succeeded": _("به‌روزرسانی انجام شد"),
     "failed": _("به‌روزرسانی ناموفق"),
 }
@@ -235,7 +233,7 @@ def _read_filters(request: HttpRequest, *, default_sort: str = "supplier") -> di
 
 def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpResponse:
     base = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key})
-    params: dict[str, str] = {}
+    params: dict[str, Any] = {}
     for key in FILTER_QUERY_KEYS:
         raw = request.GET.get(key, "")
         cleaned = (
@@ -245,7 +243,10 @@ def _redirect_with_filters(request: HttpRequest, *, supplier_key: str) -> HttpRe
         )
         if cleaned:
             params[key] = cleaned
-    address = f"{base}?{urlencode(params)}" if params else base
+    # The product groups that were open, which the page's script keeps in the address.
+    if opened := request.GET.getlist("open"):
+        params["open"] = [supplier_feed.sanitize_query_text(key, max_len=64) for key in opened]
+    address = f"{base}?{urlencode(params, doseq=True)}" if params else base
     return redirect(with_return_to(address, read_return_to(request)))
 
 
@@ -269,6 +270,7 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "invalidRate": gettext("نرخ تتر را به تومان و بدون اعشار وارد کنید، مثل ۹۵,۰۰۰."),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
         "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
+        "batchWaitingPattern": gettext("%(count)s فهرست در صف"),
         "refreshDoneMessage": gettext("به‌روزرسانی تمام شد."),
         "pollErrorText": gettext("به‌روزرسانی خودکار این صفحه متوقف شد. صفحه را دوباره باز کنید."),
         "pickerAllLabel": gettext("همه"),
@@ -302,8 +304,11 @@ def _rate_i18n_payload() -> dict[str, Any]:
 
 
 def _diff_chips(summary: dict[str, Any] | None) -> list[dict[str, str]]:
-    if not isinstance(summary, dict) or summary.get("baseline"):
+    if not isinstance(summary, dict):
         return []
+    if summary.get("baseline"):
+        # Nothing has changed since a first list, but what could not be read is still missing.
+        summary = {"skipped": summary.get("skipped")}
     chips: list[dict[str, str]] = []
     mapping = (
         ("price_drops", _("کاهش قیمت"), "done"),
@@ -313,6 +318,7 @@ def _diff_chips(summary: dict[str, Any] | None) -> list[dict[str, str]]:
         ("out_of_stock", _("ناموجود شد"), "problem"),
         ("added", _("جدید"), "progress"),
         ("removed", _("حذف‌شده"), "neutral"),
+        ("skipped", _("محصول ناخوانا"), "attention"),
     )
     for key, label, tone in mapping:
         count = int(summary.get(key, 0) or 0)
@@ -359,13 +365,13 @@ def _format_promotions(promos: list[dict[str, Any]]) -> list[str]:
                 f"{gettext('تعداد هدیه')}: {formatting.to_panel_digits(promo['bonus_qty'])}"
             )
         if promo.get("unit_usd_price") is not None:
-            parts.append(f"${promo['unit_usd_price']}")
+            # Isolated, so a price keeps its own order beside Persian words.
+            parts.append(f"\u2066${promo['unit_usd_price']}\u2069")
         if promo.get("unit_local_price") is not None and promo.get("unit_local_currency"):
-            parts.append(
-                supplier_feed.format_currency_amount(
-                    str(promo["unit_local_price"]), str(promo["unit_local_currency"])
-                )
+            local = supplier_feed.format_currency_amount(
+                str(promo["unit_local_price"]), str(promo["unit_local_currency"])
             )
+            parts.append(f"\u2066{local}\u2069")
         if parts:
             chips.append(" · ".join(parts))
         else:
@@ -374,10 +380,6 @@ def _format_promotions(promos: list[dict[str, Any]]) -> list[str]:
 
 
 def _decorate_item(item: dict[str, Any]) -> dict[str, Any]:
-    item["warranty_tone"] = WARRANTY_TONES.get(item["warranty_bucket"], "neutral")
-    item["stock_tone"] = STOCK_TONES.get(item["stock_status"], "neutral")
-    item["freshness_label"] = str(FRESHNESS_LABELS.get(item["supplier_freshness"], ""))
-    item["freshness_tone"] = FRESHNESS_TONES.get(item["supplier_freshness"], "neutral")
     item["supplier_avatar_url"] = _item_avatar_url(
         item["supplier_key"], item.get("supplier_avatar_sha256", "")
     )
@@ -394,7 +396,6 @@ def _decorate_item(item: dict[str, Any]) -> dict[str, Any]:
         item["change_hint_label"] = str(
             supplier_feed.CHANGE_KIND_LABELS.get(item["change_hint"], "")
         )
-        item["change_hint_tone"] = CHANGE_TONES.get(item["change_hint"], "neutral")
     prefix_parts = [item["name"], item["supplier_label"], item["price_display"]]
     suffix_parts = [item["stock_label"], item["warranty_label"], f"ID: {item['product_id']}"]
     copy_prefix = " | ".join(part for part in prefix_parts if part)
@@ -554,13 +555,9 @@ def _supplier_recovery_meta(
     has_drop_confirm = snapshot.last_error_code == "suspicious_drop" and bool(
         supplier_feed.drop_warning_token(snapshot)
     )
-    error_text = (
-        supplier_feed.error_message(
-            snapshot.last_error_code,
-            wait_seconds=wait_seconds if snapshot.last_error_code == "rate_limited" else None,
-        )
-        if snapshot.last_error_code
-        else ""
+    error_text = supplier_feed.snapshot_error(
+        snapshot,
+        wait_seconds=wait_seconds if snapshot.last_error_code == "rate_limited" else None,
     )
 
     if not api_connected:
@@ -571,7 +568,8 @@ def _supplier_recovery_meta(
     elif active_job is not None:
         recovery_kind = "active_job"
         next_action_kind = "pending"
-        next_action_label = str(JOB_STATUS_LABELS.get(active_job.status, active_job.status))
+        # The state beside it says that it waits; the button that cannot be pressed keeps its word.
+        next_action_label = str(_("به‌روزرسانی"))
         next_action_hint = ""
     elif has_drop_confirm:
         recovery_kind = "suspicious_drop"
@@ -718,11 +716,29 @@ def _supplier_card_data(
     }
 
 
+def _avatar_box(input_id: str) -> str:
+    """The panel's own file box: the browser's speaks the browser's language, not the page's."""
+    box = PanelFileInput(attrs={"id": input_id, "accept": "image/png,image/jpeg,image/webp"})
+    return box.render("avatar", None)
+
+
+def refresh_program(request: HttpRequest) -> dict[str, Any]:
+    """Whether refreshes are carried out at all, and where their program is started."""
+    return {
+        "updates_off": supplier_feed.updates_are_off(),
+        "start_url": workers.start_url(request.user),
+    }
+
+
 def _status_url_and_batch(request: HttpRequest) -> tuple[str, dict[str, Any] | None]:
     batch = _batch_summary(request.GET.get("batch", ""))
     base_status = reverse("admin:catalog_product_supplier_status")
-    if batch is not None and (batch["queued"] + batch["running"] > 0):
+    if batch is not None and "result" not in batch:
         return f"{base_status}?{urlencode({'batch': batch['id']})}", batch
+    if batch is not None:
+        # The page that followed the refresh opens itself again with it: this is what came of it.
+        level = {"done": messages.SUCCESS, "attention": messages.WARNING}
+        messages.add_message(request, level.get(batch["tone"], messages.ERROR), batch["result"])
     return base_status, None
 
 
@@ -807,7 +823,7 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         for key in configured_keys
         if key not in existing_keys
     ]
-    saved_rate = supplier_feed.get_shared_usdt_rate()
+    settings_row = supplier_feed.reconcile_legacy_rate_if_needed()
     status_url, batch_summary = _status_url_and_batch(request)
     dir_url = reverse("admin:catalog_product_supplier")
     dir_status = request.GET.get("status", "all").strip()
@@ -866,6 +882,7 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "opts": admin_instance.opts,
         "title": _("تأمین‌کننده‌ها"),
         "suppliers": cards,
+        "has_wallets": any(card["wallet_balance_display"] for card in cards),
         "supplier_count": len(cards),
         "shown_count": shown_count,
         "tabs": [
@@ -885,19 +902,17 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "pending_slots": pending_slots,
         "configured_count": len(configured_keys),
         "has_active_jobs": has_active_jobs,
+        **refresh_program(request),
         "batch_summary": batch_summary,
         "status_url": status_url,
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
         "retry_failed_url": reverse("admin:catalog_product_supplier_retry_failed"),
-        **supplier_offers_admin.rate_context(
-            int(saved_rate) if saved_rate is not None else None,
-            next_url=return_url,
-            request=request,
-        ),
+        **supplier_offers_admin.rate_context(settings_row, next_url=return_url, request=request),
         "changes_url": reverse("admin:catalog_product_supplier_changes"),
         "return_url": return_url,
         "dir_filters": {"status": dir_status, "q": dir_q, "sort": dir_sort},
         "kind_choices": SupplierSnapshot.Kind.choices,
+        "avatar_box": _avatar_box("new-sup-avatar"),
         "form_values": form_values,
         "form_error": form_error,
         "form_open": bool(form_error) or not cards,
@@ -906,55 +921,124 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     return _private(render(request, "admin/catalog/supplier_directory.html", context))
 
 
-def _save_rate(request: HttpRequest, rate: int | None) -> None:
-    """Save the rate every estimate follows, and say what it was: 29,000 typed for 290,000 is
-    seen only beside the old number."""
-    before = supplier_feed.get_shared_usdt_rate()
-    supplier_feed.save_shared_usdt_rate(rate)
+def _save_typed_rates(request: HttpRequest) -> bool:
+    """Save the rates of the shared box. What is refused opens the box again on the page that
+    comes next, whichever of its pages that is, with the reason under its field."""
+    from apps.catalog import supplier_offers_admin
+
+    fields = {"usdt_rate", *supplier_offers_admin.other_rate_fields()}
+    typed = {name: str(value)[:40] for name, value in request.POST.items() if name in fields}
+    if "usdt_rate" not in typed:
+        messages.error(request, _("مقدار نرخ تتر فرستاده نشد."))
+        return False
+    errors: dict[str, str] = {}
+    to_confirm: dict[str, str] = {}
+    rate = rate_before = supplier_feed.get_shared_usdt_rate()
+    others = supplier_feed.currency_rates()
+    for name, value in typed.items():
+        before: Decimal | int | None
+        new: Decimal | int | None
+        code = name.removeprefix("rate_")
+        try:
+            if name == "usdt_rate":
+                before, new = rate_before, supplier_feed.parse_toman_rate(value)
+                rate, old = new, supplier_feed.format_estimate_toman(before or 0)
+            else:
+                before, new = others.pop(code, None), supplier_feed.parse_currency_rate(value)
+                old = formatting.to_panel_digits(f"{before or 0:f}")
+                if new is not None:
+                    others[code] = new
+        except ValidationError as exc:
+            errors[name] = " ".join(exc.messages)
+            continue
+        is_far = (
+            new is not None
+            and before is not None
+            and abs(Decimal(new) - Decimal(before)) * 100
+            > Decimal(before) * LARGE_RATE_CHANGE_PERCENT
+        )
+        if is_far and request.POST.get(f"confirmed_{name}") != str(new):
+            # 29,000 for 290,000 would put every linked plan on sale far below what it costs.
+            to_confirm[name] = str(new)
+            errors[name] = gettext(
+                "این نرخ هنوز ذخیره نشده است، چون بیشتر از ۳۰٪ با نرخ قبلی (%(old)s) فرق دارد. "
+                "اگر درست است، دوباره «ذخیره‌ی نرخ» را بزنید."
+            ) % {"old": old}
+    if errors:
+        request.session[supplier_offers_admin.REFUSED_RATE] = {
+            "typed": typed,
+            "errors": errors,
+            "confirm": to_confirm,
+        }
+        return False
+    _save_rates(request, rate, others)
+    return True
+
+
+def _stopped_for_loss() -> set[int]:
+    """The plans customers would see on sale if their supplier did not cost more than they pay."""
+    return set(
+        PlanWatchState.objects.filter(
+            supply_state=supplier_watch.STOPPED_FOR_LOSS,
+            plan__is_available=True,
+            plan__product__status=Product.Status.ACTIVE,
+        ).values_list("plan_id", flat=True)
+    )
+
+
+def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decimal]) -> None:
+    """Every linked plan's cost follows these, so the page says what they did to the shop."""
+    stopped_before = _stopped_for_loss()
+    before, others_before = supplier_feed.get_shared_usdt_rate(), supplier_feed.currency_rates()
+    supplier_feed.save_shared_usdt_rate(rate, other_rates=others)
+    _say_the_new_rate(request, before, rate, others_changed=others != others_before)
+    stopped_now = _stopped_for_loss()
+    if stopped := stopped_now - stopped_before:
+        text = gettext(
+            "با این نرخ، قیمت تأمین %(count)s پلن از قیمت فروششان بالاتر رفت و فروششان متوقف شد."
+        )
+        messages.warning(
+            request,
+            format_html(
+                '{} <a href="{}?filter=stopped">{}</a>',
+                text % {"count": formatting.to_panel_digits(len(stopped))},
+                reverse("admin:catalog_product_supplier_watch"),
+                gettext("مشاهده‌ی پلن‌های متوقف"),
+            ),
+        )
+    if started := stopped_before - stopped_now:
+        text = gettext("فروش %(count)s پلن که متوقف شده بود، با این نرخ دوباره شروع شد.")
+        messages.success(request, text % {"count": formatting.to_panel_digits(len(started))})
+
+
+def _say_the_new_rate(
+    request: HttpRequest, before: int | None, rate: int | None, *, others_changed: bool
+) -> None:
+    """Beside the old number, so that a slip of the hand is seen."""
     if rate is None:
-        messages.success(request, _("نرخ مشترک تتر پاک شد."))
+        messages.success(
+            request, _("نرخ تتر پاک شد. تا نرخ جدید را ثبت نکنید، قیمت تأمین پلن‌ها عوض نمی‌شود.")
+        )
         return
     after = supplier_feed.format_estimate_toman(rate)
+    if before == rate and others_changed:
+        messages.success(request, _("نرخ‌ها ذخیره شد."))
+        return
     if before is None or before == rate:
         messages.success(request, gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.") % {"rate": after})
         return
     values = {"old": supplier_feed.format_estimate_toman(before), "new": after}
-    if abs(rate - before) * 100 > before * LARGE_RATE_CHANGE_PERCENT:
-        messages.warning(
-            request,
-            gettext(
-                "نرخ تتر از %(old)s به %(new)s تغییر کرد. این تغییر بیشتر از ۳۰٪ است. "
-                "اگر اشتباه وارد شده، نرخ را دوباره ویرایش کنید."
-            )
-            % values,
-        )
-        return
     messages.success(request, gettext("نرخ تتر از %(old)s به %(new)s تغییر کرد.") % values)
 
 
 def supplier_shared_rate_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
-    """Update the shared shop USDT-to-toman rate across all suppliers."""
-    from apps.catalog import supplier_offers_admin
-
+    """Update the shared rates across all suppliers."""
     _require_owner(request)
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
     fallback = reverse("admin:catalog_product_supplier")
-    target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
-    if "usdt_rate" not in request.POST:
-        messages.error(request, _("مقدار نرخ تتر فرستاده نشد."))
-        return redirect(target)
-    try:
-        parsed_rate = supplier_feed.parse_toman_rate(request.POST["usdt_rate"])
-    except ValidationError as exc:
-        # The box stands on several pages, so the page that comes next opens it again.
-        request.session[supplier_offers_admin.REFUSED_RATE] = {
-            "value": request.POST["usdt_rate"][:40],
-            "error": " ".join(exc.messages),
-        }
-        return redirect(target)
-    _save_rate(request, parsed_rate)
-    return redirect(target)
+    _save_typed_rates(request)
+    return redirect(_safe_return_url(request.POST.get("next", ""), fallback=fallback))
 
 
 def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
@@ -969,24 +1053,33 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
         messages.error(request, supplier_feed.error_message("not_configured"))
         return redirect(target)
     if queued:
-        messages.success(
-            request,
-            gettext(
+        text = (
+            gettext("درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد.")
+            if supplier_feed.updates_are_off()
+            else gettext(
                 "درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
                 "می‌شود."
             )
-            % {"count": formatting.to_panel_digits(len(queued))},
         )
-    if skipped:
-        messages.warning(
-            request,
-            gettext(
-                "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
-                "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
-            )
-            % {"count": formatting.to_panel_digits(len(skipped))},
-        )
+        messages.success(request, text % {"count": formatting.to_panel_digits(len(queued))})
+    _say_skipped(request, len(skipped))
     return redirect(_with_batch_param(target, batch_id) if queued else target)
+
+
+def _say_skipped(request: HttpRequest, count: int) -> None:
+    """The suppliers a refresh passed over. While the program is off they are waiting for it,
+    and trying again in a few minutes changes nothing."""
+    if not count:
+        return
+    text = (
+        gettext("%(count)s فهرست از قبل در صف دریافت است.")
+        if supplier_feed.updates_are_off()
+        else gettext(
+            "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
+            "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
+        )
+    )
+    messages.warning(request, text % {"count": formatting.to_panel_digits(count)})
 
 
 def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
@@ -1001,23 +1094,16 @@ def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> Htt
         messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش دوباره وجود ندارد."))
         return redirect(target)
     if queued:
-        messages.success(
-            request,
-            gettext(
+        text = (
+            gettext("تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد.")
+            if supplier_feed.updates_are_off()
+            else gettext(
                 "تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
                 "می‌شود."
             )
-            % {"count": formatting.to_panel_digits(len(queued))},
         )
-    if skipped:
-        messages.warning(
-            request,
-            gettext(
-                "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
-                "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
-            )
-            % {"count": formatting.to_panel_digits(len(skipped))},
-        )
+        messages.success(request, text % {"count": formatting.to_panel_digits(len(queued))})
+    _say_skipped(request, len(skipped))
     return redirect(_with_batch_param(target, batch_id) if queued else target)
 
 
@@ -1105,8 +1191,11 @@ def _serialize_status_supplier(
                 "status": job.status,
                 "label": str(JOB_STATUS_LABELS.get(job.status, job.status)),
                 "error_code": job.error_code,
+                # The page shows this one first, and only the supplier's row keeps the exact reason.
                 "error_message": (
-                    supplier_feed.error_message(job.error_code) if job.error_code else ""
+                    recovery["last_error_message"]
+                    if job.error_code == snap.last_error_code
+                    else supplier_feed.error_message(job.error_code)
                 ),
                 "queued_at": job.queued_at.isoformat(),
                 "finished_at": job.finished_at.isoformat() if job.finished_at else None,
@@ -1231,13 +1320,21 @@ def supplier_refresh_one_view(
         .filter(key=supplier_key)
         .first()
     )
-    messages.success(
-        request,
-        gettext(
-            "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را دوباره باز کنید."
+    label = f"\u2068{snapshot.label if snapshot else supplier_key}\u2069"
+    if supplier_feed.updates_are_off():
+        messages.warning(
+            request,
+            gettext("فهرست %(supplier)s در صف ماند، چون به‌روزرسانی تأمین‌کننده‌ها متوقف است.")
+            % {"supplier": label},
         )
-        % {"supplier": f"\u2068{snapshot.label if snapshot else supplier_key}\u2069"},
-    )
+    else:
+        messages.success(
+            request,
+            gettext(
+                "فهرست %(supplier)s در صف دریافت است. چند دقیقه‌ی دیگر صفحه را دوباره باز " "کنید."
+            )
+            % {"supplier": label},
+        )
     return redirect(target)
 
 
@@ -1268,7 +1365,7 @@ def _batch_summary(batch_id: str) -> dict[str, Any] | None:
     running = counts_by_status.get(SupplierRefreshJob.Status.RUNNING, 0)
     succeeded = counts_by_status.get(SupplierRefreshJob.Status.SUCCEEDED, 0)
     failed = counts_by_status.get(SupplierRefreshJob.Status.FAILED, 0)
-    return {
+    summary = {
         "id": cleaned,
         "total": queued + running + succeeded + failed,
         "queued": queued,
@@ -1277,6 +1374,26 @@ def _batch_summary(batch_id: str) -> dict[str, Any] | None:
         "failed": failed,
         "done": succeeded + failed,
     }
+    return summary if queued + running else summary | _batch_result(succeeded, failed)
+
+
+def _batch_result(succeeded: int, failed: int) -> dict[str, str]:
+    """What came of a refresh of many suppliers, in one sentence."""
+    if not failed:
+        tone, text = "done", gettext("به‌روزرسانی تمام شد. %(done)s فهرست به‌روز شد.")
+    elif succeeded:
+        tone = "attention"
+        text = gettext(
+            "به‌روزرسانی تمام شد. %(done)s فهرست به‌روز شد و دریافت %(failed)s فهرست ناموفق بود."
+        )
+    else:
+        tone = "problem"
+        text = gettext("به‌روزرسانی تمام شد، ولی دریافت %(failed)s فهرست ناموفق بود.")
+    counts = {
+        "done": formatting.to_panel_digits(succeeded),
+        "failed": formatting.to_panel_digits(failed),
+    }
+    return {"tone": tone, "result": text % counts}
 
 
 def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
@@ -1330,6 +1447,7 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
                 "active_count": queued_count + running_count,
                 "queued_count": queued_count,
                 "running_count": running_count,
+                "updates_off": supplier_feed.updates_are_off(),
                 "batch": batch,
                 "overview": overview,
                 "suppliers": payload_suppliers,
@@ -1355,8 +1473,6 @@ def supplier_catalog_view(
     if snapshot is None and not configured and supplier_key != supplier_feed.SNAPSHOT_KEY:
         raise Http404
 
-    rate_error = ""
-    rate_input_override: str | None = None
     profile_error = ""
     profile_values: dict[str, str] | None = None
     if request.method == "POST":
@@ -1391,22 +1507,16 @@ def supplier_catalog_view(
                 else:
                     messages.success(
                         request,
-                        _("درخواست به‌روزرسانی ثبت شد و تا چند دقیقه‌ی دیگر انجام می‌شود."),
+                        (
+                            _("درخواست به‌روزرسانی ثبت شد.")
+                            if supplier_feed.updates_are_off()
+                            else _("درخواست به‌روزرسانی ثبت شد و تا چند دقیقه‌ی دیگر انجام می‌شود.")
+                        ),
                     )
             return _redirect_with_filters(request, supplier_key=supplier_key)
         if action == "save_rate":
-            if "usdt_rate" not in request.POST:
-                rate_error = str(_("مقدار نرخ تتر فرستاده نشد."))
-            else:
-                raw_rate = request.POST["usdt_rate"]
-                try:
-                    parsed_rate = supplier_feed.parse_toman_rate(raw_rate)
-                except ValidationError as exc:
-                    rate_error = " ".join(exc.messages)
-                    rate_input_override = raw_rate
-                else:
-                    _save_rate(request, parsed_rate)
-                    return _redirect_with_filters(request, supplier_key=supplier_key)
+            if _save_typed_rates(request):
+                return _redirect_with_filters(request, supplier_key=supplier_key)
         elif action == "update_profile":
             profile_values = {
                 "display_name": request.POST.get("display_name", "").strip(),
@@ -1438,7 +1548,7 @@ def supplier_catalog_view(
 
     now = timezone.now()
     snapshot = supplier_feed.get_snapshot(key=supplier_key)
-    saved_rate = supplier_feed.get_shared_usdt_rate()
+    settings_row = supplier_feed.reconcile_legacy_rate_if_needed()
     stats = {"total": 0, "in_stock": 0, "manual": 0, "out_of_stock": 0}
     if snapshot is not None:
         agg = SupplierItem.objects.filter(supplier=snapshot, is_active=True).aggregate(
@@ -1456,7 +1566,7 @@ def supplier_catalog_view(
         request,
         base_url=base_url,
         filters=supplier_offers_admin.read_offer_filters(request, default_sort="supplier"),
-        rate=saved_rate,
+        rate=supplier_watch.usdt_rate_of(settings_row),
         supplier=snapshot or SupplierSnapshot(key=supplier_key),
     )
     if supplier_offers_admin.wants_fragment(request):
@@ -1485,18 +1595,12 @@ def supplier_catalog_view(
                 wait_seconds = max(1, int(supplier_feed.COOLDOWN_SECONDS - elapsed + 0.999))
                 wait_reason = "cooldown"
 
-    rate_input_value = (
-        rate_input_override
-        if rate_input_override is not None
-        else (formatting.panel_toman(saved_rate, with_unit=False) if saved_rate is not None else "")
-    )
     last_error_code = snapshot.last_error_code if snapshot is not None else ""
     last_error_message = (
-        supplier_feed.error_message(
-            last_error_code,
-            wait_seconds=wait_seconds if last_error_code == "rate_limited" else None,
+        supplier_feed.snapshot_error(
+            snapshot, wait_seconds=wait_seconds if last_error_code == "rate_limited" else None
         )
-        if last_error_code
+        if snapshot is not None
         else ""
     )
     freshness = supplier_feed.supplier_freshness_state(snapshot, now=now)
@@ -1528,11 +1632,12 @@ def supplier_catalog_view(
         ),
         "supplier_avatar_url": _avatar_url(snapshot),
         "supplier_monogram": snapshot.monogram if snapshot is not None else "SP",
-        "directory_url": reverse("admin:catalog_product_supplier"),
+        "offers_url": reverse("admin:catalog_product_supplier_offers"),
         "back_url": back_url,
         "back_label": gettext("بازگشت به %(place)s") % {"place": place_name(back_url)},
         "status_url": status_url,
         "batch_summary": batch_summary,
+        **refresh_program(request),
         "changes_url": f"{reverse('admin:catalog_product_supplier_changes')}?{urlencode({'supplier': supplier_key})}",
         "kind_choices": SupplierSnapshot.Kind.choices,
         "profile_values": profile_values,
@@ -1554,20 +1659,7 @@ def supplier_catalog_view(
             else ""
         ),
         "diff_chips": _diff_chips(snapshot.last_diff_summary if snapshot is not None else None),
-        "diff_highlights": [
-            {
-                **h,
-                "kind_label": str(
-                    supplier_feed.CHANGE_KIND_LABELS.get(h.get("kind", ""), h.get("kind", ""))
-                ),
-            }
-            for h in (
-                (snapshot.last_diff_summary or {}).get("highlights", [])
-                if snapshot is not None and isinstance(snapshot.last_diff_summary, dict)
-                else []
-            )
-            if isinstance(h, dict)
-        ],
+        "diff_highlights": _last_changes(snapshot.last_diff_summary if snapshot else None),
         "active_job_status": active_job.status if active_job is not None else "",
         "active_job_label": (
             str(JOB_STATUS_LABELS.get(active_job.status, "")) if active_job is not None else ""
@@ -1585,27 +1677,66 @@ def supplier_catalog_view(
         "last_error_code": last_error_code,
         "last_error_message": last_error_message,
         "drop_confirm_token": supplier_feed.drop_warning_token(snapshot),
-        "rate_input_value": rate_input_value,
-        "rate_error": rate_error,
-        "saved_rate": saved_rate,
+        "avatar_box": _avatar_box("edit-sup-avatar"),
+        **supplier_offers_admin.rate_context(
+            settings_row, next_url=request.get_full_path(), request=request
+        ),
         "supplier_i18n": _rate_i18n_payload(),
     }
     return _private(render(request, "admin/catalog/supplier_catalog.html", context))
 
 
-def _change_percent(row: SupplierItemChange) -> dict[str, str] | None:
-    """How far a price moved, only between two prices in one currency."""
-    old, new = row.old_price_amount, row.new_price_amount
-    if old is None or new is None or old == new or old <= 0:
-        return None
-    if row.old_currency != row.new_currency:
-        return None
-    share = round(abs(new - old) * 100 / old)
-    pattern = gettext("%(share)s٪ کمتر") if new < old else gettext("%(share)s٪ بیشتر")
+def _price_moves(
+    old: Decimal | None, new: Decimal | None, old_currency: str, new_currency: str
+) -> dict[str, Any]:
+    """The two prices of a change as its row shows them, and how far apart they are."""
+
+    def shown(amount: Decimal | None, currency: str) -> str:
+        if amount is None:
+            return ""
+        text = supplier_feed.format_currency_amount(
+            supplier_feed._trim_decimal_str(amount), currency or "USD"
+        )
+        # Isolated, so a price keeps its own order inside a Persian sentence.
+        return f"\u2066{text}\u2069"
+
+    before, after = shown(old, old_currency), shown(new, new_currency)
     return {
-        "label": pattern % {"share": formatting.to_panel_digits(share)},
-        "tone": "done" if new < old else "problem",
+        "old_price_display": before,
+        "new_price_display": after,
+        "price_moved": bool(before and after and before != after),
+        "price_change": _change_percent(old, new) if old_currency == new_currency else "",
     }
+
+
+def _change_percent(old: Decimal | None, new: Decimal | None) -> str:
+    """How far a price moved, in words. Many prices move by a cent, and that is not «0%»."""
+    if old is None or new is None or old == new or old <= 0:
+        return ""
+    share = abs(new - old) * 100 / old
+    if share < 1:
+        return gettext("کمتر از ۱٪")
+    pattern = gettext("%(share)s٪ کمتر") if new < old else gettext("%(share)s٪ بیشتر")
+    return pattern % {"share": formatting.to_panel_digits(round(share))}
+
+
+def _last_changes(summary: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """What the last update found, as rows of the same list as the page of changes."""
+
+    def amount(value: Any) -> Decimal | None:
+        return Decimal(str(value)) if value else None
+
+    return [
+        {
+            "name": row["name"],
+            "kind_label": supplier_feed.CHANGE_KIND_LABELS.get(row["kind"], row["kind"]),
+            "kind_tone": CHANGE_TONES.get(row["kind"], "neutral"),
+            **_price_moves(
+                amount(row["old_price"]), amount(row["new_price"]), row["currency"], row["currency"]
+            ),
+        }
+        for row in (summary or {}).get("highlights", [])
+    ]
 
 
 def _linked_plans_of_changes(rows: Sequence[SupplierItemChange]) -> dict[tuple[int, str], Any]:
@@ -1741,17 +1872,8 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
     listed_offers = _listed_offers_of_changes(rows)
     offers_url = reverse("admin:catalog_product_supplier_offers")
 
-    def price(amount: Any, currency: str) -> str:
-        if amount is None:
-            return ""
-        return supplier_feed.format_currency_amount(
-            supplier_feed._trim_decimal_str(amount), currency or "USD"
-        )
-
     changes: list[dict[str, Any]] = []
     for row in rows:
-        old_price = price(row.old_price_amount, row.old_currency)
-        new_price = price(row.new_price_amount, row.new_currency)
         old_stock = supplier_feed.STOCK_LABELS.get(row.old_stock_status, row.old_stock_status)
         new_stock = supplier_feed.STOCK_LABELS.get(row.new_stock_status, row.new_stock_status)
         local = timezone.localtime(row.detected_at)
@@ -1772,11 +1894,9 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
                 "kind": row.kind,
                 "kind_label": str(supplier_feed.CHANGE_KIND_LABELS.get(row.kind, row.kind)),
                 "kind_tone": CHANGE_TONES.get(row.kind, "neutral"),
-                # Isolated, so a price keeps its own order inside a Persian sentence.
-                "old_price_display": f"\u2066{old_price}\u2069" if old_price else "",
-                "new_price_display": f"\u2066{new_price}\u2069" if new_price else "",
-                "price_moved": bool(old_price and new_price and old_price != new_price),
-                "price_change": _change_percent(row),
+                **_price_moves(
+                    row.old_price_amount, row.new_price_amount, row.old_currency, row.new_currency
+                ),
                 "stock_moved": bool(old_stock and new_stock and old_stock != new_stock),
                 "old_stock_label": old_stock,
                 "new_stock_label": new_stock,
@@ -1841,11 +1961,15 @@ def supplier_changes_view(admin_instance: Any, request: HttpRequest) -> HttpResp
         ],
         "page_obj": page_obj,
         "matched_count": paginator.count,
-        "page_base": (
-            f"{with_return_to(f'{base_url}?{urlencode(params)}', return_to)}"
-            f"{'&' if params or return_to else '?'}page="
-        ),
         "base_url": base_url,
+        "search_clear_url": (
+            with_return_to(
+                f"{base_url}?{urlencode([(key, value) for key, value in params if key != 'q'])}",
+                return_to,
+            )
+            if q
+            else ""
+        ),
         "clear_url": with_return_to(base_url, return_to),
         "return_to": return_to,
         "back_label": gettext("بازگشت به %(place)s") % {"place": place_name(return_to)},

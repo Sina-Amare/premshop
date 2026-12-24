@@ -150,12 +150,7 @@
 
   const pickDay = (time) => {
     const { year, month, day } = jalaliOf(time);
-    // A day alone is refused, so the time that is meant most often comes with it.
-    const clock = input.closest(".datetime")?.querySelector(TIME);
     fill(input, `${year}/${two(month)}/${two(day)}`);
-    if (clock && !clock.value.trim()) {
-      fill(clock, clock.hasAttribute("data-day-end") ? "23:59" : "00:00");
-    }
     close();
   };
 
@@ -335,6 +330,22 @@
   );
   window.addEventListener("scroll", place, true);
   window.addEventListener("resize", place);
+
+  // A day brings the hour that is meant most often with it: a period starts at the first minute of
+  // its day and ends at the last. A day taken back takes that hour along. The server does the same
+  // for a day sent alone.
+  const edgeOf = (clock) => (clock.hasAttribute("data-day-end") ? "23:59" : "00:00");
+  document.addEventListener("change", ({ target }) => {
+    const clock = target.matches?.(DATE) && target.closest(".datetime")?.querySelector(TIME);
+    if (!clock) return;
+    if (read(target.value) !== null && !clock.value.trim()) fill(clock, edgeOf(clock));
+    else if (!target.value.trim() && clock.value === edgeOf(clock)) fill(clock, "");
+  });
+  // A click in that hour selects it whole, so the one that is typed replaces it.
+  document.addEventListener("click", ({ target }) => {
+    if (!target.matches?.(TIME) || target.value !== edgeOf(target)) return;
+    if (target.selectionStart === target.selectionEnd) target.select();
+  });
 
   // Digits typed on a Persian keyboard become the ones the boxes are written in, one for one,
   // so the caret stays where it was. `change` too: a box the calendar fills gets both.

@@ -6,13 +6,17 @@
 {% include "admin/notice_icons.html" %}
 {{ block.super }}
 {% if user.is_active and user.is_staff %}{% open_holiday as holiday %}{% endif %}
-{% if holiday %}
-<section role="status" class="holiday-banner" data-holiday-banner data-panel-notice="info">
+<div class="site-notices">
+{# The holiday's own page says the same with its figures. #}
+{% if holiday and request.resolver_match.url_name != "orders_order_holiday" %}
+<section role="status" class="site-notice" data-holiday-banner data-panel-notice="info">
 {% include "admin/notice_cue.html" with holiday=True only %}
 <p class="panel-notice__body">{% blocktranslate with day=holiday.started_at|panel_date hour=holiday.started_at|time:"H:i"|panel_digits %}فروشگاه از {{ day }}، ساعت {{ hour }} تعطیل است: سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد.{% endblocktranslate %}</p>
-{% if perms.orders.change_holiday and request.resolver_match.url_name != "orders_order_holiday" %}<a class="holiday-banner-link" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
+{% if perms.orders.change_holiday %}<a class="site-notice__go" href="{% url 'admin:orders_order_holiday' %}">{% translate "مدیریت تعطیلی" %}</a>{% endif %}
 </section>
 {% endif %}
+{% if stopped_work %}{% include "admin/notifications/_program_off.html" with start_url=stopped_work.start_url only %}{% endif %}
 {# The messaging status page says the same with the figures behind it. #}
 {% if request.resolver_match.url_name != "notifications_messaging_status" %}{% for notice in quota_notices %}{% include "admin/quota_notice.html" with notice=notice only %}{% endfor %}{% endif %}
+</div>
 {% endblock %}

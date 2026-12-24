@@ -1,2 +1,17 @@
-{% extends "admin/delete_selected_confirmation.html" %}
-{% block content %}{% if protected %}{% include "admin/accounts/user/_kept.html" with blockers=protected %}{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% extends "admin/catalog/delete_selected_confirmation.html" %}
+{% comment %}Several accounts at once. The ones with orders stay, each a link to the switch that closes it.{% endcomment %}
+{% load fa i18n panel_way %}
+{% block delete_question %}{% blocktranslate count total=queryset|length with shown=queryset|length|panel_count %}{{ shown }} کاربر حذف شود؟{% plural %}{{ shown }} کاربر حذف شوند؟{% endblocktranslate %}{% endblock %}
+{% block content %}
+{% if protected %}
+{% way_back as back %}
+<section class="delete-page" aria-labelledby="delete-title">
+  <h2 id="delete-title">{% translate "موارد انتخاب‌شده حذف نشد" %}</h2>
+  <p>{% translate "کارهای این حساب‌ها در سابقه‌ی فروش ثبت شده است و باید بماند. به‌جای حذف، «فعال» را در صفحه‌ی هر کاربر خاموش کنید تا دیگر نتواند وارد شود." %}{% if protected|length != queryset|length %} {% translate "این‌ها را از انتخاب بردارید و بقیه را دوباره حذف کنید." %}{% endif %}</p>
+  <ul class="delete-page__list">
+    {% for account in protected %}<li><a href="{% url 'admin:accounts_user_change' account.pk %}#id_is_active"><bdi dir="ltr">{{ account|panel_name }}</bdi></a>{% for order in account.orders.all|slice:":5" %}{% if forloop.first %}: {% else %}{% translate "،" %} {% endif %}{{ order }}{% endfor %}{% with more=account.orders_total|add:"-5" %}{% if more > 0 %} {% blocktranslate with count=more|panel_count %}و {{ count }} سفارش دیگر{% endblocktranslate %}{% endif %}{% endwith %}</li>{% endfor %}
+  </ul>
+  <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت به فهرست" %}</a></p>
+</section>
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}

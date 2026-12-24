@@ -104,6 +104,7 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 # What the renewal offer and the review's product link read on every item.
                 "plan__is_available",
                 "plan__stock_quantity",
+                "plan__supplier_stock",
                 "plan__max_quantity",
                 "plan__product",
                 "plan__product__name",

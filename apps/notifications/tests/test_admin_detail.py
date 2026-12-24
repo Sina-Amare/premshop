@@ -3,13 +3,15 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from apps.core.email_log import fingerprint
-from apps.core.formatting import format_jalali
+from apps.core.formatting import format_jalali, panel_moment, to_persian_digits
 from apps.core.models import MailAttempt
-from apps.notifications.models import Notification
+from apps.notifications.models import ConfirmationSweep, Notification
 from apps.orders.models import Order
 
 pytestmark = pytest.mark.django_db
@@ -20,6 +22,26 @@ def operator(client):
     user = get_user_model().objects.create_superuser("panel@example.test")
     client.force_login(user)
     return user
+
+
+def message_for(user, key: str, **values) -> Notification:
+    """An email about an order of its own, waiting unless told otherwise."""
+    order = Order.objects.create(user=user, subtotal=0, total_amount=0)
+    values = {"next_attempt_at": timezone.now(), "recipient": "buyer@example.test", **values}
+    return Notification.objects.create(
+        order=order,
+        dedupe_key=f"order:{order.pk}:{key}",
+        template_name=Notification.Template.values[0],
+        channel=Notification.Channel.EMAIL,
+        **values,
+    )
+
+
+def list_rows(client) -> list[str]:
+    """What each row of the message list says, without its markup."""
+    body = client.get(reverse("admin:notifications_notification_changelist")).content.decode()
+    table = body.split('id="result_list"', 1)[1].split("</table>", 1)[0].split("</thead>", 1)[1]
+    return [" ".join(strip_tags(row).split()) for row in table.split("</tr>") if "<td" in row]
 
 
 def gregorian_months(body: str) -> list[str]:
@@ -104,18 +126,51 @@ def test_a_mail_attempts_page_dates_its_moments_in_jalali(client, operator):
     assert not gregorian_months(body)
 
 
-def test_the_order_message_list_counts_in_persian_digits(client, operator):
-    order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
-    Notification.objects.create(
-        order=order,
-        dedupe_key=f"order:{order.pk}:list:email",
-        template_name=Notification.Template.values[0],
-        channel=Notification.Channel.EMAIL,
-        recipient="buyer@example.test",
-        next_attempt_at=timezone.now(),
-    )
-    body = client.get(reverse("admin:notifications_notification_changelist")).content.decode()
-    assert re.search(r"field-attempts_shown[^>]*>\s*۰\s*<", body)
+def test_the_list_starts_with_the_newest_message_and_says_when_each_was_made(client, operator):
+    """The oldest came first, beside a count of attempts that told nobody anything."""
+    now = timezone.now()
+    old = message_for(operator, "old", created_at=now - timedelta(days=3), next_attempt_at=None)
+    new = message_for(operator, "new", created_at=now - timedelta(hours=1), next_attempt_at=None)
+    rows = list_rows(client)
+    for row, message in zip(rows, (new, old), strict=True):
+        assert f"سفارش {to_persian_digits(message.order.order_number)}" in row
+        assert panel_moment(message.created_at) in row
+        assert not re.search("[0-9]", row)
+
+
+def test_a_message_well_past_its_time_is_marked_late(client, operator):
+    """Five minutes are the program's own rhythm; an email that waits for quota is not late."""
+    now = timezone.now()
+    late = message_for(operator, "late", next_attempt_at=now - timedelta(minutes=6))
+    assert "دیر شده" in list_rows(client)[0]
+    Notification.objects.filter(pk=late.pk).update(next_attempt_at=now - timedelta(minutes=4))
+    assert "دیر شده" not in list_rows(client)[0]
+    Notification.objects.filter(pk=late.pk).update(next_attempt_at=now - timedelta(minutes=6))
+    wait = {"quota_wait_until": now + timedelta(hours=5)}
+    ConfirmationSweep.objects.update_or_create(pk=1, defaults=wait)
+    assert "دیر شده" not in list_rows(client)[0]
+
+
+def test_an_address_in_a_message_keeps_its_own_order_and_the_rest_stays_text(client, operator):
+    text = "جزئیات سفارش:\nhttps://premshop.ir/account/orders/1002/\n۵ < ۶ & @premshop_support"
+    message = message_for(operator, "text", text_body=text)
+    page = reverse("admin:notifications_notification_change", args=[message.pk])
+    body = client.get(page).content.decode()
+    address = "<bdi>https://premshop.ir/account/orders/1002/</bdi>"
+    assert f"جزئیات سفارش:<br>{address}<br>۵ &lt; ۶ &amp; <bdi>@premshop_support</bdi>" in body
+
+
+def test_a_message_leads_to_its_order_only_for_who_may_see_orders(client, operator):
+    message = message_for(operator, "link")
+    page = reverse("admin:notifications_notification_change", args=[message.pk])
+    order = reverse("admin:orders_order_change", args=[message.order_id])
+    assert order in client.get(page).content.decode()
+    staff = get_user_model().objects.create_user("reader@example.test", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename="view_notification"))
+    client.force_login(staff)
+    body = client.get(page).content.decode()
+    assert f"سفارش {to_persian_digits(message.order.order_number)}" in body
+    assert order not in body
 
 
 def test_a_message_page_prints_its_counts_and_codes_in_persian_digits(client, operator):
@@ -198,9 +253,6 @@ def test_the_list_costs_the_same_however_many_messages_wait(
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    from apps.core.formatting import panel_moment
-    from apps.notifications.models import ConfirmationSweep
-
     wait = timezone.now() + timedelta(hours=5)
     ConfirmationSweep.objects.update_or_create(pk=1, defaults={"quota_wait_until": wait})
     url = reverse("admin:notifications_notification_changelist")
@@ -228,29 +280,19 @@ def test_the_list_costs_the_same_however_many_messages_wait(
         client.get(url)
 
 
-def test_what_went_wrong_is_one_column_and_an_empty_cell_is_marked(client, operator):
-    order = Order.objects.create(user=operator, subtotal=0, total_amount=0)
-    row = Notification.objects.create(
-        order=order,
-        dedupe_key=f"order:{order.pk}:error:email",
-        template_name=Notification.Template.values[0],
-        channel=Notification.Channel.EMAIL,
-        recipient="buyer@example.test",
-        next_attempt_at=timezone.now(),
-    )
-    url = reverse("admin:notifications_notification_changelist")
-    empty = re.compile(r'field-error_shown[^>]*>\s*<span class="is-nothing">—</span>')
-    assert empty.search(client.get(url).content.decode())
-    Notification.objects.filter(pk=row.pk).update(
-        status="failed", next_attempt_at=None, last_error_class="SMTPDataError", smtp_code=550
-    )
-    cell = client.get(url).content.decode().split("field-error_shown", 1)[1].split("</td>", 1)[0]
-    assert "<bdi>SMTPDataError</bdi>" in cell and "<bdi>۵۵۰</bdi>" in cell
+def test_what_went_wrong_is_a_sentence_and_its_code_stays_on_the_messages_page(client, operator):
+    failed = {"status": "failed", "next_attempt_at": None, "smtp_code": 550}
+    message = message_for(operator, "error", last_error_class="SMTPDataError", **failed)
+    [row] = list_rows(client)
+    reason = "سرویس ایمیل پیام را نپذیرفت."
+    assert "ناموفق" in row and reason in row
+    assert "SMTPDataError" not in row and "۵۵۰" not in row
+    page = reverse("admin:notifications_notification_change", args=[message.pk])
+    body = client.get(page).content.decode()
+    assert reason in body and "SMTPDataError" in body and "۵۵۰" in body
 
 
 def test_a_mail_attempt_is_named_with_a_persian_number(client, operator):
-    from apps.core.formatting import to_persian_digits
-
     attempt = MailAttempt.objects.create(
         template="password_reset",
         recipient_hash=fingerprint("buyer@example.test"),

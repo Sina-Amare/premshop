@@ -253,6 +253,8 @@ def page_pager(context: Any, page: Page[Any]) -> dict[str, Any]:
 
     def address(number: int) -> str:
         params = context["request"].GET.copy()
+        # A refresh that has ended is told once, not again on every page.
+        params.pop("batch", None)
         params["page"] = str(number)
         return f"?{params.urlencode()}"
 

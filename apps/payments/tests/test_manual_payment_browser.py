@@ -8,11 +8,31 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
+from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import Order
 from apps.orders.services import OrderLine, place_order
+from apps.payments.services import record_manual_payment
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
+
+
+def test_the_two_links_of_a_payment_stand_apart_on_a_phone(open_panel, buyer, plan):
+    """The places of the order and of its customer overlapped, and the lower one took the press."""
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    operator = User.objects.get(email="operator@example.test")
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="ref"
+    )
+    page = open_panel(reverse("admin:payments_payment_changelist"), 390)
+
+    upper, lower = (
+        page.locator(f"#result_list .field-{name}_linked a").bounding_box()
+        for name in ("order", "customer")
+    )
+
+    assert upper["y"] + upper["height"] <= lower["y"], (upper, lower)
+    assert min(upper["height"], lower["height"]) >= 44
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -62,7 +82,7 @@ def test_operator_records_payment_and_customer_sees_queue(
         reference = "1234567890" * 6 + "1234"
         page.get_by_label(reference_label, exact=True).fill(reference)
         page.get_by_role("button", name=action, exact=True).click()
-        expect(page.get_by_role("alert")).to_contain_text(mismatch)
+        expect(page.locator("#id_amount_error")).to_contain_text(mismatch)
         expect(page.locator("#id_bank_ref")).to_have_value(reference)
         shot("mismatch", form_url, amount_label)
         page.locator("#id_amount").fill("200000")

@@ -173,6 +173,7 @@ NAMELESS = {
     # This panel's own, which are read under the field for the same reason.
     "gregorian",
     "no_such_day",
+    "invalid_date",
     "past",
     "not_positive",
     "changed",
@@ -263,7 +264,7 @@ def _steps(product: Product | None, rows: dict[type[models.Model], int]) -> list
             for model, label in (
                 (ProductSpec, _("مشخصات")),
                 (ProductSection, _("بخش‌ها")),
-                (ProductQuestion, _("پرسش‌ها")),
+                (ProductQuestion, _("سؤال‌ها")),
             )
             if model in rows
         ),
@@ -377,7 +378,7 @@ def _heading(
     if count:
         return gettext("پیش از انتشار"), "", "attention"
     return (
-        gettext("محصول برای انتشار آماده است."),
+        gettext("آماده‌ی انتشار"),
         gettext("وضعیت را «منتشرشده» کنید و ذخیره را بزنید."),
         "done",
     )

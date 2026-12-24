@@ -93,9 +93,8 @@ def _validate_quantity(plan: Plan, quantity: int, *, renewing: bool = False) -> 
 def _capacity(plan: Plan) -> int:
     if not plan.is_in_stock:
         return 0
-    if plan.stock_quantity is None:
-        return plan.max_quantity
-    return min(plan.max_quantity, plan.stock_quantity)
+    left = plan.stock_left
+    return plan.max_quantity if left is None else min(plan.max_quantity, left)
 
 
 def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:

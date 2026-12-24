@@ -1,0 +1,6 @@
+{% load i18n %}
+{% if reading.waiting %}<span class="status-reading__waits">{% translate "در انتظار به‌روزرسانی" %}</span>{% else %}<form method="post" action="{{ request.path }}">
+  {% csrf_token %}
+  <input type="hidden" name="period" value="{{ period }}">
+  <button type="submit" class="order-input-action status-refresh-btn">{% translate "به‌روزرسانی وضعیت" %}</button>
+</form>{% endif %}

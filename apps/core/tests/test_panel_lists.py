@@ -105,6 +105,15 @@ def test_payments_say_what_will_come_here(client, owner):
     assert empty, "the empty list explains itself"
 
 
+def test_the_tick_of_a_row_says_which_row(client, owner):
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai")
+    Product.objects.create(category=category, name="Claude Pro", slug="claude-pro")
+    body = client.get(reverse("admin:catalog_product_changelist")).content.decode()
+
+    [tick] = re.findall(r'<input[^>]*name="_selected_action"[^>]*>', body)
+    assert 'aria-label="انتخاب Claude Pro"' in tick
+
+
 def test_more_users_cost_no_more_queries(client, owner):
     counts = []
     for start, stop in ((0, 3), (3, 20)):
@@ -214,7 +223,10 @@ def test_a_form_that_can_only_be_read_says_so(client):
     looker.user_permissions.add(
         *Permission.objects.filter(codename__in=["view_product", "view_plan"])
     )
-    line, switch = "این حساب فقط اجازه‌ی دیدن دارد.", "خاموش که باشد، این پلن فروخته نمی‌شود."
+    line, switch = (
+        "شما فقط اجازه‌ی مشاهده‌ی این صفحه را دارید.",
+        "خاموش که باشد، این پلن فروخته نمی‌شود.",
+    )
     address = reverse("admin:catalog_plan_change", args=[plan.pk])
 
     client.force_login(looker)

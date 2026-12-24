@@ -8,10 +8,11 @@
   data-offers-page
   data-supplier-page
   data-supplier-key="{{ supplier_key }}"
-  {% if active_job_status %}data-supplier-active-jobs="true" data-status-url="{{ status_url }}"{% endif %}
+  {% if active_job_status or updates_off %}data-supplier-active-jobs="{% if active_job_status %}true{% else %}false{% endif %}" data-status-url="{{ status_url }}"{% endif %}
 >
+  {% if configured %}{% include "admin/catalog/_updates_off.html" %}{% endif %}
   <p class="supply-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
-  <section class="supplier-profile" aria-labelledby="supplier-page-title">
+  <section class="panel-box supplier-profile" aria-labelledby="supplier-page-title">
     <div class="supplier-profile__identity">
       {% if supplier_avatar_url %}
         <img src="{{ supplier_avatar_url }}" alt="" class="supplier-avatar" width="48" height="48">
@@ -21,83 +22,67 @@
       <div class="supplier-profile__body">
         <div class="supplier-title-row">
           <h2 id="supplier-page-title" dir="auto">{{ supplier_label }}</h2>
-          <span class="panel-pill" data-tone="{{ freshness_tone }}">{% if snapshot and snapshot.fetched_at %}{{ freshness_label }}: {{ snapshot.fetched_at|panel_when }}{% else %}{% translate "هنوز فهرستی دریافت نشده است" %}{% endif %}</span>
-          {% if active_job_label %}
-            <span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite">{{ active_job_label }}</span>
-            <button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
-            <button type="button" class="supplier-link-btn" data-supplier-show-fresh hidden>{% translate "نمایش فهرست جدید" %}</button>
-          {% endif %}
+          {% if snapshot.fetched_at %}<span class="panel-pill" data-tone="{{ freshness_tone }}"><span>{{ freshness_label }}: {{ snapshot.fetched_at|panel_when }}</span></span>{% endif %}
+          {% if active_job_label or updates_off %}{% include "admin/catalog/_refresh_progress.html" with has_active_jobs=True batch_summary=None %}{% endif %}
         </div>
         <ul class="supplier-profile__facts">
           <li>{{ supplier_kind_label }}</li>
           {% if snapshot and snapshot.handle %}<li><bdi dir="ltr">{{ snapshot.handle }}</bdi></li>{% endif %}
           {% if snapshot and snapshot.external_id %}<li><bdi dir="ltr">ID: {{ snapshot.external_id }}</bdi></li>{% endif %}
           {% if snapshot and snapshot.language %}<li><bdi dir="ltr">{{ snapshot.language }}</bdi></li>{% endif %}
-          <li>{% blocktranslate count number=stats.total with shown=stats.total|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}: {% blocktranslate with count=stats.in_stock|panel_count %}{{ count }} موجود{% endblocktranslate %}{% translate "،" %} {{ stats.manual|panel_count }} {% translate "تحویل دستی" %}{% translate "،" %} {{ stats.out_of_stock|panel_count }} {% translate "ناموجود" %}</li>
+          {% if stats.total %}<li>{% blocktranslate count number=stats.total with shown=stats.total|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}: {% blocktranslate with count=stats.in_stock|panel_count %}{{ count }} موجود{% endblocktranslate %}{% if stats.manual %}{% translate "،" %} {{ stats.manual|panel_count }} {% translate "تحویل دستی" %}{% endif %}{% if stats.out_of_stock %}{% translate "،" %} {{ stats.out_of_stock|panel_count }} {% translate "ناموجود" %}{% endif %}</li>{% endif %}
           {% if wallet_balance_display %}<li>{% translate "کیف پول" %}: <bdi dir="ltr">{{ wallet_balance_display }}</bdi>{% if wallet_balance_updated_at %} ({{ wallet_balance_updated_at|panel_when }}){% endif %}</li>{% endif %}
         </ul>
         {% if wallet_error_code %}<p class="supplier-profile__warning">{% if wallet_balance_display %}{% translate "آخرین بررسی کیف پول ناموفق بود و موجودی قبلی دیده می‌شود." %}{% else %}{% translate "موجودی کیف پول در دسترس نیست." %}{% endif %}</p>{% endif %}
         {% if snapshot and snapshot.notes %}<p class="supplier-identity-notes" dir="auto">{{ snapshot.notes }}</p>{% endif %}
       </div>
     </div>
-    <form method="post">
-      {% csrf_token %}
-      <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary" {% if not configured %}disabled{% elif wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
-    </form>
-    {% if not configured %}
+    {# Without a list, what to do about it stands where the offers will be, and only there. #}
+    {% if configured and stats.total %}
+      <form method="post">
+        {% csrf_token %}
+        <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary"{% if wait_seconds %} data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
+      </form>
+    {% endif %}
+    {% if not configured and stats.total %}
       <p class="supplier-action-note">{% if is_primary_slot %}{% translate "برای دریافت خودکار، آدرس و کلید تأمین‌کننده را در تنظیمات سرور ثبت کنید." %}{% else %}{% translate "برای این تأمین‌کننده اتصال API تنظیم نشده است." %}{% endif %}</p>
     {% elif wait_message %}
       <p class="supplier-action-note" data-supplier-wait-note>{{ wait_message }}</p>
     {% endif %}
 
-    {% if last_error_message %}
-      <div id="supplier-drop-review" role="alert" class="supplier-notice" data-panel-notice="error">
-        {% include "admin/notice_cue.html" with tone="error" only %}
-        <div class="panel-notice__body">
-          <p>
-            {{ last_error_message }}
-            {% if snapshot and snapshot.fetched_at %}{% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).{% endif %}
-          </p>
-          {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
-            <form method="post" class="supplier-drop-confirm">
-              {% csrf_token %}
-              <input type="hidden" name="confirm_drop_token" value="{{ drop_confirm_token }}">
-              <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--danger" {% if wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "دریافت دوباره و جایگزینی فهرست" %}</button>
-            </form>
-          {% endif %}
-        </div>
-      </div>
-    {% endif %}
-
-    <details class="panel-fold panel-fold--inline supply-tools"{% if profile_error or rate_error %} open{% endif %}>
+    <details class="panel-fold panel-fold--inline supply-tools"{% if profile_error or rate_refused %} open{% endif %}>
     <summary>{% translate "ابزارها" %}</summary>
     <div class="supplier-profile__more">
     {% include "admin/catalog/_supply_rate.html" with rate_action="save_rate" %}
-    <a href="{{ changes_url }}" class="supplier-btn supplier-btn--secondary">{% translate "تغییرات پیشنهادها" %}</a>
     {% if diff_chips %}
-      <details class="supplier-profile-drawer">
+      <details class="supplier-profile-drawer" data-last-changes>
         <summary>
-          <span>{% translate "تغییرات آخرین به‌روزرسانی" %}</span>
-          {% for chip in diff_chips %}<span class="panel-pill" data-tone="{{ chip.tone }}">{{ chip.label }}</span>{% endfor %}
+          {% translate "آخرین تغییرات" %}
+          <span class="supplier-profile-drawer__note">{% for chip in diff_chips %}<span class="whitespace-nowrap">{{ chip.label }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</span>
         </summary>
         <div class="supplier-profile-drawer__body">
-          {% if diff_highlights %}
-            <ul class="supplier-diff-list">
-              {% for h in diff_highlights %}
-                <li>
-                  <span class="supplier-chip">{{ h.kind_label }}</span>
-                  <span dir="auto">{{ h.name }}</span>
-                  {% if h.old_price and h.new_price %}<span dir="ltr">{{ h.old_price }} → {{ h.new_price }} {{ h.currency }}</span>{% endif %}
-                </li>
-              {% endfor %}
-            </ul>
-          {% endif %}
+          <div class="offer-list change-list">
+            {% if diff_highlights %}
+              <ul>
+                {% for change in diff_highlights %}
+                  <li class="change-row">
+                    <p class="change-row__kind"><span class="panel-pill"{% if change.kind_tone %} data-tone="{{ change.kind_tone }}"{% endif %}>{{ change.kind_label }}</span></p>
+                    <p class="change-row__about"><bdi>{{ change.name }}</bdi></p>
+                    {% include "admin/catalog/_change_price.html" %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+            <a class="offer-list__all" href="{{ changes_url }}">{% translate "همه‌ی تغییرات این تأمین‌کننده" %}</a>
+          </div>
         </div>
       </details>
+    {% elif snapshot.fetched_at %}
+      <a href="{{ changes_url }}" class="supplier-btn supplier-btn--secondary">{% translate "تغییرات پیشنهادها" %}</a>
     {% endif %}
 
     <details class="supplier-profile-drawer"{% if profile_error %} open{% endif %}>
-      <summary>{% translate "ویرایش مشخصات تأمین‌کننده" %}</summary>
+      <summary>{% translate "ویرایش مشخصات" %}</summary>
       <div class="supplier-profile-drawer__body">
         {% if profile_error %}
           <div role="alert" class="supplier-notice" data-panel-notice="error">
@@ -134,7 +119,7 @@
             </div>
             <div class="supplier-filter-field">
               <label for="edit-sup-avatar">{% translate "تصویر پروفایل" %}</label>
-              <input id="edit-sup-avatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp">
+              {{ avatar_box }}
             </div>
           </div>
           <div class="supplier-filter-field">
@@ -159,6 +144,29 @@
     </details>
   </section>
 
+  {% if last_error_message %}
+    <div id="supplier-drop-review" role="alert" class="supplier-notice" data-panel-notice="error">
+      {% include "admin/notice_cue.html" with tone="error" only %}
+      <div class="panel-notice__body">
+        <p>
+          {{ last_error_message }}
+          {% if snapshot and snapshot.fetched_at %}{% translate "نسخه‌ی قبلی همچنان نمایش داده می‌شود" %} ({{ snapshot.fetched_at|panel_when }}).{% endif %}
+        </p>
+        {% if last_error_code == "suspicious_drop" and configured and drop_confirm_token %}
+          <form method="post" class="supplier-drop-confirm">
+            {% csrf_token %}
+            <input type="hidden" name="confirm_drop_token" value="{{ drop_confirm_token }}">
+            <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--danger" {% if wait_seconds %}data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "دریافت دوباره و جایگزینی فهرست" %}</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  <header class="panel-section__head">
+    <h2>{% translate "پیشنهادها" %}</h2>
+    {% if stats.total %}<a class="supplier-link-btn" href="{{ offers_url }}?supplier={{ supplier_key|urlencode }}">{% translate "باز کردن در «همه‌ی پیشنهادها»" %}</a>{% endif %}
+  </header>
   {% if stats.total %}
     {% include "admin/catalog/_offer_toolbar.html" %}
     <p class="sr-only" role="status" data-offer-announce></p>
@@ -166,16 +174,16 @@
   {% else %}
     <div class="supply-empty">
       {% if configured %}
-        <h2>{% translate "هنوز پیشنهادی دریافت نشده است" %}</h2>
+        <h3>{% translate "هنوز پیشنهادی دریافت نشده است" %}</h3>
         <p>{% translate "با «به‌روزرسانی فهرست»، پیشنهادهای این تأمین‌کننده اینجا دیده می‌شود." %}</p>
         <form method="post">
           {% csrf_token %}
-          <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--secondary"{% if wait_seconds %} data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
+          <button type="submit" name="action" value="refresh" class="supplier-btn supplier-btn--primary"{% if wait_seconds %} data-supplier-wait-btn data-wait-seconds="{{ wait_seconds }}"{% endif %}>{% translate "به‌روزرسانی فهرست" %}</button>
         </form>
       {% else %}
-        <h2>{% translate "این تأمین‌کننده پیشنهادی ندارد" %}</h2>
-        <p>{% translate "اتصال API آن هنوز روی سرور ثبت نشده است." %}</p>
-        <a class="supplier-btn supplier-btn--secondary" href="{{ directory_url }}">{% translate "بازگشت به تأمین‌کننده‌ها" %}</a>
+        <h3>{% translate "این تأمین‌کننده پیشنهادی ندارد" %}</h3>
+        <p>{% translate "آدرس و کلید API آن در تنظیمات سرور ثبت نشده است. بعد از ثبت، پیشنهادها اینجا دیده می‌شود." %}</p>
+        <a class="supplier-btn supplier-btn--secondary" href="{{ offers_url }}">{% translate "پیشنهادهای تأمین‌کننده‌های دیگر" %}</a>
       {% endif %}
     </div>
   {% endif %}

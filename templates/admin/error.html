@@ -9,7 +9,7 @@ for anything the reader may not open, and the holiday banner is one (orders_holi
 {% endcomment %}
 {% block messages %}{% endblock %}
 {% block content %}
-<section class="panel-section panel-error" aria-labelledby="panel-error-title">
+<section class="panel-section panel-box panel-error" aria-labelledby="panel-error-title">
   <h2 id="panel-error-title">{{ title }}</h2>
   <p class="report-lead"><span class="panel-error__code">{{ code|panel_digits }}</span> {{ text }}</p>
   <p><a class="order-input-action" href="{% url 'admin:index' %}">{% translate "بازگشت به پنل مدیریت" %}</a></p>

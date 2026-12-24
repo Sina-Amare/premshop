@@ -1,6 +1,7 @@
 """Finding things in the panel without scrolling."""
 
 import json
+import re
 
 import pytest
 from django.db import connection
@@ -228,6 +229,30 @@ def test_payment_admin_is_readonly_and_permission_scoped(client, operator, buyer
     assert list(client.get(url, {"q": "@pay_buyer_tg"}).context["cl"].result_list) == [payment]
 
 
+def test_a_payments_own_page_names_its_order_and_keeps_to_the_accounts_rights(
+    client, operator, buyer, plan
+):
+    order, _items = _paid_with_ref(buyer, operator, plan, "BANK-PAGE-31")
+    page = reverse("admin:payments_payment_change", args=[order.payments.get().pk])
+    leads = f'href="{reverse("admin:orders_order_change", args=[order.pk])}'
+    title = f"پرداخت سفارش {to_persian_digits(str(order.order_number))}"
+
+    client.force_login(operator)
+    body = client.get(page).content.decode()
+    assert f'<h2 id="payment-title">{title}</h2>' in body
+    assert re.search(rf"<title>\s*{title} \|", body)
+    assert "<strong>۲۰۰,۰۰۰ تومان</strong>" in body and "BANK-PAGE-31" in body
+    assert leads in body and buyer.email in body
+    assert f'<dt>ثبت‌کننده</dt><dd><bdi dir="ltr">{operator.email}</bdi></dd>' in body
+    # Nothing on it can be saved, and nothing ever changes, so there is no log of changes.
+    assert 'name="_save"' not in body and "/history/" not in body
+
+    client.force_login(_staff_with("view_payment"))
+    body = client.get(page).content.decode()
+    assert title in body and "BANK-PAGE-31" in body
+    assert leads not in body and buyer.email not in body and operator.email not in body
+
+
 def test_user_admin_searches_telegram_username_and_id(client, operator):
     linked = User.objects.create_user(
         "linked@example.test",
@@ -307,6 +332,13 @@ def _palette(client, term):
     return client.get(reverse("admin:search"), {"s": term}).context["results"].object_list
 
 
+@pytest.mark.parametrize("typed", ["ABCDEFGHJKMN", "abcd efgh jkmn", "2345 6789 2345"])
+def test_the_search_knows_a_support_identifier_of_letters_or_digits_alone(client, operator, typed):
+    """One in 36 has no digit; pasted into the search, it got «چیزی پیدا نکردیم»."""
+    links = [found.link for found in _palette(client, typed)]
+    assert reverse("admin:orders_order_support_lookup") in links
+
+
 def _offers(count, **fields):
     from decimal import Decimal
 
@@ -355,7 +387,9 @@ def test_the_palettes_offers_never_load_their_suppliers_heaviest_columns(client,
     _offers(2)
     with CaptureQueriesContext(connection) as queries:
         found = _palette(client, "chatgpt")
-    assert [item.description for item in found].count("پیشنهاد تأمین‌کننده، Ranked") == 2
+    # The supplier's name is isolated, so a Latin one does not reorder the Persian line.
+    offer = "پیشنهاد تأمین‌کننده، \u2068Ranked\u2069"
+    assert [item.description for item in found].count(offer) == 2
     loaded = [query["sql"] for query in queries if '"catalog_suppliersnapshot"' in query["sql"]]
     assert loaded
     for column in ("items", "avatar_data"):
@@ -369,6 +403,9 @@ def test_the_palettes_rows_read_like_the_rest_of_the_panel(client, operator, pla
     found = _palette(client, "0912333")
     number = to_persian_digits(order.order_number)
     assert [item.title for item in found[:2]] == [f"#{number}، ۰۹۱۲۳۳۳۴۴۵۵", "۰۹۱۲۳۳۳۴۴۵۵"]
+    # The number of the order comes first for whoever reads from the right.
+    page = client.get(reverse("admin:search"), {"s": "0912333"}).content.decode()
+    assert f'<bdi dir="rtl">#{number}، ۰۹۱۲۳۳۳۴۴۵۵</bdi>' in page
     assert all(item.icon for item in [*found, *_palette(client, plan.product.name)])
 
 
@@ -391,16 +428,30 @@ def test_a_whole_order_number_opens_the_list_whatever_else_holds_those_digits(
         assert sum(item.link == found[0].link for item in found) == 1, "named once"
 
 
-def test_the_palette_finds_a_section_by_the_menus_own_name(client, operator):
+def test_the_palette_opens_a_page_by_its_name_however_it_is_typed(client, operator, plan):
+    """«تامین و سود» found nothing, since the menu writes a hamza that people leave out, and a
+    product that only mentions a page's name stood before the page."""
+    from apps.catalog.models import Product
+
+    Product.objects.create(category=plan.product.category, name="گزارش تعطیلی", slug="alike")
     for term, address in (
         ("تعطیلی", "admin:orders_order_holiday"),
-        ("تامین و سود", None),
         ("تأمین و سود", "admin:catalog_product_supplier_watch"),
+        ("تامين و سود", "admin:catalog_product_supplier_watch"),
         ("پلن ها", "admin:catalog_plan_changelist"),
+        ("گزارش", "admin:orders_order_report"),
+        # What the page is called by somebody who does not know the menu.
+        ("درآمد", "admin:orders_order_report"),
+        ("داشبورد", "admin:index"),
+        # «صفحه‌ی اصلی» is another name of the first page; this one begins with the word itself.
+        ("صفحه", "admin:cms_page_changelist"),
+        ("ایمیل", "admin:notifications_messaging_status"),
     ):
-        links = [item.link for item in _palette(client, term)]
-        if address:
-            assert reverse(address) in links, term
+        assert _palette(client, term)[0].link == reverse(address), term
+    # Letters from the middle of a word name nothing («ود» is inside «سود»), nor does an ending.
+    for part in ("ود", "ات"):
+        links = [item.link for item in _palette(client, part)]
+        assert reverse("admin:catalog_product_supplier_watch") not in links, part
 
     helper = _staff_with("view_order")
     client.force_login(helper)

@@ -87,13 +87,19 @@ def grouped_orders(start: datetime | None, orders: QuerySet[Order]) -> list[dict
     )
     groups: dict[str, list[Order]] = {key: [] for key in order_status.TABS}
     for order in placed.order_by("-created_at", "-pk"):
+        items = order.items.all()
         states = [
             order_status.item_state(
                 item, getattr(item, "refund", None), order.unpaid_expires_at, now
             )
-            for item in order.items.all()
+            for item in items
         ]
-        groups[order_status.tab_of(order_status.lead_state(states))].append(order)
+        group = order_status.tab_of(order_status.lead_state(states))
+        # Past its time it still holds its stock, and its own pill says «منتظر پرداخت», until the
+        # check cancels it.
+        if any(item.status == OrderItem.Status.PENDING_PAYMENT for item in items):
+            group = "unpaid"
+        groups[group].append(order)
     return [
         {
             "key": key,

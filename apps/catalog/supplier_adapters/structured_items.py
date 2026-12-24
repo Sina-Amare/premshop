@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import html
 import re
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from apps.catalog.supplier_adapters.base import (
     BALANCE_FETCH_TIMEOUT_SECONDS,
+    MAX_DESCRIPTION_LENGTH,
+    MAX_NAME_LENGTH,
     MAX_PRICE_AMOUNT,
     MAX_PRICE_USD,
-    MAX_SOLD_OR_STOCK,
     USD_EQUIVALENT_CURRENCIES,
     FetchCallable,
     NormalizedSupplierItem,
     SupplierAdapterError,
     SupplierConnection,
+    UnreadableItem,
     WalletBalanceResult,
     assert_no_secret_echo,
     canonical_decimal_str,
@@ -24,16 +26,26 @@ from apps.catalog.supplier_adapters.base import (
     decode_json_strict,
     duration_label_from_fields,
     effective_secrets,
+    entry_list,
     fetch_checked,
-    opt_nonneg_int,
+    loose_int,
+    no_list,
+    opt_price_str,
+    price_str,
+    read_count,
+    read_id,
+    read_span,
+    read_stock,
+    read_text,
     reject_incomplete_child_list,
-    validate_safe_text,
 )
 
 _BLOCK_BREAK_RE = re.compile(r"(?:<br\s*/?>|</(?:p|div|li|blockquote)>)", re.I)
 _ANY_TAG_RE = re.compile(r"<[^>]+>")
 _MULTI_NEWLINES_RE = re.compile(r"\n{3,}")
 _MULTI_SPACES_RE = re.compile(r"[ \t]{2,}")
+
+MAX_DAYS = 36_500
 
 _PRODUCT_TYPE_MAP: dict[str, str] = {
     "instant": "account",
@@ -51,7 +63,7 @@ _PRODUCT_TYPE_MAP: dict[str, str] = {
 
 def clean_markup_text(raw: str, *, single_line: bool = False) -> str:
     """Strip inline HTML/Telegram display tags while keeping plain readable text."""
-    text = validate_safe_text(raw)
+    text = read_text(raw)
     if "<" in text or "&" in text:
         text = _BLOCK_BREAK_RE.sub("\n", text)
         text = _ANY_TAG_RE.sub("", text)
@@ -72,68 +84,30 @@ def is_synthetic_test_item(raw: Any) -> bool:
     return raw.get("api_test") is True or raw.get("is_test") is True
 
 
-def _quantize_4(raw: Any, *, max_value: Decimal) -> str:
-    """Parse up to 6 fractional digits and normalize to at most 4 decimal places."""
-    text = canonical_decimal_str(raw, max_value=max_value, max_places=6)
-    val = Decimal(text)
-    exp = val.as_tuple().exponent
-    if isinstance(exp, int) and exp < -4:
-        val = val.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-        rendered = format(val, "f").rstrip("0").rstrip(".")
-        return rendered or "0"
-    return text
-
-
 def _extract_id(raw: dict[str, Any]) -> str:
     for key in ("variant_id", "productSlug", "id", "product_id", "sku", "inventory_id"):
-        val = raw.get(key)
-        if val is None or isinstance(val, bool):
-            continue
-        if isinstance(val, int):
-            if val < 0:
-                raise SupplierAdapterError("invalid_payload")
-            return str(val)
-        if isinstance(val, str):
-            cleaned = val.strip()
-            if cleaned and len(cleaned) <= 128:
-                return validate_safe_text(cleaned)
-    raise SupplierAdapterError("invalid_payload")
+        if product_id := read_id(raw.get(key)):
+            return product_id
+    return ""
 
 
 def _extract_name(raw: dict[str, Any], *, parent_name: str = "") -> str:
-    chosen = ""
     for key in ("name_en", "name", "title", "display_name", "variant_name"):
         val = raw.get(key)
-        if isinstance(val, str) and val.strip():
-            chosen = clean_markup_text(val, single_line=True)
-            if chosen:
-                break
-    if not chosen and parent_name:
-        chosen = clean_markup_text(parent_name, single_line=True)
-    if not chosen or len(chosen) > 500:
-        raise SupplierAdapterError("invalid_payload")
-    return chosen
+        if isinstance(val, str) and (cleaned := clean_markup_text(val, single_line=True)):
+            return cleaned[:MAX_NAME_LENGTH]
+    return clean_markup_text(parent_name, single_line=True)[:MAX_NAME_LENGTH]
 
 
 def _extract_description(raw: dict[str, Any]) -> str:
     base = ""
     for key in ("description_en", "description", "note", "short_description"):
         val = raw.get(key)
-        if val is None:
-            continue
-        if not isinstance(val, str):
-            raise SupplierAdapterError("invalid_payload")
-        if len(val) > 20_000:
-            raise SupplierAdapterError("invalid_payload")
-        cleaned = clean_markup_text(val)
-        if cleaned:
-            base = cleaned
+        if isinstance(val, str) and (base := clean_markup_text(val)):
             break
     instr = raw.get("instructions")
     extra = ""
-    if isinstance(instr, str) and instr.strip():
-        if len(instr) > 10_000:
-            raise SupplierAdapterError("invalid_payload")
+    if isinstance(instr, str):
         extra = clean_markup_text(instr)
     elif isinstance(instr, list):
         parts = [
@@ -143,9 +117,8 @@ def _extract_description(raw: dict[str, Any]) -> str:
         ]
         extra = "\n".join(parts)
     if extra and extra not in base:
-        combined = f"{base}\n\n{extra}" if base else extra
-        return combined[:20_000]
-    return base[:20_000]
+        base = f"{base}\n\n{extra}" if base else extra
+    return base[:MAX_DESCRIPTION_LENGTH]
 
 
 def _extract_category(raw: dict[str, Any], *, parent_category: str = "") -> str:
@@ -183,7 +156,7 @@ def extract_exchange_rate(
             continue
         raw_er = node["exchange_rate"]
         if not isinstance(raw_er, dict):
-            raise SupplierAdapterError("invalid_payload")
+            raise SupplierAdapterError("invalid_payload", detail="field:exchange_rate")
         base = clean_currency(raw_er.get("base"))
         quote = clean_currency(raw_er.get("quote"))
         rate_str = canonical_decimal_str(
@@ -191,12 +164,12 @@ def extract_exchange_rate(
         )
         rate = Decimal(rate_str)
         if rate <= 0:
-            raise SupplierAdapterError("invalid_payload")
+            raise SupplierAdapterError("invalid_payload", detail="field:exchange_rate")
         found.append((base, quote, rate))
     if not found:
         return None
     if len(set(found)) > 1:
-        raise SupplierAdapterError("invalid_payload")
+        raise SupplierAdapterError("invalid_payload", detail="field:exchange_rate")
     return found[0]
 
 
@@ -213,12 +186,9 @@ def _convert_usd_via_exchange_rate(
             raw_converted = amount * rate
         else:
             return None
-        if not raw_converted.is_finite() or raw_converted < 0 or raw_converted > MAX_PRICE_USD:
-            raise SupplierAdapterError("invalid_payload")
-        converted = raw_converted.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-    except ArithmeticError, InvalidOperation:
+    except ArithmeticError:
         raise SupplierAdapterError("invalid_payload") from None
-    return _quantize_4(converted, max_value=MAX_PRICE_USD)
+    return price_str(raw_converted, max_value=MAX_PRICE_USD)
 
 
 def _non_usd_currency_from_map(raw_currency: Any) -> str:
@@ -247,6 +217,13 @@ def _non_usd_currency_from_map(raw_currency: Any) -> str:
     return ""
 
 
+def _major_units(raw: Any, *, max_value: Decimal) -> str:
+    """A price that was sent in cents or kopeks."""
+    if (minor := loose_int(raw)) is None:
+        raise SupplierAdapterError("invalid_payload")
+    return price_str(Decimal(minor) / 100, max_value=max_value)
+
+
 def _resolve_prices(
     raw: dict[str, Any],
     *,
@@ -254,6 +231,8 @@ def _resolve_prices(
     exchange_rate: tuple[str, str, Decimal] | None = None,
 ) -> tuple[str, str, str | None, str | None, str]:
     """Return (price_amount, price_currency, usd_equiv, secondary_amount, secondary_currency)."""
+    # Some services write a price they do not have as an empty text.
+    raw = {key: value for key, value in raw.items() if value != ""}
     fallback_cur = default_currency or "USD"
     usd_equiv: str | None = None
     secondary_amount: str | None = None
@@ -264,11 +243,13 @@ def _resolve_prices(
     if isinstance(raw_prices, dict) and raw_prices:
         norm_map: dict[str, str] = {}
         for cur_key, amount_val in raw_prices.items():
-            if amount_val is None or isinstance(amount_val, bool):
+            if amount_val in (None, "") or isinstance(amount_val, bool):
                 continue
             cur = clean_currency(str(cur_key))
-            cap = MAX_PRICE_USD if cur in USD_EQUIVALENT_CURRENCIES else MAX_PRICE_AMOUNT
-            norm_map[cur] = _quantize_4(amount_val, max_value=cap)
+            if cur in USD_EQUIVALENT_CURRENCIES:
+                norm_map[cur] = price_str(amount_val, max_value=MAX_PRICE_USD)
+            elif amount := opt_price_str(amount_val, max_value=MAX_PRICE_AMOUNT):
+                norm_map[cur] = amount
         if norm_map:
             usd_cur = next((c for c in ("USDT", "USD") if c in norm_map), None)
             if usd_cur is not None:
@@ -303,7 +284,7 @@ def _resolve_prices(
             raw_usdt_cur = cur_label
             break
     if raw_usdt is not None:
-        usd_equiv = _quantize_4(raw_usdt, max_value=MAX_PRICE_USD)
+        usd_equiv = price_str(raw_usdt, max_value=MAX_PRICE_USD)
 
     # Raw item currency (only when string; some APIs send a dict {"usdt": ..., "vnd": ...}).
     item_cur = (
@@ -315,12 +296,8 @@ def _resolve_prices(
     # 3. Minor-unit price (`unit_price_minor`).
     if raw.get("unit_price_minor") is not None:
         cur = item_cur or fallback_cur
-        minor_int = opt_nonneg_int(raw["unit_price_minor"], max_value=10**12)
-        if minor_int is None:
-            raise SupplierAdapterError("invalid_payload")
-        major = Decimal(minor_int) / Decimal("100")
         cap = MAX_PRICE_USD if cur in USD_EQUIVALENT_CURRENCIES else MAX_PRICE_AMOUNT
-        price_amount = _quantize_4(major, max_value=cap)
+        price_amount = _major_units(raw["unit_price_minor"], max_value=cap)
         if cur in USD_EQUIVALENT_CURRENCIES and usd_equiv is None:
             usd_equiv = price_amount
         return price_amount, cur, usd_equiv, secondary_amount, secondary_currency
@@ -328,10 +305,10 @@ def _resolve_prices(
     # 4. Dual USD/USDT + local price (e.g. price_usdt + price_rub, price/price_amount, or your_price).
     if usd_equiv is not None:
         if raw.get("price_rub") is not None:
-            secondary_amount = _quantize_4(raw["price_rub"], max_value=MAX_PRICE_AMOUNT)
+            secondary_amount = opt_price_str(raw["price_rub"], max_value=MAX_PRICE_AMOUNT)
             secondary_currency = "RUB"
         elif raw.get("price_vnd") is not None:
-            secondary_amount = _quantize_4(raw["price_vnd"], max_value=MAX_PRICE_AMOUNT)
+            secondary_amount = opt_price_str(raw["price_vnd"], max_value=MAX_PRICE_AMOUNT)
             secondary_currency = "VND"
         elif raw.get("your_price") is not None or raw.get("shop_price") is not None:
             local_val = (
@@ -343,14 +320,14 @@ def _resolve_prices(
                 else _non_usd_currency_from_map(raw.get("currency"))
             )
             if local_cur:
-                secondary_amount = _quantize_4(local_val, max_value=MAX_PRICE_AMOUNT)
+                secondary_amount = opt_price_str(local_val, max_value=MAX_PRICE_AMOUNT)
                 secondary_currency = local_cur
         elif raw.get("price") is not None or raw.get("price_amount") is not None:
             local_raw = raw["price"] if raw.get("price") is not None else raw["price_amount"]
             if isinstance(local_raw, dict):
                 local_cur = clean_currency(local_raw.get("currency") or item_cur or fallback_cur)
                 if local_cur not in USD_EQUIVALENT_CURRENCIES:
-                    secondary_amount = _quantize_4(
+                    secondary_amount = opt_price_str(
                         local_raw.get("amount"), max_value=MAX_PRICE_AMOUNT
                     )
                     secondary_currency = local_cur
@@ -364,8 +341,10 @@ def _resolve_prices(
                     )
                 )
                 if local_cur:
-                    secondary_amount = _quantize_4(local_raw, max_value=MAX_PRICE_AMOUNT)
+                    secondary_amount = opt_price_str(local_raw, max_value=MAX_PRICE_AMOUNT)
                     secondary_currency = local_cur
+        if secondary_amount is None:
+            secondary_currency = ""
         return usd_equiv, raw_usdt_cur, usd_equiv, secondary_amount, secondary_currency
 
     # 5. Standard major-unit price fields.
@@ -385,19 +364,19 @@ def _resolve_prices(
         if isinstance(raw_price, dict):
             cur = clean_currency(raw_price.get("currency") or item_cur or fallback_cur)
             cap = MAX_PRICE_USD if cur in USD_EQUIVALENT_CURRENCIES else MAX_PRICE_AMOUNT
-            price_amount = _quantize_4(raw_price.get("amount"), max_value=cap)
+            price_amount = price_str(raw_price.get("amount"), max_value=cap)
         else:
             cur = item_cur or fallback_cur
             cap = MAX_PRICE_USD if cur in USD_EQUIVALENT_CURRENCIES else MAX_PRICE_AMOUNT
-            price_amount = _quantize_4(raw_price, max_value=cap)
+            price_amount = price_str(raw_price, max_value=cap)
         if cur in USD_EQUIVALENT_CURRENCIES:
             usd_equiv = price_amount
             if raw.get("price_kopeks") is not None:
-                kopeks = opt_nonneg_int(raw["price_kopeks"], max_value=10**12)
-                if kopeks is not None:
-                    secondary_amount = _quantize_4(
-                        Decimal(kopeks) / Decimal("100"), max_value=MAX_PRICE_AMOUNT
-                    )
+                try:
+                    secondary_amount = _major_units(raw["price_kopeks"], max_value=MAX_PRICE_AMOUNT)
+                except SupplierAdapterError:
+                    pass
+                else:
                     secondary_currency = (
                         clean_currency(raw["settlement_currency"])
                         if isinstance(raw.get("settlement_currency"), str)
@@ -410,9 +389,6 @@ def _resolve_prices(
 
     # 6. Kopeks-only fallback (with optional envelope exchange_rate conversion).
     if raw.get("price_kopeks") is not None:
-        kopeks = opt_nonneg_int(raw["price_kopeks"], max_value=10**12)
-        if kopeks is None:
-            raise SupplierAdapterError("invalid_payload")
         settlement_cur = (
             clean_currency(raw["settlement_currency"])
             if isinstance(raw.get("settlement_currency"), str)
@@ -420,12 +396,11 @@ def _resolve_prices(
             else ""
         )
         cur = settlement_cur or item_cur or "RUB"
-        major = Decimal(kopeks) / Decimal("100")
-        price_amount = _quantize_4(major, max_value=MAX_PRICE_AMOUNT)
+        price_amount = _major_units(raw["price_kopeks"], max_value=MAX_PRICE_AMOUNT)
         usd_equiv = (
             price_amount
             if cur in USD_EQUIVALENT_CURRENCIES
-            else _convert_usd_via_exchange_rate(major, cur, exchange_rate)
+            else _convert_usd_via_exchange_rate(Decimal(price_amount), cur, exchange_rate)
         )
         return price_amount, cur, usd_equiv, None, ""
 
@@ -466,72 +441,54 @@ def _resolve_stock(raw: dict[str, Any]) -> tuple[str, int | None]:
             if key in ("stock", "available", "available_stock", "available_quantity"):
                 return "manual", None
             continue
+        # A yes or no may stand beside a real number under another key.
         if isinstance(val, bool):
             continue
-        if isinstance(val, int):
-            if val == -1 and key in ("stock", "available", "available_stock"):
-                return "manual", None
-            avail_int = opt_nonneg_int(val, max_value=MAX_SOLD_OR_STOCK)
-            if avail_int is None:
-                return "unknown", None
-            if avail_int == 0:
-                return "out_of_stock", 0
-            return "in_stock", avail_int
-
+        minus_one = "manual" if key in ("stock", "available", "available_stock") else "unknown"
+        status, available = read_stock(val, minus_one=minus_one)
+        if status != "unknown":
+            return status, available
     # Fall back to boolean availability flags.
-    for key in ("available", "in_stock", "is_in_stock"):
-        if key in raw and isinstance(raw[key], bool):
-            if raw[key]:
-                return "in_stock", None
-            return "out_of_stock", 0
+    for key in ("available", "in_stock", "is_in_stock", "stock"):
+        if isinstance(raw.get(key), bool):
+            return read_stock(raw[key])
     return "unknown", None
 
 
 def _resolve_warranty(
     raw: dict[str, Any], terms: dict[str, Any]
 ) -> tuple[int | None, int | None, str, str]:
-    days: int | None = None
     minutes: int | None = None
     w_type = ""
     w_text = ""
 
-    if raw.get("warranty_days") is not None:
-        w_d = opt_nonneg_int(raw["warranty_days"], max_value=36_500)
-        if w_d and w_d > 0:
-            days = w_d
-    if raw.get("warranty_hours") is not None:
-        w_h = opt_nonneg_int(raw["warranty_hours"], max_value=36_500 * 24)
-        if w_h and w_h > 0:
-            minutes = w_h * 60
-            if w_h % 24 == 0 and days is None:
-                days = w_h // 24
+    days = read_span(raw.get("warranty_days"), most=MAX_DAYS) or None
+    if w_h := read_span(raw.get("warranty_hours"), most=MAX_DAYS * 24):
+        minutes = w_h * 60
+        if w_h % 24 == 0 and days is None:
+            days = w_h // 24
 
     for candidate in (raw.get("warranty"), terms.get("warranty")):
         if isinstance(candidate, dict):
-            if candidate.get("minutes") is not None:
-                w_min = opt_nonneg_int(candidate["minutes"], max_value=36_500 * 24 * 60)
-                if w_min is not None:
-                    minutes = w_min
-            if candidate.get("days") is not None:
-                w_d = opt_nonneg_int(candidate["days"], max_value=36_500)
-                if w_d and w_d > 0:
-                    days = w_d
-            if candidate.get("mode") == "duration" and candidate.get("value") is not None:
+            w_min = read_span(candidate.get("minutes"), most=MAX_DAYS * 24 * 60)
+            if w_min is not None:
+                minutes = w_min
+            days = read_span(candidate.get("days"), most=MAX_DAYS) or days
+            val = read_span(candidate.get("value"), most=MAX_DAYS)
+            if candidate.get("mode") == "duration" and val:
                 unit = str(candidate.get("unit") or "").strip().lower()
-                val = opt_nonneg_int(candidate["value"], max_value=36_500)
-                if val and val > 0:
-                    if unit in ("day", "days"):
-                        days = val
-                    elif unit in ("month", "months"):
-                        days = min(36_500, val * 30)
-                    elif unit in ("year", "years"):
-                        days = min(36_500, val * 365)
-                    elif unit in ("hour", "hours"):
-                        minutes = val * 60
-                        if val % 24 == 0 and days is None:
-                            days = val // 24
+                if unit in ("day", "days"):
+                    days = val
+                elif unit in ("month", "months"):
+                    days = min(MAX_DAYS, val * 30)
+                elif unit in ("year", "years"):
+                    days = min(MAX_DAYS, val * 365)
+                elif unit in ("hour", "hours"):
+                    minutes = val * 60
+                    if val % 24 == 0 and days is None:
+                        days = val // 24
             if isinstance(candidate.get("type"), str) and candidate["type"].strip():
-                w_type = validate_safe_text(candidate["type"].strip())[:32].lower()
+                w_type = read_text(candidate["type"].strip(), most=32).lower()
             for tk in ("text", "label"):
                 if isinstance(candidate.get(tk), str) and candidate[tk].strip():
                     w_text = clean_markup_text(candidate[tk], single_line=True)[:300]
@@ -551,10 +508,12 @@ def parse_structured_item(
     parent_name: str = "",
     exchange_rate: tuple[str, str, Decimal] | None = None,
 ) -> NormalizedSupplierItem:
-    if not isinstance(raw, dict):
-        raise SupplierAdapterError("invalid_payload")
-    product_id = _extract_id(raw)
+    product_id = _extract_id(raw) if isinstance(raw, dict) else ""
+    if not product_id:
+        raise UnreadableItem("id")
     name = _extract_name(raw, parent_name=parent_name)
+    if not name:
+        raise UnreadableItem("name", product_id)
     description = _extract_description(raw)
     raw_terms = raw.get("terms")
     terms: dict[str, Any] = raw_terms if isinstance(raw_terms, dict) else {}
@@ -568,7 +527,7 @@ def parse_structured_item(
         or "account"
     )
     if isinstance(raw_type, str) and raw_type.strip() and len(raw_type.strip()) <= 64:
-        cleaned_type = validate_safe_text(raw_type.strip())
+        cleaned_type = read_text(raw_type.strip())
         product_type = _PRODUCT_TYPE_MAP.get(cleaned_type.lower(), cleaned_type)
     else:
         product_type = "account"
@@ -588,23 +547,29 @@ def parse_structured_item(
     )
 
     upstream_category = _extract_category(raw, parent_category=parent_category)
-    (
-        price_amount,
-        price_currency,
-        usd_equiv,
-        secondary_amount,
-        secondary_currency,
-    ) = _resolve_prices(raw, default_currency=default_currency, exchange_rate=exchange_rate)
     stock_status, available = _resolve_stock(raw)
-    sold = opt_nonneg_int(raw.get("sold", 0)) or 0
-
-    duration_days = opt_nonneg_int(
+    try:
         (
-            raw.get("duration_days")
-            if raw.get("duration_days") is not None
-            else terms.get("duration_days")
+            price_amount,
+            price_currency,
+            usd_equiv,
+            secondary_amount,
+            secondary_currency,
+        ) = _resolve_prices(raw, default_currency=default_currency, exchange_rate=exchange_rate)
+    except SupplierAdapterError as exc:
+        # A price in a currency nobody can name is as good as none.
+        raise UnreadableItem(
+            exc.detail.removeprefix("field:") or "price",
+            product_id,
+            is_sold_out=stock_status == "out_of_stock",
+        ) from None
+    duration_days = next(
+        (
+            days
+            for source in (raw, terms)
+            if (days := read_span(source.get("duration_days"), most=MAX_DAYS)) is not None
         ),
-        max_value=36_500,
+        None,
     )
     raw_dur_label = raw.get("duration") or terms.get("duration_text") or ""
     duration_label = (
@@ -621,10 +586,6 @@ def parse_structured_item(
         ),
         1,
     )
-    min_qty = opt_nonneg_int(raw_min, max_value=10_000)
-    if min_qty is None or min_qty < 1:
-        raise SupplierAdapterError("invalid_payload")
-
     raw_max = next(
         (
             raw[k]
@@ -633,10 +594,6 @@ def parse_structured_item(
         ),
         None,
     )
-    max_qty = opt_nonneg_int(raw_max, max_value=MAX_SOLD_OR_STOCK)
-    if max_qty == 0:
-        max_qty = None
-
     w_days, w_minutes, w_type, w_text = _resolve_warranty(raw, terms)
 
     return NormalizedSupplierItem(
@@ -653,11 +610,11 @@ def parse_structured_item(
         secondary_price_currency=secondary_currency,
         stock_status=stock_status,
         available=available,
-        sold=sold,
+        sold=read_count(raw.get("sold"), default=0),
         duration_days=duration_days,
         duration_label=duration_label,
-        min_quantity=min_qty,
-        max_quantity=max_qty,
+        min_quantity=read_count(raw_min, default=1, least=1),
+        max_quantity=read_count(raw_max, default=None, least=1),
         region=region,
         upstream_category=upstream_category,
         structured_warranty_days=w_days,
@@ -699,18 +656,34 @@ def expand_raw_entry(
     default_currency: str,
     parent_category: str = "",
     exchange_rate: tuple[str, str, Decimal] | None = None,
-) -> list[NormalizedSupplierItem]:
-    """Normalize one entry, expanding nested `variants` or `plans` lists when present."""
+) -> list[NormalizedSupplierItem | UnreadableItem]:
+    """Normalize one entry, expanding nested `variants` or `plans` lists when present.
+
+    A product that cannot be read stands in the result as what was wrong with it.
+    """
     if not isinstance(raw, dict):
-        raise SupplierAdapterError("invalid_payload")
+        return [UnreadableItem("id")]
     if is_synthetic_test_item(raw):
         return []
+
+    def read(entry: Any, index: int, **parent: str) -> NormalizedSupplierItem | UnreadableItem:
+        try:
+            return parse_structured_item(
+                entry,
+                source_index=start_index + index,
+                default_currency=default_currency,
+                exchange_rate=exchange_rate,
+                **parent,
+            )
+        except UnreadableItem as exc:
+            return exc
+
     saw_empty_child_list = False
     for child_key in ("variants", "plans"):
-        if child_key in raw and raw[child_key] is not None:
-            children = raw[child_key]
-            if not isinstance(children, list):
-                raise SupplierAdapterError("invalid_payload")
+        if raw.get(child_key) is not None:
+            children = entry_list(raw[child_key])
+            if children is None:
+                return [UnreadableItem(child_key, is_group=True)]
             reject_incomplete_child_list(raw, len(children))
             if not children:
                 saw_empty_child_list = True
@@ -721,32 +694,15 @@ def expand_raw_entry(
                     parent_title = clean_markup_text(raw[tk], single_line=True)
                     break
             cat = _extract_category(raw, parent_category=parent_category) or parent_title
-            out: list[NormalizedSupplierItem] = []
-            for child in children:
-                if is_synthetic_test_item(child):
-                    continue
-                out.append(
-                    parse_structured_item(
-                        child,
-                        source_index=start_index + len(out),
-                        default_currency=default_currency,
-                        parent_category=cat,
-                        parent_name=parent_title,
-                        exchange_rate=exchange_rate,
-                    )
+            return [
+                read(child, index, parent_category=cat, parent_name=parent_title)
+                for index, child in enumerate(
+                    child for child in children if not is_synthetic_test_item(child)
                 )
-            return out
+            ]
     if saw_empty_child_list and not _has_own_price_field(raw):
         return []
-    return [
-        parse_structured_item(
-            raw,
-            source_index=start_index,
-            default_currency=default_currency,
-            parent_category=parent_category,
-            exchange_rate=exchange_rate,
-        )
-    ]
+    return [read(raw, 0, parent_category=parent_category)]
 
 
 def parse_structured_balance(
@@ -870,6 +826,6 @@ def fetch_structured_balance(
     )
     envelope = decode_json_strict(body)
     if not isinstance(envelope, dict):
-        raise SupplierAdapterError("invalid_payload")
+        raise no_list()
     assert_no_secret_echo(envelope, secrets)
     return parse_structured_balance(envelope, default_currency=conn.default_currency or "USD")

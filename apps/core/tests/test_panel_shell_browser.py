@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
@@ -19,6 +20,7 @@ from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_admin_browser import product as product
 from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.clock import TEHRAN
+from apps.orders.services import OrderLine, place_order
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -56,6 +58,58 @@ def test_the_user_menu_opens_by_keyboard_and_its_theme_switch_works(open_panel):
     page.keyboard.press("Escape")
     expect(page.locator(USER_MENU)).to_have_attribute("aria-expanded", "false")
     expect(page.locator(USER_MENU)).to_be_focused()
+
+
+@pytest.mark.parametrize(
+    "opener, menu",
+    [
+        (".panel-more", ".panel-more + ul"),
+        ("[x-ref^=relatedWidgetWrapper]", ".related-widget-wrapper-link"),
+    ],
+)
+def test_escape_closes_a_small_menu_from_its_button(open_panel, product, opener, menu):
+    """The focus stays on the button that opened it, outside the menu, where Unfold hears nothing."""
+    page = open_panel(f"/admin/catalog/product/{product.pk}/change/", width=390)
+    page.locator(opener).first.click()
+    expect(page.locator(menu).first).to_be_visible()
+
+    page.keyboard.press("Escape")
+
+    expect(page.locator(menu).first).to_be_hidden()
+
+
+def test_the_header_links_of_a_phone_open_over_the_page_beside_their_button(open_panel, product):
+    """Without an edge or a layer of their own they melted into the text below, or lay under it."""
+    page = open_panel(f"/admin/catalog/product/{product.pk}/change/", width=390)
+    page.locator(".panel-more").click()
+    menu = page.locator(".panel-more + ul")
+    expect(menu).to_be_visible()
+
+    assert menu.evaluate("""menu => {
+          const box = menu.getBoundingClientRect();
+          const button = menu.previousElementSibling.getBoundingClientRect();
+          const last = menu.querySelector("li:last-child a").getBoundingClientRect();
+          const top = document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2);
+          return {
+            beside: Math.abs(box.left - button.left) < 1,
+            narrow: box.width < innerWidth - 32,
+            onTop: menu.contains(top),
+            edged: getComputedStyle(menu).borderTopWidth,
+          };
+        }""") == {"beside": True, "narrow": True, "onTop": True, "edged": "1px"}
+
+
+def test_the_menu_beside_a_related_record_is_worked_by_keyboard(open_panel, product):
+    page = open_panel(f"/admin/catalog/product/{product.pk}/change/")
+    opener = page.get_by_role("button", name=re.compile("افزودن دسته‌بندی"))
+    opener.focus()
+
+    page.keyboard.press("Enter")
+    expect(page.locator("#related-widget-wrapper-category a[href]").first).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator("#related-widget-wrapper-category")).to_be_hidden()
+    expect(opener).to_be_focused()
 
 
 def test_the_login_theme_switch_opens_inside_the_screen(browser, live_server):
@@ -120,7 +174,8 @@ def test_a_date_typed_in_persian_digits_is_saved_in_latin(open_panel, product):
 
 def test_the_two_halves_of_a_date_field_and_the_list_search_have_names(open_panel):
     page = open_panel("/admin/orders/discountcode/add/")
-    label = page.locator(".field-valid_from label").inner_text().strip().rstrip("*").strip()
+    label = page.locator(".field-valid_from .field-line__head label").inner_text()
+    label = label.strip().rstrip("*").strip()
     for suffix, part in (("_0", "تاریخ"), ("_1", "ساعت")):
         name = page.locator(f"#id_valid_from{suffix}").get_attribute("aria-label") or ""
         assert name == f"{part} {label}"
@@ -177,8 +232,8 @@ def test_the_transfer_widget_and_the_calendar_run_the_way_the_page_reads(open_pa
     """Unfold's arrows point as an English page reads: in RTL «add» pointed away from
     the box it fills, and the stacked phone layout kept them sideways."""
     page = open_panel("/admin/orders/discountcode/add/")
-    assert after(page, ".selector-add") == '"arrow_back"'
-    assert after(page, ".selector-remove") == '"arrow_forward"'
+    assert after(page, ".selector-add") == '"arrow_back" / ""'
+    assert after(page, ".selector-remove") == '"arrow_forward" / ""'
     page.locator("[data-box-open]").first.click()
 
     def left_of(name):
@@ -191,8 +246,8 @@ def test_the_transfer_widget_and_the_calendar_run_the_way_the_page_reads(open_pa
     assert days[0] > days[1], "the week starts with Saturday on the right"
 
     phone = open_panel("/admin/orders/discountcode/add/", 390)
-    assert after(phone, ".selector-add") == '"arrow_downward"'
-    assert after(phone, ".selector-remove") == '"arrow_upward"'
+    assert after(phone, ".selector-add") == '"arrow_downward" / ""'
+    assert after(phone, ".selector-remove") == '"arrow_upward" / ""'
 
 
 def test_the_sidebar_is_resized_from_its_own_edge_in_rtl(open_panel):
@@ -465,6 +520,41 @@ def test_every_part_of_the_first_page_opens_what_it_says(open_panel, product, wi
     page.wait_for_url(f"**{address}")
 
 
+@pytest.mark.parametrize("width", [390, 1000, 1440, 1920])
+def test_every_line_of_work_has_its_action_in_one_column(open_panel, product, settings, width):
+    """The long line about a stopped program pushed its action onto a second line."""
+    # An order encrypts the details of its product, so the test brings its own key.
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
+    Product.objects.update(status=Product.Status.ACTIVE)
+    buyer = User.objects.create_user("buyer@example.test")
+    place_order(user=buyer, lines=[OrderLine(product.plans.get(), 1)])
+    page = open_panel("/admin/", width)
+    expect(page.locator(".work-line")).to_have_count(2)
+    actions = page.locator(".work-line").evaluate_all("""rows => rows.map(row => {
+        const box = part => row.querySelector(part).getBoundingClientRect();
+        const [text, action] = [box('.work-line__text'), box('.work-line__go')];
+        return [Math.round(action.right), Math.abs(action.top - text.top) < 12];
+    })""")
+    assert actions == [[actions[0][0], True]] * 2
+
+
+def test_the_side_menu_shows_the_page_it_is_on_above_its_fading_end(open_panel):
+    """On a low window the current page's row was cut through or out of sight."""
+    page = open_panel(reverse("admin:notifications_messaging_status"), 1440, 700)
+    menu = page.locator("#nav-sidebar-apps")
+    # The list moves a frame after it first has a height.
+    expect(menu).not_to_have_js_property("scrollTop", 0)
+    above, below, first = menu.evaluate("""list => {
+        const {top, bottom} = list.getBoundingClientRect();
+        const row = list.querySelector('a[aria-current="page"]').getBoundingClientRect();
+        const seen = [...list.querySelectorAll('h2, li')]
+            .map(part => part.getBoundingClientRect()).find(box => box.bottom > top + 1);
+        return [row.top - top, bottom - row.bottom, seen.top - top];
+    }""")
+    assert above >= 0 and below >= 32 and abs(first) <= 1
+
+
 def test_the_phone_menu_holds_the_page_and_gives_it_back(open_panel):
     """The open menu had nothing under it: a press beside it reached the button below, Escape
     did nothing, and Tab went on through the page nobody could see."""
@@ -564,17 +654,6 @@ def test_a_select_has_one_arrow_at_its_end(open_panel, product):
     assert looks[0][1] == "12px"
 
 
-def test_a_page_with_its_own_way_back_has_no_second_arrow(open_panel, product):
-    arrow = ".panel-topbar-back"
-    page = open_panel(f"/admin/catalog/product/{product.pk}/change/")
-    expect(page.locator(arrow)).to_be_visible()
-    opened = open_panel(
-        f"/admin/catalog/product/{product.pk}/change/?return_to=/admin/catalog/plan/"
-    )
-    expect(opened.locator(".panel-way-back a")).to_have_text("بازگشت به پلن‌ها")
-    expect(opened.locator(arrow)).to_be_hidden()
-
-
 @pytest.mark.parametrize("width", [390, 1440])
 def test_every_page_can_be_read_with_no_script(browser, live_server, client, product, width):
     """Unfold hides the whole page until its script runs; most pages stayed blank without it."""
@@ -664,6 +743,24 @@ def test_enter_in_the_search_opens_the_first_result(open_panel, product):
     )
     search.press("Enter")
     page.wait_for_url(f"**{wanted}")
+
+
+def test_a_search_that_finds_nothing_says_what_to_type_and_enter_does_nothing(open_panel):
+    """Enter went to the row that says so, which has no link, and threw an error."""
+    page = open_panel("/admin/")
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.keyboard.press("Control+k")
+    search = page.locator("#search-input-command")
+    search.fill("zzzzنیست")
+    answer = page.locator("#command-results-list")
+    expect(answer).to_contain_text("شماره‌ی سفارش")
+    search.press("Enter")
+    search.press("ArrowDown")
+    search.press("Enter")
+    # Alpine throws what went wrong in a handler a moment after it.
+    page.wait_for_timeout(100)
+    assert page.url.endswith("/admin/") and not errors, errors
 
 
 def test_a_window_that_narrows_leaves_the_focus_where_the_operator_types(open_panel):

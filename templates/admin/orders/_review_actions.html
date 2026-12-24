@@ -9,7 +9,7 @@
     <form method="post" action="{% url 'admin:orders_review_moderate' review.pk %}">
       {% csrf_token %}{% include "admin/orders/_back.html" %}
       <input type="hidden" name="expected_status" value="{{ review.status }}">
-      <label for="review-hide-reason-{{ review.pk }}">{% translate "دلیل پنهان کردن نظر" %}</label>
+      <label for="review-hide-reason-{{ review.pk }}">{% translate "دلیل" %}</label>
       <select id="review-hide-reason-{{ review.pk }}" name="reason" required>
         <option value="">{% translate "انتخاب دلیل" %}</option>
         {% for value, label in hide_reasons %}<option value="{{ value }}">{{ label }}</option>{% endfor %}

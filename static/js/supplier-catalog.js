@@ -134,22 +134,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const rateBox = document.querySelector('details[data-supply-rate]');
   if (rateBox && rateInput) {
     const floats = window.matchMedia('(min-width: 768px)');
+    const rates = [...rateBox.querySelectorAll('input[type="text"]')];
     const closeIfUntouched = () => {
-      if (
-        rateBox.open &&
-        floats.matches &&
-        rateInput.value === rateInput.defaultValue &&
-        !rateInput.hasAttribute('aria-invalid')
-      ) {
-        rateBox.open = false;
-      }
+      const untouched = rates.every(
+        (input) => input.value === input.defaultValue && !input.hasAttribute('aria-invalid'),
+      );
+      if (rateBox.open && floats.matches && untouched) rateBox.open = false;
     };
     rateBox.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !rateBox.open) return;
       event.preventDefault();
-      if (rateInput.value !== rateInput.defaultValue) {
-        rateInput.value = rateInput.defaultValue;
-        rateInput.dispatchEvent(new Event('input', { bubbles: true }));
+      for (const input of rates) {
+        if (input.value === input.defaultValue) continue;
+        input.value = input.defaultValue;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
       }
       rateBox.open = false;
       rateBox.querySelector('summary').focus();
@@ -224,8 +222,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (field.closest('[data-offer-filters], [data-dir-form]') || field.type === 'hidden') {
         return false;
       }
-      if (!field.getClientRects().length) return false;
+      // The panel's file box hides the browser's own control, so it is asked before the check below.
       if (field.type === 'file') return field.files.length > 0;
+      if (!field.getClientRects().length) return false;
       if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
       if (field.tagName === 'SELECT') {
         const first = [...field.options].find((option) => option.defaultSelected);
@@ -235,17 +234,51 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
+  // How far a refresh of many suppliers is, in words and on the bar beside them. Until one list
+  // is being read, and while the program is off, the words are how many lists wait.
+  const showBatchProgress = (batch, banner, isOff = false) => {
+    if (!banner || !i18n.batchProgressPattern) return;
+    const done = Number(batch.done || 0);
+    const total = Number(batch.total || 0);
+    const waits = isOff || (done === 0 && Number(batch.running || 0) === 0);
+    const values = { count: total - done, done, total };
+    banner.hidden = false;
+    banner.dataset.tone = 'progress';
+    banner.textContent = (waits ? i18n.batchWaitingPattern : i18n.batchProgressPattern).replace(
+      /%\((\w+)\)s/g,
+      (_match, name) => formatPanelNumber(BigInt(values[name])),
+    );
+    const bar = document.querySelector('[data-supplier-progress]');
+    if (bar) {
+      bar.max = total || 1;
+      bar.value = done;
+    }
+  };
+
+  // The program that carries the refreshes out may be off. The page's notice says so, and goes
+  // by itself once the program is back; until then only the lists that wait are counted.
+  const OFF_INTERVAL_MS = 10000;
+  const updatesOffNotice = document.querySelector('[data-updates-off]');
+  const showUpdatesOff = (isOff, banner, batch) => {
+    if (updatesOffNotice) updatesOffNotice.hidden = !isOff;
+    if (!isOff || !banner) return;
+    if (batch && Number(batch.queued || 0) + Number(batch.running || 0) > 0) {
+      showBatchProgress(batch, banner, true);
+    } else {
+      banner.hidden = true;
+    }
+  };
+
   // The refresh is over. The page shows the new list by itself, unless that would take away
-  // what the operator is in the middle of: then the new list is one press away.
-  const showFreshList = (scope, banner) => {
+  // what the operator is in the middle of: then the new list is one press away. A page that is
+  // opened with a finished batch says what came of it.
+  const showFreshList = (scope, banner, batch) => {
     const show = () => {
       const url = new URL(window.location.href);
-      if (url.searchParams.has('batch')) {
-        url.searchParams.delete('batch');
-        window.location.replace(url.toString());
-      } else {
-        window.location.reload();
-      }
+      if (batch) url.searchParams.set('batch', batch.id);
+      else url.searchParams.delete('batch');
+      if (url.href === window.location.href) window.location.reload();
+      else window.location.replace(url.href);
     };
     const button = scope.querySelector('[data-supplier-show-fresh]');
     if (!button || !workInProgress(scope)) {
@@ -254,12 +287,29 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (banner) {
       banner.hidden = false;
-      banner.dataset.tone = 'done';
-      banner.textContent = i18n.refreshDoneMessage || '';
+      banner.dataset.tone = (batch && batch.tone) || 'done';
+      banner.textContent = (batch && batch.result) || i18n.refreshDoneMessage || '';
     }
     button.hidden = false;
     button.addEventListener('click', show, { once: true });
   };
+
+  // The result is said once, so the batch leaves the address. Nobody pressed anything for this
+  // page to load, so the result is read out too: a region that arrives with its text is silent,
+  // one whose text is put in again is not.
+  const opened = new URL(window.location.href);
+  if (opened.searchParams.has('batch') && !document.querySelector('[data-tracked-batch]')) {
+    opened.searchParams.delete('batch');
+    window.history.replaceState(null, '', opened.href);
+    const told = document.querySelector('[data-panel-messages]');
+    if (told) {
+      const region = document.createElement('div');
+      region.setAttribute('role', 'status');
+      told.replaceWith(region);
+      region.append(told);
+      window.setTimeout(() => told.replaceWith(told.cloneNode(true)), 500);
+    }
+  }
 
   // Click-to-select always works (including LAN HTTP); clipboard button activates only when available.
   const canCopy =
@@ -386,7 +436,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Bounded-cadence polling on non-directory pages (Offers / Supplier detail) while jobs run.
   const pollingRoot = document.querySelector(
-    '[data-supplier-active-jobs="true"][data-status-url]:not([data-supplier-directory])',
+    '[data-supplier-active-jobs][data-status-url]:not([data-supplier-directory])',
   );
   if (pollingRoot) {
     const statusUrl = pollingRoot.dataset.statusUrl;
@@ -403,10 +453,13 @@ document.addEventListener('DOMContentLoaded', () => {
     let activeController = null;
     let stopped = false;
     let inFlight = false;
+    // A page that only waits for the program to come back has no list to bring up to date.
+    let awaitsList = pollingRoot.dataset.supplierActiveJobs === 'true';
     let errors = 0;
     let unchangedPolls = 0;
     let lastProgressKey = '';
     let lastBannerText = jobBanner ? jobBanner.textContent.trim() : '';
+    let bannerWasHidden = false;
 
     const scheduleNext = (delayMs) => {
       if (stopped) return;
@@ -414,14 +467,14 @@ document.addEventListener('DOMContentLoaded', () => {
       pollTimer = window.setTimeout(pollOnce, delayMs);
     };
 
-    const finishTracking = () => {
+    const finishTracking = (batch) => {
       stopped = true;
       if (pollTimer !== null) window.clearTimeout(pollTimer);
       if (activeController) {
         activeController.abort();
         activeController = null;
       }
-      showFreshList(pollingRoot, jobBanner);
+      showFreshList(pollingRoot, jobBanner, batch);
     };
 
     const handlePollError = () => {
@@ -430,6 +483,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (pollTimer !== null) window.clearTimeout(pollTimer);
         pollTimer = null;
         if (jobBanner) {
+          // Hidden while nothing runs, but the button beside it needs its reason.
+          bannerWasHidden = jobBanner.hidden;
+          jobBanner.hidden = false;
           jobBanner.dataset.tone = 'attention';
           if (i18n.pollErrorText) jobBanner.textContent = i18n.pollErrorText;
         }
@@ -474,14 +530,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const updateBatchBanner = (batch) => {
-      if (jobBanner && batch && i18n.batchProgressPattern) {
-        const doneNum = formatPanelNumber(BigInt(batch.done || 0));
-        const totalNum = formatPanelNumber(BigInt(batch.total || 0));
-        lastBannerText = i18n.batchProgressPattern
-          .replace('%(done)s', doneNum)
-          .replace('%(total)s', totalNum);
-        jobBanner.textContent = lastBannerText;
-      }
+      if (!jobBanner || !batch) return;
+      showBatchProgress(batch, jobBanner);
+      lastBannerText = jobBanner.textContent;
     };
 
     const pollOnce = async () => {
@@ -495,7 +546,30 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         errors = 0;
         if (retryBtn) retryBtn.hidden = true;
-        if (jobBanner) jobBanner.dataset.tone = 'progress';
+        const isOff = Boolean(data && data.updates_off);
+        showUpdatesOff(isOff, jobBanner, trackedSupplier ? null : data && data.batch);
+        const list = data && Array.isArray(data.suppliers) ? data.suppliers : [];
+        const own = list.find((entry) => entry && entry.key === trackedSupplier);
+        const ownStatus = own && own.job ? own.job.status : '';
+        // A supplier's own page waits for that supplier alone.
+        const isWaiting = trackedSupplier
+          ? ownStatus === 'queued' || ownStatus === 'running'
+          : Number((data && data.active_count) || 0) > 0;
+        if (isOff) {
+          awaitsList = awaitsList || isWaiting;
+          inFlight = false;
+          scheduleNext(OFF_INTERVAL_MS);
+          return;
+        }
+        if (!awaitsList) {
+          inFlight = false;
+          stopped = true;
+          return;
+        }
+        if (jobBanner) {
+          jobBanner.dataset.tone = 'progress';
+          jobBanner.hidden = false;
+        }
 
         let isTerminal = false;
         let progressKey = '';
@@ -510,27 +584,24 @@ document.addEventListener('DOMContentLoaded', () => {
             isTerminal = remaining === 0;
           }
         } else if (trackedSupplier) {
-          const list = data && Array.isArray(data.suppliers) ? data.suppliers : [];
-          const sup = list.find((entry) => entry && entry.key === trackedSupplier);
-          const status = sup && sup.job ? sup.job.status : '';
           const jobLabel =
-            sup && sup.job && typeof sup.job.label === 'string' ? sup.job.label.trim() : '';
-          if (jobBanner && jobLabel && (status === 'queued' || status === 'running')) {
+            own && own.job && typeof own.job.label === 'string' ? own.job.label.trim() : '';
+          if (jobBanner && jobLabel && isWaiting) {
             lastBannerText = jobLabel;
             jobBanner.textContent = lastBannerText;
           }
-          progressKey = `${status}:${jobLabel}`;
-          isTerminal = status !== 'queued' && status !== 'running';
+          progressKey = `${ownStatus}:${jobLabel}`;
+          isTerminal = !isWaiting;
         } else {
           if (data && data.batch) updateBatchBanner(data.batch);
           const activeCount = data ? Number(data.active_count || 0) : 0;
           progressKey = `${activeCount}/${data && data.batch ? data.batch.done : ''}`;
-          isTerminal = activeCount === 0;
+          isTerminal = !isWaiting;
         }
 
         inFlight = false;
         if (isTerminal) {
-          finishTracking();
+          finishTracking(trackedBatch ? data && data.batch : null);
           return;
         }
         if (progressKey !== lastProgressKey) {
@@ -554,6 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
         unchangedPolls = 0;
         retryBtn.hidden = true;
         if (jobBanner) {
+          jobBanner.hidden = bannerWasHidden;
           jobBanner.dataset.tone = 'progress';
           if (lastBannerText) jobBanner.textContent = lastBannerText;
         }
@@ -631,7 +703,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dirSearch = dirRoot.querySelector('[data-dir-search]');
     const dirSort = dirRoot.querySelector('[data-dir-sort]');
     const tableWrap = dirRoot.querySelector('[data-dir-table-wrap]');
-    const tbody = dirRoot.querySelector('[data-dir-tbody]');
+    const dirTable = dirRoot.querySelector('[data-dir-rows]');
     const dirCountNode = dirRoot.querySelector('[data-dir-results-count]');
     const dirEmptyNode = dirRoot.querySelector('[data-dir-empty]');
     const dirResetLink = dirRoot.querySelector('[data-dir-reset]');
@@ -743,11 +815,11 @@ document.addEventListener('DOMContentLoaded', () => {
         entry.el.hidden = !(okStatus && okSearch);
         if (!entry.el.hidden) shown += 1;
       }
-      if (sortChanged && tbody) {
+      if (sortChanged && dirTable) {
         const ordered = [...rowEntries].sort((a, b) => compareDirEntries(a, b, dirState.sort));
         const frag = document.createDocumentFragment();
         for (const entry of ordered) frag.appendChild(entry.el);
-        tbody.appendChild(frag);
+        dirTable.appendChild(frag);
       }
       lastAppliedDirSort = dirState.sort;
 
@@ -762,6 +834,8 @@ document.addEventListener('DOMContentLoaded', () => {
         dirCountNode.textContent = i18n.dirShowingPattern
           .replace('%(shown)s', formatPanelNumber(BigInt(shown)))
           .replace('%(total)s', formatPanelNumber(BigInt(dirTotal)));
+        // A tab already says how many it holds, so the line is read out but not drawn for one.
+        dirCountNode.classList.toggle('sr-only', !needle);
       }
       if (dirEmptyNode) dirEmptyNode.hidden = shown > 0;
       if (tableWrap) tableWrap.hidden = shown === 0;
@@ -824,6 +898,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const key = node.dataset.overviewCount;
         if (!key || overview[key] === undefined || overview[key] === null) continue;
         node.textContent = formatPanelNumber(BigInt(overview[key]));
+        node.closest('[data-dir-status]')?.toggleAttribute('data-empty', !Number(overview[key]));
       }
       const bulkForm = dirRoot.querySelector('[data-dir-bulk-retry-form]');
       if (bulkForm && overview.failed_connected_count !== undefined) {
@@ -923,17 +998,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const jobPill = entry.el.querySelector('[data-supplier-job-pill]');
         if (jobPill) {
-          if (isJobActive) {
-            jobPill.textContent = jobLabel;
-            jobPill.dataset.tone = 'progress';
-            jobPill.hidden = false;
-          } else if (feedbackTone === 'done' && jobStatus === 'succeeded') {
-            jobPill.textContent = jobLabel || i18n.retryDoneMessage || '';
-            jobPill.dataset.tone = 'done';
-            jobPill.hidden = false;
-          } else {
-            jobPill.hidden = true;
-          }
+          if (isJobActive) jobPill.textContent = jobLabel;
+          jobPill.hidden = !isJobActive;
         }
 
         const itemsCell = entry.el.querySelector('[data-supplier-items-cell]');
@@ -1019,6 +1085,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let pollTimer = null;
     let pollController = null;
     let pollInFlight = false;
+    let programIsOff = Boolean(updatesOffNotice && !updatesOffNotice.hidden);
     let pollErrors = 0;
     let unchangedPolls = 0;
     let lastProgressKey = '';
@@ -1105,9 +1172,9 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     };
 
-    const finishBatchTracking = () => {
+    const finishBatchTracking = (batch) => {
       stopDirPoll();
-      showFreshList(dirRoot, jobBanner);
+      showFreshList(dirRoot, jobBanner, batch);
     };
 
     const isStaleForTrackedJob = (supplierKey, sup) => {
@@ -1120,7 +1187,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const pollDirOnce = async () => {
       if (!statusUrl || pollInFlight) return;
-      if (!trackedBatch && trackedSuppliers.size === 0) {
+      if (!programIsOff && !trackedBatch && trackedSuppliers.size === 0) {
         stopDirPoll();
         return;
       }
@@ -1135,6 +1202,13 @@ document.addEventListener('DOMContentLoaded', () => {
           btn.hidden = true;
         }
         if (data && data.overview) updateOverviewCounts(data.overview);
+        programIsOff = Boolean(data && data.updates_off);
+        showUpdatesOff(programIsOff, jobBanner, data && data.batch);
+        if (programIsOff) {
+          pollInFlight = false;
+          scheduleDirPoll(OFF_INTERVAL_MS);
+          return;
+        }
 
         const byKey = new Map();
         for (const sup of data && Array.isArray(data.suppliers) ? data.suppliers : []) {
@@ -1144,13 +1218,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const progressParts = [];
         if (trackedBatch && data && data.batch) {
           const b = data.batch;
-          if (jobBanner && i18n.batchProgressPattern) {
-            jobBanner.hidden = false;
-            jobBanner.dataset.tone = 'progress';
-            jobBanner.textContent = i18n.batchProgressPattern
-              .replace('%(done)s', formatPanelNumber(BigInt(b.done || 0)))
-              .replace('%(total)s', formatPanelNumber(BigInt(b.total || 0)));
-          }
+          showBatchProgress(b, jobBanner);
           progressParts.push(`b:${b.done || 0}/${b.total || 0}/${b.running || 0}`);
           for (const sup of byKey.values()) {
             if (isStaleForTrackedJob(sup.key, sup)) continue;
@@ -1206,7 +1274,7 @@ document.addEventListener('DOMContentLoaded', () => {
         pollInFlight = false;
         if (hadBatch && !trackedBatch) {
           if (!hadTrackedSuppliers && trackedSuppliers.size === 0) {
-            finishBatchTracking();
+            finishBatchTracking(data && data.batch);
             return;
           }
           // Bulk batch finished while an individual retry was tracked: preserve in-place result/polling.
@@ -1269,7 +1337,7 @@ document.addEventListener('DOMContentLoaded', () => {
       rowPollBtn.addEventListener('click', resumeStatusPoll);
     }
 
-    if (trackedBatch || trackedSuppliers.size > 0) {
+    if (programIsOff || trackedBatch || trackedSuppliers.size > 0) {
       scheduleDirPoll(BASE_INTERVAL_MS);
     }
 

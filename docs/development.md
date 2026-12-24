@@ -23,11 +23,11 @@ uv sync
 npm ci && npm run css
 uv run python -m playwright install chromium
 uv run python manage.py migrate
-uv run python manage.py seed_catalog           # 12 sample products for development
+uv run python manage.py seed_catalog           # 12 sample products
 uv run python manage.py runserver              # http://127.0.0.1:8000
 ```
 
-Every command runs through `uv run`, which uses the project's `.venv` whatever `python` on the path points at; on Windows that is often a global interpreter without Django.
+Every command runs through `uv run`, which uses the project's `.venv`, not the path's `python`, often one without Django.
 
 ## Configuration and encryption keys
 
@@ -43,17 +43,20 @@ To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set t
 
 ## Running locally
 
+Each keeps its own terminal until Ctrl+C.
+
 | Process | Command | Notes |
 |---|---|---|
 | Web | `uv run python manage.py runserver` | Serves `http://127.0.0.1:8000`; requires Redis for sign-in and rate limits. |
-| Worker | `uv run python manage.py run_huey` | Run one consumer per database in a second terminal; stop with Ctrl+C. |
+| Worker | `uv run python manage.py run_huey` | Orders, messages, Telegram. One per database. |
+| Supplier worker | `uv run python manage.py run_supplier_huey` | Supplier refreshes. |
 | Redis (Windows WSL) | `wsl -d Ubuntu-24.04 -u root -e bash -lc 'service docker start && docker start premshop-redis'` | Container stops when WSL idles. |
 
-`/healthz` checks PostgreSQL and Redis connectivity and reports `GIT_COMMIT`. With `DEBUG=true`, `/dev/emails/` previews all templated emails and `/styleguide/` renders typography and bidirectional regression specimens (both 404 when `DEBUG=false`).
+`/healthz` checks PostgreSQL and Redis and reports `GIT_COMMIT`. With `DEBUG=true`, `/dev/emails/` previews all templated emails and `/styleguide/` renders typography and bidirectional regression specimens (both 404 when `DEBUG=false`).
 
 ## Sample data and commands
 
-`manage.py seed_catalog` idempotently seeds seven categories and 12 sample products (`--reset` wipes and recreates them; `--no-images` skips SVG marks; `--extended` adds 14 more only when `DEBUG` and `DEMO_CATALOG` are true on database `premshop_ui_review`). Local orders placed with real SMTP credentials send real emails — always test with your own address.
+`manage.py seed_catalog` idempotently seeds seven categories and 12 sample products (`--reset` wipes and recreates them; `--no-images` skips SVG marks; `--extended` adds 14 more only when `DEBUG` and `DEMO_CATALOG` are true on database `premshop_ui_review`). Local orders with real SMTP credentials send real emails: test with your own address.
 
 | Command | Purpose |
 |---|---|

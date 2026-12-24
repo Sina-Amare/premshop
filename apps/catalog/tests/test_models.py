@@ -551,7 +551,7 @@ def test_each_missing_fact_is_named(ready, field, problem):
 def test_publishing_needs_a_plan_on_sale(ready):
     ready.plans.update(is_available=False)
 
-    assert ready.publish_problems() == ["برای انتشار، حداقل یک پلن با وضعیت «موجود» لازم است."]
+    assert ready.publish_problems() == ["برای انتشار، حداقل یک پلن «در حال فروش» لازم است."]
 
 
 MARKERS = ["[تصمیم مالک، تصمیم ۴: چند روز]", "[وابسته به تصمیم ۸: …]", "[از تحویل آزمایشی: …]"]

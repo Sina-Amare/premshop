@@ -152,7 +152,9 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         expect(page.get_by_text("عددی بزرگ‌تر از صفر وارد کنید.", exact=True)).to_be_visible()
         # Named in the list of errors at the top, and at the field itself.
         products = page.locator(".errorlist").get_by_text(
-            "دست‌کم یک محصول انتخاب کنید.", exact=True
+            "محصول را در فهرست «محصولات قابل انتخاب» انتخاب کنید و «افزودن محصولات انتخاب‌شده»"
+            " را بزنید.",
+            exact=True,
         )
         expect(products).to_be_visible()
         text = page.locator("body").inner_text()
@@ -176,7 +178,7 @@ def test_discount_editor_errors_creation_and_read_only_usage(
         page.goto(live_server.url + reverse("admin:orders_discountcode_change", args=[code.pk]))
         expect(page.locator("#id_code")).to_have_value("SAVE")
         assert not page.locator('[name="used_count"]').count()
-        assert "خالی = نامحدود" in page.locator("body").inner_text()
+        assert "اگر خالی بماند، نامحدود است." in page.locator("body").inner_text()
         page.screenshot(path=str(tmp_path / f"discount-saved-{width}.png"), full_page=True)
     finally:
         context.close()

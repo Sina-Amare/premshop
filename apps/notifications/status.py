@@ -10,15 +10,19 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Count, Q, Sum
+from django.db.models import Case, Count, F, Q, QuerySet, Subquery, Sum, When
+from django.db.models.functions import Greatest
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.models import User
-from apps.core import quota_notices, sms_log
+from apps.catalog import supplier_feed
+from apps.core import email_log, quota_notices, sms_log, workers
 from apps.core import tasks as core_tasks
+from apps.core.formatting import panel_moment
 from apps.core.models import MailAttempt, MailCycleReading, SmsAttempt, SmsCreditReading
-from apps.notifications.models import Notification
+from apps.notifications.models import ConfirmationSweep, Notification
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 PERIODS: dict[str, tuple[Any, int]] = {
@@ -32,6 +36,11 @@ REFRESH_COOLDOWN_SECONDS = 60
 REFRESH_CACHE_PREFIX = "messaging-status:refresh"
 REFRESH_PENDING_PREFIX = "messaging-status:refresh-pending"
 REFRESH_PENDING_TTL = 180
+# The minute run sends what is due, so five minutes past its time a message is late.
+LATE_AFTER = timedelta(minutes=5)
+_EMAIL_OFF = _("ایمیل در حالت آزمایشی است و چیزی به مشتری نمی‌رسد.")
+_SMS_TEST = _("پیامک در حالت آزمایشی است و چیزی به گوشی مشتری نمی‌رسد.")
+_SMS_NO_KEY = _("کلید SMS.ir روی سرور ثبت نشده است و پیامکی فرستاده نمی‌شود.")
 logger = logging.getLogger(__name__)
 
 _MAIL_STATUS_TONES: dict[str, str] = {
@@ -65,35 +74,89 @@ def period_start(key: str, now: datetime) -> datetime:
     return today - timedelta(days=days - 1)
 
 
-def _email_health(quota: dict[str, Any]) -> tuple[str, Any]:
+def in_period(start: datetime) -> Q:
+    """The messages that were made, tried or sent since then: a count of the status page and the
+    list it opens are the same messages."""
+    return Q(created_at__gte=start) | Q(last_attempt_at__gte=start) | Q(sent_at__gte=start)
+
+
+def with_due_at(messages: QuerySet[Notification]) -> QuerySet[Notification]:
+    """`due_at`: when a waiting message is to go, an email not before the quota frees up. A message
+    that waits for nothing has none."""
+    wait = ConfirmationSweep.objects.filter(pk=1).values("quota_wait_until")[:1]
+    waiting = (Notification.Status.PENDING, Notification.Status.HELD)
+    return messages.annotate(
+        due_at=Case(
+            When(
+                status=Notification.Status.PENDING,
+                channel=Notification.Channel.EMAIL,
+                then=Greatest("next_attempt_at", Subquery(wait)),
+            ),
+            When(status__in=waiting, then=F("next_attempt_at")),
+        )
+    )
+
+
+def background_section(user: User, now: datetime) -> dict[str, Any]:
+    """The programs that must stay on beside the site: what each does, whether it is on, and
+    how to start one that is off."""
+    programs: list[dict[str, Any]] = [
+        {
+            "key": workers.ORDERS,
+            "name": _("سفارش‌ها و پیام‌ها"),
+            "work": _("پیام‌های سفارش، لغو سفارش‌های پرداخت‌نشده، کد ورود در تلگرام"),
+            "command": "uv run python manage.py run_huey",
+            "service": "worker",
+        }
+    ]
+    # The supply pages are the owner's, and a shop without a connection reads no list.
+    if user.is_superuser and supplier_feed.list_configured_keys():
+        programs.append(
+            {
+                "key": workers.SUPPLIERS,
+                "name": _("تأمین‌کننده‌ها"),
+                "work": _("قیمت و موجودی پیشنهادها، بررسی خودکار پلن‌ها"),
+                "command": "uv run python manage.py run_supplier_huey",
+                "service": "supplier-worker",
+            }
+        )
+    rows = [{**program, "state": workers.state(program["key"], at=now)} for program in programs]
+    return {
+        "programs": rows,
+        "any_off": any(row["state"].is_off for row in rows),
+        # Neither on nor off: their traces could not be read.
+        "unknown": any(row["state"].is_unknown for row in rows),
+    }
+
+
+def _email_health(quota: dict[str, Any], off: bool) -> tuple[str, Any]:
     if quota.get("unavailable"):
         return "problem", _("در دسترس نیست")
+    if off:
+        return "closed", _("خاموش")
     if quota.get("exhausted") or quota.get("provider_full"):
         return "problem", _("سهمیه پر است")
-    if quota.get("provider_error"):
-        return "problem", _("نیاز به رسیدگی")
-    if quota.get("reserve"):
+    # Security mail leaves with the request that asks for it, order mail only with the program.
+    if quota.get("reserve") or workers.is_off(workers.ORDERS):
         return "attention", _("فقط ایمیل‌های امنیتی")
     if quota.get("warning"):
-        return "attention", _("نزدیک به سقف")
+        return "attention", _("سهمیه کم مانده")
     return "done", _("عادی")
 
 
-def _sms_health(quota: dict[str, Any]) -> tuple[str, Any]:
+def _sms_health(quota: dict[str, Any], off: bool) -> tuple[str, Any]:
     if quota.get("unavailable"):
         return "problem", _("در دسترس نیست")
+    if off:
+        return "closed", _("خاموش")
     if quota.get("daily_exhausted"):
-        return "problem", _("سقف روزانه پر است")
+        return "problem", _("سهمیه پر است")
     if quota.get("provider_error") == "empty":
         return "problem", _("اعتبار تمام شده")
-    if quota.get("provider_error"):
-        return "problem", _("نیاز به رسیدگی")
     if quota.get("low_credit"):
         return "attention", _("اعتبار کم")
     if quota.get("daily_warning"):
         return "attention", _("مصرف روزانه بالا")
-    if quota.get("report_error"):
-        return "attention", _("گزارش تحویل به‌روز نیست")
     return "done", _("عادی")
 
 
@@ -133,107 +196,92 @@ def _is_waiting(
     return latest_id is not None and latest_id <= after_id
 
 
-def _email_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
+def _reading(
+    quota: dict[str, Any],
+    lines: list[quota_notices.QuotaLine],
+    *,
+    waiting: bool,
+    never: str,
+    old: str,
+    usual: str,
+) -> dict[str, Any] | None:
+    """The one line about a provider's own counts: when they were last read, or what is wrong with
+    them. They stop no message, so the line says that too, unless sending has stopped by itself."""
     if not quota.get("provider_enabled"):
-        return []
+        return None
+    read_at = quota.get("provider_read_at")
+    doubts = [line.text for line in lines if line.about_reading]
+    if quota.get("provider_error") == "stale":
+        when = f"\u2068{panel_moment(read_at)}\u2069" if read_at else ""
+        doubts[:1] = [old % {"when": when} if when else never]
+    if doubts and usual and not any(line.stops_sending for line in lines):
+        doubts.append(usual)
+    return {"doubt": " ".join(doubts), "read_at": read_at, "waiting": waiting}
+
+
+def _email_waits() -> bool:
     latest = (
         MailCycleReading.objects.order_by("-started_at", "-id").values("id", "started_at").first()
     )
-    waiting = _is_waiting(
+    return _is_waiting(
         _pending_request("email"),
         latest["started_at"] if latest else None,
         latest["id"] if latest else None,
     )
-    error = quota.get("provider_error", "")
-    if waiting:
-        tone, state = "progress", _("در انتظار به‌روزرسانی")
-    elif error == "failed":
-        tone, state = "problem", _("ناموفق")
-    elif error == "stale":
-        tone, state = "problem", _("به‌روز نیست")
-    elif error in ("gap", "cycle"):
-        tone, state = "problem", _("نیاز به رسیدگی")
-    elif quota.get("provider_read_at") is None:
-        tone, state = "progress", _("در انتظار نخستین گزارش")
-    else:
-        tone, state = "done", _("به‌روز")
-    return [
-        {"key": "smtp2go", "label": _("سهمیه‌ی ماهانه‌ی SMTP2GO"), "tone": tone, "state": state}
-    ]
 
 
-def _sms_readings(quota: dict[str, Any]) -> list[dict[str, Any]]:
+def _sms_reports(quota: dict[str, Any], waiting: bool) -> list[dict[str, Any]]:
+    """How each of the three reports SMS.ir gives was last read, when they differ: one state for
+    all of them is what the line about the reading has said."""
     if not quota.get("provider_enabled"):
         return []
-    waiting = _is_waiting(
-        _pending_request("sms"),
-        quota.get("last_reading_started_at"),
-        quota.get("last_reading_id"),
-    )
+    fresh, old, failed = _("به‌روز"), _("به‌روز نیست"), _("ناموفق")
+    asked, first = _("در انتظار به‌روزرسانی"), _("در انتظار نخستین گزارش")
+    never_read = quota.get("provider_read_at") is None
     provider_error = quota.get("provider_error", "")
 
     if waiting:
-        credit_tone, credit_state = "progress", _("در انتظار به‌روزرسانی")
+        credit = asked
     elif provider_error == "failed":
-        credit_tone, credit_state = "problem", _("ناموفق")
-    elif provider_error == "stale":
-        credit_tone, credit_state = "problem", _("به‌روز نیست")
-    elif provider_error == "empty":
-        credit_tone, credit_state = "problem", _("اعتبار تمام شده")
-    elif quota.get("provider_read_at") is None:
-        credit_tone, credit_state = "progress", _("در انتظار نخستین گزارش")
+        credit = failed
+    elif never_read:
+        credit = first
     else:
-        credit_tone, credit_state = "done", _("به‌روز")
+        credit = old if provider_error == "stale" else fresh
 
     if waiting:
-        live_tone, live_state = "progress", _("در انتظار به‌روزرسانی")
+        live = asked
     elif quota.get("live_outcome") == SmsCreditReading.Outcome.FAILED:
-        live_tone, live_state = "problem", _("ناموفق")
+        live = failed
     elif quota.get("live_synced_at") is None:
-        if quota.get("provider_read_at") is None:
-            live_tone, live_state = "progress", _("در انتظار نخستین گزارش")
-        else:
-            live_tone, live_state = "attention", _("به‌روز نیست")
-    elif quota.get("live_stale"):
-        live_tone, live_state = "attention", _("به‌روز نیست")
+        live = first if never_read else old
     else:
-        live_tone, live_state = "done", _("به‌روز")
+        live = old if quota.get("live_stale") else fresh
 
-    archive_outcome = quota.get("archive_outcome", "")
+    outcome = quota.get("archive_outcome", "")
     if quota.get("archive_in_progress"):
-        archive_tone, archive_state = "progress", _("در حال دریافت")
+        archive = _("در حال دریافت")
     elif (
         waiting and not quota.get("archive_in_cooldown") and not quota.get("archive_window_capped")
     ):
-        archive_tone, archive_state = "progress", _("در انتظار به‌روزرسانی")
-    elif archive_outcome == SmsCreditReading.ArchiveOutcome.FAILED:
-        if quota.get("archive_in_cooldown"):
-            archive_tone, archive_state = "problem", _("ناموفق (در انتظار نوبت بعدی)")
-        else:
-            archive_tone, archive_state = "problem", _("ناموفق")
-    elif archive_outcome == SmsCreditReading.ArchiveOutcome.PAUSED:
-        archive_tone, archive_state = "attention", _("در انتظار ادامه‌ی صفحه‌ها")
-    elif archive_outcome == SmsCreditReading.ArchiveOutcome.PARTIAL:
-        archive_tone, archive_state = "attention", _("ناقص (بیش از ۵۰۰۰ پیامک)")
+        archive = asked
+    elif outcome == SmsCreditReading.ArchiveOutcome.FAILED:
+        archive = _("ناموفق (در انتظار نوبت بعدی)") if quota.get("archive_in_cooldown") else failed
+    elif outcome == SmsCreditReading.ArchiveOutcome.PAUSED:
+        archive = _("در حال دریافت")
+    elif outcome == SmsCreditReading.ArchiveOutcome.PARTIAL:
+        archive = _("ناقص (بیش از ۵۰۰۰ پیامک)")
     elif quota.get("archive_synced_at") is None:
-        if quota.get("provider_read_at") is None:
-            archive_tone, archive_state = "progress", _("در انتظار نخستین گزارش")
-        else:
-            archive_tone, archive_state = "attention", _("به‌روز نیست")
-    elif quota.get("archive_stale"):
-        archive_tone, archive_state = "attention", _("به‌روز نیست")
+        archive = first if never_read else old
     else:
-        archive_tone, archive_state = "done", _("به‌روز")
+        archive = old if quota.get("archive_stale") else fresh
 
+    if credit == live == archive:
+        return []
     return [
-        {"key": "credit", "label": _("اعتبار SMS.ir"), "tone": credit_tone, "state": credit_state},
-        {"key": "live", "label": _("گزارش تحویل امروز"), "tone": live_tone, "state": live_state},
-        {
-            "key": "archive",
-            "label": _("آرشیو ۳۰ روزه"),
-            "tone": archive_tone,
-            "state": archive_state,
-        },
+        {"key": "credit", "label": _("اعتبار"), "state": credit},
+        {"key": "live", "label": _("گزارش تحویل امروز"), "state": live},
+        {"key": "archive", "label": _("آرشیو ۳۰ روزه"), "state": archive},
     ]
 
 
@@ -276,13 +324,27 @@ def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         if isinstance(shop_monthly, int) and isinstance(monthly_limit, int)
         else None
     )
-    health_tone, health_label = _email_health(quota)
+    off = "" if email_log.reaches_customers() else _EMAIL_OFF
+    health_tone, health_label = _email_health(quota, bool(off))
+    lines = quota_notices.mail_lines(quota)
     return {
         "quota": quota,
+        "off": off,
         "health_tone": health_tone,
         "health_label": health_label,
-        "lines": quota_notices.mail_lines(quota),
-        "readings": _email_readings(quota),
+        "lines": [line for line in lines if not line.about_reading],
+        "reading": _reading(
+            quota,
+            lines,
+            waiting=_email_waits(),
+            never=gettext("هنوز شمارش SMTP2GO خوانده نشده است."),
+            old=gettext("آخرین شمارش SMTP2GO مربوط به %(when)s است."),
+            usual=(
+                ""
+                if off or workers.is_off(workers.ORDERS)
+                else gettext("ایمیل‌ها مثل همیشه فرستاده می‌شود.")
+            ),
+        ),
         "provider_remaining": provider_remaining,
         "shop_monthly_remaining": shop_monthly_remaining,
         "daily_near": _near(quota.get("daily"), quota.get("daily_limit")),
@@ -348,13 +410,31 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         ]
     ]
     mode_labels = dict(SmsAttempt.Mode.choices)
-    health_tone, health_label = _sms_health(quota)
+    off: Any = ""
+    if not sms_log.provider_enabled():
+        off = _SMS_TEST if settings.SMS_BACKEND == "fake" else _SMS_NO_KEY
+    health_tone, health_label = _sms_health(quota, bool(off))
+    lines = quota_notices.sms_lines(quota)
+    waiting = _is_waiting(
+        _pending_request("sms"),
+        quota.get("last_reading_started_at"),
+        quota.get("last_reading_id"),
+    )
     return {
         "quota": quota,
+        "off": off,
         "health_tone": health_tone,
         "health_label": health_label,
-        "lines": quota_notices.sms_lines(quota),
-        "readings": _sms_readings(quota),
+        "lines": [line for line in lines if not line.about_reading],
+        "reading": _reading(
+            quota,
+            lines,
+            waiting=waiting,
+            never=gettext("هنوز وضعیت SMS.ir خوانده نشده است."),
+            old=gettext("آخرین وضعیت SMS.ir مربوط به %(when)s است."),
+            usual=gettext("پیامک‌ها مثل همیشه فرستاده می‌شود."),
+        ),
+        "reports": _sms_reports(quota, waiting),
         "login_mode_label": mode_labels.get(quota.get("login_mode", ""), _("نامشخص")),
         "delivery_mode_label": mode_labels.get(quota.get("delivery_mode", ""), _("نامشخص")),
         "period_counts": counts,
@@ -362,42 +442,54 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def notifications_section(start: datetime) -> dict[str, Any]:
-    counts = Notification.objects.aggregate(
-        telegram_sent=Count(
+def notifications_section(period: str, start: datetime, now: datetime) -> dict[str, Any]:
+    """How many order messages went out, wait or failed, each with the list it counts."""
+    recent = in_period(start)
+    sent = recent & Q(status=Notification.Status.SENT)
+    counts = with_due_at(Notification.objects.all()).aggregate(
+        telegram_sent=Count("id", filter=sent & Q(channel=Notification.Channel.TELEGRAM)),
+        email_sent=Count("id", filter=sent & Q(channel=Notification.Channel.EMAIL)),
+        failed=Count("id", filter=recent & Q(status=Notification.Status.FAILED)),
+        # What waits now, however long ago it was made.
+        pending=Count("id", filter=Q(status=Notification.Status.PENDING)),
+        held=Count("id", filter=Q(status=Notification.Status.HELD)),
+        late=Count(
             "id",
-            filter=Q(
-                channel=Notification.Channel.TELEGRAM,
-                status=Notification.Status.SENT,
-                sent_at__gte=start,
-            ),
-        ),
-        email_sent=Count(
-            "id",
-            filter=Q(
-                channel=Notification.Channel.EMAIL,
-                status=Notification.Status.SENT,
-                sent_at__gte=start,
-            ),
-        ),
-        pending=Count(
-            "id",
-            filter=Q(status__in=[Notification.Status.PENDING, Notification.Status.HELD]),
-        ),
-        failed=Count(
-            "id",
-            filter=Q(status=Notification.Status.FAILED)
-            & (
-                Q(last_attempt_at__gte=start)
-                | Q(last_attempt_at__isnull=True, created_at__gte=start)
-            ),
-        ),
-        skipped=Count(
-            "id",
-            filter=Q(status=Notification.Status.SKIPPED, created_at__gte=start),
+            filter=Q(status=Notification.Status.PENDING, due_at__lt=now - LATE_AFTER),
         ),
     )
-    return {"counts": counts}
+    rows: list[dict[str, Any]] = [
+        {
+            "label": _("ارسال‌شده در تلگرام"),
+            "count": counts["telegram_sent"],
+            "query": f"status__exact=sent&channel__exact=telegram&period={period}",
+        },
+        {
+            "label": _("ارسال‌شده با ایمیل"),
+            "count": counts["email_sent"],
+            "query": f"status__exact=sent&channel__exact=email&period={period}",
+        },
+        {
+            "label": _("در انتظار ارسال"),
+            "count": counts["pending"],
+            "query": "status__exact=pending",
+            "late": counts["late"],
+        },
+        {
+            "label": _("ناموفق"),
+            "count": counts["failed"],
+            "query": f"status__exact=failed&period={period}",
+            "tone": "problem" if counts["failed"] else "",
+        },
+    ]
+    if counts["held"]:
+        held = {
+            "label": Notification.Status.HELD.label,
+            "count": counts["held"],
+            "query": "status__exact=held",
+        }
+        rows.insert(3, held)
+    return {"counts": counts, "rows": rows}
 
 
 def refresh_providers(user: User) -> dict[str, list[str]]:

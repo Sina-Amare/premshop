@@ -5,6 +5,7 @@
     <form method="post" action="{% url 'admin:catalog_product_supplier_watch_link_create' %}" data-supply-post>
       {% csrf_token %}
       <input type="hidden" name="supplier_item_id" value="{{ offer_id }}">
+      <input type="hidden" name="offer_name" value="{{ offer_name }}">
       <input type="hidden" name="plan_id" value="{{ plan.pk }}">
       <input type="hidden" name="plan_mode" value="{{ plan.pk }}">
       <input type="hidden" name="offer_page" value="1">
@@ -21,6 +22,6 @@
   {% elif not action.is_listed %}
     <span class="offer__minor">{% translate "دیگر در فهرست نیست" %}</span>
   {% else %}
-    <a href="{{ action.url }}" class="supplier-btn supplier-btn--secondary offer__connect" data-offer-open aria-controls="offer-{{ offer_id }}-panel">{% translate "اتصال به پلن" %}<span class="sr-only">: {{ offer_name }}</span> <span class="material-symbols-outlined offer__toggle" aria-hidden="true">expand_more</span></a>
+    <a href="{{ action.url }}" class="supplier-btn supplier-btn--secondary offer__connect" data-offer-open aria-controls="offer-{{ offer_id }}-panel">{% translate "اتصال به پلن" %}<span class="sr-only">: {{ offer_name }}</span><span class="material-symbols-outlined offer__toggle" aria-hidden="true">expand_more</span></a>
   {% endif %}
 </div>

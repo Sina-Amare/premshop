@@ -23,7 +23,7 @@ from apps.catalog.models import Plan, SupplierItem, SupplierSnapshot
 from apps.core import formatting
 from apps.core.models import MailAttempt, SmsAttempt
 from apps.orders import holiday
-from apps.orders.models import DiscountCode, Review
+from apps.orders.models import DiscountCode, Holiday, Review
 from apps.orders.services import OrderLine
 from apps.orders.tests.conftest import buyer as buyer
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
@@ -73,6 +73,7 @@ def shop(client, buyer, plan, operator) -> SimpleNamespace:
     # the items it held, and those are stored text.
     over = holiday.start(actor=operator, expected_latest=None)
     holiday.end(actor=operator, expected_open=over.pk)
+    Holiday.objects.filter(pk=over.pk).update(started_at=now - timedelta(hours=26))
 
     def put_on_sale():
         # The order helpers save their stale copy of the plan, so the offer is set again last.
@@ -283,11 +284,11 @@ def test_the_english_panel_writes_the_same_figures_in_latin_digits(client, shop)
     assert "240,000 toman" in body, "two plans at the offer price, less a fifth"
     assert re.search(r"\b\d{1,2} (Azar|Dey|Bahman|Esfand|Aban) 14\d\d, \d\d:\d\d", body)
     codes = shown(client, reverse("admin:orders_discountcode_changelist"), "en")
-    assert "20 Percent" in codes and re.search(r">\s*1 \w+ 200 \w+\s*<", codes)
+    assert "20 percent" in codes and re.search(r">\s*1 \w+ 200 \w+\s*<", codes)
     plans = shown(client, reverse("admin:catalog_plan_changelist"), "en")
     assert re.search(r"\b\d+ d \d+ h\b", plans), "the offer's time left, days and hours"
     holiday_page = shown(client, reverse("admin:orders_order_holiday"), "en")
-    assert re.search(r"\d\d:\d\d:\d\d", holiday_page), "the length of the holiday that ended"
+    assert re.search(r"\b1 d 2 h\b", holiday_page), "the length of the holiday that ended"
     supplier_dir = shown(client, reverse("admin:catalog_product_supplier"), "en")
     assert "Supplier directory" in supplier_dir
     supplier_page = shown(
@@ -371,6 +372,19 @@ def test_the_shared_helpers_stay_persian_whatever_the_panel_language():
         assert formatting.format_clock(3725) == "۰۱:۰۲:۰۵"
         assert formatting.format_offer_clock(86400 + 3725) == "۱ روز و ۰۱:۰۲:۰۵"
         assert formatting.to_persian_digits(120) == "۱۲۰"
+
+
+def test_a_text_in_the_other_language_gets_a_direction_of_its_own():
+    """An English review ended with its full stop in front, and so did a Persian one in English."""
+    from apps.core.templatetags.fa import text_direction
+
+    # A Persian text that opens with a Latin name is still a Persian text.
+    english, persian = "Great service.", "ChatGPT Plus خوب کار کرد."
+    with translation.override("fa"):
+        assert (text_direction(english), text_direction(persian)) == (' dir="ltr"', "")
+        assert text_direction("۵ / 5") == ""
+    with translation.override("en"):
+        assert (text_direction(english), text_direction(persian)) == ("", ' dir="rtl"')
 
 
 def test_a_date_beside_english_words_is_isolated_left_to_right_and_beside_persian_right_to_left():

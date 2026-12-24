@@ -15,28 +15,30 @@ from dataclasses import replace
 from typing import Any
 
 from apps.catalog.supplier_adapters.base import (
-    MAX_ITEMS_PER_SUPPLIER,
     MAX_PAGES,
     MAX_RESPONSE_BYTES,
     MAX_TOTAL_FEED_BYTES,
     AdapterCatalogResult,
+    CatalogItems,
     FetchCallable,
     NormalizedSupplierItem,
     SupplierAdapterError,
     SupplierConnection,
+    UnreadableItem,
     WalletBalanceResult,
     assert_no_secret_echo,
     collect_metadata_nodes,
     decode_json_strict,
     effective_secrets,
+    entry_list,
     extract_opt_bool,
     extract_opt_cursor,
     extract_opt_int,
     fetch_checked,
+    no_list,
+    read_id,
     reject_incomplete_child_list,
     reject_unexpected_pagination,
-    validate_safe_text,
-    verify_items_json_safe,
 )
 from apps.catalog.supplier_adapters.structured_items import (
     clean_markup_text,
@@ -50,12 +52,9 @@ _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 def _safe_parent_segment(raw: Any) -> str:
-    if isinstance(raw, bool) or raw is None:
-        raise SupplierAdapterError("invalid_payload")
-    seg = str(raw) if isinstance(raw, int) else (raw.strip() if isinstance(raw, str) else "")
-    if not seg or seg in (".", "..") or not _SAFE_SEGMENT_RE.fullmatch(seg):
-        raise SupplierAdapterError("invalid_payload")
-    return validate_safe_text(seg)
+    """The id as one safe part of an address, or nothing."""
+    seg = read_id(raw)
+    return "" if seg in (".", "..") or not _SAFE_SEGMENT_RE.fullmatch(seg) else seg
 
 
 def _parse_static_limit(base_query: dict[str, str | int]) -> int | None:
@@ -72,20 +71,18 @@ def _parse_static_limit(base_query: dict[str, str | int]) -> int | None:
 
 def _extract_parent_page(envelope: Any) -> tuple[list[Any], tuple[dict[str, Any], ...]]:
     if not isinstance(envelope, dict):
-        raise SupplierAdapterError("invalid_payload")
+        raise no_list()
     outer_nodes = collect_metadata_nodes(envelope)
-    for key in ("data", "items", "products"):
-        if key in envelope:
-            raw = envelope[key]
-            if isinstance(raw, list):
-                return raw, outer_nodes
-            if key == "data" and isinstance(raw, dict):
-                inner_nodes = collect_metadata_nodes(raw)
-                for inner_key in ("data", "items", "products"):
-                    if inner_key in raw and isinstance(raw[inner_key], list):
-                        return raw[inner_key], (*outer_nodes, *inner_nodes)
-            raise SupplierAdapterError("invalid_payload")
-    raise SupplierAdapterError("invalid_payload")
+    keys = ("data", "items", "products")
+    key = next((key for key in keys if key in envelope), "")
+    raw = envelope.get(key)
+    if (entries := entry_list(raw)) is not None:
+        return entries, outer_nodes
+    if key == "data" and isinstance(raw, dict):
+        for inner_key in keys:
+            if (entries := entry_list(raw.get(inner_key))) is not None:
+                return entries, (*outer_nodes, *collect_metadata_nodes(raw))
+    raise no_list()
 
 
 class ParentDetailV1Adapter:
@@ -102,12 +99,13 @@ class ParentDetailV1Adapter:
     ) -> AdapterCatalogResult:
         if conn.catalog_mode not in {"full", "in_stock_only"}:
             raise SupplierAdapterError("invalid_config")
-        catalog_mode = conn.catalog_mode
         secrets = effective_secrets(conn, all_secrets)
         base_query = conn.static_query_dict
 
         parents: list[tuple[str, str]] = []
-        seen_parents: set[str] = set()
+        catalog = CatalogItems()
+        page_of_parent: dict[str, int] = {}
+        rows_seen = 0
         expected_total: int | None = None
         expected_total_pages: int | None = None
         static_limit = _parse_static_limit(base_query)
@@ -118,13 +116,13 @@ class ParentDetailV1Adapter:
         while True:
             pages_fetched += 1
             if pages_fetched > MAX_PAGES:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             req_query: dict[str, str | int] = dict(base_query)
             if pages_fetched > 1 or "offset" in req_query:
                 req_query["offset"] = offset
             remaining_list_bytes = MAX_TOTAL_FEED_BYTES - total_bytes
             if remaining_list_bytes <= 0:
-                raise SupplierAdapterError("invalid_payload")
+                raise SupplierAdapterError("invalid_payload", detail="too_large")
             body = fetch_checked(
                 conn,
                 fetcher=fetcher,
@@ -135,7 +133,7 @@ class ParentDetailV1Adapter:
             )
             total_bytes += len(body)
             if total_bytes > MAX_TOTAL_FEED_BYTES:
-                raise SupplierAdapterError("invalid_payload")
+                raise SupplierAdapterError("invalid_payload", detail="too_large")
             envelope = decode_json_strict(body)
             assert_no_secret_echo(envelope, secrets)
 
@@ -143,7 +141,7 @@ class ParentDetailV1Adapter:
             has_more = extract_opt_bool(meta_nodes, "has_more", "hasMore", "has_next", "hasNext")
             _cursor_present, cursor_explicit_null, next_cursor = extract_opt_cursor(meta_nodes)
             if next_cursor:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             page_num = extract_opt_int(meta_nodes, "page", "current_page", "currentPage")
             next_page = extract_opt_int(meta_nodes, "next_page", "nextPage")
             total_pages = extract_opt_int(
@@ -156,23 +154,22 @@ class ParentDetailV1Adapter:
                 "total_count",
                 "totalCount",
                 "total_products",
-                max_value=MAX_DETAIL_PARENTS * 10,
             )
             resp_offset = extract_opt_int(meta_nodes, "offset")
-            page_limit = extract_opt_int(meta_nodes, "limit", max_value=1000)
+            page_limit = extract_opt_int(meta_nodes, "limit")
 
             if page_total is not None:
                 if expected_total is None:
                     expected_total = page_total
                 elif page_total != expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total > MAX_DETAIL_PARENTS:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="too_large")
             if total_pages is not None:
                 if expected_total_pages is None:
                     expected_total_pages = total_pages
                 elif total_pages != expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             if expected_total_pages == 0:
                 if (
@@ -183,25 +180,30 @@ class ParentDetailV1Adapter:
                     or (expected_total is not None and expected_total != 0)
                     or (page_num is not None and page_num not in (0, 1))
                 ):
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             else:
                 if page_num is not None and page_num != pages_fetched:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total_pages is not None and pages_fetched > expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
 
-            if resp_offset is not None and resp_offset != len(parents):
-                raise SupplierAdapterError("incomplete_feed")
+            if resp_offset is not None and resp_offset != rows_seen:
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if page_limit is not None and len(page_rows) > page_limit:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
+            rows_seen += len(page_rows)
+            repeats = catalog.repeats
             for row in page_rows:
-                if not isinstance(row, dict):
-                    raise SupplierAdapterError("invalid_payload")
-                pid = _safe_parent_segment(row.get("id"))
-                if pid in seen_parents:
-                    raise SupplierAdapterError("incomplete_feed")
-                seen_parents.add(pid)
+                pid = _safe_parent_segment(row.get("id")) if isinstance(row, dict) else ""
+                if not pid:
+                    catalog.add(UnreadableItem("id", is_group=True))
+                    continue
+                if pid in page_of_parent:
+                    if page_of_parent[pid] != pages_fetched:
+                        catalog.note_repeat()
+                    continue
+                page_of_parent[pid] = pages_fetched
                 raw_title = row.get("title") or row.get("name") or ""
                 title = (
                     clean_markup_text(raw_title, single_line=True)[:120]
@@ -210,48 +212,51 @@ class ParentDetailV1Adapter:
                 )
                 parents.append((pid, title))
                 if len(parents) > MAX_DETAIL_PARENTS:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="too_large")
+            if page_rows and catalog.repeats - repeats == len(page_rows):
+                # A whole page of what is already here: the service does not turn its pages.
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
-            if expected_total is not None and len(parents) > expected_total:
-                raise SupplierAdapterError("incomplete_feed")
+            if expected_total is not None and rows_seen > expected_total:
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             at_last_page = (
                 expected_total_pages is not None and pages_fetched >= expected_total_pages
             )
-            at_expected_total = expected_total is not None and len(parents) == expected_total
+            at_expected_total = expected_total is not None and rows_seen == expected_total
             effective_limit = page_limit or static_limit
             is_short_page = effective_limit is not None and len(page_rows) < effective_limit
 
             if next_page is not None and next_page != pages_fetched + 1:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if has_more is True and (not page_rows or at_last_page or at_expected_total):
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if has_more is False:
                 if next_page is not None:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total_pages is not None and pages_fetched < expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
-                if expected_total is not None and len(parents) < expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
+                if expected_total is not None and rows_seen < expected_total:
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             if cursor_explicit_null:
                 if next_page is not None:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total_pages is not None and pages_fetched < expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
-                if expected_total is not None and len(parents) < expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
+                if expected_total is not None and rows_seen < expected_total:
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             if next_page is not None and (not page_rows or at_last_page or at_expected_total):
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if (
                 expected_total_pages is not None
                 and pages_fetched < expected_total_pages
                 and at_expected_total
             ):
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             # Continue offset pagination only while more parents are expected and rows arrived.
             needs_more = (
-                (expected_total is not None and len(parents) < expected_total)
+                (expected_total is not None and rows_seen < expected_total)
                 or (expected_total_pages is not None and pages_fetched < expected_total_pages)
                 or has_more is True
                 or next_page is not None
@@ -265,7 +270,7 @@ class ParentDetailV1Adapter:
             )
             if needs_more:
                 if not page_rows or (has_more is True and is_short_page and expected_total is None):
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 offset += len(page_rows)
                 continue
 
@@ -276,26 +281,22 @@ class ParentDetailV1Adapter:
                     expected_total_pages is not None
                     and (
                         pages_fetched == expected_total_pages
-                        or (expected_total_pages == 0 and not parents)
+                        or (expected_total_pages == 0 and not rows_seen)
                     )
                 )
                 or is_short_page
             )
             if not has_terminal_proof:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             break
 
         if not parents:
-            if catalog_mode == "in_stock_only":
-                return AdapterCatalogResult(
-                    items=[],
-                    catalog_mode="in_stock_only",
-                    is_complete=True,
-                    currency=conn.default_currency or "USD",
-                    source_lang="",
-                    pages_fetched=pages_fetched,
-                )
-            raise SupplierAdapterError("empty_feed")
+            return catalog.result(
+                catalog_mode=conn.catalog_mode,
+                default_currency=conn.default_currency or "USD",
+                secrets=secrets,
+                pages_fetched=pages_fetched,
+            )
 
         base_url = conn.products_url.rstrip("/")
         default_currency = conn.default_currency or "USD"
@@ -313,38 +314,49 @@ class ParentDetailV1Adapter:
             )
             return parent_index, pid, ptitle, detail_body
 
-        def _parse_detail_body(ptitle: str, detail_body: bytes) -> list[NormalizedSupplierItem]:
-            detail_env = decode_json_strict(detail_body)
+        def _parse_detail_body(
+            ptitle: str, detail_body: bytes
+        ) -> list[NormalizedSupplierItem | UnreadableItem]:
+            nothing_readable = [UnreadableItem("variants", is_group=True)]
+            try:
+                detail_env = decode_json_strict(detail_body)
+            except SupplierAdapterError as exc:
+                if exc.detail == "not_success":
+                    return [*nothing_readable]
+                raise
             assert_no_secret_echo(detail_env, secrets)
             if not isinstance(detail_env, dict):
-                raise SupplierAdapterError("invalid_payload")
-            node = (
-                detail_env.get("data") if isinstance(detail_env.get("data"), dict) else detail_env
-            )
-            if not isinstance(node, dict):
-                raise SupplierAdapterError("invalid_payload")
-            expected_children = 1
+                raise no_list()
+            data = detail_env.get("data")
+            node = data if isinstance(data, dict) else detail_env
+            expected_children, has_children = 1, False
             for child_key in ("variants", "plans"):
-                if child_key in node and node[child_key] is not None:
-                    if not isinstance(node[child_key], list):
-                        raise SupplierAdapterError("invalid_payload")
-                    expected_children = len(node[child_key])
+                if node.get(child_key) is not None:
+                    children = entry_list(node[child_key])
+                    if children is None:
+                        return [UnreadableItem(child_key, is_group=True)]
+                    expected_children, has_children = len(children), True
                     break
             reject_unexpected_pagination(detail_env, expected_children)
             reject_incomplete_child_list(detail_env, expected_children)
             if node is not detail_env:
                 reject_unexpected_pagination(node, expected_children)
                 reject_incomplete_child_list(node, expected_children)
-            return expand_raw_entry(
+            entries = expand_raw_entry(
                 node,
                 start_index=0,
                 default_currency=default_currency,
                 parent_category=ptitle,
             )
+            if not has_children and any(isinstance(entry, UnreadableItem) for entry in entries):
+                # Neither variants nor a product: what is sold under it has ids nobody can name.
+                return [*nothing_readable]
+            return entries
 
         max_workers = max(1, min(DETAIL_FETCH_CONCURRENCY, len(parents)))
-        per_parent_items: list[list[NormalizedSupplierItem]] = [[] for _ in parents]
-        running_item_count = 0
+        per_parent_items: list[list[NormalizedSupplierItem | UnreadableItem]] = [
+            [] for _ in parents
+        ]
         pending_parents: list[tuple[int, str, str]] = [
             (idx, pid, ptitle) for idx, (pid, ptitle) in enumerate(parents)
         ]
@@ -359,7 +371,7 @@ class ParentDetailV1Adapter:
                 if unreserved <= 0:
                     if in_flight:
                         return
-                    raise SupplierAdapterError("invalid_payload")
+                    raise SupplierAdapterError("invalid_payload", detail="too_large")
                 # Reserve a full response cap for parallel reads; near the aggregate limit, wait
                 # for in-flight reads to finish and fall back to sequential bounded reads.
                 if unreserved >= MAX_RESPONSE_BYTES:
@@ -386,51 +398,25 @@ class ParentDetailV1Adapter:
                     reserved_bytes -= reserved
                     p_idx, _pid, ptitle, detail_body = fut.result()
                     if len(detail_body) > reserved:
-                        raise SupplierAdapterError("invalid_payload")
+                        raise SupplierAdapterError("invalid_payload", detail="too_large")
                     total_bytes += len(detail_body)
                     if total_bytes > MAX_TOTAL_FEED_BYTES:
-                        raise SupplierAdapterError("invalid_payload")
-                    expanded = _parse_detail_body(ptitle, detail_body)
+                        raise SupplierAdapterError("invalid_payload", detail="too_large")
+                    per_parent_items[p_idx] = _parse_detail_body(ptitle, detail_body)
                     del detail_body
-                    running_item_count += len(expanded)
-                    if running_item_count > MAX_ITEMS_PER_SUPPLIER:
-                        raise SupplierAdapterError("invalid_payload")
-                    per_parent_items[p_idx] = expanded
                 _schedule_up_to_cap(executor)
         finally:
             executor.shutdown(wait=True, cancel_futures=True)
 
-        collected: list[NormalizedSupplierItem] = []
-        seen_ids: set[str] = set()
-        currencies: set[str] = set()
         for group_items in per_parent_items:
-            for item in group_items:
-                if item.product_id in seen_ids:
-                    raise SupplierAdapterError("incomplete_feed")
-                seen_ids.add(item.product_id)
-                currencies.add(item.price_currency)
-                collected.append(replace(item, source_index=len(collected)))
-
-        if not collected:
-            if catalog_mode == "in_stock_only":
-                return AdapterCatalogResult(
-                    items=[],
-                    catalog_mode="in_stock_only",
-                    is_complete=True,
-                    currency=default_currency,
-                    source_lang="",
-                    pages_fetched=pages_fetched + len(parents),
-                )
-            raise SupplierAdapterError("empty_feed")
-
-        verify_items_json_safe(collected, secrets)
-        summary_currency = next(iter(currencies)) if len(currencies) == 1 else "MIXED"
-        return AdapterCatalogResult(
-            items=collected,
-            catalog_mode=catalog_mode,
-            is_complete=True,
-            currency=summary_currency,
-            source_lang="",
+            for entry in group_items:
+                if isinstance(entry, NormalizedSupplierItem):
+                    entry = replace(entry, source_index=len(catalog))
+                catalog.add(entry)
+        return catalog.result(
+            catalog_mode=conn.catalog_mode,
+            default_currency=default_currency,
+            secrets=secrets,
             pages_fetched=pages_fetched + len(parents),
         )
 

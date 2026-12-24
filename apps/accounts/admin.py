@@ -14,11 +14,11 @@ from django.contrib import admin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 from django.utils.html import format_html
-from django.utils.translation import gettext
+from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
 
@@ -26,6 +26,7 @@ from apps.accounts import services
 from apps.accounts.models import User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.catalog.admin_form import CalmFormMixin
+from apps.catalog.delete_page import DeletePageMixin, Instead
 from apps.core import ratelimit
 from apps.core.admin import NOTHING
 from apps.core.admin_delete import HideLinkRows
@@ -36,6 +37,7 @@ from apps.core.form_snapshot import KeepsNewerValues
 from apps.core.formatting import panel_join, to_latin_digits, to_panel_digits
 from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_count, panel_date, panel_name, panel_when
+from apps.orders.models import Order
 
 RECENT_ORDERS = 5
 
@@ -90,10 +92,12 @@ admin.site.login_form = PanelLoginForm
 
 class UserForm(KeepsNewerValues):
     class Meta:
-        # A switch, which the model's words call a box to tick. Said here and not on the field,
-        # so that it also stands under a value that can only be read.
         help_texts = {
-            "is_active": _("اگر غیرفعال شود، کاربر از حسابش خارج می‌شود و نمی‌تواند وارد شود.")
+            # What a change of the number does concerns who may change it (__init__).
+            "phone": "",
+            # A switch, which the model's words call a box to tick. Said here and not on the field,
+            # so that it also stands under a value that can only be read.
+            "is_active": _("اگر غیرفعال شود، کاربر از حسابش خارج می‌شود و نمی‌تواند وارد شود."),
         }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -102,11 +106,22 @@ class UserForm(KeepsNewerValues):
             self.fields["phone"].widget.attrs.update(
                 {"inputmode": "tel", "dir": "ltr", "data-format": "phone"}
             )
+            self.fields["phone"].help_text = (
+                _(
+                    "این کاربر رمز عبور دارد. با تغییر شماره، از دستگاه‌هایش خارج نمی‌شود و "
+                    "ورود بعدی با شماره‌ی جدید است. بدون شماره، ورود ممکن نیست."
+                )
+                if self.instance.has_usable_password()
+                else _(
+                    "اگر شماره عوض شود، مشتری از همه‌ی دستگاه‌ها خارج می‌شود و باید با شماره‌ی "
+                    "جدید وارد شود. بدون شماره، ورود ممکن نیست."
+                )
+            )
         if "is_staff" in self.fields:
             # The switch alone opens nothing: the panel signs in by password only.
             self.fields["is_staff"].help_text = _(
-                "ورود به پنل رمز عبور می‌خواهد و هر بخش دسترسی جداگانه دارد. هر دو فعلاً روی "
-                "سرور تنظیم می‌شود، نه اینجا."
+                "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور و دسترسی هر بخش روی سرور "
+                "تنظیم می‌شود."
             )
 
     def clean_phone(self) -> str | None:
@@ -138,34 +153,40 @@ class TelegramLinkedFilter(admin.SimpleListFilter):
 
 
 @admin.register(User)
-class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
+class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
     form = UserForm
     change_form_template = "admin/accounts/user/change_form.html"
+    delete_confirmation_template = "admin/catalog/delete_confirmation.html"
     list_display = ["number", "state", "order_count", "telegram_shown", "joined"]
     list_display_links = ["number"]
     list_filter = [
         ("is_active", yes_no_filter(_("وضعیت حساب"), _("فعال"), _("غیرفعال"))),
-        ("is_verified", yes_no_filter(_("شماره‌ی موبایل"), _("تأییدشده"), _("تأییدنشده"))),
+        (
+            "is_verified",
+            yes_no_filter(_("تأیید شماره‌ی موبایل"), _("تأیید شده"), _("تأیید نشده")),
+        ),
         TelegramLinkedFilter,
-        ("is_staff", yes_no_filter(_("دسترسی پنل"), _("دارد"), _("ندارد"))),
+        (
+            "is_staff",
+            yes_no_filter(_("دسترسی پنل"), _("دارد"), pgettext_lazy("yes or no", "ندارد")),
+        ),
     ]
     main_filters = ("is_active__exact", "is_verified__exact")
     search_fields = ["phone", "email"]
     search_help_text = _("موبایل، ایمیل یا تلگرام")
     palette_private = True
     ordering = ["-date_joined"]
-    readonly_fields = ["email", "telegram_shown", "joined", "last_seen", "is_verified"]
+    readonly_fields = ["phone_state", "email", "telegram_shown", "joined", "last_seen"]
     empty_text = _("هر کسی که با شماره‌ی موبایل وارد فروشگاه شود، اینجا دیده می‌شود.")
     fieldsets = (
         (
             _("حساب کاربری"),
             {
                 "classes": ("section-account",),
-                "fields": ("phone", ("is_verified", "email", "telegram_shown")),
+                "fields": ("phone", *readonly_fields),
             },
         ),
         (_("دسترسی"), {"classes": ("section-access",), "fields": ("is_active", "is_staff")}),
-        (_("تاریخ‌ها"), {"classes": ("section-dates",), "fields": (("joined", "last_seen"),)}),
     )
 
     def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
@@ -181,6 +202,14 @@ class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
         if not request.user.has_perm("orders.view_order"):
             columns.remove("order_count")
         return columns
+
+    def get_fieldsets(self, request: HttpRequest, obj: User | None = None) -> Any:
+        fieldsets = super().get_fieldsets(request, obj)
+        if self.has_change_permission(request, obj):
+            return fieldsets
+        # The box writes a number in the panel's digits; read without a box, it is written here.
+        (title, options), *rest = fieldsets
+        return [(title, {**options, "fields": ("phone_shown", *self.readonly_fields)}), *rest]
 
     def save_model(self, request: HttpRequest, obj: User, form: Any, change: bool) -> None:
         changed = set(form.changed_data) & {"phone", "is_active", "is_staff"}
@@ -217,13 +246,24 @@ class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
             notes.append(gettext("بدون شماره"))
         elif not obj.is_verified:
             notes.append(gettext("شماره تأیید نشده"))
+        # Inside a phrase an English word starts small; Persian has no capitals to change.
+        notes = [note[:1].lower() + note[1:] for note in notes]
         if not obj.is_active:
             return format_html(
-                '<span class="panel-pill" data-tone="closed">{}</span> {}',
+                '<span class="user-off"><span class="panel-pill" data-tone="closed">{}</span> {}'
+                "</span>",
                 gettext("غیرفعال"),
                 panel_join(notes),
             )
         return panel_join([gettext("فعال"), *notes])
+
+    @admin.display(description=User._meta.get_field("phone").verbose_name)
+    def phone_shown(self, obj: User) -> str:
+        return to_panel_digits(obj.phone or "") or NOTHING
+
+    @admin.display(description=_("تأیید شماره‌ی موبایل"))
+    def phone_state(self, obj: User) -> str:
+        return gettext("تأیید شده") if obj.is_verified else gettext("تأیید نشده")
 
     @admin.display(description=_("سفارش‌ها"), ordering="orders_total")
     def order_count(self, obj: User) -> str:
@@ -267,13 +307,59 @@ class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
             context["subtitle"] = panel_name(context["original"])
         if obj is not None and request.user.has_perm("orders.view_order"):
             here = page_address(request)
+            # The order list's own words for the state of an order.
+            orders = self.admin_site.get_model_admin(Order)
+            newest = orders.get_queryset(request).filter(user=obj).order_by("-created_at", "-pk")
             context["recent_orders"] = [
-                (order, with_return_to(reverse("admin:orders_order_change", args=[order.pk]), here))
-                for order in obj.orders.order_by("-created_at", "-pk")[:RECENT_ORDERS]
+                (order, with_return_to(_order_page(order), here), orders.item_states(order))
+                for order in newest[:RECENT_ORDERS]
             ]
             context["order_total"] = getattr(obj, "orders_total", 0)
             context["orders_url"] = _orders_of(context["original"])
         return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def get_deleted_objects(self, objs: Any, request: HttpRequest) -> Any:
+        tree, counts, perms_needed, protected = super().get_deleted_objects(objs, request)
+        # Nobody may delete an order, so what must stay is the answer, not a missing permission.
+        if not protected:
+            return tree, counts, perms_needed, protected
+        if isinstance(objs, QuerySet):
+            # Several at once: the page names the accounts that stay, each with its orders.
+            holds = Q()
+            for relation in User._meta.related_objects:
+                if relation.on_delete is models.PROTECT:
+                    rows = relation.related_model._base_manager
+                    holds |= Q(Exists(rows.filter(**{relation.field.name: OuterRef("pk")})))
+            protected = list(objs.filter(holds).prefetch_related("orders"))
+        return tree, counts, set(), protected
+
+    def delete_losses(self, request: HttpRequest, obj: User) -> list[str]:
+        return [gettext("سبد خرید این حساب هم حذف می‌شود.")] if hasattr(obj, "cart") else []
+
+    def delete_instead(self, request: HttpRequest, obj: User) -> Instead | None:
+        if not obj.is_active:
+            return None
+        # A code sent to the same number makes a new account.
+        return _turn_off(
+            obj,
+            gettext(
+                "حذف جلوی ورود دوباره را نمی‌گیرد. برای بستن راه ورود، «فعال» را در صفحه‌ی کاربر "
+                "خاموش کنید."
+            ),
+        )
+
+    def delete_blocked(self, request: HttpRequest, obj: User, blocking: int) -> Instead:
+        if obj.orders.exists():
+            why = gettext("این حساب سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند.")
+        else:
+            why = gettext("کارهای این حساب در سابقه‌ی فروش ثبت شده است و باید بماند.")
+        if not obj.is_active:
+            already = gettext("حساب همین حالا غیرفعال است و کاربر نمی‌تواند وارد شود.")
+            return Instead(f"{why} {already}")
+        instead = gettext(
+            "به‌جای حذف، «فعال» را در صفحه‌ی کاربر خاموش کنید تا دیگر نتواند وارد شود."
+        )
+        return _turn_off(obj, f"{why} {instead}")
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[User], search_term: str
@@ -322,6 +408,15 @@ class UserAdmin(HideLinkRows, ListPageMixin, ReturnToAdminMixin, CalmFormMixin):
         elif not request.user.is_superuser:
             fields.append("is_staff")
         return fields
+
+
+def _turn_off(user: User, text: str) -> Instead:
+    page = reverse("admin:accounts_user_change", args=[user.pk])
+    return Instead(text, f"{page}#id_is_active", gettext("مشاهده‌ی صفحه‌ی کاربر"))
+
+
+def _order_page(order: Order) -> str:
+    return reverse("admin:orders_order_change", args=[order.pk])
 
 
 def _orders_of(user: User) -> str:

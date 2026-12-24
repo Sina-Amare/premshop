@@ -1346,8 +1346,6 @@ def test_the_paths_arrows_point_the_way_a_persian_reader_moves(client, operator,
     body = client.get(change_url(catalogue["live"])).content.decode()
 
     assert "chevron_right" not in body and "chevron_left" in body
-    back = re.search(r'title="بازگشت"[^>]*>\s*<span[^>]*>(\w+)</span>', body)
-    assert back and back.group(1) == "arrow_forward", back
 
 
 # --- The English side of the switch ----------------------------------------
@@ -1430,7 +1428,7 @@ def test_the_english_sidebar_and_path_are_english(client, english):
         "Users",
     } <= set(words), words
     assert not [word for word in words if PERSIAN_LETTER.search(word)], words
-    assert "Store management" in body
+    assert "Shop management" in body
     path = re.search(r'<span[^>]*min-w-0 truncate tracking-tight">\s*(.*?)\s*</span', body)
     assert path and path.group(1) == "Shop", path
 
@@ -1522,7 +1520,7 @@ def test_the_form_refuses_to_publish_with_no_plan_on_sale(client, operator, cata
 
     assert response.status_code == 200
     group = response.content.decode().split('id="plans-group"', 1)[1]
-    assert "برای انتشار، حداقل یک پلن با وضعیت «موجود» لازم است." in group
+    assert "برای انتشار، حداقل یک پلن «در حال فروش» لازم است." in group
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
 
@@ -1627,7 +1625,7 @@ def test_no_plan_on_sale_stops_an_operator_who_may_not_change_the_plans(
     response = client.post(change_url(draft), data)
 
     assert response.status_code == 200, "a product with nothing to buy was published"
-    assert reasons_on(response) == ["برای انتشار، حداقل یک پلن با وضعیت «موجود» لازم است."]
+    assert reasons_on(response) == ["برای انتشار، حداقل یک پلن «در حال فروش» لازم است."]
     draft.refresh_from_db()
     assert draft.status == Product.Status.DRAFT
 
@@ -1919,7 +1917,7 @@ def test_an_unavailable_product_with_nothing_missing_is_not_told_it_is_ready_to_
 
     readiness = re.search(r'<div class="panel-readiness.*?</div>', body, re.S)
     assert readiness, "no note on the unavailable product's form"
-    assert "برای انتشار آماده است" not in readiness.group(0)
+    assert "آماده‌ی انتشار" not in readiness.group(0)
     assert "روی سایت باز است، ولی خریدش بسته است" in readiness.group(0)
 
 
@@ -1962,7 +1960,7 @@ def test_taking_down_a_product_that_could_not_go_back_up_says_why(client, operat
 def test_a_ready_draft_says_so_and_a_live_product_is_not_asked_to_publish(
     client, operator, catalogue
 ):
-    ready = "محصول برای انتشار آماده است."
+    ready = "آماده‌ی انتشار"
     assert ready in client.get(change_url(catalogue["draft"])).content.decode()
 
     live = client.get(change_url(catalogue["live"])).content.decode()
@@ -2380,7 +2378,7 @@ def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
 
     body = client.get(reverse("admin:index")).content.decode()
 
-    attention = body.split('class="panel-attention"', 1)[1]
+    attention = body.split('class="panel-home__more"', 1)[1]
     assert reverse("admin:catalog_plan_change", args=[sold.pk]) in attention
     assert reverse("admin:catalog_plan_change", args=[ending.pk]) in attention
     assert reverse("admin:catalog_plan_change", args=[later.pk]) not in attention

@@ -26,6 +26,7 @@ from django.utils.http import http_date
 from django.views.static import serve as static_serve
 from django.views.static import was_modified_since
 
+from apps.catalog.panel_guide import panel_guide_view
 from apps.core import views as core_views
 from config import seo
 
@@ -47,6 +48,10 @@ def favicon(request: HttpRequest) -> HttpResponse:
     return redirect(static_url("img/favicon.ico"))
 
 
+# In the panel's own namespace, which is what makes a page the panel's (on_panel).
+guide = path("guide/", admin.site.admin_view(panel_guide_view), name="guide")
+panel_pages, panel_app, panel_name = admin.site.urls
+
 urlpatterns = [
     path("sitemap.xml", seo.sitemap, name="sitemap"),
     path("robots.txt", seo.robots, name="robots"),
@@ -67,7 +72,7 @@ urlpatterns = [
     path("cart/", include("apps.cart.urls")),
     path("", include("apps.payments.urls")),
     path("", include("apps.orders.urls")),
-    path(settings.ADMIN_PATH, admin.site.urls),
+    path(settings.ADMIN_PATH, ([guide, *panel_pages], panel_app, panel_name)),
 ]
 
 handler400 = "apps.core.errors.bad_request"

@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -337,6 +338,39 @@ def test_refund_form_errors_name_what_is_missing(client, owed, operator):
     assert errors["destination_last4"] == ["چهار رقم آخر کارت یا شبا را وارد کنید."]
 
 
+def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed, operator):
+    order, refunds = owed
+    client.force_login(operator)
+    response = client.get(url(order))
+    body = response.content.decode()
+    # The hour of the receipt is asked for. It was filled with the hour the page was opened, which
+    # then went into the books.
+    assert response.context["form"]["bank_time"].value() is None
+    assert response.context["form"]["bank_date"].value() == timezone.localdate()
+    # How much, for whom and where the card number comes from stand before the form.
+    top = body.split('<section class="order-now"', 1)[1].split("</section>", 1)[0]
+    assert "<strong>۶۰۰,۰۰۰ تومان</strong>" in top and str(order.user) in top
+    assert re.search(r'href="[^"]*#support-token"[^>]*>تطبیق شناسه‌ی پشتیبانی</a>', top)
+    # The warning is the last thing read before the button.
+    warning = body.split('class="order-final"', 1)[1]
+    text, after = warning.split("</div>", 1)
+    assert "برگشت ندارد" in text
+    assert after.lstrip().startswith('<button type="submit"')
+
+
+def test_a_transfer_older_than_the_debt_is_refused_under_its_own_box(client, owed, operator):
+    order, refunds = owed
+    client.force_login(operator)
+    yesterday = timezone.localtime() - timedelta(days=1)
+    data = post_data(refunds) | {"bank_date": format_jalali(yesterday, with_month_name=False)}
+    response = client.post(url(order), data)
+    form = response.context["form"]
+    assert response.status_code == 400
+    assert list(form.errors) == ["bank_time"] and not form.non_field_errors()
+    assert '<ul class="errorlist" id="id_bank_time_error">' in response.content.decode()
+    assert Refund.objects.filter(status="owed").count() == 3
+
+
 def test_one_owed_refund_is_named_with_its_amount_under_the_box(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)
@@ -395,7 +429,7 @@ def test_the_bank_check_names_its_day_and_leads_to_the_days_beside_it(client, op
 
 def test_the_payments_list_leads_to_the_bank_check_for_who_may_open_it(client, owed):
     listing = reverse("admin:payments_payment_changelist")
-    link = f'<a href="{report_url()}">تطبیق یک روز با حساب بانکی</a>'
+    link = f'<a class="order-input-action" href="{report_url()}">تطبیق یک روز با حساب بانکی</a>'
     user = staff_with("view_payment", "view_order")
     client.force_login(user)
     assert link not in client.get(listing).content.decode()

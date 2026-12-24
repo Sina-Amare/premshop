@@ -102,8 +102,11 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
         expect(page.locator('[data-section="sms"] .panel-pill').first).to_contain_text("عادی")
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-        refresh_box = page.locator(".status-refresh-btn").bounding_box()
-        assert refresh_box and refresh_box["height"] >= 40
+        # Each service is read again from its own section.
+        for section in ("email", "sms"):
+            refresh = page.locator(f'[data-section="{section}"] .status-refresh-btn')
+            refresh_box = refresh.bounding_box()
+            assert refresh_box and refresh_box["height"] >= 44, section
         page.evaluate("document.fonts.ready")
         page.screenshot(path=str(tmp_path / f"status-light-{width}.png"), full_page=True)
 
@@ -114,7 +117,7 @@ def test_messaging_status_page_renders_all_sections_cleanly_in_light_and_dark(
         page.screenshot(path=str(tmp_path / f"status-dark-{width}.png"), full_page=True)
 
         # Period switch works in the browser.
-        page.locator('.report-periods a[href="?period=today"]').click()
+        page.locator('.order-queue-tabs a[href="?period=today"]').click()
         expect(page).to_have_url(live_server.url + path + "?period=today")
         expect(page.locator('[data-section="sms"]')).to_be_visible()
     finally:
@@ -152,10 +155,10 @@ def test_messaging_status_empty_error_and_long_states_render_cleanly(
         settings.SMS_IR_API_KEY = ""
         capture("empty")
         expect(page.locator('[data-section="email"]')).to_contain_text(
-            "در این دوره ایمیلی ثبت نشده است."
+            "در این دوره ایمیلی فرستاده نشده است."
         )
         expect(page.locator('[data-section="sms"]')).to_contain_text(
-            "در این دوره پیامکی ثبت نشده است."
+            "در این دوره پیامکی فرستاده نشده است."
         )
 
         # 2. Error / degraded state: failed SMTP2GO, failed SMS delivery report, low credit,
@@ -295,8 +298,8 @@ def test_messaging_status_empty_error_and_long_states_render_cleanly(
             ]
         )
         capture("long")
-        expect(page.locator('[data-section="email"]')).to_contain_text("۱۵ مورد جدیدتر")
-        expect(page.locator('[data-section="sms"]')).to_contain_text("۱۵ مورد جدیدتر")
+        expect(page.locator('[data-section="email"]')).to_contain_text("فقط ۱۵ ایمیل آخر را")
+        expect(page.locator('[data-section="sms"]')).to_contain_text("فقط ۱۵ پیامک آخر را")
     finally:
         context.close()
 

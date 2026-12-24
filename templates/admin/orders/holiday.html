@@ -1,35 +1,40 @@
 {% extends "admin/base_site.html" %}
 {% load i18n fa %}
 {% block content %}
+{% url 'admin:orders_order_changelist' as orders_url %}
 <div class="report-page">
-<section class="holiday-page" aria-labelledby="holiday-title"{% if request.method == "POST" %} data-posted{% endif %}>
-  <h2 id="holiday-title" class="sr-only">{% translate "تعطیلی فروشگاه" %}</h2>
-  <p class="holiday-head">
+<div class="report-overview">
+<section class="panel-section holiday-page" aria-labelledby="holiday-title"{% if request.method == "POST" %} data-posted{% endif %}>
+  <header class="panel-section__head">
+    <h2 id="holiday-title">{% translate "وضعیت فروشگاه" %}</h2>
     {% if facts.opened %}
       <span class="panel-pill" data-tone="progress" data-icon="pause">{% translate "در تعطیلی" %}</span>
     {% else %}
-      <span class="panel-pill" data-tone="done">{% translate "تحویل طبق روال" %}</span>
+      <span class="panel-pill" data-tone="done">{% translate "باز" %}</span>
     {% endif %}
-  </p>
-  <p class="holiday-lead">{% translate "زمان تعطیلی جزو مهلت تحویل حساب نمی‌شود، ولی مهلت فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد." %}</p>
+  </header>
   {% if error %}<div role="alert" class="delivery-error holiday-error" data-panel-notice="error">
     {% include "admin/notice_cue.html" with tone="error" only %}
     <p class="panel-notice__body">{{ error }}</p>
   </div>{% endif %}
-  <dl class="holiday-ledger">
+  <div class="panel-box panel-box--rows">
+  <dl class="figure-list holiday-facts">
+    {% blocktranslate asvar queued with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}
+    <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% if facts.item_count and perms.orders.view_order %}<a href="{{ orders_url }}?tab=queued">{{ queued }}</a>{% else %}{{ queued }}{% endif %}{% if late %}<span class="panel-pill" data-tone="problem">{{ late }}</span>{% endif %}</dd></div>
     {% if facts.opened %}
-      <div><dt>{% translate "زمان شروع" %}</dt><dd>{{ facts.opened.started_at|panel_date }}{% translate "،" %} {% translate "ساعت" %} <span class="holiday-figure">{{ facts.opened.started_at|time:"H:i"|panel_digits }}</span></dd></div>
-      <div><dt>{% translate "مدت تعطیلی تا الان" %}</dt><dd class="holiday-figure">{{ elapsed }}</dd></div>
-      <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% blocktranslate with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}</dd></div>
+      <div><dt>{% translate "نزدیک‌ترین مهلت پس از پایان (برآورد)" %}</dt><dd>{{ facts.earliest|panel_moment|default:"—" }}</dd></div>
+      <div><dt>{% translate "زمان شروع" %}</dt><dd>{{ facts.opened.started_at|panel_moment }}</dd></div>
+      <div><dt>{% translate "مدت تعطیلی تا الان" %}</dt><dd>{{ elapsed }}</dd></div>
       <div><dt>{% translate "سفارش‌های جدید" %}</dt><dd>{% translate "ثبت سفارش بسته است" %}</dd></div>
       <div><dt>{% translate "پرداخت سفارش‌های قبلی" %}</dt><dd>{% translate "مهلت تحویل تا پایان تعطیلی شروع نمی‌شود" %}</dd></div>
-      <div><dt>{% translate "نزدیک‌ترین مهلت پس از پایان (برآورد)" %}</dt><dd>{% if facts.earliest %}{{ facts.earliest|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ facts.earliest|time:"H:i"|panel_digits }}</span>{% else %}—{% endif %}</dd></div>
     {% else %}
-      <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% blocktranslate with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}</dd></div>
-      <div><dt>{% translate "نزدیک‌ترین مهلت" %}</dt><dd>{% if facts.earliest %}{{ facts.earliest|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ facts.earliest|time:"H:i"|panel_digits }}</span>{% else %}—{% endif %}</dd></div>
-      <div><dt>{% translate "منتظر اطلاعات مشتری" %}</dt><dd>{% blocktranslate with items=facts.waiting|panel_digits %}{{ items }} محصول{% endblocktranslate %}</dd></div>
+      <div><dt>{% translate "نزدیک‌ترین مهلت" %}</dt><dd>{{ facts.earliest|panel_moment|default:"—" }}</dd></div>
+      {% blocktranslate asvar waiting with items=facts.waiting|panel_digits %}{{ items }} محصول{% endblocktranslate %}
+      <div><dt>{% translate "منتظر اطلاعات مشتری" %}</dt><dd>{% if facts.waiting and perms.orders.view_order %}<a href="{{ orders_url }}?tab=waiting">{{ waiting }}</a>{% else %}{{ waiting }}{% endif %}</dd></div>
     {% endif %}
   </dl>
+  <div>
+  <p class="report-lead">{% translate "در تعطیلی سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد. مهلت مشتری برای فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد." %}</p>
   {% if confirming %}
     <form method="post" class="holiday-confirm" aria-labelledby="holiday-confirm-title">
       {% csrf_token %}
@@ -37,7 +42,7 @@
       <input type="hidden" name="expected" value="{{ token }}">
       <p id="holiday-confirm-title">{% if confirming == "start" %}{% blocktranslate with items=facts.item_count|panel_digits %}از همین حالا مهلت {{ items }} محصول در صف نمی‌گذرد. تا پایان تعطیلی سفارش جدید نمی‌گیریم.{% endblocktranslate %}{% else %}{% blocktranslate with items=facts.item_count|panel_digits %}از همین حالا مهلت {{ items }} محصول در صف دوباره می‌گذرد.{% endblocktranslate %}{% endif %}</p>
       <div class="holiday-actions">
-        <button type="submit" name="step" value="confirm" class="order-input-action order-input-primary holiday-primary">{% if confirming == "start" %}{% translate "تأیید و شروع تعطیلی" %}{% else %}{% translate "تأیید و پایان تعطیلی" %}{% endif %}</button>
+        <button type="submit" name="step" value="confirm" class="order-input-action order-input-primary">{% if confirming == "start" %}{% translate "تأیید و شروع تعطیلی" %}{% else %}{% translate "تأیید و پایان تعطیلی" %}{% endif %}</button>
         <a class="order-input-action" href="{% url 'admin:orders_order_holiday' %}">{% translate "انصراف" %}</a>
       </div>
     </form>
@@ -46,27 +51,30 @@
       {% csrf_token %}
       <input type="hidden" name="action" value="{% if facts.opened %}end{% else %}start{% endif %}">
       <input type="hidden" name="expected" value="{{ token }}">
-      <button type="submit" name="step" value="review" class="order-input-action order-input-primary holiday-primary">{% if facts.opened %}{% translate "پایان تعطیلی" %}{% else %}{% translate "شروع تعطیلی" %}{% endif %}</button>
+      <button type="submit" name="step" value="review" class="order-input-action order-input-primary">{% if facts.opened %}{% translate "پایان تعطیلی" %}{% else %}{% translate "شروع تعطیلی" %}{% endif %}</button>
     </form>
   {% endif %}
+  </div>
+  </div>
 </section>
 <section class="panel-section" aria-labelledby="holiday-past-title">
   <h2 id="holiday-past-title">{% translate "تعطیلی‌های گذشته" %}</h2>
   {% if past %}
-    <ol class="holiday-past">
+    <ol class="holiday-past panel-box panel-box--rows">
       {% for row in past %}{% with h=row.holiday %}
         <li>
-          <span>{{ h.started_at|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ h.started_at|time:"H:i"|panel_digits }}</span> {% translate "تا" %} {{ h.ended_at|panel_date }}{% translate "،" %} <span class="holiday-figure">{{ h.ended_at|time:"H:i"|panel_digits }}</span></span>
-          <span class="holiday-figure">{{ row.length }}</span>
+          <span>{{ h.started_at|panel_moment }} {% translate "تا" %} {{ h.ended_at|panel_moment }}</span>
+          <span>{{ row.length }}</span>
           <span><bdi dir="ltr">{{ h.started_by|panel_name }}</bdi>{% if h.ended_by_id != h.started_by_id %}{% translate "،" %} <bdi dir="ltr">{{ h.ended_by|panel_name }}</bdi>{% endif %}</span>
         </li>
       {% endwith %}{% endfor %}
     </ol>
   {% elif facts.opened %}
-    <p class="holiday-none">{% translate "این اولین تعطیلی است." %}</p>
+    <p class="work-empty">{% translate "این اولین تعطیلی است." %}</p>
   {% else %}
-    <p class="holiday-none">{% translate "هنوز تعطیلی‌ای ثبت نشده است." %}</p>
+    <p class="work-empty">{% translate "هنوز تعطیلی‌ای ثبت نشده است." %}</p>
   {% endif %}
 </section>
+</div>
 </div>
 {% endblock %}

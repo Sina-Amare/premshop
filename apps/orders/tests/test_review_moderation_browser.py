@@ -35,6 +35,12 @@ def test_moderation_from_the_panel_home_through_history(
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"{name}-{width}.png"), full_page=True)
 
+    def open_history():
+        # A phone keeps the links of the top bar behind one button.
+        if width < 600:
+            page.get_by_role("button", name="بیشتر", exact=True).click()
+        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
+
     try:
         page.goto(live_server.url + home)
         home_tile = page.get_by_role("link", name=HOME_LABEL, exact=False)
@@ -77,13 +83,10 @@ def test_moderation_from_the_panel_home_through_history(
             hide.bounding_box()["y"]
             >= publish.bounding_box()["y"] + publish.bounding_box()["height"]
         )
-        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
+        open_history()
         history = panel_url("history", row)
-        check(
-            "history-empty",
-            history,
-            page.get_by_text("تغییری در تاریخچه ثبت نشده است.", exact=True),
-        )
+        nothing_yet = page.get_by_role("heading", name="هنوز تغییری ثبت نشده است")
+        check("history-empty", history, nothing_yet)
         page.go_back()
         expect(publish).to_be_visible()
         stale = context.new_page()
@@ -106,7 +109,7 @@ def test_moderation_from_the_panel_home_through_history(
 
         page.locator(".review-hide > summary").focus()
         page.keyboard.press("Enter")
-        reason = page.get_by_label("دلیل پنهان کردن نظر")
+        reason = page.get_by_label("دلیل", exact=True)
         reason.focus()
         reason.press("End")
         expect(reason).to_have_value("private_information")
@@ -116,7 +119,7 @@ def test_moderation_from_the_panel_home_through_history(
         page.goto(live_server.url + detail)
         check("detail-hidden", detail, page.get_by_text("نظر پنهان‌شده دوباره منتشر نمی‌شود."))
         expect(hide).to_have_count(0)
-        page.get_by_role("link", name="تاریخچه", exact=True).press("Enter")
+        open_history()
         check("history", history, page.get_by_text("اطلاعات شخصی یا رمز ورود", exact=False))
         assert page.locator(".panel-history-scroll").evaluate(
             "(node) => node.scrollWidth <= node.clientWidth + 1"

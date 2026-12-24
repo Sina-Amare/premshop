@@ -1,67 +1,75 @@
 {% load i18n fa %}
-<form method="get" action="{{ base_url }}" class="offer-toolbar" role="search" data-offer-filters>
+<form method="get" action="{{ base_url }}" class="offer-toolbar offer-toolbar--offers" role="search" data-offer-filters>
   {% if plan %}<input type="hidden" name="plan" value="{{ plan.pk }}">{% endif %}
   {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
-  <div class="offer-toolbar__main">
-    <div class="offer-field offer-field--search">
-      <label for="supplier-q">{% translate "جستجو در پیشنهادها" %}</label>
-      <input id="supplier-q" type="search" name="q" value="{{ filters.q }}" dir="auto" autocomplete="off" spellcheck="false" placeholder='{% translate "نام پیشنهاد، شناسه یا کلمه‌ای از توضیحات" %}'>
-    </div>
-    <div class="offer-field">
-      <label for="supplier-section">{% translate "بخش" %}</label>
-      <select id="supplier-section" name="section">
-        {% include "admin/catalog/_offer_section_options.html" %}
-      </select>
-    </div>
-    <div class="offer-field">
-      <label for="supplier-sort">{% translate "مرتب‌سازی" %}</label>
-      <select id="supplier-sort" name="sort">
-        {% for key, label in options.sort %}<option value="{{ key }}"{% if filters.sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-    </div>
-    <button type="submit" class="supplier-btn supplier-btn--primary" data-offer-submit>{% translate "اعمال" %}</button>
+  {# Chosen on the board of sections under this form. #}
+  <input type="hidden" name="section" value="{{ section_value }}">
+  {% if filters.pick %}<input type="hidden" name="pick" value="{{ filters.pick }}">{% endif %}
+  <div class="offer-field offer-field--search">
+    <label for="searchbar">{% translate "جستجو در پیشنهادها" %}</label>
+    <span class="list-tools__box">
+      <input id="searchbar" type="search" name="q" value="{{ filters.q }}" dir="auto" autocomplete="off" spellcheck="false" placeholder='{% translate "نام پیشنهاد، شناسه یا کلمه‌ای از توضیحات" %}' aria-label='{% translate "جستجو در پیشنهادها" %}: {% translate "نام پیشنهاد، شناسه یا کلمه‌ای از توضیحات" %}'>
+      {% include "unfold/helpers/shortcut.html" with shortcut="/" %}
+      <button type="button" class="list-search-clear" data-offer-search-clear hidden aria-label='{% translate "پاک کردن جستجو" %}'><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+    </span>
   </div>
-  <div class="offer-toolbar__more">
-    {% if supplier_choices %}{% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_count=selected_count only %}{% endif %}
-    <details class="panel-fold panel-fold--inline offer-more" data-offer-more>
-      <summary>
-        {% translate "فیلترهای بیشتر" %}
-        <span class="offer-more__count" data-extra-count-label{% if not extra_count %} hidden{% endif %}>{{ extra_count|panel_digits }}</span>
-      </summary>
-      <div class="offer-more__fields">
-        <div class="offer-field">
-          <label for="supplier-stock">{% translate "موجودی" %}</label>
-          <select id="supplier-stock" name="stock">{% for key, label in options.stock %}<option value="{{ key }}"{% if filters.stock == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-        </div>
-        <div class="offer-field">
-          <label for="supplier-warranty">{% translate "گارانتی" %}</label>
-          <select id="supplier-warranty" name="warranty">{% for key, label in options.warranty %}<option value="{{ key }}"{% if filters.warranty == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-        </div>
-        <div class="offer-field">
-          <label for="supplier-type">{% translate "نوع تحویل" %}</label>
-          <select id="supplier-type" name="type">{% for key, label in options.type %}<option value="{{ key }}"{% if filters.type == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-        </div>
-        <div class="offer-field">
-          <label for="supplier-linked">{% translate "اتصال به پلن" %}</label>
-          <select id="supplier-linked" name="linked">{% for key, label in options.linked %}<option value="{{ key }}"{% if filters.linked == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-        </div>
-        {% if options.currency %}
-          <div class="offer-field">
-            <label for="supplier-currency">{% translate "واحد پول" %}</label>
-            <select id="supplier-currency" name="currency">{% for key, label in options.currency %}<option value="{{ key }}"{% if filters.currency == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-          </div>
-          <div class="offer-field">
-            <label for="supplier-min-usd">{% translate "حداقل قیمت (دلار)" %}</label>
-            <input id="supplier-min-usd" name="min_usd" type="text" dir="ltr" inputmode="decimal" autocomplete="off" value="{{ filters.min_usd }}"{% if errors.min_usd %} aria-invalid="true" aria-describedby="supplier-price-error"{% endif %}>
-          </div>
-          <div class="offer-field">
-            <label for="supplier-max-usd">{% translate "حداکثر قیمت (دلار)" %}</label>
-            <input id="supplier-max-usd" name="max_usd" type="text" dir="ltr" inputmode="decimal" autocomplete="off" value="{{ filters.max_usd }}"{% if errors.max_usd %} aria-invalid="true" aria-describedby="supplier-price-error"{% endif %}>
-          </div>
-          <label class="offer-check"><input type="checkbox" name="fresh" value="1"{% if filters.fresh == "1" %} checked{% endif %}> <span>{% translate "فقط موجود و به‌روز" %}</span></label>
-        {% endif %}
-        <button type="submit" class="supplier-btn supplier-btn--primary offer-more__show" data-offer-show>{% blocktranslate with count=matched_count|panel_count %}نمایش {{ count }} پیشنهاد{% endblocktranslate %}</button>
+  <div class="offer-field">
+    <label for="supplier-sort">{% translate "مرتب‌سازی" %}</label>
+    <select id="supplier-sort" name="sort">
+      {% for key, label in options.sort %}<option value="{{ key }}"{% if filters.sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="supplier-btn supplier-btn--secondary" data-offer-submit>{% translate "اعمال" %}</button>
+  {% if supplier_choices %}{% include "admin/catalog/_supplier_picker.html" with supplier_choices=supplier_choices selected_count=selected_count only %}{% endif %}
+  <details class="panel-fold panel-fold--inline offer-more" data-offer-more{% if errors %} open{% endif %}>
+    <summary>
+      {% translate "فیلترهای بیشتر" %}
+      <span class="offer-more__count" data-extra-count-label{% if not extra_count %} hidden{% endif %}>{{ extra_count|panel_digits }}</span>
+    </summary>
+    <div class="offer-more__fields">
+      <div class="offer-field">
+        <label for="supplier-type">{% translate "نوع تحویل" %}</label>
+        <select id="supplier-type" name="type">{% for key, label in options.type %}<option value="{{ key }}"{% if filters.type == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
       </div>
-    </details>
+      <div class="offer-field">
+        <label for="supplier-linked">{% translate "اتصال به پلن" %}</label>
+        <select id="supplier-linked" name="linked">{% for key, label in options.linked %}<option value="{{ key }}"{% if filters.linked == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </div>
+      {% if options.currency %}
+        <div class="offer-field">
+          <label for="supplier-currency">{% translate "واحد پول" %}</label>
+          <select id="supplier-currency" name="currency">{% for key, label in options.currency %}<option value="{{ key }}"{% if filters.currency == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        </div>
+        <label class="offer-check"><input type="checkbox" name="fresh" value="1"{% if filters.fresh == "1" %} checked{% endif %}> <span>{% translate "فقط موجود و به‌روز" %}</span></label>
+      {% endif %}
+      <button type="submit" class="supplier-btn supplier-btn--primary offer-more__show" data-offer-show>{% blocktranslate with count=matched_count|panel_count %}نمایش {{ count }} پیشنهاد{% endblocktranslate %}</button>
+    </div>
+  </details>
+  {# What offers are compared by: always in view on a wide screen, behind «فیلترهای بیشتر» on a phone. #}
+  <div class="offer-toolbar__compare">
+    <div class="offer-field">
+      <label for="supplier-stock">{% translate "موجودی" %}</label>
+      <select id="supplier-stock" name="stock">{% for key, label in options.stock %}<option value="{{ key }}"{% if filters.stock == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </div>
+    <div class="offer-field">
+      <label for="supplier-length">{% translate "مدت" %}</label>
+      <select id="supplier-length" name="length">{% for key, label in options.length %}<option value="{{ key }}"{% if filters.length == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </div>
+    <div class="offer-field">
+      <label for="supplier-warranty">{% translate "گارانتی" %}</label>
+      <select id="supplier-warranty" name="warranty">{% for key, label in options.warranty %}<option value="{{ key }}"{% if filters.warranty == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </div>
+    {% if options.currency %}
+      <div class="offer-field">
+        <label for="supplier-min-usd">{% translate "حداقل قیمت (دلار)" %}</label>
+        <input id="supplier-min-usd" name="min_usd" type="text" dir="ltr" inputmode="decimal" autocomplete="off" value="{{ filters.min_usd }}" aria-describedby="supplier-min-usd-error"{% if errors.min_usd %} aria-invalid="true"{% endif %}>
+        {% include "admin/catalog/_offer_price_error.html" with bound="min" message=errors.min_usd only %}
+      </div>
+      <div class="offer-field">
+        <label for="supplier-max-usd">{% translate "حداکثر قیمت (دلار)" %}</label>
+        <input id="supplier-max-usd" name="max_usd" type="text" dir="ltr" inputmode="decimal" autocomplete="off" value="{{ filters.max_usd }}" aria-describedby="supplier-max-usd-error"{% if errors.max_usd %} aria-invalid="true"{% endif %}>
+        {% include "admin/catalog/_offer_price_error.html" with bound="max" message=errors.max_usd only %}
+      </div>
+    {% endif %}
   </div>
 </form>

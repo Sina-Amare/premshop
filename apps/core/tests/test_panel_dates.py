@@ -21,6 +21,7 @@ from apps.core.panel_dates import (
     PanelSplitDateTimeField,
     PanelSplitDateTimeWidget,
     PanelTimeField,
+    ends_the_day,
 )
 
 TEHRAN = ZoneInfo("Asia/Tehran")
@@ -125,7 +126,6 @@ class Period(forms.Form):
 @pytest.mark.parametrize(
     "day, clock, said",
     [
-        ("1405/12/29", "", "ساعت را هم بنویسید، مثل ۲۳:۵۹."),
         ("", "23:59", "تاریخ را هم بنویسید، مثل ۱۴۰۵/۰۹/۱۵."),
         ("1405/12/30", "23:59", "این روز در تقویم نیست. آخرین روز این ماه ۱۴۰۵/۱۲/۲۹ است."),
         ("1405/12/29", "24:10", "ساعت را به شکل ساعت:دقیقه بنویسید، مثل ۲۳:۵۹."),
@@ -138,6 +138,16 @@ def test_a_wrong_half_is_named(day, clock, said):
     boxes = str(form["until"])
     assert f'value="{day}"' in boxes or not day, "what was typed stays in its box"
     assert boxes.count('aria-describedby="id_until_helptext id_until_error"') == 2
+
+
+@pytest.mark.parametrize("is_end, clock", [(False, (0, 0)), (True, (23, 59))])
+def test_a_day_without_an_hour_starts_at_its_first_minute_or_ends_at_its_last(is_end, clock):
+    form = Period({"until_0": "1405/12/29", "until_1": ""})
+    if is_end:
+        ends_the_day(form, "until")
+
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["until"] == datetime(2027, 3, 20, *clock, tzinfo=TEHRAN)
 
 
 def test_a_moment_is_shown_in_jalali_and_tehran_time_and_is_no_change_when_left_alone():

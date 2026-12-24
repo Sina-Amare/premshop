@@ -73,12 +73,14 @@ def test_a_late_item_is_a_problem_and_the_first_thing_to_do(client, buyer, plan,
     assert row_control(body) == ("order-row-action", "تحویل")
 
 
-def test_a_tab_shows_its_own_items_but_the_next_step_weighs_them_all(client, buyer, plan, operator):
+def test_a_tab_shows_its_own_items_and_its_button_is_about_them(client, buyer, plan, operator):
     order_for_state(buyer, plan, operator, "mixed")  # one unit awaits details, one is queued
     body = queue(client, operator, "waiting")
     assert f'data-state="{OrderItem.Status.QUEUED.value}"' not in body
     assert "محصول دیگر این سفارش" in body
-    assert row_control(body) == ("order-row-action", "تحویل")
+    # It said «تحویل», of a product the row does not show.
+    assert row_control(body) == ("order-row-action", "پیگیری اطلاعات")
+    assert row_control(queue(client, operator)) == ("order-row-action", "تحویل")
 
 
 def test_the_claims_tab_does_its_own_errand_and_names_the_late_item(client, buyer, plan, operator):
@@ -107,11 +109,12 @@ def test_the_order_page_shows_each_items_status_in_its_tone(client, buyer, plan,
     assert '<span class="order-status" data-tone="problem" data-state="CANCELLED">' in body
 
 
-def test_a_sent_refund_reads_as_closed_in_the_orders_history(client, buyer, plan, operator):
+def test_a_sent_refund_reads_as_done_beside_the_payment(client, buyer, plan, operator):
+    """A cross beside money read as «not paid»."""
     order = order_for_state(buyer, plan, operator, "refunded")
     client.force_login(operator)
     body = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
-    assert '<span class="order-status" data-tone="closed">واریزشده</span>' in body
+    assert '<span class="order-status" data-tone="done">واریزشده</span>' in body
 
 
 def test_unfold_labels_draw_the_shared_pill_in_its_tone(client, plan, operator):

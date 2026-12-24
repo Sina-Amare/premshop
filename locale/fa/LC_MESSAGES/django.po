@@ -346,7 +346,7 @@ msgid "Enable password-based authentication"
 msgstr "فعال کردن ورود با رمز عبور"
 
 msgid "View on site"
-msgstr "دیدن روی سایت"
+msgstr "مشاهده در سایت"
 
 msgid "Thanks for using our site!"
 msgstr "ممنون که از سایت ما استفاده کردید."
@@ -719,7 +719,7 @@ msgid "Change selected %(model)s"
 msgstr "ویرایش %(model)s انتخاب‌شده"
 
 msgid "View selected %(model)s"
-msgstr "دیدن %(model)s انتخاب‌شده"
+msgstr "مشاهده‌ی %(model)s انتخاب‌شده"
 
 msgid "Delete selected %(model)s"
 msgstr "حذف %(model)s انتخاب‌شده"
@@ -792,3 +792,6 @@ msgid "%(total_count)s selected"
 msgid_plural "All %(total_count)s selected"
 msgstr[0] "%(total_count)s انتخاب شده"
 msgstr[1] "هر %(total_count)s انتخاب شده"
+
+msgid "View %s"
+msgstr "مشاهده‌ی %s"

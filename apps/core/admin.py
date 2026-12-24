@@ -1,11 +1,11 @@
 import re
-from collections.abc import Callable
 from typing import Any
 
 from django.contrib import admin, messages
+from django.contrib.admin.utils import lookup_field
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
-from django.db.models import DateTimeField, Model, PositiveSmallIntegerField, QuerySet
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
@@ -22,30 +22,21 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 NOTHING = format_html('<span class="is-nothing">{}</span>', "—")
 
 
-def detail_fields(model: type[Model], labels: dict[str, Any]) -> tuple[Any, ...]:
-    """Every field of a read-only page in the panel's own terms: each moment in the Jalali
-    calendar with its time, each count and service code in Persian digits, and a Persian label
-    where the model gives none. Ids and chat ids stay as stored: they are copied, not read."""
-    shown: list[Any] = []
-    for field in model._meta.fields:
-        if isinstance(field, DateTimeField | PositiveSmallIntegerField) or field.name in labels:
-            shown.append(_shown(field.attname, labels.get(field.name, field.verbose_name)))
-        else:
-            shown.append(field.name)
-    return tuple(shown)
+class RecordPageMixin(MissingRecordMixin):
+    """The page of one row that is only read: `record_fields` in that order, what happened first.
+    A fact the row does not have is left out, so no line says «—»."""
 
+    record_fields: tuple[str, ...] = ()
 
-def _shown(name: str, label: Any) -> Callable[[Any], str]:
-    def show(obj: Any) -> str:
-        value = getattr(obj, name)
-        if value is None or value == "":
-            return "—"
-        if hasattr(value, "tzinfo"):
-            return panel_moment(value)
-        return to_panel_digits(value) if isinstance(value, int) else str(value)
+    def get_fields(self, request: HttpRequest, obj: Any = None) -> Any:
+        return [
+            name
+            for name in self.record_fields
+            if obj is None or lookup_field(name, obj, self)[2] not in (None, "", "—", NOTHING)
+        ]
 
-    show.__name__ = f"{name}_shown"
-    return admin.display(description=label)(show)
+    def get_readonly_fields(self, request: HttpRequest, obj: Any = None) -> Any:
+        return self.record_fields
 
 
 def _searched(request: HttpRequest, recipient: str) -> HttpResponse:
@@ -93,19 +84,23 @@ class LogSearchMixin(ListPageMixin):
 
 
 @admin.register(MailAttempt)
-class MailAttemptAdmin(MissingRecordMixin, LogSearchMixin):
+class MailAttemptAdmin(RecordPageMixin, LogSearchMixin):
     list_display = ("requested_at", "status_pill", "template", "smtp_shown")
     list_filter = ("status", "template")
     counted_noun = _("ایمیل")
     search_fields = ("recipient_hash",)
     palette_private = True
+    empty_title = _("هنوز ایمیلی فرستاده نشده است")
     empty_text = _("هر ایمیلی که فروشگاه بفرستد، با نتیجه‌ی ارسالش اینجا ثبت می‌شود.")
     # The recipient's fingerprint and the raw exception class stay stored for debugging; an
     # admin can neither read nor act on them.
-    fields = readonly_fields = tuple(
-        field
-        for field in detail_fields(MailAttempt, {"id": _("شناسه")})
-        if field not in ("recipient_hash", "error_type")
+    record_fields = (
+        "status_pill",
+        "template",
+        "requested_at",
+        "completed_shown",
+        "smtp_shown",
+        "id_shown",
     )
     change_list_template = "admin/core/mailattempt/change_list.html"
     actions = None
@@ -126,9 +121,17 @@ class MailAttemptAdmin(MissingRecordMixin, LogSearchMixin):
             '<span class="panel-pill" data-tone="{}">{}</span>', tone, obj.get_status_display()
         )
 
+    @admin.display(description=_("شناسه"))
+    def id_shown(self, obj: MailAttempt) -> str:
+        return to_panel_digits(obj.pk)
+
     @admin.display(description=_("زمان درخواست"), ordering="created_at")
     def requested_at(self, obj: MailAttempt) -> str:
         return panel_moment(obj.created_at, seconds=True)
+
+    @admin.display(description=_("زمان ثبت نتیجه"))
+    def completed_shown(self, obj: MailAttempt) -> str:
+        return panel_moment(obj.completed_at, seconds=True) if obj.completed_at else ""
 
     @admin.display(description=_("کد پاسخ SMTP"), ordering="smtp_code")
     def smtp_shown(self, obj: MailAttempt) -> str:
@@ -162,7 +165,7 @@ class MailAttemptAdmin(MissingRecordMixin, LogSearchMixin):
 
 
 @admin.register(SmsAttempt)
-class SmsAttemptAdmin(MissingRecordMixin, LogSearchMixin):
+class SmsAttemptAdmin(RecordPageMixin, LogSearchMixin):
     list_display = (
         "requested_at",
         "status_pill",
@@ -177,20 +180,21 @@ class SmsAttemptAdmin(MissingRecordMixin, LogSearchMixin):
     counted_noun = _("پیامک")
     search_fields = ("recipient_hash",)
     palette_private = True
+    empty_title = _("هنوز پیامکی فرستاده نشده است")
     empty_text = _("هر پیامکی که فروشگاه بفرستد، با نتیجه‌ی ارسالش اینجا ثبت می‌شود.")
-    fields = readonly_fields = (
-        "id_shown",
+    record_fields = (
+        "status_pill",
+        "delivery_pill",
         "kind",
         "mode",
         "requested_at",
         "completed_shown",
-        "status_pill",
-        "delivery_pill",
         "delivery_at_shown",
         "cost_shown",
         "http_shown",
         "provider_status_shown",
         "message_id_shown",
+        "id_shown",
     )
     change_list_template = "admin/core/smsattempt/change_list.html"
     actions = None
@@ -201,19 +205,19 @@ class SmsAttemptAdmin(MissingRecordMixin, LogSearchMixin):
 
     @admin.display(description=_("زمان ثبت نتیجه"))
     def completed_shown(self, obj: SmsAttempt) -> str:
-        return panel_moment(obj.completed_at) if obj.completed_at else "—"
+        return panel_moment(obj.completed_at, seconds=True) if obj.completed_at else ""
 
     @admin.display(description=_("زمان تحویل"))
     def delivery_at_shown(self, obj: SmsAttempt) -> str:
-        return panel_moment(obj.delivery_at) if obj.delivery_at else "—"
+        return panel_moment(obj.delivery_at) if obj.delivery_at else ""
 
     @admin.display(description=_("کد پاسخ SMS.ir"))
     def provider_status_shown(self, obj: SmsAttempt) -> str:
-        return "—" if obj.provider_status is None else to_panel_digits(obj.provider_status)
+        return "" if obj.provider_status is None else to_panel_digits(obj.provider_status)
 
     @admin.display(description=_("شناسه‌ی پیامک"))
     def message_id_shown(self, obj: SmsAttempt) -> str:
-        return "—" if obj.message_id is None else to_panel_digits(obj.message_id)
+        return "" if obj.message_id is None else to_panel_digits(obj.message_id)
 
     @admin.display(description=_("نتیجه"), ordering="status")
     def status_pill(self, obj: SmsAttempt) -> str:
@@ -255,7 +259,7 @@ class SmsAttemptAdmin(MissingRecordMixin, LogSearchMixin):
 
     @admin.display(description=_("هزینه (اعتبار)"), ordering="cost")
     def cost_shown(self, obj: SmsAttempt) -> str:
-        return panel_decimal(obj.cost)
+        return NOTHING if obj.cost is None else panel_decimal(obj.cost)
 
     @admin.display(description=_("کد پاسخ HTTP"), ordering="http_status")
     def http_shown(self, obj: SmsAttempt) -> str:

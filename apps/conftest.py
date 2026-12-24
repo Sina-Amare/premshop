@@ -50,6 +50,11 @@ def shop_language() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def no_wait_before_a_supplier_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("apps.catalog.supplier_adapters.base.pause", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
 def staff_sign_in_at_the_panel(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test client's sign-in files a staff account's session under the panel's cookie, as
     the panel's own sign-in does, and anyone else's under the shop's, as a code does: staff
@@ -223,9 +228,16 @@ def clean_cache(settings: Any) -> Iterator[None]:
     Postgres service but no Redis, so any test that reaches the real backend passes
     on a developer machine and fails in the gate — which is exactly what happened
     for the first seventeen red runs of this project.
+
+    Both background programs have just left their trace, as in a shop that runs. A page that
+    says one of them is off is tested by clearing the cache.
     """
+    from apps.core import workers
+
     settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
     cache.clear()
+    workers.mark_seen(workers.ORDERS)
+    workers.mark_seen(workers.SUPPLIERS)
     yield
     cache.clear()
 

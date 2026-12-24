@@ -1,0 +1,16 @@
+{% load i18n fa static %}
+{% comment %}
+The offers by what they are: ChatGPT, Gemini, design and the rest, «سایر» for what has no
+section of its own. Each count is of what the other filters leave.
+{% endcomment %}
+<nav class="offer-sections" aria-label="{% translate "دسته‌بندی پیشنهادها" %}">
+  <ul>
+    {% for section in sections %}
+      <li><a href="{{ section.href }}" data-offer-nav data-offer-section="{{ section.value }}"{% if section.active %} aria-current="true"{% endif %}>
+        {% include "admin/catalog/_section_picture.html" with picture=section only %}
+        <span class="offer-sections__name">{{ section.label }}</span>
+        <span class="offer-sections__count">{{ section.count|panel_count }}</span>
+      </a></li>
+    {% endfor %}
+  </ul>
+</nav>

@@ -1,0 +1,10 @@
+{% load i18n %}{% comment %}
+Unfold's script writes the name of a chosen file into the text box, which it looks for three
+parents above the file input. The text box is for the eye: the input itself says its file aloud.
+{% endcomment %}{% if widget.is_picture and widget.is_initial %}<a class="file-picture" href="{{ widget.value.url }}" target="_blank" rel="noopener"><img src="{{ widget.value.url }}" alt="{% translate "تصویر فعلی" %}"></a>{% endif %}
+<span class="file-box">
+  <input type="text" class="file-box__name" value="{% firstof widget.file_name _("فایلی انتخاب نشده") %}" disabled aria-hidden="true"{% if widget.file_name %} dir="ltr"{% endif %}>
+  {% if widget.is_initial %}<a class="file-box__see" href="{{ widget.value.url }}" target="_blank" rel="noopener">{% translate "مشاهده‌ی فایل" %}<span class="sr-only">{% translate "،" %} <bdi>{{ widget.file_name }}</bdi></span></a>{% endif %}
+  <span class="file-box__end"><label class="file-box__choose">{% translate "انتخاب فایل" %}<input type="{{ widget.type }}" name="{{ widget.name }}"{{ widget.flat_attrs }}></label></span>
+</span>
+{% if widget.is_initial and not widget.required %}<label class="file-clear"><input type="checkbox" name="{{ widget.checkbox_name }}" id="{{ widget.checkbox_id }}" class="{{ widget.checkbox_class }}"{% if widget.attrs.checked %} checked{% endif %}> {% translate "پاک کردن فایل فعلی" %}</label>{% endif %}

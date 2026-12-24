@@ -55,8 +55,8 @@ def test_the_account_page_leads_to_its_orders_and_back(client, customer, order):
     client.force_login(User.objects.create_superuser("owner@example.test"))
     assert "۱" in row_of(client.get(reverse(LIST)).text, customer)
     page = client.get(reverse("admin:accounts_user_change", args=[customer.pk]))
-    [(shown, link)] = page.context["recent_orders"]
-    assert shown == order
+    [(shown, link, states)] = page.context["recent_orders"]
+    assert shown == order and states
     assert link.startswith(reverse("admin:orders_order_change", args=[order.pk]) + "?return_to=")
     assert client.get(link).context["list_url"] == page.wsgi_request.path
     # The whole list, already narrowed to this customer.

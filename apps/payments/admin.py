@@ -14,6 +14,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
@@ -35,10 +36,12 @@ from apps.core.formatting import (
 )
 from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_name
+from apps.orders import supply
 from apps.orders.admin import OrderAdmin
-from apps.orders.models import Order
+from apps.orders.models import Order, OrderItem
 from apps.orders.panel_steps import Rights
 from apps.orders.services import can_pay_order
+from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
 from apps.payments.selectors import reconciliation, reference_matches
@@ -112,7 +115,7 @@ class PaymentOrderAdmin(OrderAdmin):
                     bank_ref=form.cleaned_data["bank_ref"],
                 )
             except ValidationError as error:
-                form.add_error(None, error)
+                form.add_error(_box_of(error), error)
             else:
                 self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
@@ -127,8 +130,14 @@ class PaymentOrderAdmin(OrderAdmin):
                 "opts": self.opts,
                 "order": order,
                 "form": form,
+                "moved": supply.moved_since_ordered(
+                    order.items.filter(status=OrderItem.Status.PENDING_PAYMENT)
+                    .select_related("plan__product")
+                    .defer("customer_input")
+                ),
+                "amount": order.total_amount,
                 # The service's own refusal, before a form is filled in for nothing.
-                "unpayable": (
+                "closed": (
                     ""
                     if form.is_bound or can_pay_order(order)
                     else _("دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید.")
@@ -169,6 +178,7 @@ class PaymentOrderAdmin(OrderAdmin):
             .select_related("order_item")
             .defer("order_item__customer_input")
         )
+        owed = sum(row.amount for row in refunds if row.status == Refund.Status.OWED)
         form = RefundTransferForm(
             request.POST if request.method == "POST" else None, refunds=refunds
         )
@@ -190,10 +200,7 @@ class PaymentOrderAdmin(OrderAdmin):
                     },
                 )
             except ValidationError as error:
-                # The box that is wrong says so itself.
-                form.add_error(
-                    "amount" if getattr(error, "code", None) == "amount_mismatch" else None, error
-                )
+                form.add_error(_box_of(error), error)
             else:
                 self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
@@ -209,7 +216,8 @@ class PaymentOrderAdmin(OrderAdmin):
                 "title": _("ثبت واریز بازپرداخت"),
                 "form": form,
                 "refund_transfer": True,
-                "has_refunds": any(row.status == Refund.Status.OWED for row in refunds),
+                "amount": owed,
+                "closed": "" if form.is_bound or owed else _("بازپرداختی در انتظار واریز نیست."),
             },
             status=400 if form.is_bound else 200,
         )
@@ -268,6 +276,13 @@ class PaymentOrderAdmin(OrderAdmin):
         return super().render_change_form(request, context, add, change, form_url, obj)
 
 
+def _box_of(error: ValidationError) -> str | None:
+    """The box a refusal of the service is about, so that box says it itself."""
+    return {"amount_mismatch": "amount", "before_debt": "bank_time"}.get(
+        getattr(error, "code", None) or ""
+    )
+
+
 def _day_links(day: date) -> list[dict[str, Any]]:
     """The days beside the chosen one, so that yesterday is a press and not a date to type."""
     today = timezone.localdate()
@@ -280,15 +295,6 @@ def _day_links(day: date) -> list[dict[str, Any]]:
         {"label": label, "url": f"?{urlencode({'day': input_jalali(other)})}"}
         for label, other in days
     ]
-
-
-_PAYMENT_TONES: dict[str, str] = {
-    Payment.Status.VERIFIED.value: "done",
-    Payment.Status.INITIATED.value: "progress",
-    Payment.Status.CREATED.value: "attention",
-    Payment.Status.FAILED.value: "problem",
-    Payment.Status.ABANDONED.value: "closed",
-}
 
 
 def _can_open_orders(user: Any) -> bool:
@@ -314,7 +320,6 @@ def _customer_link(payment: Payment, back: str = "") -> str:
 class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     """Read-only, permission-scoped lookup of recorded payments."""
 
-    list_before_template = "admin/payments/list_lead.html"
     list_filter = ("status", "method")
     empty_text = _(
         "پرداخت هر سفارش با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از درگاه را از صفحه‌ی"
@@ -359,28 +364,24 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     def get_list_display_links(self, request: HttpRequest, list_display: Any) -> list[str] | None:
         return None
 
-    def get_readonly_fields(
-        self, request: HttpRequest, obj: Payment | None = None
-    ) -> tuple[str, ...]:
-        fields = [
-            "order_linked" if _can_open_orders(request.user) else "order_plain",
-            "amount_shown",
-            "method",
-            "status_pill",
-            "bank_ref_shown",
-            "recorded_at",
-            "verified_shown",
-        ]
+    def render_change_form(
+        self, request: HttpRequest, context: dict[str, Any], *args: Any, **kwargs: Any
+    ) -> HttpResponse:
+        """A payment is only read, on a page with a name of its own: the model has its order's."""
+        payment: Payment = context["original"]
+        name = gettext("پرداخت سفارش %(number)s") % {
+            "number": to_panel_digits(payment.order.order_number)
+        }
+        request.panel_page_name = name  # type: ignore[attr-defined]
+        context.update(title=name, subtitle=None)
+        back = page_address(request)
+        if _can_open_orders(request.user):
+            url = reverse("admin:orders_order_change", args=[payment.order_id])
+            context["order_href"] = with_return_to(url, back)
         if request.user.has_perm("accounts.view_user"):
-            fields.insert(1, "customer_linked")
-        return tuple(fields)
-
-    def get_fields(self, request: HttpRequest, obj: Payment | None = None) -> tuple[str, ...]:
-        return self.get_readonly_fields(request, obj)
-
-    @admin.display(description=_("سفارش"), ordering="order__order_number")
-    def order_linked(self, obj: Payment) -> str:
-        return _order_link(obj)
+            url = reverse("admin:accounts_user_change", args=[payment.order.user_id])
+            context["account_href"] = with_return_to(url, back)
+        return cast(HttpResponse, super().render_change_form(request, context, *args, **kwargs))
 
     @admin.display(description=_("سفارش"), ordering="order__order_number")
     def order_plain(self, obj: Payment) -> str:
@@ -389,20 +390,15 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
             to_panel_digits(obj.order.order_number),
         )
 
-    @admin.display(description=_("مشتری"), ordering="order__user__phone")
-    def customer_linked(self, obj: Payment) -> str:
-        return _customer_link(obj)
-
     @admin.display(description=_("مبلغ"), ordering="amount")
     def amount_shown(self, obj: Payment) -> str:
         return panel_toman(obj.amount)
 
     @admin.display(description=_("وضعیت"), ordering="status")
     def status_pill(self, obj: Payment) -> str:
-        tone = _PAYMENT_TONES.get(obj.status, "closed")
         return format_html(
             '<span class="panel-pill" data-tone="{}">{}</span>',
-            tone,
+            payment_tone(obj),
             obj.get_status_display(),
         )
 
@@ -415,10 +411,6 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     @admin.display(description=_("زمان ثبت"), ordering="created_at")
     def recorded_at(self, obj: Payment) -> str:
         return panel_moment(obj.created_at)
-
-    @admin.display(description=_("زمان تأیید"), ordering="verified_at")
-    def verified_shown(self, obj: Payment) -> str:
-        return panel_moment(obj.verified_at) if obj.verified_at else "—"
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Payment], search_term: str

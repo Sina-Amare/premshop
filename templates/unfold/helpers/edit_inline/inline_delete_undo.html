@@ -1,0 +1,14 @@
+{% load i18n %}
+{% comment %}
+Over a row that goes with the next save: which one it is, what will happen, and the way out. Unfold
+wrote the way out in the red of a deletion, on a sheet that also lay over the save bar.
+{% endcomment %}
+{% if inline_admin_formset.formset.can_delete and inline_admin_formset.has_delete_permission %}
+<div class="row-undo">
+  <div class="row-undo__line">
+    <bdi class="row-undo__name">{% firstof inline_admin_form.original.title inline_admin_form.original %}</bdi>
+    <span>{% translate "با ذخیره‌ی فرم حذف می‌شود." %}</span>
+    <label for="{{ inline_admin_form.deletion_field.field.id_for_label }}">{% translate "لغو حذف" %}</label>
+  </div>
+</div>
+{% endif %}

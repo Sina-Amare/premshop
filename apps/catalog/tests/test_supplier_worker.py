@@ -14,7 +14,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
 
-from apps.catalog import supplier_feed
+from apps.catalog import supplier_admin, supplier_feed
 from apps.catalog.models import (
     SupplierItem,
     SupplierItemChange,
@@ -504,6 +504,41 @@ class TestReconciliationDiffHistoryAndLegacySafety:
         deleted = supplier_feed.purge_old_history(days=90)
         assert deleted >= 5
         assert SupplierItemChange.objects.count() == 0
+
+    def test_the_last_changes_start_with_what_ran_out_and_the_largest_moves(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _configure_primary(settings)
+
+        def receive(*offers: Any) -> SupplierSnapshot:
+            monkeypatch.setattr(
+                "apps.catalog.supplier_feed.fetch_upstream_products",
+                lambda **kw: UpstreamResponse(status=200, body=_envelope(list(offers))),
+            )
+            SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+            return supplier_feed.refresh_snapshot(key="primary")
+
+        receive(*(_prod(number, price=10.0, available=5) for number in (1, 2, 3, 4, 5, 6)))
+        snapshot = receive(
+            _prod(1, price=10.05, available=5),
+            _prod(2, price=20.0, available=5),
+            _prod(3, price=5.0, available=5),
+            _prod(4, price=10.0, available=0),
+            _prod(6, price=10.0, available=5),
+            _prod(7, price=10.0, available=5),
+        )
+        rows = snapshot.last_diff_summary["highlights"]
+        assert [(row["kind"], row["product_id"]) for row in rows] == [
+            ("out_of_stock", "p-004"),
+            ("removed", "p-005"),
+            ("price_hike", "p-002"),
+            ("price_hike", "p-001"),
+            ("price_drop", "p-003"),
+            ("added", "p-007"),
+        ]
+        # The page says how far each price moved, and a cent is not «0%».
+        moved = [row["price_change"] for row in supplier_admin._last_changes({"highlights": rows})]
+        assert moved == ["", "", "۱۰۰٪ بیشتر", "کمتر از ۱٪", "۵۰٪ کمتر", ""]
 
     def test_in_stock_only_and_empty_response_mark_inferred_oos_without_deleting(
         self, settings: Any, monkeypatch: pytest.MonkeyPatch
