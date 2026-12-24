@@ -45,8 +45,9 @@ window.codeCells = function (form, options) {
   }
 
   cells.forEach(function (cell, i) {
-    cell.addEventListener('input', function () {
-      var digits = toAscii(cell.value).replace(/\D/g, '');
+    cell.addEventListener('input', function (e) {
+      // What was typed, where the browser says so: the cell also holds the digit typed over.
+      var digits = toAscii(e.data || cell.value).replace(/\D/g, '');
       cell.value = '';
       if (!digits) { cell.classList.remove('is-filled'); sync(); return; }
       typed();
