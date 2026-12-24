@@ -7,9 +7,10 @@ number changes here, through support, because it is the account's way in.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar, cast
 from urllib.parse import urlencode
 
+from django import forms
 from django.contrib import admin
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group
@@ -23,6 +24,7 @@ from django.utils.html import format_html
 from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
+from unfold.widgets import INPUT_CLASSES
 
 from apps.accounts import services, telegram
 from apps.accounts.models import User
@@ -92,7 +94,34 @@ class PanelLoginForm(AuthenticationForm):
 admin.site.login_form = PanelLoginForm
 
 
+class OwnPassword(forms.CharField):
+    """Asked before a change that a session left open must not make. Never part of the change, so
+    the page's history does not name it."""
+
+    def has_changed(self, initial: Any, data: Any) -> bool:
+        return False
+
+
 class UserForm(KeepsNewerValues):
+    """The number is the way into an account and the switches the way into the shop and the panel,
+    so each change asks for the password of the person making it (UserAdmin.get_form)."""
+
+    request: ClassVar[HttpRequest]
+
+    own_password = OwnPassword(
+        label=_("رمز عبور خودتان"),
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "current-password",
+                "dir": "ltr",
+                "class": " ".join(INPUT_CLASSES),
+            }
+        ),
+        help_text=_("برای ذخیره‌ی تغییرها، رمزی را بنویسید که با آن وارد پنل می‌شوید."),
+    )
+
     class Meta:
         help_texts = {
             # What a change of the number does concerns who may change it (__init__).
@@ -136,6 +165,21 @@ class UserForm(KeepsNewerValues):
                 _("این کاربر با شماره‌ی موبایل وارد پنل می‌شود. شماره‌اش را وارد کنید.")
             )
         return phone
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        if self.errors or not self.changed_data:
+            return cleaned
+        operator, password = cast(User, self.request.user), self.cleaned_data["own_password"]
+        if not password:
+            self.add_error("own_password", _("رمز عبور خودتان را وارد کنید."))
+        elif refusal := services.password_attempt_refusal(self.request, str(operator.phone)):
+            self.add_error("own_password", refusal)
+        elif not operator.check_password(password):
+            self.add_error("own_password", _("رمز عبور درست نیست."))
+        else:
+            ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, str(operator.phone))
+        return cleaned
 
     def locked_row(self) -> User:
         # As checkout and sign-in lock an account. A full lock also stops rows that only point at it.
@@ -196,6 +240,7 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
             },
         ),
         (_("دسترسی"), {"classes": ("section-access",), "fields": ("is_active", "is_staff")}),
+        (_("تأیید تغییر"), {"classes": ("section-confirm",), "fields": ("own_password",)}),
     )
 
     def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
@@ -217,8 +262,15 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
         if self.has_change_permission(request, obj):
             return fieldsets
         # The box writes a number in the panel's digits; read without a box, it is written here.
-        (title, options), *rest = fieldsets
+        (title, options), *rest, _confirm = fieldsets
         return [(title, {**options, "fields": ("phone_shown", *self.readonly_fields)}), *rest]
+
+    def get_form(
+        self, request: HttpRequest, obj: User | None = None, change: bool = False, **kwargs: Any
+    ) -> type[forms.ModelForm]:
+        form = super().get_form(request, obj, change=change, **kwargs)
+        form.request = request  # a class of this request alone
+        return form
 
     def save_model(self, request: HttpRequest, obj: User, form: Any, change: bool) -> None:
         changed = set(form.changed_data) & {"phone", "is_active", "is_staff"}

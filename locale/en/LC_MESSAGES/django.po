@@ -9454,3 +9454,21 @@ msgstr "Markdown: ### headings, lists, **bold**, links and tables. In Benefits a
 
 msgid "درخواستتان ثبت نشد. وارد حساب کاربری شوید و دوباره امتحان کنید."
 msgstr "Your request was not saved. Sign in and try again."
+
+msgid "رمز عبور خودتان"
+msgstr "Your own password"
+
+msgid "برای ذخیره‌ی تغییرها، رمزی را بنویسید که با آن وارد پنل می‌شوید."
+msgstr "To save the changes, type the password you sign in to the panel with."
+
+msgid "رمز عبور خودتان را وارد کنید."
+msgstr "Enter your own password."
+
+msgid "رمز عبور درست نیست."
+msgstr "The password is not right."
+
+msgid "تأیید تغییر"
+msgstr "Confirm the change"
+
+msgid "نشانی شبکه"
+msgstr "network address"

@@ -124,7 +124,7 @@ def test_moving_an_account_to_a_new_number_signs_out_the_old_one(admin_client, c
 
     moved = admin_client.post(
         reverse("admin:accounts_user_change", args=[customer.pk]),
-        {"phone": "0912 444 5566", "is_active": "on"},
+        {"phone": "0912 444 5566", "is_active": "on", "own_password": "password"},
     )
 
     assert moved.status_code == 302
@@ -158,7 +158,9 @@ def test_switching_an_account_off_and_on_brings_no_old_device_back(admin_client,
     assert client.get(page).status_code == 200
 
     change = reverse("admin:accounts_user_change", args=[user.pk])
-    fields = {"phone": user.phone, **({"is_staff": "on"} if staff else {})}
+    fields = {"phone": user.phone, "own_password": "password"} | (
+        {"is_staff": "on"} if staff else {}
+    )
     for posted in (fields, {**fields, "is_active": "on"}):
         assert admin_client.post(change, posted).status_code == 302
 
@@ -198,7 +200,7 @@ def test_moving_an_account_to_a_new_number_also_drops_its_telegram(admin_client)
 
     admin_client.post(
         reverse("admin:accounts_user_change", args=[customer.pk]),
-        {"phone": "0912 444 5566", "is_active": "on"},
+        {"phone": "0912 444 5566", "is_active": "on", "own_password": "password"},
     )
 
     customer.refresh_from_db()
