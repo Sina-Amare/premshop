@@ -10,12 +10,13 @@ import json
 import random
 import re
 import threading
-from collections.abc import Callable
-from datetime import datetime, timedelta
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+import time_machine
 from cryptography.fernet import Fernet
 from django.core.exceptions import ValidationError
 from django.db import close_old_connections, connections
@@ -43,7 +44,8 @@ from apps.core import telegram
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.orders import services as order_services
 from apps.orders.models import DiscountCode, Order, OrderItem
-from apps.orders.services import OrderLine
+from apps.orders.services import DeliveryLine, OrderLine
+from apps.payments.services import record_manual_payment
 
 RATE = 290_000
 
@@ -123,6 +125,43 @@ def order(suppliers: Suppliers) -> Callable[..., OrderItem]:
         return placed.items.first()
 
     return place
+
+
+@pytest.fixture
+def operator(suppliers: Suppliers) -> User:
+    return User.objects.create_superuser(phone="+989120000009")
+
+
+@pytest.fixture
+def clock(suppliers: Suppliers) -> Iterator[time_machine.Coordinates]:
+    with time_machine.travel(datetime(2027, 1, 1, 9, tzinfo=UTC), tick=False) as moved:
+        yield moved
+
+
+def _pay(item: OrderItem, operator: User) -> None:
+    record_manual_payment(
+        order_id=item.order_id,
+        actor=operator,
+        amount=item.order.total_amount,
+        bank_ref=f"bank-{item.pk}",
+    )
+
+
+def _deliver(item: OrderItem, operator: User) -> None:
+    """The operator buys the unit and sends it, with the payment recorded before."""
+    item.refresh_from_db()
+    if item.paid_at is None:
+        _pay(item, operator)
+    order_services.deliver_item(
+        order_id=item.order_id,
+        item_id=item.pk,
+        actor=operator,
+        expected_event_id=item.events.latest("pk").pk,
+        lines=[DeliveryLine("Code", "made-up")],
+        note="",
+        expires_at=None,
+        actual_cost=Decimal(1),
+    )
 
 
 def _link(plan: Plan, *offers: SupplierItem) -> list[PlanSupplierLink]:
@@ -800,6 +839,53 @@ def test_open_orders_use_up_the_suppliers_one_after_another(
     _expire(OrderItem.objects.earliest("pk"))
     _check()
     assert _now(plan) == (2_610_000, 1, "spare")
+
+
+def test_a_unit_delivered_between_two_lists_does_not_cover_a_second_order(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1), suppliers.says("spare", 8, 1))
+    first = order(plan)
+    _check()
+    order(plan)
+    clock.shift(timedelta(minutes=15))
+    suppliers.says("main", 7, 1)
+    clock.shift(5)
+    _deliver(first, operator)
+    clock.shift(20)
+    suppliers.says("spare", 8, 1)
+    assert _now(plan)[1] == 0, "the second order needs the only unit of the spare"
+
+
+def test_an_old_list_covers_only_what_was_not_delivered_since(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 10), suppliers.says("spare", 8, 5))
+    clock.shift(timedelta(minutes=15))
+    suppliers.fails("main")
+    for _ in range(8):
+        clock.shift(5)
+        _deliver(order(plan), operator)
+    for _ in range(2):
+        order(plan)
+    clock.shift(timedelta(minutes=15))
+    suppliers.says("spare", 8, 5)
+    # Two are left of the ten and both are ordered, so the next orders are for the spare's five.
+    seen = []
+    for _ in range(5):
+        seen.append(_now(plan)[1])
+        order(plan)
+        clock.shift(60)
+        _check()
+    assert (seen, _now(plan)[1]) == ([5, 4, 3, 2, 1], 0)
 
 
 def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(

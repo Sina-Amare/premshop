@@ -758,9 +758,10 @@ def evaluate_plan_supply(
     waiting = reserved or 0
     if reserved is None and in_order:
         waiting = cast(Any, in_order[0]).units_waiting
-    covered = 0
-    # shortcut: nobody writes down which supplier a unit was bought from, so one whose list is
-    # older than that purchase is charged for it too and can look empty until its next list.
+    # What each supplier before had on its list, and how many were delivered since it was read.
+    before: list[tuple[int, int]] = []
+    # shortcut: nobody writes down which supplier a unit was bought from, so a delivery is charged
+    # to every supplier whose list is older. One can look empty until its next list, never full.
     # Exact once a delivery records where it was bought.
     for place in sorted(range(len(evals)), key=lambda one: rank(evals[one])):
         ev = evals[place]
@@ -769,12 +770,15 @@ def evaluate_plan_supply(
             continue
         if ev.units is None:
             break
-        need = max(0, waiting + cast(Any, ev.link).units_delivered - covered)
+        since = cast(Any, ev.link).units_delivered
+        # What was delivered before this list was read had already used the older lists up.
+        covered = sum(max(0, had - max(0, gone - since)) for had, gone in before)
+        need = max(0, waiting + since - covered)
         if ev.units > need:
             evals[place] = replace(ev, units=ev.units - need)
             break
         evals[place] = replace(ev, units=0, usable=False, reasons=("all_reserved",))
-        covered += ev.units
+        before.append((ev.units, since))
     fitting = [ev for ev in evals if ev.fits]
     may_have_it = [ev for ev in fitting if ev.usable or _UNKNOWN_CODES.intersection(ev.reasons)]
     without_loss = [ev for ev in may_have_it if cost_of(ev) <= ceiling]
