@@ -37,6 +37,9 @@ OTP_REQUESTS_PER_PHONE_COOLDOWN = Limit("otpreq:phone:cooldown", times=1, second
 OTP_REQUESTS_PER_PHONE = Limit("otpreq:phone", times=5, seconds=60 * 60)
 OTP_REQUESTS_PER_PHONE_DAILY = Limit("otpreq:phone:daily", times=10, seconds=24 * 60 * 60)
 OTP_REQUESTS_PER_IP = Limit("otpreq:ip", times=10, seconds=60 * 60)
+# Sends that never left give the two hourly counts back, this many times for a network, so
+# that an outage locks nobody out and one address still cannot ask without end.
+OTP_RETURNS_PER_IP = Limit("otpreq:ip:returned", times=30, seconds=60 * 60)
 OTP_REQUESTS_PER_IP_DAILY = Limit("otpreq:ip:daily", times=20, seconds=24 * 60 * 60)
 # The shop's own day of SMS: the operator hears once at SMS_ALERT_AT, and past
 # the ceiling no code goes out, so a spray of numbers cannot drain the balance.
@@ -115,6 +118,16 @@ def count(limit: Limit, subject: str) -> int:
     if number == 1:
         cache.touch(key, limit.seconds)
     return int(number)
+
+
+def give_back(limit: Limit, subject: str) -> None:
+    """Uncount one event that came to nothing. The window keeps its own end."""
+    key = _key(limit, subject)
+    try:
+        if cache.decr(key) < 0:  # it expired just now, and Redis made one that never would
+            cache.delete(key)
+    except ValueError:  # its window is over
+        pass
 
 
 def remaining(limit: Limit, subject: str) -> int:

@@ -67,7 +67,7 @@ _CODES_PAUSED = "فعلاً نمی‌توانیم کد ورود پیامک کن�
 
 class CodeNotSent(Exception):
     """SMS.ir refused or could not be reached, or the shop's day of SMS is spent.
-    Answered on the page; no daily unit is spent, since no message went out."""
+    Answered on the page. No message went out, so only the two-minute wait is spent."""
 
     def __init__(self, sentence: str = _CODE_NOT_SENT) -> None:
         handle, url = support.details()["telegram"], support.details()["telegram_url"]
@@ -244,7 +244,14 @@ def request_login_code(request: HttpRequest, phone: str, *, channel: str = "sms"
         raise ValueError("Unknown code channel")
     _code_request_budget(request, phone)
 
-    issued = _send_code(phone)
+    try:
+        issued = _send_code(phone)
+    except CodeNotSent:
+        ip = ratelimit.client_ip(request)
+        if ratelimit.hit(ratelimit.OTP_RETURNS_PER_IP, ip):
+            ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_PHONE, phone)
+            ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_IP, ip)
+        raise
     _code_sent(request, phone)
     return CodeRequest(expires_at=issued.expires_at, channel="sms", late=issued.late)
 

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 import time_machine
 from django.urls import reverse
@@ -55,16 +57,59 @@ def test_daily_refusal_precedes_exhausted_short_windows(rf):
         services.request_login_code(rf.post("/"), PHONE)
 
 
-def test_an_unsent_code_spends_short_windows_but_no_daily_unit(rf, monkeypatch):
-    def refuse(mobile, code):
-        raise sms.SmsNotSent(500)
+def refuse(mobile, code):
+    raise sms.SmsNotSent(None)
 
+
+def test_an_unsent_code_spends_only_the_two_minute_wait(rf, monkeypatch):
     monkeypatch.setattr(sms, "send_code", refuse)
     # A refused send is answered on the page, rather than escaping to the general
     # error page.
     with pytest.raises(services.CodeNotSent):
         services.request_login_code(rf.post("/"), PHONE)
-    assert [ratelimit.remaining(*budget) for budget in budgets()] == [10, 20, 0, 4, 9]
+    assert [ratelimit.remaining(*budget) for budget in budgets()] == [10, 20, 0, 5, 10]
+
+
+def test_an_outage_locks_out_neither_the_number_nor_its_network(rf):
+    """Ten sends that never left shut a whole mobile network out for an hour."""
+    with time_machine.travel("2026-11-03 10:00:00", tick=False) as clock:
+        with patch.object(sms, "send_code", refuse):
+            for number in range(10):
+                with pytest.raises(services.CodeNotSent):
+                    services.request_login_code(rf.post("/"), f"0912000{number:04d}")
+            for _ in range(5):
+                with pytest.raises(services.CodeNotSent):
+                    services.request_login_code(rf.post("/"), PHONE)
+                clock.shift(2 * 60)
+
+        services.request_login_code(rf.post("/"), PHONE)
+        with pytest.raises(services.RateLimited, match="هر دو دقیقه"):
+            services.request_login_code(rf.post("/"), PHONE)
+    assert sms.outbox[-1][0] == PHONE
+
+
+def test_refused_sends_between_accepted_ones_add_no_message_to_the_hour(rf):
+    with time_machine.travel("2026-11-03 10:00:00", tick=False) as clock:
+        for _ in range(5):
+            with patch.object(sms, "send_code", refuse), pytest.raises(services.CodeNotSent):
+                services.request_login_code(rf.post("/"), PHONE)
+            clock.shift(2 * 60)
+            services.request_login_code(rf.post("/"), PHONE)
+            clock.shift(2 * 60)
+        with pytest.raises(services.RateLimited, match="فقط ۵ بار"):
+            services.request_login_code(rf.post("/"), PHONE)
+    assert len(sms.outbox) == 5
+
+
+def test_a_network_gets_only_so_many_refused_sends_back(rf, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        sms, "send_code", lambda mobile, code: asked.append(1) or refuse(mobile, code)
+    )
+    for number in range(60):
+        with pytest.raises((services.CodeNotSent, services.RateLimited)):
+            services.request_login_code(rf.post("/"), f"0912000{number:04d}")
+    assert len(asked) == 40
 
 
 def test_the_daily_budget_is_per_number_not_reset_on_login_and_expires(client, rf):
