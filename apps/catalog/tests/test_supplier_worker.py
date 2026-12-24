@@ -553,6 +553,11 @@ class TestReconciliationDiffHistoryAndLegacySafety:
         assert supplier_feed.purge_old_history() == 1
         assert listed() == ["p-001", "p-002", "p-004"], "what is on the list or on a plan stays"
 
+        # A list of what is in stock alone calls an offer that left it sold out.
+        SupplierItem.objects.exclude(product_id="p-001").update(stock_inferred_oos=True)
+        assert supplier_feed.purge_old_history() == 1
+        assert listed() == ["p-001", "p-004"]
+
     def test_the_last_changes_start_with_what_ran_out_and_the_largest_moves(
         self, settings: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:

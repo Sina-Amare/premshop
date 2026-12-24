@@ -108,7 +108,7 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 | `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail attempt/cycle rows. |
 | `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs and wipes encrypted deliveries, inputs and claim text past ADR-0007 retention. |
 | `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due refreshes of linked suppliers, settles the cost and stock of every linked plan, recovers expired alert leases and delivers `SupplierAlert` rows to the operator Telegram channel. |
-| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker supplier refresh claims and prunes >90-day supplier change, job, and terminal alert history. |
+| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker supplier refresh claims and prunes supplier changes, jobs, sent alerts and unlinked offers off their list after 90 days. |
 
 ## Notifications, email and Telegram
 

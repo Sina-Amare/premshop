@@ -3061,7 +3061,8 @@ def reconcile_stalled_jobs() -> int:
 
 def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
     """Prune per-item change history, finished refresh jobs, terminal alerts, and offers that no
-    plan is linked to and that left their list, all older than `days`."""
+    plan is linked to and that left their list, all older than `days`. A list of what is in
+    stock alone says of such an offer only that it is sold out."""
     from apps.catalog.models import SupplierAlert
 
     cutoff = timezone.now() - timedelta(days=days)
@@ -3078,11 +3079,9 @@ def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
         ],
         created_at__lt=cutoff,
     ).delete()
-    offers_deleted, _ = (
-        SupplierItem.objects.only("pk")
-        .filter(is_active=False, removed_at__lt=cutoff, plan_links=None)
-        .delete()
-    )
+    left = Q(is_active=False, removed_at__lt=cutoff)
+    left |= Q(stock_inferred_oos=True, last_seen_at__lt=cutoff)
+    offers_deleted, _ = SupplierItem.objects.only("pk").filter(left, plan_links=None).delete()
     return changes_deleted + jobs_deleted + alerts_deleted + offers_deleted
 
 
