@@ -90,7 +90,7 @@ def _key_words(key: str) -> set[str]:
     return {word for word in _WORD_SPLIT_RE.split(spaced.lower()) if word}
 
 
-_SLOT_API_KEY_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_API_KEY$")
+_SLOT_SECRET_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_API_(?:KEY|SECRET)$")
 _SLOT_AUTH_HEADER_RE = re.compile(r"^SUPPLIER_SLOT_[A-Z0-9_]+_AUTH_HEADER$")
 
 
@@ -105,7 +105,7 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
     if env_key:
         values.add(env_key)
     for name, raw_val in os.environ.items():
-        if _SLOT_API_KEY_RE.fullmatch(name):
+        if _SLOT_SECRET_RE.fullmatch(name):
             cleaned = raw_val.strip()
             if cleaned:
                 values.add(cleaned)
@@ -132,9 +132,10 @@ def _configured_supplier_secrets() -> tuple[set[str], set[str]]:
                     slot_hdr = str(entry.get("auth_header", "") or "").strip().lower()
                     if slot_hdr:
                         headers.add(slot_hdr)
-                    slot_key = str(entry.get("api_key", "") or "").strip()
-                    if slot_key:
-                        values.add(slot_key)
+                    for name in ("api_key", "api_secret"):
+                        secret = str(entry.get(name, "") or "").strip()
+                        if secret:
+                            values.add(secret)
     return headers, values
 
 
