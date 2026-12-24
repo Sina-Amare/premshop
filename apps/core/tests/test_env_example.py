@@ -27,3 +27,11 @@ def test_every_variable_the_settings_read_is_in_env_example():
 
     assert read, "the pattern found no env() calls at all — the check itself is broken"
     assert read <= documented, f"undocumented in .env.example: {sorted(read - documented)}"
+
+
+def test_a_copy_of_it_leaves_the_commit_to_the_image():
+    """An env_file line wins over the image's own ENV, and scripts/deploy.py waits for the
+    commit in /healthz: with a blank one, every deploy went back to the image before it."""
+    text = (Path(settings.BASE_DIR) / ".env.example").read_text(encoding="utf-8")
+    assert "GIT_COMMIT" in DOCUMENTED.findall(text)
+    assert not re.search(r"(?m)^GIT_COMMIT=", text)
