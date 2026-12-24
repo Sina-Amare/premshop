@@ -23,7 +23,7 @@
       <section class="checkout-box checkout-login" data-checkout-login>
         <div class="checkout-login__body">
         <h2>برای ثبت سفارش وارد شوید</h2>
-        <div role="status" aria-atomic="true" data-login-status></div>
+        <div role="status" aria-atomic="true" id="checkout-login-status" data-login-status></div>
         {% include 'storefront/notice_choices.html' only %}
         <form method="post" action="{% url 'login-code' %}" data-inline-phone novalidate>
           {% csrf_token %}<input type="hidden" name="next" value="{% url 'checkout' %}">

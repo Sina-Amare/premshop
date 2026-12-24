@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from django.conf import settings
 from django.test import Client
@@ -353,9 +355,14 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
     try:
         page.goto(live_server.url + reverse("checkout"))
         screenshot(page, "guest", width, tmp_path)
-        page.get_by_label("شماره‌ی موبایل", exact=True).fill("09121230003")
+        number = page.get_by_label("شماره‌ی موبایل", exact=True)
+        number.press("Enter")
+        expect(number).to_have_attribute("aria-invalid", "true")
+        expect(number).to_have_accessible_description(re.compile("شماره"))
+        number.fill("09121230003")
         page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
         expect(page.locator("[data-inline-code]")).to_be_visible()
+        expect(number).not_to_have_attribute("aria-invalid", "true")
         page.get_by_role("button", name="تغییر شماره", exact=True).click()
         expect(page.locator("[data-inline-phone]")).to_be_visible()
         page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
@@ -382,6 +389,9 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         screenshot(page, "discount-error", width, tmp_path)
         with page.expect_navigation():
             page.get_by_role("button", name="حذف کد تخفیف").click()
+        answer = page.get_by_role("status").filter(has_text="کد تخفیف حذف شد")
+        expect(answer).to_be_focused()
+        expect(answer).to_have_css("outline-style", "none")
         # Applying and removing were answered with a redirect: Back is a page, not a resend.
         page.go_back()
         expect(page.locator("#checkout-form")).to_be_visible()

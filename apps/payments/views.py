@@ -11,8 +11,10 @@ from django.views.decorators.http import require_http_methods
 
 from apps.accounts import telegram
 from apps.accounts.forms import CodeForm, PhoneForm
+from apps.accounts.models import User
 from apps.accounts.services import signed_in_lately
 from apps.cart.services import cart_summary, get_cart
+from apps.core.formatting import format_toman
 from apps.orders import holiday
 from apps.orders.selectors import current_unpaid_order
 from apps.orders.services import UnpaidOrderExists
@@ -127,6 +129,21 @@ def _page(
     )
 
 
+def _answer(user: User, action: str, code: str) -> str:
+    """What pressing one of the form's smaller buttons did. The page opens again at its top, away
+    from the summary."""
+    try:
+        purchase = services.quote_checkout(user=user, discount_code=code).purchase
+    except ValidationError:
+        return ""  # The page itself says why.
+    total = format_toman(purchase.total)
+    if action == "apply_discount":
+        return f"کد تخفیف اعمال شد. مبلغ نهایی سفارش {total} است."
+    if action == "remove_discount":
+        return f"کد تخفیف حذف شد. مبلغ نهایی سفارش {total} است."
+    return "سفارشتان هنوز ثبت نشده است. برای ثبت، دکمه‌ی «ثبت سفارش» را بزنید."
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def checkout(request: HttpRequest) -> HttpResponse:
@@ -147,6 +164,8 @@ def checkout(request: HttpRequest) -> HttpResponse:
         except ValidationError as exc:
             return _page(request, discount_code=code, error=" ".join(exc.messages), status=400)
         request.session[CHECKOUT_CODE] = code
+        if answer := _answer(user, action, code):
+            messages.info(request, answer)
         # Redirected, so Back lands on a page rather than a resent form; but a redirect
         # keeps only the code, so a form holding typed details is answered in place.
         typed = request.POST.get("email", "") not in ("", user.email) or any(

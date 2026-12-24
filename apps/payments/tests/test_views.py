@@ -230,6 +230,7 @@ def test_invalid_discount_is_visible_and_does_not_enable_undiscounted_purchase(c
     )
     assert response.redirect_chain == [(reverse("checkout"), 302)]
     assert "این کد تخفیف درست نیست" in response.content.decode()
+    assert "هنوز ثبت نشده" not in response.content.decode()
     assert response.context["quote"] is None
     assert 'name="action" value="checkout"' not in response.content.decode()
     assert cart.items.exists() and not Order.objects.exists()
@@ -327,9 +328,16 @@ def test_discount_actions_say_apply_or_remove_and_show_the_result(client, buyer,
     )
     assert response.status_code == 200 and response.context["quote"].purchase.total == 190000
     assert "حذف کد تخفیف" in response.content.decode()
+    assert "کد تخفیف اعمال شد. مبلغ نهایی سفارش ۱۹۰,۰۰۰ تومان است." in response.content.decode()
+    # Enter in a field asks for the page again; it does not place the order.
+    response = client.post(
+        reverse("checkout"), {"action": "review", "email": "typed@gmail.com"}, follow=True
+    )
+    assert "سفارشتان هنوز ثبت نشده است." in response.content.decode()
     response = client.post(
         reverse("checkout"), {"action": "remove_discount", "discount_code": "SAVE"}, follow=True
     )
+    assert "کد تخفیف حذف شد. مبلغ نهایی سفارش ۲۰۰,۰۰۰ تومان است." in response.content.decode()
     assert response.status_code == 200 and response.context["quote"].purchase.total == 200000
     assert response.context["form"]["discount_code"].value() == ""
     assert "activation_consent" not in response.context["form"].fields
