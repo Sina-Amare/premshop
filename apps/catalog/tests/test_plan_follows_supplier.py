@@ -435,6 +435,23 @@ def test_a_read_that_takes_too_long_counts_as_a_failure(
         assert list(kinds.all()) == told
 
 
+def test_a_supplier_missing_from_the_servers_settings_is_told_too(
+    suppliers: Suppliers, plan: Plan, clock: time_machine.Coordinates
+) -> None:
+    """Nobody asks it any more, so no read ever fails."""
+    _link(plan, suppliers.says("main", 7, 5))
+    suppliers.settings.SUPPLIER_CONNECTIONS = {}
+    for hours in (5, 2, 24):
+        clock.shift(timedelta(hours=hours))
+        supplier_queue.run_supplier_watch_tick.call_local()
+    told = SupplierAlert.objects.get()
+    assert (told.kind, told.severity, told.silent) == ("supplier_stale", "urgent", False)
+    assert supplier_feed.error_message("not_configured") in told.body_html
+    assert _now(plan) == (2_030_000, 5, "main"), "not knowing is not running out"
+    suppliers.says("main", 7, 4)
+    assert SupplierAlert.objects.latest("pk").kind == "supplier_recovered"
+
+
 def test_stock_nobody_knows_leaves_the_sale_as_it_was(suppliers: Suppliers, plan: Plan) -> None:
     main = suppliers.says("main", 7, 5)
     _link(plan, main)
