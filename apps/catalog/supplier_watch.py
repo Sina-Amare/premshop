@@ -1097,26 +1097,27 @@ def offer_links(*, now: datetime | None = None) -> QuerySet[PlanSupplierLink]:
     shortcut: counted for the plan alone, so two plans sold from one offer do not see each
     other's orders; count by offer once a supplier with little stock serves two plans.
     """
-    from apps.orders.models import SUPPLIER_HOLD, OrderItem
+    from apps.orders.models import SUPPLIER_HOLD, OrderItem, OrderItemEvent
 
     status = OrderItem.Status
     paid = Q(status__in=[status.AWAITING_INPUT, status.QUEUED])
     held_since = (now or timezone.now()) - SUPPLIER_HOLD
     unpaid = Q(status=status.PENDING_PAYMENT, order__created_at__gt=held_since)
 
-    def units(which: Q) -> Coalesce:
-        found = OrderItem.objects.filter(which, plan_id=OuterRef("plan_id")).order_by()
-        return Coalesce(
-            Subquery(found.values("plan_id").annotate(units=Count("pk")).values("units")), 0
-        )
+    def units(rows: QuerySet[Any], plan: str) -> Coalesce:
+        found = rows.filter(**{plan: OuterRef("plan_id")}).order_by()
+        return Coalesce(Subquery(found.values(plan).annotate(units=Count("pk")).values("units")), 0)
 
     return (
         PlanSupplierLink.objects.select_related("supplier_item__supplier")
         .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
         .annotate(
-            units_waiting=units(paid | unpaid),
+            units_waiting=units(OrderItem.objects.filter(paid | unpaid), "plan_id"),
             units_delivered=units(
-                Q(deliveries__created_at__gt=OuterRef("supplier_item__supplier__fetched_at"))
+                OrderItemEvent.objects.filter(
+                    _was_sent(), created_at__gt=OuterRef("supplier_item__supplier__fetched_at")
+                ),
+                "order_item__plan_id",
             ),
         )
     )
@@ -1133,24 +1134,37 @@ def usdt_rate_of(settings_row: SupplierSettings) -> int | None:
     return None if rate is None else int(rate)
 
 
-def _units_sent(plan_ids: Iterable[int]) -> dict[int, int]:
-    """How many units of each plan were ever delivered, replacements too. Counted in the history,
-    which stays when the details of a delivery are deleted."""
-    from apps.orders.models import OrderItem, OrderItemEvent
+def _was_sent() -> Q:
+    """A unit went out, a replacement too, in the history of an order: that stays when the
+    details of a delivery are deleted. A refused replacement has a note."""
+    from apps.orders.models import OrderItem
 
     status = OrderItem.Status
-    sent = OrderItemEvent.objects.filter(
-        order_item__plan__in=plan_ids,
+    return Q(
         from_status__in=[status.QUEUED, status.REPLACEMENT_REQUESTED],
         to_status=status.DELIVERED,
         note="",
     )
-    counted = sent.order_by().values_list("order_item__plan").annotate(Count("pk"))
+
+
+def _units_gone(plan_ids: Iterable[int]) -> dict[int, int]:
+    """How many units of each plan no supplier has any more: the ones ever sent, and the ones
+    refunded because nobody had them."""
+    from apps.orders.models import OrderItem, OrderItemEvent
+
+    status = OrderItem.Status
+    never_found = Q(
+        from_status__in=[status.AWAITING_INPUT, status.QUEUED],
+        to_status=status.CANCELLED,
+        order_item__cancel_reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+    )
+    gone = OrderItemEvent.objects.filter(_was_sent() | never_found, order_item__plan__in=plan_ids)
+    counted = gone.order_by().values_list("order_item__plan").annotate(Count("pk"))
     return dict(counted)
 
 
 def _follow(
-    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, sent: int, now: datetime
+    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, gone: int, now: datetime
 ) -> tuple[bool, bool]:
     """Write the outcome on the two rows in memory. Says which of the two it changed."""
     plan_was = (plan.cost_price, plan.supplier_stock)
@@ -1160,7 +1174,7 @@ def _follow(
         state.margin_state,
         state.supplier_total,
     )
-    ordered = sent + cast(Any, supply.link_evals[0].link).units_waiting
+    ordered = gone + cast(Any, supply.link_evals[0].link).units_waiting
     if supply.cost is not None:
         plan.cost_price = Decimal(supply.cost)
     if supply.is_decided:
@@ -1244,7 +1258,7 @@ def _settle_locked(
     news: list[_News] = []
     answered: list[Plan] = []
     settled: list[PlanSupplySummary] = []
-    sent = _units_sent([plan.pk for plan in plans])
+    gone = _units_gone([plan.pk for plan in plans])
     for plan in plans:
         state = states[plan.pk]
         supply_was, used = state.supply_state, state.current_link_id
@@ -1259,7 +1273,7 @@ def _settle_locked(
         )
         settled.append(supply)
         plan_changed, state_changed = _follow(
-            plan, state, supply, sent=sent.get(plan.pk, 0), now=now
+            plan, state, supply, gone=gone.get(plan.pk, 0), now=now
         )
         if plan_changed:
             changed_plans.append(plan)
@@ -1570,7 +1584,7 @@ def _plans_to_settle(
     links = _grouped(plan_links(plan_ids, now=now))
     states = {row.plan_id: row for row in PlanWatchState.objects.filter(plan_id__in=links)}
     rate = usdt_rate_of(settings_row)
-    sent = _units_sent(links)
+    gone = _units_gone(links)
     due = []
     for plan in Plan.objects.select_related("product").filter(pk__in=links):
         state = states.get(plan.pk) or PlanWatchState(plan=plan)
@@ -1581,7 +1595,7 @@ def _plans_to_settle(
             state=state,
             now=now,
         )
-        if any(_follow(plan, state, supply, sent=sent.get(plan.pk, 0), now=now)) or (
+        if any(_follow(plan, state, supply, gone=gone.get(plan.pk, 0), now=now)) or (
             _plan_is_monitored(plan) and _price_move(supply, settings_row) is not None
         ):
             due.append(plan.pk)

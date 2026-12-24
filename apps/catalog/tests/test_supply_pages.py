@@ -40,7 +40,7 @@ from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
 from apps.catalog.tests.test_supplier_worker import _configure_primary
 from apps.core.panel_links import with_return_to
-from apps.orders.models import Delivery, OrderItem
+from apps.orders.models import OrderItem, OrderItemEvent
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
 
@@ -1961,6 +1961,12 @@ def test_a_link_counts_the_orders_its_own_list_cannot_know_of(owner: User) -> No
     lines = [OrderLine(plan=plan, quantity=1)]
     item = place_order(user=owner, lines=lines, email="buyer@gmail.com").items.get()
     delivered_at = timezone.now()
+    sent = OrderItemEvent(
+        order_item=item,
+        from_status=OrderItem.Status.QUEUED,
+        to_status=OrderItem.Status.DELIVERED,
+        actor=OrderItemEvent.Actor.OPERATOR,
+    )
     for key, minutes in (("main", -1), ("spare", 1)):
         SupplierSnapshot.objects.filter(key=key).update(
             fetched_at=delivered_at + timedelta(minutes=minutes)
@@ -1970,8 +1976,8 @@ def test_a_link_counts_the_orders_its_own_list_cannot_know_of(owner: User) -> No
     # A refund needs its own payment record, which this has not.
     statuses = set(OrderItem.Status) - {OrderItem.Status.REFUNDED}
     for status in sorted(statuses, key=lambda one: one in delivered):
-        if status in delivered:
-            Delivery.objects.get_or_create(order_item=item, event=item.events.get())
+        if status in delivered and sent.pk is None:
+            sent.save()
         OrderItem.objects.filter(pk=item.pk).update(
             status=status,
             delivered_at=delivered_at if status in delivered else None,

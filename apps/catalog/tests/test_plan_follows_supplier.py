@@ -1153,6 +1153,54 @@ def test_a_replacement_is_taken_from_the_last_number_nobody_can_renew(
     assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 1)
 
 
+def test_a_unit_nobody_could_supply_does_not_come_back_while_the_stock_is_unclear(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1))
+    item = order(plan)
+    _pay(item, operator)
+    suppliers.says("main", 7, None)
+    clock.shift(60)
+    _check()
+    assert _now(plan)[1] == 0
+    item.refresh_from_db()
+    order_services.cancel_paid_item(
+        order_id=item.order_id,
+        item_id=item.pk,
+        actor=operator,
+        expected_event_id=item.events.latest("pk").pk,
+        reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+        note="nobody has it",
+    )
+    clock.shift(60)
+    _check()
+    assert _now(plan)[1] == 0
+
+
+def test_a_sold_unit_stays_sold_after_the_details_of_its_delivery_are_deleted(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+    settings: Any,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1))
+    clock.shift(60)
+    item = order(plan)
+    _deliver(item, operator)
+    settings.SUPPLIER_CONNECTIONS = {}
+    clock.shift(timedelta(days=400))
+    assert order_services.delete_expired_details()
+    assert not item.deliveries.exists()
+    _check()
+    assert _now(plan)[1] == 0
+
+
 def test_a_manual_offer_is_sold_without_a_limit(suppliers: Suppliers, plan: Plan) -> None:
     main = suppliers.says("main", 7, 5)
     _link(plan, main)
