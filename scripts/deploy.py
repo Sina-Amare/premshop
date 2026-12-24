@@ -328,7 +328,8 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     stack.manage(image, "migrate", "--noinput")
     # Under another key /healthz stays green while no delivery opens and new values are
     # written that the right key cannot read. A new shop has nothing encrypted yet.
-    if stack.manage(image, "verify_decrypt", "--allow-empty", check=False).returncode:
+    unread = stack.manage(image, "verify_decrypt", "--allow-empty", check=False).returncode
+    if unread and not options.accept_unreadable:
         raise Failed(
             "the encryption key does not read every stored value, so nothing was switched; "
             "read what manage.py verify_decrypt printed above"
@@ -413,6 +414,11 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     command.add_argument("image", help="premshop:<commit>")
     command.add_argument("--load", help="an image archive to load first")
     setting(command, "--backup-dir", "PREMSHOP_BACKUP_DIR", "where the database backup goes")
+    command.add_argument(
+        "--accept-unreadable",
+        action="store_true",
+        help="go on although the key does not read every stored value: they are damaged",
+    )
     command.set_defaults(action=deploy)
 
     command = commands.add_parser("backup", parents=[shared], help="back up the database now")

@@ -346,6 +346,13 @@ def test_a_key_that_does_not_read_the_stored_values_stops_the_deploy_before_the_
     assert "verify_decrypt" in capsys.readouterr().out
 
 
+def test_a_damaged_value_holds_up_an_urgent_deploy_only_until_it_is_accepted(paths):
+    record(paths, OLD)
+    docker = Docker(running=OLD, decrypts=False)
+    assert main(docker, paths, "deploy", NEW, "--accept-unreadable") == 0
+    assert docker.running == NEW
+
+
 def test_a_switch_that_fails_returns_to_the_previous_image(paths):
     record(paths, OLD)
     docker = Docker(running=OLD)
