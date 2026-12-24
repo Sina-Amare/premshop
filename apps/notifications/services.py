@@ -396,13 +396,19 @@ def discover_customer_claims() -> int:
             Value("customer_claim:"), Cast(OuterRef("pk"), CharField()), Value(":operator:email")
         )
     )
+    # Months of answered claims would spend the day's mail once an address is set.
+    answered = OrderItemEvent.objects.filter(
+        order_item=OuterRef("order_item"),
+        pk__gt=OuterRef("pk"),
+        from_status="REPLACEMENT_REQUESTED",
+    ).exclude(to_status="REPLACEMENT_REQUESTED")
     claims = (
         OrderItemEvent.objects.filter(
             actor="customer",
             to_status="REPLACEMENT_REQUESTED",
             claim_reason__in=OrderItemEvent.ClaimReason.values,
         )
-        .filter(~Exists(existing))
+        .filter(~Exists(existing), ~Exists(answered))
         .order_by("pk")
     )
     created = 0
