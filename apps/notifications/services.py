@@ -89,12 +89,17 @@ def _superseded(event_id: int) -> bool:
 
 
 def _stale_delay(row: Notification) -> bool:
-    """Locks the delay's item until this send commits, so nothing can change it between
-    this check and the provider's answer: a holiday that starts meanwhile waits."""
+    """Overtaken, or the new time it promises has passed. Locks the delay's item until this send
+    commits, so nothing can change it between this check and the provider's answer: a holiday
+    that starts meanwhile waits."""
     event_id = _occurrence(row.dedupe_key)
     item_id = OrderItemEvent.objects.filter(pk=event_id).values_list("order_item_id", flat=True)
-    list(OrderItem.objects.select_for_update().filter(pk__in=item_id).values_list("pk", flat=True))
-    return _superseded(event_id)
+    [due_at] = (
+        OrderItem.objects.select_for_update()
+        .filter(pk__in=item_id)
+        .values_list("due_at", flat=True)
+    )
+    return _superseded(event_id) or (due_at is not None and due_at <= timezone.now())
 
 
 def _stale_renewal(row: Notification) -> bool:

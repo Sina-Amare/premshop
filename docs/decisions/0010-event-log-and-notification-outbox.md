@@ -56,4 +56,4 @@ The row's count of tries stays at five while the last delay repeats, since the c
 
 Mail that waited out an outage must not spend the allowance of the day after it. Mail older than the whole ladder goes at 45 a day, half of the 90 that unpaid orders cannot use, and waits without a try once that is spent. The panel's first page says when a customer's message was given up in the last seven days.
 
-Every Telegram call now has one deadline for the whole exchange, so an outage holds a customer's row for up to ten seconds on each attempt, not five.
+Every Telegram call now has one deadline for the whole exchange, so an outage holds a customer's row for up to ten seconds on each attempt, not five, and twice that when it first asks whether Telegram answers at all.

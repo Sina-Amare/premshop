@@ -7,6 +7,7 @@ its caller, and with it a worker thread, for hours.
 from __future__ import annotations
 
 import socket
+import time
 from base64 import b64encode
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -65,11 +66,13 @@ def fetch(
     seconds: float,
     limit: int,
 ) -> tuple[int, bytes]:
-    """One request on a new connection: its status and at most `limit` bytes of its answer."""
+    """One request on a new connection: its status and at most `limit` bytes of its answer.
+    `seconds` is for all of it, the word with a proxy included."""
+    end = time.monotonic() + seconds
     try:
-        # Connecting has the connection's own timeout; only its socket can be cut.
-        connection.connect()
         with cut_after(connection, seconds):
+            connection.connect()
+        with cut_after(connection, max(0, end - time.monotonic())):
             connection.request(method, path, body=body, headers=headers)
             response = connection.getresponse()
             return response.status, response.read(limit)

@@ -64,6 +64,17 @@ def both_channels(buyer, telegram):
     return telegram
 
 
+def test_a_delay_held_back_until_its_new_time_has_passed_is_dropped(
+    buyer, plan, operator, both_channels
+):
+    """After days without mail and Telegram it promised a delivery for a day long gone."""
+    item = delayed(buyer, plan, operator)
+    type(item).objects.filter(pk=item.pk).update(due_at=timezone.now() - timedelta(minutes=1))
+    assert send_all() == 0
+    assert mail.outbox == [] and both_channels.sent == []
+    assert_dropped()
+
+
 def test_a_holiday_drops_a_pending_delay_from_both_channels(buyer, plan, operator, both_channels):
     item = delayed(buyer, plan, operator)
     assert delay_rows().count() == 2

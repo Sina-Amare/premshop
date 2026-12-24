@@ -73,6 +73,17 @@ def test_an_answer_that_drips_in_is_cut_off_on_time(server, start):
     assert telegram.call("getMe", {}) == 1, "the next call has a line of its own"
 
 
+def test_a_proxy_that_drips_in_its_answer_is_cut_off_on_time(server, monkeypatch):
+    monkeypatch.setattr(https, "getproxies", lambda: {"https": "http://relay.test:8080"})
+    server.append(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+    began = time.monotonic()
+    with pytest.raises(OSError):
+        https.fetch(
+            https.open_connection("shop.test", 0.5), "GET", "/", headers={}, seconds=1, limit=9999
+        )
+    assert time.monotonic() - began < 3
+
+
 def test_a_telegram_answer_without_an_end_is_not_kept(server, monkeypatch):
     monkeypatch.setattr(telegram, "MAX_ANSWER_BYTES", 1000)
     server += [HEAD % (5000, b"") + SENT.ljust(5000), HEAD % (len(SENT), b"") + SENT]
