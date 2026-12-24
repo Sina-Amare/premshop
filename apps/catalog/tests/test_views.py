@@ -131,6 +131,14 @@ def test_category_page_lists_its_products(client, category, product):
     assert "۱ محصول" in body
 
 
+def test_a_category_without_a_description_uses_the_shops_own(client, category, product):
+    category.description = category.seo_description = ""
+    category.save()
+    page = client.get(f"/c/{category.slug}/").content.decode()
+    assert '<meta name="description" content="">' not in page
+    assert '<meta property="og:description" content="">' not in page
+
+
 def test_a_category_page_offers_no_filter(client, category, product):
     """Surveyed at eleven Iranian shops: account type is a facet on none of
     them and delivery method on none, and of six small shops with eight
