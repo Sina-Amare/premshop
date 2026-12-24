@@ -18,6 +18,8 @@ def normalize_customer_input(kind: str, value: str | None) -> str:
             raise ValidationError("این محصول به اطلاعات فعال‌سازی نیاز ندارد.")
         return ""
     if kind == "email":
+        if not value:
+            raise ValidationError("ایمیل اکانت را وارد کنید.")
         try:
             validate_email(value)
         except ValidationError:
@@ -30,7 +32,9 @@ def normalize_customer_input(kind: str, value: str | None) -> str:
         return f"{local}@{domain.lower()}"
     if kind == "username":
         value = value.removeprefix("@")
-        if not value or len(value) > 150 or not re.fullmatch(r"[\w.\-#\u200c]+", value):
+        if not value:
+            raise ValidationError("نام کاربری را وارد کنید.")
+        if len(value) > 150 or not re.fullmatch(r"[\w.\-#\u200c]+", value):
             raise ValidationError("نام کاربری را بدون فاصله، لینک یا ایمیل وارد کنید.")
         return value
     raise ValidationError("نوع اطلاعات فعال‌سازی معتبر نیست.")

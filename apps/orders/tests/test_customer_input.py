@@ -253,8 +253,29 @@ def test_a_refused_answer_is_said_in_a_notice_beside_its_own_field(client, buyer
     assert 'data-notice="error"' in box and "خطا" in box
     # Before the inert copy that in-place.js shows when a request gets no answer.
     assert body.split('<template id="form-lost"')[0].count('data-notice="error"') == 1
-    # What was typed may be a credential: it is never put back into the page.
-    assert "not-an-email" not in body
+    # Put back in its own field, as at checkout, so the mistake can be seen and corrected.
+    assert body.count("not-an-email") == 1 and 'value="not-an-email"' in box
+    assert "no-store" in response["Cache-Control"]
+
+
+@pytest.mark.parametrize(
+    "kind, asked",
+    [("email", "ایمیل اکانت را وارد کنید."), ("username", "نام کاربری را وارد کنید.")],
+)
+def test_an_empty_answer_is_asked_for_not_called_malformed(
+    client, buyer, plan, operator, kind, asked
+):
+    order, item = waiting(buyer, plan, operator)
+    OrderItem.objects.filter(pk=item.pk).update(
+        product_snapshot={**item.product_snapshot, "input_type": kind}
+    )
+    client.force_login(buyer)
+    for value, empty in ((" ", True), ("wrong value!", False)):
+        response = client.post(
+            input_url(order, item), {"customer_input": value, "expected_event_id": event_id(item)}
+        )
+        assert response.status_code == 400
+        assert (asked in response.content.decode()) is empty
 
 
 @pytest.mark.parametrize("payload", [{}, {"expected_event_id": "bad"}, {"expected_event_id": "-1"}])
@@ -263,7 +284,9 @@ def test_malformed_posts_render_a_safe_error(client, buyer, plan, operator, payl
     client.force_login(buyer)
     response = client.post(input_url(order, item), {"customer_input": NEW, **payload})
     assert response.status_code == 400 and b'role="alert"' in response.content
-    assert NEW not in response.content.decode() and item.events.count() == 3
+    # The answer stays in its own field and nowhere else.
+    body = response.content.decode()
+    assert body.count(NEW) == 1 and f'value="{NEW}"' in body and item.events.count() == 3
 
 
 def test_customer_route_checks_login_post_csrf_and_exact_pair(client, buyer, plan, operator):

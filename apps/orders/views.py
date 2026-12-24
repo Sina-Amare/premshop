@@ -264,7 +264,7 @@ def _input_refusal(
     input_requests: list[dict[str, Any]], input_error: tuple[int, str] | None
 ) -> str:
     """Say a refused answer beside its own field; once no field takes it any more, the page
-    says it. What the buyer typed is never put back: it may be a credential."""
+    says it."""
     if input_error is None:
         return ""
     item_id, message = input_error
