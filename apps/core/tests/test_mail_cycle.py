@@ -1,14 +1,13 @@
 import json
 from datetime import UTC, datetime, timedelta
 from http.client import IncompleteRead
-from io import BytesIO
 
 import pytest
 from django.urls import reverse
 from time_machine import travel
 
 from apps.accounts.models import User
-from apps.core import email_log, mail_cycle
+from apps.core import email_log, https, mail_cycle
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.email import send_templated_email
 from apps.core.models import MailCycleReading
@@ -27,17 +26,18 @@ def config(settings):
         yield
 
 
-def respond(monkeypatch, *, start="2026-12-02 00:00:00+00:00", used=22, **data):
-    body = {"cycle_start": start, "cycle_used": used, "cycle_max": 1000, **data}
+def respond(monkeypatch, *, start="2026-12-02 00:00:00+00:00", used=22, status=200, **data):
+    answer = {"cycle_start": start, "cycle_used": used, "cycle_max": 1000, **data}
 
-    def open_cycle(request, *, timeout):
-        assert request.full_url == "https://api.smtp2go.com/v3/stats/email_cycle"
-        assert request.get_method() == "POST"
-        assert request.get_header("X-smtp2go-api-key") == "local-key-marker"
-        assert timeout <= 10
-        return BytesIO(json.dumps({"data": body}).encode())
+    def fetch(connection, method, path, *, headers, body, seconds, limit):
+        assert (connection.host, connection.port) == ("api.smtp2go.com", 443)
+        assert (method, path) == ("POST", "/v3/stats/email_cycle")
+        assert headers["X-Smtp2go-Api-Key"] == "local-key-marker"
+        assert connection.timeout <= 10 and seconds <= 20
+        return status, json.dumps({"data": answer}).encode()
 
-    monkeypatch.setattr(mail_cycle, "urlopen", open_cycle)
+    monkeypatch.setattr(https, "getproxies", lambda: {})
+    monkeypatch.setattr(https, "fetch", fetch)
 
 
 def test_a_successful_poll_records_the_snapshot(monkeypatch):
@@ -50,10 +50,12 @@ def test_a_successful_poll_records_the_snapshot(monkeypatch):
     assert email_log.usage()["provider_error"] == ""
 
 
-@pytest.mark.parametrize("failure", ["invalid", "timeout", "cut"])
+@pytest.mark.parametrize("failure", ["invalid", "refused", "timeout", "cut"])
 def test_failed_poll_records_no_key_or_raw_response(monkeypatch, caplog, failure):
     if failure == "invalid":
         respond(monkeypatch, used="raw-reply-marker local-key-marker")
+    elif failure == "refused":
+        respond(monkeypatch, status=401)
     else:
         # A reply cut mid-body raises http.client's own error, which is not an OSError.
         error = (
@@ -65,7 +67,7 @@ def test_failed_poll_records_no_key_or_raw_response(monkeypatch, caplog, failure
         def broken(*args, **kwargs):
             raise error
 
-        monkeypatch.setattr(mail_cycle, "urlopen", broken)
+        monkeypatch.setattr(https, "fetch", broken)
     mail_cycle.poll()
     stored = repr(list(MailCycleReading.objects.values()))
     for marker in ("raw-reply-marker", "local-key-marker"):

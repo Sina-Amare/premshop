@@ -4,24 +4,30 @@ import json
 import logging
 from datetime import UTC, datetime
 from http.client import HTTPException
-from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.utils import timezone
 
-from apps.core import email_log
+from apps.core import email_log, https
 from apps.core.models import MailCycleReading
 
 logger = logging.getLogger(__name__)
-URL = "https://api.smtp2go.com/v3/stats/email_cycle"
+HOST = "api.smtp2go.com"
 
 
 def _fetch(key: str) -> tuple[datetime, int, int]:
-    request = Request(URL, data=b"{}", headers={"Content-Type": "application/json"})
-    request.add_unredirected_header("X-Smtp2go-Api-Key", key)
-    # The URL is fixed HTTPS, and redirects never carry the API key.
-    with urlopen(request, timeout=8) as response:  # noqa: S310  # nosec B310
-        data = json.loads(response.read(16384))["data"]
+    status, raw = https.fetch(
+        https.open_connection(HOST, timeout=8),
+        "POST",
+        "/v3/stats/email_cycle",
+        headers={"Content-Type": "application/json", "X-Smtp2go-Api-Key": key},
+        body=b"{}",
+        seconds=16,
+        limit=16384,
+    )
+    if status != 200:
+        raise ValueError("SMTP2GO refused the cycle read")
+    data = json.loads(raw)["data"]
     start = datetime.fromisoformat(data["cycle_start"])
     used, allowance = data["cycle_used"], data["cycle_max"]
     if start.tzinfo is None or type(used) is not int or type(allowance) is not int:

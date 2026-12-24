@@ -13,7 +13,7 @@ from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
-from apps.core import sms_log
+from apps.core import https, sms_log
 from apps.core.models import SmsAttempt, SmsCreditReading
 
 logger = logging.getLogger(__name__)
@@ -35,18 +35,14 @@ MAX_COST = Decimal("999999.99")
 
 
 def _get_json(path: str, key: str) -> tuple[int, Any]:
-    connection = HTTPSConnection(HOST, timeout=TIMEOUT)
-    try:
-        connection.request(
-            "GET",
-            path,
-            headers={"X-API-KEY": key, "Accept": "application/json"},
-        )
-        response = connection.getresponse()
-        raw = response.read(MAX_RESPONSE_BYTES)
-        status = response.status
-    finally:
-        connection.close()
+    status, raw = https.fetch(
+        HTTPSConnection(HOST, timeout=TIMEOUT),
+        "GET",
+        path,
+        headers={"X-API-KEY": key, "Accept": "application/json"},
+        seconds=2 * TIMEOUT,
+        limit=MAX_RESPONSE_BYTES,
+    )
     return status, json.loads(raw)
 
 

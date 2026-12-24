@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.core import telegram
+from apps.core import https, telegram
 from apps.core.observability import PrivateLinkFilter, redact_url, scrub_event
 
 TOKEN = "123456789:AAEexampleSECRETexampleSECRETexample12"  # noqa: S105  # nosec B105
@@ -29,9 +29,9 @@ def api(monkeypatch):
 
     class Response:
         def __init__(self, status, body):
-            self.status, self.body = status, body
+            self.status, self.body, self.length = status, body, 0
 
-        def read(self):
+        def read(self, limit):
             if isinstance(self.body, Exception):
                 raise self.body
             return self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
@@ -41,6 +41,9 @@ def api(monkeypatch):
             self.address, self.tunnel = (host, port), None
             self.timeout, self.sock, self.closed = timeout, None, False
             fake.connections.append(self)
+
+        def connect(self):
+            pass
 
         def set_tunnel(self, host, port=None, headers=None):
             self.tunnel, self.tunnel_headers = (host, port), headers
@@ -61,8 +64,8 @@ def api(monkeypatch):
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr(telegram, "HTTPSConnection", Connection)
-    monkeypatch.setattr(telegram, "getproxies", lambda: {})
+    monkeypatch.setattr(https, "HTTPSConnection", Connection)
+    monkeypatch.setattr(https, "getproxies", lambda: {})
     monkeypatch.setattr(telegram, "_local", threading.local())
     monkeypatch.setattr(telegram, "time", SimpleNamespace(monotonic=lambda: fake.now))
     return fake
@@ -287,8 +290,8 @@ def test_panel_calls_carry_their_buttons_and_notes(api):
 
 def test_a_system_proxy_carries_the_connection_as_urllib_did(api, monkeypatch):
     # A VPN in proxy mode, or a relay set up as one: without it Telegram is out of reach.
-    monkeypatch.setattr(telegram, "getproxies", lambda: {"https": "http://127.0.0.1:10809"})
-    monkeypatch.setattr(telegram, "proxy_bypass", lambda host: False)
+    monkeypatch.setattr(https, "getproxies", lambda: {"https": "http://127.0.0.1:10809"})
+    monkeypatch.setattr(https, "proxy_bypass", lambda host: False)
     telegram.send_message(42, "x")
     connection = api.connections[0]
     assert (connection.address, connection.tunnel) == (
@@ -300,9 +303,9 @@ def test_a_system_proxy_carries_the_connection_as_urllib_did(api, monkeypatch):
 
 def test_a_proxy_that_asks_for_a_password_is_given_it(api, monkeypatch):
     monkeypatch.setattr(
-        telegram, "getproxies", lambda: {"https": "http://shop:p%40ss@127.0.0.1:10809"}
+        https, "getproxies", lambda: {"https": "http://shop:p%40ss@127.0.0.1:10809"}
     )
-    monkeypatch.setattr(telegram, "proxy_bypass", lambda host: False)
+    monkeypatch.setattr(https, "proxy_bypass", lambda host: False)
     telegram.send_message(42, "x")
     [connection] = api.connections
     assert connection.address == ("127.0.0.1", 10809)
