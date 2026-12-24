@@ -9287,6 +9287,9 @@ msgstr "The USDT rate was removed. The cost of plans stays as it is until you sa
 msgid "نرخ را با عدد وارد کنید، مثل ۸۱.۵."
 msgstr "Enter the rate as a number, such as 81.5."
 
+msgid "این نرخ خیلی کم است. بنویسید هر تتر چند واحد از این ارز می‌شود، مثل ۸۱.۵."
+msgstr "This rate is too low. Enter how many units of this currency one Tether is, such as 81.5."
+
 msgid "نرخ‌ها ذخیره شد."
 msgstr "The rates were saved."
 

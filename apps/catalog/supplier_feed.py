@@ -1624,9 +1624,12 @@ def _apply_currency_rates(row: SupplierSettings, rates: Mapping[str, Decimal]) -
         if before.get(code) == rates.get(code):
             continue
         # Without a rate the dollar price is the supplier's own again, from its next list.
-        SupplierItem.objects.filter(price_currency=code).update(
-            usd_equivalent_price=F("price_amount") / rates[code] if code in rates else None
-        )
+        in_dollars = None
+        if rate := rates.get(code):
+            # Above the highest price we take, one of the two numbers is a mistake.
+            in_reach = When(price_amount__lte=MAX_PRICE_USD * rate, then=F("price_amount") / rate)
+            in_dollars = Case(in_reach)
+        SupplierItem.objects.filter(price_currency=code).update(usd_equivalent_price=in_dollars)
 
 
 def foreign_currencies() -> list[str]:
@@ -1963,9 +1966,9 @@ def _sync_normalized_items_under_lock(
         usd_dec = None
         if item.price_currency in rates:
             # The operator's rate decides, also where the supplier names a dollar price.
-            usd_dec = (price_dec / rates[item.price_currency]).quantize(
-                Decimal("0.0001"), rounding=ROUND_HALF_UP
-            )
+            in_dollars = price_dec / rates[item.price_currency]
+            if in_dollars <= MAX_PRICE_USD:
+                usd_dec = in_dollars.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
         elif item.usd_equivalent_price is not None:
             usd_dec = Decimal(item.usd_equivalent_price).quantize(Decimal("0.0001"))
         sec_dec = (
@@ -3790,6 +3793,10 @@ def parse_toman_rate(raw: str) -> int | None:
     return value
 
 
+# The dearest currency there is stands at about 0.3 for one Tether.
+MIN_CURRENCY_RATE = Decimal("0.1")
+
+
 def parse_currency_rate(raw: str) -> Decimal | None:
     """Parse how many units of another currency one Tether is, with at most four decimals.
 
@@ -3802,6 +3809,10 @@ def parse_currency_rate(raw: str) -> Decimal | None:
         r"([0-9]{1,7}|[0-9]{1,3}([,٬][0-9]{3}){1,2})([.٫/][0-9]{1,4})?", cleaned
     ) or not (value := Decimal(re.sub(r"[٫/]", ".", re.sub(r"[,٬]", "", cleaned)))):
         raise ValidationError(_("نرخ را با عدد وارد کنید، مثل ۸۱.۵."))
+    if value < MIN_CURRENCY_RATE:
+        raise ValidationError(
+            _("این نرخ خیلی کم است. بنویسید هر تتر چند واحد از این ارز می‌شود، مثل ۸۱.۵.")
+        )
     return value
 
 

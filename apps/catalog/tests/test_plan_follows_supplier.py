@@ -1491,6 +1491,9 @@ def test_a_box_opened_before_another_save_does_not_bring_its_old_rate_back(
         ("۲۶٬۳۰۰", "26300"),
         ("1,234,567.5", "1234567.5"),
         *[(slip, None) for slip in ("81,5", "۸۱,۵۰", "8,15", "12,34,56", "1,2345", "0", "-5")],
+        # No currency is worth that much: it is the rate of 81 written the other way round.
+        ("0.0123", None),
+        ("0.31", "0.31"),
     ],
 )
 def test_a_comma_in_a_currency_rate_parts_thousands_and_nothing_else(
@@ -1501,6 +1504,25 @@ def test_a_comma_in_a_currency_rate_parts_thousands_and_nothing_else(
             supplier_feed.parse_currency_rate(typed)
     else:
         assert supplier_feed.parse_currency_rate(typed) == Decimal(read)
+
+
+@pytest.mark.parametrize("is_rate_first", [True, False])
+def test_a_price_beyond_counting_is_no_price_and_breaks_nothing(
+    suppliers: Suppliers, plan: Plan, is_rate_first: bool
+) -> None:
+    _link(plan, suppliers.says("spare", 7, 5))
+    rate = {"RUB": Decimal("0.0099")}
+    if is_rate_first:
+        supplier_feed.save_shared_usdt_rate(RATE, other_rates=rate)
+    offer = suppliers.says("main", 9_999_999_999, 5, currency="RUB")
+    if not is_rate_first:
+        supplier_feed.save_shared_usdt_rate(RATE, other_rates=rate)
+        offer.refresh_from_db()
+    assert offer.usd_equivalent_price is None
+    assert suppliers.says("main", 100, 4, currency="RUB").usd_equivalent_price == Decimal(
+        "10101.0101"
+    )
+    assert _now(plan) == (2_030_000, 5, "spare")
 
 
 def test_the_rate_says_when_it_is_old(panel: Client) -> None:
