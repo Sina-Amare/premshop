@@ -1,5 +1,6 @@
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 from playwright.sync_api import expect
 
 from apps.orders.services import OrderLine
@@ -50,8 +51,12 @@ def test_operator_records_a_grouped_refund_and_reconciles_it_with_the_keyboard(
         page.get_by_label("مبلغ واریزشده (تومان)", exact=True).fill("399999")
         page.get_by_label("چهار رقم آخر مقصد", exact=True).fill("6037")
         page.get_by_label("شماره‌ی پیگیری بانک", exact=True).fill(reference)
+        # The receipt's hour is asked for, never filled with the hour the page was opened.
+        hour = page.get_by_label("ساعت واریز (تهران)", exact=True)
+        expect(hour).to_have_value("")
+        hour.fill(timezone.localtime().strftime("%H:%M:%S"))
         submit("ثبت واریز بازپرداخت")
-        expect(page.locator(".errorlist").first).to_contain_text(
+        expect(page.locator("#id_amount_error")).to_contain_text(
             "جمع بازپرداخت‌های انتخاب‌شده ۴۰۰,۰۰۰ تومان است، ولی مبلغ واردشده ۳۹۹,۹۹۹ تومان است."
         )
         expect(page.locator("#id_bank_ref")).to_have_value(reference)

@@ -1,0 +1,3 @@
+{% load i18n %}{% comment %}Why the customer wants another product: two rows of a list of facts.{% endcomment %}
+<div><dt>{% translate "دلیل درخواست تعویض" %}</dt><dd>{{ claim.get_claim_reason_display|default:claim.note }}</dd></div>
+{% if claim.claim_reason and claim.note %}<div><dt>{% translate "یادداشت" %}</dt><dd>{{ claim.note }}</dd></div>{% endif %}

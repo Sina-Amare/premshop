@@ -120,7 +120,7 @@ def test_operator_can_create_normalized_coupon_and_history_stays_read_only(clien
     url = reverse("admin:orders_discountcode_add")
     body = client.get(url).content.decode()
     assert "هر سفارش یک استفاده حساب می‌شود" in body
-    assert "همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شوند" in body
+    assert "همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شود" in body
     data = form_of(client, url, form_id="discountcode_form")
     data.update(code=[" save "], kind=["fixed"], value=["100"], scope=["all"], is_active=["on"])
     response = client.post(url, data)
@@ -146,10 +146,13 @@ def test_a_code_no_order_used_can_be_deleted(client):
     client.force_login(User.objects.create_superuser("operator@example.test"))
     code = DiscountCode.objects.create(code="UNUSED", kind="fixed", value=1000)
     delete = reverse("admin:orders_discountcode_delete", args=[code.pk])
-    assert (
-        delete
-        in client.get(reverse("admin:orders_discountcode_change", args=[code.pk])).content.decode()
-    )
+    change = reverse("admin:orders_discountcode_change", args=[code.pk])
+    assert delete in client.get(change).content.decode()
+    # The question is the shop's own: what is lost, and the switch that only stops the code.
+    question = client.get(delete).content.decode()
+    assert "کد تخفیف «UNUSED» حذف شود؟" in question
+    assert "مشتری دیگر نمی‌تواند این کد را وارد کند." in question
+    assert f'href="{change}#id_is_active"' in question
     assert client.post(delete, {"post": "yes"}).status_code == 302
     assert not DiscountCode.objects.filter(pk=code.pk).exists()
 

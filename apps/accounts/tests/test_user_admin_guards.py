@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.core.admin_site import PASSWORD_BACKEND
+from apps.orders.models import Order
 
 pytestmark = pytest.mark.django_db
 
@@ -40,6 +41,19 @@ def test_a_helper_still_moves_a_customer_to_a_new_number(client, helper):
     assert response.status_code == 302
     customer.refresh_from_db()
     assert customer.phone == "09124445566"
+
+
+def test_the_number_says_who_is_signed_out_when_it_changes(client):
+    """Only the mark of an account without a password is made anew (save_model), so a lost phone
+    stays signed in to the account of whoever has one."""
+    signed_out = "مشتری از همه‌ی دستگاه‌ها خارج می‌شود"
+    owner = User.objects.create_superuser("owner@example.test", "pw", phone="09125556677")
+    customer = User.objects.create_user(phone="09121112233")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+
+    assert signed_out in client.get(change_url(customer)).content.decode()
+    own = client.get(change_url(owner)).content.decode()
+    assert signed_out not in own and "از دستگاه‌هایش خارج نمی‌شود" in own
 
 
 def test_a_helper_cannot_open_the_panel_to_a_customer(client, helper):
@@ -99,7 +113,24 @@ def test_the_bulk_delete_question_agrees_with_people(admin_client):
         {"action": "delete_selected", "_selected_action": picked},
     ).content.decode()
 
-    assert "این کاربران را حذف می‌کنید؟" in body
+    assert "۲ کاربر حذف شوند؟" in body
+
+
+def test_a_refused_bulk_delete_names_only_the_accounts_that_stay(admin_client):
+    """It listed every chosen account, so nobody could tell which one stood in the way."""
+    buyer, stranger = (User.objects.create_user(phone=f"0912111224{n}") for n in (1, 2))
+    order = Order.objects.create(user=buyer, subtotal=0, total_amount=0)
+
+    page = admin_client.post(
+        reverse("admin:accounts_user_changelist"),
+        {"action": "delete_selected", "_selected_action": [buyer.pk, stranger.pk], "post": "yes"},
+    )
+
+    assert User.objects.filter(pk__in=[buyer.pk, stranger.pk]).count() == 2
+    listed = page.content.decode().split('class="delete-page__list"', 1)[1].split("</ul>", 1)[0]
+    assert change_url(buyer) in listed and str(order) in listed
+    assert change_url(stranger) not in listed
+    assert "این‌ها را از انتخاب بردارید و بقیه را دوباره حذف کنید." in page.content.decode()
 
 
 def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_user):

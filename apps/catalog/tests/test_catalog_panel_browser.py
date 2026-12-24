@@ -54,6 +54,40 @@ def test_a_step_opens_the_part_it_names_and_puts_the_keyboard_there(
     page.wait_for_function(f"({ON_SCREEN})(document.querySelector('#id_aliases'))")
 
 
+def test_the_list_beside_the_form_marks_the_part_on_the_screen(
+    open_panel: Open, product: Product  # noqa: F811
+):
+    page = open_panel(change_form(product), DESKTOP)
+    marked = page.locator('.form-guide__name[aria-current="true"]')
+    expect(marked).to_contain_text("مشخصات اصلی")
+    # The middle of the form, then its end, where the last part cannot reach the top any more.
+    page.locator("#id_warranty").evaluate("e => e.scrollIntoView({block: 'start'})")
+    expect(marked).to_contain_text("تحویل و گارانتی")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    expect(marked).to_contain_text("جستجو")
+    page.evaluate("window.scrollTo(0, 0)")
+    expect(marked).to_contain_text("مشخصات اصلی")
+
+
+def test_the_step_that_was_pressed_is_the_one_that_is_marked(
+    open_panel: Open, product: Product  # noqa: F811
+):
+    """Two steps share a part of the form, and the last parts cannot come up to the line that is
+    read from: on a large screen three steps of eight marked another one."""
+    page = open_panel(change_form(product), 1920, 1080)
+    names = page.locator(".form-guide__name")
+    marked = page.locator('.form-guide__name[aria-current="true"]')
+    for index in range(names.count()):
+        names.nth(index).click()
+        page.wait_for_function("() => new Promise(done => requestAnimationFrame(() => done(true)))")
+        assert marked.count() == 1
+        assert marked.inner_text() == names.nth(index).inner_text()
+    # Reading on from there, the list follows the page again.
+    page.mouse.move(900, 500)
+    page.mouse.wheel(0, -20_000)
+    expect(marked).to_contain_text("مشخصات اصلی")
+
+
 @pytest.mark.parametrize("width", [1440, PHONE])
 def test_a_refused_save_starts_the_keyboard_at_the_reason_and_enter_saves(
     open_panel: Open, product: Product, width: int  # noqa: F811
@@ -126,8 +160,7 @@ def test_a_filtered_list_is_there_again_after_a_save_on_a_phone(
 
     with page.expect_navigation():
         page.locator("#result_list th a", has_text="Claude Pro").click(no_wait_after=True)
-    arrow = page.locator("header a[title='بازگشت'], a[aria-label='بازگشت']").first
-    assert arrow.evaluate("e => e.href") == listing
+    assert page.locator(".panel-back a").evaluate("e => e.href") == listing
     save(page, "_save")
 
     assert page.url == listing
@@ -141,7 +174,7 @@ def test_the_way_back_is_the_first_thing_on_a_phone(
     page = open_panel(f"{change_form(product)}?{urlencode({RETURN_PARAM: back})}", PHONE)
 
     link = page.get_by_role("link", name="بازگشت به پیشنهادها").first
-    box = page.locator(".panel-way-back a").bounding_box()
+    box = page.locator(".panel-back a").bounding_box()
     assert box and box["y"] < 400 and box["height"] >= 44, box
     expect(link).to_be_visible()
     save(page, "_save")

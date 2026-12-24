@@ -46,6 +46,58 @@
     }
   });
 
+  // The form is many screens long: the list beside it marks the step of the part on the screen.
+  document.addEventListener("DOMContentLoaded", () => {
+    const names = document.querySelectorAll(".form-guide__name");
+    const steps = new Map();
+    for (const link of names) {
+      const target = find(decodeURIComponent(link.hash.slice(1)));
+      const part = target?.closest(".form-section") || target;
+      if (part && !steps.has(part)) steps.set(part, link);
+    }
+    if (steps.size < 2) return;
+    const parts = [...steps.keys()];
+    // Two steps can share a part, and a low part cannot come up to the line: the step that was
+    // pressed keeps the mark until the reader moves on.
+    let pressed = null;
+    const mark = () => {
+      const line = window.innerHeight * 0.4;
+      // At the end of the page the last part cannot come any higher.
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const here = parts.findLast((part) => atEnd || part.getBoundingClientRect().top <= line);
+      const current = pressed || steps.get(here || parts[0]);
+      if (current.hasAttribute("aria-current")) return;
+      for (const link of names) link.removeAttribute("aria-current");
+      current.setAttribute("aria-current", "true");
+      // On a low window the list has a scroll of its own; scrollIntoView would move the page too.
+      const list = current.closest(".form-guide");
+      list.scrollTop = current.offsetTop - list.clientHeight / 2;
+    };
+    for (const kind of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+      window.addEventListener(kind, () => (pressed = null), { passive: true });
+    }
+    for (const link of names) {
+      link.addEventListener("click", () => {
+        pressed = link;
+        mark();
+      });
+    }
+    let waiting = false;
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (waiting) return;
+        waiting = true;
+        window.requestAnimationFrame(() => {
+          waiting = false;
+          mark();
+        });
+      },
+      { passive: true },
+    );
+    mark();
+  });
+
   // The browser brings the caret of a textarea into view, not the box: Tab left the lower half
   // of one under the save bar.
   document.addEventListener("keyup", (event) => {

@@ -503,7 +503,7 @@ def test_a_refused_panel_action_changes_nothing(client, buyer, plan, operator, a
     )
     assert response.status_code == (404 if action == "unknown" else 400)
     if action != "unknown":
-        assert 'role="alert"' in response.content.decode()
+        assert 'aria-invalid="true"' in response.content.decode()
     assert item.events.count() == before
 
 

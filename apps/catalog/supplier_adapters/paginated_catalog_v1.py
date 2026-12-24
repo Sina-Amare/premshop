@@ -10,13 +10,12 @@ from __future__ import annotations
 from typing import Any
 
 from apps.catalog.supplier_adapters.base import (
-    MAX_ITEMS_PER_SUPPLIER,
     MAX_PAGES,
     MAX_RESPONSE_BYTES,
     MAX_TOTAL_FEED_BYTES,
     AdapterCatalogResult,
+    CatalogItems,
     FetchCallable,
-    NormalizedSupplierItem,
     SupplierAdapterError,
     SupplierConnection,
     WalletBalanceResult,
@@ -24,12 +23,13 @@ from apps.catalog.supplier_adapters.base import (
     collect_metadata_nodes,
     decode_json_strict,
     effective_secrets,
+    entry_list,
     extract_opt_bool,
     extract_opt_currency,
     extract_opt_cursor,
     extract_opt_int,
     fetch_checked,
-    verify_items_json_safe,
+    no_list,
 )
 from apps.catalog.supplier_adapters.structured_items import (
     expand_raw_entry,
@@ -45,23 +45,18 @@ def _extract_page_container(
     if isinstance(payload, list):
         return payload, (), True
     if not isinstance(payload, dict):
-        raise SupplierAdapterError("invalid_payload")
+        raise no_list()
     outer_nodes = collect_metadata_nodes(payload)
-    for key in ("items", "products", "data"):
-        if key in payload:
-            raw = payload[key]
-            if isinstance(raw, list):
-                return raw, outer_nodes, False
-            if key == "data" and isinstance(raw, dict):
-                inner_nodes = collect_metadata_nodes(raw)
-                for inner_key in ("items", "products", "data"):
-                    if inner_key in raw:
-                        inner_raw = raw[inner_key]
-                        if not isinstance(inner_raw, list):
-                            raise SupplierAdapterError("invalid_payload")
-                        return inner_raw, (*outer_nodes, *inner_nodes), False
-            raise SupplierAdapterError("invalid_payload")
-    raise SupplierAdapterError("invalid_payload")
+    keys = ("items", "products", "data")
+    key = next((key for key in keys if key in payload), "")
+    raw = payload.get(key)
+    if (entries := entry_list(raw)) is not None:
+        return entries, outer_nodes, False
+    if key == "data" and isinstance(raw, dict):
+        inner_key = next((inner for inner in keys if inner in raw), "")
+        if (entries := entry_list(raw.get(inner_key))) is not None:
+            return entries, (*outer_nodes, *collect_metadata_nodes(raw)), False
+    raise no_list()
 
 
 def _parse_static_limit(base_query: dict[str, str | int]) -> int | None:
@@ -90,16 +85,13 @@ class PaginatedCatalogV1Adapter:
     ) -> AdapterCatalogResult:
         if conn.catalog_mode not in {"full", "in_stock_only"}:
             raise SupplierAdapterError("invalid_config")
-        catalog_mode = conn.catalog_mode
         secrets = effective_secrets(conn, all_secrets)
         base_query = conn.static_query_dict
         static_limit = _parse_static_limit(base_query)
 
-        collected: list[NormalizedSupplierItem] = []
+        catalog = CatalogItems()
         raw_entries_seen = 0
-        seen_ids: set[str] = set()
         seen_cursors: set[str] = set()
-        currencies: set[str] = set()
         total_bytes = 0
         expected_total: int | None = None
         expected_total_pages: int | None = None
@@ -110,7 +102,7 @@ class PaginatedCatalogV1Adapter:
         while True:
             pages_fetched += 1
             if pages_fetched > MAX_PAGES:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             req_query: dict[str, str | int] | None
             if base_query or next_page_query:
@@ -120,7 +112,7 @@ class PaginatedCatalogV1Adapter:
 
             remaining_bytes = MAX_TOTAL_FEED_BYTES - total_bytes
             if remaining_bytes <= 0:
-                raise SupplierAdapterError("invalid_payload")
+                raise SupplierAdapterError("invalid_payload", detail="too_large")
             body = fetch_checked(
                 conn,
                 fetcher=fetcher,
@@ -131,7 +123,7 @@ class PaginatedCatalogV1Adapter:
             )
             total_bytes += len(body)
             if total_bytes > MAX_TOTAL_FEED_BYTES:
-                raise SupplierAdapterError("invalid_payload")
+                raise SupplierAdapterError("invalid_payload", detail="too_large")
 
             payload = decode_json_strict(body)
             assert_no_secret_echo(payload, secrets)
@@ -162,12 +154,12 @@ class PaginatedCatalogV1Adapter:
                 if expected_total is None:
                     expected_total = total_count
                 elif total_count != expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             if total_pages is not None:
                 if expected_total_pages is None:
                     expected_total_pages = total_pages
                 elif total_pages != expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             if expected_total_pages == 0:
                 if (
@@ -179,35 +171,32 @@ class PaginatedCatalogV1Adapter:
                     or (expected_total is not None and expected_total != 0)
                     or (page_num is not None and page_num not in (0, 1))
                 ):
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             else:
                 if page_num is not None and page_num != pages_fetched:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total_pages is not None and pages_fetched > expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             if resp_offset is not None and resp_offset != raw_entries_seen:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             raw_entries_seen += len(page_items)
+            repeats, known = catalog.repeats, len(catalog)
             for raw_item in page_items:
-                expanded = expand_raw_entry(
+                for entry in expand_raw_entry(
                     raw_item,
-                    start_index=len(collected),
+                    start_index=len(catalog),
                     default_currency=default_currency or "USD",
                     exchange_rate=exchange_rate,
-                )
-                for item in expanded:
-                    if item.product_id in seen_ids:
-                        raise SupplierAdapterError("incomplete_feed")
-                    seen_ids.add(item.product_id)
-                    currencies.add(item.price_currency)
-                    collected.append(item)
-                    if len(collected) > MAX_ITEMS_PER_SUPPLIER:
-                        raise SupplierAdapterError("invalid_payload")
+                ):
+                    catalog.add(entry, page=pages_fetched)
+            if catalog.repeats > repeats and len(catalog) - known == catalog.repeats - repeats:
+                # A whole page of what is already here: the service does not turn its pages.
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             if expected_total is not None and raw_entries_seen > expected_total:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             # Contradictory continuation checks across all pagination signals.
             at_last_page = (
@@ -215,48 +204,48 @@ class PaginatedCatalogV1Adapter:
             )
             at_expected_total = expected_total is not None and raw_entries_seen == expected_total
             if next_page is not None and next_page != pages_fetched + 1:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if has_more is True:
                 if not page_items:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if (
                     not next_cursor
                     and next_page is None
                     and expected_total_pages is None
                     and resp_offset is None
                 ):
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if at_last_page or at_expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             if has_more is False:
                 if next_cursor or next_page is not None:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total_pages is not None and pages_fetched < expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             if next_cursor:
                 if not page_items or at_last_page or at_expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 assert_no_secret_echo(next_cursor, secrets)
             if cursor_explicit_null:
                 if next_page is not None:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total_pages is not None and pages_fetched < expected_total_pages:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if expected_total is not None and raw_entries_seen < expected_total:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
             if next_page is not None and (not page_items or at_last_page or at_expected_total):
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if (
                 expected_total_pages is not None
                 and pages_fetched < expected_total_pages
                 and at_expected_total
             ):
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
 
             # Determine whether another page is required.
             if next_cursor:
                 if next_cursor in seen_cursors:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 seen_cursors.add(next_cursor)
                 used_cursor_pagination = True
                 next_page_query = {"cursor": next_cursor}
@@ -266,7 +255,7 @@ class PaginatedCatalogV1Adapter:
                 expected_total_pages is not None and pages_fetched < expected_total_pages
             ):
                 if not page_items:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 next_page_query = {"page": pages_fetched + 1}
                 continue
 
@@ -278,7 +267,7 @@ class PaginatedCatalogV1Adapter:
                 and raw_entries_seen < expected_total
             ):
                 if not page_items:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 next_page_query = {"offset": raw_entries_seen}
                 if effective_limit is not None:
                     next_page_query["limit"] = effective_limit
@@ -299,7 +288,7 @@ class PaginatedCatalogV1Adapter:
                 and (is_bare_list or isinstance(payload, dict))
             ):
                 if len(page_items) > static_limit:
-                    raise SupplierAdapterError("incomplete_feed")
+                    raise SupplierAdapterError("incomplete_feed", detail="paging")
                 if len(page_items) == static_limit:
                     next_page_query = {"limit": static_limit, "offset": raw_entries_seen}
                     continue
@@ -314,43 +303,27 @@ class PaginatedCatalogV1Adapter:
                     expected_total_pages is not None
                     and (
                         pages_fetched == expected_total_pages
-                        or (expected_total_pages == 0 and not collected)
+                        or (expected_total_pages == 0 and not len(catalog))
                     )
                 )
                 or (expected_total is not None and raw_entries_seen == expected_total)
             )
             if not has_terminal_proof:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if expected_total is not None and raw_entries_seen != expected_total:
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             if (
                 expected_total_pages is not None
                 and expected_total_pages > 0
                 and pages_fetched != expected_total_pages
             ):
-                raise SupplierAdapterError("incomplete_feed")
+                raise SupplierAdapterError("incomplete_feed", detail="paging")
             break
 
-        if not collected:
-            if catalog_mode == "in_stock_only":
-                return AdapterCatalogResult(
-                    items=[],
-                    catalog_mode="in_stock_only",
-                    is_complete=True,
-                    currency=default_currency or "USD",
-                    source_lang="",
-                    pages_fetched=pages_fetched,
-                )
-            raise SupplierAdapterError("empty_feed")
-
-        verify_items_json_safe(collected, secrets)
-        summary_currency = next(iter(currencies)) if len(currencies) == 1 else "MIXED"
-        return AdapterCatalogResult(
-            items=collected,
-            catalog_mode=catalog_mode,
-            is_complete=True,
-            currency=summary_currency,
-            source_lang="",
+        return catalog.result(
+            catalog_mode=conn.catalog_mode,
+            default_currency=default_currency or "USD",
+            secrets=secrets,
             pages_fetched=pages_fetched,
         )
 

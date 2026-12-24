@@ -42,19 +42,19 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
-from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext, ngettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters
 from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
-from apps.catalog.models import SupplierItem
+from apps.catalog.models import Plan, Product, SupplierItem
+from apps.core import workers
 from apps.core.admin_lists import PanelChangeList
 from apps.core.admin_return import MissingRecordMixin, place_name
-from apps.core.admin_site import PanelSearchResult
+from apps.core.admin_site import PanelSearchResult, names
 from apps.core.formatting import (
-    format_countdown,
     panel_join,
     panel_moment,
     panel_toman,
@@ -108,7 +108,7 @@ from apps.orders.services import (
     reveal_customer_input,
     reveal_delivery,
 )
-from apps.orders.work import expiry_check, order_jobs
+from apps.orders.work import expiry_check, order_jobs, stopped_jobs
 from apps.payments.models import Payment, Refund
 
 admin.site.register(Review, ReviewAdmin)
@@ -202,6 +202,13 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
 _SEARCH_IN_TAB = "in_tab"
 
 
+def _typed_order_number(term: str) -> int | None:
+    """The number in «۱۰۰۲», «#1002» or «سفارش ۱۰۰۲», None for any other words."""
+    digits = re.sub(r"^(?:#|سفارش\s*)+", "", to_latin_digits(term).strip()).strip()
+    # Longer ones do not fit the column.
+    return int(digits) if re.fullmatch(r"[0-9]{1,18}", digits) else None
+
+
 def _known_tab(user: Any, value: str) -> str:
     tabs = {*_QUEUE_STATES, "renewals", "all"}
     # Refunds answer only an operator who may see refunds, whatever link was followed.
@@ -230,13 +237,13 @@ _TAB_HINTS = {
     "all": _("جدیدترین سفارش بالای فهرست است."),
 }
 _TAB_EMPTY = {
-    "queued": _("سفارشی در صف تحویل نیست. با تأیید پرداخت، سفارش به این فهرست می‌آید."),
-    "claims": _("درخواست تعویضی باز نیست."),
-    "refunds": _("بازپرداختی در انتظار واریز نیست."),
-    "waiting": _("هیچ سفارشی منتظر اطلاعات مشتری نیست."),
-    "unpaid": _("هیچ سفارشی منتظر پرداخت نیست."),
-    "renewals": _("تمدیدی در انتظار تحویل نیست."),
-    "all": _("هنوز سفارشی ثبت نشده است."),
+    "queued": _("سفارشی در صف تحویل نیست"),
+    "claims": _("درخواست تعویضی باز نیست"),
+    "refunds": _("بازپرداختی در انتظار واریز نیست"),
+    "waiting": _("هیچ سفارشی منتظر اطلاعات مشتری نیست"),
+    "unpaid": _("هیچ سفارشی منتظر پرداخت نیست"),
+    "renewals": _("تمدیدی در انتظار تحویل نیست"),
+    "all": _("هنوز سفارشی ثبت نشده است"),
 }
 # The link to the next order of the list the operator is working through.
 _NEXT_ORDER = {
@@ -247,8 +254,8 @@ _NEXT_ORDER = {
     "unpaid": _("سفارش بعدی منتظر پرداخت"),
     "renewals": _("تمدید بعدی"),
 }
-# Tabs of one errand: a refund is paid and a claim is answered whatever else the order waits for.
-_TAB_WORK = frozenset({"refunds", "claims"})
+# The lists that hold unpaid orders, where it matters that nothing cancels them.
+_UNPAID_TABS = frozenset({"unpaid", "all"})
 # How far «سفارش بعدی» looks: a queue longer than this is worked from its list.
 _NEXT_LIMIT = 200
 
@@ -333,9 +340,14 @@ def _tab_items(items: QuerySet[OrderItem], tab: str) -> QuerySet[OrderItem]:
 class OrderChangeList(PanelChangeList):
     def get_ordering(self, request: HttpRequest, queryset: QuerySet[Order]) -> Any:
         self.tab_ordered = "o" not in request.GET and queue_tab(request) != "all"
-        if self.tab_ordered:
-            return queryset.query.order_by
-        return super().get_ordering(request, queryset)
+        ordering = (
+            queryset.query.order_by if self.tab_ordered else super().get_ordering(request, queryset)
+        )
+        number = _typed_order_number(request.GET.get("q", ""))
+        if number is None or "o" in request.GET:
+            return ordering
+        # A typed number is also part of phone numbers and bank references: its own order leads.
+        return [Case(When(order_number=number, then=0), default=1), *ordering]
 
     def get_ordering_field_columns(self) -> dict[int, str]:
         # A tab with its own order is sorted by no column, so no header may claim it.
@@ -349,13 +361,11 @@ class OrderChangeList(PanelChangeList):
 
     def get_results(self, request: HttpRequest) -> None:
         super().get_results(request)
-        # What a row's links need and a display method cannot ask for: this account's rights,
-        # this list's own address, so an opened order leads back to the same tab and page, and
-        # the tab, whose own work a row of it starts.
+        # What a row's links need and a display method cannot ask for: this account's rights, and
+        # this list's own address, so an opened order leads back to the same tab and page.
         rights = self.model_admin.panel_rights(request)
         for order in self.result_list:
             order.panel_rights, order.panel_back = rights, request.get_full_path()
-            order.panel_tab = queue_tab(request)
 
     def url_for_result(self, result: Order) -> str:
         return panel_steps.order_url(result.pk, getattr(result, "panel_back", ""))
@@ -370,6 +380,13 @@ _LINE_TITLES = (
     _("لینک فعال‌سازی"),
     _("کد پشتیبان"),
 )
+
+
+def _open_claim(item: OrderItem) -> OrderItemEvent | None:
+    """The replacement request this product waits on, with its reason and note."""
+    return (
+        item.events.filter(to_status=OrderItem.Status.REPLACEMENT_REQUESTED).order_by("-pk").first()
+    )
 
 
 # Each form asks for its note under a name of its own, so its refusal uses that name.
@@ -403,14 +420,14 @@ class DeliveryForm(forms.Form):
         label=_("یادداشت برای مشتری"),
         required=False,
         max_length=2000,
-        widget=forms.Textarea(attrs={"rows": 4}),
+        widget=forms.Textarea(attrs={"rows": 3}),
     )
     # The customer reads this date back, so a Gregorian one is refused with its Jalali day named.
     expires_on = PanelDateField(
         gregorian=False,
         label=_("پایان اشتراک"),
         required=False,
-        help_text=_("خالی = بدون پایان."),
+        help_text=_("اگر خالی بماند، پایان ندارد."),
     )
     actual_cost = forms.DecimalField(
         label=_("قیمت تأمین واقعی (تومان)"),
@@ -676,7 +693,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "periods": [(name, label) for name, (label, _days) in order_report.PERIODS.items()],
             "period": key,
             "start": start,
-            "jobs": order_jobs(queue_overview(user), expiry_check(timezone.now())),
+            "jobs": [
+                *stopped_jobs(user, expiry_check(timezone.now())),
+                *order_jobs(queue_overview(user)),
+            ],
             "money": order_report.money(start, orders) if sees_money else None,
             "groups": order_report.grouped_orders(start, orders),
             "products": order_report.top_products(start, orders),
@@ -748,8 +768,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         past = [
             {
                 "holiday": row,
-                "length": format_countdown(
-                    int((cast(datetime, row.ended_at) - row.started_at).total_seconds())
+                "length": panel_steps.duration(
+                    (cast(datetime, row.ended_at) - row.started_at).total_seconds()
                 ),
             }
             for row in past_holidays
@@ -758,6 +778,18 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             error = str(
                 _("تعطیلی دیگری شروع شده است.") if facts["opened"] is not None else reopened
             )
+        # A clock that ran out before the holiday is late again at its end; until then no other
+        # page calls it late.
+        late = facts["late_count"]
+        said = (
+            ngettext(
+                "%(count)s سفارش پیش از تعطیلی دیر شده",
+                "%(count)s سفارش پیش از تعطیلی دیر شده",
+                late,
+            )
+            if facts["opened"]
+            else ngettext("%(count)s سفارش دیر شده", "%(count)s سفارش دیر شده", late)
+        )
         response = render(
             request,
             "admin/orders/holiday.html",
@@ -766,8 +798,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "opts": self.opts,
                 "title": _("تعطیلی فروشگاه"),
                 "facts": facts,
+                "late": said % {"count": to_panel_digits(late)} if late else "",
                 "elapsed": (
-                    format_countdown(int(facts["elapsed"].total_seconds()))
+                    panel_steps.duration(facts["elapsed"].total_seconds())
                     if facts["opened"]
                     else ""
                 ),
@@ -945,13 +978,35 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     "action": action,
                     "message": " ".join(error.messages),
                     "focus": focus,
+                    "wrong": wrong,
                     **typed,
                 },
             )
         self.message_user(request, done, messages.SUCCESS)
+        if typed["reason"] == OrderItem.CancelReason.SUPPLY_FAILURE:
+            self._say_it_is_still_sold(request, item.plan_id)
         if action in ("reject", "cancel"):
             return self._to_order(request, order_id)
         return redirect(panel_steps.deliver_url(item, read_return_to(request)))
+
+    def _say_it_is_still_sold(self, request: HttpRequest, plan_id: int) -> None:
+        """A supplier that could not deliver may still say it can, and the next customer orders."""
+        on_sale = Plan.objects.filter(pk=plan_id, product__status=Product.Status.ACTIVE).first()
+        if not (request.user.is_superuser and on_sale is not None and on_sale.is_in_stock):
+            return
+        self.message_user(
+            request,
+            format_html(
+                '{} <a href="{}">{}</a>',
+                _(
+                    "این پلن هنوز در سایت فروخته می‌شود. اگر تأمین‌کننده‌اش واقعاً آن را ندارد،"
+                    " تأمین‌کننده را عوض کنید یا فروش پلن را ببندید."
+                ),
+                reverse("admin:catalog_product_supplier_watch_plan", args=[plan_id]),
+                _("بررسی تأمین پلن"),
+            ),
+            messages.WARNING,
+        )
 
     def reveal_view(
         self, request: HttpRequest, order_id: int, item_id: int, target: str
@@ -1111,7 +1166,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             if renewed_end and renewed_end >= start:
                 start = renewed_end
             expires = start + timedelta(days=days) if days else None
-            cost = int(item.cost_snapshot)
+            # What it costs now: a plan's cost follows its supplier, and the order may be days old.
+            cost = int(item.plan.cost_price)
         return DeliveryForm(
             data,
             initial={
@@ -1134,7 +1190,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         *,
         preview: DeliveryContent | None = None,
         error: str = "",
-        refused: dict[str, str] | None = None,
+        refused: dict[str, Any] | None = None,
     ) -> HttpResponse:
         """The delivery page in every state: its form, its preview, or one of its other
         actions refused, with that action's form open again."""
@@ -1142,13 +1198,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         back = read_return_to(request)
         # Not this request's own address: a refused action was sent to another one.
         here = panel_steps.deliver_url(item, with_return_to(back, "") if back else "")
-        claim_event = (
-            item.events.filter(to_status=OrderItem.Status.REPLACEMENT_REQUESTED)
-            .order_by("-pk")
-            .first()
-            if mode == "replace"
-            else None
-        )
+        claim_event = _open_claim(item) if mode == "replace" else None
         # The reasons this item's status allows today, each with what it would owe; the
         # service reads the same refund_amount, so the page cannot promise another figure.
         cancel_options: list[tuple[str, Any, Any]] = []
@@ -1200,7 +1250,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "opts": self.opts,
                 "title": {
                     "claim": _("درخواست تعویض"),
-                    "replace": _("تعویض محصول"),
+                    "replace": _("رسیدگی به تعویض"),
                     # The same words name the message a customer gets once it is delivered.
                 }.get(mode or "", pgettext_lazy("page title", "تحویل محصول")),
                 "order": order,
@@ -1220,13 +1270,15 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     sees_refunds=request.user.has_perm("payments.view_refund"),
                 ),
                 "here": here,
-                "refused": refused,
+                # By the form it is about, so each form reads its own.
+                "refused": {refused["action"]: refused} if refused else {},
                 "sources": sources,
                 "more_sources": max(0, linked - len(sources)),
                 "sources_href": with_return_to(
                     reverse("admin:catalog_product_supplier_watch_plan", args=[item.plan_id]), here
                 ),
                 "supplier_url": supplier_url,
+                "moved": supply.moved_since_ordered([item]) if mode == "deliver" else [],
                 "has_supply": bool(
                     can_deliver or sources or supplier_url or product.delivery_template
                 ),
@@ -1250,9 +1302,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     if mode == "claim"
                     else []
                 ),
-                "claim_reason": claim_event.get_claim_reason_display() if claim_event else "",
-                "claim_note": claim_event.note if claim_event else "",
-                "claim_actor": claim_event.get_actor_display() if claim_event else "",
+                "claim": claim_event,
                 # Whether words exist, asked without reading them: only the logged reveal reads.
                 "claim_has_detail": bool(
                     claim_event
@@ -1326,6 +1376,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             )
         expiry = expiry_check(at)
         tab = queue_tab(request)
+        # Loud only where unpaid orders are listed, and only while one is held or none will be
+        # let go. Everywhere else a quiet line under the list says it.
+        expiry_notice = (
+            expiry.stale and tab in _UNPAID_TABS and (expiry.backlog > 0 or expiry.program_off)
+        )
         context = {
             **(extra_context or {}),
             "title": self.opts.verbose_name_plural,
@@ -1341,6 +1396,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "expiry_last": expiry.last_success_at,
             "expiry_backlog": expiry.backlog,
             "expiry_stale": expiry.stale,
+            "expiry_notice": expiry_notice,
+            "program_off": expiry.program_off,
+            "start_url": workers.start_url(request.user) if expiry.program_off else "",
         }
         return super().changelist_view(request, extra_context=context)
 
@@ -1354,13 +1412,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if not raw:
             return queryset, False
         latin = to_latin_digits(raw)
-        order_digits = re.sub(r"^(?:#|سفارش\s*)+", "", latin).strip()
         cond = Q(pk__in=[])
 
-        if order_digits.isascii() and order_digits.isdigit() and len(order_digits) <= 18:
-            number = int(order_digits)
-            if number <= 9_223_372_036_854_775_807:
-                cond |= Q(order_number=number)
+        if (number := _typed_order_number(raw)) is not None:
+            cond |= Q(order_number=number)
 
         # Historical product and plan names from the purchase snapshot, using Exists
         # so an order with multiple matching items is never duplicated or double-counted.
@@ -1510,6 +1565,19 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 telegram=(obj.user.telegram_username or "") if sees_account else "",
             ),
             "sections": sections,
+            "moved": (
+                supply.moved_since_ordered(
+                    line.item for line in view.lines if line.state == "unpaid"
+                )
+                if rights.act
+                else []
+            ),
+            # What the customer wrote stands with the step that answers it.
+            "claim": (
+                _open_claim(view.step.line.item)
+                if view.step is not None and view.step.state == "replacement"
+                else None
+            ),
             # Without the right to see products, still which ones there are and where each stands,
             # as the list says to the same account. No price, no reveal and no control.
             "plain_lines": [] if sees_items else view.lines,
@@ -1630,16 +1698,15 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     @admin.display(description=_("کار بعدی"))
     def next_action(self, obj: Order) -> str:
         view = self._order_view(obj)
-        step = view.step
-        if getattr(obj, "panel_tab", "") in _TAB_WORK:
-            # Whoever opened this tab came for its work, though the order may first need other.
-            step = panel_steps.next_step(view.shown) or step
         rights = getattr(obj, "panel_rights", panel_steps.Rights())
         back = getattr(obj, "panel_back", "")
-        action = panel_steps.row_action(step, obj.pk, rights, back)
-        if action.quiet and step is not view.step:
-            # An account that may not do the tab's work may still do what the order needs first.
-            action = panel_steps.row_action(view.step, obj.pk, rights, back)
+        # A tab lists one kind of work, and the button is about the products the row shows. Where
+        # this account may not do that work, it may still do what the order needs first.
+        actions = [
+            panel_steps.row_action(step, obj.pk, rights, back)
+            for step in (panel_steps.next_step(view.shown), view.step)
+        ]
+        action = next((action for action in actions if not action.quiet), actions[0])
         return format_html(
             '<a class="{}" href="{}">{}<span class="sr-only"> {} {}</span></a>',
             "order-row-view" if action.quiet else "order-input-action order-row-action",
@@ -1761,7 +1828,8 @@ _SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پ
 
 
 def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchResult]:
-    """Permission-checked palette shortcuts: POST support lookup and owner-only supplier offers.
+    """Permission-checked palette shortcuts: POST support lookup, the panel's jobs, some of which
+    no menu item opens, and owner-only supplier offers.
 
     The support lookup leads when it is asked for by name. A term that only looks like an
     identifier (they mix digits and letters) gets it below what was found, so a product's name
@@ -1769,6 +1837,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
     link to all of them: the shop's own products are what a search in the panel is for.
     """
     from urllib.parse import urlencode
+
+    from apps.catalog.dashboard import panel_jobs  # it reads this module's queue
 
     raw = (term or "").strip()[:120]
     if not raw:
@@ -1779,7 +1849,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
     if request.user.has_perm("orders.view_order") or request.user.has_perm("orders.change_order"):
         compact = re.sub(r"[\s-]+", "", raw)
         by_name = any(word in lowered for word in _SUPPORT_WORDS)
-        looks_like_one = (
+        # A whole identifier is known by its form: one in 36 happens to have no digit at all.
+        looks_like_one = parse_support_token(raw) is not None or (
             len(compact) >= 8
             and bool(_SUPPORT_HINT_RE.fullmatch(raw))
             and any(ch.isalpha() for ch in compact)
@@ -1796,6 +1867,18 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
                     leads=by_name,
                 )
             )
+
+    results.extend(
+        PanelSearchResult(
+            title=str(job["label"]),
+            description=str(_("کارهای پنل")),
+            link=job["url"],
+            icon="task_alt",
+            is_page=True,
+        )
+        for job in panel_jobs(request)
+        if names(raw, job["label"])
+    )
 
     if request.user.is_active and request.user.is_superuser:
         offers = (
@@ -1825,7 +1908,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
             results.append(
                 PanelSearchResult(
                     title=item.name[:90],
-                    description=panel_join((desc_prefix, item.supplier.label)),
+                    # Isolated: a Latin name that ends in a mark lost it to the other side.
+                    description=panel_join((desc_prefix, f"\u2068{item.supplier.label}\u2069")),
                     link=f"{offers_base}?{query}",
                     icon="storefront",
                     is_private=False,

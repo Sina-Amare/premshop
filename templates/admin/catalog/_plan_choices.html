@@ -6,6 +6,7 @@
     <form method="post" action="{{ link_create_url }}" data-supply-post>
       {% csrf_token %}
       <input type="hidden" name="supplier_item_id" value="{{ item.pk }}">
+      <input type="hidden" name="offer_name" value="{{ item.name }}">
       <input type="hidden" name="offer_page" value="1">
       <input type="hidden" name="next" value="{{ list_url }}">
       {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
@@ -17,12 +18,10 @@
             <div class="plan-choice__plans">
               {% for plan in product.plans %}
                 {% if plan.linked_here %}
-                  <span class="plan-option plan-option--linked"><span class="material-symbols-outlined" aria-hidden="true">check</span> {{ plan.title }} <span class="plan-option__note">{% translate "متصل است" %}</span></span>
+                  <span class="plan-option plan-option--linked"><span class="material-symbols-outlined" aria-hidden="true">check</span> <bdi>{{ plan.title }}</bdi> <span class="plan-option__note">{% translate "متصل است" %}</span></span>
                 {% else %}
                   <button type="submit" name="plan_id" value="{{ plan.id }}" class="plan-option">
-                    <span class="sr-only">{% translate "اتصال به" %} {{ product.name }}{% translate "،" %}</span>
-                    <strong>{{ plan.title }}</strong>
-                    <span class="plan-option__price">{{ plan.sale_price|panel_toman }}</span>
+                    <span>{% translate "اتصال به" %} <span class="sr-only">{{ product.name }}{% translate "،" %}</span> <strong><bdi>{{ plan.title }}</bdi></strong> <span class="plan-option__price">· {{ plan.sale_price|panel_toman }}</span></span>
                     {% if plan.same_duration %}<span class="plan-option__note plan-option__note--match">{% translate "هم‌مدت با پیشنهاد" %}</span>{% endif %}
                     {% if plan.supplier_count %}<span class="plan-option__note">{% blocktranslate with suppliers=plan.supplier_count|panel_digits %}{{ suppliers }} تأمین‌کننده دارد{% endblocktranslate %}</span>{% endif %}
                   </button>

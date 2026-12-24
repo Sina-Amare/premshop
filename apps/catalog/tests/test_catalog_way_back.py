@@ -37,18 +37,12 @@ def opened_from(url: str, back: str) -> str:
 
 
 def way_back_link(body: str) -> tuple[str, str]:
-    """The visible link above the form: its address and its words."""
-    found = re.search(r'<p class="panel-way-back"><a href="([^"]+)">(.*?)</a>', body, re.S)
-    assert found, "no way back above the form"
-    words = re.sub(r"<span[^>]*>[^<]*</span>|<[^>]+>", "", found.group(2))
-    return unescape(found.group(1)), " ".join(words.split())
-
-
-def header_arrow(body: str) -> str:
-    """Where the arrow in the header leads: the last link before the breadcrumb's words."""
-    found = re.search(r'<a href="([^"]*)"[^>]*(?:aria-label|title)="(?:بازگشت|Go back)[^"]*"', body)
-    assert found, "the header has no back arrow"
-    return unescape(found.group(1))
+    """The first line of the page: its address and its words. There is one, and no arrow beside it."""
+    lines = re.findall(r'<p class="panel-back"><a href="([^"]+)">(.*?)</a>', body, re.S)
+    assert len(lines) == 1, lines
+    assert "arrow_forward" not in body[: body.index('class="panel-back"')]
+    [(address, text)] = lines
+    return unescape(address), " ".join(re.sub(r"<[^>]+>", "", text).split())
 
 
 @pytest.mark.parametrize(
@@ -72,14 +66,16 @@ def test_the_form_names_the_page_it_leads_back_to(
     ).content.decode()
 
     assert way_back_link(body) == (back, name)
-    assert header_arrow(body) == back
 
 
-def test_a_form_opened_on_its_own_has_no_way_back(client, operator, catalogue):  # noqa: F811
-    body = client.get(change_url(catalogue["live"])).content.decode()
+def test_a_form_opened_on_its_own_leads_back_to_its_list(client, operator, catalogue):  # noqa: F811
+    listing = reverse("admin:catalog_product_changelist")
+    for url in (change_url(catalogue["live"]), reverse("admin:catalog_product_add")):
+        body = client.get(url).content.decode()
+        assert way_back_link(body) == (listing, "بازگشت به محصولات")
 
-    assert "panel-way-back" not in body
-    assert header_arrow(body) == reverse("admin:catalog_product_changelist")
+    popup = client.get(reverse("admin:catalog_product_add"), {"_popup": "1"}).content.decode()
+    assert "panel-back" not in popup, "a small window is closed, it leads nowhere"
 
 
 @pytest.mark.parametrize(
@@ -91,11 +87,12 @@ def test_a_way_back_outside_the_panel_is_ignored(
     product = catalogue["live"]
     url = opened_from(change_url(product), address)
 
-    assert "panel-way-back" not in client.get(url).content.decode()
+    listing = reverse("admin:catalog_product_changelist")
+    assert way_back_link(client.get(url).content.decode())[0] == listing
 
     response = client.post(url, form_of(client, url) | {"_save": ["1"]})
     assert response.status_code == 302
-    assert urlsplit(response.url).path == reverse("admin:catalog_product_changelist")
+    assert urlsplit(response.url).path == listing
 
 
 def test_the_way_back_survives_a_refused_save_and_ends_with_a_save(
@@ -166,9 +163,9 @@ def test_a_plan_saved_from_the_supply_page_returns_there(client, operator, catal
 def test_a_filtered_list_comes_back_with_its_filters(
     client, operator, catalogue, model  # noqa: F811
 ):
-    """The row's link carries the filters, the form's back arrow and its save both use them."""
+    """The row's link carries the filters; the form's way back and its save both use them."""
     listing = reverse(f"admin:catalog_{model}_changelist")
-    filters = "is_available__exact=1" if model == "plan" else "status__exact=active"
+    filters = "sale=open" if model == "plan" else "status__exact=active"
     kept = f"{filters}&q=live"
     body = client.get(f"{listing}?{kept}").content.decode()
     row = re.search(r'<a href="([^"]*/change/\?_changelist_filters=[^"]*)"', body)
@@ -176,7 +173,7 @@ def test_a_filtered_list_comes_back_with_its_filters(
     url = unescape(row.group(1))
 
     form = client.get(url).content.decode()
-    assert dict(parse_qsl(urlsplit(header_arrow(form)).query)) == dict(parse_qsl(kept))
+    assert dict(parse_qsl(urlsplit(way_back_link(form)[0]).query)) == dict(parse_qsl(kept))
 
     data = form_of(client, url, f"{model}_form") | {"_save": ["1"]}
     response = client.post(url, data)
@@ -191,9 +188,10 @@ def test_the_history_and_delete_pages_lead_back_to_the_form(
     product, back = catalogue["live"], offers_url()
     for page in ("history", "delete"):
         url = opened_from(reverse(f"admin:catalog_product_{page}", args=[product.pk]), back)
-        arrow = header_arrow(client.get(url).content.decode())
-        assert urlsplit(arrow).path == change_url(product), page
-        assert parse_qs(urlsplit(arrow).query)[RETURN_PARAM] == [back], page
+        address, words = way_back_link(client.get(url).content.decode())
+        assert words == f"بازگشت به \u2068{product.name}\u2069", page
+        assert urlsplit(address).path == change_url(product), page
+        assert parse_qs(urlsplit(address).query)[RETURN_PARAM] == [back], page
 
 
 def test_choosing_a_supplier_keeps_the_way_back_through_the_filters(

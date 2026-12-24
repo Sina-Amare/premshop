@@ -10,7 +10,7 @@ database can never disagree; models.ChecksNameTheirField files each message).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, ClassVar, cast
@@ -33,6 +33,7 @@ from django.db.models import (
     Value,
     When,
 )
+from django.db.models.functions import Least
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -51,8 +52,9 @@ from unfold.widgets import (
     UnfoldAdminTextInputWidget,
 )
 
+from apps.catalog import supplier_watch
 from apps.catalog.admin_form import CalmFormMixin
-from apps.catalog.admin_guide import build_guide
+from apps.catalog.admin_guide import build_guide, manage_supply_url
 from apps.catalog.admin_lists import (
     NOTHING,
     PlanSupplierFilter,
@@ -69,8 +71,8 @@ from apps.catalog.admin_lists import (
     row_change_url,
     sale_state,
     stock_cell,
-    supplier_links,
     supply_column,
+    with_supply,
 )
 from apps.catalog.admin_preview import PreviewAdminMixin
 from apps.catalog.delete_page import (
@@ -79,6 +81,7 @@ from apps.catalog.delete_page import (
     PlanDeleteMixin,
     ProductDeleteMixin,
 )
+from apps.catalog.form_layout import cost_source, offer_in_use
 from apps.catalog.models import (
     NO_AVAILABLE_PLAN,
     PRICE_FIELDS,
@@ -86,6 +89,8 @@ from apps.catalog.models import (
     Category,
     PageRow,
     Plan,
+    PlanSupplierLink,
+    PlanWatchState,
     Product,
     ProductQuestion,
     ProductSection,
@@ -110,6 +115,7 @@ from apps.core.formatting import (
     to_panel_digits,
 )
 from apps.core.panel_dates import ends_the_day
+from apps.core.panel_files import PanelFileInput
 from apps.core.panel_links import read_return_to
 from apps.core.richtext import isolate_latin
 
@@ -129,22 +135,6 @@ STATUS_VARIANTS: dict[str, str] = {
     Product.Status.DRAFT: "draft",
     Product.Status.UNAVAILABLE: "danger",
 }
-
-
-@dataclass(frozen=True)
-class Thumbnail:
-    """What Unfold's header display wants in the image slot.
-
-    It reads `.path` and puts it straight into an <img src>, so despite the
-    name it must be a URL. Handing it Django's ImageFieldFile instead renders
-    `file:///C:/...`, which every browser refuses to load — the whole column
-    of marks was broken that way before this existed, with nothing failing
-    server-side to say so.
-    """
-
-    path: str
-    squared: bool = True
-    borderless: bool = False
 
 
 class SuggestingTextInput(UnfoldAdminTextInputWidget):
@@ -289,11 +279,20 @@ class ProductForm(KeepsNewerValues):
 
     class Meta:
         widgets = {"additional_categories": UnfoldAdminCheckboxSelectMultipleWidget}
+        # Said here and not on the model, where a changed word is a migration.
         help_texts = {
             "renewable": _(
                 "صفحه‌ی محصول تمدید همین اکانت با قیمت روز را وعده می‌دهد. فقط اگر شدنی است، روشنش"
                 " کنید."
-            )
+            ),
+            "delivery_note": _(
+                "در سایت به جای «تحویل تا … ساعت» دیده می‌شود. مهلت تحویل عوض نمی‌شود."
+            ),
+            "delivery_template": _("فقط در پنل، کنار فرم تحویل سفارش دیده می‌شود."),
+            "refund_note": _("فقط تفاوت با شرایط بازگشت وجه فروشگاه را در یک جمله بنویسید."),
+            # What the date is for stands in the note under it (placements.py).
+            "facts_checked_on": "",
+            "sources": _("هر لینک رسمی را در یک سطر بنویسید. فقط در پنل دیده می‌شود."),
         }
 
     def clean(self) -> dict[str, Any]:
@@ -355,9 +354,24 @@ class PlanForm(KeepsNewerValues):
 
     class Meta:
         # Said here and not on the model, where a changed word is a migration.
+        labels = {"is_available": _("در حال فروش")}
         help_texts = {
+            "duration_days": _(
+                "اگر خالی بماند، اشتراک تاریخ پایان ندارد، مثل گیفت کارت یا لایسنس دائمی."
+            ),
+            "cost_price": _("فقط در پنل دیده می‌شود و سود فروش با آن حساب می‌شود."),
+            "promo_starts_at": _("اگر خالی بماند، تخفیف از همین حالا شروع می‌شود."),
+            "promo_ends_at": _(
+                "اگر خالی بماند، تخفیف پایان ندارد. با تاریخ پایان، سایت شمارش معکوس نشان می‌دهد."
+            ),
+            "stock_quantity": _(
+                "اگر خالی بماند، نامحدود است. با هر سفارش کم و با لغو پیش از پرداخت یا لغو خودکار "
+                "زیاد می‌شود."
+            ),
             "telegram_required": _("با انتخاب نوع اطلاعات فعال‌سازی، این هم باید مشخص شود."),
             "is_available": _("خاموش که باشد، این پلن فروخته نمی‌شود."),
+            "supplier_url": _("فقط در پنل دیده می‌شود و برای تهیه‌ی محصول است."),
+            "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
         }
 
     form_mark = None  # type: ignore[assignment]  # its place is taken by the next line
@@ -377,6 +391,23 @@ class PlanForm(KeepsNewerValues):
         ends_the_day(self, "promo_ends_at")
         if "stock_quantity" in self.fields:
             self.fields["stock_quantity"].error_messages["min_value"] = _("عدد منفی پذیرفته نیست.")
+        if "cost_price" in self.fields and self.instance.pk:
+            box = self.add_prefix("cost_price")
+            offer, cost = offer_in_use(self.instance)
+            if offer is not None and cost is None:
+                self.fields["cost_price"].help_text = _(
+                    "تا وقتی قیمت تأمین‌کننده به تومان حساب نشود، همین عدد جلوی فروش با ضرر را "
+                    "می‌گیرد."
+                )
+            if cost is not None:
+                # The supplier's price, whatever a page opened before the link still holds.
+                self.fields["cost_price"].disabled = True
+                self.fields["cost_price"].required = False
+            elif self.is_bound and box not in self.data:
+                # Opened while a supplier gave the cost, the page had no box to answer in.
+                data = cast(Any, self.data).copy()
+                data[box] = str(self.instance.cost_price)
+                self.data = data
 
     def clean_sale_price(self) -> Decimal | None:
         # The shop calls a plan at zero «رایگان» and puts it in the cart at once, so one
@@ -429,22 +460,27 @@ class ReadableHistoryMixin(ModelAdmin):
     ) -> HttpResponse:
         response = super().history_view(request, object_id, extra_context)
         if not request.user.is_superuser and isinstance(response, TemplateResponse):
-            from apps.catalog.supplier_watch import public_change_message
-
             with_cost = request.user.has_perm("catalog.change_plan")
             for entry in (response.context_data or {}).get("action_list", ()):
                 # On the page only; the stored entry stays whole.
-                entry.change_message = public_change_message(
+                entry.change_message = supplier_watch.public_change_message(
                     entry.change_message, with_cost=with_cost
                 )
         return response
 
 
-@admin.display(description=_("وضعیت موجودی"))
+def without_deleting(form: Any, name: str) -> None:
+    """The menu beside a choice of another record opens it or adds one. Its red «حذف» would take a
+    whole category, or a product with its plans, from the middle of a form about something else."""
+    if name in form.base_fields:
+        form.base_fields[name].widget.can_delete_related = False
+
+
+@admin.display(description=_("موجودی فعلی"))
 def stock_levels(obj: Plan) -> str:
-    if obj.stock_quantity is None:
-        return gettext("بدون محدودیت موجودی")
-    return gettext("%(available)s تا مانده") % {"available": to_panel_digits(obj.stock_quantity)}
+    if obj.stock_left is None:
+        return gettext("نامحدود")
+    return gettext("%(available)s تا مانده") % {"available": to_panel_digits(obj.stock_left)}
 
 
 class PlanInline(StackedInline):
@@ -506,21 +542,17 @@ class PlanInline(StackedInline):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Plan]:
         # A row's title is the plan's name, which names its product (Plan.__str__).
-        qs = super().get_queryset(request).select_related("product")
-        if request.user.is_superuser:
-            from apps.catalog import supplier_watch_admin
-
-            qs = supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
-                "product__specs", "product__sections", supplier_links()
-            )
-        return qs
+        return with_supply(super().get_queryset(request), request)
 
 
 class ProductSectionForm(DraggedRowForm):
     class Meta:
         model = ProductSection
         fields = ["kind", "title", "body", "image", "image_alt", "video", "poster", "sort_order"]
-        widgets = {"video": forms.ClearableFileInput(attrs={"accept": "video/mp4"})}
+        widgets = {"video": PanelFileInput(attrs={"accept": "video/mp4"})}
+        help_texts = {
+            "title": _("اگر خالی بماند، نام همین نوع تیتر می‌شود. «متن آزاد» بی‌تیتر می‌ماند."),
+        }
 
 
 class ProductSectionInline(StackedInline):
@@ -561,6 +593,10 @@ class ProductQuestionForm(DraggedRowForm):
         fields = ["question", "answer", "sort_order"]
         # An answer is a sentence or two; the default box is ten lines.
         widgets = {"answer": UnfoldAdminTextareaWidget(attrs={"rows": 4})}
+        help_texts = {
+            "question": _("سؤال را به زبان خود خریدار بنویسید، همان‌طور که در تلگرام می‌پرسد."),
+            "answer": _("اصل جواب را در جمله‌ی اول بنویسید. معمولاً یکی دو جمله کافی است."),
+        }
 
 
 class ProductQuestionInline(StackedInline):
@@ -630,7 +666,7 @@ class PublicStockFilter(admin.SimpleListFilter):
     def queryset(self, request: HttpRequest, queryset: QuerySet[Plan]) -> QuerySet[Plan]:
         if self.value() == "out":
             return queryset.filter(product__in=Product.objects.public()).filter(
-                Q(is_available=False) | Q(stock_quantity=0)
+                Q(is_available=False) | Q(stock_quantity=0) | Q(supplier_stock=0)
             )
         return queryset
 
@@ -763,11 +799,103 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
         )
 
 
+# What a loss was agreed to at: another price takes the agreement back (supplier_watch).
+SALE_TERMS = frozenset({"sale_price", "promo_price", "promo_starts_at", "promo_ends_at"})
+# From a plan that needs nobody to one that is not sold.
+SUPPLY_FROM_THE_BEST = (
+    supplier_watch.FROM_THE_FIRST,
+    supplier_watch.FROM_A_BACKUP,
+    supplier_watch.UNDECIDED,
+    supplier_watch.STOPPED_FOR_LOSS,
+    supplier_watch.OUT_OF_STOCK,
+)
+
+
+def settle_and_tell(
+    request: HttpRequest,
+    product_id: int,
+    *,
+    saved: Sequence[Plan],
+    edited: Iterable[forms.ModelForm],
+) -> None:
+    """Give the plans of a saved product what their suppliers say of them as they are now, and say
+    which are not sold, or have lost a supplier by this save. `saved` are the plans it wrote."""
+    linked = Plan.objects.filter(
+        pk__in=PlanSupplierLink.objects.filter(plan__product_id=product_id).values("plan")
+    )
+    states = PlanWatchState.objects.filter(plan__in=linked)
+    was = dict(states.values_list("plan_id", "supply_state"))
+    supplier_watch.settle_after_edit(
+        product_id,
+        repriced=[form.instance.pk for form in edited if SALE_TERMS & {*form.changed_data}],
+    )
+    lines: dict[int, str] = {}
+    for plan in with_supply(linked.order_by("sort_order", "id"), request):
+        # One the operator does not sell has nothing to stop.
+        if not plan.is_available:
+            continue
+        now = plan.watch_state.supply_state
+        rank = SUPPLY_FROM_THE_BEST.index
+        if plan.supplier_stock == 0 or rank(now) > rank(was.get(plan.pk, now)):
+            if line := supply_line(request, plan):
+                lines[plan.pk] = line
+    if len(lines) == 1:
+        messages.warning(request, *lines.values())
+    elif lines:
+        headline = gettext("%(count)s پلن این محصول به بررسی نیاز دارد.")
+        count = {"count": to_panel_digits(len(lines))}
+        messages.warning(request, reasons_message(headline % count, [*lines.values()]))
+    for plan in saved:
+        if plan.pk not in lines and cost_source(plan) is None:
+            warn_if_below_cost(request, plan)
+
+
+def supply_line(request: HttpRequest, plan: Plan) -> str:
+    """What has become of a plan's sale, for the reader of this request. Who the supplier is
+    belongs to the owner (ADR-0014); others hear what it means for them, or nothing."""
+    from apps.catalog import supplier_watch_admin
+
+    words = {"plan": f"\u2068{plan}\u2069", "cost": panel_toman(plan.cost_price)}
+    if request.user.is_superuser:
+        text, _tone = supplier_watch_admin.outcome(plan.pk)
+        url = manage_supply_url(plan, request.path)
+        return format_html(
+            '{}: {} <a href="{}">{}</a>',
+            gettext("پلن «%(plan)s»") % words,
+            text,
+            url,
+            gettext("تأمین و سود پلن"),
+        )
+    state = plan.watch_state.supply_state
+    if state == supplier_watch.STOPPED_FOR_LOSS:
+        text = gettext(
+            "قیمتی که مشتری برای پلن «%(plan)s» می‌پردازد کمتر از قیمت تأمین (%(cost)s) است و فروش آن "
+            "متوقف شده است. قیمت یا تخفیف را اصلاح کنید یا به مدیر فروشگاه خبر بدهید."
+        )
+    elif plan.supplier_stock == 0:
+        text = gettext("پلن «%(plan)s» فعلاً تأمین نمی‌شود و تا دوباره تأمین شود، فروخته نمی‌شود.")
+    elif state == supplier_watch.UNDECIDED:
+        text = gettext(
+            "پلن «%(plan)s» با این تغییر باید دوباره با تأمین‌کننده‌اش مقایسه شود. به مدیر فروشگاه خبر "
+            "بدهید."
+        )
+    else:
+        return ""
+    return text % words
+
+
+class CategoryForm(KeepsNewerValues):
+    class Meta:
+        help_texts = {
+            "sort_order": _("هرچه عدد کمتر باشد، دسته‌بندی در منو بالاتر می‌آید."),
+        }
+
+
 @admin.register(Category)
 class CategoryAdmin(
     CategoryDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmFormMixin, PreviewAdminMixin
 ):
-    form = KeepsNewerValues
+    form = CategoryForm
     list_display = ["name", "slug", "product_count"]
     list_before_template = "admin/list_note.html"
     list_note = _("ترتیب دسته‌بندی‌ها را با کشیدن ردیف‌ها عوض کنید و «ذخیره» را بزنید.")
@@ -1209,14 +1337,14 @@ class ProductAdmin(
         """Mark, name, department and address in one column.
 
         The mark is how a Persian shopper, and the operator, finds a product first. The
-        address is there because two products can have one name. Unfold's header display
-        takes (title, subtitle, initials, image) and falls back to the initials when a
-        product has no picture yet.
+        address is there because two products can have one name. The parts are the ones
+        display_header.html draws; the picture is its address, since a file handed over
+        whole became `file:///…` and the column of marks was empty.
 
-        A phone has no room for the status and price columns, so the same facts stand under
-        the name, shown only there.
+        A list with no room for the status and price columns shows the same facts under the
+        name, and only then (admin-lists.css).
         """
-        mark = Thumbnail(obj.image.url) if obj.image else None
+        mark = obj.image.url if obj.image else ""
         badge = render_to_string(
             "unfold/helpers/label.html",
             {"text": obj.get_status_display(), "type": STATUS_VARIANTS.get(obj.status)},
@@ -1380,7 +1508,7 @@ class ProductAdmin(
             price_note(obj),
         )
 
-    @admin.display(description=_("آخرین بررسی"), ordering="facts_checked_on")
+    @admin.display(description=_("بررسی اطلاعات"), ordering="facts_checked_on")
     def facts_checked(self, obj: Product) -> str:
         if obj.facts_checked_on is None:
             return NOTHING
@@ -1429,16 +1557,8 @@ class ProductAdmin(
     def get_queryset(self, request: Any) -> Any:
         qs = super().get_queryset(request)
         if request.user.is_superuser:
-            from apps.catalog import supplier_watch_admin
-
-            return supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
-                Prefetch(
-                    "plans",
-                    queryset=Plan.objects.order_by("sort_order", "id").prefetch_related(
-                        "product__specs", "product__sections", supplier_links()
-                    ),
-                )
-            )
+            plans = with_supply(Plan.objects.order_by("sort_order", "id"), request)
+            return qs.prefetch_related(Prefetch("plans", queryset=plans))
         return qs.prefetch_related("plans")
 
     def get_object(
@@ -1483,6 +1603,7 @@ class ProductAdmin(
             field.widget = BrandColourWidget(obj, attrs=field.widget.attrs)
         if "status" in form.base_fields:
             form.base_fields["status"].help_text = status_meaning()
+        without_deleting(form, "category")
         if "additional_categories" in form.base_fields:
             # The menu beside «دسته‌بندی اصلی» opens and adds categories already.
             field = form.base_fields["additional_categories"]
@@ -1574,35 +1695,23 @@ class ProductAdmin(
             if changes := price_changes(plan_form):
                 # The plan's own history, beside the product's.
                 self.log_change(request, plan_form.instance, [{"changed": {"fields": changes}}])
-        saved = [*formset.new_objects, *(plan for plan, _fields in formset.changed_objects)]
-        for plan in saved:
-            warn_if_below_cost(request, plan)
-
-    def save_model(self, request: HttpRequest, obj: Product, form: Any, change: bool) -> None:
-        from apps.catalog import supplier_watch_admin
-
-        form.confirmed_links = (
-            supplier_watch_admin.confirmed_links(request, plan__product_id=obj.pk) if change else []
-        )
-        super().save_model(request, obj, form, change)
 
     def save_related(self, request: HttpRequest, form: Any, formsets: Any, change: bool) -> None:
         super().save_related(request, form, formsets, change)
-        from apps.catalog import supplier_watch_admin
-
-        supplier_watch_admin.warn_of_lost_confirmations(request, form.confirmed_links)
+        plans = [formset for formset in formsets if formset.model is Plan]
+        settle_and_tell(
+            request,
+            form.instance.pk,
+            saved=[
+                plan
+                for formset in plans
+                for plan in (*formset.new_objects, *(row for row, _ in formset.changed_objects))
+            ],
+            edited=[plan_form for formset in plans for plan_form in edited_plans(formset)],
+        )
         if change and "status" in form.changed_data:
             request.product_saved = self._moved(  # type: ignore[attr-defined]
                 form.instance, was=form.initial.get("status")
-            )
-        product_id = getattr(form.instance, "pk", None)
-        if product_id is not None:
-            from functools import partial
-
-            from apps.catalog import supplier_watch
-
-            transaction.on_commit(
-                partial(supplier_watch.evaluate_product_promise_change, int(product_id))
             )
 
 
@@ -1612,6 +1721,10 @@ TONE_GRAPHITE = _("زغالی")
 class BannerForm(KeepsNewerValues):
     class Meta:
         widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
+        help_texts = {
+            "starts_at": _("ساعت به وقت تهران است."),
+            "ends_at": _("ساعت به وقت تهران است."),
+        }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -1768,12 +1881,12 @@ class PlanAdmin(
     form = PlanForm
     # The list has no add button: a plan belongs to a product.
     list_before_template = "admin/list_note.html"
-    list_note = _("پلن جدید را در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه کنید.")
+    list_note = _("پلن جدید در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه می‌شود.")
     list_display = ["plan", "sale_state", "price", "margin", "stock", "price_checked"]
     readonly_fields = ["stock_levels"]
     stock_levels = staticmethod(stock_levels)
     fieldsets = [
-        (_("پلن"), {"fields": ["product", ("title", "duration_days")]}),
+        (_("پلن"), {"fields": ["product", ("title", "duration_days"), "sort_order"]}),
         (_("قیمت"), {"fields": [("cost_price", "sale_price")]}),
         (
             _("قیمت تخفیفی"),
@@ -1796,10 +1909,9 @@ class PlanAdmin(
             {"fields": [("input_type", "telegram_required"), "customer_input_label"]},
         ),
         (_("تأمین‌کننده"), {"fields": ["supplier_url"], "classes": ["section-supply"]}),
-        (_("ترتیب نمایش"), {"fields": ["sort_order"]}),
     ]
     list_filter = [
-        ("is_available", SellingFilter),
+        SellingFilter,
         PublicStockFilter,
         "product__category",
         PromoFilter,
@@ -1807,7 +1919,7 @@ class PlanAdmin(
     ]
     main_filters = (
         "product__category__id__exact",
-        "is_available__exact",
+        SellingFilter.parameter_name,
         PlanSupplierFilter.parameter_name,
     )
     empty_text = _("هر پلن در صفحه‌ی محصول خودش اضافه می‌شود و بعد اینجا دیده می‌شود.")
@@ -1816,6 +1928,17 @@ class PlanAdmin(
     search_help_text = _("نام محصول یا پلن")
     list_select_related = ["product"]
     ordering = ["product__name", "sort_order"]
+
+    def list_note_for(self, changelist: PanelChangeList) -> str:
+        note = super().list_note_for(changelist)
+        url = reverse("admin:catalog_product_changelist")
+        link = format_html('<a href="{}">{}</a>', url, gettext("انتخاب محصول"))
+        return note and format_html("{} {}", note, link)
+
+    def get_form(self, request: Any, obj: Any = None, change: bool = False, **kwargs: Any) -> Any:
+        form = super().get_form(request, obj, change=change, **kwargs)
+        without_deleting(form, "product")
+        return form
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         # A plan with no product is meaningless; it is added on the product.
@@ -1878,14 +2001,7 @@ class PlanAdmin(
         return [*filters, PlanSupplierFilter] if request.user.is_superuser else filters
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Plan]:
-        qs = super().get_queryset(request)
-        if request.user.is_superuser:
-            from apps.catalog import supplier_watch_admin
-
-            qs = supplier_watch_admin.annotate_watch_settings(qs).prefetch_related(
-                "product__specs", "product__sections", supplier_links()
-            )
-        return qs
+        return with_supply(super().get_queryset(request), request)
 
     @admin.action(description=_("قیمت‌ها را امروز بررسی کردم"), permissions=["change"])
     def confirm_prices(self, request: HttpRequest, queryset: QuerySet[Plan]) -> None:
@@ -1901,7 +2017,7 @@ class PlanAdmin(
     def sale_state(self, obj: Plan) -> SafeString:
         return pill(*sale_state(obj))
 
-    @admin.display(description=_("موجودی"), ordering="stock_quantity")
+    @admin.display(description=_("موجودی"), ordering=Least("stock_quantity", "supplier_stock"))
     def stock(self, obj: Plan) -> SafeString:
         return stock_cell(obj)
 
@@ -1916,8 +2032,8 @@ class PlanAdmin(
     @display(description=_("پلن"), header=True, ordering="product__name")
     def plan(self, obj: Plan) -> list[Any]:
         """The product, the plan, and the address that tells two products of one name apart.
-        A phone shows the state and the price under them."""
-        mark = Thumbnail(obj.product.image.url) if obj.product.image else None
+        Without room for their columns, the state and the price stand under them."""
+        mark = obj.product.image.url if obj.product.image else ""
         under = format_html(
             '<span class="row-facts"><span class="row-title">{}</span><bdi>{}</bdi></span>'
             '<span class="panel-narrow">{}<span>{}</span></span>',
@@ -1952,6 +2068,9 @@ class PlanAdmin(
         danger colour: as a badge it looked exactly like a profit, and a
         leading minus sign is moved to the far end by the bidi algorithm.
         """
+        offer, cost = offer_in_use(obj)
+        if offer is not None and cost is None:
+            return gettext("حساب نشده")
         price = obj.effective_price
         if price <= 0:
             if obj.cost_price <= 0:
@@ -1989,22 +2108,10 @@ class PlanAdmin(
         return message
 
     def save_model(self, request: HttpRequest, obj: Plan, form: Any, change: bool) -> None:
-        from apps.catalog import supplier_watch_admin
-
-        confirmed = supplier_watch_admin.confirmed_links(request, plan_id=obj.pk) if change else []
         super().save_model(request, obj, form, change)
-        supplier_watch_admin.warn_of_lost_confirmations(request, confirmed)
         if change and (changes := price_changes(form)):
             # The product's history, where the plan's price is read from.
             with translation.override(None):
                 entry = {"name": str(Plan._meta.verbose_name), "object": str(obj)}
             self.log_change(request, obj.product, [{"changed": {**entry, "fields": changes}}])
-        warn_if_below_cost(request, obj)
-        product_id = obj.product_id
-        from functools import partial
-
-        from apps.catalog import supplier_watch
-
-        transaction.on_commit(
-            partial(supplier_watch.evaluate_product_promise_change, int(product_id))
-        )
+        settle_and_tell(request, obj.product_id, saved=[obj], edited=[form])

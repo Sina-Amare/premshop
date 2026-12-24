@@ -2,9 +2,11 @@ from decimal import Decimal
 
 import pytest
 from django.urls import reverse
+from django.utils.html import strip_tags
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan, Product
+from apps.core.formatting import panel_moment
 from apps.orders.models import Order
 from apps.orders.services import OrderLine, place_order
 
@@ -74,11 +76,19 @@ def test_operator_sees_live_expiry_backlog_and_stale_sweep_warning(client, buyer
     response = client.get(url)
     assert response.context["expiry_stale"] is False
     assert response.context["expiry_backlog"] == 1
-    UnpaidExpirySweep.objects.update(last_success_at=timezone.now() - timedelta(minutes=4))
-    assert (
-        "لغو خودکار سفارش‌های پرداخت‌نشده بیش از ۳ دقیقه است که اجرا نشده"
-        in client.get(url).content.decode()
-    )
+    last = timezone.now() - timedelta(minutes=4)
+    UnpaidExpirySweep.objects.update(last_success_at=last)
+    body = client.get(url, {"tab": "unpaid"}).content.decode()
+    notice = strip_tags(body.split("data-expiry-notice>", 1)[1].split("</section>", 1)[0])
+    # What fails, what it holds back, where its cause is written, how much waits, since when.
+    for words in (
+        "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد.",
+        "بیش از ۳ دقیقه است که انجام نشده و موجودی این سفارش‌ها آزاد نمی‌شود.",
+        "خطای آن در گزارش خطاهای سرور است.",
+        "۱ سفارش پس از مهلت پرداخت باز مانده است.",
+        f"آخرین بررسی مهلت پرداخت: {panel_moment(last)}.",
+    ):
+        assert words in notice, words
 
 
 def test_admin_order_list_query_count_is_the_same_for_five_orders_and_fifteen(

@@ -78,7 +78,7 @@ def test_back_and_reload_after_a_refused_form_open_the_page_not_a_resend_questio
         page.locator("#delay-hours").fill("۹۰")
         page.locator("#delay-note").fill("تأمین‌کننده جواب نداد")
         page.get_by_role("button", name="ثبت تأخیر تأمین", exact=True).click()
-        expect(page.locator("#delay-refused")).to_be_visible()
+        expect(page.locator("#delay-hours-error")).to_be_visible()
         expect(page.locator("#delay-hours")).to_be_focused()
         expect(page.locator("#delay-note")).to_have_value("تأمین‌کننده جواب نداد")
         assert page.url == deliver

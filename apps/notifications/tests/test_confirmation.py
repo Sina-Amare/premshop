@@ -18,6 +18,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Product, ProductSection
 from apps.cms.models import Page
+from apps.core import workers
 from apps.core.models import MailAttempt
 from apps.notifications import services
 from apps.notifications.models import ConfirmationSweep, Notification
@@ -157,6 +158,25 @@ def test_one_unrenderable_order_does_not_block_discovery_or_sends(plan, monkeypa
     assert "SECRET-CONTENT" not in caplog.text and not records[0].exc_info
     monkeypatch.setattr(services, "render_confirmation", original)
     assert services.discover_confirmations() == 1
+
+
+def test_a_long_queue_does_not_make_its_program_look_stopped(plan, monkeypatch):
+    """Every page called the program off while it was sending: a slow mail service and a few
+    messages take longer than the silence it is allowed."""
+    for number in range(3):
+        another_order(plan, number)
+    services.discover_confirmations()
+    called_off = []
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+
+        def slowly(self, messages):
+            called_off.append(workers.is_off(workers.ORDERS))
+            clock.shift(120)
+            return len(messages)
+
+        monkeypatch.setattr(EmailBackend, "send_messages", slowly)
+        assert services.send_due_notifications() == 3
+    assert called_off == [False] * 3
 
 
 @pytest.mark.parametrize(

@@ -29,14 +29,19 @@ MIN_QUERY_WORD = 3
 _ALIAS_BREAK = re.compile(r"[،,\n]")
 _WORDS = re.compile(r"[^\W_]+", re.UNICODE)
 # «1M (1DW)», «12 months», «1 tháng», «3 Năm». The unit is not a count of tokens or
-# credits («10M tokens»), and days are read only when no warranty follows them.
+# credits («10M tokens»), a length is read only when no warranty follows it, and «6-7 days» is
+# no one length.
 _MONTHS = re.compile(
-    r"(?<![\w.])(\d{1,2})\s*(?:months?|mth|mon|mo|m|tháng)\b(?!\s*(?:tokens?|credits?|requests?))",
+    r"(?<![\w.])(?<!\d-)(\d{1,2}|\d{3}(?=\s*months))[\s-]*(?:months?|mth|mon|mo|m|tháng)\b"
+    r"(?!\s*(?:tokens?|credits?|requests?|warranty))",
     re.IGNORECASE,
 )
-_YEARS = re.compile(r"(?<![\w.])(\d)\s*(?:years?|yrs?|y|năm)\b", re.IGNORECASE)
+_YEARS = re.compile(
+    r"(?<![\w.])(?<!\d-)(\d)[\s-]*(?:years?|yrs?|y|năm)\b(?!\s*warranty)", re.IGNORECASE
+)
 _DAYS = re.compile(
-    r"(?<![\w.])(\d{1,3})\s*(?:days?|d|ngày)\b(?!\s*(?:warranty|activation|w\b))", re.IGNORECASE
+    r"(?<![\w.])(?<!\d-)(\d{1,3})[\s-]*(?:days?|d|ngày)\b(?!\s*(?:warranty|activation|w\b))",
+    re.IGNORECASE,
 )
 
 
@@ -57,7 +62,7 @@ class ProductChoice:
     status: str
     status_label: str
     # Two products can share a name; how each is delivered is what tells them apart, and
-    # an offer of the other kind cannot be confirmed for it later.
+    # an offer of the other kind has to be confirmed for it.
     delivery_label: str
     plans: tuple[PlanChoice, ...]
 
@@ -82,19 +87,55 @@ def is_same_length(days: int, other: int) -> bool:
     return abs(days - other) <= max(1, min(7, max(days, other) // 10))
 
 
-def offer_duration_days(item: SupplierItem) -> int | None:
-    """The offer's length in days: the supplier's own field, else what its name says."""
-    if item.duration_days:
-        return item.duration_days
-    name = item.name
-    if match := _YEARS.search(name):
+def _days_in(text: str) -> int | None:
+    if match := _YEARS.search(text):
         return int(match[1]) * 365 or None
-    if match := _MONTHS.search(name):
-        months = int(match[1])
-        return 365 if months == 12 else months * 30 or None
-    if match := _DAYS.search(name):
+    if match := _MONTHS.search(text):
+        years, months = divmod(int(match[1]), 12)
+        return years * 365 + months * 30 or None
+    if match := _DAYS.search(text):
         return int(match[1]) or None
     return None
+
+
+def offer_duration_days(item: Any) -> int | None:
+    """The offer's length in days: what its name says, else the supplier's own fields. Three
+    offers of four have it in their name alone, and where the two disagree the field is the
+    wrong one («500M tokens» sent as 500 months)."""
+    return _days_in(item.name) or item.duration_days or _days_in(item.duration_label)
+
+
+# The lengths that are sold most, each with its first and last day.
+LENGTH_STEPS: tuple[tuple[str, int, int], ...] = (
+    ("under_month", 1, 27),
+    ("month", 28, 45),
+    ("months_3", 85, 95),
+    ("months_6", 175, 186),
+    ("year", 360, 370),
+    ("over_year", 371, 10**9),
+)
+
+
+def length_step(item: Any) -> str:
+    """Which length of the offers' filter an offer has: a step, «other» or «unknown»."""
+    if item.duration_label.strip().lower() in supplier_feed.ENDLESS_LABELS:
+        return "over_year"
+    days = offer_duration_days(item)
+    if days is None:
+        return "unknown"
+    return next((key for key, first, last in LENGTH_STEPS if first <= days <= last), "other")
+
+
+def offers_of_length(step: str, supplier_keys: list[str] | None = None) -> list[int]:
+    """The listed offers of one length. It is read out of names, so the database cannot tell."""
+    offers = SupplierItem.objects.filter(is_active=True)
+    if supplier_keys:
+        offers = offers.filter(supplier__key__in=supplier_keys)
+    return [
+        item.pk
+        for item in offers.values_list("pk", "name", "duration_days", "duration_label", named=True)
+        if length_step(item) == step
+    ]
 
 
 def _scores(products: list[tuple[int, str, str]], offer_name: str) -> dict[int, float]:
@@ -339,10 +380,12 @@ __all__ = [
     "closeness_to",
     "default_offer_query",
     "is_same_length",
+    "length_step",
     "lengths_differ",
     "names_differ",
     "next_plan_without_supplier",
     "offer_duration_days",
+    "offers_of_length",
     "plans_without_supplier",
     "product_choices",
     "products_on_offer",

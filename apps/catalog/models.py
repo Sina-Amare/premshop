@@ -1185,7 +1185,7 @@ class Product(ChecksNameTheirField, models.Model):
         )
 
 
-NO_AVAILABLE_PLAN = _("هیچ پلن موجودی ندارد.")
+NO_AVAILABLE_PLAN = _("برای انتشار، حداقل یک پلن «در حال فروش» لازم است.")
 
 
 def unreviewed_input(plan: Plan) -> str:
@@ -1329,6 +1329,12 @@ class Plan(ChecksNameTheirField, PageRow):
         help_text=_(
             "خالی = نامحدود. با هر سفارش کم و با لغو پیش از پرداخت یا لغو خودکار زیاد می‌شود."
         ),
+    )
+    # What the supplier in use has left for new orders: null where no supplier sets a limit, 0
+    # where none can deliver this plan, or only at a loss. catalog.supplier_watch writes it and
+    # checkout takes from it; the count above and the switch below stay the operator's.
+    supplier_stock = models.PositiveSmallIntegerField(
+        _("موجودی تأمین‌کننده"), null=True, blank=True, editable=False
     )
     is_available = models.BooleanField(
         _("موجود"),
@@ -1568,8 +1574,7 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @property
     def name_in_shop(self) -> str:
-        """«۱ ماهه، Claude Pro», as the shop's own messages name it to a customer. The panel's
-        history held a plan this way round too (promise_history.py)."""
+        """«۱ ماهه، Claude Pro», as the shop's own messages name it to a customer."""
         return f"{self.title}، \u2068{self.product}\u2069"
 
     @property
@@ -1589,8 +1594,15 @@ class Plan(ChecksNameTheirField, PageRow):
         return stored is None or any(stored[name] != getattr(self, name) for name in PRICE_FIELDS)
 
     @property
+    def stock_left(self) -> int | None:
+        """How many can still be sold: the lower of the operator's own count and what the
+        suppliers have. None where neither sets a limit."""
+        counts = [n for n in (self.stock_quantity, self.supplier_stock) if n is not None]
+        return min(counts, default=None)
+
+    @property
     def is_in_stock(self) -> bool:
-        return self.is_available and (self.stock_quantity is None or self.stock_quantity > 0)
+        return self.is_available and self.stock_left != 0
 
     @property
     def effective_price(self) -> Decimal:
@@ -1862,10 +1874,15 @@ class SupplierSettings(models.Model):
         blank=True,
     )
     mirrored_rate_synced = models.BooleanField(default=False, db_default=False)
+    # When somebody last stood behind the rate, also by saving the same one again.
+    usdt_rate_at = models.DateTimeField(_("زمان ثبت نرخ تتر"), null=True, blank=True)
+    # Units of another currency for one Tether, by its code: {"RUB": "81.5"}.
+    currency_rates = models.JSONField(_("نرخ ارزهای دیگر"), null=True, blank=True)
+    # Unread since the check is always on. An older release still asks for it.
     watch_enabled = models.BooleanField(
         _("پایش زمان‌بندی‌شده"),
-        default=False,
-        db_default=False,
+        default=True,
+        db_default=True,
     )
     watch_interval_minutes = models.PositiveSmallIntegerField(
         _("بازه‌ی پایش (دقیقه)"),
@@ -2009,6 +2026,11 @@ class SupplierSnapshot(models.Model):
     fetched_at = models.DateTimeField(_("زمان آخرین دریافت موفق"), null=True, blank=True)
     last_attempted_at = models.DateTimeField(_("زمان آخرین تلاش"), null=True, blank=True)
     last_error_code = models.CharField(_("کد آخرین خطا"), max_length=32, blank=True)
+    # What exactly went wrong, as short codes: "http:503", "dns", "field:price". Never an
+    # address, a key or a piece of the answer.
+    last_error_detail = models.CharField(
+        _("جزئیات آخرین خطا"), max_length=80, blank=True, default="", db_default=""
+    )
     last_error_at = models.DateTimeField(_("زمان آخرین خطا"), null=True, blank=True)
     consecutive_failures = models.PositiveSmallIntegerField(
         _("خطاهای پیاپی فهرست"), default=0, db_default=0
@@ -2495,6 +2517,7 @@ class PlanWatchState(models.Model):
 
     class SupplyState(models.TextChoices):
         PRIMARY_USABLE = "primary_usable", _("تأمین اصلی آماده")
+        STOPPED_FOR_LOSS = "stopped_for_loss", _("توقف فروش، قیمت تأمین بیشتر از قیمت فروش")
         PRIMARY_UNUSABLE_BACKUP_READY = (
             "primary_unusable_backup_ready",
             _("اصلی غیرقابل‌استفاده · جایگزین آماده"),
@@ -2531,6 +2554,17 @@ class PlanWatchState(models.Model):
         default=MarginState.UNKNOWN,
     )
     margin_episode_seq = models.PositiveIntegerField(default=0)
+    # The supplier whose cost and stock the plan has now.
+    current_link = models.ForeignKey(
+        PlanSupplierLink,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("تأمین‌کننده‌ی فعلی"),
+    )
+    # The highest cost the operator agreed to sell this plan under. A new price takes it back.
+    accepted_cost = MoneyField(verbose_name=_("ضرر پذیرفته‌شده تا"), null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -2544,6 +2578,7 @@ class PlanWatchState(models.Model):
                         "primary_unusable_backup_ready",
                         "all_supply_oos",
                         "primary_unusable_no_confirmed_backup",
+                        "stopped_for_loss",
                     ]
                 ),
                 name="plan_watch_supply_state_valid",

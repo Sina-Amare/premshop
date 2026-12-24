@@ -44,7 +44,8 @@ def test_a_holiday_from_start_to_end_by_keyboard(
 
     try:
         page.goto(holiday_page)
-        check(holiday_page, "تحویل طبق روال")
+        check(holiday_page, "وضعیت فروشگاه")
+        expect(page.locator("#holiday-title + .panel-pill")).to_have_text("باز")
         expect(page.locator("[data-holiday-banner]")).to_have_count(0)
         press("شروع تعطیلی")
         check(holiday_page, "تا پایان تعطیلی سفارش جدید نمی‌گیریم.")
@@ -53,11 +54,13 @@ def test_a_holiday_from_start_to_end_by_keyboard(
         check(holiday_page, "در تعطیلی")
         expect(page.get_by_text("ثبت سفارش بسته است", exact=True)).to_be_visible()
         page.screenshot(path=tmp_path / f"holiday-open-{width}.png")
+        # The page itself says it with its figures; every other page carries the banner.
         banner = page.locator("[data-holiday-banner]")
-        assert_panel_notice(banner, "info", icon="pause_circle")
+        expect(banner).to_have_count(0)
         queue = live_server.url + reverse("admin:orders_order_changelist")
         page.goto(queue)
         check(queue, "در تعطیلی، ")
+        assert_panel_notice(banner, "info", icon="pause_circle")
         page.emulate_media(color_scheme="dark")
         page.reload()
         expect(page.locator("html.dark")).to_have_count(1)

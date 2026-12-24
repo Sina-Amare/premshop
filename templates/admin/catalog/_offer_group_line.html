@@ -1,0 +1,11 @@
+{% load i18n fa %}
+{% comment %}What stands over the offers of one group, in the columns of its rows: its name, how many there are, how many can be bought now and from which price.{% endcomment %}
+<span class="offer-group__about">
+  {% if group.logo or group.icon %}{% include "admin/catalog/_section_picture.html" with picture=group only %}{% endif %}
+  <h2 id="offer-group-{{ group.key }}">{{ group.label }}</h2>
+  {% if group.count %}<span class="offer-group__fact">{% blocktranslate count number=group.count with shown=group.count|panel_count %}{{ shown }} پیشنهاد{% plural %}{{ shown }} پیشنهاد{% endblocktranslate %}</span>{% endif %}
+</span>
+{% if group.count %}
+  <span class="offer-group__fact offer-group__stock">{% if group.in_stock %}{% blocktranslate with count=group.in_stock|panel_count %}{{ count }} پیشنهاد موجود{% endblocktranslate %}{% elif group.available %}{% translate "تحویل دستی" %}{% else %}{% translate "ناموجود" %}{% endif %}</span>
+  {% if group.lowest %}<span class="offer-group__fact offer-group__price">{% blocktranslate with price=group.lowest %}از {{ price }}{% endblocktranslate %}</span>{% endif %}
+{% endif %}

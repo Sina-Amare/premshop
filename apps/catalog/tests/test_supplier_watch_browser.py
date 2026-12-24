@@ -53,6 +53,7 @@ def _seed_watch_plan() -> Plan:
         price="6.8200",
         usd_price="6.8200",
         available=4,
+        purchase_requirements={"customer_email": True},
     )
     sup.display_name = "<script>window.__xss=3</script> UPI Primary"
     sup.save(update_fields=["display_name"])
@@ -75,7 +76,7 @@ def _seed_watch_plan() -> Plan:
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_watch_empty_error_long_content_and_approval_flow(
+def test_watch_empty_error_long_content_and_price_flow(
     open_panel: Callable[..., Page], width: int
 ) -> None:
     directory_url = reverse("admin:catalog_product_supplier")
@@ -94,7 +95,7 @@ def test_watch_empty_error_long_content_and_approval_flow(
         <= 0
     )
 
-    # 2. Seed unverified link with long unbroken URL, hostile markup, and a failed alert.
+    # 2. Seed a link that waits for a word, with long unbroken URL, hostile markup, and a failed alert.
     plan = _seed_watch_plan()
     plan_url = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk})
     page.goto(page.url)
@@ -116,28 +117,36 @@ def test_watch_empty_error_long_content_and_approval_flow(
         <= 0
     )
 
-    # Before verification, price approval form is withheld; verify match first.
-    expect(page.locator("#approve-sale")).to_have_count(0)
-    page.fill('input[name="verification_note"]', "پوشش مرگ اکانت و لغو اشتراک بررسی شد")
-    with page.expect_navigation():
-        page.locator(".watch-verify-form button[type='submit']").click(no_wait_after=True)
-    page.wait_for_load_state("load")
-
-    # Now approval form is active; submit an approved price update.
+    # The offer differs from the plan, so it waits for one word; the price can be set meanwhile.
     expect(page.locator("#approve-sale")).to_be_visible()
+    with page.expect_navigation():
+        page.get_by_role("button", name="تأیید با همین تفاوت", exact=True).click(no_wait_after=True)
+    page.wait_for_load_state("load")
+    plan.refresh_from_db()
+    assert (plan.cost_price, plan.supplier_stock) == (Decimal(1_977_800), 4)
+    expect(page.locator(".plan-supplier").get_by_text("تأمین‌کننده‌ی فعلی")).to_be_visible()
+    assert page.evaluate("window.__xss") is None
+
+    # A price under the cost comes back with what is lost, and is saved once that is ticked.
+    page.fill("#approve-sale", "1900000")
+    with page.expect_navigation():
+        page.locator(".watch-approval-form button[type='submit']").click(no_wait_after=True)
+    page.wait_for_load_state("load")
+    expect(page.locator("#approval-error")).to_be_focused()
+    loss = page.get_by_role("checkbox", name="هر فروش ۷۷,۸۰۰ تومان ضرر دارد")
+    expect(loss).not_to_be_checked()
     assert (
         page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         <= 0
     )
-    page.fill("#approve-cost", "1977800")
     page.fill("#approve-sale", "3850000")
     with page.expect_navigation():
         page.locator(".watch-approval-form button[type='submit']").click(no_wait_after=True)
     page.wait_for_load_state("load")
+    expect(page.get_by_text("هر فروش ۱,۸۷۲,۲۰۰ تومان سود دارد")).to_be_visible()
 
     plan.refresh_from_db()
-    assert plan.cost_price == Decimal(1_977_800)
-    assert plan.sale_price == Decimal(3_850_000)
+    assert (plan.cost_price, plan.sale_price) == (Decimal(1_977_800), Decimal(3_850_000))
 
     # The product's page says how the plan is supplied, and the supplier's text stays text.
     product_url = reverse("admin:catalog_product_change", args=[plan.product_id])

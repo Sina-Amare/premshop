@@ -59,12 +59,30 @@ def test_a_renewable_subscription_is_reminded_a_week_ahead_and_on_its_last_day(
     assert heading in row.subject + row.html_body
 
 
-@pytest.mark.parametrize("day", [date(2026, 11, 30), date(2026, 12, 2), date(2026, 12, 9)])
+@pytest.mark.parametrize("day", [date(2026, 11, 30), date(2026, 12, 6), date(2026, 12, 9)])
 def test_no_reminder_on_any_other_day(buyer, plan, operator, day):
     renewable(plan)
     delivered(buyer, plan, operator)
     run_on(day)
     assert not reminders().exists()
+
+
+def test_the_week_ahead_reminder_waits_for_a_supplier_and_goes_out_once(buyer, plan, operator):
+    renewable(plan)
+    delivered(buyer, plan, operator)
+    left = type(plan).objects.filter(pk=plan.pk)
+    left.update(supplier_stock=0)
+    run_on(date(2026, 12, 1))
+    assert not reminders().exists()
+    left.update(supplier_stock=4)
+    run_on(date(2026, 12, 3))
+    row = reminders().get()
+    assert "۵ روز تا پایان اشتراک" in row.text_body and "۵ روز تا پایان اشتراک" in row.html_body
+    assert "یک هفته" not in row.text_body + row.html_body
+    run_on(date(2026, 12, 4))
+    assert reminders().count() == 1
+    run_on(ENDS)
+    assert reminders().count() == 2
 
 
 def test_no_reminder_for_a_product_that_cannot_be_renewed(buyer, plan, operator):

@@ -4,25 +4,25 @@
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
 <div class="supplier-page watch-page"{% if settings_refused %} data-posted="{{ list_url }}"{% endif %}>
+  {% include "admin/catalog/_updates_off.html" %}
   <div class="supply-head">
     <p class="supply-head__state">
-      <a href="#watch-settings">{% if settings_row.watch_enabled %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% else %}{% translate "بررسی خودکار خاموش است" %}{% endif %}</a>
-      <span aria-hidden="true">·</span>
+      <a href="#watch-settings">{% if updates_off %}{% translate "بررسی خودکار متوقف است" %}{% else %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% endif %}</a>
       <a href="#watch-alerts-heading">{% if unread_alerts %}{% blocktranslate count number=unread_alerts with shown=unread_alerts|panel_digits %}{{ shown }} هشدار بررسی‌نشده{% plural %}{{ shown }} هشدار بررسی‌نشده{% endblocktranslate %}{% else %}{% translate "بدون هشدار جدید" %}{% endif %}</a>
     </p>
-    <div class="supply-head__actions">{% include "admin/catalog/_supply_rate.html" %}</div>
+    {% include "admin/catalog/_supply_rate.html" %}
   </div>
 
   <section class="supply-section" aria-labelledby="watch-plans-heading">
     <h2 class="sr-only" id="watch-plans-heading">{% translate "پلن‌ها" %}</h2>
     <nav class="order-queue-tabs" aria-label='{% translate "فهرست پلن‌ها" %}'>
       {% for tab in tabs %}
-        <a href="{{ tab.href }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }} <span>{{ tab.count|panel_count }}</span></a>
+        <a href="{{ tab.href }}"{% if tab.active %} aria-current="page"{% endif %}{% if not tab.count %} data-empty{% endif %}>{{ tab.label }} <span>{{ tab.count|panel_count }}</span></a>
       {% endfor %}
     </nav>
 
     {% if tab_key == "missing" and missing_count %}
-      <p class="supply-lead">{% translate "قیمت تأمین و سود پلن تا وقتی پیشنهادی به آن متصل نشود حساب نمی‌شود. برای هر پلن یک پیشنهاد پیدا کنید و به آن متصل کنید." %}</p>
+      <p class="supply-lead">{% translate "تا وقتی تأمین‌کننده‌ای به پلن متصل نکنید، قیمت تأمین و موجودی آن را خودتان وارد می‌کنید." %}</p>
     {% endif %}
 
     {% if plan_rows or unsupplied_groups or narrowed %}
@@ -44,7 +44,7 @@
               <select id="watch-status" name="status"{% if status != "all" %} data-chosen{% endif %}>{% for key, label in status_options %}<option value="{{ key }}"{% if status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
             </div>
           {% endif %}
-          <button type="submit" class="supplier-btn supplier-btn--primary">{% translate "جستجو" %}</button>
+          <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "جستجو" %}</button>
         </div>
       </form>
       {% if narrowed %}
@@ -62,6 +62,7 @@
       {% include "admin/catalog/_watch_linked_plans.html" %}
     {% elif unsupplied_groups %}
       <div class="unsupplied">
+        <div class="unsupplied__head" aria-hidden="true"><span>{% translate "محصول" %}</span><span>{% translate "پلن" %}</span><span>{% translate "قیمت" %}</span></div>
         {% for group in unsupplied_groups %}
           <section class="unsupplied__product" id="product-{{ group.product.pk }}" aria-labelledby="product-{{ group.product.pk }}-name">
             <div class="unsupplied__name">
@@ -73,39 +74,38 @@
                 <li>
                   <span class="unsupplied__plan"><bdi>{{ entry.plan.title }}</bdi>{% if not entry.plan.is_available %} <span class="offer__minor">{% translate "فروش متوقف" %}</span>{% endif %}</span>
                   <span class="unsupplied__price">{{ entry.sale_price_display }}</span>
-                  <a class="supplier-btn supplier-btn--secondary" href="{{ entry.offers_url }}">{% translate "پیدا کردن پیشنهاد" %}<span class="sr-only">: {{ group.product.name }}{% translate "،" %} {{ entry.plan.title }}</span></a>
+                  <a class="supplier-btn supplier-btn--secondary" href="{{ entry.offers_url }}">{% translate "انتخاب تأمین‌کننده" %}<span class="sr-only">: {{ group.product.name }}{% translate "،" %} {{ entry.plan.title }}</span></a>
                 </li>
               {% endfor %}
             </ul>
           </section>
         {% endfor %}
+        {% if pager %}{% translate "پلن‌ها" as pages_of %}<div class="list-bar">{% include "admin/includes/list_pages.html" with name=pages_of %}</div>{% endif %}
       </div>
     {% else %}
       <div class="supply-empty">
         {% if narrowed %}
-          <p>{% translate "پلنی با این فیلترها پیدا نکردیم." %}</p>
+          <h3>{% translate "پلنی پیدا نکردیم" %}</h3>
+          <p>{% if q %}{% translate "فقط همین بخش جستجو شد. بخش دیگری را از بالای فهرست باز کنید؛ جستجویتان می‌ماند." %}{% else %}{% translate "فیلترها را تغییر دهید یا پاک کنید." %}{% endif %}</p>
           <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن جستجو و فیلترها" %}</a>
         {% elif tab_key == "missing" %}
-          <p>{% translate "همه‌ی پلن‌ها تأمین‌کننده دارد." %}</p>
+          <h3>{% translate "همه‌ی پلن‌ها تأمین‌کننده دارد" %}</h3>
+          <p>{% translate "هر پلن جدید تا وقتی تأمین‌کننده ندارد، اینجا دیده می‌شود." %}</p>
         {% elif tab_key == "attention" and total_linked_plans %}
-          <p>{% translate "هیچ پلن متصلی مشکل ندارد: تأمین‌کننده‌ها آماده است و قیمت‌ها، قیمت تأمین را پوشش می‌دهد." %}</p>
+          <h3>{% translate "هیچ پلنی مشکل ندارد" %}</h3>
+          <p>{% translate "فروش هیچ پلن متصلی به‌خاطر تأمین متوقف نیست و چیزی منتظر تأیید شما نیست." %}</p>
         {% else %}
-          <p>{% translate "هنوز هیچ پلنی به پیشنهاد تأمین‌کننده متصل نیست. پس از اولین اتصال، قیمت تأمین و سود هر پلن اینجا دیده می‌شود." %}</p>
-          {% if missing_count %}<a class="supplier-btn supplier-btn--primary" href="{{ missing_url }}">{% translate "انتخاب تأمین‌کننده برای پلن‌ها" %}</a>{% endif %}
+          <h3>{% translate "هنوز هیچ پلنی تأمین‌کننده ندارد" %}</h3>
+          <p>{% translate "بعد از انتخاب اولین تأمین‌کننده، قیمت تأمین و سود پلن اینجا دیده می‌شود." %}</p>
+          {% if missing_count %}<a class="supplier-btn supplier-btn--secondary" href="{{ missing_url }}">{% translate "انتخاب تأمین‌کننده برای پلن‌ها" %}</a>{% endif %}
         {% endif %}
       </div>
     {% endif %}
-
-    {% if page_obj.has_other_pages %}
-      <nav class="supplier-pagination" aria-label='{% translate "صفحه‌بندی پلن‌ها" %}'>
-        {% if page_obj.has_previous %}<a class="supplier-link-btn" rel="prev" href="{{ page_base }}{{ page_obj.previous_page_number }}">{% translate "صفحه‌ی قبلی" %}</a>{% endif %}
-        <span class="supplier-page-indicator">{% blocktranslate with cur=page_obj.number|panel_digits total=page_obj.paginator.num_pages|panel_digits %}صفحه‌ی {{ cur }} از {{ total }}{% endblocktranslate %}</span>
-        {% if page_obj.has_next %}<a class="supplier-link-btn" rel="next" href="{{ page_base }}{{ page_obj.next_page_number }}">{% translate "صفحه‌ی بعدی" %}</a>{% endif %}
-      </nav>
-    {% endif %}
   </section>
 
-  {% include "admin/catalog/_watch_alerts.html" %}
-  {% include "admin/catalog/_watch_settings.html" %}
+  <div class="panel-box supply-folds">
+    {% include "admin/catalog/_watch_alerts.html" %}
+    {% include "admin/catalog/_watch_settings.html" %}
+  </div>
 </div>
 {% endblock %}

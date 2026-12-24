@@ -1,26 +1,35 @@
 {% extends "admin/orders/_page.html" %}{% load i18n fa %}
+{% comment %}Money recorded by hand: a payment that came in outside the gateway, or a refund that was sent. First what to do, how much and for whom; then what the bank's receipt says; and right before the button, what pressing it does for good.{% endcomment %}
 {% block extrahead %}{{ block.super }}{{ form.media }}{% endblock %}
 {% block page %}
-<section class="order-now order-now--plain" aria-labelledby="manual-payment-title"{% if request.method == "POST" %} data-posted{% endif %}>
+<section class="order-now" aria-labelledby="manual-payment-title"{% if request.method == "POST" %} data-posted{% endif %}>
   <h2 id="manual-payment-title">{{ title }}</h2>
-  {% if refund_transfer %}
-  {% if has_refunds or form.is_bound %}<p class="order-now__text">{% translate "اول مبلغ را از حساب بانکی واریز کنید، بعد مشخصات واریز را اینجا ثبت کنید. اطلاعات ثبت‌شده را نمی‌توان تغییر داد." %}</p>{% endif %}
-  {% else %}
-  <p class="order-money-due">{% translate "جمع نهایی سفارش" %}: <strong>{{ order.total_amount|panel_toman }}</strong></p>
-  {% if not unpayable %}<p class="order-now__text">{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}
-{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}</p>{% endif %}
-  {% endif %}
-  {% if unpayable %}<p role="status" class="order-now__text">{{ unpayable }}</p>
-  {% elif not refund_transfer or has_refunds or form.is_bound %}
-  <form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
+  {% if closed %}<p role="status" class="order-now__text">{{ closed }}</p>
+  {% elif refund_transfer %}
+  <p class="order-now__text">{% translate "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. پیش از واریز، شناسه را با این سفارش تطبیق دهید." %}</p>
+  <div class="order-actions"><a class="order-input-action" href="{{ order_href }}#support-token">{% translate "تطبیق شناسه‌ی پشتیبانی" %}</a></div>
+  {% else %}<p class="order-now__text">{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>
+  {% include "admin/orders/_moved.html" %}{% endif %}
+  <dl class="order-facts">
+    {% if amount %}<div><dt>{% if refund_transfer %}{% translate "مبلغ بازپرداخت" %}{% else %}{% translate "جمع نهایی سفارش" %}{% endif %}</dt><dd><strong>{{ amount|panel_toman }}</strong></dd></div>{% endif %}
+    <div><dt>{% translate "سفارش" %}</dt><dd>{{ order.order_number|panel_digits }}</dd></div>
+    <div><dt>{% translate "مشتری" %}</dt><dd><bdi dir="ltr" class="order-customer">{{ order.user|panel_name }}</bdi></dd></div>
+  </dl>
+</section>
+{% if not closed %}
+<section class="panel-section" aria-labelledby="manual-payment-form-title">
+  <h2 id="manual-payment-form-title">{% if refund_transfer %}{% translate "مشخصات واریز" %}{% else %}{% translate "مشخصات پرداخت" %}{% endif %}</h2>
+  <div class="panel-box"><form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
     {% csrf_token %}{% include "admin/orders/_back.html" %}
     {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
+    {% if refund_transfer %}<p class="delivery-help">{% translate "پس از واریز، این مشخصات را از روی رسید بانک بنویسید." %}</p>{% endif %}
     {% for field in form %}
       {% if field.name == 'refund_ids' %}<fieldset><legend data-required>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
-      {% else %}<div><label for="{{ field.id_for_label }}" data-required>{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endif %}
+      {% else %}<div class="order-half"><label for="{{ field.id_for_label }}" data-required>{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}</div>{% endif %}
     {% endfor %}
+    <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{% if refund_transfer %}{% translate "با ثبت، اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبر واریز را می‌گیرد. این ثبت برگشت ندارد و مشخصات واریز دیگر تغییر نمی‌کند." %}{% else %}{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}{% endif %}</p></div>
     <button type="submit" class="order-input-action order-input-primary">{{ title }}</button>
-  </form>
-  {% else %}<p class="order-now__text">{% translate "بازپرداختی در انتظار واریز نیست." %}</p>{% endif %}
+  </form></div>
 </section>
+{% endif %}
 {% endblock %}

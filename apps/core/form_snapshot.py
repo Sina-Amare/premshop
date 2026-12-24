@@ -221,6 +221,10 @@ class KeepsNewerValues(forms.ModelForm):
             if name not in cleaned:
                 continue
             stored = self._value(name, now)
+            if self.fields[name].disabled:
+                # Shown and never asked: no answer of this form's to weigh.
+                self._leave(cleaned, name, stored)
+                continue
             if name not in opened:
                 if not cleaned[name]:
                     self._leave(cleaned, name, stored)

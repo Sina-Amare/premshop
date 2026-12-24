@@ -153,11 +153,11 @@ def test_the_bulk_action_bar_controls_are_44px_on_a_phone(open_panel, product):
 
 
 @pytest.mark.parametrize("path", ["/admin/catalog/product/", "/admin/catalog/plan/"])
-def test_a_very_long_name_wraps_in_its_cell_instead_of_widening_the_list(open_panel, product, path):
+def test_a_very_long_name_ends_in_its_cell_instead_of_widening_the_list(open_panel, product, path):
     Product.objects.filter(pk=product.pk).update(name="Claude Pro Max Ultra " * 7)
     page = open_panel(path, 1440)
     cell = page.locator("#result_list tbody th").first
-    # Unwrapped, 147 characters run past 1,000px.
+    # Whole, 147 characters run past 1,000px.
     assert cell.bounding_box()["width"] <= 480
     assert page.evaluate(
         "(() => { const w = document.querySelector('#changelist .overflow-x-auto'); return w.scrollWidth <= w.clientWidth + 1; })()"

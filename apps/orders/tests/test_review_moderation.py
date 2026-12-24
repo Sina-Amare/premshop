@@ -66,6 +66,29 @@ def test_review_permission_covers_sidebar_home_detail_history_and_post(
     assert not audit(review).exists()
 
 
+def test_a_review_leads_to_its_order_only_for_who_may_see_orders(client, buyer, plan):
+    review = review_for(buyer, plan)
+    order = review.order_item.order
+    staff = User.objects.create_user("review-reader@example.test", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename="view_review"))
+    client.force_login(staff)
+    address = reverse("admin:orders_order_change", args=[order.pk])
+    cannot = "شما اجازه‌ی انتشار یا پنهان کردن نظر را ندارید."
+    for path in (panel_url(), panel_url("change", review)):
+        body = client.get(path).content.decode()
+        # The buttons are missing for a reason, and the reason is said.
+        assert address not in body and cannot in body
+    staff.user_permissions.add(
+        *Permission.objects.filter(codename__in=["view_order", "change_review"])
+    )
+    page = client.get(panel_url("change", review)).content.decode()
+    assert cannot not in page
+    link = re.search(rf'<a href="({re.escape(address)}[^"]*)">([^<]+)</a>', page)
+    assert link and to_persian_digits(order.order_number) in link[2]
+    # The order leads back to this review.
+    assert client.get(link[1]).context["list_url"] == panel_url("change", review)
+
+
 def test_staff_with_both_permissions_can_moderate(client, buyer, plan):
     row = review_for(buyer, plan)
     staff = User.objects.create_user("moderator@example.test", is_staff=True)

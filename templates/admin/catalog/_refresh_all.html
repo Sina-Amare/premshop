@@ -1,0 +1,23 @@
+{% load i18n fa %}
+{% comment %}
+«به‌روزرسانی همه», and while a refresh runs, how far it is, in the same place: the stylesheet
+shows one of the two, so nothing beside them moves. With no supplier connected there is nothing
+to ask for, but a refresh that already runs is still followed.
+{% endcomment %}
+<div class="supply-refresh">
+  {% if configured_count %}
+    <form method="post" action="{{ refresh_all_url }}" class="supplier-refresh-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ rate_next }}" data-list-url>
+      <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "به‌روزرسانی همه" %}</button>
+    </form>
+  {% endif %}
+  {% if overview.failed_connected_count %}
+    <form method="post" action="{{ retry_failed_url }}" class="supplier-refresh-form" data-dir-bulk-retry-form>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ rate_next }}" data-list-url>
+      <button type="submit" class="supplier-btn supplier-btn--secondary"><span>{% translate "تلاش دوباره برای ناموفق‌ها" %} (<span data-overview-count="failed_connected_count">{{ overview.failed_connected_count|panel_digits }}</span>)</span></button>
+    </form>
+  {% endif %}
+  {% include "admin/catalog/_refresh_progress.html" %}
+</div>

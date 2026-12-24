@@ -1,9 +1,11 @@
 {% load i18n fa %}{% comment %}What to order for this product and from whom. The offers and the supplier's address are the owner's to see; every other account has the product's own notes, and is told whom to ask where there are none.{% endcomment %}
-<section aria-labelledby="delivery-supply-title">
+<section class="panel-section" aria-labelledby="delivery-supply-title">
   <h3 id="delivery-supply-title">{% translate "تأمین" %}</h3>
+  <div class="panel-box">
+  {% include "admin/orders/_moved.html" %}
   {% if sources %}<ul class="delivery-sources">{% for source in sources %}
     <li>
-      <p class="delivery-sources__state"><span>{{ source.role }}</span> <span class="order-status" data-tone="{{ source.state_tone }}">{{ source.state }}</span></p>
+      <p class="delivery-sources__state"><span>{{ source.role }}{% if source.is_current %}{% translate "،" %} <strong>{% translate "از این بخرید" %}</strong>{% endif %}</span> <span class="order-status" data-tone="{{ source.state_tone }}">{{ source.state }}</span></p>
       <p class="delivery-sources__offer"><a href="{{ source.offer_url }}"><bdi>{{ source.offer }}</bdi></a></p>
       <dl class="order-facts">
         <div><dt>{% translate "تأمین‌کننده" %}</dt><dd><a href="{{ source.supplier_url }}"><bdi>{{ source.supplier }}</bdi></a>{% if source.handle_url %}{% translate "،" %} <a href="{{ source.handle_url }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ source.handle }}</bdi></a>{% endif %}</dd></div>
@@ -18,4 +20,5 @@
   {% elif not item.plan.product.delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}
   {% if supplier_url %}<p><a class="order-input-action" href="{{ supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
   {% if item.plan.product.delivery_template %}<p class="delivery-template">{{ item.plan.product.delivery_template }}</p>{% endif %}
+  </div>
 </section>

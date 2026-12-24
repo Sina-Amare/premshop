@@ -62,7 +62,9 @@ def _payment_order(order_id: int) -> Order:
 
 def _received_amount(amount: Decimal, expected: Decimal) -> None:
     if not isinstance(amount, Decimal) or not amount.is_finite() or amount != expected:
-        raise ValidationError(_("مبلغ دریافتی باید با جمع نهایی سفارش برابر باشد."))
+        raise ValidationError(
+            _("مبلغ دریافتی باید با جمع نهایی سفارش برابر باشد."), code="amount_mismatch"
+        )
 
 
 def _bank_reference(bank_ref: str) -> str:
@@ -200,7 +202,9 @@ def execute_refunds(
         )
     # The bank-time field displays seconds, not the database's fractional seconds.
     if executed_at < max(refund.created_at for refund in refunds).replace(microsecond=0):
-        raise ValidationError(_("زمان واریز نمی‌تواند پیش از ثبت بدهی بازپرداخت باشد."))
+        raise ValidationError(
+            _("زمان واریز نمی‌تواند پیش از ثبت بدهی بازپرداخت باشد."), code="before_debt"
+        )
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED
         refund.destination_kind, refund.destination_last4 = destination_kind, destination_last4

@@ -17,6 +17,7 @@ from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
+from apps.core import workers
 from apps.core.formatting import panel_moment, to_panel_digits
 from apps.orders.models import Order, OrderItem, UnpaidExpirySweep
 
@@ -70,23 +71,9 @@ class ExpiryCheck:
     # Unpaid orders past their time that nothing has cancelled yet.
     backlog: int
     stale: bool
-
-    @property
-    def job(self) -> Job:
-        waiting = ngettext(
-            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
-            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
-            self.backlog,
-        ) % {"count": to_panel_digits(self.backlog)}
-        return Job(
-            key="expiry",
-            count=None,
-            text=_("لغو خودکار سفارش‌های پرداخت‌نشده کار نمی‌کند"),
-            action=_("بررسی"),
-            url=f"{reverse('admin:orders_order_changelist')}?tab=unpaid",
-            tone="problem",
-            note=waiting if self.backlog else "",
-        )
+    # Why it is stale: the program that runs the check is off, so nothing else it does is done
+    # either. Otherwise the program runs and the check itself fails.
+    program_off: bool
 
 
 def expiry_check(at: datetime) -> ExpiryCheck:
@@ -94,16 +81,71 @@ def expiry_check(at: datetime) -> ExpiryCheck:
     pending = OrderItem.objects.filter(
         order_id=OuterRef("pk"), status=OrderItem.Status.PENDING_PAYMENT
     )
+    overdue = last is None or at - last > EXPIRY_CHECK_LIMIT
+    program_off = overdue and workers.is_off(workers.ORDERS, at=at)
     return ExpiryCheck(
         last_success_at=last,
         backlog=Order.objects.filter(unpaid_expires_at__lte=at).filter(Exists(pending)).count(),
-        stale=last is None or at - last > EXPIRY_CHECK_LIMIT,
+        stale=program_off or (overdue and not workers.is_warming_up(workers.ORDERS, at=at)),
+        program_off=program_off,
     )
 
 
-def order_jobs(tiles: Iterable[Mapping[str, Any]], expiry: ExpiryCheck | None = None) -> list[Job]:
-    """The order work of `queue_overview`, most pressing first, without the empty queues. The
-    server's own failure comes before all of it, or stock stays held for days unseen."""
+def stopped_jobs(user: Any, expiry: ExpiryCheck, *, suppliers_off: bool = False) -> list[Job]:
+    """What the server itself has stopped doing. It comes before any other work, or stock stays
+    held and buyers hear nothing for days unseen.
+
+    One line for the background programs, whichever is off: nothing is wrong with the shop, and
+    the line leads to where they are started. A check that fails while its program runs is a
+    fault, and has a line of its own.
+    """
+    unpaid_url = f"{reverse('admin:orders_order_changelist')}?tab=unpaid"
+    jobs = []
+    if expiry.program_off or suppliers_off:
+        start_url = workers.start_url(user)
+        if not expiry.program_off:
+            text = _("به‌روزرسانی تأمین‌کننده‌ها متوقف است")
+            note = _("قیمت و موجودی پیشنهادها قدیمی می‌ماند")
+        else:
+            text = _("کارهای خودکار فروشگاه متوقف است")
+            note = (
+                _("پیام‌های سفارش، لغو سفارش‌های پرداخت‌نشده و به‌روزرسانی تأمین‌کننده‌ها")
+                if suppliers_off
+                else _("پیام‌های سفارش و لغو سفارش‌های پرداخت‌نشده")
+            )
+        jobs.append(
+            Job(
+                key="stopped",
+                count=None,
+                text=text,
+                action=_("راهنمای روشن کردن") if start_url else _("بررسی"),
+                url=start_url or unpaid_url,
+                tone="problem",
+                note=note,
+            )
+        )
+    if expiry.stale and not expiry.program_off:
+        waiting = ngettext(
+            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
+            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
+            expiry.backlog,
+        ) % {"count": to_panel_digits(expiry.backlog)}
+        jobs.append(
+            Job(
+                key="expiry",
+                count=None,
+                text=_("لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد"),
+                action=_("بررسی"),
+                url=unpaid_url,
+                tone="problem",
+                note=waiting if expiry.backlog else "",
+            )
+        )
+    return jobs
+
+
+def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
+    """The order work of `queue_overview`, most pressing first, without the empty queues."""
     found = {tile["key"]: tile for tile in tiles}
 
     def count(key: str) -> int:
@@ -167,7 +209,7 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]], expiry: ExpiryCheck | None = 
             "",
         ),
     ]
-    jobs = by_urgency(
+    return by_urgency(
         Job(
             key=key,
             count=count(key),
@@ -181,4 +223,3 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]], expiry: ExpiryCheck | None = 
         for key, text, action, alarm, alarmed, quiet in lines
         if count(key)
     )
-    return [expiry.job, *jobs] if expiry is not None and expiry.stale else jobs

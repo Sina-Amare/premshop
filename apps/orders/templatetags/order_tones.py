@@ -8,7 +8,7 @@ from apps.payments.models import Payment
 register = template.Library()
 
 PAYMENT_TONES: dict[str, str] = {
-    Payment.Status.CREATED: "progress",
+    Payment.Status.CREATED: "attention",
     Payment.Status.INITIATED: "progress",
     Payment.Status.VERIFIED: "done",
     Payment.Status.FAILED: "problem",

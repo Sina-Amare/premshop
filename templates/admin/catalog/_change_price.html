@@ -1,0 +1,11 @@
+{% load i18n %}
+{% comment %}What a change did to the price: from which to which and by how much, or the price it has.{% endcomment %}
+<div class="change-row__delta">
+  {% if change.price_moved %}
+    <p>{% blocktranslate with old=change.old_price_display new=change.new_price_display %}از {{ old }} به {{ new }}{% endblocktranslate %}</p>
+    {% if change.price_change %}<p class="offer__minor">{{ change.price_change }}</p>{% endif %}
+  {% else %}
+    <p>{% firstof change.new_price_display change.old_price_display %}</p>
+  {% endif %}
+  {% if change.stock_moved %}<p class="offer__minor">{% blocktranslate with old=change.old_stock_label new=change.new_stock_label %}موجودی: از «{{ old }}» به «{{ new }}»{% endblocktranslate %}</p>{% endif %}
+</div>

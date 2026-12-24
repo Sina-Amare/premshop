@@ -11,12 +11,17 @@ from typing import Any, ClassVar
 from urllib.parse import parse_qsl, urlencode
 
 from django.contrib import admin
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.options import IncorrectLookupParameters
 from django.contrib.admin.views.main import ORDER_VAR
+from django.db.models import Model
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.utils.safestring import SafeString
 from django.utils.translation import gettext
-from unfold.admin import ModelAdmin
+from unfold.admin import ModelAdmin, checkbox
 from unfold.views import ChangeList
+
+from apps.core.templatetags.fa import panel_name
 
 
 class PanelChangeList(ChangeList):
@@ -76,6 +81,12 @@ class ListPageMixin(ModelAdmin):
     list_note: Any = ""
     list_note_is_fact = False
 
+    @admin.display(description=ModelAdmin.action_checkbox.short_description)
+    def action_checkbox(self, obj: Model) -> SafeString:
+        """The tick of a row says which row: each of them was read «انتخاب مورد»."""
+        name = {"aria-label": gettext("انتخاب %(name)s") % {"name": panel_name(obj)}}
+        return checkbox.render(ACTION_CHECKBOX_NAME, str(obj.pk), name)
+
     def list_note_for(self, changelist: PanelChangeList) -> str:
         if getattr(self, "ordering_field", None) and not changelist.can_reorder:
             # The note tells how to drag the rows, and on this view of the list none can be.
@@ -101,8 +112,8 @@ class ListPageMixin(ModelAdmin):
 
 
 def yes_no_filter(title: Any, yes: Any, no: Any) -> type[admin.BooleanFieldListFilter]:
-    """A filter on a yes or no field that says what each answer means: «موجود» with «بله»
-    and «خیر» did not say what was being asked."""
+    """A filter on a yes or no field that says what each answer means: «بله» and «خیر» did
+    not say what was being asked."""
 
     class WordedFilter(admin.BooleanFieldListFilter):
         def __init__(self, *args: Any, **kwargs: Any) -> None:

@@ -1,6 +1,6 @@
 {% extends "admin/orders/_page.html" %}{% load i18n %}
 {% block page %}
-<section class="order-now order-now--plain"{% if request.method == "POST" %} data-posted="{{ order_href }}"{% endif %} aria-labelledby="reveal-title">
+<section class="order-now"{% if request.method == "POST" %} data-posted="{{ order_href }}"{% endif %} aria-labelledby="reveal-title">
   {% include "admin/orders/_revealed.html" %}
   {% if input_value %}
     <div class="delivery-card">

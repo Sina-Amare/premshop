@@ -4,6 +4,7 @@ import re
 from datetime import timedelta
 
 import pytest
+import time_machine
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 from django.utils import timezone
@@ -14,6 +15,7 @@ from apps.orders.admin import queue_overview
 from apps.orders.models import Holiday, OrderItem
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.test_delivery import deliver, delivery_url, form_data, queued
+from apps.orders.tests.test_holiday import MONDAY
 from apps.orders.tests.test_input_clock import act, event_id, purchase
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.orders.tests.test_replacement import claim
@@ -21,6 +23,7 @@ from apps.orders.tests.test_replacement import claim
 pytestmark = pytest.mark.django_db
 
 STALE = "وضعیت محصول تغییر کرده است"
+OPEN = '<span class="panel-pill" data-tone="done">باز</span>'
 
 
 @pytest.fixture
@@ -70,7 +73,7 @@ def test_the_page_says_what_starting_would_do_then_asks_once(client, owner, buye
         status="AWAITING_INPUT", sla_paused_at=timezone.now(), input_requested_at=timezone.now()
     )
     body = client.get(page()).content.decode()
-    assert "تحویل طبق روال" in body and 'data-tone="done"' in body
+    assert OPEN in body
     assert "۲ محصول در ۱ سفارش" in body
     assert "۱ محصول" in body  # the one waiting for details, which a holiday leaves alone
     review = client.post(page(), {"action": "start", "step": "review", "expected": ""})
@@ -101,9 +104,27 @@ def test_ending_from_the_page_moves_the_deadlines_and_lists_the_holiday(client, 
     assert opened.ended_at is not None and opened.ended_by == owner
     assert order.items.get().sla_paused_at is None
     body = client.get(page()).content.decode()
-    assert "تحویل طبق روال" in body and "تعطیلی‌های گذشته" in body and owner.email in body
+    assert OPEN in body and "تعطیلی‌های گذشته" in body and owner.email in body
     assert "تعطیلات تمام شد و برگشتیم." in body
     assert "مهلت جدید هر محصول را در صف سفارش‌ها می‌بینید." in body
+
+
+@time_machine.travel(MONDAY, tick=False)  # a morning: an evening's deadline moves to the next day
+def test_a_missed_deadline_is_told_as_late_and_not_as_the_nearest_one(client, owner, buyer, plan):
+    """The page gave a deadline of last week as the nearest one."""
+    now = timezone.now()
+    make_order(buyer, plan, due_at=now - timedelta(days=7))
+    ahead = now + timedelta(hours=3)
+    make_order(buyer, plan, due_at=ahead)
+    facts = holiday.summary(now)
+    assert (facts["late_count"], facts["earliest"]) == (1, ahead)
+    assert "۱ سفارش دیر شده" in client.get(page()).content.decode()
+
+    # A holiday stops a missed deadline too, but it does not make it a coming one.
+    opened = begin(owner)
+    facts = holiday.summary(opened.started_at + timedelta(hours=1))
+    assert (facts["late_count"], facts["earliest"]) == (1, ahead + timedelta(hours=1))
+    assert "۱ سفارش پیش از تعطیلی دیر شده" in client.get(page()).content.decode()
 
 
 def test_a_stale_form_is_explained_on_the_page_and_changes_nothing(client, owner):
@@ -299,7 +320,7 @@ def test_in_a_holiday_each_product_of_an_order_keeps_its_delivery_button(
     deliver(items[0], owner)
     claim(items[0], owner)
     body = client.get(order_url).content.decode()
-    assert "تعویض یا رد درخواست" in body and deliveries(items[1]) == 1
+    assert "رسیدگی به تعویض" in body and deliveries(items[1]) == 1
 
 
 def test_a_page_opened_before_the_holiday_is_out_of_date_at_preview_and_confirm(

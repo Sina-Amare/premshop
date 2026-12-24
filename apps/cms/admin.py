@@ -27,9 +27,10 @@ class PageForm(KeepsNewerValues):
         # Up to 300 characters do not fit a one-line box; a phone showed the middle of it.
         widgets = {"description": UnfoldAdminTextareaWidget(attrs={"rows": 2})}
         help_texts = {
+            "description": _("در نتایج جستجو و پیش‌نمایش لینک دیده می‌شود."),
             "is_published": _(
                 "فقط وقتی روشنش کنید که متن نهایی باشد و به همه‌ی وعده‌هایش عمل کنیم."
-            )
+            ),
         }
 
     def clean_description(self) -> str:
@@ -60,10 +61,6 @@ class PageAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
         ),
     )
     actions = None
-    # The list has no add or delete: the shop's pages are a fixed set.
-    list_before_template = "admin/list_note.html"
-    list_note = _("صفحه‌های فروشگاه ثابت است و فقط متنشان اینجا ویرایش می‌شود.")
-    list_note_is_fact = True
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

@@ -1,0 +1,11 @@
+{% load i18n fa %}
+{% comment %}
+How far the running refresh is: the words and, for a refresh of many suppliers, the bar beside
+them. The script on the page rewrites both. While the program is off nothing moves, so only the
+lists that wait are counted, under the page's own notice. It is drawn even with nothing in the
+queue: a refresh may be asked for on another page, and this one follows it.
+{% endcomment %}
+<span class="panel-pill" data-tone="progress" data-supplier-job-banner role="status" aria-live="polite"{% if not batch_summary %}{% if updates_off or not has_active_jobs %} hidden{% endif %}{% endif %}>{% if batch_summary and updates_off or batch_summary and not batch_summary.running and not batch_summary.done %}{% blocktranslate with count=batch_summary.queued|add:batch_summary.running|panel_digits %}{{ count }} فهرست در صف{% endblocktranslate %}{% elif batch_summary %}{% blocktranslate with done=batch_summary.done|panel_digits total=batch_summary.total|panel_digits %}در حال به‌روزرسانی · {{ done }} از {{ total }} انجام شد{% endblocktranslate %}{% elif active_job_label %}{{ active_job_label }}{% else %}{% translate "به‌روزرسانی در حال اجرا" %}{% endif %}</span>
+{% if batch_summary %}<progress class="supply-progress" data-supplier-progress max="{{ batch_summary.total }}" value="{{ batch_summary.done }}" aria-hidden="true"></progress>{% endif %}
+<button type="button" class="supplier-link-btn" data-supplier-poll-retry hidden>{% translate "بررسی دوباره" %}</button>
+<button type="button" class="supplier-link-btn" data-supplier-show-fresh hidden>{% translate "نمایش فهرست جدید" %}</button>

@@ -1,0 +1,29 @@
+{% load i18n fa %}
+{% comment %}
+The programs that must stay on beside the site. A page that says one of them is off leads here,
+so what is off is explained first: what waits for it, that nothing is broken, how it is started.
+{% endcomment %}
+<section class="panel-section status-section" id="background" data-section="background" aria-labelledby="status-background-title">
+  <header class="panel-section__head">
+    <div class="status-section__title">
+      <h2 id="status-background-title">{% translate "کارهای خودکار فروشگاه" %}</h2>
+      <span class="panel-pill" data-tone="{% if background.any_off %}problem{% elif background.unknown %}attention{% else %}done{% endif %}">{% if background.any_off %}{% translate "متوقف" %}{% elif background.unknown %}{% translate "نامشخص" %}{% else %}{% translate "روشن" %}{% endif %}</span>
+    </div>
+  </header>
+  {% if background.any_off %}<p class="panel-section__lead">{% translate "سایت و اطلاعاتش سالم است. هر بخش زیر برنامه‌ی جداگانه‌ای دارد که باید همیشه کنار سایت روشن باشد. بعد از روشن شدن، کارهای مانده هم انجام می‌شود." %}</p>{% endif %}
+  {% if background.unknown %}<p class="panel-section__lead">{% translate "ارتباط با Redis برقرار نیست. تا وصل نشود، هیچ‌کدام از کارهای زیر انجام نمی‌شود." %}</p>{% endif %}
+  <dl class="figure-list">
+    {% for program in background.programs %}<div{% if program.state.is_off %} data-tone="problem"{% endif %} data-program="{{ program.key }}">
+      <dt>{{ program.name }}<small>{{ program.work }}</small></dt>
+      <dd>
+        <strong>{% if program.state.is_off %}{% translate "خاموش" %}{% elif program.state.is_unknown %}{% translate "نامشخص" %}{% else %}{% translate "روشن" %}{% endif %}</strong>
+        <small>{% if program.state.last_seen %}{% blocktranslate with when=program.state.last_seen|panel_when %}آخرین فعالیت: {{ when }}{% endblocktranslate %}{% elif program.state.is_off %}{% translate "هنوز فعالیتی ثبت نشده است" %}{% endif %}</small>
+        {% if program.state.is_off %}<div class="program-start">
+          <p>{% translate "برای روشن کردن، این فرمان را در یک پنجره‌ی جداگانه‌ی ترمینال و در پوشه‌ی پروژه اجرا کنید و پنجره را باز نگه دارید:" %}</p>
+          <code dir="ltr" translate="no">{{ program.command }}</code>
+          <p>{% blocktranslate with service=program.service %}روی سرور اصلی، سرویس <bdi dir="ltr">{{ service }}</bdi> را روشن کنید.{% endblocktranslate %}</p>
+        </div>{% endif %}
+      </dd>
+    </div>{% endfor %}
+  </dl>
+</section>

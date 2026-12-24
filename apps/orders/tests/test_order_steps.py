@@ -7,19 +7,20 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone, translation
 
 from apps.accounts.models import User
 from apps.orders import panel_steps
-from apps.orders.models import OrderItem
+from apps.orders.models import Order, OrderItem, UnpaidExpirySweep
 from apps.orders.services import OrderLine, cancel_unpaid_order, request_input, resume_input
 from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import act, purchase
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.orders.tests.test_queue_admin import listing, make_order
-from apps.orders.tests.test_replacement import claim
+from apps.orders.tests.test_replacement import CLAIM, claim
 
 pytestmark = pytest.mark.django_db
 
@@ -91,7 +92,9 @@ def test_every_state_opens_with_what_to_do_and_its_control(client, operator, buy
     item.refresh_from_db()
     claim(item, operator)
     text = first_section(client, order)
-    assert "رسیدگی به درخواست تعویض" in text and ">تعویض یا رد درخواست</a>" in text
+    assert "رسیدگی به درخواست تعویض" in text and ">رسیدگی به تعویض</a>" in text
+    # Why the customer asked stands with the button, not only behind it.
+    assert CLAIM in text
 
     owed, owed_item = queued(buyer, plan, operator)
     cancel(owed_item, operator)
@@ -107,6 +110,72 @@ def test_every_state_opens_with_what_to_do_and_its_control(client, operator, buy
     unpaid = make_order(buyer, plan, "PENDING_PAYMENT")
     text = first_section(client, unpaid)
     assert "منتظر پرداخت مشتری" in text and "خودکار لغو می‌شود" in text
+
+
+def test_an_order_nothing_cancels_does_not_promise_it(client, operator, buyer, plan):
+    """The list said that the program was off, and the order's own page that it would be cancelled
+    in a few minutes."""
+    client.force_login(operator)
+    now = timezone.now()
+    order = make_order(buyer, plan, "PENDING_PAYMENT")
+    Order.objects.filter(pk=order.pk).update(unpaid_expires_at=now - timedelta(hours=2))
+    promise = "سفارش تا چند دقیقه‌ی دیگر خودکار لغو می‌شود."
+    start = f"{reverse('admin:notifications_messaging_status')}#background"
+
+    UnpaidExpirySweep.objects.create(last_success_at=now, processed_count=0, overdue_count=0)
+    text = first_section(client, order)
+    assert promise in text and "order-input-action" not in text
+
+    # The program runs, and the check itself fails.
+    UnpaidExpirySweep.objects.update(last_success_at=now - timedelta(hours=1))
+    text = first_section(client, order)
+    assert "لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد." in text
+    assert promise not in text and start not in text
+
+    cache.clear()
+    text = first_section(client, order)
+    assert "تا کارهای خودکار فروشگاه روشن نشود، این سفارش لغو نمی‌شود" in text
+    assert promise not in text
+
+
+STOPPED = "کارهای خودکار فروشگاه متوقف است."
+
+
+def test_a_page_that_promises_the_programs_work_says_that_it_is_off(client, operator, buyer, plan):
+    """The delivery page promised a message to the customer, with nothing there to send it."""
+    client.force_login(operator)
+    order, item = queued(buyer, plan, operator)
+    owed, owed_item = queued(buyer, plan, operator)
+    cancel(owed_item, operator)
+    unpaid = make_order(buyer, plan, "PENDING_PAYMENT")
+    pages = [
+        order_page(order),
+        reverse("admin:orders_order_deliver", args=[order.pk, item.pk]),
+        reverse("admin:orders_order_item_action", args=[order.pk, item.pk, "cancel"]),
+        reverse("admin:orders_order_execute_refunds", args=[owed.pk]),
+        reverse("admin:orders_order_record_manual_payment", args=[unpaid.pk]),
+        reverse("admin:notifications_notification_changelist"),
+        reverse("admin:core_mailattempt_changelist"),
+    ]
+
+    def body(page):
+        # A refused cancellation draws the delivery page again, at an address of its own.
+        response = client.post(page) if "/action/" in page else client.get(page)
+        assert response.status_code in (200, 400), page
+        return response.content.decode()
+
+    for page in pages:
+        assert STOPPED not in body(page), page
+    cache.clear()
+    start = f"{reverse('admin:notifications_messaging_status')}#background"
+    for page in pages:
+        assert body(page).count(STOPPED) == 1 and f'href="{start}"' in body(page), page
+    assert STOPPED not in body(reverse("admin:catalog_product_changelist"))
+
+    # Whoever may not open the page where it is started is told whom to ask.
+    staff_with(client, "view_order")
+    page = body(order_page(order))
+    assert STOPPED in page and "به مدیر فروشگاه خبر بدهید." in page and start not in page
 
 
 def test_an_account_that_may_only_look_is_told_why_there_is_no_control(client, buyer, plan):
@@ -189,7 +258,7 @@ def test_an_empty_tab_says_why_and_where_the_other_orders_are(client, operator, 
     make_order(buyer, plan, "AWAITING_INPUT", input_requested_at=timezone.now())
     body = client.get(listing(), {"tab": "queued"}).content.decode()
     empty = body.split('<section class="order-queue-empty">', 1)[1].split("</section>", 1)[0]
-    assert "سفارشی در صف تحویل نیست." in empty
+    assert "<h2>سفارشی در صف تحویل نیست</h2>" in empty
     assert 'href="?tab=waiting"' in empty and "منتظر اطلاعات مشتری (۱)" in empty
 
 

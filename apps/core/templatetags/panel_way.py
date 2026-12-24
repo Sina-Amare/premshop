@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils.translation import gettext
 
 from apps.core.panel_links import read_return_to, with_return_to
+from apps.core.templatetags.fa import panel_name
 
 register = template.Library()
 
@@ -42,8 +43,11 @@ def list_address(context: Any, url: str) -> str:
 
 @register.simple_tag(takes_context=True)
 def way_back(context: Any) -> dict[str, str]:
-    """Where the header's back arrow leads, and what it is called."""
+    """Where a page opened from another one leads back to, and that place in words."""
     opts = context.get("opts")
+    request = context.get("request")
+    if context.get("is_popup"):
+        return {}
     if context.get("adminform"):
         if context.get("return_url"):
             return {"url": context["return_url"], "label": context["return_label"]}
@@ -51,12 +55,18 @@ def way_back(context: Any) -> dict[str, str]:
         return {}
     else:
         opts = found._meta
-        match = getattr(context.get("request"), "resolver_match", None)
+        match = getattr(request, "resolver_match", None)
         if match and str(match.url_name).endswith(("_history", "_delete")):
             change = f"admin:{opts.app_label}_{opts.model_name}_change"
             address = keep_way(context, reverse(change, args=[admin_urlquote(found.pk)]))
-            return {"url": address, "label": gettext("Go back")}
+            return {"url": address, "label": _back_to(f"\u2068{panel_name(found)}\u2069")}
     if opts is None:
         return {}
     url = reverse(f"admin:{opts.app_label}_{opts.model_name}_changelist")
-    return {"url": str(add_preserved_filters(context, url)), "label": gettext("Go back")}
+    listed = getattr(request, "panel_sidebar_item", None)
+    place = listed["title"] if listed else opts.verbose_name_plural
+    return {"url": str(add_preserved_filters(context, url)), "label": _back_to(place)}
+
+
+def _back_to(place: object) -> str:
+    return gettext("بازگشت به %(place)s") % {"place": place}

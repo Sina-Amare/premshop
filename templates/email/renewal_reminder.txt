@@ -1,5 +1,5 @@
 {% load fa order_tones %}PremShop
-{% if ends_today %}امروز روز آخر اشتراک است{% else %}یک هفته تا پایان اشتراک{% endif %}
+{% if ends_today %}امروز روز آخر اشتراک است{% else %}{{ time_left }} تا پایان اشتراک{% endif %}
 محصول: {{ product_name }}، {{ plan_title }}
 شماره‌ی سفارش: {{ order_number|fa_digits }}
 {% if pill_state %}وضعیت: {{ pill_state|state_label }}

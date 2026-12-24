@@ -44,7 +44,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         page.goto(live_server.url + listing)
         check("empty", "در صف تحویل")
         assert page.locator("#result_list tbody tr").count() == 0
-        expect(page.get_by_text("سفارشی در صف تحویل نیست.", exact=False)).to_be_visible()
+        expect(page.get_by_role("heading", name="سفارشی در صف تحویل نیست")).to_be_visible()
         plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
         plan.save(update_fields=["title"])
         now = timezone.now()
@@ -223,6 +223,54 @@ def test_orders_live_search_shows_failure_and_enter_falls_back_to_form_submit(
         context.close()
 
 
+@pytest.mark.parametrize("width", [900, 1200, 1279, 1281, 1440, 1920])
+def test_state_and_clock_have_room_beside_the_product_at_every_width(
+    browser, live_server, buyer, plan, width
+):
+    """The columns followed the window's width, but the menu opens at 1280 and takes 288px of it,
+    so just above that width there was no room left for the product's name. And each clock began
+    where its own pill ended, so no two of them stood under each other."""
+    client = Client()
+    client.force_login(User.objects.create_superuser("columns@example.test"))
+    now = timezone.now()
+    plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
+    plan.save(update_fields=["title"])
+    buyer.email = "a.very.long.customer.address.2026@example.test"
+    buyer.save(update_fields=["email"])
+    make_order(buyer, plan, due_at=now - timedelta(days=3))
+    make_order(buyer, plan, due_at=now + timedelta(hours=30))
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    context.add_cookies(browser_cookies(client, live_server.url))
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + reverse("admin:orders_order_changelist"))
+        page.evaluate("document.fonts.ready")
+        seen = page.evaluate("""() => {
+            const list = document.querySelector('#result_list').parentElement;
+            const box = part => part.getBoundingClientRect();
+            const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+                && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+            const rows = [...document.querySelectorAll('#result_list tbody tr')].map(row => {
+                const parts = ['.order-queue-product', '.order-status', '.order-queue-time',
+                    '.order-row-action'].map(name => box(row.querySelector(name)));
+                return {
+                    over: parts.some((a, i) => parts.slice(i + 1).some(b => meet(a, b))),
+                    product: Math.round(parts[0].width),
+                    starts: parts.map(part => Math.round(part.right)),
+                };
+            });
+            return {sideways: list.scrollWidth - list.clientWidth, rows};
+        }""")
+        assert seen["sideways"] <= 1, seen
+        assert len(seen["rows"]) == 2
+        assert not any(row["over"] for row in seen["rows"]), seen
+        assert min(row["product"] for row in seen["rows"]) >= 88, seen
+        late, later = (row["starts"] for row in seen["rows"])
+        assert late == later, "product, state, clock and button each start on one line"
+    finally:
+        context.close()
+
+
 def test_a_click_on_a_column_heading_sorts_by_it(browser, live_server, buyer, plan):
     """The row's own link was stretched over the heading row too, so a press on «جمع نهایی»
     landed on the first column's link and sorted by the wrong thing."""
@@ -238,7 +286,9 @@ def test_a_click_on_a_column_heading_sorts_by_it(browser, live_server, buyer, pl
         for name in ("orders_order", "accounts_user", "catalog_plan"):
             page.goto(live_server.url + reverse(f"admin:{name}_changelist") + "?tab=all")
             covered = page.evaluate("""() => {
-                const links = [...document.querySelectorAll('#result_list thead th a.panel-sort')];
+                // A list with little room shows a column inside another, without its heading.
+                const links = [...document.querySelectorAll('#result_list thead th a.panel-sort')]
+                    .filter(link => link.getClientRects().length);
                 return [links.length, links.filter(link => {
                     link.scrollIntoView({block: 'center', inline: 'center'});
                     const box = link.getBoundingClientRect();

@@ -18,8 +18,8 @@
     <ul class="delete-page__list">{% for item in protected %}<li>{{ item }}</li>{% endfor %}</ul>
     <p class="delete-page__actions"><a class="order-input-action" href="{{ back.url }}">{% translate "بازگشت به فهرست" %}</a></p>
   {% else %}
-    <h2 id="delete-title">{% blocktranslate with count=queryset|length|panel_count kind=opts.verbose_name %}{{ count }} {{ kind }} حذف شود؟{% endblocktranslate %}</h2>
-    <ul class="delete-page__list">{% for item in queryset %}<li><bdi dir="{{ item|name_direction }}">{{ item }}</bdi></li>{% endfor %}</ul>
+    <h2 id="delete-title">{% block delete_question %}{% blocktranslate with count=queryset|length|panel_count kind=opts.verbose_name %}{{ count }} {{ kind }} حذف شود؟{% endblocktranslate %}{% endblock %}</h2>
+    <ul class="delete-page__list">{% for item in queryset %}<li><bdi dir="{{ item|name_direction }}">{{ item|panel_name }}</bdi></li>{% endfor %}</ul>
     <p>{% translate "در مجموع این‌ها حذف می‌شود:" %}</p>
     <ul class="delete-page__losses">{% for name, count in model_count %}<li>{{ name }}: {{ count|panel_count }}</li>{% endfor %}</ul>
     <p>{% translate "حذف برگشت‌پذیر نیست." %}</p>

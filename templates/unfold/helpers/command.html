@@ -1,24 +1,25 @@
 {% load i18n %}
 {% comment %}
-Unfold's command palette (Ctrl+K), with five changes. It says that it is a dialog and what for,
-and gives the focus back to what had it.
+Unfold's command palette (Ctrl+K), with six changes. It says that it is a dialog and what for,
+gives the focus back to what had it, and says before a word is typed what can be looked for.
 The glass beside the box was a button that did nothing, so it is a picture. The clear icon was
 a bare <span> with a click handler, so it is a named button. The search fired on keyup
 alone, which a paste from the mouse or a dictation never sends; it now fires on
-the input itself, after the same half second. And Enter with no result marked opens the first
-one, where it did nothing: a whole order number and Enter is the shortest way to an order.
+the input itself, a fifth of a second after the last letter. And Enter with no result marked
+opens the first one, where it did nothing: a whole order number and Enter is the shortest way
+to an order.
 {% endcomment %}
 
 {% if request.user.is_staff %}
-    <div class="flex flex-col fixed inset-0 p-4 lg:p-32 z-[1000]" x-data="searchCommand()" x-init="$watch('openCommandResults', (open) => window.panelCommandFocus && window.panelCommandFocus(open))" x-show="openCommandResults" x-transition x-transition:leave.duration.0ms x-cloak x-on:opencommand.window="handleOpen()" x-on:keydown.window="handleShortcut($event)" x-trap.noautofocus.noscroll="openCommandResults">
-        <div class="bg-base-50 dark:bg-base-800 flex flex-col max-w-3xl min-h-0 mx-auto overflow-hidden rounded-default shadow-lg w-full" role="dialog" aria-modal="true" aria-label="{% translate 'جستجو' %}" x-on:click.outside="handleOutsideClick()">
-            <div class="flex flex-row items-center px-4 w-full">
+    <div class="panel-command" x-data="searchCommand()" x-init="$watch('openCommandResults', (open) => window.panelCommandFocus && window.panelCommandFocus(open))" x-show="openCommandResults" x-transition x-transition:leave.duration.0ms x-cloak x-on:opencommand.window="handleOpen()" x-on:keydown.window="handleShortcut($event)" x-trap.noautofocus.noscroll="openCommandResults">
+        <div class="panel-command__box" role="dialog" aria-modal="true" aria-label="{% translate 'جستجو' %}" x-on:click.outside="handleOutsideClick(); window.panelCommandInput && window.panelCommandInput($data)">
+            <div class="panel-command__field">
                 <span id="command-submit" class="group flex items-center" aria-hidden="true">
-                    <span class="block material-symbols-outlined text-xl text-base-400 dark:text-base-500 group-[.htmx-request]:hidden">
+                    <span class="block material-symbols-outlined group-[.htmx-request]:hidden">
                         search
                     </span>
 
-                    <span class="hidden material-symbols-outlined text-xl text-base-400 dark:text-base-500 group-[.htmx-request]:block animate-spin">
+                    <span class="hidden material-symbols-outlined group-[.htmx-request]:block animate-spin">
                         progress_activity
                     </span>
                 </span>
@@ -28,7 +29,7 @@ one, where it did nothing: a whole order number and Enter is the shortest way to
                     type="search"
                     placeholder="{% trans "Type to search" %}"
                     aria-label="{% trans "Type to search" %}"
-                    class="[&::-webkit-search-cancel-button]:hidden font-medium grow px-2 py-4 placeholder-text-subtle text-important focus:outline-hidden"
+                    class="[&::-webkit-search-cancel-button]:hidden"
                     name="s"
                     id="search-input-command"
                     x-ref="searchInputCommand"
@@ -53,17 +54,13 @@ one, where it did nothing: a whole order number and Enter is the shortest way to
                 </button>
             </div>
 
-            <div class="bg-white border border-b-0 border-base-200 flex flex-col grow -mx-px min-h-0 rounded-default dark:border-base-700 dark:bg-white/[.04]">
-                <div class="grow h-full overflow-y-auto scrollbar-default" x-on:htmx:after-swap="handleContentLoaded($event)">
-                    <div id="command-results"></div>
-
-                    {% if command_show_history %}
-                        {% include "unfold/helpers/command_history.html" %}
-                    {% endif %}
-                </div>
-
-                {% include "unfold/helpers/command_help.html" %}
+            <div class="panel-command__found" x-on:htmx:after-swap="handleContentLoaded($event)">
+                <p class="panel-command__hint" x-show="!hasResponse">{% translate "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}</p>
+                <div id="command-results"></div>
+                {% if command_show_history %}{% include "unfold/helpers/command_history.html" %}{% endif %}
             </div>
+
+            {% include "unfold/helpers/command_help.html" %}
         </div>
     </div>
 {% endif %}

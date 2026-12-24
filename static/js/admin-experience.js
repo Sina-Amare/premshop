@@ -131,7 +131,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const specs = form.querySelector('#specs-group');
         if (!specs.querySelector('#spec-placement-note')) {
           const note = document.createElement('p');note.id='spec-placement-note';note.className='placement-note';
-          note.textContent=placements['specs.title'][1]+' · '+placements['specs.is_key'][1];
+          note.textContent=placements['specs.title'][1]+' '+placements['specs.is_key'][1];
           specs.querySelector('h2').after(note);note.append(previewButton(control, destination));
         }
         control.setAttribute('aria-describedby',`${control.getAttribute('aria-describedby') || ''} spec-placement-note`.trim());
@@ -226,7 +226,8 @@ document.addEventListener('DOMContentLoaded', () => labelResultTables(document))
 
 // The sidebar is longer than a laptop's screen, and it opened at its top on every page: the
 // current page's row was often out of sight. On a phone the list has no height until its
-// drawer opens, so the row is brought into view the first time the list has one.
+// drawer opens, so the row is brought into view the first time the list has one. The list's end
+// fades (admin-experience.css), so a row there is not in view, and it starts with a whole row.
 document.addEventListener('DOMContentLoaded', () => {
   const list = document.getElementById('nav-sidebar-apps');
   const row = list?.querySelector('a[aria-current="page"]');
@@ -234,12 +235,44 @@ document.addEventListener('DOMContentLoaded', () => {
   const watch = new ResizeObserver(() => {
     if (!list.clientHeight) return;
     watch.disconnect();
-    const above = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    if (above < 0 || above + row.offsetHeight > list.clientHeight) {
-      list.scrollTop += above - (list.clientHeight - row.offsetHeight) / 2;
-    }
+    const {top} = list.getBoundingClientRect();
+    const from = (part) => part.getBoundingClientRect().top - top;
+    if (from(row) + row.offsetHeight <= list.clientHeight - 32) return;
+    list.scrollTop += from(row) - (list.clientHeight - row.offsetHeight) / 2;
+    const first = [...list.querySelectorAll('h2, li')].find((part) => from(part) + part.offsetHeight > 0);
+    list.scrollTop += from(first);
   });
   watch.observe(list);
+});
+
+// Unfold closes the menu whenever the page changes size, not only when the window does. Where a
+// scroll bar takes room (Windows), opening the drawer hides the bar, the page grows by its width,
+// and the menu closed in the moment it opened; a list that grew behind it closed it too. Unfold also
+// takes a window of exactly 1280px for a narrow one. Here the menu follows the one breakpoint the
+// styles have, and only when the window crosses it.
+document.addEventListener('alpine:init', () => {
+  const unfoldTheme = window.theme;
+  if (!unfoldTheme) return;
+  const wide = matchMedia('(min-width:1280px)');
+  const standsOpen = () => wide.matches && localStorage.getItem('sidebarOpen') !== '0';
+  window.theme = (...given) => {
+    const shell = unfoldTheme(...given);
+    const unfoldInit = shell.init;
+    delete shell.themeBindings['x-resize.window'];
+    return Object.assign(shell, {
+      sidebarOpen: standsOpen(),
+      sidebarToggle() {
+        this.sidebarOpen = !this.sidebarOpen;
+        if (wide.matches) localStorage.setItem('sidebarOpen', this.sidebarOpen ? '1' : '0');
+      },
+      init() {
+        unfoldInit.call(this);
+        wide.addEventListener('change', () => {
+          this.sidebarOpen = standsOpen();
+        });
+      },
+    });
+  };
 });
 
 // Below 1280px the sidebar is a drawer over the page (templates/admin/nav_sidebar.html). While it is
@@ -259,6 +292,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Alpine shows the drawer a moment after this runs, and a hidden button takes no focus.
     const focus = (tries) => {
       if (held !== hold) return;
+      // Somebody quicker than the drawer keeps the place they went to in it.
+      if (hold && document.getElementById('nav-sidebar').contains(document.activeElement)) return;
       const target = document.querySelector(hold ? '.panel-drawer-close' : '.panel-menu-toggle');
       if (visible(target)) target.focus({preventScroll: true});
       else if (tries) requestAnimationFrame(() => focus(tries - 1));
@@ -277,6 +312,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('.panel-drawer-close')?.click();
   }, true);
 })();
+
+// The small menus of the panel close on a press outside them. Escape does the same, also while the
+// focus is still on the button that opened one. A box that uses Escape itself has prevented it.
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !event.defaultPrevented) document.body.click();
+});
 
 // A link to a form that waits closed opens it. Newer browsers do this on their own.
 const openLinkedPart = () => {
@@ -389,21 +430,16 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const attr of [
       'data-orders-live-expiry',
       'data-orders-live-tabs',
-      'data-orders-live-meta',
       'data-orders-live-results',
       'data-orders-live-pagination',
     ]) {
       const current = document.querySelector(`[${attr}]`);
       const fresh = doc.querySelector(`[${attr}]`);
-      if (current && fresh) {
-        // A notice that was opened stays open.
-        if (current.querySelector('details[open]')) fresh.querySelector('details')?.setAttribute('open', '');
-        current.replaceWith(fresh);
-      }
+      if (current && fresh) current.replaceWith(fresh);
     }
     labelResultTables(document);
     showOpenTab();
-    found.textContent = document.querySelector('.list-count, .order-queue-empty > p')?.textContent.trim() || '';
+    found.textContent = document.querySelector('.list-count, .order-queue-empty > :first-child')?.textContent.trim() || '';
   };
 
   const fetchAndSwap = async (targetUrl, { pushHistory = false } = {}) => {
@@ -504,6 +540,35 @@ document.addEventListener('DOMContentLoaded', () => {
       link.setAttribute('aria-label', link.title);
       icon.setAttribute('aria-hidden', 'true');
     }
+  }
+});
+
+// Unfold's menu beside a related record (a product's category) opens from a <div> no key reached.
+// Its name is what the menu holds; the menu itself is drawn at the end of the page.
+document.addEventListener('DOMContentLoaded', () => {
+  for (const opener of document.querySelectorAll('[x-ref^="relatedWidgetWrapper"]')) {
+    const links = opener.nextElementSibling?.content?.querySelectorAll('a') || [];
+    const menu = () =>
+      document.getElementById(opener.getAttribute('x-ref').replace('relatedWidgetWrapper', 'related-widget-wrapper-'));
+    // Alpine shows the menu a moment after the press, and a hidden link takes no focus.
+    const enter = (tries) => {
+      const first = menu()?.querySelector('a[href]');
+      if (first?.checkVisibility()) first.focus();
+      else if (tries) requestAnimationFrame(() => enter(tries - 1));
+    };
+    opener.tabIndex = 0;
+    opener.setAttribute('role', 'button');
+    opener.title = [...links].map((link) => link.title).join(document.dir === 'rtl' ? '، ' : ', ');
+    opener.setAttribute('aria-label', opener.title);
+    opener.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      opener.click();
+      enter(20);
+    });
+    addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu()?.contains(document.activeElement)) opener.focus();
+    }, true);
   }
 });
 

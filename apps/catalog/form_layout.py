@@ -17,7 +17,9 @@ from typing import Any
 from django.utils.text import Truncator
 from django.utils.translation import gettext
 
-from apps.catalog.models import Plan
+from apps.catalog import supplier_watch
+from apps.catalog.admin_lists import unsupplied
+from apps.catalog.models import Plan, SupplierItem, SupplierSnapshot
 from apps.core.formatting import (
     panel_jalali,
     panel_join,
@@ -161,17 +163,37 @@ def fold(fieldset: Any) -> Fold:
     )
 
 
+def offer_in_use(plan: Plan) -> tuple[SupplierItem | None, int | None]:
+    """The offer a plan is supplied from, and its cost where it can be counted in toman."""
+    from apps.catalog import supplier_watch_admin
+
+    link = getattr(getattr(plan, "watch_state", None), "current_link", None)
+    if link is None:
+        return None, None
+    rate = supplier_watch.usdt_rate_of(supplier_watch_admin.watch_settings_from_obj(plan))
+    return link.supplier_item, supplier_watch.offer_cost(link.supplier_item, rate)
+
+
+def cost_source(plan: Plan) -> SupplierSnapshot | None:
+    """The supplier whose price is the cost of a plan. None where the operator types the cost: no
+    supplier is in use, or its price cannot be counted in toman for want of a rate."""
+    offer, cost = offer_in_use(plan)
+    return offer.supplier if offer is not None and cost is not None else None
+
+
 def plan_facts(plan: Plan) -> list[str]:
     """The line beside a plan's name: what it sells for and whether it can be bought."""
     facts = [panel_toman(plan.effective_price)]
     if not plan.is_available:
         facts.append(gettext("فروش متوقف است"))
-    elif plan.stock_quantity is None:
-        facts.append(gettext("موجودی نامحدود"))
     elif plan.stock_quantity == 0:
         facts.append(gettext("موجودی تمام شده است"))
+    elif stopped := unsupplied(plan):
+        facts.append(stopped[1])
+    elif plan.stock_left is None:
+        facts.append(gettext("موجودی نامحدود"))
     else:
         facts.append(
-            gettext("%(available)s تا مانده") % {"available": to_panel_digits(plan.stock_quantity)}
+            gettext("%(available)s تا مانده") % {"available": to_panel_digits(plan.stock_left)}
         )
     return facts

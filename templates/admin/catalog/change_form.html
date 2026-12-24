@@ -14,7 +14,7 @@ before it.
 {% block nav-global-side %}{% endblock %}
 {% block field_sets %}
   {% if has_change_permission %}{{ adminform.form.form_mark|default_if_none:"" }}{% endif %}{# apps/core/form_snapshot.py #}
-  {% if original and not has_change_permission %}<p class="form-viewing">{% translate "این حساب فقط اجازه‌ی دیدن دارد." %}</p>{% endif %}
+  {% if original and not has_change_permission %}<p class="form-viewing">{% translate "شما فقط اجازه‌ی مشاهده‌ی این صفحه را دارید." %}</p>{% endif %}
   {% for block in form_blocks %}
     {% if block.fieldset %}
       {% include "admin/catalog/_fieldset.html" with fieldset=block.fieldset anchor=block.anchor title_id=block.title_id %}

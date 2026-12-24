@@ -1,0 +1,2 @@
+{% comment %}What has changed at the suppliers since the customer ordered, before their money is taken or the product is bought.{% endcomment %}
+{% if moved %}<div class="order-moved">{% for note in moved %}<div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{{ note }}</p></div>{% endfor %}</div>{% endif %}

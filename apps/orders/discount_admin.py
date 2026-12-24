@@ -12,7 +12,7 @@ from django.db import models
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import render
-from django.urls import path
+from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext
@@ -20,6 +20,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import TabularInline
 
 from apps.catalog.admin_form import CalmFormMixin
+from apps.catalog.delete_page import DeletePageMixin, Instead
 from apps.catalog.models import Product
 from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import MissingRecordMixin
@@ -63,15 +64,16 @@ class DiscountForm(KeepsNewerValues):
             "code": _("۴ تا ۸ حرف لاتین یا رقم."),
             "value": _("تخفیف درصدی به درصد، تخفیف ثابت به تومان."),
             "max_uses": _(
-                "خالی = نامحدود. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت لغو شود، یا همه‌ی"
-                " محصولات مشمول تخفیفش پیش از تحویل لغو شوند، آن استفاده آزاد می‌شود."
+                "اگر خالی بماند، نامحدود است. هر سفارش یک استفاده حساب می‌شود. اگر سفارش پیش از پرداخت"
+                " لغو شود، یا همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شود، آن استفاده آزاد می‌شود."
             ),
-            "per_user_limit": _("خالی = نامحدود"),
+            "per_user_limit": _("اگر خالی بماند، نامحدود است."),
             "min_order_amount": _(
-                "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. خالی = بدون حداقل"
+                "جمع کل سفارش پیش از این کد، حتی اگر کد فقط شامل بعضی محصولات باشد. اگر خالی بماند،"
+                " حداقل ندارد."
             ),
-            "valid_from": _("خالی = از همین حالا"),
-            "valid_until": _("خالی = بدون پایان"),
+            "valid_from": _("اگر خالی بماند، از همین حالا شروع می‌شود."),
+            "valid_until": _("اگر خالی بماند، پایان ندارد."),
             "is_active": _(
                 "برای از کار انداختن کد، آن را غیرفعال کنید. کدی که در سفارشی به کار رفته پاک"
                 " نمی‌شود، چون سفارش به آن وابسته است."
@@ -151,7 +153,14 @@ class DiscountForm(KeepsNewerValues):
             # Only a date typed now. A code that ended last month stays open to every other edit.
             self.add_error("valid_until", forms.ValidationError(_("این تاریخ گذشته است."), "past"))
         if cleaned.get("scope") == DiscountCode.Scope.SELECTED and not cleaned.get("products"):
-            self.add_error("products", _("دست‌کم یک محصول انتخاب کنید."))
+            # A product marked in the first list is not in the code yet; the button puts it there.
+            self.add_error(
+                "products",
+                _(
+                    "محصول را در فهرست «محصولات قابل انتخاب» انتخاب کنید و «افزودن محصولات"
+                    " انتخاب‌شده» را بزنید."
+                ),
+            )
         return cleaned
 
 
@@ -188,9 +197,11 @@ class RedemptionInline(TabularInline):
         return panel_jalali(obj.released_at) if obj.released_at else "—"
 
 
-class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
+class DiscountAdmin(DeletePageMixin, MissingRecordMixin, ListPageMixin, CalmFormMixin):
     form = DiscountForm
+    delete_confirmation_template = "admin/catalog/delete_confirmation.html"
     change_form_template = "admin/orders/discountcode/change_form.html"
+    change_form_after_template = "admin/orders/discountcode/_effect.html"
     list_display = ("code", "discount_value", "state", "uses", "period")
     search_fields = ("code",)
     search_help_text = _("کد")
@@ -295,7 +306,8 @@ class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
 
     @admin.display(description=_("تخفیف"))
     def discount_value(self, obj: DiscountCode) -> str:
-        return reduction(obj)
+        scope = obj.get_scope_display()
+        return gettext("%(amount)s، %(scope)s") % {"amount": reduction(obj), "scope": scope}
 
     @admin.display(description=_("وضعیت"), ordering="is_active")
     def state(self, obj: DiscountCode) -> str:
@@ -339,6 +351,18 @@ class DiscountAdmin(MissingRecordMixin, ListPageMixin, CalmFormMixin):
                 .order_by("pk")
             )
         super().save_model(request, obj, form, change)
+
+    def delete_losses(self, request: HttpRequest, obj: DiscountCode) -> list[str]:
+        return [gettext("مشتری دیگر نمی‌تواند این کد را وارد کند.")]
+
+    def delete_instead(self, request: HttpRequest, obj: DiscountCode) -> Instead | None:
+        if not obj.is_active:
+            return None
+        return Instead(
+            gettext("اگر فقط می‌خواهید فعلاً کار نکند، «فعال» را در صفحه‌ی کد خاموش کنید."),
+            reverse("admin:orders_discountcode_change", args=[obj.pk]) + "#id_is_active",
+            gettext("مشاهده‌ی صفحه‌ی کد"),
+        )
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         # A code an order used stays with that order's record; one never used can go.

@@ -6,6 +6,7 @@
 first, then each product with the customer's details and delivery, then the money, then what happened.
 Every control is a link or a small form of its own.{% endcomment %}
 {% block footer %}{% endblock %}
+{% block way_back %}{% endblock %}
 {% block content %}
 <div class="order-page">
   <nav class="order-page__ways" aria-label="{% translate 'رفتن به سفارش‌های دیگر' %}">
@@ -17,6 +18,8 @@ Every control is a link or a small form of its own.{% endcomment %}
     {% if panel.line %}<p class="order-now__state">{% include "admin/orders/_state.html" with line=panel.line only %}{% if panel.line.deadline %}<span>{% translate "مهلت" %}: {{ panel.line.deadline|panel_moment }}</span>{% endif %}</p>{% endif %}
     <h2 id="order-now-title">{{ panel.title }}</h2>
     <p class="order-now__text">{{ panel.text }}</p>
+    {% include "admin/orders/_moved.html" %}
+    {% if claim %}<dl class="order-facts order-now__claim">{% include "admin/orders/_claim.html" %}</dl>{% endif %}
     {% if panel.actions or panel.done and next_order %}<div class="order-actions">
       {% for action in panel.actions %}{% include "admin/orders/_action.html" %}{% endfor %}
       {% if panel.done and next_order %}<a class="order-input-action order-input-primary" href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
@@ -29,21 +32,21 @@ Every control is a link or a small form of its own.{% endcomment %}
     </dl>
   </section>
 
-  {% if sections %}<section class="order-section" aria-labelledby="order-products-title">
+  {% if sections %}<section class="panel-section" aria-labelledby="order-products-title">
     <h2 id="order-products-title">{% translate "محصولات سفارش" %}</h2>
-    {% for section in sections %}{% include "admin/orders/_product.html" with many=sections.1 %}{% endfor %}
-  </section>{% elif plain_lines %}<section class="order-section" aria-labelledby="order-products-title">
+    <div class="panel-box panel-box--rows">{% for section in sections %}{% include "admin/orders/_product.html" with many=sections.1 %}{% endfor %}</div>
+  </section>{% elif plain_lines %}<section class="panel-section" aria-labelledby="order-products-title">
     <h2 id="order-products-title">{% translate "محصولات سفارش" %}</h2>
-    {% for line in plain_lines %}<div class="order-product">
+    <div class="panel-box panel-box--rows">{% for line in plain_lines %}<div class="order-product">
       <header><h3>{% if plain_lines.1 %}<span>{% translate "محصول" %} {{ item_numbers|item_place:line.item.pk|panel_digits }}</span>{% endif %}<bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}</p></header>
-    </div>{% endfor %}
+    </div>{% endfor %}</div>
   </section>{% endif %}
 
   {% include "admin/orders/_money.html" %}
 
-  <section class="order-section order-history-rows" aria-labelledby="order-history-title">
+  <section class="panel-section order-history-rows" aria-labelledby="order-history-title">
     <h2 id="order-history-title">{% translate "تاریخچه‌ی سفارش" %}</h2>
-    {{ order_timeline }}
+    <div class="panel-box panel-box--rows">{{ order_timeline }}</div>
   </section>
 
   {% include "admin/orders/_records.html" %}

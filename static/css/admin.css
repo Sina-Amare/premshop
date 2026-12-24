@@ -151,12 +151,15 @@ input[type="url"],
 
 /* The transfer widget's boxes run right to left (available on the right), so «add»
    points left; below 48rem they stack, and the two arrows point down and up. Unfold's
-   glyphs are for the other direction, and its own rule is one class shallower. */
-html[dir="rtl"] .selector-add:after { content: "arrow_back"; }
-html[dir="rtl"] .selector-remove:after { content: "arrow_forward"; }
+   glyphs are for the other direction, and its own rule is one class shallower. The empty
+   text keeps the glyph's name out of the button's. */
+html[dir] .selector-add:after { content: "arrow_forward" / ""; }
+html[dir] .selector-remove:after { content: "arrow_back" / ""; }
+html[dir="rtl"] .selector-add:after { content: "arrow_back" / ""; }
+html[dir="rtl"] .selector-remove:after { content: "arrow_forward" / ""; }
 @media (max-width: 47.99rem) {
-  html[dir] .selector-add:after { content: "arrow_downward"; }
-  html[dir] .selector-remove:after { content: "arrow_upward"; }
+  html[dir] .selector-add:after { content: "arrow_downward" / ""; }
+  html[dir] .selector-remove:after { content: "arrow_upward" / ""; }
 }
 
 /* Unfold's resize handle sits at right: -3px, the outer edge of a sidebar docked right. */
@@ -359,6 +362,31 @@ html[dir="rtl"] .selector-remove:after { content: "arrow_forward"; }
   padding-inline-end: 1rem;
 }
 
+/* A list, or a history, with nothing in it. */
+.list-empty {
+  padding: 40px 24px;
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+  background: var(--panel-surface);
+  text-align: start;
+}
+.list-empty h2 {
+  margin: 0;
+  color: var(--panel-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.list-empty p {
+  max-inline-size: 42rem;
+  margin: 4px 0 0;
+  color: var(--panel-text);
+  line-height: 1.9;
+}
+.list-empty p:has(> a) {
+  margin-block-start: 16px;
+}
+
 /* --- Tables on a phone ---------------------------------------------------- */
 /* A table can be wider than the screen, and nothing said so. The
    far edge fades while there is more to scroll to and stops fading at the
@@ -453,21 +481,12 @@ html[dir="rtl"] .selector-remove:after { content: "arrow_forward"; }
   outline-offset: 2px;
 }
 
-/* A field Tab scrolls into view must clear what is pinned over the page: the
-   save row, sticky from 1024px, and the bulk-action bar a ticked row opens on
-   a phone. Both covered the focused field whole. */
+/* A field Tab scrolls into view must clear the save row, sticky from 1024px,
+   which covered the focused field whole. */
 @media (min-width: 64rem) {
   html {
     scroll-padding-block-end: 5rem;
   }
-}
-html:has(input.action-select:checked) {
-  scroll-padding-block-end: 8rem;
-}
-/* With the page scrolled to its end there was no room left to lift the last
-   rows above the bar. */
-html:has(input.action-select:checked) body {
-  padding-block-end: 8rem;
 }
 
 /* The header's menu button, the sign-in page's theme button and the drawer's
@@ -502,14 +521,6 @@ html:has(input.action-select:checked) body {
 }
 .panel-user-toggle {
   inline-size: calc(100% + 3rem);
-}
-
-/* The sign-in page's theme menu is anchored to its trigger's right edge, which
-   in RTL is the far side: the trigger sits at the left of the screen and the
-   menu opened off it (x = -118px, and a sideways scrollbar). It opens inward. */
-[dir="rtl"] .panel-theme-menu {
-  right: auto;
-  left: -0.5rem;
 }
 
 /* A screen reader reads an icon's ligature as a word: «check_small» on every
@@ -612,5 +623,3 @@ html .timezonewarning::before {
     margin-block-end: 0.5rem;
   }
 }
-
-img.object-cover[src*="/media/products/"]{object-fit:contain}

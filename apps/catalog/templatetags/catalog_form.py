@@ -8,8 +8,12 @@ from typing import Any
 
 from django import template
 from django.http import HttpRequest
+from django.utils.html import format_html
+from django.utils.translation import gettext
 
 from apps.catalog import form_layout
+from apps.catalog.admin_guide import manage_supply_url
+from apps.catalog.admin_lists import unsupplied
 from apps.catalog.models import Plan, ProductQuestion, ProductSection
 from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
@@ -29,7 +33,16 @@ def readonly_value(field: Any) -> str:
     Django prints «1450000» there, seven digits with nothing between them, and a Gregorian
     date. Empty for every other value, which the template then shows as it is.
     """
-    value = getattr(field.form.instance, str(field.field["name"]), None)
+    return _written(getattr(field.form.instance, str(field.field["name"]), None))
+
+
+@register.filter
+def kept_value(field: Any) -> str:
+    """The same for a box of a form that is disabled for this row (_field.html)."""
+    return _written(getattr(field.field.form.instance, field.field.name, None))
+
+
+def _written(value: Any) -> str:
     if isinstance(value, Decimal):
         return panel_toman(value, with_unit=False)
     if isinstance(value, int) and not isinstance(value, bool):
@@ -44,6 +57,37 @@ def readonly_value(field: Any) -> str:
 @register.simple_tag
 def plan_facts(plan: Plan) -> list[str]:
     return form_layout.plan_facts(plan)
+
+
+@register.simple_tag(takes_context=True)
+def supply_note(context: Any, field: Any) -> str:
+    """What a plan's supplier says of a box on its form: whose price the cost is, and how many the
+    supplier has beside the operator's own count. Its name is the owner's alone (ADR-0014)."""
+    box = field.field
+    plan = box.form.instance
+    if not isinstance(plan, Plan):
+        return ""
+    if box.name == "stock_quantity" and plan.supplier_stock is not None:
+        if stopped := unsupplied(plan):
+            return stopped[1]
+        return gettext("موجودی تأمین‌کننده: %(count)s عدد") % {
+            "count": to_panel_digits(plan.supplier_stock)
+        }
+    if box.name != "cost_price" or not box.field.disabled:
+        return ""
+    source = form_layout.cost_source(plan)
+    request = context.get("request")
+    if source is None or not isinstance(request, HttpRequest) or not request.user.is_superuser:
+        return gettext("با تغییر قیمت تأمین‌کننده، خودش به‌روز می‌شود.")
+    anchor = "" if context.get("original") == plan else "plans-group"
+    return format_html(
+        gettext("با تغییر قیمت {supplier}، خودش به‌روز می‌شود."),
+        supplier=format_html(
+            '<a href="{}"><bdi>{}</bdi></a>',
+            manage_supply_url(plan, page_address(request, anchor=anchor)),
+            source.label,
+        ),
+    )
 
 
 @register.filter

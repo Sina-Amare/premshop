@@ -97,10 +97,12 @@
 
   // Numbers Django and Unfold write with Latin digits, on load and again on
   // every tick or added row: the selection count, the number on an unsaved
-  // inline row, a search's count of results, the palette's count of matches,
-  // and a long list's page numbers, whose links keep the Latin number Django reads.
+  // inline row, a search's count of results, the palette's count of matches, how many
+  // choices a picker's search hides, and a long list's page numbers, whose links keep
+  // the Latin number Django reads.
   const LATIN_NUMBERS =
-    ".action-counter, .stacked-counter, h1 .text-subtle, [data-page-number], #command-results-note";
+    ".action-counter, .stacked-counter, h1 .text-subtle, [data-page-number], #command-results-note," +
+    " .list-footer-display";
   const persianNumbers = () => {
     if (!persianPanel()) return;
     document.querySelectorAll(LATIN_NUMBERS).forEach((element) => {

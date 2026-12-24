@@ -4,40 +4,27 @@ The question the «کپی بخش‌ها از محصول دیگر» action asks b
 (ProductAdmin.copy_sections). It posts back to the product list with the same
 action and selection, as Django's own delete confirmation does.
 {% endcomment %}
-{% load i18n l10n unfold %}
-
+{% load i18n l10n static unfold %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-catalog.css' %}">
+{% endblock %}
 {% block bodyclass %}{{ block.super }} app-{{ opts.app_label }} model-{{ opts.model_name }}{% endblock %}
-
 {% block content %}
-    <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
-        <form method="post" class="p-4">
-            {% csrf_token %}
-
-            <p class="font-semibold mb-2 text-font-important-light dark:text-font-important-dark">
-                {% translate "بخش‌های محصولی که انتخاب می‌کنید به انتهای محتوای این محصولات اضافه می‌شود. «پیش از خرید» فقط به محصولی اضافه می‌شود که آن را ندارد:" %}
-            </p>
-
-            <ul class="leading-relaxed mb-4">
-                {% for target in targets %}
-                    <li><bdi>{{ target }}</bdi></li>
-                {% endfor %}
-            </ul>
-
-            {% if form.fields.source.queryset.exists %}
-                {% include "unfold/helpers/field.html" with field=form.source %}
-            {% else %}
-                <p class="mb-4">{% translate "هیچ محصول دیگری بخش محتوا ندارد." %}</p>
-            {% endif %}
-
-            {% for target in targets %}
-                <input type="hidden" name="_selected_action" value="{{ target.pk|unlocalize }}">
-            {% endfor %}
-            <input type="hidden" name="action" value="copy_sections">
-
-            {% if form.fields.source.queryset.exists %}
-                {% translate "کپی بخش‌ها" as label %}
-                {% component "unfold/components/button.html" with submit=1 variant="primary" %}{{ label }}{% endcomponent %}
-            {% endif %}
-        </form>
-    </div>
+{% with can_copy=form.fields.source.queryset.exists %}
+<section class="delete-page" aria-labelledby="copy-title">
+  <h2 id="copy-title">{% translate "بخش‌ها از کدام محصول کپی شود؟" %}</h2>
+  <p>{% translate "بخش‌های محصولی که انتخاب می‌کنید به انتهای محتوای این محصولات اضافه می‌شود. «پیش از خرید» فقط به محصولی اضافه می‌شود که آن را ندارد:" %}</p>
+  <ul class="delete-page__list">{% for target in targets %}<li><bdi>{{ target }}</bdi></li>{% endfor %}</ul>
+  <form method="post">
+    {% csrf_token %}
+    {% if can_copy %}{% include "unfold/helpers/field.html" with field=form.source %}{% else %}<p>{% translate "هیچ محصول دیگری بخش محتوا ندارد." %}</p>{% endif %}
+    {% for target in targets %}<input type="hidden" name="_selected_action" value="{{ target.pk|unlocalize }}">{% endfor %}
+    <input type="hidden" name="action" value="copy_sections">
+    <p class="delete-page__actions">
+      {% if can_copy %}<button type="submit" class="order-input-action order-input-primary">{% translate "کپی بخش‌ها" %}</button>{% endif %}
+      <a class="order-input-action" href="{{ request.get_full_path }}">{% if can_copy %}{% translate "انصراف" %}{% else %}{% translate "بازگشت به فهرست" %}{% endif %}</a>
+    </p>
+  </form>
+</section>
+{% endwith %}
 {% endblock %}

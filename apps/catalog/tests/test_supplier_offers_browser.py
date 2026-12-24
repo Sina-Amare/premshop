@@ -5,10 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from decimal import Decimal
+from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from django.contrib.sessions.models import Session
+from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -26,6 +28,8 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
+from apps.catalog.tests.test_supplier_worker import _configure_primary
+from apps.core import workers
 from apps.core.tests.test_accessibility_browser import RUN_AXE, add_axe
 from apps.core.tests.test_panel_session import browser_cookies
 
@@ -170,7 +174,7 @@ def test_linking_keeps_the_place_and_leads_to_the_product_and_back(open_panel: O
     page.wait_for_url(f"**{here}#offer-{offer.pk}")
     expect(row(page, offer)).to_be_in_viewport()
     expect(row(page, offer).locator(".offer__linked")).to_contain_text("ChatGPT Plus")
-    expect(page.locator("#supplier-q")).to_have_value("chatgpt")
+    expect(page.locator("#searchbar")).to_have_value("chatgpt")
 
 
 def test_the_way_back_finds_the_place_of_a_row_that_left_the_list(open_panel: OpenPanel) -> None:
@@ -280,6 +284,8 @@ def test_a_plan_is_found_by_typing_in_the_panel(open_panel: OpenPanel) -> None:
 def test_links_are_confirmed_reordered_and_removed_in_the_panel(open_panel: OpenPanel) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     first, second = _offers(2)
+    # It is activated on the customer's own account, and the plan asks the customer for nothing.
+    SupplierItem.objects.filter(pk=second.pk).update(purchase_requirements={"customer_email": True})
     supplier_watch.add_plan_link(plan.pk, first.pk)
     page = open_panel(offers_url())
     stay_here(page)
@@ -288,12 +294,13 @@ def test_links_are_confirmed_reordered_and_removed_in_the_panel(open_panel: Open
 
     card = panel_of(page, second).locator(".link-card")
     expect(card).to_contain_text("تأمین‌کننده‌ی جایگزین پلن")
-    # The comparison to confirm is already open beside the button that confirms it.
-    expect(card.locator("table")).to_be_visible()
-    card.get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
-    expect(panel_of(page, second).locator(".offer-panel__notice")).to_be_visible()
-    expect(row(page, second).locator(".offer__linked")).to_contain_text("آماده")
+    # What differs is said beside the button that accepts it; the whole table is one press away.
+    expect(card.locator(".link-card__issues")).to_contain_text("روی اکانت مشتری فعال می‌شود")
     expect(card.locator("table")).to_be_hidden()
+    card.get_by_role("button", name="تأیید با همین تفاوت").click()
+    expect(panel_of(page, second).locator(".offer-panel__notice")).to_contain_text("تأیید شد")
+    expect(row(page, second).locator(".offer__linked")).to_contain_text("آماده")
+    expect(card.get_by_role("button", name="تأیید با همین تفاوت")).to_have_count(0)
 
     card.get_by_role("button", name="انتخاب به‌عنوان اصلی").click()
     expect(card).to_contain_text("تأمین‌کننده‌ی اصلی پلن")
@@ -324,7 +331,7 @@ def test_a_plan_in_hand_is_supplied_in_one_press_and_the_next_one_follows(
     bar = page.locator("#supply-plan-bar")
     expect(bar).to_contain_text("ChatGPT Plus")
     expect(bar).to_contain_text("بدون تأمین‌کننده")
-    expect(page.locator("#supplier-q")).to_have_value("ChatGPT Plus")
+    expect(page.locator("#searchbar")).to_have_value("ChatGPT Plus")
     margin = row(page, cheap).locator("[data-supplier-margin]")
     expect(margin).to_have_text(re.compile("۵۰۰,۰۰۰ تومان"))
     expect(margin).to_have_attribute("data-tone", "done")
@@ -361,17 +368,17 @@ def test_a_search_moves_everything_on_the_page_that_depends_on_it(open_panel: Op
     _offers(1, key="other", name="Claude Pro 1M")
     SupplierItem.objects.filter(supplier__key="other").update(section_key="claude")
     page = open_panel(offers_url())
-    sections = page.locator("#supplier-section option")
-    expect(sections).to_have_text(
-        [re.compile(r"\(۴\)"), re.compile(r"\(۳\)"), re.compile(r"\(۱\)")]
-    )
+    # Every offer, ChatGPT, Claude: the board counts what the filters leave.
+    sections = page.locator(".offer-sections__count")
+    expect(sections).to_have_text(["۴", "۳", "۱"])
     said = page.locator("[data-offer-announce]").element_handle()
-    page.locator("#supplier-q").fill("claude")
+    page.locator("#searchbar").fill("claude")
     expect(page.locator("article.offer")).to_have_count(1)
     # The same region says each new number; one that is replaced with its text is not read out.
     expect(page.locator("[data-offer-announce]")).to_have_text("۱ پیشنهاد پیدا شد")
     assert said.evaluate("(node) => node.isConnected"), "the region was replaced"
-    expect(sections).to_have_text([re.compile(r"\(۱\)"), re.compile(r"\(۱\)")])
+    # One section is left, so there is nothing to choose between.
+    expect(sections).to_have_count(0)
     # The rate and the refresh lead back to the list as it is filtered now.
     for field in page.locator("input[data-list-url]").all():
         expect(field).to_have_value(offers_url(q="claude"))
@@ -382,6 +389,46 @@ def test_a_search_moves_everything_on_the_page_that_depends_on_it(open_panel: Op
     page.go_back()
     page.wait_for_url("**?q=claude")
     assert still_here(page)
+
+
+def test_a_suppliers_sections_open_in_place_and_are_found_open_again(
+    open_panel: OpenPanel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_offers_admin, "PAGE_SIZE", 3)
+    monkeypatch.setattr(supplier_offers_admin, "OPEN_AT_ONCE", 3)
+    offers = _offers(6)
+    SupplierItem.objects.filter(pk__in=[offer.pk for offer in offers[3:]]).update(
+        section_key="claude"
+    )
+    own_page = reverse("admin:catalog_product_supplier_detail", args=[offers[0].supplier.key])
+    page = open_panel(own_page)
+    stay_here(page)
+    first, second = page.locator("details.offer-group").all()
+    expect(first).to_have_attribute("open", "")
+    expect(page.locator("article.offer")).to_have_count(3)
+
+    # The closed one says what it holds, brings its rows when it is opened, and is remembered.
+    line = second.locator("summary")
+    expect(line).to_contain_text("Claude")
+    expect(line).to_contain_text("۳ پیشنهاد")
+    line.press("Enter")
+    expect(second.locator("article.offer")).to_have_count(3)
+    assert still_here(page)
+    page.wait_for_function("location.search.includes('open=chatgpt&open=claude')")
+
+    # A row that came later opens like the others, and leads back to its own open section.
+    offer = offers[4]
+    row(page, offer).locator(".offer__connect").click()
+    expect(panel_of(page, offer)).to_be_visible()
+
+    line.press("Enter")
+    first.locator("summary").press("Enter")
+    page.wait_for_function("location.search === '?open='")
+    page.reload()
+    expect(page.locator("details.offer-group[open]")).to_have_count(0)
+    page.get_by_role("link", name="باز کردن همه‌ی بخش‌ها").click()
+    expect(page.locator("details.offer-group[open]")).to_have_count(2)
+    expect(page.locator("article.offer:visible")).to_have_count(6)
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -414,17 +461,59 @@ def test_the_browsers_back_lands_on_the_offer_that_was_left(
     assert abs(top_found - top_left) <= 2
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_offers_are_compared_by_filters_in_view_and_by_ticking_them(
+    open_panel: OpenPanel, width: int
+) -> None:
+    first, second, _third = _offers(3)
+    [yearly] = _offers(key="other", name="ChatGPT Plus 1 year")
+    SupplierItem.objects.filter(pk=yearly.pk).update(section_key="claude", duration_days=365)
+    page = open_panel(offers_url(), width=width)
+    stay_here(page)
+    length = page.locator("#supplier-length")
+    if width < 768:
+        expect(length).to_be_hidden()
+        page.locator(".offer-more > summary").click()
+    length.select_option("year")
+    expect(page.locator("article.offer")).to_have_count(1)
+    assert address(page) == offers_url(length="year")
+    page.locator(".offer-chips a, .offer-chip").first.click()
+    expect(page.locator("article.offer")).to_have_count(4)
+    expect(length).to_have_value("all")
+
+    # «همه» is one list, whose rows can be ticked and put beside each other.
+    if width < 768:
+        page.locator("[data-offer-show]").click()
+    page.locator('[data-offer-section="all"]').click()
+    page.wait_for_url("**section=all**")
+    compare = page.locator("#offer-pick button")
+    expect(compare).to_be_hidden()
+    for item in (yearly, first):
+        row(page, item).locator(".offer__pick").click()
+    expect(compare).to_be_in_viewport()
+    assert page.evaluate(OVERFLOW) <= 1
+    compare.click()
+    expect(page.locator("article.offer")).to_have_count(2)
+    expect(row(page, second)).to_have_count(0)
+    # Going to an offer and back keeps them.
+    picked = page.url
+    row(page, first).locator(".offer__name a").click()
+    page.reload()
+    assert page.url == picked
+    expect(page.locator("article.offer")).to_have_count(2)
+
+
 def test_the_word_all_is_searched_like_any_other(open_panel: OpenPanel) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     _offers(3)
     [found] = _offers(key="other", name="Adobe All Apps")
     page = open_panel(offers_url())
-    page.locator("#supplier-q").fill("all")
+    page.locator("#searchbar").fill("all")
     expect(page.locator("article.offer")).to_have_count(1)
     expect(row(page, found)).to_be_visible()
     assert address(page) == offers_url(q="all")
     page.goto(page.url.split("/admin/")[0] + offers_url(plan=plan.pk))
-    page.locator("#supplier-q").fill("all")
+    page.locator("#searchbar").fill("all")
     expect(page.locator("article.offer")).to_have_count(1)
     assert parse_qs(urlsplit(page.url).query) == {"plan": [str(plan.pk)], "q": ["all"]}
 
@@ -440,7 +529,9 @@ def test_on_a_phone_every_answer_and_the_next_step_are_on_the_screen(
 ) -> None:
     [plan] = _product("ChatGPT Plus", "chatgpt-plus")
     offers = _offers(6)
-    SupplierItem.objects.update(description="A long text. " * 120)
+    SupplierItem.objects.update(
+        description="A long text. " * 120, purchase_requirements={"customer_email": True}
+    )
     page = open_panel(offers_url(), width=390, height=844)
     offer = offers[2]
     row(page, offer).locator(".offer__connect").click()
@@ -455,7 +546,7 @@ def test_on_a_phone_every_answer_and_the_next_step_are_on_the_screen(
     assert _inside(page, notice) and _inside(page, ways)
     expect(ways.get_by_role("link", name="جزئیات محصول")).to_be_visible()
 
-    panel_of(page, offer).get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
+    panel_of(page, offer).get_by_role("button", name="تأیید با همین تفاوت").click()
     expect(notice).to_contain_text("تأیید شد")
     assert _inside(page, notice) and _inside(page, ways), "after confirming"
 
@@ -595,16 +686,16 @@ def test_the_rate_goes_away_like_a_menu_and_keeps_what_was_typed(open_panel: Ope
     expect(summary).to_be_focused()
 
     summary.press("Enter")
-    page.locator("#supplier-q").focus()
+    page.locator("#searchbar").focus()
     expect(rate).to_be_hidden()
     summary.click()
-    page.locator(".offer-results__count").click()
+    page.locator(".supply-head__state").click()
     expect(rate).to_be_hidden()
 
     # The estimates in the list follow a rate that is being typed, so it stays in sight.
     summary.click()
     rate.fill("300000")
-    page.locator(".offer-results__count").click()
+    page.locator(".supply-head__state").click()
     expect(rate).to_be_visible()
     estimate = page.locator("[data-supplier-estimate]").first
     expect(estimate).to_have_text("۱,۵۰۰,۰۰۰ تومان")
@@ -655,6 +746,187 @@ def test_a_finished_refresh_never_takes_the_work_in_progress(
     fresh.click()
     page.wait_for_function("() => window.__here !== true")
     assert address(page) == offers_url(q="chatgpt")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("place", ["offers", "directory"])
+def test_the_head_keeps_its_height_while_a_refresh_waits_and_runs(
+    open_panel: OpenPanel, settings: Any, place: str, width: int
+) -> None:
+    """The progress stood beside the button, and what is under it moved down and up again."""
+    _configure_primary(settings)
+    jobs, status = SupplierRefreshJob.objects, SupplierRefreshJob.Status
+    for key in ("primary", "second"):
+        [offer] = _offers(key=key)
+        jobs.create(supplier=offer.supplier, token=f"job-{key}", batch_id="a" * 32)
+    here = offers_url() if place == "offers" else reverse("admin:catalog_product_supplier")
+    page = open_panel(here, width=width)
+    head, progress = page.locator(".supply-head"), page.locator("[data-supplier-job-banner]")
+    refresh_all = page.locator(".supply-refresh form").first
+    expect(progress).to_have_text("۲ فهرست در صف")
+    expect(refresh_all).to_be_hidden()
+    waiting = head.bounding_box()
+    jobs.filter(supplier__key="primary").update(status=status.SUCCEEDED)
+    jobs.filter(supplier__key="second").update(status=status.RUNNING)
+    expect(progress).to_have_text("در حال به‌روزرسانی · ۱ از ۲ انجام شد", timeout=15_000)
+    expect(page.locator("[data-supplier-progress]")).to_be_visible()
+    assert head.bounding_box() == waiting
+    jobs.all().delete()
+    page.goto(page.url)
+    expect(refresh_all).to_be_visible()
+    expect(progress).to_be_hidden()
+    assert head.bounding_box() == waiting
+
+
+@pytest.mark.parametrize("place", ["offers", "directory"])
+def test_the_result_of_a_refresh_is_read_out_and_told_once(
+    open_panel: OpenPanel, settings: Any, place: str
+) -> None:
+    """The page brings the new list by itself, so nobody pressed anything for what it says."""
+    _configure_primary(settings)
+    batch, status = "a" * 32, SupplierRefreshJob.Status
+    for key in ("primary", "second"):
+        [offer] = _offers(key=key)
+        SupplierRefreshJob.objects.create(
+            supplier=offer.supplier, token=f"job-{key}", batch_id=batch, status=status.RUNNING
+        )
+    here = offers_url() if place == "offers" else reverse("admin:catalog_product_supplier")
+    page = open_panel(f"{here}?batch={batch}")
+    expect(page.locator("[data-supplier-job-banner]")).to_have_text(
+        "در حال به‌روزرسانی · ۰ از ۲ انجام شد"
+    )
+    stay_here(page)
+    jobs = SupplierRefreshJob.objects
+    jobs.filter(supplier__key="primary").update(status=status.SUCCEEDED)
+    jobs.filter(supplier__key="second").update(status=status.FAILED)
+    page.wait_for_function("() => window.__here !== true", timeout=15_000)
+    told = page.locator("[role=status] > [data-panel-messages]")
+    expect(told).to_contain_text(
+        "به‌روزرسانی تمام شد. ۱ فهرست به‌روز شد و دریافت ۱ فهرست ناموفق بود."
+    )
+    expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
+    assert address(page) == here
+    page.reload()
+    expect(page.locator("[data-panel-messages]")).to_have_count(0)
+
+
+def _off_supply_page(open_panel: OpenPanel, settings: Any, place: str) -> Page:
+    """A supply page opened while the program that reads the lists is off. The test moves the
+    page's clock, so nobody waits for its next look at the refreshes."""
+    _configure_primary(settings)
+    cache.clear()
+    own_page = reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
+    directory = reverse("admin:catalog_product_supplier")
+    page = open_panel({"offers": offers_url(), "supplier": own_page, "directory": directory}[place])
+    page.clock.install()
+    page.reload()
+    stay_here(page)
+    return page
+
+
+def _next_look(page: Page) -> None:
+    with page.expect_response("**/suppliers/status/**"):
+        page.clock.run_for(10_500)
+
+
+@pytest.mark.parametrize(
+    "place,waits,moves",
+    [
+        ("offers", "۱ فهرست در صف", "در حال به‌روزرسانی · ۰ از ۱ انجام شد"),
+        ("directory", "۱ فهرست در صف", "در حال به‌روزرسانی · ۰ از ۱ انجام شد"),
+        # One supplier's page follows its own list, so there is nothing to count.
+        ("supplier", "", "در حال دریافت"),
+    ],
+)
+def test_the_notice_stands_in_place_of_the_progress_until_the_program_is_back(
+    open_panel: OpenPanel, settings: Any, place: str, waits: str, moves: str
+) -> None:
+    """«۰ از ۲۹ انجام شد» stood there for ever, and nothing said that nobody read the lists."""
+    [offer] = _offers(key="primary")
+    job = SupplierRefreshJob.objects.create(
+        supplier=offer.supplier, token="waits", batch_id="a" * 32  # noqa: S106
+    )
+    page = _off_supply_page(open_panel, settings, place)
+    notice = page.locator("[data-updates-off]")
+    progress = page.locator("[data-supplier-job-banner]")
+    # As the page was drawn, and as its next looks at the refresh leave it.
+    for _ in range(3):
+        expect(notice).to_be_visible()
+        expect(progress).to_be_visible(visible=bool(waits))
+        if waits:
+            expect(progress).to_have_text(waits)
+        _next_look(page)
+    workers.mark_seen(workers.SUPPLIERS)
+    SupplierRefreshJob.objects.filter(pk=job.pk).update(status=SupplierRefreshJob.Status.RUNNING)
+    _next_look(page)
+    expect(notice).to_be_hidden()
+    expect(progress).to_be_visible()
+    expect(progress).to_have_text(moves)
+    assert still_here(page)
+
+
+@pytest.mark.parametrize("place", ["offers", "supplier"])
+def test_a_refresh_asked_for_elsewhere_while_the_program_was_off_never_takes_what_is_typed(
+    open_panel: OpenPanel, settings: Any, place: str
+) -> None:
+    """Nothing was in the queue when the page opened, so it had neither a progress to show nor a
+    button for the new list: it loaded itself again over the rate being typed."""
+    [offer] = _offers(key="primary")
+    page = _off_supply_page(open_panel, settings, place)
+    page.locator(".supply-rate > summary").click()
+    rate = page.locator("#supplier-usdt-rate")
+    rate.fill("300000")
+    SupplierRefreshJob.objects.create(supplier=offer.supplier, token="later")  # noqa: S106
+    _next_look(page)
+    workers.mark_seen(workers.SUPPLIERS)
+    _next_look(page)
+    expect(page.locator("[data-supplier-job-banner]")).to_be_visible()
+    SupplierRefreshJob.objects.update(status=SupplierRefreshJob.Status.SUCCEEDED)
+    _next_look(page)
+    expect(page.locator("[data-supplier-show-fresh]")).to_be_visible()
+    assert still_here(page)
+    expect(rate).to_have_value("300000")
+
+
+@pytest.mark.parametrize("place", ["offers", "supplier", "directory"])
+def test_a_page_that_lost_the_status_says_why_it_offers_another_look(
+    open_panel: OpenPanel, settings: Any, place: str
+) -> None:
+    """With the program off and nothing in the queue «بررسی دوباره» stood alone."""
+    _offers(key="primary")
+    page = _off_supply_page(open_panel, settings, place)
+    progress = page.locator("[data-supplier-job-banner]")
+    again = page.locator("[data-supplier-poll-retry]")
+    lost = "**/suppliers/status/**"
+    page.route(lost, lambda route: route.fulfill(status=503))
+    for _ in range(3):
+        expect(progress).to_be_hidden()
+        _next_look(page)
+    expect(again).to_be_visible()
+    expect(progress).to_be_visible()
+    expect(progress).to_contain_text("به‌روزرسانی خودکار این صفحه متوقف شد.")
+    page.unroute(lost)
+    with page.expect_response(lost):
+        again.click()
+    expect(progress).to_be_hidden()
+    expect(again).to_be_hidden()
+
+
+def test_a_suppliers_page_waits_for_its_own_list_alone(
+    open_panel: OpenPanel, settings: Any
+) -> None:
+    """It loaded itself again once another supplier's refresh was over."""
+    _offers(key="primary")
+    [other] = _offers(key="other")
+    page = _off_supply_page(open_panel, settings, "supplier")
+    SupplierRefreshJob.objects.create(supplier=other.supplier, token="theirs")  # noqa: S106
+    _next_look(page)
+    workers.mark_seen(workers.SUPPLIERS)
+    _next_look(page)
+    expect(page.locator("[data-updates-off]")).to_be_hidden()
+    expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
+    page.clock.run_for(10_500)
+    assert still_here(page)
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -721,7 +993,7 @@ def test_a_failed_search_keeps_the_work_and_says_so(open_panel: OpenPanel, how: 
             route.abort() if how == "the connection drops" else route.fulfill(status=503)
         ),
     )
-    search, failure = page.locator("#supplier-q"), page.locator("[data-offer-list-failure]")
+    search, failure = page.locator("#searchbar"), page.locator("[data-offer-list-failure]")
     search.fill("spotify")
     expect(failure).to_have_attribute("role", "alert")
     expect(failure).to_contain_text("فهرست زیر تغییر نکرده است")
@@ -762,11 +1034,12 @@ def test_another_page_of_the_list_tried_again_keeps_the_way_back(
     expect(retry).to_be_focused()
     page.unroute(lists)
     retry.press("Enter")
-    expect(page.locator(".supplier-page-indicator")).to_contain_text("صفحه‌ی ۲")
+    here = page.locator('.list-pages [aria-current="page"]')
+    expect(here).to_have_text("۲")
     assert address(page) == offers_url(q="chatgpt", page=2)
 
     page.go_back()
-    expect(page.locator(".supplier-page-indicator")).to_contain_text("صفحه‌ی ۱")
+    expect(here).to_have_text("۱")
     assert address(page) == offers_url(q="chatgpt")
 
 
@@ -774,7 +1047,7 @@ def test_a_search_after_the_session_ended_leads_to_the_login_page(open_panel: Op
     _offers(2)
     page = open_panel(offers_url())
     Session.objects.all().delete()
-    page.locator("#supplier-q").fill("chatgpt")
+    page.locator("#searchbar").fill("chatgpt")
     page.wait_for_url(f"**{reverse('admin:login')}**")
     assert parse_qs(urlsplit(page.url).query)["next"] == [offers_url(q="chatgpt")]
 
@@ -852,7 +1125,7 @@ def test_every_step_works_as_an_ordinary_page_without_a_script(without_script: P
     page.reload()
 
     # Filtering is a form with a button, and its answer is an address.
-    page.locator("#supplier-q").fill("chatgpt")
+    page.locator("#searchbar").fill("chatgpt")
     page.locator("[data-offer-submit]").click()
     page.wait_for_url("**q=chatgpt**")
     page.locator(".offer-more > summary").click()
@@ -875,7 +1148,6 @@ def test_every_step_works_as_an_ordinary_page_without_a_script(without_script: P
     card = page.locator(".link-card")
     expect(card).to_have_count(1)
     expect(page.locator("body")).to_contain_text("تأمین‌کننده‌ی اصلی")
-    card.get_by_role("button", name="تأیید هم‌خوانی مشخصات").click()
     expect(card.locator(".panel-pill")).to_have_text("آماده")
 
     # Back to the list: the same filters, and the row says what was done.
@@ -950,6 +1222,8 @@ def test_the_hardest_offer_fits_every_width_and_passes_axe(
     small = page.locator(".offer-results").evaluate("""(root) =>
         [...root.querySelectorAll('a, button, summary, input')]
             .filter((node) => node.checkVisibility() && !node.closest('ul.offer__facts, h3, p'))
+            // A box is pressed through the label around it.
+            .map((node) => (node.type === 'checkbox' && node.closest('label')) || node)
             .filter((node) => node.getBoundingClientRect().height < 44)
             .map((node) => node.outerHTML.slice(0, 120))""")
     assert small == [], "controls under 44px"

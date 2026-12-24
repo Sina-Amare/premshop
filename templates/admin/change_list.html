@@ -14,7 +14,7 @@ count under the rows and in the breadcrumb.
   <div id="content-main">
     {% if cl.formset and cl.formset.errors %}{% include "unfold/helpers/messages/errornote.html" with errors=cl.formset.errors %}{{ cl.formset.non_form_errors }}{% endif %}
     {# The bulk actions bind to this class (static/admin/js/actions.js); without it nothing is counted. #}
-    <div class="module result-list-wrapper" id="changelist" x-data="{ changeListWidth: 0 }" x-resize="changeListWidth = $width">
+    <div class="module result-list-wrapper" id="changelist">
       {% if cl.model_admin.list_before_template and not is_popup %}{% include cl.model_admin.list_before_template %}{% endif %}
       {% block search %}{% if cl.search_fields or cl.has_filters %}{% include "admin/includes/list_tools.html" %}{% endif %}{% endblock %}
       <form id="changelist-form" class="group" method="post" novalidate>

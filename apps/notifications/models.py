@@ -108,7 +108,7 @@ class Notification(models.Model):
         ]
 
     def __str__(self) -> str:
-        return str(self.order)
+        return str(_("پیام %(order)s") % {"order": self.order})
 
 
 class ConfirmationSweep(models.Model):

@@ -67,11 +67,31 @@ def panel_name(value: object) -> str:
 
 @register.filter(name="name_direction")
 def name_direction(value: object) -> str:
-    """The `dir` of a record's name. A name of several parts reads the way the page does;
-    `auto` would read it from its first letter, which an isolated Latin part turns around."""
-    if not str(value).startswith("\u2068"):
-        return "auto"
-    return "ltr" if formatting.panel_is_english() else "rtl"
+    """The `dir` of a record's name. A name of several parts reads the way the page does, and so
+    does one with Persian in it on a Persian page: `auto` would read it from its first letter,
+    which a Latin name or code turns around."""
+    text = str(value)
+    several = text.startswith("\u2068") and text.index("\u2069") < len(text) - 1
+    if formatting.panel_is_english():
+        return "ltr" if several else "auto"
+    return "rtl" if several or re.search("[\u0600-\u06ff]", text) else "auto"
+
+
+@register.filter(name="is_name")
+def is_name(title: object) -> bool:
+    """Whether a page's title is a name somebody gave, isolated as one, and not a sentence."""
+    return str(title).startswith("\u2068")
+
+
+@register.filter
+def text_direction(text: str) -> str:
+    """The `dir` of a text in the other language than the page, where its full stop would jump to
+    the front. `auto` would turn round a Persian text that opens with a Latin name."""
+    if re.search("[\u0600-\u06ff]", text):
+        return mark_safe(' dir="rtl"') if formatting.panel_is_english() else ""  # nosec B308, B703
+    if re.search("[A-Za-z]", text) and not formatting.panel_is_english():
+        return mark_safe(' dir="ltr"')  # nosec B308, B703
+    return ""
 
 
 def _isolated(text: str) -> str:

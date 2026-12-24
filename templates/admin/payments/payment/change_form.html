@@ -1,0 +1,23 @@
+{% extends "admin/change_form.html" %}{% load i18n fa order_tones %}
+{# A payment never changes here, so its change log is always empty. #}
+{% block object-tools-items %}{% endblock %}
+{% block extrahead %}{{ block.super }}{% include "admin/orders/_assets.html" %}{% endblock %}
+{% block content %}
+<div class="order-page">
+  <section class="order-now" aria-labelledby="payment-title">
+    <p class="order-now__state"><span class="order-status" data-tone="{{ original|payment_tone }}">{{ original.get_status_display }}</span></p>
+    <h2 id="payment-title">{{ title }}</h2>
+    {% if order_href %}<div class="order-actions"><a class="order-input-action order-input-primary" href="{{ order_href }}">{% translate "باز کردن سفارش" %}</a></div>{% endif %}
+    <dl class="order-facts">
+      <div><dt>{% translate "مبلغ" %}</dt><dd><strong>{{ original.amount|panel_toman }}</strong></dd></div>
+      {% if account_href %}<div><dt>{% translate "مشتری" %}</dt><dd><a href="{{ account_href }}"><bdi dir="ltr">{{ original.order.user|panel_name }}</bdi></a></dd></div>{% endif %}
+      <div><dt>{% translate "روش پرداخت" %}</dt><dd>{{ original.get_method_display }}</dd></div>
+      {% if original.bank_ref %}<div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi class="order-bank-reference" dir="ltr">{{ original.bank_ref }}</bdi></dd></div>{% endif %}
+      <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ original.created_at|panel_moment }}</dd></div>
+      {% if original.verified_at %}<div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ original.verified_at|panel_moment }}</dd></div>{% endif %}
+      {# A member of staff is an account too, so the same right shows them. #}
+      {% if account_href and original.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi dir="ltr">{{ original.matched_by|panel_name }}</bdi></dd></div>{% endif %}
+    </dl>
+  </section>
+</div>
+{% endblock %}

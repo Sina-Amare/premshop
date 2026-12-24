@@ -32,6 +32,10 @@ def _escape_terminal_text(value: Any) -> str:
     return "".join(out)
 
 
+def _error_codes(code: str, detail: str) -> str:
+    return f"[{code}] [{detail}]" if detail else f"[{code}]"
+
+
 def _write_human_line(stdout: Any, line: str) -> None:
     encoding = getattr(stdout, "encoding", None)
     if encoding:
@@ -242,6 +246,7 @@ class Command(BaseCommand):
                 "matched_count": len(items),
                 "usdt_rate_toman": effective_rate,
                 "last_error_code": snapshot.last_error_code if snapshot is not None else "",
+                "last_error_detail": snapshot.last_error_detail if snapshot is not None else "",
                 "items": [
                     {
                         "product_id": item["product_id"],
@@ -268,6 +273,13 @@ class Command(BaseCommand):
             self.stdout.write(json.dumps(payload, ensure_ascii=True))
             return
 
+        if snapshot is not None and snapshot.last_error_code:
+            _write_human_line(
+                self.stdout,
+                "Last refresh failed "
+                f"{_error_codes(snapshot.last_error_code, snapshot.last_error_detail)} "
+                f"{supplier_feed.snapshot_error(snapshot)}",
+            )
         if snapshot is None or (not snapshot.items and not has_normalized):
             self.stdout.write("No cached supplier snapshot.")
             return
@@ -317,6 +329,7 @@ class Command(BaseCommand):
                             "supplier": key,
                             "ok": False,
                             "error_code": exc.code,
+                            "error_detail": exc.detail,
                             "wait_seconds": exc.wait_seconds,
                         }
                     )
@@ -329,7 +342,16 @@ class Command(BaseCommand):
                         f"Refreshed {entry['supplier']}: {entry['item_count']} items ({entry['currency']})."
                     )
                 else:
-                    self.stdout.write(f"Failed {entry['supplier']}: [{entry['error_code']}]")
+                    reason = supplier_feed.explain_error(
+                        entry["error_code"],
+                        entry["error_detail"],
+                        wait_seconds=entry["wait_seconds"],
+                    )
+                    _write_human_line(
+                        self.stdout,
+                        f"Failed {entry['supplier']}: "
+                        f"{_error_codes(entry['error_code'], entry['error_detail'])} {reason}",
+                    )
             return
 
         try:
@@ -338,7 +360,12 @@ class Command(BaseCommand):
             )
         except supplier_feed.SupplierFeedError as exc:
             wait = f" (wait {exc.wait_seconds}s)" if exc.wait_seconds else ""
-            raise CommandError(f"Supplier refresh failed [{exc.code}]{wait}") from None
+            reason = supplier_feed.explain_error(
+                exc.code, exc.detail, wait_seconds=exc.wait_seconds
+            )
+            raise CommandError(
+                f"Supplier refresh failed {_error_codes(exc.code, exc.detail)}{wait} {reason}"
+            ) from None
         if options["as_json"]:
             self.stdout.write(
                 json.dumps(

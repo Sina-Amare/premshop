@@ -1,0 +1,3 @@
+{% load i18n fa %}
+{% for offer in group.offers %}{% include "admin/catalog/_offer_row.html" %}{% endfor %}
+{% if group.is_cut %}<a class="offer-list__all" href="{{ group.href }}" data-offer-nav data-offer-section="{{ group.key }}">{% blocktranslate with count=group.count|panel_count %}مشاهده‌ی همه‌ی {{ count }} پیشنهاد{% endblocktranslate %}<span class="sr-only">: {{ group.label }}</span></a>{% endif %}

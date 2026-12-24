@@ -1,12 +1,13 @@
 """What is wrong with sending mail or SMS, in sentences.
 
-Every panel page shows them as one line, and the messaging status page shows them again with
-the figures behind them. Both read this one list, so the two never disagree.
+What stops messages, or soon will, shows on every panel page as one line. How fresh a provider's
+counts are stops nothing, so it shows only on the first page and in that provider's own log. The
+messaging status page shows all of it again with the figures behind it, from this one list.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -23,6 +24,8 @@ class QuotaLine:
     tone: str
     # Messages are not going out at all, or only the security ones are.
     stops_sending: bool = False
+    # Only the reading of a provider's own counts or reports; sending goes on as usual.
+    about_reading: bool = False
 
     @property
     def status_tone(self) -> str:
@@ -87,7 +90,7 @@ def mail_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
     }
     provider_error = quota.get("provider_error")
     if provider_error:
-        lines.append(QuotaLine(provider_errors[provider_error], "error"))
+        lines.append(QuotaLine(provider_errors[provider_error], "warning", about_reading=True))
     if not quota.get("exhausted") and not quota.get("provider_full"):
         if quota.get("reserve"):
             lines.append(
@@ -99,7 +102,7 @@ def mail_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
                 )
             )
         elif quota.get("warning"):
-            lines.append(QuotaLine(_("مصرف ایمیل به سقف سهمیه نزدیک شده است."), "warning"))
+            lines.append(QuotaLine(_("بیشتر سهمیه‌ی ایمیل مصرف شده است."), "warning"))
     return lines
 
 
@@ -115,7 +118,9 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
     if quota.get("daily_exhausted"):
         lines.append(
             QuotaLine(
-                _("سقف روزانه‌ی پیامک فروشگاه پر شده است. تا آزاد شدن آن پیامکی فرستاده نمی‌شود."),
+                _(
+                    "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است. تا آزاد شود، پیامکی فرستاده نمی‌شود."
+                ),
                 "error",
                 stops_sending=True,
             )
@@ -127,9 +132,13 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
     }
     provider_error = quota.get("provider_error")
     if provider_error:
+        empty = provider_error == "empty"
         lines.append(
             QuotaLine(
-                provider_errors[provider_error], "error", stops_sending=provider_error == "empty"
+                provider_errors[provider_error],
+                "error" if empty else "warning",
+                stops_sending=empty,
+                about_reading=not empty,
             )
         )
     if quota.get("low_credit"):
@@ -141,7 +150,13 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
             QuotaLine(_("تعداد پیامک‌های دوره‌ی ۲۴ ساعته‌ی فعلی بالا رفته است."), "warning")
         )
     elif quota.get("daily_unavailable"):
-        lines.append(QuotaLine(_("شمارش سقف ۲۴ ساعته‌ی پیامک فعلاً در دسترس نیست."), "warning"))
+        lines.append(
+            QuotaLine(
+                _("شمارش پیامک‌های ۲۴ ساعت گذشته فعلاً در دسترس نیست."),
+                "warning",
+                about_reading=True,
+            )
+        )
     report_errors = {
         "failed": _("اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم."),
         "stale": _("گزارش تحویل SMS.ir به‌روز نیست."),
@@ -153,7 +168,7 @@ def sms_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
     }
     report_error = quota.get("report_error")
     if report_error:
-        lines.append(QuotaLine(report_errors[report_error], "warning"))
+        lines.append(QuotaLine(report_errors[report_error], "warning", about_reading=True))
     return lines
 
 
@@ -184,31 +199,49 @@ def _sms_figures(quota: Mapping[str, Any]) -> str:
 
 
 def _notice(
-    kind: str, quota: Mapping[str, Any], lines: list[QuotaLine], usual: str
+    kind: str, quota: Mapping[str, Any], lines: list[QuotaLine], usual: str, *, readings: bool
 ) -> QuotaNotice | None:
     """One line for the page's top, or None when sending is fine and nobody asked."""
-    if quota.get("error"):
+    shown = [line for line in lines if readings or not line.about_reading]
+    if any(line.tone == "error" for line in shown):
         # What stopped sending reads first, whatever else is wrong.
-        worst_first = sorted(lines, key=lambda line: (not line.stops_sending, line.tone != "error"))
+        worst_first = sorted(shown, key=lambda line: (not line.stops_sending, line.tone != "error"))
         return QuotaNotice(kind, "error", tuple(worst_first))
     figures = _mail_figures if kind == "mail" else _sms_figures
-    if quota.get("warning"):
-        return QuotaNotice(kind, "warning", tuple(lines), figures(quota))
+    if shown:
+        # Old counts are the trouble itself; they do not explain it.
+        doubtful = bool(quota.get("provider_error"))
+        return QuotaNotice(kind, "warning", tuple(shown), "" if doubtful else figures(quota))
     if quota.get("show_reading"):
         return QuotaNotice(kind, "info", (QuotaLine(usual, "info"),), figures(quota))
     return None
 
 
-def notices(mail: Mapping[str, Any] | None, sms: Mapping[str, Any] | None) -> list[QuotaNotice]:
-    """The lines for the top of a panel page; a quota this account may not see is None."""
+def notices(
+    mail: Mapping[str, Any] | None, sms: Mapping[str, Any] | None, *, readings: Container[str]
+) -> list[QuotaNotice]:
+    """The lines for the top of a panel page; a quota this account may not see is None.
+    `readings` names whose own count ("mail", "sms") the page says the freshness of."""
     found = [
         (
-            _notice("mail", mail, mail_lines(mail), _("ایمیل‌ها مثل همیشه فرستاده می‌شود."))
+            _notice(
+                "mail",
+                mail,
+                mail_lines(mail),
+                _("ایمیل‌ها مثل همیشه فرستاده می‌شود."),
+                readings="mail" in readings,
+            )
             if mail
             else None
         ),
         (
-            _notice("sms", sms, sms_lines(sms), _("پیامک‌ها مثل همیشه فرستاده می‌شود."))
+            _notice(
+                "sms",
+                sms,
+                sms_lines(sms),
+                _("پیامک‌ها مثل همیشه فرستاده می‌شود."),
+                readings="sms" in readings,
+            )
             if sms
             else None
         ),

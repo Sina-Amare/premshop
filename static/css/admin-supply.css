@@ -1,45 +1,60 @@
 /* The offers list: one toolbar, one line per offer, and the offer's own panel under it. */
-.supply-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px}
-.supply-head__state{margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
+.supply-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.supply-head>:is(.supply-rate,.supply-head__actions){margin-inline-start:auto}
+/* A gap sets the facts apart; a dot between them was left hanging where the line broke. */
+.supply-head__state{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
 .supply-head__state a{color:var(--panel-accent);display:inline-flex;align-items:center;min-block-size:44px}
 .supply-head__state a:hover{text-decoration:underline;text-underline-offset:4px}
 .supply-head__actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.supply-head__job{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-inline-size:0;margin-inline-start:auto}
-.supply-head__job:not(:has(>:not([hidden]))){display:none}
-.supply-head__job form{margin:0}
-/* The tools that are not needed for every offer. A phone folds them behind one word; a wide
-   screen shows what is inside without opening it. Where a browser cannot do that, the word
-   stays and opens them. */
+/* «به‌روزرسانی همه», and in its place, one button high, how far the refresh is. The box keeps room
+   for the longest words, so the head breaks its line at one width, with a refresh or without. */
+.supply-refresh{display:flex;flex:1 1 18.5rem;flex-wrap:wrap;align-items:center;gap:8px;min-inline-size:0}
+.supply-refresh:not(:has(>:not([hidden]))){display:none}
+.supply-refresh form{margin:0}
+.supply-refresh:has([data-supplier-job-banner]:not([hidden]))>form{display:none}
+.supply-refresh>.panel-pill{align-items:center;min-block-size:44px;margin:0;padding-inline:16px;border-radius:8px;font-size:13px;white-space:normal}
+/* How far a refresh of many suppliers is. It belongs to the words before it, takes what they
+   leave of their line, and goes with them. */
+.supply-progress{appearance:none;-webkit-appearance:none;flex:1 1 1rem;max-inline-size:8rem;block-size:8px;border:0;border-radius:4px;background:var(--panel-progress-bg);overflow:hidden}
+.supply-progress::-webkit-progress-bar{background:var(--panel-progress-bg)}
+.supply-progress::-webkit-progress-value{background:var(--panel-accent);transition:inline-size 300ms ease}
+.supply-progress::-moz-progress-bar{background:var(--panel-accent)}
+[data-supplier-job-banner]:is([hidden],:not([data-tone=progress]))+.supply-progress,.supply-progress[value="0"]{display:none}
+/* The tools of a supplier that are not needed for every offer. A phone folds them behind one
+   word; a wide screen shows what is inside without opening it. Where a browser cannot do that,
+   the word stays and opens them. */
 .supply-tools{min-inline-size:0}
-.supply-tools>.supply-head__actions form{margin:0}
 @supports selector(::details-content){
   @media(min-width:768px){
     .supply-tools,.supply-tools::details-content{display:contents;content-visibility:visible}
     html body .supplier-page .supply-tools.panel-fold>summary{display:none}
-    .supply-tools>.supplier-add{flex:1 1 100%}
   }
 }
-.supplier-add{scroll-margin-block-start:88px;min-inline-size:0}
+.supplier-add{scroll-margin-block-start:88px}
+/* A fold is a row of a surface: one alone is that surface, several that follow each other share it. */
+.supplier-add,.supply-folds{padding:0}
+.supply-folds>.panel-fold:first-child{border:0}
+html body .supplier-page :is(.supplier-add,.supply-folds>.panel-fold)>summary{min-block-size:52px;padding-inline:var(--box-pad);outline-offset:-2px}
 .supplier-page .supplier-add>summary h2{min-block-size:0;margin:0;font:inherit}
 .supplier-add__hint{font-size:13px;font-weight:400;color:var(--panel-text)}
-.supplier-add__body{display:grid;gap:16px;padding-block:4px 16px}
-.supply-empty{display:grid;justify-items:start;gap:12px;padding:40px 24px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);text-align:start}
-html body .supplier-page .supply-empty h2{margin:0;font-size:16px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
+.supply-empty{display:grid;justify-items:start;gap:12px;padding:40px var(--box-pad);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);text-align:start}
+html body .supplier-page .supply-empty :is(h2,h3){margin:0;font-size:16px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .supply-empty p{margin:0;max-inline-size:34rem;font-size:14px;line-height:1.9;color:var(--panel-text)}
-.supply-field-error{margin:0;font-size:13px;color:var(--panel-problem-text)}
+.supply-field-error{margin:0;font-size:13px;line-height:1.7;color:var(--panel-problem-text)}
 
 .supply-rate{position:relative}
-.supply-rate>summary{display:flex;align-items:center;gap:6px;min-block-size:44px;padding:0 12px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-text);font-size:13px;cursor:pointer;list-style:none;transition:background-color 140ms ease,border-color 140ms ease}
+.supply-rate>summary{display:flex;align-items:center;gap:6px;min-block-size:44px;padding:0 16px;border:1px solid var(--panel-control-line);border-radius:8px;background:var(--panel-control);color:var(--panel-ink);font-size:13px;cursor:pointer;list-style:none;transition:background-color 140ms ease,border-color 140ms ease}
 .supply-rate>summary::-webkit-details-marker{display:none}
-.supply-rate>summary:hover{border-color:#9aa5b5;background:var(--panel-soft)}
+.supply-rate>summary:hover{border-color:var(--panel-control-line-hover);background:var(--panel-control-hover)}
 .supply-rate>summary .material-symbols-outlined{font-size:18px}
 .supply-rate>summary strong{color:var(--panel-ink);font-weight:600}
-.supply-rate>summary strong[data-tone="attention"]{color:var(--panel-attention-text)}
+.supply-rate>summary [data-tone="attention"]{color:var(--panel-attention-text)}
+.supply-rate>summary small{font-size:13px}
 .supply-rate__edit{color:var(--panel-accent)}
 .supply-rate__form{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-block-start:8px;padding:16px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface)}
-.supply-rate__form label{font-size:13px;font-weight:600;color:var(--panel-ink)}
-.supply-rate__controls{display:flex;gap:8px}
-.supply-rate__controls input{flex:1;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid #8490a0;border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:15px}
+.supply-rate__form label{font-size:14px;font-weight:500;color:var(--panel-ink)}
+.supply-rate__form label:not(:first-of-type){margin-block-start:8px}
+.supply-rate__form input{min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);font-size:14px;scroll-margin-block-start:88px}
 @media(min-width:768px){
   .supply-rate__form{position:absolute;z-index:20;inset-block-start:100%;inset-inline-end:0;inline-size:22rem;box-shadow:0 8px 24px rgba(15,23,42,.12)}
   .supplier-profile__more .supply-rate__form{inset-inline:0 auto}
@@ -53,89 +68,184 @@ html body .supplier-page .supply-empty h2{margin:0;font-size:16px;font-weight:60
 .offer-toolbar__main .offer-field--search{flex:1 1 18rem;max-inline-size:28rem}
 .offer-field{display:grid;gap:6px;min-inline-size:0}
 .offer-field label{font-size:12px;font-weight:500;color:var(--panel-text)}
-.offer-field :is(input,select){inline-size:100%;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid #8490a0;border-radius:8px;background-color:var(--panel-surface);color:var(--panel-ink);font-size:14px}
+.offer-field :is(input,select){inline-size:100%;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);border-radius:8px;background-color:var(--panel-surface);color:var(--panel-ink);font-size:14px}
 .offer-field select{padding-inline-end:36px}
-.offer-toolbar__more{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 24px}
+/* The bar of the offers is one line, and its search takes what the others leave. What a fold holds
+   opens under the line, so the word that was pressed stays under the pointer. */
+.offer-toolbar--offers{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.offer-toolbar--offers>.offer-field{flex:0 1 13rem}
+.offer-toolbar--offers>.offer-field--search{flex:1 1 20rem}
+.offer-field .list-tools__box input{padding-left:48px;padding-right:12px}
+html[dir="ltr"] .offer-field .list-tools__box input{padding-left:12px;padding-right:48px}
+@media(scripting:enabled){.offer-toolbar--offers>[data-offer-submit]{display:none}}
 .offer-more,.supplier-picker{min-inline-size:0}
 .offer-more[open],.supplier-picker[open]{flex:1 1 100%}
+@supports selector(::details-content){
+  .offer-toolbar--offers>details,.supplier-profile__more>.supplier-profile-drawer{display:contents}
+  :is(.offer-toolbar--offers>details,.supplier-profile__more>.supplier-profile-drawer)::details-content{display:none}
+  :is(.offer-toolbar--offers>details,.supplier-profile__more>.supplier-profile-drawer)[open]::details-content{display:block;order:1;flex:1 1 100%;min-inline-size:0}
+}
 .offer-more__count{display:inline-grid;place-items:center;min-inline-size:22px;block-size:22px;padding-inline:6px;border-radius:11px;background:var(--panel-ink);color:var(--panel-surface);font-size:12px;font-weight:600}
 .offer-more__count[hidden]{display:none}
-.offer-more__fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:12px;align-items:end;padding-block:4px 12px}
+.offer-more__fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:12px;align-items:start;padding-block:4px 12px}
+.offer-more__fields>.offer-check{grid-column:1/-1;justify-self:start}
 .offer-more .offer-more__show{display:none}
+.offer-toolbar__compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:12px;align-items:start;flex:1 1 100%;min-inline-size:0}
+@media(min-width:768px){.offer-more__count{display:none}}
 .offer-check{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;font-size:13px;line-height:1.6;color:var(--panel-ink);cursor:pointer}
-.offer-check input{flex:none;inline-size:18px;block-size:18px}
+/* The tick box of the lists. The browser's own is a grey square that looks ticked in the dark. */
+.supplier-page input[type=checkbox]{display:grid;place-content:center;flex:none;appearance:none;border:1px solid var(--panel-field-line);border-radius:4px;background:var(--panel-surface);cursor:pointer}
+.supplier-page input[type=checkbox]:checked{background:var(--panel-primary)}
+.supplier-page input[type=checkbox]:checked::after{content:"";inline-size:9px;block-size:5px;margin-block-end:2px;border:solid #fff;border-width:0 0 2px 2px;rotate:-45deg}
 
-.offer-results{display:grid;gap:8px;min-inline-size:0;scroll-margin-block-start:88px;container-type:inline-size;transition:opacity 140ms ease}
-.offer-toolbar~.offer-results{margin-block-start:-8px}
+.offer-results{--offer-columns:[logo] 36px [about] minmax(0,1fr) [warranty] 8.5rem [stock] 7rem [price] 8.5rem [action] 9.5rem;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-inline-size:0;scroll-margin-block-start:88px;container-type:inline-size;transition:opacity 140ms ease}
 .offer-results:focus{outline:none}
 .offer-results[aria-busy="true"]{opacity:.55}
 .offer-results__bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-block-size:44px}
+.offer-results__bar:not(:has(.offer-chips)){margin-block:-10px}
+.offer-results__folds{display:flex;flex-wrap:wrap;margin:0;margin-inline-start:auto}
+:is(.offer-results__folds a,.link-card__text,.supply-quiet){display:inline-flex;align-items:center;min-block-size:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--panel-accent);font-size:13px;font-weight:500;cursor:pointer;transition:background-color 140ms ease}
+:is(.offer-results__folds a,.link-card__text,.supply-quiet):hover:not(:disabled){background:var(--panel-hover-bg)}
+.supply-quiet:disabled{color:var(--panel-text);cursor:default}
+.supply-quiet[hidden]{display:none}
 .offer-results__count{margin:0;font-size:14px;font-weight:600;color:var(--panel-ink)}
 .offer-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none;min-inline-size:0}
 .offer-chips li{min-inline-size:0;max-inline-size:100%}
 .offer-chip{display:inline-flex;align-items:center;gap:6px;max-inline-size:100%;min-block-size:44px;padding-inline:12px 8px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px;overflow-wrap:anywhere}
-.offer-chip:hover{border-color:#9aa5b5;background:var(--panel-soft)}
+.offer-chip:hover{border-color:var(--panel-control-line-hover);background:var(--panel-control-hover)}
 .offer-chip .material-symbols-outlined{font-size:16px;color:var(--panel-text)}
 .offer-chip--clear{padding-inline:12px;border-color:transparent;background:none;color:var(--panel-accent)}
 
+/* The offers by what they are. Equal cells that share their lines, so the board reads as one
+   table whatever number of sections the filters leave; a phone shows it as one line that
+   scrolls sideways. */
+.offer-sections{min-inline-size:0;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);overflow:clip}
+.offer-sections ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(12.5rem,1fr));gap:1px;margin:0;padding:0;list-style:none}
+.offer-sections li{box-shadow:0 0 0 1px var(--panel-line)}
+.offer-sections a{display:flex;align-items:center;gap:10px;block-size:100%;min-block-size:44px;padding:6px 14px;color:var(--panel-ink);font-size:13px;line-height:1.6;transition:background-color 140ms ease}
+.offer-sections a:hover{background:var(--panel-soft)}
+.offer-sections a:focus-visible{outline:2px solid var(--panel-accent);outline-offset:-2px}
+.offer-sections a[aria-current]{background:var(--panel-active-bg);color:var(--panel-active-ink);font-weight:600}
+.offer-sections__name{flex:1 1 auto;min-inline-size:0}
+.offer-sections__count{flex:none;font-size:12px;color:var(--panel-text)}
+.offer-sections a[aria-current] .offer-sections__count{color:inherit}
+.section-picture{display:inline-grid;flex:none;place-items:center;inline-size:24px;block-size:24px}
+.section-picture.material-symbols-outlined{font-size:20px;color:var(--panel-text)}
+.offer-sections a[aria-current] .section-picture.material-symbols-outlined{color:inherit}
+.section-picture--logo{border:1px solid var(--panel-line);border-radius:6px;background:#fff}
+/* The whole board has fifteen cells: five or eight in a line leave no lone one in the last. */
+@container(min-width:66rem){
+  .offer-sections ul{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@container(min-width:96rem){
+  .offer__row .offer__supplier{max-inline-size:18rem}
+  .offer-sections ul{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .offer-sections a{gap:8px;padding-inline:12px}
+}
+@container(max-width:40rem){
+  .offer-sections ul{display:flex;overflow-x:auto;scrollbar-width:none}
+  .offer-sections li{flex:none}
+  .offer-sections a{gap:8px;padding-inline:12px}
+}
+
 .offer-list{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);overflow:clip}
-.offer-list__title{display:flex;align-items:baseline;gap:8px;margin:0;padding:12px 16px;border-block-end:1px solid var(--panel-line);background:var(--panel-soft);font-size:14px;font-weight:600;color:var(--panel-ink)}
-.offer-list__title span{font-size:13px;font-weight:400;color:var(--panel-text)}
+.offer-list__title{margin:0;padding:10px 16px;background:var(--panel-soft);font-size:14px;font-weight:600;color:var(--panel-ink)}
+.offer-list__all{display:flex;align-items:center;gap:4px;min-block-size:48px;padding:8px 16px;border-block-start:1px solid var(--panel-line);color:var(--panel-accent);font-size:13px;font-weight:500;transition:background-color 140ms ease}
+.offer-list__all::after{font:400 18px/1 "Material Symbols Outlined";font-feature-settings:"liga";content:"chevron_left"/""}
+html[dir=ltr] .offer-list__all::after{content:"chevron_right"/""}
+.offer-list__all:hover{background:var(--panel-soft)}
+/* The line over a group stands in the columns of its rows, and stays in view while they are read. */
+.offer-group{scroll-margin-block-start:16px}
+.offer-group+.offer-group{border-block-start:1px solid var(--panel-line)}
+.offer-group__line{position:sticky;z-index:5;inset-block-start:0;display:grid;grid-template-columns:var(--offer-columns);align-items:center;gap:0 16px;min-block-size:48px;padding:0 16px;background:var(--panel-soft)}
+:is(section,[open])>.offer-group__line{box-shadow:0 1px var(--panel-line)}
+.plan-bar~.offer-results .offer-group__line{position:static}
+.offer-group__about{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;grid-column:logo/warranty;min-inline-size:0}
+.offer-group__about .section-picture{margin-inline:6px 4px}
+.offer-group>.offer-group__line h2{min-block-size:0;margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
+.offer-group__fact{font-size:13px;line-height:1.7;color:var(--panel-text)}
+.offer-group__stock{grid-column:stock}
+.offer-group__price{grid-column:price}
+summary.offer-group__line{list-style:none;cursor:pointer;transition:background-color 140ms ease}
+summary.offer-group__line::-webkit-details-marker{display:none}
+summary.offer-group__line::before{content:"chevron_left"/"";justify-self:center;font:400 20px/1 "Material Symbols Outlined";font-feature-settings:"liga";color:var(--panel-text);transition:transform 140ms ease}
+html[dir=ltr] summary.offer-group__line::before{content:"chevron_right"/""}
+[open]>summary.offer-group__line::before{transform:rotate(-90deg)}
+html[dir=ltr] [open]>summary.offer-group__line::before{transform:rotate(90deg)}
+summary.offer-group__line:hover{background:var(--panel-hover-bg)}
+summary.offer-group__line:focus-visible{outline-offset:-2px}
+summary>.offer-group__about{grid-column:about}
+summary>.offer-group__about .section-picture{margin-inline:0}
+.offer-group[aria-busy="true"]>.offer-list__all{opacity:.55}
 /* Every row is laid out at once: rows left at a guessed height until they come on screen made
    the browser's Back and a reload land several offers away from the one that was left. */
 .offer{scroll-margin-block-start:88px}
+.offer :is(a,button,input){scroll-margin-block-start:64px}
 .offer+.offer{border-block-start:1px solid var(--panel-line)}
 /* A plan being supplied stays on top, so a row must stop below it. */
 .plan-bar~.offer-results .offer{scroll-margin-block-start:120px}
+/* Two lines of 24px in every column: what the offer is and what it costs now, then the quieter
+   facts. The fixed columns keep the prices and the buttons under one another. */
+.offer__row{display:grid;grid-template-columns:var(--offer-columns);gap:0 16px;align-items:start;padding:12px 16px;transition:background-color 140ms ease}
+.offer__row:hover{background:var(--panel-soft)}
 .offer:target .offer__row{background:var(--panel-hover-bg)}
-.offer__row{display:grid;grid-template-columns:36px minmax(0,1fr) 9rem 7.75rem 8.5rem 12rem;gap:16px;align-items:center;min-block-size:76px;padding:12px 16px}
-.offer__logo{display:grid;place-items:center;inline-size:36px;block-size:36px;border:1px solid var(--panel-line);border-radius:8px;background:#fff}
+.offer__logo{display:grid;place-items:center;inline-size:36px;block-size:36px;margin-block:6px;border:1px solid var(--panel-line);border-radius:8px;background:#fff}
 .offer__logo--mono{background:var(--panel-soft);color:var(--panel-text);font-size:12px;font-weight:600}
 .offer__about{min-inline-size:0}
-.offer__name{margin:0;font-size:14px;font-weight:600;line-height:1.6;color:var(--panel-ink);overflow-wrap:anywhere;text-align:start}
+.offer__name{margin:0;font-size:14px;font-weight:500;line-height:22px;color:var(--panel-ink);overflow-wrap:anywhere;text-align:start}
 html[dir="rtl"] .offer__name[dir="auto"]{text-align:right}
-.offer__name a{display:inline-block;min-block-size:24px;padding-block:4px;color:inherit}
+.offer__name a{display:inline-block;padding-block:1px;color:inherit;vertical-align:top}
 .offer__name a:hover{color:var(--panel-accent)}
 /* The dot stands before each fact and the strip at the start of a line is cut away, so a
    wrapped line neither starts nor ends with one. */
-:is(.offer__facts,.supplier-profile__facts){display:flex;flex-wrap:wrap;margin:0;margin-inline-start:-16px;padding:0;list-style:none;font-size:12px;line-height:1.9;color:var(--panel-text);clip-path:inset(-6px -6px -6px 11px)}
+:is(.offer__facts,.supplier-profile__facts){display:flex;flex-wrap:wrap;margin:0;margin-inline-start:-16px;padding:0;list-style:none;font-size:12px;line-height:24px;color:var(--panel-text);clip-path:inset(-6px -6px -6px 11px)}
 html[dir="rtl"] :is(.offer__facts,.supplier-profile__facts){clip-path:inset(-6px 11px -6px -6px)}
 :is(.offer__facts,.supplier-profile__facts) li{position:relative;min-inline-size:0;padding-inline-start:16px;overflow-wrap:anywhere}
 :is(.offer__facts,.supplier-profile__facts) li::before{content:"·";position:absolute;inset-inline-start:6px;color:var(--panel-text)}
-.offer__supplier{display:inline-block;min-block-size:24px;line-height:24px;color:var(--panel-ink);font-weight:500}
+.offer__supplier{display:block;min-block-size:24px;line-height:24px;color:var(--panel-ink)}
+/* Some suppliers put their whole offer in their name: a row cuts it at its own end. */
+.offer__row .offer__supplier{max-inline-size:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-align:right}
 .offer__supplier:hover{color:var(--panel-accent)}
 .offer__fact--limit{color:var(--panel-attention-text)}
+.offer__minor{font-size:12px;line-height:1.8;color:var(--panel-text)}
 .offer__minor[data-tone="problem"]{color:var(--panel-problem-text)}
 .offer__minor[data-tone="attention"]{color:var(--panel-attention-text)}
 .offer__minor[data-tone="done"]{color:var(--panel-done-text)}
-.offer__minor{font-size:12px;line-height:1.8;color:var(--panel-text)}
-.offer__stock,.offer__price{display:grid;gap:2px;justify-items:start}
-.offer__stock .panel-pill{max-inline-size:100%;white-space:normal}
-.offer__amount{font-size:15px;font-weight:600;color:var(--panel-ink)}
-.offer__change{font-size:12px;color:var(--panel-text)}
-.offer__change s{white-space:nowrap}
-.offer__change[data-tone="done"]{color:var(--panel-done-text)}
+.offer__row .offer__minor{line-height:24px}
+.offer__row .panel-pill{max-inline-size:100%;margin:0;white-space:normal}
+.offer__terms{display:grid;align-content:start;margin:0;font-size:13px;line-height:24px;color:var(--panel-text)}
+.offer__length{color:var(--panel-ink)}
+/* Offers ticked to be put beside each other. The way to them stays in view while more are looked for. */
+.offer-list--pick{--offer-columns:[pick] 20px [logo] 36px [about] minmax(0,1fr) [warranty] 8.5rem [stock] 7rem [price] 8.5rem [action] 9.5rem}
+.offer__pick{display:grid;place-items:center;inline-size:44px;block-size:44px;margin:2px -12px;cursor:pointer}
+/* Over the free end of the bar with the page numbers, which stays in view the same way. */
+.offer-pick{display:none;position:sticky;z-index:41;inset-block-end:8px;justify-self:end;margin:0;margin-inline-end:16px}
+.offer-list--pick:has([name="pick"]:checked)+.offer-pick{display:block}
+.offer__stock,.offer__price{display:grid;justify-items:start}
+.offer__amount{font-size:15px;font-weight:600;line-height:24px;color:var(--panel-ink)}
+.offer__margin{font-size:12px;line-height:18px;color:var(--panel-text)}
+.offer__margin s{white-space:nowrap}
+.offer__change{color:var(--panel-ink)}
 .offer__change[data-tone="problem"]{color:var(--panel-problem-text)}
-.offer__change[data-tone="attention"]{color:var(--panel-attention-text)}
 .offer__action{min-inline-size:0}
 .offer__action form{margin:0}
-.offer__connect{inline-size:100%}
+.offer__connect{inline-size:100%;margin-block:2px}
 .offer__connect--direct{border-color:var(--panel-accent);color:var(--panel-accent)}
 .offer__connect--direct:hover{background:var(--panel-hover-bg)}
-.offer__linked{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;justify-items:start;padding:6px 10px;border-radius:8px;font-size:13px;line-height:1.6;color:var(--panel-ink)}
-.offer__linked:hover{background:var(--panel-soft);color:var(--panel-accent)}
-.offer__linked-plan{grid-column:1;font-weight:500;overflow-wrap:anywhere}
+.offer__linked{display:grid;grid-template-columns:minmax(0,1fr) auto;justify-items:start;border-radius:8px;font-size:13px;color:var(--panel-ink)}
+.offer__linked:hover{color:var(--panel-accent)}
+.offer__linked-plan{grid-column:1;padding-block:1px;font-weight:500;line-height:22px;overflow-wrap:anywhere}
 .offer__linked>:is(.panel-pill,.offer__linked-more){grid-column:1/-1}
-.offer__linked-more{font-size:12px;color:var(--panel-text)}
+.offer__linked-more{font-size:12px;line-height:24px;color:var(--panel-text)}
 /* Shown once the script turns the link into a control that opens the row in place. */
 .offer__toggle{display:none;font-size:18px;line-height:1;color:var(--panel-text);transition:transform 140ms ease}
 [role="button"] .offer__toggle{display:inline-block;vertical-align:-4px}
-.offer__linked .offer__toggle{margin-block-start:2px}
+.offer__linked .offer__toggle{margin-block-start:3px}
 [aria-expanded="true"] .offer__toggle{transform:rotate(180deg)}
 .offer[aria-busy="true"] :is(.offer__action,.offer-panel){opacity:.55}
 
-.offer__panel{border-block-start:1px solid var(--panel-line);background:var(--panel-soft)}
+.offer__panel{position:relative;border-block-start:1px solid var(--panel-line);background:var(--panel-soft)}
 .offer__panel[hidden]{display:none}
 .offer-panel{display:grid;gap:12px;padding:16px;min-inline-size:0}
 .offer-panel [data-panel-focus]{scroll-margin-block:80px}
@@ -143,31 +253,33 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 .offer-panel__ways{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .offer-panel__notice,.offer-panel__error{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:500;line-height:1.8}
 .offer-panel__notice{color:var(--panel-done-text)}
+.offer-panel__notice[data-tone="attention"]{color:var(--panel-attention-text)}
+.offer-panel__notice[data-tone="problem"]{color:var(--panel-problem-text)}
 .offer-panel__notice .material-symbols-outlined{font-size:20px}
 .offer-panel__error{color:var(--panel-problem-text)}
 .offer-panel__error>a{flex:none}
 .offer__panel>.offer-panel__error{padding:16px 16px 0}
-.offer-panel__columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,20rem);gap:24px;align-items:start}
-.offer-panel__plans{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-inline-size:0}
-/* Nothing to choose here: the offer's own text takes the room, its facts beside it. */
+.offer-panel__columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.offer-panel__plans,.offer-panel__box{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-inline-size:0}
+/* Nothing to choose here: the offer's own text takes the room, and with room its facts stand beside it. */
 .offer-panel__columns--reading{grid-template-columns:minmax(0,1fr);gap:16px}
-.offer-panel__columns--reading .offer-panel__text{grid-template:"title title" auto "text facts" auto "text tools" 1fr/minmax(0,1fr) minmax(0,20rem);gap:12px 24px}
-.offer-panel__columns--reading .offer-panel__title{grid-area:title}
-.offer-panel__columns--reading :is(.offer-panel__description,.offer-panel__none){grid-area:text}
-.offer-panel__columns--reading .offer-panel__facts{grid-area:facts;align-content:start}
-.offer-panel__columns--reading .offer-panel__tools{grid-area:tools;align-content:start}
+.offer-panel__columns--reading .offer-panel__facts div:has(.supplier-id){grid-template-columns:minmax(0,1fr);justify-items:start}
 :is(.offer-panel__title,.link-card__title){margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .offer-panel__next{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
 .offer-panel__gone{margin:0;font-size:14px;line-height:1.8;color:var(--panel-attention-text)}
 .offer-panel__direct{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
+.offer-panel__direct .offer-panel__hint{flex:1 1 100%}
 :is(.offer-panel__direct,.offer-panel__ways) .supplier-btn{white-space:normal;overflow-wrap:anywhere;line-height:1.6;padding-block:8px}
-.offer-panel__end{margin:0}
+/* In the corner across from the first words of the panel, beside the button that opened it. */
+.offer-panel__end{position:absolute;inset-block-start:6px;inset-inline-end:4px;margin:0}
+.offer-panel:has(>.offer-panel__ways:first-child)>.offer-panel__end{inset-block-start:16px}
+.offer__panel .offer-panel>:is(.offer-panel__notice,.offer-panel__error){padding-inline-end:56px}
 .offer-panel__add{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent);font-size:13px}
 .offer-panel__add:hover{text-decoration:underline;text-underline-offset:4px}
 .offer-panel__text{display:grid;gap:12px;min-inline-size:0;font-size:13px}
-.offer-panel__description{max-block-size:18rem;overflow:auto;padding:12px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-wrap;overflow-wrap:anywhere;text-align:start}
+.offer-panel__description{max-block-size:60rem;overflow:auto;font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-wrap;overflow-wrap:anywhere;text-align:start}
 .offer-panel__none{margin:0;color:var(--panel-text)}
-.offer-panel__facts{display:grid;gap:6px;margin:0}
+.offer-panel__facts{display:grid;gap:6px;margin:0;padding-block-start:12px;border-block-start:1px solid var(--panel-line)}
 .offer-panel__facts div{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:8px}
 .offer-panel__facts dt{color:var(--panel-text);line-height:1.8}
 .offer-panel__facts dd{margin:0;min-inline-size:0;color:var(--panel-ink);line-height:1.8;overflow-wrap:anywhere}
@@ -175,21 +287,21 @@ html[dir="rtl"] :is(.offer__supplier[dir="auto"],#supplier-page-title){text-alig
 
 .plan-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-inline-size:0}
 .plan-picker__search{display:flex;gap:8px}
-.plan-picker__search input[type="search"]{flex:1;min-inline-size:0;max-inline-size:28rem;min-block-size:44px;padding:8px 12px;border:1px solid #8490a0;border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:14px}
+.plan-picker__search input[type="search"]{flex:1;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:14px}
 .plan-choices{min-inline-size:0;transition:opacity 140ms ease}
 .plan-choices[aria-busy="true"]{opacity:.55}
 .plan-choices__label{margin:0 0 8px;font-size:12px;color:var(--panel-text)}
 :is(.plan-choices__empty,.plan-choices__missing){margin:0;font-size:13px;line-height:1.9;color:var(--panel-text)}
 .plan-choices__missing{margin-block-start:8px}
 :is(.plan-choices__empty,.plan-choices__missing) a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:4px}
-.plan-choices ul{margin:0;padding:0;list-style:none;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface)}
-.plan-choice{display:grid;grid-template-columns:minmax(0,11rem) minmax(0,1fr);gap:8px 16px;align-items:center;padding:10px 12px}
+.plan-choices ul{margin:0;padding:0;list-style:none}
+.plan-choice{display:grid;grid-template-columns:minmax(0,11rem) minmax(0,1fr);gap:8px 16px;align-items:center;padding-block:10px}
 .plan-choice+.plan-choice{border-block-start:1px solid var(--panel-line)}
 .plan-choice__product{margin:0;font-size:14px;font-weight:500;line-height:1.7;color:var(--panel-ink);overflow-wrap:anywhere}
 .plan-choice__status{display:block;font-size:12px;font-weight:400;color:var(--panel-text)}
 .plan-choice__plans{display:flex;flex-wrap:wrap;gap:8px}
 .plan-choice__empty{font-size:13px;color:var(--panel-text)}
-.plan-option{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-block-size:44px;max-inline-size:100%;padding:6px 12px;border:1px solid #8490a0;border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px;line-height:1.6;text-align:start;transition:background-color 140ms ease,border-color 140ms ease}
+.plan-option{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-block-size:44px;max-inline-size:100%;padding:6px 12px;border:1px solid var(--panel-field-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px;line-height:1.6;text-align:start;transition:background-color 140ms ease,border-color 140ms ease}
 .plan-option strong{font-weight:600}
 button.plan-option{cursor:pointer}
 button.plan-option:hover{border-color:var(--panel-accent);background:var(--panel-hover-bg)}
@@ -198,14 +310,23 @@ button.plan-option:hover{border-color:var(--panel-accent);background:var(--panel
 .plan-option--linked{border-color:var(--panel-line);background:var(--panel-soft)}
 .plan-option--linked .material-symbols-outlined{font-size:18px;color:var(--panel-done-text)}
 
-.link-card{display:grid;gap:12px;padding:16px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);min-inline-size:0}
+.link-card{display:grid;gap:12px;padding:20px var(--box-pad);border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);min-inline-size:0}
+/* A row that is open is part of its list, so what it holds has hairlines and no frames. */
+.offer__panel .link-card{padding:0;border:0;border-radius:0;background:none}
+.offer__panel .link-card+.link-card{margin-block-start:4px;padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.offer__panel .offer-panel__columns:not(.offer-panel__columns--reading)>.offer-panel__text{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+@container not (max-width:760px){
+  .offer-panel__columns--reading .offer-panel__box{grid-template:"text facts" auto "text tools" 1fr/minmax(0,1fr) minmax(0,20rem);gap:12px 24px}
+  .offer-panel__columns--reading :is(.offer-panel__description,.offer-panel__none){grid-area:text}
+  .offer-panel__columns--reading .offer-panel__facts{grid-area:facts;align-content:start;padding:0;border:0}
+  .offer-panel__columns--reading .offer-panel__tools{grid-area:tools;align-content:start}
+  .offer__panel .offer-panel__columns:not(.offer-panel__columns--reading)>.offer-panel__text{padding:0;padding-inline-start:24px;border-block-start:0;border-inline-start:1px solid var(--panel-line)}
+}
 .link-card__head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
 .link-card__title{min-inline-size:0;overflow-wrap:anywhere}
 .link-card__money{display:flex;flex-wrap:wrap;flex:1 1 100%;margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
 .link-card__money>span:not(:last-child)::after{content:"·";margin-inline:8px;color:var(--panel-text)}
-.link-card__money .offer__change{font-size:13px;font-weight:600}
-/* An estimate is a figure, not good news yet: a loss keeps its colour, a profit gets none. */
-.link-card__estimate .offer__change[data-tone="done"]{color:var(--panel-ink)}
+.link-card__money .offer__change{font-weight:600}
 .link-card__estimate:has(>[hidden]){display:none}
 .link-card__issues{display:grid;gap:4px;margin:0;padding-inline-start:18px;list-style:disc;font-size:13px;line-height:1.8;color:var(--panel-attention-text)}
 .link-card__issues [data-tone="problem"]{color:var(--panel-problem-text)}
@@ -223,11 +344,9 @@ html[dir="rtl"] .link-card :is(th,td){padding:8px 0 8px 12px;text-align:right}
 .link-card__actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .link-card__actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
 .link-card__quiet{display:flex;flex-wrap:wrap;margin-inline-start:auto}
-.link-card__text{min-block-size:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--panel-accent);font-size:13px;cursor:pointer}
-.link-card__text:hover{background:var(--panel-soft)}
 .link-card__actions>form:first-child>.link-card__remove{margin-inline-start:-12px}
-.link-card__remove{color:var(--panel-problem-text)}
-.link-card__remove:hover{background:var(--panel-problem-bg)}
+.link-card__text.link-card__remove{color:var(--panel-problem-text)}
+.link-card__text.link-card__remove:hover:not(:disabled){background:var(--panel-problem-bg)}
 
 .plan-bar{position:sticky;z-index:10;inset-block-start:0;display:grid;grid-template:"title next actions" auto "facts next actions" auto/minmax(0,1fr) auto auto;align-items:center;gap:0 8px;padding:12px 16px;border:1px solid var(--panel-accent);border-radius:10px;background:var(--panel-surface)}
 .plan-bar__line{display:contents}
@@ -237,62 +356,111 @@ html[dir="rtl"] .link-card :is(th,td){padding:8px 0 8px 12px;text-align:right}
 .plan-bar__actions{grid-area:actions;display:flex;flex-wrap:wrap;gap:8px}
 .plan-bar__short{display:none}
 
-.offer-page{display:grid;gap:12px;container-type:inline-size}
-.offer-page>h2{margin:0;font-size:18px;font-weight:600;line-height:1.7;color:var(--panel-ink);overflow-wrap:anywhere;text-align:start}
+.offer-page{display:grid;gap:12px}
+.offer-page>h2{margin:0;text-align:start}
 html[dir="rtl"] .offer-page>h2[dir="auto"]{text-align:right}
 .offer-page .offer__facts{font-size:13px}
-.offer-page .offer-panel__description{max-block-size:36rem}
 .offer-page__price{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0;font-size:13px;color:var(--panel-text)}
-.offer-page .offer-panel{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-soft)}
+/* Under its card the plans and the text of an offer are two parts of the page. */
+.supplier-page>.offer-panel{container-type:inline-size;margin-block-start:16px;padding:0}
+.supplier-page>.offer-panel .offer-panel__columns{gap:40px 24px}
+.supplier-page>.offer-panel :is(.panel-section__head,.offer-panel__text>.offer-panel__title,.plan-picker>.offer-panel__title){display:flex;align-items:center;min-block-size:44px;margin:0}
+.supplier-page>.offer-panel .offer-panel__title{font:600 17px/1.7 Estedad,Vazirmatn,sans-serif}
+.supplier-page>.offer-panel .plan-picker+.offer-panel__title{margin-block-start:28px}
 
 .supplier-profile{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
 .supplier-profile__identity{display:flex;gap:12px;flex:1 1 24rem;min-inline-size:0}
 .supplier-profile__body{display:grid;gap:4px;min-inline-size:0}
 .supplier-profile__facts{font-size:13px}
 .supplier-profile__warning{margin:0;font-size:13px;line-height:1.8;color:var(--panel-attention-text)}
-.supplier-profile>:is(.supplier-notice,.supplier-action-note){flex:1 1 100%;text-align:start;max-inline-size:none}
-.supplier-profile__more{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 16px;flex:1 1 100%;min-inline-size:0}
+.supplier-profile>.supplier-action-note{flex:1 1 100%;text-align:start;max-inline-size:none}
+.supplier-profile__more{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 24px;flex:1 1 100%;min-inline-size:0;margin-block-start:4px;padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+/* The list of changes takes the card from edge to edge, as the rows of a surface do. */
+.supplier-profile .change-list{margin-inline:calc(var(--box-pad)*-1);border-width:1px 0 0;border-radius:0}
+.supplier-profile :is(.change-row,.offer-list__all){padding-inline:var(--box-pad)}
+.supplier-profile-drawer[open]+.supplier-profile-drawer[open]>.supplier-profile-drawer__body{padding-block-start:16px;border-block-start:1px solid var(--panel-line)}
+.supplier-page>.panel-section__head{margin-block:24px 0}
 .supplier-profile__more>.supplier-profile-drawer[open]{flex:1 1 100%}
 html body .supplier-page .supplier-profile__more .supplier-profile-drawer>summary{flex-wrap:wrap;max-inline-size:100%}
+.supplier-profile-drawer__note{font-size:13px;font-weight:400;color:var(--panel-text)}
 
-/* Lists of plans and suppliers: a table on a wide screen, one labelled block per row on a phone. */
+/* Lists of plans and suppliers: a table while its box has room for one, a labelled block per
+   row below that. */
+/* The distances of every list: 16 under the tabs, 12 under the tools. */
 .supply-section{display:grid;gap:12px;min-inline-size:0}
-.supplier-page .supply-fold__body .order-queue-tabs{margin-block:0 4px}
-.supply-lead{margin:0;max-inline-size:44rem;font-size:13px;line-height:1.9;color:var(--panel-text)}
+.supply-section>.order-queue-tabs{margin-block-end:4px}
+.supply-section>:is(.list-tools,.list-head){margin:0}
+.supplier-page .supply-fold__body .order-queue-tabs{margin:0}
+.supply-lead{margin:0;max-inline-size:44rem;font-size:13px;line-height:1.9;text-wrap:pretty;color:var(--panel-text)}
 .supply-lead[data-tone="attention"]{color:var(--panel-attention-text)}
 .supply-table-box{container-type:inline-size;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);overflow:clip}
+/* A wallet column needs 8rem more. The rules below ask for the width inside the padding, so with
+   that column every step comes 8rem earlier; the table itself still fills its box. */
+.supply-table-box:has(.supply-table__wallet){padding-inline-end:8rem}
+.supply-table-box:has(.supply-table__wallet)>.supply-table{inline-size:calc(100% + 8rem)}
 .supply-table{inline-size:100%;border-collapse:collapse}
-.supply-table :is(th,td){padding:12px 16px;text-align:start;vertical-align:middle;font-size:13px;font-weight:400;line-height:1.7}
+.supply-table :is(th,td){padding:12px;text-align:start;vertical-align:baseline;font-size:14px;font-weight:400;line-height:1.7;color:var(--panel-ink)}
 html[dir="rtl"] .supply-table :is(th,td){text-align:right}
-.supply-table thead th{padding-block:10px;background:var(--panel-soft);font-size:12px;font-weight:500;color:var(--panel-text);white-space:nowrap}
+.supply-table :is(th,td):where(:first-child){padding-inline-start:16px}
+.supply-table :is(th,td):where(:last-child){padding-inline-end:16px}
+.supply-table thead th{block-size:44px;padding-block:0;vertical-align:middle;background:var(--panel-soft);font-size:12px;font-weight:500;color:var(--panel-text);white-space:nowrap}
 .supply-table thead th::first-letter{text-transform:uppercase}
 .supply-table tbody tr{border-block-start:1px solid var(--panel-line);scroll-margin-block-start:88px}
+.supply-table tbody tr:hover{background:var(--panel-soft)}
 .supply-table tbody tr:target{background:var(--panel-hover-bg)}
-.supply-table tr[hidden]{display:none}
 .supply-table__name{min-inline-size:12rem}
-.supply-table__name>a,.supply-table__name h3 a{font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink);overflow-wrap:anywhere}
+.supply-table__name>a{font-weight:500;color:var(--panel-ink);overflow-wrap:anywhere}
 .supply-table__name a:hover{color:var(--panel-accent)}
 .supply-table__state{max-inline-size:20rem}
 .supply-table__state p{margin:0}
-.supply-table__figure{display:block;font-size:14px;font-weight:600;color:var(--panel-ink);white-space:nowrap}
+.supply-table__figure{display:block;white-space:nowrap}
 .supply-table__figure[data-tone="problem"]{color:var(--panel-problem-text)}
 .supply-table__note{display:block;max-inline-size:15rem}
 .supply-table__label{display:none;font-size:12px;color:var(--panel-text)}
+[data-supplier-items-cell]{white-space:nowrap}
 .supply-table__action{inline-size:1%;white-space:nowrap}
-.supply-table__buttons{display:flex;align-items:center;gap:4px 8px}
-.supply-table__buttons .supplier-btn{flex:none}
-.supply-table--suppliers :is(th,td){padding-inline:12px}
-.supply-table--suppliers .supply-table__name{min-inline-size:19rem}
-.supply-table--suppliers td{white-space:nowrap}
-.supply-table--suppliers :is(.supply-table__state,.offer__facts){white-space:normal}
-.supply-table--suppliers [data-supplier-fetched-cell]{font-variant-numeric:normal}
-.supply-table__buttons form{margin:0}
-.supply-table__refresh{min-block-size:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--panel-accent);font-size:13px;cursor:pointer}
-.supply-table__refresh:hover:not(:disabled){background:var(--panel-hover-bg)}
-.supply-table__refresh:disabled{color:var(--panel-text);cursor:default}
+.supply-table__action>*,.supply-table__again form>button{inline-size:100%;justify-content:center}
+.supply-table__again form{margin:0}
+/* One supplier is a group of rows: its facts in the columns and, under its name, what the page
+   has to say about it. */
+.supply-table--suppliers tbody{border-block-start:1px solid var(--panel-line);scroll-margin-block-start:88px}
+.supply-table--suppliers tbody[hidden]{display:none}
+.supply-table--suppliers tbody:hover{background:var(--panel-soft)}
+.supply-table--suppliers tbody:target{background:var(--panel-hover-bg)}
+.supply-table--suppliers tbody tr{border:0}
+.supply-table--suppliers tbody tr:hover{background:none}
+.supply-table--suppliers .supply-table__name{min-inline-size:14rem}
+.supply-table--suppliers :is([data-supplier-fetched-cell],[data-supplier-last-attempt]){white-space:nowrap}
+.supply-table--suppliers [data-supplier-diff-chips]{max-inline-size:max(10rem,100cqi - 56rem)}
+.supply-table__mode{display:block;line-height:24px;white-space:nowrap}
+.supply-table--suppliers .supply-table__again{min-inline-size:6.5rem;padding-inline-start:0}
+.supply-table__wallet bdi{white-space:nowrap}
+/* A list that is being refreshed says that alone, in a column as wide as its longest state: the rows
+   stay where they are when a refresh begins and ends. */
+.supply-table__state:has([data-supplier-job-pill]:not([hidden])) [data-supplier-freshness-pill]{display:none}
+@container not (max-width:900px){
+  .supply-table--suppliers .supply-table__state{inline-size:9rem}
+  /* On one line the longest name of a button would take its width from every other row. */
+  .supply-table__again [data-supplier-drop-link]{white-space:normal;text-align:center}
+  .supply-table__again:has([data-supplier-drop-link]:not([hidden])){min-inline-size:7.25rem}
+  /* One column more, and what is known of a supplier still has its one line. */
+  .supply-table:has(.supply-table__wallet) :is(th,td):not(:last-child){padding-inline-end:8px}
+  .supply-table:has(.supply-table__wallet) :is(th,td):not(:first-child,:last-child){padding-inline-start:8px}
+  .supply-table__wallet{inline-size:1%;min-inline-size:5.5rem}
+  .supply-table__wallet .offer__minor{display:block}
+}
+/* What is known of a supplier keeps its one line; the changes in its list take what room is left. */
+@container(min-width:66rem) and (max-width:80rem){.supply-table--suppliers:not(:has(.supply-table__wallet)) .supply-table__name{inline-size:23.5rem}}
+.supply-table--suppliers .supply-table__message td{padding-block:0 12px;padding-inline-start:64px;font-size:13px;line-height:1.8;color:var(--panel-text)}
+.supply-table__message p{margin:0}
+.supply-table__message [data-tone="problem"]{color:var(--panel-problem-text)}
+.supply-table__message [data-tone="attention"]{color:var(--panel-attention-text)}
+.supply-table__message [data-tone="done"]{color:var(--panel-done-text)}
+.supply-table__message .supply-quiet{margin-inline-start:-12px}
+.supply-table__message:not(:has([data-supplier-recovery]:not([hidden]),[data-supplier-feedback]:not([hidden]),button:not([hidden]))){display:none}
 .supplier-cell{display:flex;align-items:flex-start;gap:12px;min-inline-size:0}
-.supplier-cell>div{min-inline-size:0}
-.supplier-cell a{font-size:14px;font-weight:600;color:var(--panel-ink);overflow-wrap:anywhere}
+.supplier-cell>div{align-self:baseline;min-inline-size:0}
+.supplier-cell a{font-weight:500;color:var(--panel-ink);overflow-wrap:anywhere}
 .supplier-cell__avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;inline-size:36px;block-size:36px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-soft);object-fit:cover;font-size:12px;font-weight:600;color:var(--panel-ink)}
 /* What a phone keeps behind the row; wider lists show it all. */
 .supplier-more>summary{display:flex;align-items:center;justify-content:center;inline-size:44px;min-block-size:44px;border-radius:8px;list-style:none;cursor:pointer}
@@ -304,112 +472,146 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .supplier-more::details-content{content-visibility:visible}
 }
 .supplier-cell__notes{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin:0;overflow:hidden;font-size:12px;line-height:1.8;color:var(--panel-text)}
-@container(max-width:860px){
+@container(max-width:900px){
   .supply-table,.supply-table tbody{display:block}
   .supply-table thead{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
-  .supply-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;padding:16px}
+  .supply-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px 24px;padding:16px}
   .supply-table tbody tr:first-child{border-block-start:0}
   .supply-table tbody :is(th,td){display:block;padding:0}
-  .supply-table :is(.supply-table__name,.supply-table__state,.supply-table__action){grid-column:1/-1;inline-size:auto;min-inline-size:0;max-inline-size:none}
+  .supply-table :is(.supply-table__name,.supply-table__state,.supply-table__action){inline-size:auto;min-inline-size:0;max-inline-size:none}
+  .supply-table__name{grid-column:1/4}
+  .supply-table__state{grid-column:1/-1;grid-row:2}
+  .supply-table__action{grid-column:4;grid-row:1}
   .supply-table__label{display:block}
-  .supply-table__action .supplier-btn{inline-size:100%}
-  .supply-table--suppliers .supply-table__action .supplier-btn{flex:1 1 auto;inline-size:auto}
-  .supply-table--suppliers :is(th,td){padding-inline:0}
-  .supply-table--suppliers .supply-table__name{min-inline-size:0}
+  /* A supplier: its name with the two buttons at the end of the line, then its facts, each in
+     a place as wide in every row, so they stand under each other. */
+  .supply-table--suppliers thead+tbody{border-block-start:0}
+  .supply-table--suppliers tbody tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 24px;padding:12px 16px}
+  .supply-table--suppliers tbody .supply-table__name{flex:1 1 calc(100% - 20rem)}
+  .supply-table--suppliers tbody td{order:2;min-inline-size:9rem}
+  .supply-table--suppliers tbody .supply-table__state{min-inline-size:9.5rem;padding-inline-start:48px}
+  .supply-table--suppliers tbody .supply-table__action{order:1}
+  .supply-table--suppliers tbody .supply-table__again{min-inline-size:6rem;margin-inline-start:-16px}
+  .supply-table--suppliers tbody .supply-table__label{display:inline}
+  .supply-table--suppliers tbody .supply-table__message{padding-block-start:0}
+  .supply-table--suppliers tbody .supply-table__message td{flex:1 1 100%;padding:0;padding-inline-start:48px}
 }
 @container(max-width:560px){
   .supply-table tbody tr{grid-template-columns:minmax(0,1fr);gap:8px}
+  .supply-table tbody tr>*{grid-area:auto}
   .supply-table tbody td:has(>.supply-table__label){display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 16px}
   .supply-table td:has(>.supply-table__label)>.offer__minor{flex:1 0 100%;text-align:end}
   .supply-table td:has(>.supply-table__label)>.supply-table__note{max-inline-size:none}
   .supply-table td>.supply-table__label+.offer__minor{flex:none}
   /* A supplier is two lines: its name, then its state, what it has and when that was read.
-     The rest opens from the arrow, so thirty suppliers stay a list. */
-  .supply-table--suppliers tbody tr{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:12px 16px}
+     The rest opens from the arrow, so thirty suppliers stay a list. What went wrong stands
+     over the button that tries again. */
+  .supply-table--suppliers tbody{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:12px 16px}
+  .supply-table--suppliers tbody tr{display:contents}
   .supply-table--suppliers tbody .supply-table__name{flex:1 1 100%}
-  .supply-table--suppliers tbody .supply-table__state:has([data-supplier-recovery]:not([hidden]),[data-supplier-feedback]:not([hidden])){flex:1 1 100%}
-  .supply-table--suppliers tbody td:has(>.supply-table__label){display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:0 6px}
-  .supply-table--suppliers .supply-table__figure{font-size:13px}
+  .supply-table--suppliers tbody :is(td,.supply-table__state){min-inline-size:0;padding:0}
+  .supply-table--suppliers tbody td:has(>.supply-table__label){display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:0 6px;font-size:13px}
+  .supply-table--suppliers tbody td>.offer__minor.supply-table__mode{flex:none;text-align:start}
   .supply-table--suppliers .supplier-cell{min-block-size:36px}
   .supply-table--suppliers .supplier-cell>div{flex:1;align-self:center}
   .supply-table--suppliers .supplier-cell>div>a{display:inline-flex;align-items:center;min-block-size:28px;max-inline-size:calc(100% - 44px)}
   .supplier-more>summary{display:flex;position:absolute;inset-block-start:8px;inset-inline-end:8px}
   .supplier-more:not([open])::details-content{content-visibility:hidden}
-  .supply-table--suppliers tr:not(:has(.supplier-more[open])) :is(.supply-table__wallet,[data-supplier-diff-chips]){display:none}
-  .supply-table--suppliers tr:not([data-status="attention"],:has(.supplier-more[open])) .supply-table__action{display:none}
-  .supply-table--suppliers tbody .supply-table__action{flex:1 1 100%}
+  .supply-table--suppliers tr:not(:has(.supplier-more[open])) :is(.supply-table__wallet,.supply-table__mode,[data-supplier-diff-chips]){display:none}
+  .supply-table--suppliers tbody:not([data-status="attention"],:has(.supplier-more[open])) .supply-table__action{display:none}
+  .supply-table--suppliers tbody .supply-table__action{order:3;flex:1 1 calc(50% - 8px);margin:0}
+  .supply-table--suppliers tbody .supply-table__message td{padding:0}
 }
 
-.supply-fold__body{display:grid;gap:16px;padding:4px 16px 16px;min-inline-size:0;scroll-margin-block-start:144px}
+.supply-fold__body{display:grid;gap:16px;padding:4px var(--box-pad) 20px;min-inline-size:0;scroll-margin-block-start:144px;container-type:inline-size}
 
-.unsupplied{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);container-type:inline-size;overflow:clip}
-.unsupplied__product{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:4px 24px;padding:8px 16px}
-.unsupplied__product+.unsupplied__product{border-block-start:1px solid var(--panel-line)}
-.unsupplied__name{display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:0 12px;min-inline-size:0;min-block-size:48px}
-.unsupplied__name h3{margin:0;font-size:14px;font-weight:600;line-height:1.7;overflow-wrap:anywhere}
+/* Product, plan and price are as wide as the longest of the page and stand next to each other;
+   the button closes the row. */
+.unsupplied{display:grid;grid-template-columns:fit-content(26rem) fit-content(26rem) auto 1fr;gap:0 32px;border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);container-type:inline-size;overflow:clip}
+.unsupplied>*{grid-column:1/-1}
+.unsupplied>:is(.unsupplied__head,.unsupplied__product){display:grid;grid-template-columns:subgrid;padding-inline:16px}
+.unsupplied__head{align-items:center;min-block-size:44px;background:var(--panel-soft);font-size:12px;font-weight:500;color:var(--panel-text)}
+.unsupplied__product:hover{background:var(--panel-soft)}
+.unsupplied__product,.unsupplied__plans li+li{border-block-start:1px solid var(--panel-line)}
+.unsupplied__name{display:flex;flex-wrap:wrap;align-self:start;align-content:center;align-items:baseline;gap:0 12px;min-inline-size:0;min-block-size:56px}
+.unsupplied__name h3{margin:0;font-size:14px;font-weight:500;line-height:1.7;overflow-wrap:anywhere}
 .unsupplied__name a{color:var(--panel-ink)}
 .unsupplied__name a:hover{color:var(--panel-accent)}
-.unsupplied__plans{margin:0;padding:0;list-style:none}
-.unsupplied__plans li{display:grid;grid-template-columns:minmax(0,1fr) 9rem auto;align-items:center;gap:4px 16px;min-block-size:52px;font-size:13px;line-height:1.7}
-.unsupplied__plan{color:var(--panel-ink);overflow-wrap:anywhere}
-.unsupplied__price{color:var(--panel-text)}
+.unsupplied__plans{display:grid;grid-column:2/-1;grid-template-columns:subgrid;margin:0;padding:0;list-style:none}
+.unsupplied__plans li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;min-block-size:56px;font-size:14px;line-height:1.7;color:var(--panel-ink)}
+.unsupplied__plan{overflow-wrap:anywhere}
+.unsupplied__price{white-space:nowrap}
+.unsupplied__plans .supplier-btn{justify-self:end}
 @container(max-width:700px){
-  .unsupplied__product{grid-template-columns:minmax(0,1fr);padding-block:12px}
+  .unsupplied>.unsupplied__head{display:none}
+  .unsupplied__head+.unsupplied__product{border-block-start:0}
+  .unsupplied>.unsupplied__product{grid-template-columns:minmax(0,1fr);padding-block:12px 4px}
   .unsupplied__name{min-block-size:0}
-  .unsupplied__plans li{grid-template-columns:minmax(0,1fr) auto;padding-block:4px}
+  .unsupplied__plans{grid-column:1;grid-template-columns:minmax(0,1fr)}
+  .unsupplied__plans li{grid-template-columns:minmax(0,1fr) auto;gap:0 16px;padding-block:8px}
   .unsupplied__price{grid-row:2}
   .unsupplied__plans .supplier-btn{grid-column:2;grid-row:1/3}
 }
 
-.plan-page{gap:0}
-.plan-page>.plan-facts+.panel-section{margin-block-start:24px}
-.plan-facts{display:grid;gap:16px;padding-block-end:20px;border-block-end:1px solid var(--panel-line);min-inline-size:0}
+.supplier-page.plan-page{gap:0}
+.plan-page>.plan-facts~*{margin-block-start:40px}
+.plan-page time{white-space:nowrap}
+#watch-approval-heading{scroll-margin-block-start:88px}
+.plan-facts{display:grid;gap:16px;overflow-wrap:anywhere}
 .plan-facts__head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
-.plan-facts__name{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-inline-size:0;min-block-size:44px}
-.supplier-page .plan-facts__name h2{margin:0;font-size:20px;font-weight:600;line-height:1.6;color:var(--panel-ink);overflow-wrap:anywhere}
+.plan-facts__name{display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:4px 12px;min-inline-size:0;min-block-size:44px}
+.supplier-page .plan-facts__name h2{margin:0}
 .plan-facts__list{display:flex;flex-wrap:wrap;gap:16px 40px;margin:0}
-.plan-facts__list dt{font-size:12px;line-height:1.8;color:var(--panel-text)}
+.plan-facts__list dt{font-size:12px;font-weight:500;line-height:1.8;color:var(--panel-text)}
 .plan-facts__list dd{margin:0;font-size:16px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 @media(max-width:600px){.plan-facts__list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}}
 .plan-facts__list small{display:block;font-size:12px;font-weight:400;color:var(--panel-text)}
 .plan-facts__list [data-tone="problem"]{color:var(--panel-problem-text)}
-.plan-facts__list [data-tone="attention"]{color:var(--panel-attention-text)}
 
-.plan-decisions{margin:0;padding:0;list-style:none}
-.plan-decisions li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding-block:12px}
-.plan-decisions li:first-child{padding-block-start:0}
-.plan-decisions li+li{border-block-start:1px solid var(--panel-line)}
-.plan-decisions p{flex:1 1 20rem;min-inline-size:0;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink);overflow-wrap:anywhere}
+.plan-decisions{list-style:none}
+.plan-decisions li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
+.plan-decisions p{flex:0 1 auto;min-inline-size:0;max-inline-size:44rem;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink);overflow-wrap:anywhere}
 .plan-decisions p[data-tone="problem"]{color:var(--panel-problem-text)}
 .plan-decisions p[data-tone="attention"]{color:var(--panel-attention-text)}
-.plan-decisions form,.plan-price__wait form{margin:0}
+.plan-decisions form{margin:0}
+/* The buttons of several tasks stand under each other, right after the longest sentence. */
+@media(min-width:900px){
+  .plan-decisions{display:grid;grid-template-columns:fit-content(44rem) minmax(0,1fr);column-gap:24px}
+  .plan-decisions li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;justify-items:start}
+}
 /* Where a button was until it was pressed: what it started, and the way to see the result. */
 .supply-waiting{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 12px;min-block-size:44px;font-size:13px;color:var(--panel-text)}
 .supply-waiting a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
 .supply-waiting a:hover{text-decoration:underline;text-underline-offset:4px}
 
 .plan-suppliers{display:grid;gap:12px;min-inline-size:0;container-type:inline-size}
-.plan-supplier{border-radius:10px;scroll-margin-block-start:88px}
+.plan-supplier{scroll-margin-block-start:88px;overflow-wrap:anywhere}
 .plan-supplier:target{border-color:var(--panel-accent)}
 .supplier-page .plan-supplier .link-card__head h3{margin:0;font-size:14px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
 .plan-supplier__offer{margin:0;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
 .plan-supplier__offer a{color:var(--panel-ink)}
 .plan-supplier__offer a:hover{color:var(--panel-accent)}
+.plan-supplier .plan-facts__list{gap:12px 40px}
+.plan-supplier .plan-facts__list dd{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.plan-supplier h3 a{color:var(--panel-accent)}
+.plan-supplier h3 a:hover{text-decoration:underline;text-underline-offset:4px}
+/* The end of a card: the comparison on one line with the actions, and across the card, over
+   them, once it is open. */
+.plan-supplier__foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-block-end:-12px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
+.plan-supplier__foot>details{flex:1 1 auto;border:0}
+.plan-supplier__foot>details[open],.plan-supplier__foot>details[open]+.link-card__actions{flex:1 1 100%}
+.plan-supplier__foot>details[open]+.link-card__actions{justify-content:flex-end;margin-block-start:8px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
 .plan-supplier__compare{display:grid;gap:12px;min-inline-size:0}
-.watch-verify-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px;margin:0}
-.watch-verify-form .offer-field{flex:1 1 18rem;max-inline-size:32rem}
-.watch-verify-form__before{flex:1 1 100%}
-.link-card__hint[data-tone="attention"]{color:var(--panel-attention-text)}
-.link-card__hint a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--panel-accent)}
-.link-card__reasons{display:grid;gap:4px;min-inline-size:0}
-.supplier-page .link-card__reasons>:first-child{margin:0;font-size:13px;font-weight:600;line-height:1.8;color:var(--panel-ink)}
 .link-card__issues[data-tone="quiet"]{color:var(--panel-text)}
 
-.plan-price{display:grid;gap:16px;min-inline-size:0}
-.plan-price__wait{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px}
-.plan-price__wait p{flex:1 1 20rem;max-inline-size:44rem;margin:0;font-size:14px;line-height:1.8;color:var(--panel-ink)}
+.plan-price{display:grid;gap:16px}
+.plan-price>.panel-fold{margin-block-end:-12px;padding-block-start:8px}
+.plan-price .supply-fold__body{padding-inline:0}
 .watch-approval-form{display:grid;gap:16px;margin:0;min-inline-size:0}
-.plan-price__fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px 16px;max-inline-size:40rem}
+.plan-price__fields{display:flex;flex-wrap:wrap;gap:12px 24px}
+.plan-price__fields .offer-field{flex:0 1 20rem}
+.plan-price__cost{align-content:start;margin:0;font-size:12px;font-weight:500;line-height:1.5;color:var(--panel-text)}
+.plan-price__cost strong{display:flex;align-items:center;min-block-size:44px;font-size:14px;font-weight:600;color:var(--panel-ink)}
 .plan-price__promo{display:grid;gap:4px;margin:0;padding:0;border:0;min-inline-size:0}
 .plan-price__promo legend{padding:0;font-size:13px;font-weight:600;line-height:1.8;color:var(--panel-ink)}
 .plan-price__promo .offer-field{max-inline-size:20rem}
@@ -418,17 +620,18 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-codes li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-block:8px}
 .plan-codes li+li{border-block-start:1px solid var(--panel-line)}
 
-.plan-history{margin:0;padding:0;list-style:none;font-size:13px;line-height:1.9;color:var(--panel-ink)}
-.plan-history>li{padding-block:12px}
-.plan-history>li+li{border-block-start:1px solid var(--panel-line)}
-.plan-history>li:first-child{padding-block-start:0}
+.plan-history{list-style:none;font-size:13px;line-height:1.9;color:var(--panel-ink)}
 .plan-history .offer__minor{font-variant-numeric:normal}
 .plan-history p{margin:0;overflow-wrap:anywhere}
 .plan-history ul{margin:0;padding-inline-start:18px;list-style:disc}
 
-.change-day{border:1px solid var(--panel-line);border-radius:10px;background:var(--panel-surface);container-type:inline-size;overflow:clip}
-.change-day>ul{margin:0;padding:0;list-style:none}
-.change-row{display:grid;grid-template-columns:9.5rem minmax(0,1fr) minmax(0,15rem);gap:4px 16px;align-items:start;padding:12px 16px;border-block-start:1px solid var(--panel-line)}
+.change-list{container-type:inline-size}
+.change-day+.change-day{border-block-start:1px solid var(--panel-line)}
+.change-day>.offer-list__title{position:sticky;z-index:5;inset-block-start:0}
+:is(.change-list,.change-day)>ul{margin:0;padding:0;list-style:none}
+.change-list>ul>.change-row:first-child{border-block-start:0}
+.change-row{display:grid;grid-template-columns:11rem minmax(0,1fr) minmax(0,15rem);gap:4px 16px;align-items:start;padding:12px 16px;border-block-start:1px solid var(--panel-line);transition:background-color 140ms ease}
+.change-row:hover{background:var(--panel-soft)}
 .change-row p{margin:0;line-height:1.8}
 .change-row__kind{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;color:var(--panel-text)}
 .change-row__about{min-inline-size:0}
@@ -446,43 +649,71 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 }
 
 .watch-alerts{margin:0;padding:0;list-style:none}
-.watch-alerts>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding-block:12px;border-block-start:1px solid var(--panel-line)}
-.watch-alerts>li:first-child{border-block-start:0}
-.watch-alerts__about{flex:1 1 20rem;min-inline-size:0}
+.watch-alerts>li{padding-block:12px;border-block-start:1px solid var(--panel-line)}
+.watch-alerts>li:first-child{padding-block-start:0;border-block-start:0}
+.watch-alerts__about{min-inline-size:0}
 .watch-alerts__title{margin:0;font-size:14px;font-weight:500;line-height:1.8;color:var(--panel-ink);overflow-wrap:anywhere}
-.watch-alerts__actions{display:flex;flex-wrap:wrap;gap:8px}
-.watch-switch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
-.watch-switch p{margin:0;font-size:14px;font-weight:500;color:var(--panel-ink)}
+.watch-alerts__actions{display:flex;flex-wrap:wrap;gap:0 8px;margin-block-start:8px}
+.watch-alerts__again{margin-inline-start:-8px}
+/* With room, every action has a column of its own, also in the rows that lack one of them. */
+@container(min-width:700px){
+  .watch-alerts{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;column-gap:8px}
+  .watch-alerts>li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center}
+  .watch-alerts__actions{display:grid;grid-column:2/-1;grid-template-columns:subgrid;margin:0}
+  .watch-alerts__actions>*{grid-area:1/2;margin:0}
+  .watch-alerts__actions>a{grid-column:1}
+  .watch-alerts__actions>.watch-alerts__again{grid-column:3}
+}
 /* The boxes line up by their labels: an error under one of them must not lift the others. */
 .watch-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:12px;align-items:start;max-inline-size:56rem;margin:0}
 .watch-settings .offer-field{align-content:start}
 .watch-settings>.supplier-btn{margin-block-start:24px}
 .panel-fold>summary .panel-fold__state{font-size:13px;font-weight:400;color:var(--panel-text)}
 .panel-fold>summary:has(.panel-fold__state) h2{flex:none}
-.panel-fold>.supply-fold__body{padding-inline:0}
 /* The reader is put on this line by script to read it; it is not a control. */
 .supply-field-error:focus{outline:none}
-.watch-page>.panel-fold,.plan-price .panel-fold{scroll-margin-block-start:88px}
+.watch-page>.supply-folds{margin-block-start:24px}
+.supply-folds>.panel-fold,.plan-price .panel-fold{scroll-margin-block-start:88px}
 
+/* The warranty goes under the facts, and the name keeps the room. */
 @container(max-width:1000px){
-  .offer__row{grid-template:"logo about stock price action" auto "logo warranty stock price action" auto/36px minmax(0,1fr) 7rem 8.5rem 11rem;gap:2px 16px}
-  .offer__logo{grid-area:logo}
-  .offer__about{grid-area:about}
-  .offer__warranty{grid-area:warranty}
-  .offer__stock{grid-area:stock}
-  .offer__price{grid-area:price}
-  .offer__action{grid-area:action}
+  .offer-list{--offer-columns:[logo] 36px [about] minmax(0,1fr) [warranty stock] 7rem [price] 8.5rem [action] 9.5rem}
+  .offer__row{grid-template-rows:auto 1fr}
+  .offer__row>:is(.offer__logo,.offer__stock,.offer__price,.offer__action){grid-row:1/3}
+  .offer-list--pick{--offer-columns:[pick] 20px [logo] 36px [about] minmax(0,1fr) [warranty stock] 7rem [price] 8.5rem [action] 9.5rem}
+  .offer__pick{grid-row:1/3}
+  .offer__terms{display:flex;flex-wrap:wrap;grid-area:2/about;font-size:12px}
+  .offer__length:not(:last-child)::after{content:"·";margin-inline:6px;color:var(--panel-text)}
+  .offer__row .offer__supplier{max-inline-size:9rem}
 }
+/* The name has the whole width, and what is compared stands in one line under it. */
 @container(max-width:760px){
-  .offer__row{grid-template:"logo about about" auto "logo warranty warranty" auto "price price stock" auto "action action action" auto/36px minmax(0,1fr) auto;gap:2px 12px;align-items:start}
-  .offer__stock{justify-items:end;margin-block-start:8px}
-  .offer__price{margin-block-start:8px}
-  .offer__action{margin-block-start:10px}
-  .offer__linked{padding-inline:0}
+  .offer__row{grid-template:"logo about about about" auto "logo warranty warranty warranty" auto "price price stock action" auto/36px minmax(0,1fr) auto auto;gap:0 12px}
+  .offer__row>.offer__logo{grid-area:logo}
+  .offer__about{grid-area:about}
+  .offer__terms{grid-area:warranty}
+  /* Under the logo, where the lines of the name leave room. */
+  .offer__pick{grid-area:warranty/logo;align-self:start;margin:-10px -4px -10px}
+  .offer__row>.offer__stock{grid-area:stock}
+  .offer__row>.offer__price{grid-area:price}
+  .offer__row>.offer__action{grid-area:action}
+  .offer__row>:is(.offer__stock,.offer__price,.offer__action){margin-block-start:8px}
+  .offer-group__line{grid-template:"logo about about" auto ". stock price" auto/36px auto minmax(0,1fr);gap:0 12px;padding-block:6px}
+  .offer-group__about{grid-area:1/1/2/-1}
+  summary>.offer-group__about{grid-area:about}
+  .offer-group__stock{grid-area:stock}
+  .offer-group__price{grid-area:price}
   .offer-panel__columns{grid-template-columns:minmax(0,1fr)}
-  .offer-panel__columns--reading .offer-panel__text{grid-template:none}
-  .offer-panel__columns--reading .offer-panel__text>*{grid-area:auto}
+  .offer-panel__end{position:static}
+  .offer__panel .offer-panel>:is(.offer-panel__notice,.offer-panel__error){padding-inline-end:0}
   .plan-choice{grid-template-columns:minmax(0,1fr)}
+}
+/* A plan's name and its state need a line of their own beside a price. */
+@container(max-width:480px){
+  .offer__row:has(.offer__linked){grid-template:"logo about about" auto "logo warranty warranty" auto "price price stock" auto "action action action" auto/36px minmax(0,1fr) auto}
+}
+@container(max-width:320px){
+  .offer__row{grid-template:"logo about about" auto "logo warranty warranty" auto "price price stock" auto "action action action" auto/36px minmax(0,1fr) auto}
 }
 /* On a phone the comparison keeps its two sides side by side, each line's name above them. */
 @container(max-width:560px){
@@ -500,52 +731,52 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   /* One line of the plan stays on top while the list moves under it; the rest scrolls away. */
   .plan-bar{display:contents}
   .plan-bar :is(h2,.plan-bar__facts,.plan-bar__next,.plan-bar__actions){grid-area:auto}
-  .plan-bar__line{display:flex;position:sticky;z-index:10;inset-block-start:0;align-items:center;justify-content:space-between;gap:12px;min-block-size:56px;margin-inline:-4px;padding:5px 4px;border-block-end:1px solid var(--panel-accent);background:var(--panel-surface)}
-  /* The dark page is not the colour of a surface, and this line lies on the page itself. */
-  html.dark .plan-bar__line{background:var(--color-base-900)}
+  .plan-bar__line{display:flex;position:sticky;z-index:10;inset-block-start:0;align-items:center;justify-content:space-between;gap:12px;min-block-size:56px;margin-inline:-4px;padding:5px 4px;border-block-end:1px solid var(--panel-accent);background:var(--panel-ground)}
   .plan-bar h2{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
   .plan-bar__next{flex:none}
   .plan-bar__long{display:none}
   .plan-bar__short{display:inline}
   .plan-bar~.offer-results .offer{scroll-margin-block-start:64px}
-  /* Search first, then the tools: they are not needed for every offer. */
-  .supply-head{order:2}
-  .watch-page>.supply-head{order:0}
   .plan-price__promo .offer-field{max-inline-size:none}
-  .offer-toolbar{order:1}
-  .offer-toolbar~*{order:3}
-  [data-supplier-directory] .supply-section{display:contents}
-  [data-supplier-directory] .order-queue-tabs{order:1;min-inline-size:0}
-  .supply-head__state{flex:1 1 12rem}
-  .supply-head__state>[aria-hidden]{display:none}
-  .supply-head__state>a{margin-inline-end:8px}
-  .supply-head__job{margin-inline-start:0}
+  .supply-head__state{flex:1 1 100%}
+  .supplier-add__hint{display:none}
+  .supply-head>:is(.supply-rate,.supply-head__actions){margin-inline-start:0}
   .supply-tools[open]{flex:1 1 100%}
-  .supply-tools .supply-head__actions{padding-block:4px 8px}
+  /* The names stand under each other here, so each part opens under its own. */
+  .supplier-profile__more>.supplier-profile-drawer{display:block;flex:1 1 100%}
+  .supplier-profile .change-list{margin-block-start:8px}
   .supply-rate[open]{inline-size:100%}
+  /* In a card the form of the rate opens as a part of it, not as a box of its own. */
+  :is(.supplier-profile,.plan-facts) .supply-rate__form{padding:4px 0 0;border:0}
   .offer-toolbar__main{gap:8px 12px}
   .offer-toolbar__main .offer-field{flex:1 1 max(calc(40% - 6px),7.75rem)}
   /* The orders have longer names than the sections. */
   .offer-toolbar__main .offer-field:has(>[name="sort"]){flex-basis:calc(60% - 6px)}
   .offer-toolbar__main .offer-field--search{flex:1 1 100%;max-inline-size:none}
+  .offer-toolbar--offers>.offer-field{flex:1 1 calc(50% - 6px)}
+  .offer-toolbar--offers>:is(.offer-field--search,.offer-field:has(>[name="sort"])){flex-basis:100%}
+  .offer-toolbar__compare{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .offer-toolbar--offers:not(:has(>.offer-more[open]))>.offer-toolbar__compare{display:none}
   .offer-more .offer-more__show{display:inline-flex;grid-column:1/-1;inline-size:100%}
+  .offer-results__bar:has(.offer-results__folds){margin-block:0 -10px}
+  /* Choosing for a plan needs the offers. The whole shop's line waits, unless a refresh runs
+     or the rate is missing. */
+  .supplier-page:not([data-supplier-active-jobs="true"])>.plan-bar~.supply-head:not(:has([data-tone="attention"],[open])){display:none}
 }
-.supplier-page{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;max-inline-size:100%;min-inline-size:0}
+.supplier-page{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-inline-size:100%;min-inline-size:0}
+/* The way back keeps the distance it has on every other page, whatever the gap here is. */
+.supplier-page>.supply-back{margin-block-end:-8px}
+.supplier-page>*+.supply-back{margin-block-start:-12px}
 
-.supplier-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-inline-size:0}
-.supplier-title-row h2{margin:0;font-family:Estedad,Vazirmatn,sans-serif;font-size:20px;font-weight:600;color:var(--panel-ink);max-inline-size:100%;overflow-wrap:anywhere}
+.supplier-title-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-inline-size:0}
+.supplier-title-row h2{margin:0;max-inline-size:100%}
 
 .supplier-action-note{margin:0;font-size:12px;line-height:1.7;color:var(--panel-text);max-inline-size:24rem;text-align:end}
 .supplier-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-block-size:44px;max-inline-size:100%;padding:0 16px;border-radius:8px;border:1px solid var(--panel-line);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease}
-.supplier-btn:focus-visible{outline:2px solid var(--panel-accent);outline-offset:2px}
-.supplier-btn--primary{background:#1f4ec4;border-color:#1f4ec4;color:#fff}
-.supplier-btn--primary:hover:not(:disabled){background:#183ea0;border-color:#183ea0;color:#fff}
-html.dark .supplier-btn--primary{background:#2563eb;border-color:#2563eb;color:#fff}
-html.dark .supplier-btn--primary:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;color:#fff}
-.supplier-btn--secondary{background:var(--panel-surface);color:var(--panel-ink);border-color:#cfd6e0}
-.supplier-btn--secondary:hover:not(:disabled){background:var(--panel-soft);border-color:#9aa5b5;color:var(--panel-ink)}
-html.dark .supplier-btn--secondary{background:var(--panel-soft);border-color:#475366;color:var(--panel-ink)}
-html.dark .supplier-btn--secondary:hover:not(:disabled){background:#2a3444;border-color:#64748b;color:#fff}
+.supplier-btn--primary{background:var(--panel-primary);border-color:var(--panel-primary);color:#fff}
+.supplier-btn--primary:hover:not(:disabled){background:var(--panel-primary-hover);border-color:var(--panel-primary-hover)}
+.supplier-btn--secondary{background:var(--panel-control);color:var(--panel-ink);border-color:var(--panel-control-line)}
+.supplier-btn--secondary:hover:not(:disabled){background:var(--panel-control-hover);border-color:var(--panel-control-line-hover)}
 .supplier-btn--danger{background:var(--panel-problem-bg);border-color:var(--panel-problem-line);color:var(--panel-problem-text)}
 .supplier-btn--danger:hover:not(:disabled){background:#fbd8d8;border-color:#e59999}
 html.dark .supplier-btn--danger:hover:not(:disabled){background:#4c2227;border-color:#8c3a43}
@@ -560,26 +791,20 @@ html.dark .supplier-btn--danger:hover:not(:disabled){background:#4c2227;border-c
 .supplier-drop-confirm{margin-block-start:10px;max-inline-size:100%}
 .supplier-drop-confirm .supplier-btn{white-space:normal;text-align:center;padding:8px 14px;line-height:1.45}
 
-.supplier-filter-field{display:grid;gap:5px;min-inline-size:0}
-.supplier-filter-field label{font-size:12px;font-weight:600;color:var(--panel-text)}
-.supplier-filter-field :is(input,select){inline-size:100%;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid #cbd2dc;border-radius:8px;background-color:var(--panel-surface);color:var(--panel-ink);font-size:13px;font-weight:500;transition:border-color 140ms ease,background-color 140ms ease}
-html.dark .supplier-filter-field :is(input,select){border-color:#475366}
-.supplier-filter-field :is(input,select):hover{border-color:#8b97a8}
-html.dark .supplier-filter-field :is(input,select):hover{border-color:#64748b}
-.supplier-filter-field :is(input,select):focus{outline:none;border-color:var(--panel-accent);box-shadow:0 0 0 1px var(--panel-accent)}
+.supplier-filter-field{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:6px;min-inline-size:0}
+.supplier-filter-field label{font-size:14px;font-weight:500;color:var(--panel-ink)}
+.supplier-filter-field>:is(input,select){inline-size:100%;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);font-size:14px}
 .supplier-filter-field input[type="search"]{padding-inline-start:38px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:17px 17px;background-position:right 12px center}
 html[dir="ltr"] .supplier-filter-field input[type="search"]{background-position:left 12px center}
 .supplier-filter-field select{appearance:none;-webkit-appearance:none;padding-inline-end:36px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:16px 16px;background-position:left 12px center}
 html[dir="ltr"] .supplier-filter-field select{background-position:right 12px center}
 html.dark .supplier-filter-field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")}
-html.dark .supplier-page :is(input,select,textarea){color-scheme:dark}
 
-.supplier-desc{padding:14px 16px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-soft);font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-line;overflow-wrap:anywhere;word-break:break-word;text-align:start}
+.supplier-desc{font-size:13px;line-height:1.8;color:var(--panel-ink);white-space:pre-line;overflow-wrap:anywhere;word-break:break-word;text-align:start}
 
 .supplier-id{display:inline-block;max-inline-size:100%;padding:6px 10px;border:1px solid var(--panel-line);border-radius:6px;background:var(--panel-soft);font-size:12px;color:var(--panel-ink);user-select:all;overflow-wrap:anywhere;word-break:break-all}
-.supplier-copy-btn{min-block-size:44px;min-inline-size:44px;padding:6px 12px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:12px;font-weight:600;cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease}
-.supplier-copy-btn:hover{border-color:#9aa5b5;background:var(--panel-soft)}
-html.dark .supplier-copy-btn:hover{border-color:#64748b;background:#2a3444}
+.supplier-copy-btn{min-block-size:44px;padding:0 16px;border:1px solid var(--panel-control-line);border-radius:8px;background:var(--panel-control);color:var(--panel-ink);font-size:13px;font-weight:600;cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease}
+.supplier-copy-btn:hover{border-color:var(--panel-control-line-hover);background:var(--panel-control-hover)}
 
 .supplier-avatar{flex:none;inline-size:52px;block-size:52px;border-radius:10px;object-fit:cover;border:1px solid var(--panel-line);background:var(--panel-soft)}
 .supplier-avatar--mono{display:inline-flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:#fff;background:#2c3545;border-color:transparent}
@@ -592,46 +817,26 @@ html.dark .supplier-avatar--mono{background:#334155;color:#f1f5f9}
 html[dir="rtl"] :is(.supplier-identity-notes){text-align:right}
 
 .supplier-profile-drawer{min-inline-size:0;max-inline-size:100%}
-.supplier-profile-drawer__body{margin-block-start:14px;display:grid;gap:12px}
-.supplier-profile-form{display:grid;gap:14px}
-.supplier-profile-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.supplier-profile-form textarea{inline-size:100%;min-inline-size:0;padding:10px 12px;border:1px solid #cbd2dc;border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px;line-height:1.7;resize:vertical}
-html.dark .supplier-profile-form textarea{border-color:#475366}
-.supplier-profile-form textarea:focus{outline:none;border-color:var(--panel-accent);box-shadow:0 0 0 1px var(--panel-accent)}
-.supplier-profile-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px}
+.supplier-profile-drawer__body{display:grid;gap:12px;padding-block:4px 8px}
+.supplier-profile-form{display:grid;gap:16px}
+.supplier-profile-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.supplier-profile-form textarea{inline-size:100%;min-inline-size:0;padding:8px 12px;border:1px solid var(--panel-field-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:14px;line-height:1.7;resize:vertical}
+.supplier-profile-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .supplier-clear-check{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;font-size:13px;color:var(--panel-text);cursor:pointer}
-/* Multi-supplier tabs, pending slots, diff summaries, cross-supplier offers, pagination, and change history. */
-
-.supplier-diff-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.supplier-diff-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;border:1px solid var(--panel-line);background:var(--panel-soft);font-size:12px;color:var(--panel-ink)}
 
 .supplier-check-pill{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;padding:0 12px;border-radius:8px;border:1px solid var(--panel-line);background:var(--panel-surface);font-size:13px;font-weight:500;color:var(--panel-ink);cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease}
-.supplier-check-pill:hover{border-color:#9aa5b5;background:var(--panel-soft)}
-html.dark .supplier-check-pill:hover{border-color:#64748b;background:#2a3444}
-.supplier-check-pill input[type="checkbox"]{inline-size:16px;block-size:16px;margin:0;accent-color:#1f4ec4}
+.supplier-check-pill:hover{border-color:var(--panel-control-line-hover);background:var(--panel-control-hover)}
 
-.supplier-pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;padding-block:8px}
-.supplier-page-indicator{font-size:13px;font-weight:600;color:var(--panel-text)}
 
 /* 32-supplier scale overview KPIs, directory toolbar/table, searchable picker, and extra offer filters. */
 
-.supplier-inline-feedback{margin:0;padding:7px 10px;border-radius:6px;border:1px solid var(--panel-line);background:var(--panel-soft);font-size:12px;line-height:1.6;color:var(--panel-ink)}
-.supplier-inline-feedback[hidden]{display:none}
-.supplier-inline-feedback[data-tone="done"]{border-color:var(--panel-done-line);background:var(--panel-done-bg);color:var(--panel-done-text)}
-.supplier-inline-feedback[data-tone="attention"]{border-color:var(--panel-attention-line);background:var(--panel-attention-bg);color:var(--panel-attention-text)}
-.supplier-inline-feedback[data-tone="problem"]{border-color:var(--panel-problem-line);background:var(--panel-problem-bg);color:var(--panel-problem-text)}
-
 [data-supplier-job-banner][hidden]{display:none}
-.supplier-inline-feedback-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.supplier-inline-feedback-row:has(> [hidden]:first-child):has(> [hidden]:last-child){display:none}
 
 .supplier-picker__body{display:grid;gap:12px;padding-block:4px 12px}
 .supplier-picker__badge{font-weight:400;color:var(--panel-text)}
 .supplier-picker__controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.supplier-picker__search{flex:1 1 14rem;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid #cbd2dc;border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px}
-html.dark .supplier-picker__search{border-color:#475366}
-.supplier-picker__search:focus{outline:none;border-color:var(--panel-accent);box-shadow:0 0 0 1px var(--panel-accent)}
-.supplier-picker__list{display:flex;flex-wrap:wrap;gap:8px;max-block-size:15rem;overflow-y:auto;padding:2px}
+.supplier-picker__search{flex:1 1 14rem;min-inline-size:0;min-block-size:44px;padding:8px 12px;border:1px solid var(--panel-field-line);border-radius:8px;background:var(--panel-surface);color:var(--panel-ink);font-size:13px}
+.supplier-picker__list{display:flex;flex-wrap:wrap;gap:8px}
 .supplier-picker__list [hidden]{display:none}
 
 @media(max-width:1100px){
@@ -644,7 +849,6 @@ html.dark .supplier-picker__search{border-color:#475366}
   .supplier-btn{white-space:normal;text-align:center;padding:8px 14px;line-height:1.45}
 
   .supplier-profile-grid{grid-template-columns:minmax(0,1fr)}
-  .supplier-profile-form input[type="file"]{max-inline-size:100%}
   
   .supplier-action-note{text-align:start}
 

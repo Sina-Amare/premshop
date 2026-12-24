@@ -3,8 +3,8 @@
 One line on every panel page while mail or SMS needs someone; the figures and the history are
 on the page it links to. Whoever may see a quota may open that page.
 {% endcomment %}
-<section role="status" class="quota-notice" {% if notice.kind == "mail" %}data-mail-quota{% else %}data-sms-quota{% endif %} data-panel-notice="{{ notice.tone }}">
+<section role="status" class="site-notice" {% if notice.kind == "mail" %}data-mail-quota{% else %}data-sms-quota{% endif %} data-panel-notice="{{ notice.tone }}">
 {% include "admin/notice_cue.html" with tone=notice.tone only %}
 <p class="panel-notice__body">{% for line in notice.lines %}{% if line.stops_sending %}<strong>{{ line.text }}</strong>{% else %}{{ line.text }}{% endif %} {% endfor %}{{ notice.figures }}</p>
-<a class="quota-notice__link" href="{% url 'admin:notifications_messaging_status' %}">{% translate "وضعیت ارسال‌ها" %}</a>
+<a class="site-notice__go" href="{% url 'admin:notifications_messaging_status' %}">{% translate "وضعیت ارسال‌ها" %}</a>
 </section>
