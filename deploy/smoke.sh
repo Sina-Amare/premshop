@@ -113,6 +113,19 @@ request = urllib.request.Request("http://127.0.0.1:8000/healthz", headers=header
 assert urllib.request.urlopen(request, timeout=10).status == 200
 EOF
 
+# Nor do thousands of connections whose greeting never ends.
+stack exec -T web python - <<'EOF' || fail "unfinished connections shut nginx to every other visitor"
+import resource, socket, ssl, urllib.request
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+waiting = [socket.create_connection(("nginx", 443), 5) for _ in range(4500)]
+for one in waiting:
+    one.sendall(b"\x16\x03\x01\x02\x00\x01")
+context = ssl._create_unverified_context()
+request = urllib.request.Request("https://nginx/healthz", headers={"Host": "localhost"})
+assert urllib.request.urlopen(request, timeout=10, context=context).status == 200
+EOF
+
 [ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
 [ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"
 

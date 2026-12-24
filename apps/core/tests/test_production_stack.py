@@ -18,6 +18,7 @@ import yaml
 from django.conf import settings
 
 from apps.core.support import TELEGRAM_HANDLE
+from scripts.deploy import NGINX_CONF
 
 ROOT = Path(settings.BASE_DIR)
 DEPLOY = ROOT / "deploy"
@@ -37,6 +38,29 @@ def test_only_nginx_publishes_a_port():
     # On IPv6 Docker hands nginx its own gateway as every visitor's address, and the
     # limits that count by address would count them all as one person.
     assert all(port.startswith("0.0.0.0:") for port in services()["nginx"]["ports"])
+
+
+def test_nginx_starts_with_the_main_file_that_a_deploy_tests():
+    """The image's own main file gives each process 1,024 connections, too few to stay open."""
+    command = services()["nginx"]["command"]
+    assert command[command.index("-c") + 1] == NGINX_CONF
+    main = (DEPLOY / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+    assert re.search(r"^\s*worker_connections 4096;", main, re.M)
+    # A proxied connection holds two files.
+    assert re.search(r"^worker_rlimit_nofile 8192;", main, re.M)
+    assert "include /etc/nginx/conf.d/premshop.conf;" in main
+
+
+def test_one_address_can_hold_only_so_many_requests_to_web():
+    """nginx stores a body until it is complete, and waits a minute for each next byte."""
+    shop = (DEPLOY / "nginx" / "premshop.conf").read_text(encoding="utf-8")
+    assert re.search(r"^client_header_timeout 15s;", shop, re.M)
+    assert "limit_conn_zone $binary_remote_addr zone=visitor:" in shop
+    proxied = [
+        block for block in re.findall(r"location [^{]+\{([^{}]*)\}", shop) if "proxy_pass" in block
+    ]
+    assert len(proxied) == shop.count("proxy_pass $web;") == 2
+    assert all(re.search(r"limit_conn visitor \d+;", block) for block in proxied)
 
 
 def test_every_service_log_is_size_capped():

@@ -89,6 +89,7 @@ services:
 
   nginx:
     image: nginx:1.30-alpine
+    command: ["nginx", "-c", "/etc/nginx/conf.d/nginx.conf", "-g", "daemon off;"]
     ports:
       # IPv4 only: over IPv6 Docker hides each visitor's address behind its own.
       - "0.0.0.0:${PREMSHOP_HTTP_PORT:-80}:80"

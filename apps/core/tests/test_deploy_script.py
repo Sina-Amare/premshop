@@ -80,7 +80,7 @@ class Docker:
             output = self.tables + "\n"
         elif "verify_decrypt" in args:
             returncode = 0 if self.decrypts else 1
-        elif args[-2:] == ["nginx", "-t"]:
+        elif args[-4:-1] == ["nginx", "-t", "-c"]:
             returncode = 0 if self.nginx else 1
         elif "--hash" in args:
             output = self.defined
@@ -382,7 +382,7 @@ def test_a_deploy_tests_the_nginx_files_once_before_its_backup_and_reloads_nginx
     record(paths, OLD)
     docker = Docker(running=OLD)
     assert main(docker, paths, "deploy", NEW) == 0
-    tests = [i for i, args in enumerate(docker.calls) if args[-2:] == ["nginx", "-t"]]
+    tests = [i for i, args in enumerate(docker.calls) if args[-4:-1] == ["nginx", "-t", "-c"]]
     dump, switch, reload = (
         next(i for i, args in enumerate(docker.calls) if found(args))
         for found in (

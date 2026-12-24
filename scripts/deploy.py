@@ -37,6 +37,8 @@ except ImportError:  # shortcut: no lock on Windows, where only the tests run; t
     fcntl = None  # type: ignore[assignment]
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent / "deploy" / "compose.yaml"
+# The main file the nginx service starts with; without it nginx would test the image's own.
+NGINX_CONF = "/etc/nginx/conf.d/nginx.conf"
 # pg_dump --format custom starts every archive with this; an error message, an empty
 # file or a plain SQL dump does not. A restore checks it before starting anything.
 DUMP_SIGNATURE = b"PGDMP"
@@ -139,7 +141,7 @@ class Stack:
         # command before it changes anything, rather than at nginx's next restart.
         # Never inside a switch, where a Docker error read as a refusal would keep a
         # failed image up instead of returning to the one before it.
-        test = ["run", "--rm", "--no-deps", "nginx", "nginx", "-t"]
+        test = ["run", "--rm", "--no-deps", "nginx", "nginx", "-t", "-c", NGINX_CONF]
         if self.compose(image, *test, check=False).returncode:
             raise Failed("nginx refuses the files in deploy/nginx/; nothing was changed")
 
