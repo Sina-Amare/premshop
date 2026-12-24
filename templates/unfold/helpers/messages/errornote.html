@@ -11,6 +11,7 @@ product the steps above it take it first (readiness.html), since the links are t
         {% include "admin/notice_cue.html" with tone="error" only %}
         <div class="panel-notice__body">
             <p>{% translate "فرم ذخیره نشد. موارد مشخص‌شده را اصلاح کنید." %}</p>
+            {% if request.FILES %}<p>{% translate "فایل‌های انتخاب‌شده هم ذخیره نشد. دوباره انتخابشان کنید." %}</p>{% endif %}
             {% if refusals %}<ul class="form-refusals">{% for gap in refusals %}<li><a href="#{{ gap.anchor }}">{{ gap.message }}</a></li>{% endfor %}</ul>{% endif %}
         </div>
     </div>

@@ -570,6 +570,18 @@ class ProductSectionForm(DraggedRowForm):
             ),
         }
 
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        # Only a text typed now: an old row with no picture stays open to every other edit. A
+        # picture that was itself refused is not in `cleaned`, and has its own answer.
+        described = "image_alt" in self.changed_data and cleaned.get("image_alt")
+        if described and not cleaned.get("image", True):
+            self.add_error(
+                "image_alt",
+                _("این بخش تصویری ندارد. تصویر را انتخاب کنید یا این متن را پاک کنید."),
+            )
+        return cleaned
+
 
 class ProductSectionInline(StackedInline):
     """The page's prose, one row per section, in the order the operator drags.

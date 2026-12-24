@@ -413,6 +413,15 @@ msgstr "Entries: %(total)s"
 msgid "فرم ذخیره نشد. موارد مشخص‌شده را اصلاح کنید."
 msgstr "Not saved. Correct the errors below."
 
+msgid "فایل‌های انتخاب‌شده هم ذخیره نشد. دوباره انتخابشان کنید."
+msgstr "The files you chose were not saved either. Choose them again."
+
+msgid "فایل را دوباره انتخاب کنید."
+msgstr "Choose the file again."
+
+msgid "این بخش تصویری ندارد. تصویر را انتخاب کنید یا این متن را پاک کنید."
+msgstr "This section has no picture. Choose one, or clear this text."
+
 msgid "تاریخ عضویت"
 msgstr "Joined"
 

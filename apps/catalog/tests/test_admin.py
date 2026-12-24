@@ -2367,6 +2367,26 @@ def test_a_section_image_without_its_description_is_refused(client, operator, ca
     assert not draft.sections.exists()
 
 
+def test_a_description_without_its_section_image_is_refused(client, operator, catalogue, media):
+    draft = catalogue["draft"]
+    old = ProductSection.objects.create(product=draft, kind="free", image_alt="نوشته‌ی قدیمی")
+    data = form_of(client, change_url(draft))
+    row = add_row(data, "sections", kind="after_payment", body="قدم اول", image_alt="قدم اول")
+
+    response = client.post(change_url(draft), data)
+
+    assert response.status_code == 200, "the text describes a picture nobody chose"
+    body = response.content.decode()
+    assert "این بخش تصویری ندارد." in errors_under(body, f"{row}-image_alt")
+    # A description left from before does not stop every other edit.
+    assert not errors_under(body, "sections-0-image_alt")
+    data[f"{row}-image_alt"] = [""]
+    assert client.post(change_url(draft), data).status_code == 302
+    old.refresh_from_db()
+    assert old.image_alt == "نوشته‌ی قدیمی"
+    assert draft.sections.count() == 2
+
+
 def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):
     """The first page repeated the sidebar's links. It now counts the
     catalogue and lists what needs the operator: a sold-out plan, a discount

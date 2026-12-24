@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -22,10 +23,15 @@ from django.urls import reverse
 from apps.accounts.models import User
 from apps.catalog.models import Plan, PlanSupplierLink, Product
 from apps.catalog.tests.test_admin import (  # noqa: F401
+    FormFields,
+    add_row,
     catalogue,
     change_url,
+    errors_under,
     form_of,
+    media,
     operator,
+    png,
 )
 from apps.catalog.tests.test_catalog_way_back import helper  # noqa: F401
 from apps.catalog.tests.test_plan_matching import make_offer
@@ -172,6 +178,82 @@ def test_a_refused_save_points_at_each_field_it_named(client, operator, catalogu
     assert not [
         step for step in found.values() if step["state"] == "done"
     ], "nothing was saved, so nothing is done"
+
+
+def test_a_refused_save_asks_for_every_chosen_file_again(
+    client, operator, catalogue, media, settings  # noqa: F811
+):
+    """A browser empties the file boxes of a page that comes back. Nothing said so, and the
+    product went live without its logo, its picture and its film."""
+    draft = catalogue["draft"]
+    clip = settings.BASE_DIR / "apps/catalog/tests/fixtures/product-demo.mp4"
+    url = change_url(draft)
+    data = form_of(client, url) | {"status": ["active"], "usage_notes": [""], "_save": ["1"]}
+    row = add_row(data, "sections", kind="benefits", title="امکانات", image_alt="نمایی از ابزار")
+    data["image"] = SimpleUploadedFile("logo.png", png((600, 600)))
+    data[f"{row}-image"] = SimpleUploadedFile("step.png", png((800, 500)))
+    data[f"{row}-video"] = SimpleUploadedFile("clip.mp4", clip.read_bytes())
+
+    body = client.post(url, data).content.decode()
+
+    for box in ("image", f"{row}-image", f"{row}-video"):
+        assert "فایل را دوباره انتخاب کنید." in errors_under(body, box), box
+    assert "دوباره انتخاب" not in errors_under(body, f"{row}-poster"), "nothing was chosen here"
+    notice = body[body.index('class="errornote') :].split("</div>", 1)[0]
+    assert "فایل‌های انتخاب‌شده هم ذخیره نشد. دوباره انتخابشان کنید." in notice
+    found = steps(body)
+    assert ("#id_image", "تصویر: فایل را دوباره انتخاب کنید.") in found["media"]["links"]
+    film = dict(found["texts"]["links"])[f"#id_{row}-video"]
+    assert film == "امکانات، ویدیو: فایل را دوباره انتخاب کنید."
+
+    # Only what was asked for is put right, and no file is chosen again.
+    again = FormFields.read(body, "product_form") | {"usage_notes": ["موضوعیت ندارد"]}
+    refused = client.post(url, again).content.decode()
+
+    assert "این بخش تصویری ندارد." in errors_under(refused, f"{row}-image_alt")
+    assert "دوباره انتخابشان کنید" not in refused, "this time no file was sent"
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.DRAFT
+
+
+def test_a_file_that_was_itself_refused_is_told_why_and_nothing_else(
+    client, operator, catalogue, media  # noqa: F811
+):
+    url = change_url(catalogue["draft"])
+    data = form_of(client, url) | {"image": SimpleUploadedFile("logo.png", b"no picture")}
+
+    under = errors_under(client.post(url, data).content.decode(), "image")
+
+    assert "یا خراب است" in under and "دوباره انتخاب" not in under
+
+
+def test_a_status_changed_meanwhile_is_still_listed_beside_a_file(
+    client, operator, catalogue, media  # noqa: F811
+):
+    draft = catalogue["draft"]
+    url = change_url(draft)
+    data = form_of(client, url) | {"status": ["active"]}
+    data["image"] = SimpleUploadedFile("logo.png", png((600, 600)))
+    Product.objects.filter(pk=draft.pk).update(status=Product.Status.UNAVAILABLE)
+
+    found = steps(client.post(url, data).content.decode())
+
+    assert [href for href, _ in found["publish"]["links"]] == ["#id_status", "#id_status"]
+    assert "#id_image" in dict(found["media"]["links"])
+
+
+def test_a_product_with_no_picture_says_so_when_all_else_is_done(
+    client, operator, catalogue, media  # noqa: F811
+):
+    live = catalogue["live"]
+    url = change_url(live)
+    before = steps(client.get(url).content.decode())["media"]
+    assert before["state"] == "done" and "بدون تصویر" in before["text"]
+
+    data = form_of(client, url) | {"image": SimpleUploadedFile("logo.png", png((600, 600)))}
+    assert client.post(url, data).status_code == 302
+
+    assert "بدون تصویر" not in steps(client.get(url).content.decode())["media"]["text"]
 
 
 def test_enter_in_a_box_saves_and_opens_no_empty_form(client, operator, catalogue):  # noqa: F811

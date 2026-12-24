@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.http import HttpRequest
 from django.urls import reverse
@@ -52,7 +53,7 @@ FIELD_STEPS: dict[str, str] = {
 
 # Steps whose line still says something once they are done: how many plans, no picture yet,
 # and the status. «نام و دسته‌بندی» under a finished step is only another line to read.
-SPOKEN = {"plans", "publish"}
+SPOKEN = {"plans", "media", "publish"}
 
 
 @dataclass(frozen=True)
@@ -177,6 +178,7 @@ NAMELESS = {
     "past",
     "not_positive",
     "changed",
+    "choose_again",
 }
 
 # Where a message about the whole form leads on a product, which has this section.
@@ -206,11 +208,26 @@ def _box_of(form: Any, name: str) -> str:
     return str(form[name].id_for_label or f"id_{form.add_prefix(name)}")
 
 
+def _ask_for_files_again(form: Any) -> None:
+    """A browser empties every file box of a page that comes back, and the next save would go
+    without the files. One that was itself refused already says why."""
+    for name in form.fields:
+        if name not in form.errors and form.files.get(form.add_prefix(name)):
+            again = ValidationError(_("فایل را دوباره انتخاب کنید."), "choose_again")
+            form.add_error(name, again)
+
+
 def refused_gaps(form: Any, formsets: list[Any]) -> list[tuple[str, Gap]]:
     """Every message a refused product form put under a field or a row, by step.
 
     The line under «وضعیت» is left out when it only sums up the others.
     """
+    # Read before the files are asked for: they are not why the form was refused.
+    only_status = not (
+        form.errors.keys() - {"status"} or any(rows.total_error_count() for rows in formsets)
+    )
+    for sent in [form, *(row for formset in formsets for row in formset.forms)]:
+        _ask_for_files_again(sent)
     gaps: list[tuple[str, Gap]] = []
     for name in form.errors:
         if name == "status":
@@ -231,8 +248,8 @@ def refused_gaps(form: Any, formsets: list[Any]) -> list[tuple[str, Gap]]:
             for name in row.errors
             for message in _refusals(row, name, _row_name(row))
         ]
-    if not gaps:
-        gaps = [("publish", Gap(str(m), "id_status")) for m in form.errors.get("status", ())]
+    if only_status:
+        gaps += [("publish", Gap(str(m), "id_status")) for m in form.errors.get("status", ())]
     return gaps
 
 
