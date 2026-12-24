@@ -46,11 +46,13 @@ class TelegramError(Exception):
         retry_after: int | None = None,
         *,
         uncertain: bool = False,
+        not_modified: bool = False,
     ) -> None:
         super().__init__(f"Telegram request failed ({status or 'network'})")
         self.status = status
         self.retry_after = retry_after
         self.uncertain = uncertain
+        self.not_modified = not_modified
 
 
 def _parse_json_object(body: bytes) -> dict[str, Any] | None:
@@ -171,12 +173,23 @@ def call(
     if response.status != 200:
         parsed = _parse_json_object(body)
         confirmed_telegram_rejection = parsed is not None and parsed.get("ok") is False
+        description = (
+            parsed.get("description", "")
+            if parsed is not None and isinstance(parsed.get("description"), str)
+            else ""
+        )
+        not_modified = response.status == 400 and "message is not modified" in description.lower()
         # Proxy/relay 5xx (especially 502/503/504) or non-JSON 5xx can occur after Telegram
         # already accepted the POST; confirmed 4xx/429 rejections did not post a message.
         uncertain = 500 <= response.status < 600 and not confirmed_telegram_rejection
         if response.status in (502, 503, 504):
             uncertain = True
-        raise TelegramError(response.status, _retry_after(body), uncertain=uncertain) from None
+        raise TelegramError(
+            response.status,
+            _retry_after(body),
+            uncertain=uncertain,
+            not_modified=not_modified,
+        ) from None
     parsed = _parse_json_object(body)
     if parsed is None or parsed.get("ok") is False or "result" not in parsed:
         raise TelegramError(None, uncertain=True) from None

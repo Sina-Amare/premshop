@@ -121,7 +121,10 @@ def test_an_item_update_names_the_product_and_a_delay_its_new_deadline(buyer, pl
     services.enqueue_event("supply_delayed", 60, order.pk, item_id=item.pk, due_at=due)
     text = Notification.objects.get(channel="telegram").text_body
     assert text.startswith(f"<h2>{emoji.PRODUCTS['netflix']} ")
-    assert f"<tr><th>{emoji.PRODUCT} محصول</th><td>{item.product_snapshot['name']}، " in text
+    assert (
+        f"<tr><th>{emoji.PRODUCT} محصول</th><td>\u2068{item.product_snapshot['name']}\u2069، "
+        in text
+    )
     assert f"<tr><th>{emoji.DEADLINE} زمان تحویل جدید</th><td>تا " in text
 
 
@@ -163,7 +166,8 @@ def test_catalogue_text_is_escaped_in_the_notice(buyer, plan, telegram):
     due = timezone.now() + timedelta(days=1)
     services.enqueue_event("supply_delayed", 64, order.pk, item_id=order.items.get().pk, due_at=due)
     assert (
-        "محصول</th><td>&lt;b&gt;&amp;، " in Notification.objects.get(channel="telegram").text_body
+        "محصول</th><td>\u2068&lt;b&gt;&amp;\u2069، "
+        in Notification.objects.get(channel="telegram").text_body
     )
 
 

@@ -239,12 +239,27 @@ def test_an_order_screen_shows_its_facts_and_returns_to_its_list(buyer, plan, se
     assert rows[f"{emoji.DATE} تاریخ ثبت"].startswith(f"{jalali(order.created_at)}، ساعت ")
     order_url = settings.SITE_URL + reverse("order-detail", args=[order.order_number])
     assert f'<tg-button type="copy_text" text="{order.order_number}">' in text
-    assert f'<tg-button type="url" url="{order_url}">' in text
+    assert f'<tg-button type="url" style="primary" url="{order_url}">' in text
     assert buttons == [[{"text": f"{emoji.BACK} بازگشت", "callback_data": "p:l:unpaid"}]]
 
 
-# The bot names the one account a customer's message should go to.
-HANDLE = support.details()["telegram"]
+def test_latin_product_names_and_support_handle_are_bidi_isolated(buyer, plan, operator):
+    plan.product.name = "Apple Gift Card"
+    plan.product.save(update_fields=["name"])
+    plan.title = "۱۰ دلاری"
+    plan.save(update_fields=["title"])
+    order, item = queued(buyer, plan, operator)
+    cancel(item, operator)
+    text, buttons = telegram_panel.render(buyer, f"o:{order.order_number}")
+    framed(text, buttons)
+    assert "\u2068Apple Gift Card\u2069، ۱۰ دلاری" in text
+    assert f"\u2066{support.details()['telegram']}\u2069" in text
+    # Support button is primary in the keyboard, so the in-message page button stays neutral.
+    assert 'type="url" style="primary"' not in text
+
+
+# The bot names the one account a customer's message should go to, isolated left to right.
+HANDLE = f"\u2066{support.details()['telegram']}\u2069"
 
 
 @pytest.mark.parametrize(

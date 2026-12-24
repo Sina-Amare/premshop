@@ -242,12 +242,15 @@ def test_plain_resend_keeps_telegram_and_never_claims_delivery(client, queued):
 
 
 def test_worker_sends_a_copyable_code_and_stores_only_the_hash(client, linked, queued, sent):
+    from apps.accounts.tests.test_telegram_link import framed
+
     ask(client)
     deliver(queued[0])
     code = code_from(sent)
     # Monospace and copy_text both let Telegram copy with one tap; protected content would block it.
     assert sent[0][0] == linked.telegram_id and "protect_content" not in sent[0][2]
     assert sent[0][2]["rich"] is True
+    framed(sent[0][1], sent[0][2]["buttons"])
     assert f"<code>{code}</code>" in sent[0][1]
     assert "این کد را به کسی ندهید." in sent[0][1]
     assert "<tg-time " in sent[0][1]

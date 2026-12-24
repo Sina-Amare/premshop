@@ -168,6 +168,11 @@ def test_rich_media_multipart_upload_and_effect_id_and_hero_file_id_cache(api):
     assert cached_files is None
     telegram.clear_hero_file_id(cache_key)
 
+    api.outcomes.append((400, {"ok": False, "description": "Bad Request: message is not modified"}))
+    with pytest.raises(telegram.TelegramError) as caught:
+        telegram.edit_message(42, 7, "<h2>same</h2>", rich=True)
+    assert caught.value.status == 400 and caught.value.not_modified is True
+
 
 @pytest.mark.parametrize(
     ("outcome", "status", "retry_after"),

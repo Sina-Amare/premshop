@@ -69,8 +69,12 @@ def framed(text, buttons=(), *, success=False):
             opened.append(tag)
     assert not opened, opened
     assert all(len(row) <= 2 for row in buttons)
+    inline_styles = re.findall(r'<tg-button\b[^>]*\bstyle="([^"]+)"', text)
     styles = [button["style"] for row in buttons for button in row if "style" in button]
-    assert len(styles) <= 1 and set(styles) <= ({"success"} if success else {"primary"}), styles
+    all_styles = styles + inline_styles
+    assert len(all_styles) <= 1 and set(all_styles) <= (
+        {"success"} if success else {"primary"}
+    ), all_styles
 
 
 def body(payload):

@@ -231,3 +231,22 @@ def test_hero_400_falls_back_to_plain_rich_message(bot, linked, monkeypatch):
     assert "media" in send_calls[0][1]["rich_message"]
     assert "media" not in send_calls[1][1]["rich_message"]
     assert telegram_api.HERO_VIDEO_TAG not in send_calls[1][1]["rich_message"]["html"]
+
+
+def test_not_modified_edit_keeps_cached_hero_and_does_not_fail(bot, linked, monkeypatch):
+    from django.core.cache import cache
+
+    _, _, _, cache_key = telegram_api.hero_payload("<h2>x</h2>")
+    cache.set(cache_key, "CACHED-FID", timeout=60)
+    calls = []
+
+    def not_modified(method, payload, *, timeout=5, files=None):
+        calls.append((method, payload))
+        if method == "editMessageText":
+            raise telegram_api.TelegramError(400, not_modified=True)
+        return True
+
+    monkeypatch.setattr(telegram_api, "call", not_modified)
+    links.handle_update(press("p:home"))
+    assert [m for m, _ in calls] == ["editMessageText", "answerCallbackQuery"]
+    assert cache.get(cache_key) == "CACHED-FID"

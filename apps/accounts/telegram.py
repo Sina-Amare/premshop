@@ -132,7 +132,7 @@ def _pointer() -> Screen:
 
 def _support_screen(*, linked: bool) -> Screen:
     contact = support.details()
-    text = SUPPORT_SCREEN.format(support_handle=escape(contact["telegram"]))
+    text = SUPPORT_SCREEN.format(support_handle=f"\u2066{escape(contact['telegram'])}\u2069")
     buttons: Buttons = [
         [
             {
@@ -388,13 +388,20 @@ def _edit_rich(
     chat_id: int, message_id: int, text: str, buttons: Buttons, *, hero: bool = False
 ) -> Any:
     if not hero:
-        return telegram.edit_message(chat_id, message_id, text, buttons=buttons, rich=True)
+        try:
+            return telegram.edit_message(chat_id, message_id, text, buttons=buttons, rich=True)
+        except telegram.TelegramError as error:
+            if error.not_modified:
+                return None
+            raise
     html, media, files, cache_key = telegram.hero_payload(text)
     try:
         edited = telegram.edit_message(
             chat_id, message_id, html, buttons=buttons, rich=True, media=media, files=files
         )
     except telegram.TelegramError as error:
+        if error.not_modified:
+            return None
         if error.status != 400 or not media:
             raise
         telegram.clear_hero_file_id(cache_key)

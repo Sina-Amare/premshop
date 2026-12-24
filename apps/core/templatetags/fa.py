@@ -152,6 +152,21 @@ def bdi(value: str | None) -> str:
     return isolate_latin(value or "")
 
 
+@register.filter(name="tg_isolate")
+def tg_isolate(value: object) -> str:
+    """Unicode bidi isolation for Telegram Rich HTML, which does not allow `<bdi>`.
+
+    Handles opening with `@` take an explicit LTR isolate so `@` stays on the left;
+    other Latin product or plan names take FSI/PDI so adjacent Persian digits stay in order.
+    """
+    text = "" if value is None else str(value)
+    if text.startswith("@") and re.search(r"[A-Za-z]", text):
+        return f"\u2066{text}\u2069"
+    if re.search(r"[A-Za-z]", text):
+        return f"\u2068{text}\u2069"
+    return text
+
+
 @register.filter(name="jalali")
 def jalali(value: datetime | date | None) -> str:
     return formatting.format_jalali(value)
