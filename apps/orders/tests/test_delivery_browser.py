@@ -55,6 +55,12 @@ def test_operator_delivers_with_the_keyboard_alone(
         page.keyboard.press("Enter")
         expect(page.locator("[data-delivery-card]")).to_contain_text(VALUE)
         fits()
+        # Signing out works from here too: under no-referrer the form posted Origin: null.
+        with page.expect_navigation() as left:
+            page.locator("#logout-form").evaluate("form => form.submit()")
+        assert left.value.status == 200
+        page.goto(live_server.url + detail)
+        assert reverse("admin:login") in page.url
     finally:
         context.close()
     assert Delivery.objects.get().order_item_id == item.pk

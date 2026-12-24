@@ -354,7 +354,7 @@ def test_order_gets_mask_without_loading_encrypted_fields_and_post_requires_proo
     assert response.status_code == 200 and VALUE in response.content.decode()
     assert response.headers["Content-Encoding"] == "identity"
     assert "no-store" in response.headers["Cache-Control"]
-    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["Referrer-Policy"] == "same-origin"
     assert (
         VALUE not in client.get(reverse("order-detail", args=[order.order_number])).content.decode()
     )

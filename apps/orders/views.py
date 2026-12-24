@@ -428,7 +428,6 @@ def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> Ht
         },
     )
     response["Content-Encoding"] = "identity"
-    response["Referrer-Policy"] = "no-referrer"
     return response
 
 

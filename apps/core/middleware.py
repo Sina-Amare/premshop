@@ -111,10 +111,9 @@ class OrderPagePrivacy:
             response["X-Content-Type-Options"] = "nosniff"
             if "/delivery/" in request.path:
                 response["Content-Encoding"] = "identity"
-                # A code error has another form; no-referrer makes its next POST's Origin null.
-                response["Referrer-Policy"] = (
-                    "no-referrer" if "/items/" in request.path else "same-origin"
-                )
+                # Never no-referrer: the page has forms, signing out among them, and under it
+                # the browser posts Origin: null, which Django's CSRF check refuses.
+                response["Referrer-Policy"] = "same-origin"
         return response
 
 

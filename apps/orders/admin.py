@@ -512,13 +512,13 @@ class DeliveryForm(forms.Form):
         return data
 
 
-def _private(response: HttpResponse, referrer: str = "no-referrer") -> HttpResponse:
+def _private(response: HttpResponse) -> HttpResponse:
     # Deliberately send identity to bypass Django gzip despite RFC 9110's SHOULD NOT.
     response["Content-Encoding"] = "identity"
     response["X-Robots-Tag"] = "noindex, nofollow"
-    # A page that posts needs same-origin: under no-referrer the browser sends Origin: null,
-    # which Django's CSRF check refuses.
-    response["Referrer-Policy"] = referrer
+    # Never no-referrer: every panel page posts, signing out among it, and under that the
+    # browser sends Origin: null, which Django's CSRF check refuses.
+    response["Referrer-Policy"] = "same-origin"
     return response
 
 
@@ -673,7 +673,6 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 context,
                 status=503 if outcome == "unavailable" else 200,
             ),
-            referrer="same-origin",
         )
 
     def report_view(self, request: HttpRequest) -> HttpResponse:
@@ -811,7 +810,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             },
             status=400 if error else 200,
         )
-        return _private(response, referrer="same-origin")
+        return _private(response)
 
     @method_decorator(sensitive_post_parameters("support_token"))
     def support_match_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
@@ -843,7 +842,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             },
             status=503 if matched is None else 200,
         )
-        response["Referrer-Policy"] = "no-referrer"
+        response["Referrer-Policy"] = "same-origin"
         response["X-Robots-Tag"] = "noindex, nofollow"
         return response
 
@@ -1314,7 +1313,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             },
             status=400 if error or refused or form.errors else 200,
         )
-        return _private(response, referrer="same-origin")
+        return _private(response)
 
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
