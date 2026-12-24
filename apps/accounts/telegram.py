@@ -36,24 +36,32 @@ logger = logging.getLogger(__name__)
 LINK_SECONDS = 10 * 60
 OFFSET_KEY = "telegram:update-offset"
 DOWN_KEY = "telegram:poll-down"
-COMMANDS_KEY = "telegram:commands"
+COMMANDS_KEY = "telegram:commands:v2"
 
 # Every screen is a rich message that opens with its emoji and title as a heading, and its
 # links are buttons.
 CONFIRM = (
     f"<h2>{emoji.LINK} اتصال تلگرام به PremShop</h2>"
     "{account}"
-    "<p>اگر این حساب کاربری برای خودتان است، اتصال را تأیید کنید.</p>"
+    "<aside><p>اگر این حساب کاربری برای خودتان است، اتصال را تأیید کنید.</p></aside>"
 )
-ACCOUNT_LINE = f"<p><b>{emoji.ACCOUNT} حساب کاربری:</b> <code>{{label}}</code></p>"
+ACCOUNT_LINE = (
+    f"<table bordered compact><tr><th>{emoji.ACCOUNT} حساب کاربری</th>"
+    "<td><code>{label}</code></td></tr></table>"
+)
 CONFIRM_BUTTON = f"{emoji.CONFIRM} تأیید اتصال"
 LINKED = (
     f"<h2>{emoji.CONFIRM} تلگرام به حساب کاربری PremShop شما وصل شد</h2>"
-    "<p>از این پس خبرهای سفارش، از تأیید پرداخت تا تحویل، به این حساب تلگرام هم می‌رسد.</p>"
+    "<aside><p>از این پس خبرهای سفارش، از تأیید پرداخت تا تحویل، به این حساب تلگرام هم می‌رسد.</p></aside>"
 )
-ALREADY = f"<h2>{emoji.CONFIRM} این حساب تلگرام به حساب کاربری PremShop شما وصل است</h2>"
+ALREADY = (
+    f"<h2>{emoji.CONFIRM} این حساب تلگرام به حساب کاربری PremShop شما وصل است</h2>"
+    "<aside><p>خبرهای سفارش‌هایتان به همین حساب تلگرام می‌رسد.</p></aside>"
+)
 SLOW = "چند لحظه صبر کنید و دوباره امتحان کنید."
 COMMAND = "پنل سفارش‌ها"
+ORDERS_COMMAND = "سفارش‌های در جریان"
+SUPPORT_COMMAND = "پشتیبانی و راهنما"
 
 Buttons = list[list[dict[str, Any]]]
 Screen = tuple[str, Buttons]
@@ -75,20 +83,34 @@ def _screen(user: User, name: str) -> Screen:
 
 LIMITED = (
     f"<h2>{emoji.LIMITED} محدودیت اتصال تلگرام</h2>"
-    "<p>با این حساب تلگرام در هر ۲۴ ساعت بیشتر از ۵ بار نمی‌توانید اتصال را تأیید کنید.</p>"
+    "<aside><p>با این حساب تلگرام در هر ۲۴ ساعت بیشتر از ۵ بار نمی‌توانید اتصال را تأیید کنید.</p></aside>"
 )
 EXPIRED = (
     f"<h2>{emoji.EXPIRED} اعتبار لینک تمام شد</h2>"
-    "<p>از صفحه‌ی حساب کاربری لینک جدیدی بگیرید.</p>"
+    "<aside><p>از صفحه‌ی حساب کاربری لینک جدیدی بگیرید.</p></aside>"
 )
 # The steps are paragraphs: a rich message numbers a list in Latin digits.
 POINTER = (
     f"<h2>{emoji.BOT} ربات سفارش‌های PremShop</h2>"
-    "<p>با اتصال تلگرام به حساب کاربری، خبرهای سفارش‌ها را همین‌جا می‌بینید.</p>"
+    "<p>با اتصال حساب تلگرامتان، <mark>تأیید پرداخت، زمان تحویل و وضعیت هر سفارش</mark> را همین‌جا پیگیری کنید.</p>"
+    f"<details open><summary>{emoji.GUIDE} راهنمای اتصال در ۳ مرحله</summary>"
     "<p>۱. در سایت وارد حساب کاربری شوید.</p>"
     "<p>۲. در صفحه‌ی حساب کاربری، «اتصال تلگرام» و بعد «باز کردن تلگرام» را بزنید.</p>"
     "<p>۳. در ربات «شروع» و بعد «تأیید اتصال» را بزنید.</p>"
+    "</details>"
+    "<hr/>"
     '<footer>پیام‌هایی که اینجا می‌نویسید به دست ما نمی‌رسد. به <a href="{support_url}">پشتیبانی</a> پیام بدهید.</footer>'
+)
+SUPPORT_SCREEN = (
+    f"<h2>{emoji.SUPPORT} پشتیبانی و راهنمای PremShop</h2>"
+    "<table bordered striped compact>"
+    f"<tr><th>{emoji.SUPPORT} گفت‌وگو با پشتیبانی</th><td>{{support_handle}}</td></tr>"
+    f"<tr><th>{emoji.CLOCK} ساعت پاسخ‌گویی</th><td>هر روز، ساعت ۱۰ تا ۲۲</td></tr>"
+    "</table>"
+    "<aside><p>پیام‌هایی که در این ربات می‌نویسید به دست ما نمی‌رسد. برای پیگیری سفارش یا سؤال پیش از خرید، به پشتیبانی پیام بدهید.</p></aside>"
+    f"<details><summary>{emoji.SHIELD} نکته‌ی امنیتی</summary>"
+    "<p>پشتیبانی هیچ‌وقت رمز کارت، رمز پویا یا کد ورود به سایت را از شما نمی‌خواهد.</p>"
+    "</details>"
 )
 
 
@@ -101,8 +123,30 @@ def _pointer() -> Screen:
     support_url = escape(support.details()["telegram_url"])
     return POINTER.format(support_url=support_url), [
         [{**_link_settings(f"{emoji.LINK} اتصال حساب"), "style": "primary"}],
-        [{"text": f"{emoji.BUY} خرید از سایت", "url": settings.SITE_URL + reverse("home")}],
+        [
+            {"text": f"{emoji.BUY} خرید از سایت", "url": settings.SITE_URL + reverse("home")},
+            {"text": f"{emoji.SUPPORT} پشتیبانی", "url": support.details()["telegram_url"]},
+        ],
     ]
+
+
+def _support_screen(*, linked: bool) -> Screen:
+    contact = support.details()
+    text = SUPPORT_SCREEN.format(support_handle=f"\u2066{escape(contact['telegram'])}\u2069")
+    buttons: Buttons = [
+        [
+            {
+                "text": f"{emoji.SUPPORT} پیام به پشتیبانی",
+                "url": contact["telegram_url"],
+                "style": "primary",
+            }
+        ],
+    ]
+    if linked:
+        buttons.append([{"text": f"{emoji.BACK} بازگشت", "callback_data": "p:home"}])
+    else:
+        buttons.append([_link_settings(f"{emoji.LINK} اتصال حساب")])
+    return text, buttons
 
 
 def _expired() -> Screen:
@@ -298,21 +342,79 @@ def _messaged(message: dict[str, Any]) -> None:
         _send_screen(chat_id, (CONFIRM.format(account=_account_line(user)), [[button]]))
     elif command == "/start" and token:
         _send_screen(chat_id, _expired())
+    elif command == "/support":
+        _send_screen(chat_id, _support_screen(linked=linked is not None))
     elif linked is not None:
-        _open_panel(chat_id, linked)
+        _open_panel(chat_id, linked, screen="l:current" if command == "/orders" else "home")
     else:
-        _send_screen(chat_id, _pointer())
+        _send_screen(chat_id, _pointer(), hero=True)
     if command.startswith("/"):
         # The customer's own command goes too: the chat keeps one screen and the notices.
         with suppress(telegram.TelegramError):
             telegram.delete_message(chat_id, int(message["message_id"]))
 
 
-def _send_screen(chat_id: int, screen: Screen) -> None:
+def _send_rich(
+    chat_id: int,
+    text: str,
+    buttons: Buttons,
+    *,
+    hero: bool = False,
+    effect_id: str | None = None,
+) -> Any:
+    if not hero:
+        return telegram.send_message(chat_id, text, buttons=buttons, rich=True, effect_id=effect_id)
+    html, media, files, cache_key = telegram.hero_payload(text)
+    try:
+        sent = telegram.send_message(
+            chat_id,
+            html,
+            buttons=buttons,
+            rich=True,
+            media=media,
+            files=files,
+            effect_id=effect_id,
+        )
+    except telegram.TelegramError as error:
+        if error.status != 400 or not media:
+            raise
+        telegram.clear_hero_file_id(cache_key)
+        return telegram.send_message(chat_id, text, buttons=buttons, rich=True, effect_id=effect_id)
+    telegram.remember_hero_file_id(cache_key, sent)
+    return sent
+
+
+def _edit_rich(
+    chat_id: int, message_id: int, text: str, buttons: Buttons, *, hero: bool = False
+) -> Any:
+    if not hero:
+        try:
+            return telegram.edit_message(chat_id, message_id, text, buttons=buttons, rich=True)
+        except telegram.TelegramError as error:
+            if error.not_modified:
+                return None
+            raise
+    html, media, files, cache_key = telegram.hero_payload(text)
+    try:
+        edited = telegram.edit_message(
+            chat_id, message_id, html, buttons=buttons, rich=True, media=media, files=files
+        )
+    except telegram.TelegramError as error:
+        if error.not_modified:
+            return None
+        if error.status != 400 or not media:
+            raise
+        telegram.clear_hero_file_id(cache_key)
+        return telegram.edit_message(chat_id, message_id, text, buttons=buttons, rich=True)
+    telegram.remember_hero_file_id(cache_key, edited)
+    return edited
+
+
+def _send_screen(chat_id: int, screen: Screen, *, hero: bool = False) -> None:
     """Before a chat is linked it keeps one screen (the pointer, an expired link, the
     confirmation): a new one retires the last, as a linked chat's panel does."""
     text, buttons = screen
-    sent = telegram.send_message(chat_id, text, buttons=buttons, rich=True)
+    sent = _send_rich(chat_id, text, buttons, hero=hero)
     key = f"telegram-screen:{chat_id}"
     previous = cache.get(key)
     # Telegram deletes a bot's message only within 48 hours; past that _retire strips buttons.
@@ -321,7 +423,14 @@ def _send_screen(chat_id: int, screen: Screen) -> None:
         _retire(chat_id, previous)
 
 
-def _show(callback: dict[str, Any], chat_id: int, message_id: int, screen: Screen) -> None:
+def _show(
+    callback: dict[str, Any],
+    chat_id: int,
+    message_id: int,
+    screen: Screen,
+    *,
+    hero: bool = False,
+) -> None:
     """Draw the pressed message's next screen, then answer the press.
 
     The edit replaces the pressed button, so the customer sees the result after one round
@@ -330,7 +439,7 @@ def _show(callback: dict[str, Any], chat_id: int, message_id: int, screen: Scree
     """
     text, buttons = screen
     try:
-        telegram.edit_message(chat_id, message_id, text, buttons=buttons, rich=True)
+        _edit_rich(chat_id, message_id, text, buttons, hero=hero)
     finally:
         _answer(callback["id"])
 
@@ -364,7 +473,7 @@ def _pressed(callback: dict[str, Any]) -> None:
         # The panel opens beneath as a message of its own, so the link's note stays above
         # it; a refused edit does not undo the link, so the panel still opens.
         if user is not None:
-            _open_panel(chat_id, user)
+            _open_panel(chat_id, user, celebrate=True)
 
 
 def _answer(callback_id: str, text: str = "") -> None:
@@ -378,9 +487,10 @@ def _panel_key(chat_id: int) -> str:
     return f"telegram-panel:{chat_id}"
 
 
-def _open_panel(chat_id: int, user: User) -> None:
-    text, buttons = _screen(user, "home")
-    sent = telegram.send_message(chat_id, text, buttons=buttons, rich=True)
+def _open_panel(chat_id: int, user: User, *, screen: str = "home", celebrate: bool = False) -> None:
+    text, buttons = _screen(user, screen)
+    effect_id = telegram.CONFETTI_EFFECT_ID if celebrate else None
+    sent = _send_rich(chat_id, text, buttons, hero=(screen == "home"), effect_id=effect_id)
     previous = cache.get(_panel_key(chat_id))
     cache.set(_panel_key(chat_id), sent["message_id"], timeout=None)
     if previous:
@@ -401,19 +511,28 @@ def _pressed_panel(callback: dict[str, Any], chat_id: int, message_id: int, scre
     # Every press asks again whose Telegram this is: the button itself proves nothing.
     user = User.objects.filter(telegram_id=presser, is_active=True).first()
     if user is None:
-        _show(callback, chat_id, message_id, _pointer())
+        _show(callback, chat_id, message_id, _pointer(), hero=True)
         return
     if not ratelimit.hit(ratelimit.TELEGRAM_PANEL_PRESSES, str(presser)):
         _answer(callback["id"], SLOW)
         return
-    _show(callback, chat_id, message_id, _screen(user, screen))
+    if screen == "support":
+        _show(callback, chat_id, message_id, _support_screen(linked=True))
+        return
+    rendered = _screen(user, screen)
+    is_home = rendered[0].startswith(f"<h2>{emoji.HOME} ")
+    _show(callback, chat_id, message_id, rendered, hero=is_home)
 
 
 def _list_commands() -> None:
-    # Once a day: the menu beside the message box lists /start.
+    # Once a day: the menu beside the message box lists the bot's entry commands.
     if not cache.add(COMMANDS_KEY, True, timeout=24 * 60 * 60):
         return
-    commands = [{"command": "start", "description": COMMAND}]
+    commands = [
+        {"command": "start", "description": COMMAND},
+        {"command": "orders", "description": ORDERS_COMMAND},
+        {"command": "support", "description": SUPPORT_COMMAND},
+    ]
     try:
         telegram.call(
             "setMyCommands", {"commands": commands, "scope": {"type": "all_private_chats"}}

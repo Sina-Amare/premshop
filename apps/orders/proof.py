@@ -18,6 +18,7 @@ from apps.accounts import otp
 from apps.accounts import services as account_services
 from apps.accounts.models import User
 from apps.core import ratelimit, sms, telegram
+from apps.core import telegram_emoji as emoji
 from apps.core.email import send_templated_email
 from apps.core.formatting import to_persian_digits
 from apps.orders.models import Order, OrderEmailRecovery
@@ -240,17 +241,32 @@ def start_recovery(*, order_id: int, actor: User, email: str) -> None:
         _budget(order, actor, "delivery-recovery")
     code = otp._new_code()
     text = format_html(
-        "کد تغییر ایمیل سفارش {}: <code>{}</code>\n"
-        "ایمیل جدید: <code>{}</code>\n"
-        "اگر خودتان از پشتیبانی خواسته‌اید ایمیل این سفارش عوض شود و ایمیل بالا درست است، این کد را"
-        " برای پشتیبانی بفرستید؛ وگرنه آن را به کسی ندهید.\n"
-        "کد تغییر ایمیل تا ۱۰ دقیقه اعتبار دارد. کد ورود به سایت را برای پشتیبانی نفرستید.",
+        "<h2>{} کد تغییر ایمیل سفارش {}</h2>"
+        "<table bordered compact>"
+        "<tr><th>{} کد تأیید</th><td><code>{}</code></td></tr>"
+        "<tr><th>{} ایمیل جدید</th><td><code>{}</code></td></tr>"
+        "<tr><th>{} اعتبار کد</th><td>تا ۱۰ دقیقه</td></tr>"
+        "</table>"
+        "<aside>"
+        "<p>اگر خودتان از پشتیبانی خواسته‌اید ایمیل این سفارش عوض شود و ایمیل بالا درست است،"
+        " این کد را برای پشتیبانی بفرستید؛ وگرنه آن را به کسی ندهید.</p>"
+        "<p>کد تغییر ایمیل تا ۱۰ دقیقه اعتبار دارد. کد ورود به سایت را برای پشتیبانی نفرستید.</p>"
+        "</aside>",
+        emoji.SHIELD,
         to_persian_digits(order.order_number),
+        emoji.KEY,
         code,
+        emoji.ACCOUNT,
         email,
+        emoji.DEADLINE,
     )
     try:
-        telegram.send_message(chat_id, str(text))
+        telegram.send_message(
+            chat_id,
+            str(text),
+            buttons=[[{"text": f"{emoji.COPY} کپی کد", "copy_text": {"text": code}}]],
+            rich=True,
+        )
     except Exception:  # noqa: BLE001 — never echo transport payloads in command errors
         raise ValidationError(
             "ارسال کد تغییر ایمیل در تلگرام ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید."

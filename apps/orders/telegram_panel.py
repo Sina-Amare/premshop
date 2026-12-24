@@ -62,12 +62,18 @@ def render(user: User, screen: str) -> tuple[str, Buttons]:
 
 
 def _home(user: User) -> tuple[str, Buttons]:
-    text = render_to_string(
-        "telegram/panel_home.html", {"account": account_label(user), "e": emoji}
-    )
     counts = dict.fromkeys(order_status.TABS, 0)
     for order in customer_orders(user):
         counts[_list_of(order)] += 1
+    text = render_to_string(
+        "telegram/panel_home.html",
+        {
+            "account": account_label(user),
+            "counts": counts,
+            "total_orders": sum(counts.values()),
+            "e": emoji,
+        },
+    )
     grid = [
         {
             "text": f"{LIST_EMOJI[key]} {label} {to_persian_digits(counts[key])}",
@@ -127,14 +133,21 @@ def _list(user: User, key: str) -> tuple[str, Buttons]:
 def _order(order: Order) -> tuple[str, Buttons]:
     summary = customer_summary(order)
     contact = support.details()
+    order_url = _site("order-detail", order.order_number)
+    card = summary["card"]
+    deadline = card.get("deadline")
     text = render_to_string(
         "telegram/panel_order.html",
-        {**summary, "support": contact, "emoji": _emoji_of(order), "e": emoji},
+        {
+            **summary,
+            "support": contact,
+            "emoji": _emoji_of(order),
+            "order_url": order_url,
+            "deadline_unix": int(deadline.timestamp()) if deadline else None,
+            "e": emoji,
+        },
     )
-    copy = {"text": f"{emoji.COPY} کپی شماره", "copy_text": {"text": str(order.order_number)}}
-    page = {"text": f"{emoji.WEB} صفحه‌ی سفارش", "url": _site("order-detail", order.order_number)}
-    buttons: Buttons = [[copy, page]]
-    card = summary["card"]
+    buttons: Buttons = []
     # Support is offered where the order page offers it, except on an unpaid order, which is
     # paid through support: a bot may not offer a way to pay. Where it is offered, it is the
     # customer's next move, so it is the screen's one coloured button.

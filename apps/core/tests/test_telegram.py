@@ -48,7 +48,10 @@ def api(monkeypatch):
             outcome = fake.outcomes.pop(0) if fake.outcomes else (200, SENT)
             if isinstance(outcome, Exception):
                 raise outcome
-            fake.requests.append((method, path, json.loads(body), self.timeout))
+            parsed_body = (
+                json.loads(body) if headers.get("Content-Type") == "application/json" else body
+            )
+            fake.requests.append((method, path, parsed_body, self.timeout, headers))
             self.response = Response(*outcome)
 
         def getresponse(self):
@@ -66,7 +69,7 @@ def api(monkeypatch):
 
 def test_a_message_goes_out_as_escaped_html_without_a_preview(api):
     assert telegram.send_message(42, "سفارش ۱۰۲۴") == {"message_id": 7}
-    method, path, data, timeout = api.requests[0]
+    method, path, data, timeout, _ = api.requests[0]
     assert (method, path, timeout) == ("POST", f"/bot{TOKEN}/sendMessage", 5)
     assert (api.connections[0].address, api.connections[0].tunnel) == (
         ("api.telegram.org", None),
@@ -113,7 +116,7 @@ def test_a_rich_message_is_laid_out_right_to_left_and_edits_either_kind(api):
     rows = [[{"text": "x", "callback_data": "p:home"}]]
     telegram.send_message(42, "<h2>t</h2>", buttons=rows, rich=True)
     telegram.edit_message(42, 7, "<p>u</p>", rich=True)
-    sent = [(path.rsplit("/", 1)[1], data) for _, path, data, _ in api.requests]
+    sent = [(path.rsplit("/", 1)[1], data) for _, path, data, _, _ in api.requests]
     assert sent == [
         (
             "sendRichMessage",
@@ -128,6 +131,47 @@ def test_a_rich_message_is_laid_out_right_to_left_and_edits_either_kind(api):
             {"chat_id": 42, "message_id": 7, "rich_message": {"html": "<p>u</p>", "is_rtl": True}},
         ),
     ]
+
+
+def test_rich_media_multipart_upload_and_effect_id_and_hero_file_id_cache(api):
+    from django.core.cache import cache
+
+    media = [{"id": "hero", "media": {"type": "animation", "media": "attach://hero"}}]
+    files = {"hero": ("bot-hero.mp4", b"MP4DATA", "video/mp4")}
+    telegram.send_message(
+        42,
+        '<video src="tg://video?id=hero"></video><h2>t</h2>',
+        rich=True,
+        media=media,
+        files=files,
+        effect_id=telegram.CONFETTI_EFFECT_ID,
+    )
+    _, path, raw_body, timeout, headers = api.requests[0]
+    assert path == f"/bot{TOKEN}/sendRichMessage" and timeout == 20
+    assert headers["Content-Type"].startswith("multipart/form-data; boundary=")
+    assert b'name="message_effect_id"' in raw_body
+    assert telegram.CONFETTI_EFFECT_ID.encode() in raw_body
+    assert b'filename="bot-hero.mp4"' in raw_body and b"MP4DATA" in raw_body
+
+    cache.clear()
+    html, first_media, first_files, cache_key = telegram.hero_payload("<h2>t</h2>")
+    assert html.startswith(telegram.HERO_VIDEO_TAG)
+    assert first_media == [{"id": "hero", "media": {"type": "animation", "media": "attach://hero"}}]
+    assert first_files is not None and "hero" in first_files
+
+    telegram.remember_hero_file_id(
+        cache_key,
+        {"rich_message": {"blocks": [{"type": "animation", "animation": {"file_id": "FID-123"}}]}},
+    )
+    _, cached_media, cached_files, _ = telegram.hero_payload("<h2>t</h2>")
+    assert cached_media == [{"id": "hero", "media": {"type": "animation", "media": "FID-123"}}]
+    assert cached_files is None
+    telegram.clear_hero_file_id(cache_key)
+
+    api.outcomes.append((400, {"ok": False, "description": "Bad Request: message is not modified"}))
+    with pytest.raises(telegram.TelegramError) as caught:
+        telegram.edit_message(42, 7, "<h2>same</h2>", rich=True)
+    assert caught.value.status == 400 and caught.value.not_modified is True
 
 
 @pytest.mark.parametrize(
@@ -218,7 +262,7 @@ def test_panel_calls_carry_their_buttons_and_notes(api):
     telegram.answer_callback("c", text="کمی صبر کنید.")
     telegram.delete_message(42, 7)
     telegram.edit_buttons(42, 7, [])
-    sent = [(path.rsplit("/", 1)[1], data) for _, path, data, _ in api.requests]
+    sent = [(path.rsplit("/", 1)[1], data) for _, path, data, _, _ in api.requests]
     assert sent == [
         (
             "editMessageText",

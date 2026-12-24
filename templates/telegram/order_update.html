@@ -1,25 +1,25 @@
 {% load fa order_tones %}<h2>{{ icon }} {{ subject }}</h2>
-<table bordered>{% if pill_state %}
-<tr><th>{{ e.STATUS }} وضعیت</th><td><b>{{ pill_state|state_label }}</b></td></tr>{% endif %}{% if product_name %}
-<tr><th>{{ e.PRODUCT }} محصول</th><td>{{ product_name }}، {{ plan_title }}</td></tr>{% elif products %}
-<tr><th>{{ e.PRODUCT }} {% if products|length > 1 %}محصولات{% else %}محصول{% endif %}</th><td>{{ products|join:" و " }}</td></tr>{% endif %}{% if template_name == "payment_confirmed" or template_name == "item_refunded" or template_name == "item_cancelled" and amount %}
-<tr><th>{{ e.AMOUNT }} {% if template_name == "item_cancelled" %}مبلغ بازگشت وجه{% else %}مبلغ{% endif %}</th><td>{{ amount|toman_plain }} تومان</td></tr>{% elif template_name == "supply_delayed" and due_at %}
-<tr><th>{{ e.DEADLINE }} زمان تحویل جدید</th><td>تا {{ due_at|jalali }}، ساعت {{ due_at|date:"H:i"|fa_digits }}</td></tr>{% elif template_name == "input_reminder" or template_name == "input_final_warning" %}
-<tr><th>{{ e.DEADLINE }} مهلت ارسال اطلاعات</th><td>تا پایان {{ due_at|jalali }}</td></tr>{% elif template_name == "renewal_reminder" %}
+<table bordered striped compact>{% if pill_state %}
+<tr><th>{{ e.STATUS }} وضعیت</th><td><mark><b>{{ pill_state|state_label }}</b></mark></td></tr>{% endif %}{% if product_name %}
+<tr><th>{{ e.PRODUCT }} محصول</th><td>{{ product_name|tg_isolate }}، {{ plan_title|tg_isolate }}</td></tr>{% elif products %}
+<tr><th>{{ e.PRODUCT }} {% if products|length > 1 %}محصولات{% else %}محصول{% endif %}</th><td>{% for name in products %}{% if not forloop.first %} و {% endif %}{{ name|tg_isolate }}{% endfor %}</td></tr>{% endif %}{% if template_name == "payment_confirmed" or template_name == "item_refunded" or template_name == "item_cancelled" and amount %}
+<tr><th>{{ e.AMOUNT }} {% if template_name == "item_cancelled" %}مبلغ بازگشت وجه{% else %}مبلغ{% endif %}</th><td><b>{{ amount|toman_plain }} تومان</b></td></tr>{% elif template_name == "supply_delayed" and due_at %}
+<tr><th>{{ e.DEADLINE }} زمان تحویل جدید</th><td>تا {{ due_at|jalali }}، ساعت {{ due_at|date:"H:i"|fa_digits }}{% if due_at_unix %} (<tg-time unix="{{ due_at_unix }}" format="r">به‌زودی</tg-time>){% endif %}</td></tr>{% elif template_name == "input_reminder" or template_name == "input_final_warning" %}
+<tr><th>{{ e.DEADLINE }} مهلت ارسال اطلاعات</th><td>تا پایان {{ due_at|jalali }}{% if due_at_unix %} (<tg-time unix="{{ due_at_unix }}" format="r">مهلت ارسال</tg-time>){% endif %}</td></tr>{% elif template_name == "renewal_reminder" %}
 <tr><th>{{ e.DEADLINE }} پایان اشتراک</th><td>{{ ends_on|jalali }}</td></tr>{% endif %}
 </table>{% if template_name == "renewal_reminder" %}
-<p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p>{% endif %}{% if template_name == "delivery_completed" %}
-<p>برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید.</p>{% endif %}{% if template_name == "replacement_rejected" %}
-<p>برای اطلاع از دلیل، به {{ support.telegram }} پیام بدهید.</p>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
-<p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p>{% endif %}{% if template_name == "input_requested" %}
-<blockquote><p>اگر تا پایان {{ due_at|jalali }} اطلاعات به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></blockquote>{% endif %}{% if template_name == "input_reminder" or template_name == "input_final_warning" %}
-<blockquote><p>اگر اطلاعات تا این تاریخ به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></blockquote>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "input_timeout" %}
-<blockquote><p>اطلاعات فعال‌سازی این محصول را تا ۲۱ روز پس از درخواست دریافت نکردیم.</p></blockquote>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "supply_failure" %}
-<blockquote><p>نتوانستیم این محصول را تهیه کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p></blockquote>{% elif template_name == "item_cancelled" and cancel_reason == "warranty_refund" %}
-<blockquote><p>نتوانستیم این محصول را تعویض کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p></blockquote>{% endif %}{% if template_name == "item_cancelled" and amount %}
-<p>برای دریافت این مبلغ، شماره‌ی کارت یا شبای حسابی به نام خودتان را همراه شماره‌ی سفارش برای {{ support.telegram }} بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>
-<p>پشتیبانی هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.</p>{% elif template_name == "item_cancelled" and product_name %}
-<p>این خرید بازگشت وجهی ندارد.</p>{% endif %}{% if template_name == "item_cancelled" and products and not amount %}
-<blockquote><p>{% include "email/_unpaid_cancellation.txt" %}</p></blockquote>{% if cancel_reason == "operator" %}
-<p>اگر مبلغی واریز کرده‌اید یا می‌خواهید دلیل لغو را بدانید، شماره‌ی سفارش را برای {{ support.telegram }} بفرستید.</p>{% else %}
-<p>اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را برای {{ support.telegram }} بفرستید.</p>{% endif %}{% endif %}
+<aside><p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p></aside>{% endif %}{% if template_name == "delivery_completed" %}
+<aside><p>برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید.</p></aside>{% endif %}{% if template_name == "replacement_rejected" %}
+<aside><p>برای اطلاع از دلیل، به {{ support.telegram|tg_isolate }} پیام بدهید.</p></aside>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
+<aside><p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p></aside>{% endif %}{% if template_name == "input_requested" %}
+<details><summary>{{ e.GUIDE }} شرط لغو در صورت نرسیدن اطلاعات</summary><p>اگر تا پایان {{ due_at|jalali }} اطلاعات به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></details>{% endif %}{% if template_name == "input_reminder" or template_name == "input_final_warning" %}
+<details><summary>{{ e.GUIDE }} شرط لغو در صورت نرسیدن اطلاعات</summary><p>اگر اطلاعات تا این تاریخ به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></details>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "input_timeout" %}
+<aside><p>اطلاعات فعال‌سازی این محصول را تا ۲۱ روز پس از درخواست دریافت نکردیم.</p></aside>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "supply_failure" %}
+<aside><p>نتوانستیم این محصول را تهیه کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p></aside>{% elif template_name == "item_cancelled" and cancel_reason == "warranty_refund" %}
+<aside><p>نتوانستیم این محصول را تعویض کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p></aside>{% endif %}{% if template_name == "item_cancelled" and amount %}
+<aside><p>برای دریافت این مبلغ، شماره‌ی کارت یا شبای حسابی به نام خودتان را همراه شماره‌ی سفارش برای {{ support.telegram|tg_isolate }} بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>
+<p>پشتیبانی هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.</p></aside>{% elif template_name == "item_cancelled" and product_name %}
+<aside><p>این خرید بازگشت وجهی ندارد.</p></aside>{% endif %}{% if template_name == "item_cancelled" and products and not amount %}
+<aside><p>{% include "email/_unpaid_cancellation.txt" %}</p></aside>{% if cancel_reason == "operator" %}
+<p>اگر مبلغی واریز کرده‌اید یا می‌خواهید دلیل لغو را بدانید، شماره‌ی سفارش را برای {{ support.telegram|tg_isolate }} بفرستید.</p>{% else %}
+<p>اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را برای {{ support.telegram|tg_isolate }} بفرستید.</p>{% endif %}{% endif %}
