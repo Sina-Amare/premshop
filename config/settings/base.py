@@ -1075,6 +1075,7 @@ LOGGING = {
     "formatters": {
         "standard": {
             "format": "{asctime} {levelname} {name} {message}",
+            "datefmt": "%Y-%m-%dT%H:%M:%S%z",
             "style": "{",
         },
     },

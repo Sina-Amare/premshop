@@ -7,6 +7,9 @@ party (ADR-0007, ADR-0015).
 
 from __future__ import annotations
 
+import logging
+from datetime import UTC, datetime
+
 import pytest
 
 from apps.core.observability import REDACTED, redact_url, scrub, scrub_event
@@ -269,3 +272,11 @@ def test_production_files_every_report_under_the_running_commit(reload_base, mon
     )
     load_prod()
     assert sent["release"] == "6c9cce6f2a"
+
+
+def test_a_log_line_names_the_time_zone_of_its_time() -> None:
+    """nginx writes UTC and the shop writes Tehran's time."""
+    console = logging.getHandlerByName("console")
+    moment = datetime(2026, 12, 24, 16, 24, 31, tzinfo=UTC).timestamp()
+    line = console.format(logging.makeLogRecord({"msg": "Not Found", "created": moment}))
+    assert line.startswith("2026-12-24T19:54:31+0330 ")
