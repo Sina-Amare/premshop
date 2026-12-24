@@ -4,11 +4,14 @@ no staff account, no panel switch, no account of their own."""
 from __future__ import annotations
 
 import pytest
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.models import Product
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.orders.models import Order
 
@@ -131,6 +134,33 @@ def test_a_refused_bulk_delete_names_only_the_accounts_that_stay(admin_client):
     assert change_url(buyer) in listed and str(order) in listed
     assert change_url(stranger) not in listed
     assert "تیک این‌ها را بردارید و برای بقیه دوباره حذف را بزنید." in page.content.decode()
+
+
+def test_an_account_that_wrote_history_stays_with_it(client, helper, admin_client):
+    """The history of a price is this account's lines: they went with it, so nobody could say
+    any more who changed what."""
+    left = User.objects.create_user(phone="09121112250")
+    product = ContentType.objects.get_for_model(Product)
+    LogEntry.objects.create(
+        user=left, content_type=product, object_id="1", object_repr="Spotify", action_flag=CHANGE
+    )
+    stranger = User.objects.create_user(phone="09121112251")
+    several = {
+        "action": "delete_selected",
+        "_selected_action": [left.pk, stranger.pk],
+        "post": "yes",
+    }
+
+    for session in (client, admin_client):
+        one = session.post(delete_url(left), {"post": "yes"})
+        both = session.post(reverse("admin:accounts_user_changelist"), several)
+        assert (one.status_code, both.status_code) == (200, 200)
+        assert "تاریخچه‌ی فروشگاه" in one.text and "تاریخچه‌ی فروشگاه" in both.text
+        assert "Spotify" not in one.text
+        assert change_url(left) in both.text and change_url(stranger) not in both.text
+    assert LogEntry.objects.filter(user=left).count() == 1
+    # Positive control: an account that did nothing goes.
+    assert client.post(delete_url(stranger), {"post": "yes"}).status_code == 302
 
 
 def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_user):

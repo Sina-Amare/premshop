@@ -8206,8 +8206,8 @@ msgstr "Deleting does not stop them from signing in again. To stop that, turn �
 msgid "از این حساب سفارش ثبت شده، برای همین حذف نمی‌شود."
 msgstr "This account has orders, and orders have to stay in the sales history."
 
-msgid "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروش ثبت است، برای همین حذف نمی‌شود."
-msgstr "What this account did is part of the sales history and has to stay."
+msgid "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروشگاه ثبت است، برای همین حذف نمی‌شود."
+msgstr "What this account did is part of the shop's history and has to stay."
 
 msgid "حساب همین حالا غیرفعال است و کاربر نمی‌تواند وارد شود."
 msgstr "The account is already inactive, so the user cannot sign in."
@@ -8215,8 +8215,8 @@ msgstr "The account is already inactive, so the user cannot sign in."
 msgid "سبد خرید این حساب هم حذف می‌شود."
 msgstr "The cart of this account is deleted too."
 
-msgid "کارهایی که با این حساب‌ها انجام شده در تاریخچه‌ی فروش ثبت است، برای همین حذف نمی‌شوند. اگر نمی‌خواهید وارد شوند، «فعال» را در صفحه‌ی هر کاربر خاموش کنید."
-msgstr "What these accounts did is part of the sales history and has to stay. Instead of deleting, turn “Active” off on each user's page, so they can no longer sign in."
+msgid "کارهایی که با این حساب‌ها انجام شده در تاریخچه‌ی فروشگاه ثبت است، برای همین حذف نمی‌شوند. اگر نمی‌خواهید وارد شوند، «فعال» را در صفحه‌ی هر کاربر خاموش کنید."
+msgstr "What these accounts did is part of the shop's history and has to stay. Instead of deleting, turn “Active” off on each user's page, so they can no longer sign in."
 
 msgid "%(total)s سفارش"
 msgstr "orders: %(total)s"

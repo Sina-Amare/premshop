@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from django.contrib import admin
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -329,20 +330,25 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
 
     def get_deleted_objects(self, objs: Any, request: HttpRequest) -> Any:
         tree, counts, perms_needed, protected = super().get_deleted_objects(objs, request)
+        # The history of a price is the lines of whoever changed it, and they go with the account.
+        wrote_history = LogEntry.objects.filter(user__in=objs).exists()
         # Nobody may delete an order, so what must stay is the answer, not a missing permission.
-        if not protected:
+        if not protected and not wrote_history:
             return tree, counts, perms_needed, protected
         if isinstance(objs, QuerySet):
             # Several at once: the page names the accounts that stay, each with its orders.
-            holds = Q()
+            holds = Q(Exists(LogEntry.objects.filter(user=OuterRef("pk"))))
             for relation in User._meta.related_objects:
                 if relation.on_delete is models.PROTECT:
                     rows = relation.related_model._base_manager
                     holds |= Q(Exists(rows.filter(**{relation.field.name: OuterRef("pk")})))
             protected = list(objs.filter(holds).prefetch_related("orders"))
-        elif not request.user.has_perm("orders.view_order"):
-            # The page says that there are orders, and which ones only to who may see them.
-            protected = [gettext("سفارش‌ها")]
+        else:
+            if protected and not request.user.has_perm("orders.view_order"):
+                # The page says that there are orders, and which ones only to who may see them.
+                protected = [gettext("سفارش‌ها")]
+            if wrote_history:
+                protected = [*protected, gettext("تاریخچه‌ی تغییرات")]
         return tree, counts, set(), protected
 
     def delete_losses(self, request: HttpRequest, obj: User) -> list[str]:
@@ -365,7 +371,7 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
             why = gettext("از این حساب سفارش ثبت شده، برای همین حذف نمی‌شود.")
         else:
             why = gettext(
-                "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروش ثبت است، برای همین "
+                "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروشگاه ثبت است، برای همین "
                 "حذف نمی‌شود."
             )
         if not obj.is_active:
