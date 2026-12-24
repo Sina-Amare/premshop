@@ -17,7 +17,7 @@ database: after a refused save, `original` holds the status that was refused.
 
     {% if has_absolute_url and original.status != "unavailable" %}
         {% if original.is_live_in_db %}
-            {% translate "صفحه‌ی ذخیره‌شده در سایت" as title %}
+            {% translate "مشاهده در سایت" as title %}
         {% else %}
             {% translate "پیش‌نمایش نسخه‌ی ذخیره‌شده" as title %}
         {% endif %}

@@ -11,10 +11,10 @@
     <p id="support-format" class="delivery-help">{% translate "شناسه ۱۲ حرف و عدد انگلیسی است، در سه دسته‌ی چهارتایی." %}</p>
   </form>
   {% if outcome == "invalid" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "در این متن شناسه‌ی پشتیبانی پیدا نکردیم." %}</p>
-  {% elif outcome == "missing" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "هیچ سفارشی این شناسه را ندارد. شاید مشتری آن را اشتباه نوشته یا شناسه را عوض کرده است. از مشتری بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>
-  {% elif outcome == "unavailable" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "بررسی شناسه فعلاً ممکن نیست. این نتیجه به معنی رد شناسه نیست." %}</p>
+  {% elif outcome == "missing" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "سفارشی با این شناسه پیدا نکردیم. شاید مشتری آن را اشتباه نوشته یا عوضش کرده است. از او بخواهید شناسه‌ی فعلی را از صفحه‌ی سفارشش بفرستد." %}</p>
+  {% elif outcome == "unavailable" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "الان نمی‌توانیم شناسه را بررسی کنیم و معلوم نیست درست است یا نه." %}</p>
   {% elif outcome == "found" %}<p id="support-outcome" role="status" class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|panel_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
-  <p class="order-now__text">{% translate "این تطبیق به‌تنهایی هویت فرستنده یا پرداخت را تأیید نمی‌کند." %}</p>{% endif %}
+  <p class="order-now__text">{% translate "شناسه‌ی درست به‌تنهایی ثابت نمی‌کند که خود مشتری پیام داده یا پول سفارش را پرداخته است." %}</p>{% endif %}
   {% if not order %}<p class="order-now__text">{% translate "مشتری این شناسه را در صفحه‌ی سفارشش می‌بیند. اگر شناسه را ندارد، سفارش را با شماره‌ی سفارش یا شماره‌ی موبایل پیدا کنید." %} <a href="{% url 'admin:orders_order_changelist' %}?tab=all">{% translate "جستجو در سفارش‌ها" %}</a></p>{% endif %}
 </section>
 {% if order %}

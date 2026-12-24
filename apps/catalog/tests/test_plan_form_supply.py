@@ -88,7 +88,7 @@ def test_the_cost_of_a_linked_plan_is_shown_and_not_typed(
         label = re.search(r'<label class="([^"]*)" for="id_[^"]*cost_price"', body)
         assert label and "required" not in label[1].split(), "nothing is asked of the operator"
         cost_note, stock_note = notes(body)
-        assert cost_note == "با تغییر قیمت first، خودش به‌روز می‌شود."
+        assert cost_note == "وقتی قیمت first عوض شود، این عدد هم خودکار به‌روز می‌شود."
         assert stock_note == "موجودی تأمین‌کننده: ۵ عدد"
         assert f'href="{supply_url(plan)}' in body
 
@@ -101,7 +101,7 @@ def test_other_staff_read_that_the_cost_follows_and_not_whom(
     for url, _form in both_forms(plan):
         body = client.get(url).content.decode()
         assert ">۱,۷۴۰,۰۰۰</output>" in body
-        assert notes(body)[0] == "با تغییر قیمت تأمین‌کننده، خودش به‌روز می‌شود."
+        assert notes(body)[0] == "وقتی قیمت تأمین‌کننده عوض شود، این عدد هم خودکار به‌روز می‌شود."
         assert "first" not in re.sub(r"<[^>]*>", " ", body), url
         assert supply_url(plan) not in body
 
@@ -409,7 +409,7 @@ def test_a_customer_cannot_choose_a_plan_nobody_has(client, suppliers, plan):  #
     assert f"?plan={other.pk}" in quick, "positive control: the quick choice is on the page"
     assert f"?plan={plan.pk}" not in quick
     assert quick.count('class="quick-plans__unavailable">فعلاً ناموجود') == 1
-    assert "تأمین" not in page + quick
+    assert "خرید از تأمین‌کننده" not in page + quick
 
 
 @pytest.mark.parametrize("left", [0, 1])

@@ -12,7 +12,7 @@
       <ul class="offer__facts">
         {% if shows_supplier %}
           <li><a href="{{ offer.supplier_detail_url }}" class="offer__supplier" dir="auto" title="{{ offer.supplier_label }}">{{ offer.supplier_label }}</a></li>
-          {% if offer.list_state %}<li{% if offer.supplier_freshness == "unverified" %} class="offer__fact--limit"{% endif %}{% if offer.supplier_fetched_at %} title="{% translate "آخرین دریافت" %}: {{ offer.supplier_fetched_at|panel_moment }}"{% endif %}>{% if offer.supplier_freshness == "stale" %}<span class="sr-only">{% translate "آخرین دریافت" %}:</span> {% endif %}{{ offer.list_state }}</li>{% endif %}
+          {% if offer.list_state %}<li{% if offer.supplier_freshness == "unverified" %} class="offer__fact--limit"{% endif %}{% if offer.supplier_fetched_at %} title="{% translate "آخرین به‌روزرسانی" %}: {{ offer.supplier_fetched_at|panel_moment }}"{% endif %}>{% if offer.supplier_freshness == "stale" %}<span class="sr-only">{% translate "آخرین به‌روزرسانی" %}:</span> {% endif %}{{ offer.list_state }}</li>{% endif %}
         {% endif %}
         {% for fact in offer.facts %}<li>{{ fact }}</li>{% endfor %}
         {% if offer.name_differs %}<li>{% translate "نام دیگر" %}</li>{% endif %}

@@ -67,7 +67,7 @@ def test_operator_replaces_then_rejects_a_claim_with_the_keyboard_alone(
 
         open_claim("دوباره مسدود شد")
         # The rare way out waits closed under the form, and opens from the keyboard.
-        page.locator("summary", has_text="درخواست پذیرفتنی نیست").focus()
+        page.locator("summary", has_text="درخواست مشتری را قبول ندارید").focus()
         page.keyboard.press("Enter")
         page.get_by_label("دلیل رد درخواست", exact=True).focus()
         page.keyboard.type(REJECTION)
@@ -91,7 +91,7 @@ def test_operator_records_a_supply_delay_with_the_keyboard_alone(
     context, page = keyboard_page(browser, live_server, operator, width)
     try:
         page.goto(live_server.url + reverse("admin:orders_order_deliver", args=[order.pk, item.pk]))
-        page.locator("summary", has_text="تأمین دیرتر از مهلت می‌رسد").focus()
+        page.locator("summary", has_text="محصول دیرتر از مهلت می‌رسد").focus()
         page.keyboard.press("Enter")
         page.get_by_label("چند ساعت دیرتر (۱ تا ۷۲)", exact=True).focus()
         page.keyboard.type("۲۴")

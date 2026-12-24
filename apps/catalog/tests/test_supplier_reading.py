@@ -965,7 +965,7 @@ def test_a_failure_of_ours_does_not_keep_the_reason_of_another(
 
 def test_an_old_cancelled_refresh_still_says_what_happened() -> None:
     said = supplier_feed.error_message("watch_paused")
-    assert "لغو شده بود" in said and said != supplier_feed.error_message("upstream_error")
+    assert "لغو شد" in said and said != supplier_feed.error_message("upstream_error")
 
 
 def test_a_saved_list_is_what_was_read(suppliers: Suppliers) -> None:  # noqa: F811

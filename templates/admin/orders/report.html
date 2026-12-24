@@ -17,9 +17,9 @@
     <div><dt>{% blocktranslate with count=money.received.count|panel_digits %}دریافتی، {{ count }} پرداخت{% endblocktranslate %}</dt><dd><strong>{{ money.received.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
     <div><dt>{% blocktranslate with count=money.sent.count|panel_digits %}بازپرداخت واریزشده، {{ count }} مورد{% endblocktranslate %}</dt><dd><strong>{{ money.sent.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
     <div data-total><dt>{% translate "خالص، دریافتی منهای بازپرداخت" %}</dt><dd><strong>{{ money.net|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
-    <div{% if money.owed.count %} data-tone="attention"{% endif %}><dt>{% blocktranslate with count=money.owed.count|panel_digits %}بدهی بازپرداخت، {{ count }} مورد، تا امروز{% endblocktranslate %}</dt><dd><strong>{{ money.owed.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
+    <div{% if money.owed.count %} data-tone="attention"{% endif %}><dt>{% blocktranslate with count=money.owed.count|panel_digits %}بدهی به مشتری‌ها تا امروز، {{ count }} بازپرداخت{% endblocktranslate %}</dt><dd><strong>{{ money.owed.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
   </dl>
-  <p class="report-note">{% translate "برای مطمئن شدن از درستی پول‌ها، پرداخت‌ها و بازپرداخت‌های هر روز را با گردش همان روز حساب بانکی مقایسه کنید." %} <a href="{% url 'admin:orders_order_reconciliation' %}">{% translate "تطبیق یک روز با حساب بانکی" %}</a></p>
+  <p class="report-note">{% translate "برای اینکه پولی جا نیفتد، پرداخت‌ها و بازپرداخت‌های هر روز را با گردش حساب بانکی همان روز مقایسه کنید." %} <a href="{% url 'admin:orders_order_reconciliation' %}">{% translate "مقایسه‌ی یک روز با حساب بانکی" %}</a></p>
   </div>
 </section>
 {% endif %}
@@ -36,7 +36,7 @@
     <thead><tr><th scope="col">{% translate "سفارش" %}</th><th scope="col">{% translate "مشتری" %}</th><th scope="col">{% translate "جمع نهایی" %}</th><th scope="col">{% translate "زمان ثبت" %}</th><th scope="col">{% translate "وضعیت محصولات" %}</th></tr></thead>
     <tbody>{% for row in group.rows %}<tr><td data-label="{% translate 'سفارش' %}"><a href="{% url 'admin:orders_order_change' row.order.pk %}?return_to={{ here|urlencode:'' }}">{{ row.order.order_number|panel_digits }}</a></td><td data-label="{% translate 'مشتری' %}">{{ row.customer }}</td><td data-label="{% translate 'جمع نهایی' %}">{{ row.amount }}</td><td data-label="{% translate 'زمان ثبت' %}">{{ row.placed }}</td><td data-label="{% translate 'وضعیت محصولات' %}">{{ row.states }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% if group.count > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}{{ shown }} سفارش جدیدتر را می‌بینید؛ بقیه در فهرست سفارش‌ها است.{% endblocktranslate %} <a href="{% url 'admin:orders_order_changelist' %}?tab=all">{% translate "همه‌ی سفارش‌ها" %}</a></p>{% endif %}</div>
+  {% if group.count > row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}فقط {{ shown }} سفارش آخر را می‌بینید.{% endblocktranslate %} <a href="{% url 'admin:orders_order_changelist' %}?tab=all">{% translate "همه‌ی سفارش‌ها" %}</a></p>{% endif %}</div>
   {% else %}<p class="work-empty">{% translate "در این دوره سفارشی در این دسته نیست." %}</p>{% endif %}
 </section>
 {% endfor %}

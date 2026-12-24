@@ -854,7 +854,7 @@ def test_an_offer_that_cannot_supply_a_plan_says_why_and_leads_to_the_others(
     link = supplier_watch.add_plan_link(plan.pk, offer.pk)
     html = body(client.get(offer_url(offer)))
     assert link_url("verify", link) not in html, "what cannot be confirmed has no button for it"
-    assert "حداقل سفارش" in html
+    assert "تکی نمی‌فروشد" in html
     others = next(h for h in hrefs(html) if h.startswith(offers_url(plan=plan.pk)))
     assert parse_qs(urlsplit(others).query)["plan"] == [str(plan.pk)]
 
@@ -888,7 +888,7 @@ def test_linking_answers_with_what_came_of_the_plan(
     # A second supplier changes nothing now, and its card says who is in use.
     spare = _offer("spare", key="sup_b", price="8.0000", usd_price="8.0000", name="ChatGPT 1M b")
     html = link(spare)
-    assert "پلن الان از \u2068Supplier sup_a\u2069 تأمین می‌شود" in html
+    assert "این پلن را الان از \u2068Supplier sup_a\u2069 می‌خرید" in html
     assert "۳,۰۰۰,۰۰۰ تومان" in html, "the profit of this offer's own cost"
 
     supplier_watch.remove_plan_link(made.pk)
@@ -1106,7 +1106,7 @@ def test_an_offer_out_of_the_suppliers_list_is_readable_and_cannot_be_linked(
     offer.save()
     assert names(client.get(offers_url())) == []
     html = body(client.get(offer_url(offer)))
-    assert "این پیشنهاد دیگر در فهرست تأمین‌کننده نیست" in html
+    assert "تأمین‌کننده این پیشنهاد را از فهرستش برداشته است" in html
     assert "برای پلن زیر پیشنهاد دیگری انتخاب کنید." in html
     assert f'action="{reverse(CREATE)}"' not in html and "data-plan-search" not in html
 
@@ -1200,7 +1200,7 @@ def test_missing_offers_plans_and_links_are_answered_without_an_error_page(
 @pytest.mark.parametrize(
     ("state", "shown"),
     [
-        ({"last_error_code": "upstream_error"}, "خطای دریافت"),
+        ({"last_error_code": "upstream_error"}, "به‌روز نشد"),
         ({"fetched_at": "old"}, "۲\xa0روز پیش"),
         ({}, ""),
     ],

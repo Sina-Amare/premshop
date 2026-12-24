@@ -2,8 +2,8 @@
 {% load i18n panel_lists %}
 {% block search %}
 {% translate "جستجو با نشانی کامل ایمیل" as label %}
-{% translate "نشانی ایمیل در این گزارش ذخیره نمی‌شود. «سرویس ایمیل پذیرفت» یعنی پیام به سرویس ایمیل رسیده است، نه لزوماً به صندوق گیرنده." as help %}
-{% translate "این فهرست فقط ایمیل‌های نشانی جستجوشده را نشان می‌دهد." as narrowed %}
+{% translate "نشانی گیرنده‌ها را ذخیره نمی‌کنیم. برای دیدن ایمیل‌های یک نفر، نشانی کاملش را جستجو کنید. «سرویس ایمیل پذیرفت» یعنی ایمیل تا سرویس ایمیل رفته است، ولی شاید به گیرنده نرسیده باشد." as help %}
+{% translate "فقط ایمیل‌های همین نشانی را می‌بینید." as narrowed %}
 {% list_unsearched cl as all_url %}
 {% include "admin/core/_log_search.html" with type="email" format="email" %}
 {% endblock %}

@@ -21,7 +21,7 @@ a word about that, and at its end the comparison and the actions on its place.{%
       </div>
     {% endif %}
     <div>
-      <dt>{% translate "آخرین دریافت" %}</dt>
+      <dt>{% translate "آخرین به‌روزرسانی" %}</dt>
       <dd>{% if card.eval.reading.fetched_at %}<time datetime="{{ card.eval.reading.fetched_at|date:'c' }}">{{ card.eval.reading.fetched_at|panel_when }}</time>{% else %}{% translate "دریافت‌نشده" %}{% endif %}</dd>
     </div>
   </dl>
@@ -82,8 +82,8 @@ a word about that, and at its end the comparison and the actions on its place.{%
         <form method="post" action="{{ card.move_url }}">
           {% csrf_token %}
           {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
-          {% if card.can_move_up %}<button type="submit" name="direction" value="up" class="supplier-btn supplier-btn--secondary">{% translate "اولویت بالاتر" %}</button>{% endif %}
-          {% if card.can_move_down %}<button type="submit" name="direction" value="down" class="supplier-btn supplier-btn--secondary">{% translate "اولویت پایین‌تر" %}</button>{% endif %}
+          {% if card.can_move_up %}<button type="submit" name="direction" value="up" class="supplier-btn supplier-btn--secondary">{% translate "بردن یک پله بالاتر" %}</button>{% endif %}
+          {% if card.can_move_down %}<button type="submit" name="direction" value="down" class="supplier-btn supplier-btn--secondary">{% translate "بردن یک پله پایین‌تر" %}</button>{% endif %}
         </form>
       {% endif %}
       <form method="post" action="{{ card.remove_url }}">

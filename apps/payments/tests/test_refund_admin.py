@@ -350,11 +350,11 @@ def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed,
     # How much, for whom and where the card number comes from stand before the form.
     top = body.split('<section class="order-now"', 1)[1].split("</section>", 1)[0]
     assert "<strong>۶۰۰,۰۰۰ تومان</strong>" in top and str(order.user) in top
-    assert re.search(r'href="[^"]*#support-token"[^>]*>تطبیق شناسه‌ی پشتیبانی</a>', top)
+    assert re.search(r'href="[^"]*#support-token"[^>]*>بررسی شناسه‌ی پشتیبانی</a>', top)
     # The warning is the last thing read before the button.
     warning = body.split('class="order-final"', 1)[1]
     text, after = warning.split("</div>", 1)
-    assert "برگشت ندارد" in text
+    assert "نمی‌توانید مشخصات واریز را عوض یا حذف کنید" in text
     assert after.lstrip().startswith('<button type="submit"')
 
 
@@ -374,7 +374,7 @@ def test_a_transfer_older_than_the_debt_is_refused_under_its_own_box(client, owe
 def test_one_owed_refund_is_named_with_its_amount_under_the_box(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)
-    total = "برابر جمع بازپرداخت‌های انتخاب‌شده"
+    total = "باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد"
     page = client.get(url(order))
     # Two are owed: the sum depends on what is ticked, so no figure is offered.
     assert page.context["form"].fields["amount"].help_text == total
@@ -429,7 +429,7 @@ def test_the_bank_check_names_its_day_and_leads_to_the_days_beside_it(client, op
 
 def test_the_payments_list_leads_to_the_bank_check_for_who_may_open_it(client, owed):
     listing = reverse("admin:payments_payment_changelist")
-    link = f'<a class="order-input-action" href="{report_url()}">تطبیق یک روز با حساب بانکی</a>'
+    link = f'<a class="order-input-action" href="{report_url()}">مقایسه‌ی یک روز با حساب بانکی</a>'
     user = staff_with("view_payment", "view_order")
     client.force_login(user)
     assert link not in client.get(listing).content.decode()

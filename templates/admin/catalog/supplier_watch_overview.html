@@ -7,7 +7,7 @@
   {% include "admin/catalog/_updates_off.html" %}
   <div class="supply-head">
     <p class="supply-head__state">
-      <a href="#watch-settings">{% if updates_off %}{% translate "بررسی خودکار متوقف است" %}{% else %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% endif %}</a>
+      <a href="#watch-settings">{% if updates_off %}{% translate "بررسی خودکار کار نمی‌کند" %}{% else %}{% blocktranslate with interval=settings_row.watch_interval_minutes|panel_digits %}بررسی خودکار هر {{ interval }} دقیقه{% endblocktranslate %}{% endif %}</a>
       <a href="#watch-alerts-heading">{% if unread_alerts %}{% blocktranslate count number=unread_alerts with shown=unread_alerts|panel_digits %}{{ shown }} هشدار بررسی‌نشده{% plural %}{{ shown }} هشدار بررسی‌نشده{% endblocktranslate %}{% else %}{% translate "بدون هشدار جدید" %}{% endif %}</a>
     </p>
     {% include "admin/catalog/_supply_rate.html" %}
@@ -22,7 +22,7 @@
     </nav>
 
     {% if tab_key == "missing" and missing_count %}
-      <p class="supply-lead">{% translate "تا وقتی تأمین‌کننده‌ای به پلن متصل نکنید، قیمت تأمین و موجودی آن را خودتان وارد می‌کنید." %}</p>
+      <p class="supply-lead">{% translate "قیمت تأمین و موجودی این پلن‌ها را خودتان وارد می‌کنید. با انتخاب تأمین‌کننده، هر دو خودکار به‌روز می‌شود." %}</p>
     {% endif %}
 
     {% if plan_rows or unsupplied_groups or narrowed %}
@@ -86,14 +86,14 @@
       <div class="supply-empty">
         {% if narrowed %}
           <h3>{% translate "پلنی پیدا نکردیم" %}</h3>
-          <p>{% if q %}{% translate "فقط همین بخش جستجو شد. بخش دیگری را از بالای فهرست باز کنید؛ جستجویتان می‌ماند." %}{% else %}{% translate "فیلترها را تغییر دهید یا پاک کنید." %}{% endif %}</p>
+          <p>{% if q %}{% translate "فقط در همین بخش جستجو کردیم. شاید در بخش‌های دیگرِ بالای فهرست باشد." %}{% else %}{% translate "فیلترها را تغییر دهید یا پاک کنید." %}{% endif %}</p>
           <a class="supplier-btn supplier-btn--secondary" href="{{ clear_url }}">{% translate "پاک کردن جستجو و فیلترها" %}</a>
         {% elif tab_key == "missing" %}
           <h3>{% translate "همه‌ی پلن‌ها تأمین‌کننده دارد" %}</h3>
-          <p>{% translate "هر پلن جدید تا وقتی تأمین‌کننده ندارد، اینجا دیده می‌شود." %}</p>
+          <p>{% translate "هر پلن جدیدی که تأمین‌کننده نداشته باشد، اینجا می‌آید." %}</p>
         {% elif tab_key == "attention" and total_linked_plans %}
           <h3>{% translate "هیچ پلنی مشکل ندارد" %}</h3>
-          <p>{% translate "فروش هیچ پلن متصلی به‌خاطر تأمین متوقف نیست و چیزی منتظر تأیید شما نیست." %}</p>
+          <p>{% translate "هیچ پلن متصلی به‌خاطر موجودی یا ضرر متوقف نشده و چیزی منتظر تأیید شما نیست." %}</p>
         {% else %}
           <h3>{% translate "هنوز هیچ پلنی تأمین‌کننده ندارد" %}</h3>
           <p>{% translate "بعد از انتخاب اولین تأمین‌کننده، قیمت تأمین و سود پلن اینجا دیده می‌شود." %}</p>

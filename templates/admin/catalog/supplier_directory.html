@@ -76,12 +76,12 @@
   </details>
 
   {% if not configured_count %}
-    <p class="supply-lead">{% translate "هیچ تأمین‌کننده‌ای به سرور متصل نیست و فهرست‌ها خودکار دریافت نمی‌شود. اتصال هر تأمین‌کننده در فایل تنظیمات سرور ثبت می‌شود." %}</p>
+    <p class="supply-lead">{% translate "هیچ فهرستی خودکار به‌روز نمی‌شود. آدرس و کلید API تأمین‌کننده‌ها را در تنظیمات سرور ثبت کنید." %}</p>
   {% endif %}
 
   {% if pending_slots %}
     <p class="supply-lead">
-      {% translate "این اتصال‌ها در تنظیمات سرور ثبت شده است و هنوز فهرستی از آن‌ها دریافت نشده است:" %}
+      {% translate "این تأمین‌کننده‌ها در تنظیمات سرور هستند، ولی هنوز فهرستی از آن‌ها نگرفته‌ایم:" %}
       {% for slot in pending_slots %}<a href="{{ slot.detail_url }}" class="offer__supplier"><bdi dir="ltr">{{ slot.key }}</bdi></a>{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}
     </p>
   {% endif %}
@@ -117,7 +117,7 @@
               <th scope="col">{% translate "وضعیت" %}</th>
               <th scope="col">{% translate "پیشنهاد موجود" %}</th>
               {% if has_wallets %}<th scope="col">{% translate "کیف پول" %}</th>{% endif %}
-              <th scope="col">{% translate "آخرین دریافت" %}</th>
+              <th scope="col">{% translate "آخرین به‌روزرسانی" %}</th>
               <th scope="col" colspan="2"><span class="sr-only">{% translate "عملیات" %}</span></th>
             </tr>
           </thead>
@@ -126,7 +126,7 @@
       </div>
       <div class="supply-empty" data-dir-empty{% if shown_count %} hidden{% endif %}>
         <h2>{% translate "تأمین‌کننده‌ای پیدا نکردیم" %}</h2>
-        <p>{% translate "تأمین‌کننده‌ای با این وضعیت یا جستجو در فهرست نیست." %}</p>
+        <p>{% translate "نام دیگری را جستجو کنید یا بخش «همه» را ببینید." %}</p>
         <a class="supplier-btn supplier-btn--secondary" href="{{ dir_url }}" data-dir-reset>{% translate "پاک کردن جستجو و فیلترها" %}</a>
       </div>
     </section>

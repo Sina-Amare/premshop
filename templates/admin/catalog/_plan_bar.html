@@ -6,7 +6,7 @@ On a phone only the first line stays on top of the page, so its button has a sho
     <h2 id="plan-bar-title"><span class="plan-bar__long">{% translate "انتخاب تأمین‌کننده برای" %}</span> <bdi>{{ bar.product.name }}</bdi>{% translate "،" %} <bdi>{{ bar.plan.title }}</bdi></h2>
     {% if bar.next_plan %}
       <a class="supplier-link-btn plan-bar__next" href="{{ bar.next_url }}">
-        <span class="plan-bar__long">{% if bar.suppliers %}{% translate "پلن بعدی بدون تأمین‌کننده" %}{% else %}{% translate "رد کردن و پلن بعدی" %}{% endif %}</span>
+        <span class="plan-bar__long">{% if bar.suppliers %}{% translate "پلن بعدی بدون تأمین‌کننده" %}{% else %}{% translate "رفتن به پلن بعدی" %}{% endif %}</span>
         <span class="plan-bar__short">{% translate "پلن بعدی" %}</span>
       </a>
     {% endif %}
@@ -16,7 +16,7 @@ On a phone only the first line stays on top of the page, so its button has a sho
     <span aria-hidden="true">·</span>
     {% if bar.suppliers %}{% translate "متصل به" %} {% for name in bar.suppliers %}<bdi>{{ name }}</bdi>{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}{% else %}{% translate "بدون تأمین‌کننده" %}{% endif %}
     <span aria-hidden="true">·</span>
-    {% if bar.offered %}{% blocktranslate with count=bar.remaining|panel_count offered=bar.offered|panel_count %}{{ count }} پلن دیگر بدون تأمین‌کننده است؛ {{ offered }} مورد پیشنهاد هم‌نام دارد{% endblocktranslate %}{% elif bar.remaining %}{% blocktranslate with count=bar.remaining|panel_count %}{{ count }} پلن دیگر بدون تأمین‌کننده است؛ هیچ‌کدام پیشنهاد هم‌نام ندارد{% endblocktranslate %}{% else %}{% translate "پلن دیگری بدون تأمین‌کننده نمانده است" %}{% endif %}
+    {% if bar.offered %}{% blocktranslate with count=bar.remaining|panel_count offered=bar.offered|panel_count %}{{ count }} پلن دیگر تأمین‌کننده ندارد و برای {{ offered }} تای آن‌ها پیشنهاد هم‌نام پیدا کرده‌ایم{% endblocktranslate %}{% elif bar.remaining %}{% blocktranslate with count=bar.remaining|panel_count %}{{ count }} پلن دیگر تأمین‌کننده ندارد و برای هیچ‌کدام پیشنهاد هم‌نام پیدا نکردیم{% endblocktranslate %}{% else %}{% translate "پلن دیگری بدون تأمین‌کننده نمانده است" %}{% endif %}
   </p>
   <div class="plan-bar__actions">
     {% if bar.product_url %}<a class="supplier-link-btn" href="{{ bar.product_url }}">{% translate "جزئیات محصول" %}</a>{% endif %}

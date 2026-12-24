@@ -78,10 +78,10 @@ def supply_note(context: Any, field: Any) -> str:
     source = form_layout.cost_source(plan)
     request = context.get("request")
     if source is None or not isinstance(request, HttpRequest) or not request.user.is_superuser:
-        return gettext("با تغییر قیمت تأمین‌کننده، خودش به‌روز می‌شود.")
+        return gettext("وقتی قیمت تأمین‌کننده عوض شود، این عدد هم خودکار به‌روز می‌شود.")
     anchor = "" if context.get("original") == plan else "plans-group"
     return format_html(
-        gettext("با تغییر قیمت {supplier}، خودش به‌روز می‌شود."),
+        gettext("وقتی قیمت {supplier} عوض شود، این عدد هم خودکار به‌روز می‌شود."),
         supplier=format_html(
             '<a href="{}"><bdi>{}</bdi></a>',
             manage_supply_url(plan, page_address(request, anchor=anchor)),

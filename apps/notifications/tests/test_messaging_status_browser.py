@@ -225,14 +225,14 @@ def test_messaging_status_empty_error_and_long_states_render_cleanly(
         )
         capture("error")
         expect(page.locator('[data-section="email"]')).to_contain_text(
-            "آخرین بار نتوانستیم شمارش SMTP2GO را بخوانیم."
+            "آخرین تلاش برای گرفتن تعداد ایمیل‌ها از SMTP2GO ناموفق بود."
         )
-        expect(page.locator('[data-section="sms"]')).to_contain_text("اعتبار کم")
+        expect(page.locator('[data-section="sms"]')).to_contain_text("اعتبار کم مانده")
         expect(page.locator('[data-section="sms"]')).to_contain_text(
             "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید."
         )
         expect(page.locator('[data-section="sms"]')).to_contain_text(
-            "اعتبار خوانده شد، ولی آخرین بار نتوانستیم گزارش تحویل SMS.ir را بخوانیم."
+            "اعتبار SMS.ir را گرفتیم، ولی گزارش تحویلش را نتوانستیم بگیریم."
         )
         expect(page.locator('[data-section="sms"]')).to_contain_text("ناموفق (در انتظار نوبت بعدی)")
         expect(page.locator('[data-section="sms"]')).to_contain_text("نامشخص: ۱")

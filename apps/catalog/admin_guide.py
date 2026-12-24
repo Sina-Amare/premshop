@@ -295,7 +295,7 @@ def _steps(product: Product | None, rows: dict[type[models.Model], int]) -> list
             "search",
             gettext("جستجو"),
             "section-aliases",
-            gettext("نام فارسی محصول"),
+            gettext("نام فارسی در «نام‌های جستجو»"),
             parts=[
                 (str(_("نام‌های جستجو")), "section-aliases"),
                 (str(_("نتایج جستجو")), "section-seo"),
@@ -354,15 +354,15 @@ def _heading(
     if product is None:
         return (
             gettext("مراحل افزودن محصول"),
-            gettext("هر وقت خواستید با وضعیت «پیش‌نویس» ذخیره کنید و بعد ادامه دهید."),
+            gettext("می‌توانید به‌صورت «پیش‌نویس» ذخیره کنید و بعداً ادامه بدهید."),
             "",
         )
     if product.status == Product.Status.UNAVAILABLE:
         if count:
-            return gettext("صفحه‌ی این محصول نمایش داده نمی‌شود"), "", "attention"
+            return gettext("مشتری صفحه‌ی این محصول را نمی‌بیند"), "", "attention"
         return (
             gettext("ناموجود"),
-            gettext("صفحه‌ی محصول روی سایت باز است، ولی خریدش بسته است."),
+            gettext("مشتری صفحه‌ی محصول را می‌بیند، ولی نمی‌تواند بخرد."),
             "",
         )
     if live:
@@ -370,13 +370,14 @@ def _heading(
             return (
                 gettext("پیش از انتشار دوباره"),
                 gettext(
-                    "اگر محصول از سایت برداشته شود، تا این موارد درست نشود دوباره منتشر نمی‌شود."
+                    "محصول الان روی سایت است، ولی این موارد ناقص است. اگر محصول را "
+                    "از سایت بردارید، برای انتشار دوباره باید کاملشان کنید."
                 ),
                 "attention",
             )
         return gettext("منتشرشده"), gettext("همه‌ی موارد لازم کامل است."), "done"
     if count:
-        return gettext("پیش از انتشار"), "", "attention"
+        return gettext("مانده تا انتشار"), "", "attention"
     return (
         gettext("آماده‌ی انتشار"),
         gettext("وضعیت را «منتشرشده» کنید و ذخیره را بزنید."),

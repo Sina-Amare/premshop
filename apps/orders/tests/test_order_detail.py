@@ -24,6 +24,7 @@ from apps.orders.tests.test_lifecycle_concurrency import separate_plan
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.orders.tests.test_replacement import claim, reject
 from apps.payments.models import Refund
+from apps.payments.services import record_manual_payment
 from apps.payments.tests.test_refund_execution import execute
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -764,6 +765,23 @@ def test_tracking_and_the_order_page_agree_on_a_lapsed_payment_window(
     order = order_for_state(buyer, plan, operator, "expired")
     body = client.get(reverse("order-tracking", args=[order.tracking_token])).content.decode()
     assert "پایان مهلت پرداخت" in body and "لغوشده" not in body
+
+
+def test_a_late_payment_reads_as_paid_and_in_hand_on_the_customers_pages(
+    client, buyer, plan, operator
+):
+    order = order_for_state(buyer, plan, operator, "expired")
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="ref"
+    )
+    client.force_login(buyer)
+    for address in (
+        reverse("order-detail", args=[order.order_number]),
+        reverse("order-tracking", args=[order.tracking_token]),
+    ):
+        body = client.get(address).content.decode()
+        assert "در حال آماده‌سازی" in body and "پایان مهلت پرداخت" not in body
+        assert body.index("لغو شد") < body.index("پرداخت تأیید شد")
 
 
 def test_the_bot_says_where_to_send_a_card_number_and_warns_about_codes(buyer, plan, operator):

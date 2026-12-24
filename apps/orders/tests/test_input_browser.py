@@ -83,7 +83,7 @@ def test_operator_input_cycle_and_customer_handoff(
         )
         page.get_by_role("button", name=receipt, exact=True).click()
         error = (
-            "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید."
+            "وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."
             if language == "fa"
             else "The item's status has changed. Open the page again to see where it stands."
         )

@@ -75,7 +75,10 @@ class SupplierFilter(admin.SimpleListFilter):
     parameter_name = "supplier"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
-        return [("missing", _("پلن بدون تأمین‌کننده دارد")), ("linked", _("همه‌ی پلن‌ها متصل است"))]
+        return [
+            ("missing", _("پلن بدون تأمین‌کننده دارد")),
+            ("linked", _("همه‌ی پلن‌هایش تأمین‌کننده دارد")),
+        ]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
         if self.value() not in {"missing", "linked"}:
@@ -93,7 +96,7 @@ class SupplierFilter(admin.SimpleListFilter):
 
 class PlanSupplierFilter(SupplierFilter):
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
-        return [("missing", _("بدون تأمین‌کننده")), ("linked", _("متصل"))]
+        return [("missing", _("بدون تأمین‌کننده")), ("linked", _("تأمین‌کننده دارد"))]
 
 
 # --- Rows -----------------------------------------------------------------------

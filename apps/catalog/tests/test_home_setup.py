@@ -161,8 +161,8 @@ def test_the_owners_tasks_all_open(client, owner):
 
 def test_an_account_with_no_access_is_told_who_can_give_it(client):
     body = home(client, staff()).content.decode()
-    assert "این حساب هنوز به هیچ بخشی از پنل دسترسی ندارد." in body
-    assert "کارهای پرتکرار" not in body and "فعلاً کاری منتظر رسیدگی نیست." not in body
+    assert "حساب شما هنوز به هیچ بخشی از پنل دسترسی ندارد." in body
+    assert "کارهای پرتکرار" not in body and "فعلاً کاری نمانده است." not in body
 
 
 def jobs(client: Any, user: User) -> dict[str, Any]:

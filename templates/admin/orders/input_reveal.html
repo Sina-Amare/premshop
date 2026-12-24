@@ -8,7 +8,7 @@
       <p class="order-customer" data-revealed-input><bdi dir="ltr">{{ input_value }}</bdi></p>
     </div>
   {% else %}
-    <p>{% translate "اطلاعاتی ثبت نشده یا پس از مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
+    <p>{% translate "اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
   {% endif %}
   {% if deliver_href %}<div class="order-actions"><a class="order-input-action order-input-primary" href="{{ deliver_href }}">{% translate "ادامه‌ی تحویل" %}</a></div>{% endif %}
 </section>

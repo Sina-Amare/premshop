@@ -1,5 +1,6 @@
 """A delay notice promises a new time; anything that happens to its item after it makes that
-time untrue, so the notice is never sent: not at creation, not on a retry, not by a sweep."""
+time untrue, so the notice is never sent: not at creation, not on a retry, not by a sweep.
+Nor is the cancellation of an unpaid order that a late payment has opened again."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -17,11 +18,13 @@ from apps.notifications.tests.test_telegram_messages import linked
 from apps.notifications.tests.test_telegram_messages import telegram as telegram
 from apps.orders import holiday
 from apps.orders import services as orders
-from apps.orders.models import Holiday
+from apps.orders.models import Holiday, Order
 from apps.orders.tests.test_delivery import queued
 from apps.orders.tests.test_input_clock import act
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
+from apps.orders.tests.test_paid_cancellation import cancel
+from apps.payments.services import record_manual_payment
 
 pytestmark = pytest.mark.django_db(transaction=True)
 NOTE = "تأمین‌کننده دیر کرد"
@@ -269,3 +272,27 @@ def test_a_delay_committed_as_the_holiday_starts_is_never_sent(
     assert Holiday.objects.filter(ended_at=None).exists()
     assert send_all() == 0
     assert mail.outbox == [] and both_channels.sent == []
+
+
+def test_a_cancellation_undone_by_a_late_payment_is_not_sent_after_it(
+    buyer, plan, operator, both_channels
+):
+    order = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 1)])
+    Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
+    assert orders.expire_unpaid_orders() == 1
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="ref"
+    )
+    send_all()
+
+    rows = Notification.objects.filter(template_name="item_cancelled")
+    assert set(rows.values_list("channel", "status", "last_error_class")) == {
+        ("telegram", "failed", "superseded"),
+        ("email", "failed", "superseded"),
+    }
+    assert Notification.objects.get(template_name="payment_confirmed", status="sent")
+
+    # A cancellation that comes after the payment is news again.
+    cancel(order.items.get(), operator)
+    send_all()
+    assert rows.filter(status="sent", channel="telegram").count() == 1

@@ -37,12 +37,13 @@ Checking a line against code proves it true, not natural. Put the draft away, sa
 |---|---|---|---|
 | System state over reader state | «از این شبکه پشت سر هم جستجو شده است.» | «فعلاً نمی‌توانید جستجو کنید.» / «یک دقیقه دیگر دوباره امتحان کنید.» | Say search paused and when to retry. |
 | English heading shape | «چه چیزهایی می‌گیرید» | «امکانات» | One noun beats an English question. |
-| Noun for verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.» / «از این کد تخفیف قبلاً استفاده کرده‌اید.» | Say it ran out or was used. |
+| Noun for verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.» / «از این کد تخفیف قبلاً استفاده کرده‌اید.» | Say it ran out. |
 | Subjectless passive | «تعداد ایمیل‌های ارسالی خوانده نشد.» | «تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم.» | Name the consequence; idioms like «ارسال کد ناموفق بود» stay. |
 | Manual clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان محصولی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask first, then give the action. |
-| Status as report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید. تا فرم را ذخیره نکنید، در سایت چیزی عوض نمی‌شود.» | Say what shows and that nothing is live. |
+| Status as report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید.» | Say what shows. |
+| Not until | «تا برنامه روشن نشود، قیمت‌ها عوض نمی‌شود.» | «برای به‌روز شدن قیمت‌ها، برنامه را روشن کنید.» | Two negatives. |
 | Two words, one concept | «ظرفیت» then «سقف» for mail quota | «سهمیه» everywhere | One word per concept. |
-| Stiff phrasing | «دیگر لازم نیست هر بار از اول بگویید» | «لازم نیست هر بار حرف‌هایتان را تکرار کنید» | Name the irritation ("repeating yourself"), not "say from the start". |
+| Stiff phrasing | «دیگر لازم نیست هر بار از اول بگویید» | «لازم نیست هر بار حرف‌هایتان را تکرار کنید» | Name the irritation. |
 | Narrowing a feature | «ارائه‌تان را با صدا تمرین کنید» | «با هوش مصنوعی با صدای طبیعی و روان صحبت کنید و همان لحظه جواب بگیرید.» | Lead with the broad experience, not one niche scenario. |
 
 ## Lines the owner rewrote

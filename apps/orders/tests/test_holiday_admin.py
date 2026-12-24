@@ -22,7 +22,7 @@ from apps.orders.tests.test_replacement import claim
 
 pytestmark = pytest.mark.django_db
 
-STALE = "وضعیت محصول تغییر کرده است"
+STALE = "وضعیت محصول عوض شده است"
 OPEN = '<span class="panel-pill" data-tone="done">باز</span>'
 
 
@@ -97,7 +97,10 @@ def test_ending_from_the_page_moves_the_deadlines_and_lists_the_holiday(client, 
     review = client.post(page(), {"action": "end", "step": "review", "expected": opened.pk})
     review_body = review.content.decode()
     assert 'name="step" value="confirm"' in review_body
-    assert "از همین حالا مهلت ۱ محصول در صف دوباره می‌گذرد." in review_body
+    assert (
+        "با تأیید شما، مهلت ۱ محصولی که در صف است ادامه پیدا می‌کند و فروش دوباره باز می‌شود."
+        in review_body
+    )
     done = client.post(page(), {"action": "end", "step": "confirm", "expected": opened.pk})
     assert done.status_code == 302
     opened.refresh_from_db()
@@ -169,7 +172,7 @@ def test_first_start_requires_an_explicit_blank_token(client, owner, value):
 
 
 def test_the_history_has_an_empty_state(client, owner):
-    assert "هنوز تعطیلی‌ای ثبت نشده است." in client.get(page()).content.decode()
+    assert "هنوز تعطیلی‌ای ثبت نکرده‌اید." in client.get(page()).content.decode()
 
 
 def test_holiday_copy_describes_clocks_starting_from_payment_or_details(client, owner, buyer, plan):
@@ -180,7 +183,10 @@ def test_holiday_copy_describes_clocks_starting_from_payment_or_details(client, 
     assert waiting.status == "AWAITING_INPUT" and waiting.due_at is None
     body = client.get(page()).content.decode()
     assert "سفارش‌های جدید" in body and "ثبت سفارش بسته است" in body
-    assert "پرداخت سفارش‌های قبلی" in body and "مهلت تحویل تا پایان تعطیلی شروع نمی‌شود" in body
+    assert (
+        "پرداخت سفارش‌های قبلی" in body
+        and "باز است، ولی مهلت تحویلشان بعد از تعطیلی شروع می‌شود" in body
+    )
 
 
 def test_only_the_owner_or_staff_given_the_permission_reach_the_page(client):
@@ -293,7 +299,7 @@ def test_during_a_holiday_a_paused_item_is_delivered_from_its_page(client, owner
     _, item = queued(buyer, plan, owner)
     begin(owner)
     body = client.get(delivery_url(item)).content.decode()
-    assert "تا پایان تعطیلی نمی‌گذرد" in body and 'name="hours"' not in body
+    assert "در تعطیلی فروشگاه، مهلت تحویل متوقف است" in body and 'name="hours"' not in body
     assert 'name="step" value="preview"' in body
     preview = client.post(delivery_url(item), form_data(item, "preview"))
     assert preview.status_code == 200 and "data-delivery-card" in preview.content.decode()

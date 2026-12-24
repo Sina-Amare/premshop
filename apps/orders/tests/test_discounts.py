@@ -119,8 +119,8 @@ def test_operator_can_create_normalized_coupon_and_history_stays_read_only(clien
     assert listing in client.get(reverse("admin:index")).content.decode()
     url = reverse("admin:orders_discountcode_add")
     body = client.get(url).content.decode()
-    assert "هر سفارش یک استفاده حساب می‌شود" in body
-    assert "همه‌ی محصولات مشمول تخفیفش پیش از تحویل لغو شود" in body
+    assert "هر سفارش یک بار حساب می‌شود" in body
+    assert "اگر محصولات تخفیف‌دارش پیش از تحویل لغو شود" in body
     data = form_of(client, url, form_id="discountcode_form")
     data.update(code=[" save "], kind=["fixed"], value=["100"], scope=["all"], is_active=["on"])
     response = client.post(url, data)
@@ -139,7 +139,7 @@ def test_operator_can_create_normalized_coupon_and_history_stays_read_only(clien
         client.post(reverse("admin:orders_discountcode_delete", args=[code.pk])).status_code == 403
     )
     # The used code's page says why it stays and how to switch it off.
-    assert "پاک نمی‌شود" in client.get(change).content.decode()
+    assert "استفاده شده حذف نمی‌شود" in client.get(change).content.decode()
 
 
 def test_a_code_no_order_used_can_be_deleted(client):
@@ -262,7 +262,7 @@ def test_a_view_only_operator_can_open_a_code(client):
     assert response.status_code == 200
     body = response.content.decode()
     # The editor's own wording reaches the read-only page too.
-    assert "میزان تخفیف" in body and "تخفیف درصدی به درصد" in body
+    assert "میزان تخفیف" in body and "برای «درصدی» عدد درصد را بنویسید" in body
 
 
 def test_the_add_form_holds_no_history_of_a_code_not_yet_saved(client):

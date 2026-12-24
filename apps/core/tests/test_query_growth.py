@@ -326,7 +326,7 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
         items_synced_at=now,
     )
 
-    category = Category.objects.create(name="تأمین", slug="supplied")
+    category = Category.objects.create(name="خرید از تأمین‌کننده", slug="supplied")
 
     def seed_items(start: int, count: int) -> None:
         SupplierItem.objects.bulk_create(

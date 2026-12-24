@@ -14,7 +14,7 @@
       {% if offer.length %}<li>{{ offer.length }}</li>{% endif %}
       <li>{{ offer.warranty_short }}</li>
       {% if offer.min_quantity > 1 %}<li>{% translate "حداقل تعداد" %}: {{ offer.min_quantity|panel_digits }}</li>{% endif %}
-      {% if offer.list_state %}<li{% if offer.supplier_freshness == "unverified" %} class="offer__fact--limit"{% endif %}>{% if offer.supplier_freshness == "stale" %}{% translate "آخرین دریافت" %}: {% endif %}{{ offer.list_state }}</li>{% endif %}
+      {% if offer.list_state %}<li{% if offer.supplier_freshness == "unverified" %} class="offer__fact--limit"{% endif %}>{% if offer.supplier_freshness == "stale" %}{% translate "آخرین به‌روزرسانی" %}: {% endif %}{{ offer.list_state }}</li>{% endif %}
     </ul>
     <p class="offer-page__price">
       <bdi class="offer__amount" dir="ltr">{{ offer.price_display }}</bdi>

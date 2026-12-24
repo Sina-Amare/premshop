@@ -197,7 +197,9 @@ def delivery_content(
     # Its warranty ends at expires_at; without one, its retention deadline could not be set.
     if warranty == Product.Warranty.FULL_PERIOD and expires_at is None:
         raise ValidationError(
-            gettext_lazy("برای ثبت گارانتی تا پایان دوره، تاریخ پایان اشتراک را وارد کنید."),
+            gettext_lazy(
+                "گارانتی این محصول تا پایان اشتراک است، پس تاریخ پایان اشتراک را وارد کنید."
+            ),
             code="expires_on",
         )
     kept = tuple(
@@ -234,7 +236,7 @@ def deliver_item(
 ) -> Delivery:
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
     content = delivery_content(lines, note, expires_at, item.product_snapshot.get("warranty"))
-    _whole_toman(actual_cost, gettext_lazy("قیمت تأمین واقعی معتبر نیست."))
+    _whole_toman(actual_cost, gettext_lazy("قیمت تأمین واقعی را درست وارد کنید."))
     _expect_page(
         item,
         expected_event_id,
@@ -251,7 +253,9 @@ def deliver_item(
         or item.paid_at is None
         or not holiday.clock_allows_delivery(item)
     ):
-        raise ValidationError(gettext_lazy("در وضعیت فعلی نمی‌توانید اطلاعات تحویل را ثبت کنید."))
+        raise ValidationError(
+            gettext_lazy("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید.")
+        )
     item.status, item.delivered_at = OrderItem.Status.DELIVERED, timezone.now()
     item.expires_at, item.actual_cost = content.expires_at, actual_cost
     item.first_expires_on = content.expires_at
@@ -286,7 +290,7 @@ def replace_delivery(
     """A10a: a new current set; every earlier set stays, and delivered_at keeps the first."""
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
     content = delivery_content(lines, note, expires_at, item.product_snapshot.get("warranty"))
-    invalid_cost = gettext_lazy("قیمت تأمین محصول جدید معتبر نیست.")
+    invalid_cost = gettext_lazy("قیمت تأمین محصول جدید را درست وارد کنید.")
     _whole_toman(extra_cost, invalid_cost)
     _expect_page(
         item,
@@ -465,7 +469,7 @@ def delay_supply(
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
     note = _event_note(note)
     if type(hours) is not int or not 1 <= hours <= MAX_DELAY_HOURS:
-        raise ValidationError(gettext_lazy("برای تمدید مهلت، عددی از ۱ تا ۷۲ ساعت وارد کنید."))
+        raise ValidationError(gettext_lazy("تأخیر را به ساعت بنویسید، از ۱ تا ۷۲."))
     _expect_page(
         item,
         expected_event_id,
@@ -480,7 +484,7 @@ def delay_supply(
         or item.sla_paused_at
     ):
         raise ValidationError(
-            gettext_lazy("تغییر مهلت فقط برای محصولی ممکن است که در صف تحویل باشد.")
+            gettext_lazy("مهلت را فقط برای محصولی می‌توانید عوض کنید که در صف تحویل باشد.")
         )
     item.due_at = in_support_window(item.due_at + timedelta(hours=hours))
     item.save(update_fields=["due_at"])
@@ -559,7 +563,7 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
     refunds use the original subscription dates and the claim that led to the remedy.
     """
     if item.paid_at is None or item.status not in PAID_CANCELLATIONS.get(reason, ()):
-        raise ValidationError(gettext_lazy("این محصول با این دلیل لغو نمی‌شود."))
+        raise ValidationError(gettext_lazy("این محصول را نمی‌توانید با این دلیل لغو کنید."))
     today = today or timezone.localdate()
     if reason == OrderItem.CancelReason.INPUT_TIMEOUT and (
         item.input_requested_at is None or today < input_timeout_day(item.input_requested_at)
@@ -643,7 +647,9 @@ def _cancel_paid(
     )
     owed = Refund.objects.filter(order_item__order_id=order_id).aggregate(total=Sum("amount"))
     if paid is None or (owed["total"] or 0) + amount > paid:
-        raise ValidationError(gettext_lazy("بازپرداخت این سفارش از مبلغ پرداخت‌شده بیشتر می‌شود."))
+        raise ValidationError(
+            gettext_lazy("با این لغو، بازپرداخت‌های سفارش از پولی که مشتری داده بیشتر می‌شود.")
+        )
     before = item.status
     item.status, item.cancel_reason = OrderItem.Status.CANCELLED, reason
     item.save(update_fields=["status", "cancel_reason"])
@@ -687,7 +693,7 @@ def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> None:
     _input_event(item, actor, OrderItem.Status.CANCELLED, notification="item_refunded")
 
 
-NO_OPEN_CLAIM = gettext_lazy("این محصول درخواست تعویض در انتظار رسیدگی ندارد.")
+NO_OPEN_CLAIM = gettext_lazy("برای این محصول درخواست تعویضی باز نیست.")
 MAX_DELAY_HOURS = 72
 
 
@@ -733,9 +739,7 @@ def _expect_page(
         previous = item.events.filter(pk__lt=latest.pk).order_by("-pk").first()
         if previous is not None and previous.pk == expected_event_id:
             raise ValidationError(repeated)
-    raise ValidationError(
-        gettext_lazy("وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید.")
-    )
+    raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
 
 
 RETENTION_DAYS = 30
@@ -847,7 +851,7 @@ def _forget(item_id: int, today: date) -> int:
         from_status=item.status,
         to_status=item.status,
         actor=OrderItemEvent.Actor.SYSTEM,
-        note=named + " طبق مهلت نگهداری حذف شد.",
+        note=named + " بعد از پایان مهلت نگهداری حذف شد.",
     )
     return 1
 
@@ -1458,13 +1462,22 @@ def place_order(
     return order
 
 
+def _payable(item: OrderItem) -> bool:
+    """Money that comes after the deadline still counts: a unit given up only because nobody had
+    paid for it yet can be paid for. What the customer or the shop cancelled stays cancelled."""
+    return item.status == OrderItem.Status.PENDING_PAYMENT or (
+        item.status == OrderItem.Status.CANCELLED
+        and item.cancel_reason == OrderItem.CancelReason.EXPIRED_UNPAID
+    )
+
+
 def can_pay_order(
     order: Order,
     *,
     items: Sequence[OrderItem] | None = None,
     payment_id: int | None = None,
 ) -> bool:
-    if order.cancelled_at or order.unpaid_expires_at <= timezone.now() or order.total_amount <= 0:
+    if order.total_amount <= 0:
         return False
     payments = order.payments.filter(status__in=["created", "initiated", "verified"])
     if payment_id is not None:
@@ -1478,7 +1491,7 @@ def can_pay_order(
     for item in items:
         facts = item.product_snapshot
         if (
-            item.status != OrderItem.Status.PENDING_PAYMENT
+            not _payable(item)
             or type(facts.get("telegram_required")) is not bool
             or facts.get("input_type") not in ("none", "email", "username")
             or facts.get("requires_customer_input") is not (facts.get("input_type") != "none")
@@ -1518,12 +1531,25 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
     order = Order.objects.select_for_update().get(pk=order.pk)
     holiday.lock()
     opened = holiday.current()
+    plans: dict[int, Plan] = {}
+    code: DiscountCode | None = None
+    if order.cancelled_at:
+        plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
+        code = (
+            DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
+            if order.discount_code_id
+            else None
+        )
     items = list(order.items.select_for_update().defer("customer_input").order_by("pk"))
     if not can_pay_order(order, items=items, payment_id=payment.pk):
-        raise ValidationError(gettext_lazy("برای این سفارش در وضعیت فعلی نمی‌توان پرداخت ثبت کرد."))
+        raise ValidationError(gettext_lazy("الان نمی‌توانید برای این سفارش پرداخت ثبت کنید."))
+    if order.cancelled_at:
+        _reclaim(order, items, plans, code)
     events.emit("payment_confirmed", payment.pk, order.pk)
     for item in items:
-        item.status, item.paid_at = OrderItem.Status.QUEUED, payment.verified_at
+        before = item.status
+        item.status, item.cancel_reason = OrderItem.Status.QUEUED, None
+        item.paid_at = payment.verified_at
         item.due_at = delivery_deadline(
             paid_at=item.paid_at,
             delivery_hours=item.product_snapshot["delivery_hours"],
@@ -1531,10 +1557,19 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             input_received_at=item.input_received_at,
         )
         holiday.hold(item, item.paid_at, opened)
-        item.save(update_fields=["status", "paid_at", "due_at", "sla_paused_at"])
+        item.save(
+            update_fields=[
+                "status",
+                "cancel_reason",
+                "stock_debited",
+                "paid_at",
+                "due_at",
+                "sla_paused_at",
+            ]
+        )
         event = OrderItemEvent.objects.create(
             order_item=item,
-            from_status=OrderItem.Status.PENDING_PAYMENT,
+            from_status=before,
             to_status=item.status,
             actor=OrderItemEvent.Actor.OPERATOR,
             actor_user=actor,
@@ -1543,6 +1578,32 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             request_input(
                 order_id=order.pk, item_id=item.pk, actor=actor, expected_event_id=event.pk
             )
+
+
+def _reclaim(
+    order: Order, items: Sequence[OrderItem], plans: dict[int, Plan], code: DiscountCode | None
+) -> None:
+    """Takes back what the expiry of an unpaid order gave up. Its money is in hand, so nothing here
+    refuses it: it takes the units that are left, and keeps the discount its total was paid with
+    even when the code has run out since."""
+    for item in items:
+        plan = plans[item.plan_id]
+        # Only a unit really taken goes back to stock if the item is cancelled later.
+        item.stock_debited = bool(plan.stock_quantity)
+        if plan.stock_quantity:
+            plan.stock_quantity -= 1
+        if plan.supplier_stock:
+            plan.supplier_stock -= 1
+    for plan in plans.values():
+        Plan.objects.filter(pk=plan.pk).update(
+            stock_quantity=plan.stock_quantity, supplier_stock=plan.supplier_stock
+        )
+    redemption = DiscountRedemption.objects.filter(order=order, released_at__isnull=False)
+    if code is not None and redemption.update(released_at=None):
+        code.used_count += 1
+        code.save(update_fields=["used_count"])
+    order.cancelled_at = None
+    order.save(update_fields=["cancelled_at"])
 
 
 def _input_item(
@@ -1594,9 +1655,7 @@ def _input_replay(item: OrderItem, expected_event_id: int, before: str, after: s
         previous = item.events.filter(pk__lt=latest.pk).order_by("-pk").first()
         if previous is not None and previous.pk == expected_event_id:
             return True
-    raise ValidationError(
-        gettext_lazy("وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید.")
-    )
+    raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
 
 
 def _input_event(
@@ -1686,25 +1745,19 @@ def _receive_input(
             OrderItemEvent.Actor.CUSTOMER,
             account.pk,
         ):
-            raise ValidationError(
-                gettext_lazy(
-                    "وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید تا وضعیت فعلی را ببینید."
-                )
-            )
+            raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
         return item
     if (
         item.status != OrderItem.Status.AWAITING_INPUT
         or item.paid_at is None
         or (item.due_at is None) != first
     ):
-        raise ValidationError(
-            gettext_lazy("برای این محصول در حال حاضر اطلاعاتی از مشتری درخواست نشده است.")
-        )
+        raise ValidationError(gettext_lazy("الان برای این محصول از مشتری اطلاعاتی نخواسته‌ایم."))
     fields = ["status", "due_at", "input_received_at", "sla_paused_at"]
     if customer_input is not None:
         if not can_submit_customer_input(item):
             raise ValidationError(
-                gettext_lazy("برای این محصول در حال حاضر اطلاعاتی از مشتری درخواست نشده است.")
+                gettext_lazy("الان برای این محصول از مشتری اطلاعاتی نخواسته‌ایم.")
             )
         item.customer_input = normalize_customer_input(
             item.product_snapshot["input_type"], customer_input
@@ -1894,7 +1947,7 @@ def _release(
         item.status not in (OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED)
         for item in items
     ):
-        raise ValidationError("از این بخش فقط سفارش‌های در انتظار پرداخت را می‌توان لغو کرد.")
+        raise ValidationError("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
     # Legacy orders may already contain individually cancelled units.
     pending = [item for item in items if item.status == OrderItem.Status.PENDING_PAYMENT]
     quantities = Counter(item.plan_id for item in pending if item.stock_debited)

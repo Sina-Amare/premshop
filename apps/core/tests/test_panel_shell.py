@@ -466,11 +466,11 @@ def test_an_account_with_the_catalogue_alone_starts_with_its_first_task(client):
 def test_an_account_with_no_rights_is_told_whom_to_ask(client):
     client.force_login(User.objects.create_user("nothing@example.test", is_staff=True))
     body = client.get(reverse("admin:index")).content.decode()
-    assert "به مدیر فروشگاه خبر بدهید" in body
+    assert "از مدیر فروشگاه بخواهید دسترسی بدهد" in body
 
 
 def test_the_holiday_banner_says_that_nothing_is_sold(client, operator):
     holiday.start(actor=operator, expected_latest=None)
     body = client.get(reverse("admin:index")).content.decode()
     banner = re.search(r"<section[^>]*data-holiday-banner.*?</section>", body, re.S)[0]
-    assert "سفارش جدید ثبت نمی‌شود" in banner and "مدیریت تعطیلی" in banner
+    assert "سفارش جدید نمی‌گیریم" in banner and "مدیریت تعطیلی" in banner

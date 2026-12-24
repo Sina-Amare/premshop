@@ -49,7 +49,7 @@ class DeletePageMixin(ModelAdmin):
         return None
 
     def delete_blocked(self, request: HttpRequest, obj: Any, blocking: int) -> Instead:
-        return Instead(gettext("موارد زیر به آن وابسته است و باید بماند."))
+        return Instead(gettext("موارد زیر به آن وصل است، برای همین حذف نمی‌شود."))
 
     def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> HttpResponse:
         obj = context["object"]
@@ -136,13 +136,13 @@ class ProductDeleteMixin(DeletePageMixin):
     def delete_blocked(self, request: HttpRequest, obj: Product, blocking: int) -> Instead:
         if _is_sold(product=obj):
             text = gettext(
-                "این محصول سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، وضعیت آن "
-                "را «پیش‌نویس» کنید تا از سایت برداشته شود."
+                "از این محصول سفارش ثبت شده، برای همین حذف نمی‌شود. برای برداشتنش از "
+                "سایت، وضعیت را «پیش‌نویس» کنید."
             )
         else:
             text = gettext(
-                "این محصول در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، "
-                "وضعیت آن را «پیش‌نویس» کنید تا از سایت برداشته شود."
+                "این محصول الان در سبد خرید مشتری است، برای همین حذف نمی‌شود. برای "
+                "برداشتنش از سایت، وضعیت را «پیش‌نویس» کنید."
             )
         return Instead(
             text,
@@ -162,8 +162,8 @@ class PlanDeleteMixin(DeletePageMixin):
         if not any(plan.is_in_stock for plan in obj.product.plans.exclude(pk=obj.pk)):
             losses.append(
                 gettext(
-                    "محصول «%(product)s» پلن دیگری برای فروش ندارد و بعد از این حذف، خرید آن ممکن "
-                    "نیست."
+                    "محصول «%(product)s» پلن دیگری برای فروش ندارد. اگر این را حذف "
+                    "کنید، مشتری دیگر نمی‌تواند این محصول را بخرد."
                 )
                 % {"product": f"\u2068{obj.product.name}\u2069"}
             )
@@ -188,13 +188,13 @@ class PlanDeleteMixin(DeletePageMixin):
     def delete_blocked(self, request: HttpRequest, obj: Plan, blocking: int) -> Instead:
         if _is_sold(pk=obj.pk):
             text = gettext(
-                "این پلن سفارش دارد و سفارش‌ها باید در سابقه‌ی فروش بماند. به‌جای حذف، "
-                "«در حال فروش» را در صفحه‌ی پلن خاموش کنید."
+                "از این پلن سفارش ثبت شده، برای همین حذف نمی‌شود. اگر نمی‌خواهید "
+                "فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
             )
         else:
             text = gettext(
-                "این پلن در سبد خرید مشتری است و تا وقتی آنجا باشد، حذف نمی‌شود. به‌جای حذف، "
-                "«در حال فروش» را در صفحه‌ی پلن خاموش کنید."
+                "این پلن الان در سبد خرید مشتری است، برای همین حذف نمی‌شود. اگر "
+                "نمی‌خواهید فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
             )
         return self._stop_selling(obj, text)
 
@@ -207,10 +207,7 @@ class CategoryDeleteMixin(DeletePageMixin):
         if others := obj.additional_products.count():
             losses.append(
                 _count(
-                    gettext(
-                        "%(count)s محصول که این دسته‌بندی را در «دسته‌بندی‌های دیگر» دارد، می‌ماند و "
-                        "فقط از این فهرست بیرون می‌رود."
-                    ),
+                    gettext("%(count)s محصول در این دسته‌بندی هم هست. خود محصول‌ها حذف نمی‌شود."),
                     others,
                 )
             )

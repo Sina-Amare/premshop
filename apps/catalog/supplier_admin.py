@@ -50,8 +50,8 @@ PAGE_SIZE = 60
 LARGE_RATE_CHANGE_PERCENT = 30
 
 SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
-    ("supplier", _("ترتیب تأمین‌کننده")),
-    ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
+    ("supplier", _("ترتیب فهرست تأمین‌کننده")),
+    ("cheapest_available", _("ارزان‌ترین‌های موجود و به‌روز")),
     ("sold", _("بیشترین فروش")),
     ("price_asc", _("ارزان‌ترین")),
     ("price_desc", _("گران‌ترین")),
@@ -59,13 +59,13 @@ SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("name", _("نام پیشنهاد")),
 )
 OFFER_SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
-    ("cheapest_available", _("ارزان‌ترین موجود به‌روز")),
+    ("cheapest_available", _("ارزان‌ترین‌های موجود و به‌روز")),
     ("price_asc", _("ارزان‌ترین")),
     ("price_desc", _("گران‌ترین")),
     ("sold", _("بیشترین فروش")),
     ("stock", _("بیشترین موجودی")),
     ("name", _("نام پیشنهاد")),
-    ("supplier", _("ترتیب تأمین‌کننده")),
+    ("supplier", _("ترتیب فهرست تأمین‌کننده")),
 )
 SORT_KEYS = {key for key, _ in SORT_OPTIONS}
 # Only while a plan is being given a supplier: there the plan says what a good offer is.
@@ -125,7 +125,7 @@ _FILTER_DEFAULTS = {
 FRESHNESS_LABELS: dict[str, Any] = {
     "fresh": _("به‌روز"),
     "stale": _("قدیمی (بیش از ۶ ساعت)"),
-    "unverified": _("تأییدنشده (خطای آخرین به‌روزرسانی)"),
+    "unverified": _("به‌روز نشد، فهرست قبلی"),
     "never": _("دریافت‌نشده"),
 }
 FRESHNESS_TONES: dict[str, str] = {
@@ -148,7 +148,7 @@ CHANGE_TONES: dict[str, str] = {
 }
 
 JOB_STATUS_LABELS: dict[str, Any] = {
-    "queued": _("در صف دریافت"),
+    "queued": _("در صف"),
     "running": _("در حال دریافت"),
     "succeeded": _("به‌روزرسانی انجام شد"),
     "failed": _("به‌روزرسانی ناموفق"),
@@ -272,16 +272,16 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
         "batchWaitingPattern": gettext("%(count)s فهرست در صف"),
         "refreshDoneMessage": gettext("به‌روزرسانی تمام شد."),
-        "pollErrorText": gettext("به‌روزرسانی خودکار این صفحه متوقف شد. صفحه را دوباره باز کنید."),
+        "pollErrorText": gettext("صفحه را دوباره باز کنید تا وضعیت جدید را ببینید."),
         "pickerAllLabel": gettext("همه"),
         "pickerSelectedPattern": gettext("%(count)s انتخاب‌شده"),
         "showOffersPattern": gettext("نمایش %(count)s پیشنهاد"),
         "offersPattern": gettext("%(available)s از %(total)s"),
         "noOffers": gettext("بدون پیشنهاد"),
         "linkFailed": gettext(
-            "پاسخ درستی از سرور نرسید. صفحه را دوباره باز کنید و ببینید تغییر ثبت شده است یا نه."
+            "مطمئن نیستیم تغییرتان ثبت شده باشد. صفحه را دوباره باز کنید و بررسی کنید."
         ),
-        "listFailed": gettext("پاسخ درستی از سرور نرسید و فهرست زیر تغییر نکرده است."),
+        "listFailed": gettext("نتیجه‌ی جدید نرسید. فهرست زیر همان قبلی است."),
         "profit": gettext("سود"),
         "loss": gettext("ضرر"),
         "copied": gettext("کپی شد"),
@@ -290,12 +290,10 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "retryLabel": gettext("تلاش دوباره"),
         "refreshLabel": gettext("به‌روزرسانی"),
         "retryDoneMessage": gettext("به‌روزرسانی انجام شد."),
-        "retryFailedMessage": gettext(
-            "تلاش دوباره ناموفق بود. پیشنهادهای قبلی همچنان نمایش داده می‌شود."
-        ),
-        "retryNetworkError": gettext("ارتباط با سرور برای شروع به‌روزرسانی برقرار نشد."),
-        "retryReadyHint": gettext("پیشنهادهای قبلی همچنان نمایش داده می‌شود."),
-        "walletFailedLabel": gettext("آخرین بررسی ناموفق (موجودی قبلی)"),
+        "retryFailedMessage": gettext("فهرست به‌روز نشد. فعلاً پیشنهادهای قبلی را می‌بینید."),
+        "retryNetworkError": gettext("به‌روزرسانی شروع نشد، چون ارتباط با سرور قطع شد."),
+        "retryReadyHint": gettext("فعلاً پیشنهادهای قبلی را می‌بینید."),
+        "walletFailedLabel": gettext("به‌روز نشد، موجودی قبلی"),
         "walletUnavailableLabel": gettext("در دسترس نیست"),
         "walletUnsetLabel": gettext("ثبت نشده"),
         "english": formatting.panel_is_english(),
@@ -465,7 +463,7 @@ def _directory_state(
     if not api_connected:
         bucket, label, tone = "manual", _("ثبت دستی"), "neutral"
     elif snapshot.last_error_code:
-        bucket, label, tone = "attention", _("خطای دریافت"), "problem"
+        bucket, label, tone = "attention", _("به‌روز نشد"), "problem"
     elif freshness == "never":
         bucket, label, tone = "attention", _("دریافت‌نشده"), "attention"
     elif freshness == "stale":
@@ -574,21 +572,15 @@ def _supplier_recovery_meta(
     elif has_drop_confirm:
         recovery_kind = "suspicious_drop"
         next_action_kind = "drop_review"
-        next_action_label = str(_("بررسی و تأیید کاهش"))
-        next_action_hint = str(
-            _(
-                "فهرست قبلی همچنان فعال است. کاهش محصولات را بررسی کنید و اگر درست است، تأییدش "
-                "کنید."
-            )
-        )
+        next_action_label = str(_("بررسی و تأیید فهرست جدید"))
+        next_action_hint = str(_("فعلاً پیشنهادهای قبلی را می‌بینید."))
     elif wait_reason == "rate_limited" and wait_seconds is not None:
         recovery_kind = "rate_limited"
         next_action_kind = "wait"
         next_action_label = str(_("تلاش دوباره"))
-        next_action_hint = gettext(
-            "تأمین‌کننده تعداد درخواست‌ها را محدود کرده است. از %(when)s می‌توانید دوباره "
-            "امتحان کنید."
-        ) % {"when": retry_after_display}
+        next_action_hint = gettext("از %(when)s می‌توانید دوباره امتحان کنید.") % {
+            "when": retry_after_display
+        }
     elif wait_reason == "cooldown" and wait_seconds is not None:
         recovery_kind = "cooldown"
         next_action_kind = "wait"
@@ -605,11 +597,9 @@ def _supplier_recovery_meta(
         next_action_kind = "retry"
         next_action_label = str(_("تلاش دوباره"))
         next_action_hint = (
-            str(_("پیشنهادهای قبلی همچنان نمایش داده می‌شود."))
+            str(_("فعلاً پیشنهادهای قبلی را می‌بینید."))
             if snapshot.fetched_at
-            else str(
-                _("هنوز فهرستی دریافت نشده؛ می‌توانید همین تأمین‌کننده را دوباره امتحان کنید.")
-            )
+            else str(_("هنوز فهرستی از این تأمین‌کننده نگرفته‌ایم. دوباره امتحان کنید."))
         )
     else:
         recovery_kind = "ok"
@@ -929,7 +919,7 @@ def _save_typed_rates(request: HttpRequest) -> bool:
     fields = {"usdt_rate", *supplier_offers_admin.other_rate_fields()}
     typed = {name: str(value)[:40] for name, value in request.POST.items() if name in fields}
     if "usdt_rate" not in typed:
-        messages.error(request, _("مقدار نرخ تتر فرستاده نشد."))
+        messages.error(request, _("نرخ تتر ذخیره نشد. دوباره امتحان کنید."))
         return False
     errors: dict[str, str] = {}
     to_confirm: dict[str, str] = {}
@@ -961,8 +951,8 @@ def _save_typed_rates(request: HttpRequest) -> bool:
             # 29,000 for 290,000 would put every linked plan on sale far below what it costs.
             to_confirm[name] = str(new)
             errors[name] = gettext(
-                "این نرخ هنوز ذخیره نشده است، چون بیشتر از ۳۰٪ با نرخ قبلی (%(old)s) فرق دارد. "
-                "اگر درست است، دوباره «ذخیره‌ی نرخ» را بزنید."
+                "این نرخ بیشتر از ۳۰٪ با نرخ قبلی (%(old)s) فرق دارد و هنوز ذخیره "
+                "نشده است. اگر درست است، دوباره «ذخیره‌ی نرخ» را بزنید."
             ) % {"old": old}
     if errors:
         request.session[supplier_offers_admin.REFUSED_RATE] = {
@@ -994,9 +984,7 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
     _say_the_new_rate(request, before, rate, others_changed=others != others_before)
     stopped_now = _stopped_for_loss()
     if stopped := stopped_now - stopped_before:
-        text = gettext(
-            "با این نرخ، قیمت تأمین %(count)s پلن از قیمت فروششان بالاتر رفت و فروششان متوقف شد."
-        )
+        text = gettext("با این نرخ، %(count)s پلن ضرر می‌دهد و فروششان متوقف شد.")
         messages.warning(
             request,
             format_html(
@@ -1007,7 +995,7 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
             ),
         )
     if started := stopped_before - stopped_now:
-        text = gettext("فروش %(count)s پلن که متوقف شده بود، با این نرخ دوباره شروع شد.")
+        text = gettext("با این نرخ، فروش %(count)s پلن دوباره شروع شد.")
         messages.success(request, text % {"count": formatting.to_panel_digits(len(started))})
 
 
@@ -1017,7 +1005,8 @@ def _say_the_new_rate(
     """Beside the old number, so that a slip of the hand is seen."""
     if rate is None:
         messages.success(
-            request, _("نرخ تتر پاک شد. تا نرخ جدید را ثبت نکنید، قیمت تأمین پلن‌ها عوض نمی‌شود.")
+            request,
+            _("نرخ تتر پاک شد. نرخ جدید را ثبت کنید تا قیمت تأمین پلن‌ها دوباره به‌روز شود."),
         )
         return
     after = supplier_feed.format_estimate_toman(rate)
@@ -1025,7 +1014,7 @@ def _say_the_new_rate(
         messages.success(request, _("نرخ‌ها ذخیره شد."))
         return
     if before is None or before == rate:
-        messages.success(request, gettext("نرخ مشترک تتر روی %(rate)s ذخیره شد.") % {"rate": after})
+        messages.success(request, gettext("نرخ تتر %(rate)s ذخیره شد.") % {"rate": after})
         return
     values = {"old": supplier_feed.format_estimate_toman(before), "new": after}
     messages.success(request, gettext("نرخ تتر از %(old)s به %(new)s تغییر کرد.") % values)
@@ -1054,12 +1043,9 @@ def supplier_refresh_all_view(admin_instance: Any, request: HttpRequest) -> Http
         return redirect(target)
     if queued:
         text = (
-            gettext("درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد.")
+            gettext("فهرست %(count)s تأمین‌کننده در صف به‌روزرسانی است.")
             if supplier_feed.updates_are_off()
-            else gettext(
-                "درخواست به‌روزرسانی %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
-                "می‌شود."
-            )
+            else gettext("فهرست %(count)s تأمین‌کننده تا چند دقیقه‌ی دیگر به‌روز می‌شود.")
         )
         messages.success(request, text % {"count": formatting.to_panel_digits(len(queued))})
     _say_skipped(request, len(skipped))
@@ -1072,11 +1058,11 @@ def _say_skipped(request: HttpRequest, count: int) -> None:
     if not count:
         return
     text = (
-        gettext("%(count)s فهرست از قبل در صف دریافت است.")
+        gettext("%(count)s فهرست از قبل در صف به‌روزرسانی است.")
         if supplier_feed.updates_are_off()
         else gettext(
-            "به‌روزرسانی %(count)s تأمین‌کننده شروع نشد، چون در حال اجرا است یا همین الان "
-            "انجام شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
+            "فهرست %(count)s تأمین‌کننده الان در حال به‌روزرسانی است یا همین چند "
+            "لحظه پیش به‌روز شده است. چند دقیقه‌ی دیگر دوباره امتحان کنید."
         )
     )
     messages.warning(request, text % {"count": formatting.to_panel_digits(count)})
@@ -1091,15 +1077,15 @@ def supplier_retry_failed_view(admin_instance: Any, request: HttpRequest) -> Htt
     target = _safe_return_url(request.POST.get("next", ""), fallback=fallback)
     batch_id, queued, skipped = supplier_feed.enqueue_failed_refreshes()
     if not queued and not skipped:
-        messages.info(request, gettext("تأمین‌کننده‌ی ناموفقی برای تلاش دوباره وجود ندارد."))
+        messages.info(request, gettext("همه‌ی فهرست‌ها به‌روز است."))
         return redirect(target)
     if queued:
         text = (
-            gettext("تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد.")
+            gettext("فهرست %(count)s تأمین‌کننده دوباره در صف به‌روزرسانی است.")
             if supplier_feed.updates_are_off()
             else gettext(
-                "تلاش دوباره برای %(count)s تأمین‌کننده ثبت شد و تا چند دقیقه‌ی دیگر انجام "
-                "می‌شود."
+                "تا چند دقیقه‌ی دیگر، به‌روزرسانی %(count)s تأمین‌کننده را دوباره "
+                "امتحان می‌کنیم."
             )
         )
         messages.success(request, text % {"count": formatting.to_panel_digits(len(queued))})
@@ -1324,14 +1310,18 @@ def supplier_refresh_one_view(
     if supplier_feed.updates_are_off():
         messages.warning(
             request,
-            gettext("فهرست %(supplier)s در صف ماند، چون به‌روزرسانی تأمین‌کننده‌ها متوقف است.")
+            gettext(
+                "به‌روزرسانی تأمین‌کننده‌ها فعلاً کار نمی‌کند. وقتی راه بیفتد، فهرست "
+                "%(supplier)s هم به‌روز می‌شود."
+            )
             % {"supplier": label},
         )
     else:
         messages.success(
             request,
             gettext(
-                "فهرست %(supplier)s در صف دریافت است. چند دقیقه‌ی دیگر صفحه را دوباره باز " "کنید."
+                "فهرست %(supplier)s در صف به‌روزرسانی است. چند دقیقه‌ی دیگر صفحه را "
+                "دوباره باز کنید."
             )
             % {"supplier": label},
         )
@@ -1384,11 +1374,11 @@ def _batch_result(succeeded: int, failed: int) -> dict[str, str]:
     elif succeeded:
         tone = "attention"
         text = gettext(
-            "به‌روزرسانی تمام شد. %(done)s فهرست به‌روز شد و دریافت %(failed)s فهرست ناموفق بود."
+            "به‌روزرسانی تمام شد. %(done)s فهرست به‌روز شد و %(failed)s فهرست به‌روز نشد."
         )
     else:
         tone = "problem"
-        text = gettext("به‌روزرسانی تمام شد، ولی دریافت %(failed)s فهرست ناموفق بود.")
+        text = gettext("به‌روزرسانی تمام شد، ولی %(failed)s فهرست به‌روز نشد.")
     counts = {
         "done": formatting.to_panel_digits(succeeded),
         "failed": formatting.to_panel_digits(failed),
@@ -1496,7 +1486,7 @@ def supplier_catalog_view(
                 if job.status == SupplierRefreshJob.Status.SUCCEEDED:
                     messages.success(
                         request,
-                        gettext("فهرست تأمین‌کننده با %(count)s پیشنهاد به‌روزرسانی شد.")
+                        gettext("فهرست به‌روز شد و %(count)s پیشنهاد دارد.")
                         % {"count": formatting.to_panel_digits(job.item_count)},
                     )
                 elif job.status == SupplierRefreshJob.Status.FAILED:
@@ -1508,9 +1498,9 @@ def supplier_catalog_view(
                     messages.success(
                         request,
                         (
-                            _("درخواست به‌روزرسانی ثبت شد.")
+                            _("فهرست در صف به‌روزرسانی است.")
                             if supplier_feed.updates_are_off()
-                            else _("درخواست به‌روزرسانی ثبت شد و تا چند دقیقه‌ی دیگر انجام می‌شود.")
+                            else _("فهرست تا چند دقیقه‌ی دیگر به‌روز می‌شود.")
                         ),
                     )
             return _redirect_with_filters(request, supplier_key=supplier_key)

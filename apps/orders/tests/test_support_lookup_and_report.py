@@ -49,7 +49,7 @@ def test_lookup_opens_the_order_from_its_identifier_or_the_customers_line(
 
 def test_lookup_says_plainly_when_nothing_matches(client, operator, buyer, plan):
     place_order(user=buyer, lines=[OrderLine(plan, 1)])
-    assert "هیچ سفارشی این شناسه را ندارد." in lookup(client, "ABCD EFGH JKMN").content.decode()
+    assert "سفارشی با این شناسه پیدا نکردیم." in lookup(client, "ABCD EFGH JKMN").content.decode()
     assert "در این متن شناسه‌ی پشتیبانی پیدا نکردیم." in lookup(client, "سلام").content.decode()
     assert client.get(reverse("admin:orders_order_support_lookup")).status_code == 200
 
@@ -105,8 +105,8 @@ def test_an_unreadable_identifier_says_checking_is_not_possible_now(client, oper
     client.raise_request_exception = False
     response = lookup(client, "ABCD EFGH JKMN")
     assert response.status_code == 503
-    assert "بررسی شناسه فعلاً ممکن نیست." in response.content.decode()
-    assert "هیچ سفارشی این شناسه را ندارد." not in response.content.decode()
+    assert "الان نمی‌توانیم شناسه را بررسی کنیم" in response.content.decode()
+    assert "سفارشی با این شناسه پیدا نکردیم." not in response.content.decode()
 
 
 @pytest.mark.parametrize("codename", ["view_order", "change_order"])

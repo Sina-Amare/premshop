@@ -8,7 +8,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 |---|---|---|---|
 | [0001](0001-stack-and-architecture.md) | Stack: Django modular monolith, server-rendered | Accepted, amended | 2026-11-04 |
 | [0002](0002-module-boundaries-and-service-layer.md) | Module boundaries and the service layer | Accepted, amended | 2026-10-28 |
-| [0003](0003-order-status-on-item-seven-states.md) | Status lives on `OrderItem`, with exactly seven states | Accepted, amended | 2026-10-29 |
+| [0003](0003-order-status-on-item-seven-states.md) | Status lives on `OrderItem`, with exactly seven states | Accepted, amended | 2026-12-24 |
 | [0004](0004-no-drf-in-phase-1.md) | No DRF and no HTTP API in phase 1 | Accepted, amended | 2026-11-10 |
 | [0005](0005-money-in-toman.md) | All stored amounts are toman, integer-valued decimals | Accepted, amended | 2026-09-01 |
 | [0006](0006-card-to-card-payment-design.md) | Card-to-card payment design | Superseded by [0019](0019-payment-gateway.md) | 2026-09-01 |
@@ -24,7 +24,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0016](0016-brand-and-type.md) | Brand and type: Estedad over Vazirmatn; the accent colour; amber means attention; five status tones | Accepted, amended (cobalt accent since 2026-10-25; status tones 2026-11-11) | 2026-11-11 |
 | [0017](0017-development-environment.md) | Development on Windows, parity enforced by CI, Docker in WSL | Accepted, amended | 2026-10-23 |
 | [0018](0018-shopping-cart-and-guest-checkout.md) | Persistent cross-device cart and anonymous browsing | Accepted, amended | 2026-10-27 |
-| [0019](0019-payment-gateway.md) | The payment gateway is the rail; verification is server-side and confirmation idempotent | Accepted, amended | 2026-11-08 |
+| [0019](0019-payment-gateway.md) | The payment gateway is the rail; verification is server-side and confirmation idempotent | Accepted, amended | 2026-12-24 |
 | [0020](0020-discount-codes.md) | Discount codes: scoped, server-computed, concurrency-safe, floored at zero | Accepted, amended | 2026-11-08 |
 | [0021](0021-promotional-pricing.md) | Promotional pricing lives on the plan, behind one function | Accepted, amended | 2026-10-24 |
 | [0022](0022-transactional-email.md) | Transactional email through an SMTP relay, with attempt accounting | Accepted, amended | 2026-11-12 |
@@ -34,7 +34,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0026](0026-storefront-composition.md) | Storefront composition; the current look is in the [design language](../design-language.md) | Accepted, amended | 2026-10-23 |
 | [0027](0027-operator-text-restricted-markdown.md) | Operator-written text is restricted Markdown through one renderer | Accepted, amended | 2026-10-20 |
 | [0028](0028-product-page-content-model.md) | A product page is facts in fields and prose in sections of six kinds | Accepted, amended | 2026-12-03 |
-| [0029](0029-unpaid-claims-and-scheduled-release.md) | Unpaid claims, whole-order release and scheduled jobs | Accepted, amended | 2026-11-10 |
+| [0029](0029-unpaid-claims-and-scheduled-release.md) | Unpaid claims, whole-order release and scheduled jobs | Accepted, amended | 2026-12-24 |
 | [0030](0030-legal-page-drafts.md) | Legal pages with protected drafts | Accepted, amended | 2026-12-03 |
 | [0031](0031-sign-in-by-phone.md) | Sign-in by mobile number and SMS code | Accepted | 2026-11-12 |
 | [0032](0032-catalogue-categories-by-use.md) | Catalogue categories by use | Accepted | 2026-11-29 |
@@ -56,5 +56,5 @@ Older records refer to documents that have since been reorganised or were never 
 | Older name | Now |
 |---|---|
 | `services-and-modules.md`, `notifications-and-bot.md` | [architecture.md](../architecture.md) |
-| `state-machine.md`, with transition IDs A1–A14 | [order-lifecycle.md](../order-lifecycle.md), which keeps A1–A12 for the built transitions; A13 and A14 are not built |
+| `state-machine.md`, with transition IDs A1–A14 | [order-lifecycle.md](../order-lifecycle.md), which keeps A1–A13 for the built transitions; A14 is not built |
 | `open-questions.md` | An internal planning note, kept outside this repository |

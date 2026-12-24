@@ -516,7 +516,7 @@ def test_publishing_needs_usage_notes(ready, notes):
     ready.usage_notes = notes
 
     assert ready.publish_problems() == [
-        "نکات استفاده نوشته نشده است. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
+        "نکات استفاده را بنویسید. اگر نکته‌ای ندارد، بنویسید «موضوعیت ندارد»."
     ]
 
 
@@ -538,7 +538,7 @@ def test_usage_notes_ask_for_no_source(ready):
 @pytest.mark.parametrize(
     "field, problem",
     [
-        ("delivery_type", "نوع تحویل انتخاب نشده است."),
+        ("delivery_type", "نوع تحویل را انتخاب کنید."),
         ("short_description", "معرفی کوتاه محصول را بنویسید."),
     ],
 )
@@ -551,7 +551,7 @@ def test_each_missing_fact_is_named(ready, field, problem):
 def test_publishing_needs_a_plan_on_sale(ready):
     ready.plans.update(is_available=False)
 
-    assert ready.publish_problems() == ["برای انتشار، حداقل یک پلن «در حال فروش» لازم است."]
+    assert ready.publish_problems() == ["برای انتشار، حداقل یک پلن باید «در حال فروش» باشد."]
 
 
 MARKERS = ["[تصمیم مالک، تصمیم ۴: چند روز]", "[وابسته به تصمیم ۸: …]", "[از تحویل آزمایشی: …]"]
@@ -676,7 +676,7 @@ def test_sources_are_one_address_a_line(product):
     with pytest.raises(ValidationError) as excinfo:
         product.full_clean()
 
-    assert "خط ۲" in excinfo.value.message_dict["sources"][0]
+    assert "سطر ۲" in excinfo.value.message_dict["sources"][0]
 
 
 # --- When a price was last confirmed ---------------------------------------------

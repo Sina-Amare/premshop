@@ -8,7 +8,7 @@
   <header class="panel-section__head">
     <h2 id="holiday-title">{% translate "وضعیت فروشگاه" %}</h2>
     {% if facts.opened %}
-      <span class="panel-pill" data-tone="progress" data-icon="pause">{% translate "در تعطیلی" %}</span>
+      <span class="panel-pill" data-tone="progress" data-icon="pause">{% translate "تعطیل" %}</span>
     {% else %}
       <span class="panel-pill" data-tone="done">{% translate "باز" %}</span>
     {% endif %}
@@ -22,11 +22,11 @@
     {% blocktranslate asvar queued with items=facts.item_count|panel_digits orders=facts.order_count|panel_digits %}{{ items }} محصول در {{ orders }} سفارش{% endblocktranslate %}
     <div><dt>{% translate "محصولات در صف" %}</dt><dd>{% if facts.item_count and perms.orders.view_order %}<a href="{{ orders_url }}?tab=queued">{{ queued }}</a>{% else %}{{ queued }}{% endif %}{% if late %}<span class="panel-pill" data-tone="problem">{{ late }}</span>{% endif %}</dd></div>
     {% if facts.opened %}
-      <div><dt>{% translate "نزدیک‌ترین مهلت پس از پایان (برآورد)" %}</dt><dd>{{ facts.earliest|panel_moment|default:"—" }}</dd></div>
+      <div><dt>{% translate "نزدیک‌ترین مهلت بعد از تعطیلی (برآورد)" %}</dt><dd>{{ facts.earliest|panel_moment|default:"—" }}</dd></div>
       <div><dt>{% translate "زمان شروع" %}</dt><dd>{{ facts.opened.started_at|panel_moment }}</dd></div>
       <div><dt>{% translate "مدت تعطیلی تا الان" %}</dt><dd>{{ elapsed }}</dd></div>
       <div><dt>{% translate "سفارش‌های جدید" %}</dt><dd>{% translate "ثبت سفارش بسته است" %}</dd></div>
-      <div><dt>{% translate "پرداخت سفارش‌های قبلی" %}</dt><dd>{% translate "مهلت تحویل تا پایان تعطیلی شروع نمی‌شود" %}</dd></div>
+      <div><dt>{% translate "پرداخت سفارش‌های قبلی" %}</dt><dd>{% translate "باز است، ولی مهلت تحویلشان بعد از تعطیلی شروع می‌شود" %}</dd></div>
     {% else %}
       <div><dt>{% translate "نزدیک‌ترین مهلت" %}</dt><dd>{{ facts.earliest|panel_moment|default:"—" }}</dd></div>
       {% blocktranslate asvar waiting with items=facts.waiting|panel_digits %}{{ items }} محصول{% endblocktranslate %}
@@ -34,13 +34,13 @@
     {% endif %}
   </dl>
   <div>
-  <p class="report-lead">{% translate "در تعطیلی سفارش جدید ثبت نمی‌شود و مهلت تحویل سفارش‌ها نمی‌گذرد. مهلت مشتری برای فرستادن اطلاعات فعال‌سازی در تعطیلی هم می‌گذرد." %}</p>
+  <p class="report-lead">{% translate "در تعطیلی سفارش جدید نمی‌گیریم و مهلت تحویل سفارش‌ها متوقف می‌شود. ولی مهلت مشتری برای فرستادن اطلاعات فعال‌سازی ادامه دارد." %}</p>
   {% if confirming %}
     <form method="post" class="holiday-confirm" aria-labelledby="holiday-confirm-title">
       {% csrf_token %}
       <input type="hidden" name="action" value="{{ confirming }}">
       <input type="hidden" name="expected" value="{{ token }}">
-      <p id="holiday-confirm-title">{% if confirming == "start" %}{% blocktranslate with items=facts.item_count|panel_digits %}از همین حالا مهلت {{ items }} محصول در صف نمی‌گذرد. تا پایان تعطیلی سفارش جدید نمی‌گیریم.{% endblocktranslate %}{% else %}{% blocktranslate with items=facts.item_count|panel_digits %}از همین حالا مهلت {{ items }} محصول در صف دوباره می‌گذرد.{% endblocktranslate %}{% endif %}</p>
+      <p id="holiday-confirm-title">{% if confirming == "start" %}{% blocktranslate with items=facts.item_count|panel_digits %}با تأیید شما، مهلت {{ items }} محصولی که در صف است متوقف می‌شود و تا پایان تعطیلی سفارش جدید نمی‌گیریم.{% endblocktranslate %}{% else %}{% blocktranslate with items=facts.item_count|panel_digits %}با تأیید شما، مهلت {{ items }} محصولی که در صف است ادامه پیدا می‌کند و فروش دوباره باز می‌شود.{% endblocktranslate %}{% endif %}</p>
       <div class="holiday-actions">
         <button type="submit" name="step" value="confirm" class="order-input-action order-input-primary">{% if confirming == "start" %}{% translate "تأیید و شروع تعطیلی" %}{% else %}{% translate "تأیید و پایان تعطیلی" %}{% endif %}</button>
         <a class="order-input-action" href="{% url 'admin:orders_order_holiday' %}">{% translate "انصراف" %}</a>
@@ -72,7 +72,7 @@
   {% elif facts.opened %}
     <p class="work-empty">{% translate "این اولین تعطیلی است." %}</p>
   {% else %}
-    <p class="work-empty">{% translate "هنوز تعطیلی‌ای ثبت نشده است." %}</p>
+    <p class="work-empty">{% translate "هنوز تعطیلی‌ای ثبت نکرده‌اید." %}</p>
   {% endif %}
 </section>
 </div>

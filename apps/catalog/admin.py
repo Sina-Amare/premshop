@@ -182,8 +182,8 @@ class DraggedRowForm(KeepsNewerValues):
 
 
 ROWS_ADDED = _(
-    "%(rows)s ردیف ناقص از زمان باز کردن فرم در جای دیگری اضافه شده و اینجا نیست. محصول را با "
-    "وضعیت «%(status)s» ذخیره کنید و صفحه‌اش را دوباره باز کنید تا موارد ناقص را کامل کنید."
+    "%(rows)s ردیف ناقص جدید به این محصول اضافه شده که اینجا نمی‌بینید. با وضعیت "
+    "«%(status)s» ذخیره کنید، بعد صفحه را دوباره باز کنید و آن ردیف‌ها را کامل کنید."
 )
 
 
@@ -220,7 +220,9 @@ class ProductRowsFormSet(NewerRowsFormSet):
         if self.model is ProductSection:
             kinds = [form.cleaned_data.get("kind") for form in rows]
             if kinds.count(ProductSection.Kind.BEFORE_BUYING) > 1:
-                raise ValidationError(_("هر محصول حداکثر یک بخش «پیش از خرید» دارد."))
+                raise ValidationError(
+                    _("هر محصول فقط یک بخش «پیش از خرید» دارد. بخش اضافه را حذف کنید.")
+                )
         product = self.instance
         if product.status != Product.Status.ACTIVE or product.is_live_in_db():
             return
@@ -282,17 +284,23 @@ class ProductForm(KeepsNewerValues):
         # Said here and not on the model, where a changed word is a migration.
         help_texts = {
             "renewable": _(
-                "صفحه‌ی محصول تمدید همین اکانت با قیمت روز را وعده می‌دهد. فقط اگر شدنی است، روشنش"
-                " کنید."
+                "فقط وقتی روشنش کنید که همین اکانت را تمدید می‌کنید. مشتری این را در "
+                "صفحه‌ی محصول می‌بیند."
             ),
             "delivery_note": _(
-                "در سایت به جای «تحویل تا … ساعت» دیده می‌شود. مهلت تحویل عوض نمی‌شود."
+                "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. مهلت تحویل سفارش "
+                "عوض نمی‌شود."
             ),
-            "delivery_template": _("فقط در پنل، کنار فرم تحویل سفارش دیده می‌شود."),
-            "refund_note": _("فقط تفاوت با شرایط بازگشت وجه فروشگاه را در یک جمله بنویسید."),
+            "delivery_template": _("این یادداشت را موقع تحویل سفارش، کنار فرم تحویل می‌بینید."),
+            "refund_note": _(
+                "اگر شرایط بازگشت وجه این محصول با بقیه‌ی فروشگاه فرق دارد، فرقش را در "
+                "یک جمله بنویسید."
+            ),
             # What the date is for stands in the note under it (placements.py).
             "facts_checked_on": "",
-            "sources": _("هر لینک رسمی را در یک سطر بنویسید. فقط در پنل دیده می‌شود."),
+            "sources": _(
+                "لینک منبع‌های رسمی اطلاعات محصول، هر کدام در یک سطر. مشتری این‌ها را نمی‌بیند."
+            ),
         }
 
     def clean(self) -> dict[str, Any]:
@@ -357,20 +365,23 @@ class PlanForm(KeepsNewerValues):
         labels = {"is_available": _("در حال فروش")}
         help_texts = {
             "duration_days": _(
-                "اگر خالی بماند، اشتراک تاریخ پایان ندارد، مثل گیفت کارت یا لایسنس دائمی."
+                "برای گیفت کارت یا لایسنس دائمی که تاریخ پایان ندارد، خالی بگذارید."
             ),
-            "cost_price": _("فقط در پنل دیده می‌شود و سود فروش با آن حساب می‌شود."),
-            "promo_starts_at": _("اگر خالی بماند، تخفیف از همین حالا شروع می‌شود."),
+            "cost_price": _("سود فروش با این عدد حساب می‌شود. مشتری آن را نمی‌بیند."),
+            "promo_starts_at": _("اگر تخفیف باید همین حالا شروع شود، خالی بگذارید."),
             "promo_ends_at": _(
-                "اگر خالی بماند، تخفیف پایان ندارد. با تاریخ پایان، سایت شمارش معکوس نشان می‌دهد."
+                "برای تخفیف بدون پایان، خالی بگذارید. اگر تاریخ بگذارید، سایت شمارش "
+                "معکوس نشان می‌دهد."
             ),
             "stock_quantity": _(
-                "اگر خالی بماند، نامحدود است. با هر سفارش کم و با لغو پیش از پرداخت یا لغو خودکار "
-                "زیاد می‌شود."
+                "با هر سفارش کم می‌شود و اگر سفارش بدون پرداخت لغو شود، برمی‌گردد. "
+                "برای موجودی نامحدود، خالی بگذارید."
             ),
-            "telegram_required": _("با انتخاب نوع اطلاعات فعال‌سازی، این هم باید مشخص شود."),
-            "is_available": _("خاموش که باشد، این پلن فروخته نمی‌شود."),
-            "supplier_url": _("فقط در پنل دیده می‌شود و برای تهیه‌ی محصول است."),
+            "telegram_required": _(
+                "اگر نوع اطلاعات فعال‌سازی را انتخاب کردید، این را هم انتخاب کنید."
+            ),
+            "is_available": _("اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد."),
+            "supplier_url": _("لینک صفحه‌ای که این محصول را از آن می‌خرید. مشتری آن را نمی‌بیند."),
             "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
         }
 
@@ -381,8 +392,8 @@ class PlanForm(KeepsNewerValues):
     mark_required = True
     changed_words: ClassVar[dict[str, Any]] = {
         "stock_quantity": _(
-            "موجودی از زمان باز کردن فرم تغییر کرده است. الان %(value)s است. اگر دوباره ذخیره "
-            "کنید، مقدار شما جای آن را می‌گیرد."
+            "موجودی این پلن در همین فاصله عوض شده و الان %(value)s است. اگر دوباره "
+            "ذخیره کنید، عدد شما ثبت می‌شود."
         )
     }
 
@@ -390,14 +401,16 @@ class PlanForm(KeepsNewerValues):
         super().__init__(*args, **kwargs)
         ends_the_day(self, "promo_ends_at")
         if "stock_quantity" in self.fields:
-            self.fields["stock_quantity"].error_messages["min_value"] = _("عدد منفی پذیرفته نیست.")
+            self.fields["stock_quantity"].error_messages["min_value"] = _(
+                "موجودی نمی‌تواند منفی باشد."
+            )
         if "cost_price" in self.fields and self.instance.pk:
             box = self.add_prefix("cost_price")
             offer, cost = offer_in_use(self.instance)
             if offer is not None and cost is None:
                 self.fields["cost_price"].help_text = _(
-                    "تا وقتی قیمت تأمین‌کننده به تومان حساب نشود، همین عدد جلوی فروش با ضرر را "
-                    "می‌گیرد."
+                    "قیمت تأمین‌کننده هنوز به تومان حساب نشده است. فعلاً اگر قیمت "
+                    "فروش از این عدد کمتر باشد، فروش متوقف می‌شود."
                 )
             if cost is not None:
                 # The supplier's price, whatever a page opened before the link still holds.
@@ -551,7 +564,10 @@ class ProductSectionForm(DraggedRowForm):
         fields = ["kind", "title", "body", "image", "image_alt", "video", "poster", "sort_order"]
         widgets = {"video": PanelFileInput(attrs={"accept": "video/mp4"})}
         help_texts = {
-            "title": _("اگر خالی بماند، نام همین نوع تیتر می‌شود. «متن آزاد» بی‌تیتر می‌ماند."),
+            "title": _(
+                "اگر خالی بگذارید، نام همین نوع بخش تیتر می‌شود. فقط «متن آزاد» بدون "
+                "تیتر می‌ماند."
+            ),
         }
 
 
@@ -619,7 +635,7 @@ class StaleFactsFilter(admin.SimpleListFilter):
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
         return [
-            ("stale", _("حساس به زمان، بیش از ۳۰ روز بررسی‌نشده")),
+            ("stale", _("اطلاعات متغیر، بررسی‌نشده در ۳۰ روز اخیر")),
             ("no_notes", _("منتشرشده، بدون نکات استفاده")),
         ]
 
@@ -642,7 +658,7 @@ class PromoFilter(admin.SimpleListFilter):
     parameter_name = "promo"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
-        return [("running", _("در جریان، روی سایت")), ("ending", _("تا ۴۸ ساعت دیگر"))]
+        return [("running", _("الان روی سایت")), ("ending", _("تا ۴۸ ساعت دیگر تمام می‌شود"))]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Plan]) -> QuerySet[Plan]:
         if self.value() not in {"running", "ending"}:
@@ -661,7 +677,7 @@ class PublicStockFilter(admin.SimpleListFilter):
     parameter_name = "public_stock"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
-        return [("out", _("ناموجود، روی سایت"))]
+        return [("out", _("ناموجود در سایت"))]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Plan]) -> QuerySet[Plan]:
         if self.value() == "out":
@@ -842,7 +858,7 @@ def settle_and_tell(
     if len(lines) == 1:
         messages.warning(request, *lines.values())
     elif lines:
-        headline = gettext("%(count)s پلن این محصول به بررسی نیاز دارد.")
+        headline = gettext("%(count)s پلن این محصول را بررسی کنید.")
         count = {"count": to_panel_digits(len(lines))}
         messages.warning(request, reasons_message(headline % count, [*lines.values()]))
     for plan in saved:
@@ -869,15 +885,16 @@ def supply_line(request: HttpRequest, plan: Plan) -> str:
     state = plan.watch_state.supply_state
     if state == supplier_watch.STOPPED_FOR_LOSS:
         text = gettext(
-            "قیمتی که مشتری برای پلن «%(plan)s» می‌پردازد کمتر از قیمت تأمین (%(cost)s) است و فروش آن "
-            "متوقف شده است. قیمت یا تخفیف را اصلاح کنید یا به مدیر فروشگاه خبر بدهید."
+            "مشتری برای پلن «%(plan)s» کمتر از قیمت تأمین (%(cost)s) می‌پردازد و "
+            "فروشش متوقف شد. قیمت یا تخفیف را درست کنید، یا به مدیر فروشگاه خبر "
+            "بدهید."
         )
     elif plan.supplier_stock == 0:
-        text = gettext("پلن «%(plan)s» فعلاً تأمین نمی‌شود و تا دوباره تأمین شود، فروخته نمی‌شود.")
+        text = gettext("فروش پلن «%(plan)s» متوقف است، چون فعلاً تأمین‌کننده‌ای برای آن نداریم.")
     elif state == supplier_watch.UNDECIDED:
         text = gettext(
-            "پلن «%(plan)s» با این تغییر باید دوباره با تأمین‌کننده‌اش مقایسه شود. به مدیر فروشگاه خبر "
-            "بدهید."
+            "پلن «%(plan)s» عوض شد و مدیر فروشگاه باید دوباره تأمین‌کننده‌اش را "
+            "تأیید کند. به او خبر بدهید."
         )
     else:
         return ""
@@ -911,7 +928,8 @@ class CategoryAdmin(
     search_fields = ["name"]
     search_help_text = _("نام دسته‌بندی")
     empty_text = _(
-        "هر محصول یک دسته‌بندی اصلی دارد و دسته‌بندی‌ها منوی فروشگاه را می‌سازد. اول یکی بسازید."
+        "هر محصول باید دسته‌بندی داشته باشد. اولین دسته‌بندی را اضافه کنید تا در "
+        "منوی فروشگاه هم بیاید."
     )
     # `intro_html` is off the form: 0020 converted it into `intro`, and the
     # column stays only so that migration can be reversed.
@@ -972,7 +990,7 @@ class ProductAdmin(
     list_filter = ["status", "category", "warranty", "delivery_type", StaleFactsFilter]
     main_filters = ("status__exact", "category__id__exact", SupplierFilter.parameter_name)
     empty_text = _(
-        "محصول جدید با وضعیت «پیش‌نویس» اضافه می‌شود و تا منتشر نشود، روی سایت دیده نمی‌شود."
+        "محصول جدید اول «پیش‌نویس» است و مشتری آن را نمی‌بیند. هر وقت آماده شد، منتشرش کنید."
     )
     actions = ["publish", "unpublish", "copy_sections", "delete_selected"]
     form = ProductForm
@@ -1290,8 +1308,8 @@ class ProductAdmin(
         if not missing:
             return added
         rest = ngettext(
-            "برای انتشار %(count)s مورد مانده است که در راهنمای همین صفحه آمده.",
-            "برای انتشار %(count)s مورد مانده است که در راهنمای همین صفحه آمده.",
+            "برای انتشار، %(count)s مورد دیگر را کامل کنید. فهرستش در همین صفحه است.",
+            "برای انتشار، %(count)s مورد دیگر را کامل کنید. فهرستش در همین صفحه است.",
             missing,
         )
         return f"{added} {rest % {'count': to_panel_digits(missing)}}"
@@ -1308,7 +1326,10 @@ class ProductAdmin(
             )
         if obj.status == Product.Status.UNAVAILABLE:
             return (
-                gettext("محصول «%(name)s» ناموجود شد. صفحه‌اش باز می‌ماند، ولی خرید ندارد.") % words
+                gettext(
+                    "محصول «%(name)s» ناموجود شد. مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد."
+                )
+                % words
             )
         if was in {Product.Status.ACTIVE, Product.Status.UNAVAILABLE}:
             return gettext("محصول «%(name)s» از فروشگاه برداشته شد.") % words
@@ -1437,7 +1458,8 @@ class ProductAdmin(
             messages.error(
                 request,
                 gettext(
-                    "بخش‌ها روی «%(target)s» کپی نشد، چون منتشر شده است. اول آن را از سایت بردارید."
+                    "محصول «%(target)s» منتشر شده است. برای کپی کردن بخش‌ها، اول آن "
+                    "را از سایت بردارید."
                 )
                 % {"target": f"\u2068{target}\u2069"},
             )
@@ -1470,7 +1492,8 @@ class ProductAdmin(
                 message = gettext("%(count)s بخش از «%(source)s» به «%(target)s» کپی شد.") % names
                 if skipped:
                     message += " " + gettext(
-                        "بخش «پیش از خرید» کپی نشد، چون «%(target)s» یکی دارد. برای تغییر متنش، همان بخش را ویرایش کنید."
+                        "محصول «%(target)s» خودش بخش «پیش از خرید» دارد، برای همین "
+                        "این بخش کپی نشد. متنش را همان‌جا ویرایش کنید."
                     ) % {"target": names["target"]}
                 notices.append(message)
         for message in notices:
@@ -1756,14 +1779,14 @@ class BannerAdmin(BannerDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmForm
     list_display = ("headline", "state", "placement", "tone_name", "starts", "ends")
     list_before_template = "admin/list_note.html"
     list_note = _(
-        "در هر جا فقط یک بنر دیده می‌شود. اگر زمان دو بنر روی هم بیفتد، بنری دیده می‌شود که دیرتر "
-        "شروع شده است."
+        "در هر جایگاه فقط یک بنر دیده می‌شود. اگر دو بنر هم‌زمان باشد، بنری که دیرتر "
+        "شروع شده دیده می‌شود."
     )
     list_note_is_fact = True
     empty_text = _("بنر پیامی کوتاه با تصویر و لینک است که در صفحه‌ی اول فروشگاه دیده می‌شود.")
     readonly_fields = ("art_preview",)
     fieldsets = (
-        (_("جای بنر"), {"fields": [("placement", "tone")]}),
+        (_("جایگاه و رنگ"), {"fields": [("placement", "tone")]}),
         (
             _("متن"),
             {
@@ -1824,8 +1847,8 @@ class BannerAdmin(BannerDeleteMixin, ListPageMixin, ReturnToAdminMixin, CalmForm
         labels = (
             gettext("زمان‌بندی‌شده"),
             gettext("در حال نمایش"),
-            gettext("پنهان پشت بنر دیگر"),
-            gettext("پایان‌یافته"),
+            gettext("بنر دیگری جایش را گرفته"),
+            gettext("تمام شده"),
         )
         return labels[cast(Any, obj).banner_status]
 
@@ -1881,7 +1904,7 @@ class PlanAdmin(
     form = PlanForm
     # The list has no add button: a plan belongs to a product.
     list_before_template = "admin/list_note.html"
-    list_note = _("پلن جدید در صفحه‌ی هر محصول، در بخش «پلن‌ها و قیمت»، اضافه می‌شود.")
+    list_note = _("برای افزودن پلن، صفحه‌ی محصول را باز کنید و به بخش «پلن‌ها و قیمت» بروید.")
     list_display = ["plan", "sale_state", "price", "margin", "stock", "price_checked"]
     readonly_fields = ["stock_levels"]
     stock_levels = staticmethod(stock_levels)
@@ -1922,7 +1945,7 @@ class PlanAdmin(
         SellingFilter.parameter_name,
         PlanSupplierFilter.parameter_name,
     )
-    empty_text = _("هر پلن در صفحه‌ی محصول خودش اضافه می‌شود و بعد اینجا دیده می‌شود.")
+    empty_text = _("پلن‌ها را در صفحه‌ی هر محصول اضافه می‌کنید و بعد اینجا می‌بینید.")
     actions = ["confirm_prices"]
     search_fields = ["title"]
     search_help_text = _("نام محصول یا پلن")

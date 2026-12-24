@@ -1492,9 +1492,9 @@ class TestAuditRegressionsBatchD:
             reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "primary"})
         ).content.decode()
         assert "$42.50" in dir_html
-        assert "آخرین بررسی ناموفق (موجودی قبلی)" in dir_html
+        assert "به‌روز نشد، موجودی قبلی" in dir_html
         assert "$42.50" in detail_html
-        assert "آخرین بررسی کیف پول ناموفق" in detail_html
+        assert "موجودی کیف پول به‌روز نشد" in detail_html
 
     def test_sql_nfc_name_sort_and_section_grouped_pagination_match_canonical_order(self) -> None:
         now = timezone.now()

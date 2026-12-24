@@ -52,7 +52,7 @@ class ReconciliationForm(forms.Form):
 
 class RefundTransferForm(ManualPaymentForm):
     refund_ids = forms.TypedMultipleChoiceField(
-        label=_("بازپرداخت‌های این واریز"),
+        label=_("کدام بازپرداخت‌ها را واریز کرده‌اید"),
         coerce=int,
         widget=forms.CheckboxSelectMultiple,
         error_messages={"required": _("دست‌کم یک بازپرداخت را انتخاب کنید.")},
@@ -95,10 +95,10 @@ class RefundTransferForm(ManualPaymentForm):
         # With one refund its amount is already on the page; the box stays empty, since typing it
         # is the check that the transfer was looked at.
         self.fields["amount"].help_text = (
-            _("برابر جمع بازپرداخت‌های انتخاب‌شده: %(total)s")
+            _("باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد: %(total)s")
             % {"total": panel_toman(owed[0].amount)}
             if len(owed) == 1
-            else _("برابر جمع بازپرداخت‌های انتخاب‌شده")
+            else _("باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد")
         )
         # Each item by its place in its order, never its database id.
         places = item_numbers({row.order_item.order_id for row in refunds})

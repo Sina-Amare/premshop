@@ -1,8 +1,8 @@
 {% load i18n fa order_tones %}{% comment %}What is looked up now and then: each closed until asked for, so the page ends where the work does.{% endcomment %}
 <section class="panel-box panel-box--rows order-records-more" aria-label="{% translate 'بررسی‌ها و تاریخچه‌های بیشتر' %}">
   <details id="order-support">
-    <summary>{% translate "تطبیق شناسه‌ی پشتیبانی" %}</summary>
-    <p>{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید تا با شناسه‌ی همین سفارش مقایسه شود. تصویر فاکتور مالکیت یا پرداخت را ثابت نمی‌کند." %}</p>
+    <summary>{% translate "بررسی شناسه‌ی پشتیبانی" %}</summary>
+    <p>{% translate "شناسه‌ای را که مشتری فرستاده وارد کنید تا ببینید برای همین سفارش است یا نه. عکس فاکتور ثابت نمی‌کند که سفارش از اوست یا پولش را داده است." %}</p>
     <form method="post" action="{% url 'admin:orders_order_support_match' original.pk %}{% if return_to %}?return_to={{ return_to|urlencode:'' }}{% endif %}" class="order-payment-form order-inline-form">{% csrf_token %}
       <div><label for="support-token">{% translate "شناسه‌ی پشتیبانی سفارش" %}</label>
       <input id="support-token" name="support_token" type="text" dir="ltr" maxlength="2000" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>

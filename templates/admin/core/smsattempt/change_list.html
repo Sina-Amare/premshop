@@ -2,8 +2,8 @@
 {% load i18n panel_lists %}
 {% block search %}
 {% translate "جستجو با شماره‌ی کامل موبایل" as label %}
-{% translate "شماره‌ی موبایل در این گزارش ذخیره نمی‌شود. «سرویس پیامک پذیرفت» یعنی پیامک به سرویس پیامک رسیده است، نه لزوماً به گوشی گیرنده." as help %}
-{% translate "این فهرست فقط پیامک‌های شماره‌ی جستجوشده را نشان می‌دهد." as narrowed %}
+{% translate "شماره‌ی گیرنده‌ها را ذخیره نمی‌کنیم. برای دیدن پیامک‌های یک نفر، شماره‌ی کاملش را جستجو کنید. «سرویس پیامک پذیرفت» یعنی پیامک تا سرویس پیامک رفته است، ولی شاید به گوشی گیرنده نرسیده باشد." as help %}
+{% translate "فقط پیامک‌های همین شماره را می‌بینید." as narrowed %}
 {% list_unsearched cl as all_url %}
 {% include "admin/core/_log_search.html" with type="tel" format="phone" %}
 {% endblock %}

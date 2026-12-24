@@ -295,7 +295,7 @@ def test_links_are_confirmed_reordered_and_removed_in_the_panel(open_panel: Open
     card = panel_of(page, second).locator(".link-card")
     expect(card).to_contain_text("تأمین‌کننده‌ی جایگزین پلن")
     # What differs is said beside the button that accepts it; the whole table is one press away.
-    expect(card.locator(".link-card__issues")).to_contain_text("روی اکانت مشتری فعال می‌شود")
+    expect(card.locator(".link-card__issues")).to_contain_text("روی اکانت خود مشتری فعال می‌شود")
     expect(card.locator("table")).to_be_hidden()
     card.get_by_role("button", name="تأیید با همین تفاوت").click()
     expect(panel_of(page, second).locator(".offer-panel__notice")).to_contain_text("تأیید شد")
@@ -616,7 +616,9 @@ def test_the_next_plan_is_one_that_has_something_to_connect(open_panel: OpenPane
     _offers(key="films", name="Netflix Premium 1M")
     page = open_panel(offers_url(plan=first.pk))
     facts = page.locator(".plan-bar__facts")
-    expect(facts).to_contain_text("۲ پلن دیگر بدون تأمین‌کننده است؛ ۱ مورد پیشنهاد هم‌نام دارد")
+    expect(facts).to_contain_text(
+        "۲ پلن دیگر تأمین‌کننده ندارد و برای ۱ تای آن‌ها پیشنهاد هم‌نام پیدا کرده‌ایم"
+    )
     page.locator(".plan-bar__next").click()
     page.wait_for_url(f"**plan={netflix.pk}**")
     expect(page.locator("article.offer")).to_have_count(1)
@@ -801,9 +803,7 @@ def test_the_result_of_a_refresh_is_read_out_and_told_once(
     jobs.filter(supplier__key="second").update(status=status.FAILED)
     page.wait_for_function("() => window.__here !== true", timeout=15_000)
     told = page.locator("[role=status] > [data-panel-messages]")
-    expect(told).to_contain_text(
-        "به‌روزرسانی تمام شد. ۱ فهرست به‌روز شد و دریافت ۱ فهرست ناموفق بود."
-    )
+    expect(told).to_contain_text("به‌روزرسانی تمام شد. ۱ فهرست به‌روز شد و ۱ فهرست به‌روز نشد.")
     expect(page.locator("[data-supplier-job-banner]")).to_be_hidden()
     assert address(page) == here
     page.reload()
@@ -904,7 +904,7 @@ def test_a_page_that_lost_the_status_says_why_it_offers_another_look(
         _next_look(page)
     expect(again).to_be_visible()
     expect(progress).to_be_visible()
-    expect(progress).to_contain_text("به‌روزرسانی خودکار این صفحه متوقف شد.")
+    expect(progress).to_contain_text("صفحه را دوباره باز کنید تا وضعیت جدید را ببینید.")
     page.unroute(lost)
     with page.expect_response(lost):
         again.click()
@@ -996,7 +996,7 @@ def test_a_failed_search_keeps_the_work_and_says_so(open_panel: OpenPanel, how: 
     search, failure = page.locator("#searchbar"), page.locator("[data-offer-list-failure]")
     search.fill("spotify")
     expect(failure).to_have_attribute("role", "alert")
-    expect(failure).to_contain_text("فهرست زیر تغییر نکرده است")
+    expect(failure).to_contain_text("فهرست زیر همان قبلی است")
     assert still_here(page) and address(page) == offers_url()
     expect(page.locator("#supplier-usdt-rate")).to_have_value("300000")
     expect(panel_of(page, offer)).to_be_visible()
@@ -1092,7 +1092,7 @@ def test_a_second_press_and_a_lost_answer_never_link_twice(open_panel: OpenPanel
     choice.click()
     failure = row(page, other).locator("[data-offer-failure]")
     expect(failure).to_have_attribute("role", "alert")
-    expect(failure).to_contain_text("پاسخ درستی از سرور نرسید")
+    expect(failure).to_contain_text("مطمئن نیستیم تغییرتان ثبت شده باشد")
     expect(choice).to_be_visible()
     assert still_here(page)
     assert PlanSupplierLink.objects.count() == 1

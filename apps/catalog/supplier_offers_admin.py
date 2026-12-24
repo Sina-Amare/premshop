@@ -808,7 +808,7 @@ def _list_state(offer: dict[str, Any], now: datetime) -> str:
         age = timesince(offer["supplier_fetched_at"], now, depth=1)
         return gettext("%(time)s پیش") % {"time": formatting.to_panel_digits(age)}
     if freshness == "unverified":
-        return gettext("خطای دریافت")
+        return gettext("به‌روز نشد")
     return "" if freshness == "fresh" else gettext("دریافت‌نشده")
 
 
@@ -1047,11 +1047,11 @@ def _plan_source(supply: supplier_watch.PlanSupplySummary, item: SupplierItem) -
         return "", ""
     if current.item.pk != item.pk:
         return (
-            gettext("پلن الان از %(supplier)s تأمین می‌شود")
+            gettext("این پلن را الان از %(supplier)s می‌خرید")
             % {"supplier": f"\u2068{current.supplier.label}\u2069"}
         ), ""
     if supply.supply_state == supplier_watch.FROM_A_BACKUP:
-        return gettext("پلن الان از همین پیشنهاد تأمین می‌شود"), ""
+        return gettext("پیشنهاد فعلی همین پلن"), ""
     return "", ""
 
 

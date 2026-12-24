@@ -145,7 +145,7 @@ def test_what_moved_at_the_suppliers_is_said_before_the_money_and_before_the_pur
         assert [len(one) for one in found] == [notes, notes], left
     SupplierItem.objects.update(stock_status="out_of_stock", available=0)
     (note,) = moved_notes(client.get(pages[1]).content.decode())
-    assert note.endswith("الان هیچ تأمین‌کننده‌ای سرویس نمونه، یک ماهه را موجود ندارد.")
+    assert note.endswith("الان هیچ تأمین‌کننده‌ای سرویس نمونه، یک ماهه را ندارد.")
 
     # Paid: the page that sends the operator to the supplier says what it costs, and starts there.
     SupplierItem.objects.update(
@@ -316,7 +316,7 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
         (
             "delay",
             {"hours": "90", "note": "تأمین‌کننده جواب نداد"},
-            {"hours": "عددی از ۱ تا ۷۲"},
+            {"hours": "به ساعت بنویسید، از ۱ تا ۷۲"},
             'value="90"',
         ),
         (

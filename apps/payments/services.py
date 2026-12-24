@@ -108,7 +108,9 @@ def confirm_payment(*, payment_id: int, actor: User) -> Payment:
     if payment.status == Payment.Status.VERIFIED:
         return payment
     if payment.method != Payment.Method.MANUAL or payment.status != Payment.Status.CREATED:
-        raise ValidationError(_("این پرداخت از مسیر ثبت پرداخت خارج از درگاه تأیید نمی‌شود."))
+        raise ValidationError(
+            _("این پرداخت را نمی‌توانید به‌عنوان پرداخت خارج از درگاه تأیید کنید.")
+        )
     _bank_reference(payment.bank_ref)
     if payment.matched_by_id != account.pk:
         raise PermissionDenied
@@ -140,7 +142,7 @@ def execute_refunds(
         or any(type(pk) is not int or pk <= 0 for pk in refund_ids)
         or len(set(refund_ids)) != len(refund_ids)
     ):
-        raise ValidationError(_("بازپرداخت‌های این واریز را انتخاب کنید."))
+        raise ValidationError(_("انتخاب کنید کدام بازپرداخت‌ها را واریز کرده‌اید."))
     bank_ref = _bank_reference(bank_ref)
     if isinstance(destination_last4, str):
         destination_last4 = destination_last4.translate(
@@ -151,15 +153,15 @@ def execute_refunds(
         or not isinstance(destination_last4, str)
         or not re.fullmatch(r"[0-9]{4}", destination_last4)
     ):
-        raise ValidationError(
-            _("نوع مقصد را انتخاب کنید و چهار رقم آخر شماره‌ی کارت یا شبا را وارد کنید.")
-        )
+        raise ValidationError(_("کارت یا شبا را انتخاب کنید و چهار رقم آخر شماره‌اش را وارد کنید."))
     if (
         not isinstance(executed_at, datetime)
         or timezone.is_naive(executed_at)
         or executed_at > timezone.now()
     ):
-        raise ValidationError(_("زمان واریز نمی‌تواند در آینده باشد."))
+        raise ValidationError(
+            _("زمان واریز هنوز نرسیده است. زمانی را بنویسید که پول را واریز کرده‌اید.")
+        )
     order = _payment_order(order_id)
     if not order.payments.select_for_update().filter(status=Payment.Status.VERIFIED).exists():
         raise ValidationError(_("این سفارش پرداخت تأییدشده ندارد."))
@@ -192,7 +194,7 @@ def execute_refunds(
         or amount <= 0
         or amount != amount.to_integral_value()
     ):
-        raise ValidationError(_("مبلغ واریز باید برابر جمع بازپرداخت‌های انتخابی باشد."))
+        raise ValidationError(_("مبلغ واریز باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد."))
     total = sum(refund.amount for refund in refunds)
     if amount != total:
         raise ValidationError(
@@ -202,9 +204,7 @@ def execute_refunds(
         )
     # The bank-time field displays seconds, not the database's fractional seconds.
     if executed_at < max(refund.created_at for refund in refunds).replace(microsecond=0):
-        raise ValidationError(
-            _("زمان واریز نمی‌تواند پیش از ثبت بدهی بازپرداخت باشد."), code="before_debt"
-        )
+        raise ValidationError(_("زمان واریز نمی‌تواند پیش از لغو خرید باشد."), code="before_debt")
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED
         refund.destination_kind, refund.destination_last4 = destination_kind, destination_last4

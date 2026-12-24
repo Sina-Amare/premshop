@@ -113,7 +113,7 @@ def test_sms_banner_respects_view_smsattempt_permission_and_tones(client, settin
         body_both = index_both.content.decode()
         assert 'data-sms-quota data-panel-notice="warning"' in body_both
         assert "اعتبار SMS.ir کم شده است. پیش از تمام شدن، آن را شارژ کنید." in body_both
-        assert "آخرین بار نتوانستیم آرشیو گزارش‌های SMS.ir را بخوانیم." in body_both
+        assert "آخرین تلاش برای گرفتن آرشیو گزارش‌های SMS.ir ناموفق بود." in body_both
 
     # Healthy credit (> 50) with fresh reports: quiet on index, info card on SMS changelist.
     with travel(NOW + timedelta(minutes=1), tick=False):

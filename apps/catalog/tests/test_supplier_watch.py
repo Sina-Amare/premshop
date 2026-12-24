@@ -474,7 +474,7 @@ def test_a_loss_that_was_agreed_to_holds_until_the_cost_or_the_price_moves_on(
         new_sale_price=Decimal(3_000_000),
         confirm_loss=Decimal(3_000_000),
     )
-    assert "تأیید آگاهانه‌ی فروش زیر قیمت تأمین" in LogEntry.objects.latest("pk").change_message
+    assert "تأیید فروش با ضرر" in LogEntry.objects.latest("pk").change_message
     assert sells("11.0")
     assert not sells("11.1"), "a bigger loss than the one agreed to"
     assert sells("10.9")
@@ -1433,7 +1433,7 @@ def test_zero_total_code_warns_of_mixed_cart_loss_and_panel_notes_eligibility(
     )
     assert resp.status_code == 200
     body = resp.content.decode()
-    assert "کمتر از قیمت تأمین یا حتی با ۰ تومان فروخته شود" in body
+    assert "ممکن است با ضرر یا حتی ۰ تومان فروخته شود" in body
     assert "اگر کد هنوز ظرفیت داشته باشد" in body
 
 

@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}One plan's suppliers, on the product form and the plan form. Every link comes back to that form.{% endcomment %}
 {% if unsaved %}
-  <p class="plan-supply__empty">{% translate "پس از ذخیره‌ی این پلن می‌توانید یک تأمین‌کننده به آن متصل کنید." %}</p>
+  <p class="plan-supply__empty">{% translate "اول پلن را ذخیره کنید، بعد تأمین‌کننده‌اش را انتخاب کنید." %}</p>
 {% elif summary.has_links %}
   <ul class="plan-supply__links">
     {% for lnk in summary.links %}

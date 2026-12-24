@@ -113,15 +113,15 @@ CASES: list[
     (
         lambda link: _offer(link, min_quantity=5),
         "mismatch",
-        ("با پلن هم‌خوان نیست", "problem"),
+        ("به پلن نمی‌خورد", "problem"),
         None,
         "none",
     ),
-    (_misfits_and_differs, "mismatch", ("با پلن هم‌خوان نیست", "problem"), None, "none"),
+    (_misfits_and_differs, "mismatch", ("به پلن نمی‌خورد", "problem"), None, "none"),
     (
         lambda link: _offer(link, is_active=False),
         "removed",
-        ("حذف‌شده از تأمین‌کننده", "problem"),
+        ("حذف‌شده از فهرست", "problem"),
         NOBODY,
         "counted",
     ),
@@ -230,24 +230,24 @@ SCENES: list[tuple[str, dict[str, Any], dict[str, Any], tuple[str, str], list[st
         {"usd_price": "10"},
         {"usd_price": "12"},
         ("آماده", "done"),
-        ["", "پلن الان از \u2068Supplier main\u2069 تأمین می‌شود"],
+        ["", "این پلن را الان از \u2068Supplier main\u2069 می‌خرید"],
     ),
     (
         "a backup",
         {"usd_price": "10", **OUT},
         {"usd_price": "12"},
-        ("از جایگزین", "attention"),
+        ("خرید از جایگزین", "attention"),
         [
-            "پلن الان از \u2068Supplier spare\u2069 تأمین می‌شود",
-            "پلن الان از همین پیشنهاد تأمین می‌شود",
+            "این پلن را الان از \u2068Supplier spare\u2069 می‌خرید",
+            "پیشنهاد فعلی همین پلن",
         ],
     ),
     (
         "nobody, for loss",
         {"usd_price": "16"},
         {"usd_price": "17"},
-        ("فروش متوقف، قیمت تأمین بیشتر است", "problem"),
-        ["فروش متوقف، قیمت تأمین بیشتر است"] * 2,
+        ("فروش متوقف به‌خاطر ضرر", "problem"),
+        ["فروش متوقف به‌خاطر ضرر"] * 2,
     ),
     (
         "nobody has it",
@@ -304,7 +304,7 @@ def test_a_plan_of_two_suppliers_is_the_same_on_every_page(
     assert sorted(rows.values()) == sorted(card["margin"] for card in cards)
     # The plan's own cost and profit are those of the supplier it says it is sold from.
     if word[1] != "problem" and word[0] != "در انتظار تأیید":
-        used = 1 if word[0] == "از جایگزین" else 0
+        used = 1 if word[0] == "خرید از جایگزین" else 0
         assert pages["plan"].context["margin"].margin_toman == cards[used]["margin"]
 
 

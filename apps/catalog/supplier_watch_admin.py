@@ -168,13 +168,13 @@ def _why_not_used(ev: supplier_watch.LinkUsability) -> str:
     """Why a plan is not sold from this supplier now, as a sentence that names it."""
     codes = set(ev.reasons)
     if codes & supplier_watch.MISMATCH_CODES:
-        text = gettext("پیشنهاد %(supplier)s با این پلن هم‌خوان نیست.")
+        text = gettext("پیشنهاد %(supplier)s به این پلن نمی‌خورد.")
     elif "offer_inactive" in codes:
-        text = gettext("پیشنهاد %(supplier)s از فهرست خودش حذف شده است.")
+        text = gettext("%(supplier)s این پیشنهاد را از فهرستش حذف کرده است.")
     elif codes & supplier_watch.DIFFERENCE_CODES:
         text = gettext("پیشنهاد %(supplier)s با پلن فرق دارد و منتظر تأیید شماست.")
     elif "all_reserved" in codes:
-        text = gettext("همه‌ی موجودی %(supplier)s را مشتری‌های همین پلن سفارش داده‌اند.")
+        text = gettext("همه‌ی موجودی %(supplier)s برای سفارش‌های همین پلن کنار گذاشته شده است.")
     elif codes & supplier_watch.OUT_CODES:
         text = gettext("%(supplier)s موجودی ندارد.")
     elif "catalog_never_fetched" in codes:
@@ -237,9 +237,9 @@ def outcome(plan_id: int) -> tuple[str, str]:
 def _held_back(plan: Plan) -> str:
     """What of the operator's own keeps a plan from being sold, whatever its suppliers have."""
     if not plan.is_available:
-        return gettext("گزینه‌ی «در حال فروش» این پلن خاموش است و تا روشنش نکنید، فروخته نمی‌شود.")
+        return gettext("این پلن فروخته نمی‌شود، چون گزینه‌ی «در حال فروش» آن خاموش است.")
     if plan.stock_quantity == 0:
-        return gettext("موجودی فروشگاه این پلن صفر است و تا بیشترش نکنید، فروخته نمی‌شود.")
+        return gettext("این پلن فروخته نمی‌شود، چون موجودی فروشگاه آن صفر است.")
     return ""
 
 
@@ -262,9 +262,9 @@ def _outcome_of(
         )
         return text % {"profit": _profit_words(profit)}, "problem" if profit < 0 else "attention"
     if supply.supply_state == supplier_watch.OUT_OF_STOCK:
-        text = gettext("هیچ تأمین‌کننده‌ای این پلن را ندارد، پس فروش آن متوقف است.")
+        text = gettext("فروش این پلن متوقف است، چون الان هیچ تأمین‌کننده‌ای آن را ندارد.")
         if not _held_back(plan):
-            back = gettext("وقتی یکی موجود شود، فروش خودش دوباره شروع می‌شود.")
+            back = gettext("با موجود شدن یکی از آن‌ها، فروش دوباره شروع می‌شود.")
             text = f"{text} {back}"
         return text, "problem"
     money = {
@@ -275,14 +275,14 @@ def _outcome_of(
     }
     if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
         text = gettext(
-            "%(supplier)s هر عدد را %(cost)s می‌دهد و مشتری %(price)s می‌پردازد، پس فروش خودش"
-            " متوقف شد."
+            "%(supplier)s هر عدد را %(cost)s می‌دهد، ولی مشتری %(price)s می‌پردازد. "
+            "برای جلوگیری از ضرر، فروش متوقف شد."
         )
         if supply.cost is None:
             money["cost"] = _toman(plan.cost_price)
             text = gettext(
-                "آخرین قیمت تأمین این پلن %(cost)s است و مشتری %(price)s می‌پردازد، پس فروش خودش"
-                " متوقف شد."
+                "آخرین قیمت تأمین این پلن %(cost)s است، ولی مشتری %(price)s "
+                "می‌پردازد. برای جلوگیری از ضرر، فروش متوقف شد."
             )
             text = f"{_no_cost_reason(supply, usdt_rate)} {text}"
         return f"{text % money} {_to_sell_again(plan, price)}", "problem"
@@ -292,13 +292,13 @@ def _outcome_of(
         tone = "attention"
         is_stopped = plan.supplier_stock == 0
         if ev is not None:
-            then = gettext("تا مشخص شود، موجودی پلن در سایت همان می‌ماند که بود.")
+            then = gettext("فعلاً موجودی پلن در سایت عوض نمی‌شود.")
             if is_stopped:
-                then = gettext("تا مشخص شود، فروش پلن متوقف می‌ماند.")
+                then = gettext("فعلاً فروش پلن متوقف است.")
         elif supplier_watch.link_state(waiting).can_be_confirmed:
-            then = gettext("تا تأییدش نکنید، قیمت تأمین و موجودی پلن عوض نمی‌شود.")
+            then = gettext("تأییدش کنید تا قیمت تأمین و موجودی پلن از این پیشنهاد به‌روز شود.")
             if is_stopped:
-                then = gettext("تا تأییدش نکنید، فروش پلن متوقف می‌ماند.")
+                then = gettext("تأییدش کنید تا این پلن دوباره فروخته شود.")
         else:
             then, tone = gettext("برای این پلن پیشنهاد دیگری انتخاب کنید."), "problem"
         return f"{why} {then}", tone
@@ -309,15 +309,13 @@ def _outcome_of(
         lines.append(_why_not_used(ev))
     if supply.cost is None:
         lines.append(_no_cost_reason(supply, usdt_rate))
-        text = gettext("پلن از %(supplier)s تأمین می‌شود، ولی سودش حساب نمی‌شود.")
+        text = gettext("این پلن را از %(supplier)s می‌خرید، ولی سودش معلوم نیست.")
     elif supply.supply_state == supplier_watch.FROM_A_BACKUP:
         text = gettext(
-            "پلن فعلاً با قیمت تأمین %(cost)s از %(supplier)s تأمین می‌شود و هر فروش %(profit)s دارد."
+            "فعلاً هر عدد را %(cost)s از %(supplier)s می‌خرید و هر فروش %(profit)s دارد."
         )
     else:
-        text = gettext(
-            "پلن با قیمت تأمین %(cost)s از %(supplier)s تأمین می‌شود و هر فروش %(profit)s دارد."
-        )
+        text = gettext("هر عدد را %(cost)s از %(supplier)s می‌خرید و هر فروش %(profit)s دارد.")
     is_plain = not lines and supply.cost is not None and supply.cost <= price
     return " ".join([*lines, text % money]), "done" if is_plain else "attention"
 
@@ -327,10 +325,12 @@ def _to_sell_again(plan: Plan, price: Decimal | int) -> str:
     price would change nothing."""
     if price < plan.sale_price:
         return gettext(
-            "تخفیف را اصلاح یا حذف کنید، یا اگر عمداً با ضرر می‌فروشید، در فرم قیمت تأییدش کنید."
+            "تخفیف را اصلاح یا حذف کنید، یا اگر عمداً با ضرر می‌فروشید، در بخش «قیمت "
+            "فروش پلن» تأییدش کنید."
         )
     return gettext(
-        "قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر می‌فروشید، در فرم قیمت تأییدش کنید."
+        "قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر می‌فروشید، در بخش «قیمت فروش "
+        "پلن» تأییدش کنید."
     )
 
 
@@ -424,13 +424,13 @@ def render_plan_supply_inline_html(plan: Plan | None, *, back: str = "") -> Safe
 WATCH_TABS: tuple[tuple[str, Any], ...] = (
     ("attention", _("نیازمند بررسی")),
     ("missing", _("بدون تأمین‌کننده")),
-    ("all", _("متصل")),
+    ("all", _("تأمین‌کننده دارد")),
 )
 # Narrower views of «نیازمند بررسی», the keys of `_plan_problems`. Home links to one of them by
 # its address.
 WATCH_PROBLEM_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("attention", _("همه‌ی مشکل‌ها")),
-    ("stopped", _("توقف فروش به‌خاطر تأمین")),
+    ("stopped", _("توقف فروش به‌خاطر موجودی یا ضرر")),
     ("waiting", _("در انتظار تأیید")),
     ("misfits", _("نیاز به پیشنهاد دیگر")),
     ("supply", _("موجودی یا قیمت نامشخص")),
@@ -490,7 +490,7 @@ def _read_watch_settings(posted: Any) -> tuple[dict[str, int], dict[str, str]]:
     for name, label, low, high in WATCH_SETTING_FIELDS:
         value = _bounded_int(posted.get(name, ""), low=low, high=high)
         if value is None:
-            errors[name] = gettext("مقدار «%(field)s» باید عددی بین %(low)s و %(high)s باشد.") % {
+            errors[name] = gettext("برای «%(field)s» عددی از %(low)s تا %(high)s وارد کنید.") % {
                 "field": label,
                 "low": formatting.to_panel_digits(low),
                 "high": formatting.to_panel_digits(high),
@@ -572,9 +572,9 @@ def _plan_issues(
             issues.append({"text": _why_not_used(unclear), "tone": "attention"})
     if "discount" in problems:
         text = (
-            gettext("تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین است.")
+            gettext("تخفیف هنوز شروع نشده، ولی قیمت تخفیفی از قیمت تأمین کمتر است.")
             if margin.scheduled_promo_below_cost
-            else gettext("با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد.")
+            else gettext("با یکی از کدهای تخفیف فعال، ممکن است این پلن با ضرر فروخته شود.")
         )
         issues.append({"text": text, "tone": "attention"})
     return issues
@@ -1136,8 +1136,8 @@ def _plan_decisions(
         return [
             {
                 "text": gettext(
-                    "تا وقتی تأمین‌کننده‌ای به این پلن متصل نکنید، قیمت تأمین و موجودی آن را خودتان"
-                    " وارد می‌کنید."
+                    "قیمت تأمین و موجودی این پلن را فعلاً خودتان وارد می‌کنید. با "
+                    "انتخاب تأمین‌کننده، هر دو خودکار به‌روز می‌شود."
                 ),
                 "tone": "attention",
                 "label": gettext("انتخاب تأمین‌کننده"),
@@ -1164,10 +1164,10 @@ def _plan_decisions(
     price_step = {"label": gettext("تغییر قیمت فروش"), "href": "#watch-approval-heading"}
     if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
         over = -margin.margin_toman if margin.margin_toman is not None else None
-        text = gettext("قیمت تأمین %(amount)s از قیمتی که مشتری می‌پردازد بیشتر است.")
+        text = gettext("با قیمت تأمین فعلی، هر فروش %(amount)s ضرر دارد.")
         if over is None:
             over = int(plan.cost_price - margin.pre_code_price)
-            text = gettext("آخرین قیمت تأمین %(amount)s از قیمتی که مشتری می‌پردازد بیشتر است.")
+            text = gettext("با آخرین قیمت تأمین، هر فروش %(amount)s ضرر دارد.")
         text = text % {"amount": formatting.panel_toman(over)}
         step = (
             {**price_step, "label": gettext("اصلاح تخفیف")} if margin.promo_active else price_step
@@ -1191,20 +1191,21 @@ def _plan_decisions(
         if not supply.is_decided or card["eval"].reading.is_silent:
             text = _why_not_used(card["eval"])
             if supply.is_decided:
-                text = f"{text} {gettext('قیمت و موجودی آن مال آخرین دریافت است.')}"
+                text = f"{text} {gettext('این قیمت و موجودی از آخرین به‌روزرسانی مانده است.')}"
             step = _refresh_step(card) if card["refresh_url"] else another
             decisions.append({"text": text, "tone": "attention", **step})
     if no_cost := _no_cost_reason(supply, usdt_rate):
         step = rate
         if supply.current_eval is not None and supply.current_eval.item.price_amount == 0:
             step = another
-        text = f"{no_cost} {gettext('تا قیمت تأمین مشخص شود، سود این پلن حساب نمی‌شود.')}"
+        text = f"{no_cost} {gettext('برای همین، سود این پلن معلوم نیست.')}"
         decisions.append({"text": text, "tone": "attention", **step})
     if "discount" in problems and margin.scheduled_promo_below_cost:
         decisions.append(
             {
                 "text": gettext(
-                    "تخفیف زمان‌بندی‌شده‌ی این پلن کمتر از قیمت تأمین است. قیمت تخفیفی را پیش از شروع آن اصلاح کنید."
+                    "تخفیف این پلن هنوز شروع نشده، ولی قیمت تخفیفی‌اش از قیمت تأمین "
+                    "کمتر است. پیش از شروع تخفیف، قیمتش را اصلاح کنید."
                 ),
                 "tone": "attention",
                 **price_step,
@@ -1213,9 +1214,9 @@ def _plan_decisions(
     if "discount" in problems and _has_code_risk(margin):
         decisions.append(
             {
-                "text": gettext("با یک کد تخفیف فعال، فروش این پلن ممکن است ضرر بدهد."),
+                "text": gettext("با یکی از کدهای تخفیف فعال، ممکن است این پلن با ضرر فروخته شود."),
                 "tone": "attention",
-                "label": gettext("مشاهده‌ی اثر کدها"),
+                "label": gettext("مشاهده‌ی قیمت با کدها"),
                 "href": "#watch-discounts",
             }
         )
@@ -1240,17 +1241,20 @@ def _plan_lead(
         return ""
     ev, first = supply.current_eval, supply.link_evals[0]
     if supply.supply_state == supplier_watch.OUT_OF_STOCK:
-        return gettext(
-            "فروش متوقف است و وقتی یکی از تأمین‌کننده‌ها موجود شود، خودش دوباره شروع می‌شود."
-        )
+        return gettext("فروش متوقف است. با موجود شدن یکی از تأمین‌کننده‌ها، دوباره شروع می‌شود.")
     if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
-        return gettext("اگر قیمت تأمین پایین بیاید، فروش خودش دوباره شروع می‌شود.")
+        return gettext("با پایین آمدن قیمت تأمین، فروش دوباره شروع می‌شود.")
     if supply.supply_state == supplier_watch.UNDECIDED and plan.supplier_stock == 0:
-        return gettext("فروش متوقف است و تا موجودی یک تأمین‌کننده مشخص نشود، شروع نمی‌شود.")
+        return gettext(
+            "فروش متوقف است، چون موجودی تأمین‌کننده‌ها معلوم نیست. اگر موجودی داشته "
+            "باشند، فروش دوباره شروع می‌شود."
+        )
     if ev is None:
-        return gettext("تا وقتی پیشنهاد آماده‌ای نداشته باشد، قیمت تأمین و موجودی آن عوض نمی‌شود.")
+        return gettext(
+            "این پلن هنوز پیشنهاد آماده‌ای ندارد و قیمت تأمین و موجودی‌اش خودکار به‌روز نمی‌شود."
+        )
     if supply.supply_state == supplier_watch.UNDECIDED:
-        return gettext("تا موجودی تأمین‌کننده مشخص شود، موجودی پلن در سایت همان می‌ماند که بود.")
+        return gettext("فعلاً موجودی پلن در سایت همان قبلی است، چون موجودی تأمین‌کننده معلوم نیست.")
     if margin.margin_toman is not None and margin.margin_toman < 0:
         accepted = _accepted_cost(plan, supply)
         return gettext(
@@ -1260,7 +1264,8 @@ def _plan_lead(
     if supply.supply_state == supplier_watch.FROM_A_BACKUP:
         now = (
             gettext(
-                "پلن فعلاً از %(supplier)s تأمین می‌شود. مشکل تأمین‌کننده‌ی اصلی که حل شد، خودش دوباره از او تأمین می‌شود."
+                "فعلاً این پلن را از %(supplier)s می‌خرید. با رفع مشکل تأمین‌کننده‌ی "
+                "اصلی، پلن به او برمی‌گردد."
             )
             % names
         )
@@ -1272,13 +1277,11 @@ def _plan_lead(
         return ""
     if supply.ready_backups:
         names["backup"] = _isolated(supply.ready_backups[0].supplier.label)
-        return (
-            gettext("اگر موجودی %(supplier)s تمام شود، پلن خودش از %(backup)s تأمین می‌شود.")
-            % names
-        )
+        return gettext("اگر موجودی %(supplier)s تمام شود، %(backup)s جای او را می‌گیرد.") % names
     return (
         gettext(
-            "اگر موجودی %(supplier)s تمام شود، فروش متوقف می‌شود، چون این پلن جایگزین آماده‌ای ندارد."
+            "این پلن جایگزین آماده‌ای ندارد. اگر موجودی %(supplier)s تمام شود، فروش "
+            "متوقف می‌شود."
         )
         % names
     )
@@ -1520,8 +1523,8 @@ def supplier_watch_plan_approve_view(
             raise supplier_watch.ApprovalValidationError(
                 "promo_not_chosen",
                 gettext(
-                    "برای ثبت قیمت تخفیفی جدید، گزینه‌ی «تغییر قیمت تخفیفی» را انتخاب کنید. "
-                    "هیچ قیمتی ثبت نشد."
+                    "قیمتی ذخیره نشد. قیمت تخفیفی جدید نوشته‌اید، ولی گزینه‌ی «تغییر "
+                    "قیمت تخفیفی» را انتخاب نکرده‌اید."
                 ),
             )
         plan = supplier_watch.save_sale_price(
@@ -1664,7 +1667,7 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
             request,
             plan_id=None,
             item_id=item_id,
-            error=gettext("پلن یا پیشنهاد انتخاب‌شده معتبر نیست."),
+            error=gettext("این پلن یا پیشنهاد را پیدا نکردیم. دوباره انتخاب کنید."),
         )
     try:
         link = supplier_watch.add_plan_link(
@@ -1718,7 +1721,8 @@ def supplier_watch_link_verify_view(
         if exc.code in changed and request.POST.get("offer_page") == "1":
             # The answer already carries the new comparison, so nothing has to be reopened.
             error = gettext(
-                "پیش از تأیید، مشخصات پیشنهاد یا پلن تغییر کرد. مقایسه‌ی جدید را ببینید و دوباره تأیید کنید."
+                "پیشنهاد یا پلن در همین فاصله عوض شد و تأییدتان ثبت نشد. مقایسه‌ی "
+                "جدید را ببینید و دوباره تأیید کنید."
             )
     else:
         notice = gettext("پیشنهاد برای این پلن تأیید شد.")
@@ -1817,7 +1821,7 @@ def supplier_watch_alert_ack_view(
     fallback = reverse("admin:catalog_product_supplier_watch")
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
     supplier_watch.acknowledge_alert(alert_id)
-    messages.success(request, gettext("بررسی هشدار ثبت شد."))
+    messages.success(request, gettext("این هشدار بررسی شد."))
     return supplier_admin._private(redirect(next_url))
 
 

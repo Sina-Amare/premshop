@@ -348,7 +348,7 @@ def test_dark_mode_sidebar_hover_has_accessible_contrast(open_panel):
     page = open_panel("/admin/")
     page.emulate_media(reduced_motion="reduce")
     page.evaluate("document.documentElement.classList.add('dark')")
-    mail_link = page.locator("#nav-sidebar a", has_text="سابقه‌ی ارسال ایمیل‌ها")
+    mail_link = page.locator("#nav-sidebar a", has_text="تاریخچه‌ی ارسال ایمیل‌ها")
     expect(mail_link).to_be_visible()
     mail_link.hover()
     info = mail_link.evaluate("""el => {

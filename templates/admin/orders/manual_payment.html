@@ -6,9 +6,10 @@
   <h2 id="manual-payment-title">{{ title }}</h2>
   {% if closed %}<p role="status" class="order-now__text">{{ closed }}</p>
   {% elif refund_transfer %}
-  <p class="order-now__text">{% translate "مشتری شماره‌ی کارت یا شبا را همراه شناسه‌ی پشتیبانی در تلگرام می‌فرستد. پیش از واریز، شناسه را با این سفارش تطبیق دهید." %}</p>
-  <div class="order-actions"><a class="order-input-action" href="{{ order_href }}#support-token">{% translate "تطبیق شناسه‌ی پشتیبانی" %}</a></div>
+  <p class="order-now__text">{% translate "مشتری شماره‌ی کارت یا شبا و شناسه‌ی پشتیبانی‌اش را در تلگرام می‌فرستد. پیش از واریز، مطمئن شوید شناسه برای همین سفارش است." %}</p>
+  <div class="order-actions"><a class="order-input-action" href="{{ order_href }}#support-token">{% translate "بررسی شناسه‌ی پشتیبانی" %}</a></div>
   {% else %}<p class="order-now__text">{% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست." %}</p>
+  {% if late %}<p class="order-now__text">{% translate "این سفارش به‌موقع پرداخت نشد و لغو شد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید." %}</p>{% endif %}
   {% include "admin/orders/_moved.html" %}{% endif %}
   <dl class="order-facts">
     {% if amount %}<div><dt>{% if refund_transfer %}{% translate "مبلغ بازپرداخت" %}{% else %}{% translate "جمع نهایی سفارش" %}{% endif %}</dt><dd><strong>{{ amount|panel_toman }}</strong></dd></div>{% endif %}
@@ -27,7 +28,7 @@
       {% if field.name == 'refund_ids' %}<fieldset><legend data-required>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
       {% else %}<div class="order-half"><label for="{{ field.id_for_label }}" data-required>{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}</div>{% endif %}
     {% endfor %}
-    <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{% if refund_transfer %}{% translate "با ثبت، اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبر واریز را می‌گیرد. این ثبت برگشت ندارد و مشخصات واریز دیگر تغییر نمی‌کند." %}{% else %}{% translate "با ثبت، پرداخت سفارش تأیید می‌شود و اگر مشتری ایمیل داشته باشد یا تلگرامش وصل باشد، خبردار می‌شود. این ثبت برگشت ندارد." %}{% endif %}</p></div>
+    <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{% if refund_transfer %}{% translate "بعد از ثبت نمی‌توانید مشخصات واریز را عوض یا حذف کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}{% else %}{% translate "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود و دیگر نمی‌توانید تأیید را لغو کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}{% endif %}</p></div>
     <button type="submit" class="order-input-action order-input-primary">{{ title }}</button>
   </form></div>
 </section>

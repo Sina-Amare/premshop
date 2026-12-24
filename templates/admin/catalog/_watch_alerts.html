@@ -19,7 +19,7 @@
                 <li>{{ entry.alert.created_at|panel_when }}</li>
                 {% if entry.is_urgent %}<li class="offer__fact--limit">{{ entry.severity_label }}</li>{% endif %}
                 <li>{% translate "تلگرام" %}: {{ entry.status_label }}{% if entry.alert.total_attempts > 1 %} ({% blocktranslate with count=entry.alert.total_attempts|panel_digits %}{{ count }} تلاش{% endblocktranslate %}){% endif %}</li>
-                {% if entry.alert.delivery_uncertain %}<li class="offer__fact--limit">{% translate "رسیدن پیام قبلی قطعی نیست" %}</li>{% endif %}
+                {% if entry.alert.delivery_uncertain %}<li class="offer__fact--limit">{% translate "شاید پیام قبلی هم رسیده باشد" %}</li>{% endif %}
                 {% if entry.alert.last_error and entry.alert.last_error != "telegram_not_configured" %}<li>{% translate "کد خطا" %}: <bdi dir="ltr">{{ entry.alert.last_error }}</bdi></li>{% endif %}
                 {% if entry.alert.acknowledged_at %}<li>{% translate "بررسی‌شده" %}</li>{% endif %}
               </ul>
@@ -30,7 +30,7 @@
                 <form method="post" action="{{ entry.ack_url }}">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ alerts_list_url }}#watch-alerts-list">
-                  <button type="submit" class="supplier-link-btn">{% translate "ثبت به‌عنوان بررسی‌شده" %}<span class="sr-only">: {{ entry.title }}</span></button>
+                  <button type="submit" class="supplier-link-btn">{% translate "بررسی شد" %}<span class="sr-only">: {{ entry.title }}</span></button>
                 </form>
               {% endif %}
               {% if entry.can_retry %}
@@ -45,7 +45,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. عوض شدن تأمین‌کننده، توقف فروش و تغییر زیاد قیمت‌ها اینجا ثبت می‌شود." %}{% endif %}</p>
+      <p class="supply-lead">{% if unread_only %}{% translate "هشدار بررسی‌نشده‌ای ندارید." %}{% else %}{% translate "هنوز هشداری ثبت نشده است. اگر تأمین‌کننده‌ی پلنی عوض شود، فروشی متوقف شود یا قیمتی زیاد تغییر کند، اینجا می‌بینید." %}{% endif %}</p>
     {% endif %}
     {% if alerts_pager %}{% translate "هشدارها" as pages_of %}{% include "admin/includes/list_pages.html" with name=pages_of pager=alerts_pager %}{% endif %}
   </div>

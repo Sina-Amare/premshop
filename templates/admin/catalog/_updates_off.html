@@ -5,6 +5,6 @@ says so in place of a progress that never moves; the script hides it once the pr
 {% endcomment %}
 <section role="status" class="site-notice" data-panel-notice="warning" data-updates-off{% if not updates_off %} hidden{% endif %}>
   {% include "admin/notice_cue.html" with tone="warning" only %}
-  <p class="panel-notice__body"><strong>{% translate "به‌روزرسانی تأمین‌کننده‌ها متوقف است." %}</strong> {% translate "درخواست‌های به‌روزرسانی در صف می‌ماند و بعد از روشن شدن برنامه انجام می‌شود." %}</p>
+  <p class="panel-notice__body"><strong>{% translate "به‌روزرسانی تأمین‌کننده‌ها کار نمی‌کند." %}</strong> {% translate "قیمت و موجودی‌هایی که می‌بینید ممکن است قدیمی باشد. برای به‌روز شدنشان، برنامه‌ی به‌روزرسانی را روشن کنید." %}</p>
   <a class="site-notice__go" href="{{ start_url }}">{% translate "راهنمای روشن کردن" %}</a>
 </section>

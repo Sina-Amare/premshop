@@ -24,7 +24,7 @@ def state(code: DiscountCode, at: datetime) -> tuple[str, str]:
     if not code.is_active:
         return gettext("غیرفعال"), "closed"
     if code.valid_until and at >= code.valid_until:
-        return gettext("پایان‌یافته"), "closed"
+        return gettext("تمام شده"), "closed"
     if code.max_uses is not None and code.used_count >= code.max_uses:
         return gettext("ظرفیت تمام شده"), "attention"
     if code.valid_from and at < code.valid_from:
@@ -105,7 +105,7 @@ def _amount(facts: dict[str, Any], names: Collection[str]) -> str:
         # Once per order, off their sum (services._discount). «off the price of these products»
         # read as that much off each.
         return gettext(
-            "%(amount)s یک بار از جمع این محصولات در هر سفارش کم می‌کند: %(products)s."
+            "در هر سفارش، یک بار %(amount)s از جمع این محصولات کم می‌کند: %(products)s."
         ) % {**words, "products": _products(names)}
     return gettext("%(amount)s از جمع سفارش کم می‌کند.") % words
 
@@ -115,18 +115,21 @@ def _limits(facts: dict[str, Any], wrong: Collection[str]) -> str:
         return ""
     total, each = facts.get("max_uses"), facts.get("per_user_limit")
     if total and each:
-        return gettext("در کل %(total)s بار و هر مشتری حداکثر %(each)s بار استفاده می‌شود.") % {
+        return gettext(
+            "در کل %(total)s بار کار می‌کند و هر مشتری حداکثر %(each)s بار می‌تواند از "
+            "آن استفاده کند."
+        ) % {
             "total": to_panel_digits(total),
             "each": to_panel_digits(each),
         }
     if total:
         return ngettext(
-            "در کل %(total)s بار استفاده می‌شود.", "در کل %(total)s بار استفاده می‌شود.", total
+            "در کل %(total)s بار کار می‌کند.", "در کل %(total)s بار کار می‌کند.", total
         ) % {"total": to_panel_digits(total)}
     if each:
         return ngettext(
-            "هر مشتری حداکثر %(each)s بار استفاده می‌کند.",
-            "هر مشتری حداکثر %(each)s بار استفاده می‌کند.",
+            "هر مشتری حداکثر %(each)s بار می‌تواند از آن استفاده کند.",
+            "هر مشتری حداکثر %(each)s بار می‌تواند از آن استفاده کند.",
             each,
         ) % {"each": to_panel_digits(each)}
     return gettext("تعداد استفاده محدود نیست.")
@@ -138,7 +141,7 @@ def _valid(facts: dict[str, Any], wrong: Collection[str]) -> str:
     when = period(facts.get("valid_from"), facts.get("valid_until"))
     if when:
         return gettext("%(period)s اعتبار دارد.") % {"period": when}
-    return gettext("از همین حالا و بدون پایان اعتبار دارد.")
+    return gettext("از همین حالا کار می‌کند و تاریخ پایان ندارد.")
 
 
 def _sentences(
@@ -162,7 +165,7 @@ def _sentences(
             (
                 ""
                 if facts.get("is_active")
-                else gettext("تا وقتی «فعال» روشن نیست، مشتری نمی‌تواند از آن استفاده کند.")
+                else gettext("این کد خاموش است و مشتری نمی‌تواند از آن استفاده کند.")
             ),
         )
         if sentence

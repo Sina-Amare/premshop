@@ -53,13 +53,13 @@ script rewrites the marked parts while a refresh runs.
         <span class="supply-table__label">{% translate "کیف پول" %}</span>
         <span data-supplier-wallet-cell>
           {% if sup.wallet_balance_display %}<bdi dir="ltr">{{ sup.wallet_balance_display }}</bdi>{% endif %}
-          {% if sup.wallet_error_code %}<span class="offer__minor" data-tone="attention">{% if sup.wallet_balance_display %}{% translate "آخرین بررسی ناموفق (موجودی قبلی)" %}{% else %}{% translate "در دسترس نیست" %}{% endif %}</span>
+          {% if sup.wallet_error_code %}<span class="offer__minor" data-tone="attention">{% if sup.wallet_balance_display %}{% translate "به‌روز نشد، موجودی قبلی" %}{% else %}{% translate "در دسترس نیست" %}{% endif %}</span>
           {% elif not sup.wallet_balance_display %}<span class="offer__minor">{% translate "ثبت نشده" %}</span>{% endif %}
         </span>
       </td>
     {% endif %}
     <td>
-      <span class="supply-table__label">{% translate "آخرین دریافت" %}</span>
+      <span class="supply-table__label">{% translate "آخرین به‌روزرسانی" %}</span>
       <span data-supplier-fetched-cell>{{ sup.fetched_at_display }}</span>
       <ul class="offer__facts" data-supplier-diff-chips{% if not sup.diff_chips %} hidden{% endif %}>{% for chip in sup.diff_chips %}<li>{{ chip.label }}</li>{% endfor %}</ul>
     </td>
@@ -68,7 +68,7 @@ script rewrites the marked parts while a refresh runs.
     </td>
     <td class="supply-table__action supply-table__again">
       {% if sup.api_connected %}
-        <a href="{{ sup.drop_review_url }}" class="supply-quiet" data-supplier-drop-link{% if sup.next_action_kind != "drop_review" %} hidden{% endif %}>{% translate "بررسی و تأیید کاهش" %}<span class="sr-only">: {{ sup.label }}</span></a>
+        <a href="{{ sup.drop_review_url }}" class="supply-quiet" data-supplier-drop-link{% if sup.next_action_kind != "drop_review" %} hidden{% endif %}>{% translate "بررسی و تأیید فهرست جدید" %}<span class="sr-only">: {{ sup.label }}</span></a>
         <form method="post" action="{{ sup.refresh_one_url }}" class="supplier-refresh-form" data-supplier-retry-form data-supplier-key="{{ sup.key }}"{% if sup.next_action_kind == "drop_review" %} hidden{% endif %}>
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ return_url }}">

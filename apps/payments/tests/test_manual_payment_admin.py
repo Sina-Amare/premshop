@@ -9,8 +9,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.catalog.models import Plan, PlanWatchState
+from apps.core.formatting import to_persian_digits
 from apps.orders.models import Order
-from apps.orders.services import OrderLine, cancel_unpaid_order, place_order
+from apps.orders.services import (
+    OrderLine,
+    cancel_unpaid_order,
+    expire_unpaid_orders,
+    place_order,
+)
 from apps.payments.models import Payment
 from apps.payments.services import record_manual_payment
 
@@ -61,7 +68,8 @@ def test_form_get_does_not_write_and_csrf_is_required(order, operator):
     [
         ("unpaid", True),
         ("paid", False),
-        ("expired", False),
+        ("overdue", True),
+        ("expired", True),
         ("cancelled", False),
         ("telegram", True),
         ("missing_input", False),
@@ -83,10 +91,12 @@ def test_payment_action_and_service_share_eligibility(client, order, operator, s
         record_manual_payment(
             order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="ref"
         )
-    elif state == "expired":
+    elif state in {"overdue", "expired"}:
         Order.objects.filter(pk=order.pk).update(
             unpaid_expires_at=timezone.now() - timedelta(seconds=1)
         )
+        if state == "expired":
+            assert expire_unpaid_orders() == 1
     elif state == "cancelled":
         cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو آزمایشی")
     elif state in {"created_payment", "initiated_payment"}:
@@ -149,6 +159,76 @@ def test_the_payment_page_of_an_order_that_cannot_be_paid_says_so_instead_of_a_f
     body = client.get(url(order)).content.decode()
     assert "دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید." in body
     assert 'name="bank_ref"' not in body and 'name="amount"' not in body
+
+
+SHORT = "برای این سفارش کافی نیست."
+
+
+def expire(order):
+    Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
+    assert expire_unpaid_orders() == 1
+
+
+def test_the_payment_page_of_an_expired_order_says_what_has_changed_since(
+    client, buyer, plan, operator
+):
+    client.force_login(operator)
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=1)
+    plan.refresh_from_db()
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    reopens, newer_order = "این سفارش به‌موقع پرداخت نشد و لغو شد", "این مشتری بعداً"
+    # It holds the last unit itself, so nothing is short.
+    body = client.get(url(order)).content.decode()
+    assert reopens not in body and SHORT not in body
+
+    expire(order)
+    other = User.objects.create_user("other@example.test")
+    place_order(user=other, lines=[OrderLine(plan, 1)])
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=2)
+    body = client.get(url(order)).content.decode()
+    assert reopens in body and SHORT not in body and newer_order not in body
+
+    # The site offers such a customer a new order, so the same money can stand behind either.
+    plan.refresh_from_db()
+    newer = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=0)
+    body = client.get(url(order)).content.decode()
+    assert SHORT in body
+    assert f"سفارش {to_persian_digits(newer.order_number)} را هم ثبت کرده است" in body
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+    body = client.get(url(order)).content.decode()
+    assert f"also placed order {newer.order_number}" in body
+    assert "was cancelled when its payment deadline passed" in body
+
+
+@pytest.mark.parametrize(
+    "own, suppliers, state, short",
+    [
+        (1, None, None, True),
+        (2, None, None, False),
+        (None, 1, "primary_usable", True),
+        (5, 0, "all_supply_oos", True),
+        # Stopped for its cost, not for want of stock: the note about the price says that.
+        (None, 0, "stopped_for_loss", False),
+    ],
+)
+def test_a_late_payment_warns_when_two_units_are_no_longer_there(
+    client, buyer, plan, operator, own, suppliers, state, short
+):
+    order = place_order(user=buyer, lines=[OrderLine(plan, 2)])
+    client.force_login(operator)
+    # Opened in time, and saved after the order was cancelled and its units were sold.
+    assert SHORT not in client.get(url(order)).content.decode()
+    expire(order)
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=own, supplier_stock=suppliers)
+    if state:
+        PlanWatchState.objects.update_or_create(plan=plan, defaults={"supply_state": state})
+    assert (SHORT in client.get(url(order)).content.decode()) is short
+    response = client.post(
+        url(order), {"amount": order.total_amount, "bank_ref": "ref"}, follow=True
+    )
+    said = " ".join(str(message) for message in response.context["messages"])
+    assert "پرداخت ثبت شد." in said and (SHORT in said) is short
 
 
 @pytest.mark.parametrize("typed", ["۲۰۰,۰۰۰", "200,000", "۲۰۰٬۰۰۰", "۲۰۰،۰۰۰", " 200 000 "])

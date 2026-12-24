@@ -40,7 +40,7 @@ REFRESH_PENDING_TTL = 180
 LATE_AFTER = timedelta(minutes=5)
 _EMAIL_OFF = _("ایمیل در حالت آزمایشی است و چیزی به مشتری نمی‌رسد.")
 _SMS_TEST = _("پیامک در حالت آزمایشی است و چیزی به گوشی مشتری نمی‌رسد.")
-_SMS_NO_KEY = _("کلید SMS.ir روی سرور ثبت نشده است و پیامکی فرستاده نمی‌شود.")
+_SMS_NO_KEY = _("کلید SMS.ir روی سرور ثبت نشده است، برای همین پیامکی فرستاده نمی‌شود.")
 logger = logging.getLogger(__name__)
 
 _MAIL_STATUS_TONES: dict[str, str] = {
@@ -135,7 +135,7 @@ def _email_health(quota: dict[str, Any], off: bool) -> tuple[str, Any]:
     if off:
         return "closed", _("خاموش")
     if quota.get("exhausted") or quota.get("provider_full"):
-        return "problem", _("سهمیه پر است")
+        return "problem", _("سهمیه تمام شده")
     # Security mail leaves with the request that asks for it, order mail only with the program.
     if quota.get("reserve") or workers.is_off(workers.ORDERS):
         return "attention", _("فقط ایمیل‌های امنیتی")
@@ -150,13 +150,13 @@ def _sms_health(quota: dict[str, Any], off: bool) -> tuple[str, Any]:
     if off:
         return "closed", _("خاموش")
     if quota.get("daily_exhausted"):
-        return "problem", _("سهمیه پر است")
+        return "problem", _("سهمیه تمام شده")
     if quota.get("provider_error") == "empty":
         return "problem", _("اعتبار تمام شده")
     if quota.get("low_credit"):
-        return "attention", _("اعتبار کم")
+        return "attention", _("اعتبار کم مانده")
     if quota.get("daily_warning"):
-        return "attention", _("مصرف روزانه بالا")
+        return "attention", _("سهمیه کم مانده")
     return "done", _("عادی")
 
 
@@ -236,7 +236,7 @@ def _sms_reports(quota: dict[str, Any], waiting: bool) -> list[dict[str, Any]]:
     if not quota.get("provider_enabled"):
         return []
     fresh, old, failed = _("به‌روز"), _("به‌روز نیست"), _("ناموفق")
-    asked, first = _("در انتظار به‌روزرسانی"), _("در انتظار نخستین گزارش")
+    asked, first = _("در انتظار به‌روزرسانی"), _("در انتظار اولین گزارش")
     never_read = quota.get("provider_read_at") is None
     provider_error = quota.get("provider_error", "")
 
@@ -337,8 +337,8 @@ def email_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
             quota,
             lines,
             waiting=_email_waits(),
-            never=gettext("هنوز شمارش SMTP2GO خوانده نشده است."),
-            old=gettext("آخرین شمارش SMTP2GO مربوط به %(when)s است."),
+            never=gettext("هنوز تعداد ایمیل‌ها را از SMTP2GO نگرفته‌ایم."),
+            old=gettext("تعداد ایمیل‌هایی که از SMTP2GO گرفته‌ایم مربوط به %(when)s است."),
             usual=(
                 ""
                 if off or workers.is_off(workers.ORDERS)
@@ -430,7 +430,7 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
             quota,
             lines,
             waiting=waiting,
-            never=gettext("هنوز وضعیت SMS.ir خوانده نشده است."),
+            never=gettext("هنوز وضعیت SMS.ir را نگرفته‌ایم."),
             old=gettext("آخرین وضعیت SMS.ir مربوط به %(when)s است."),
             usual=gettext("پیامک‌ها مثل همیشه فرستاده می‌شود."),
         ),

@@ -83,10 +83,10 @@ class PreviewAdminMixin(ModelAdmin):
             "fresh": _("پیش‌نمایش به‌روز است. هنوز چیزی ذخیره نشده."),
             "failed": _("پیش‌نمایش به‌روز نشد. فعلاً همان نسخه‌ی قبلی را می‌بینید."),
             "absent": _(
-                "این بخش با اطلاعات فعلی در صفحه‌ی محصول دیده نمی‌شود. راهنمای کنار فیلد را ببینید."
+                "این بخش هنوز در صفحه‌ی محصول دیده نمی‌شود. علتش را کنار همین کادر نوشته‌ایم."
             ),
             "empty": _("جای این بخش در صفحه‌ی محصول"),
-            "deleted": _("این ردیف با ذخیره حذف می‌شود. برای نگه داشتنش، تیک حذف را بردارید."),
+            "deleted": _("این ردیف با ذخیره حذف می‌شود. برای نگه داشتنش، «لغو حذف» را بزنید."),
         }
         return super().render_change_form(request, context, *args, **kwargs)
 
@@ -114,9 +114,7 @@ class PreviewAdminMixin(ModelAdmin):
             for row_form in formset.forms:
                 submitted_id = row_form.data.get(row_form.add_prefix("id"))
                 if submitted_id and submitted_id not in allowed_ids:
-                    row_form.add_error(
-                        None, _("برای ویرایش این ردیف، صفحه‌ی محصول مربوط به آن را باز کنید.")
-                    )
+                    row_form.add_error(None, _("برای ویرایش این ردیف، صفحه‌ی محصولش را باز کنید."))
             valid = formset.is_valid() and valid
         errors: list[dict[str, Any]] = []
         for bound in [form, *(row for formset in formsets for row in formset.forms)]:

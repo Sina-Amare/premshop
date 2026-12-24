@@ -388,7 +388,7 @@ def test_the_check_has_no_switch_and_says_what_it_does_by_itself(panel: Client) 
     body = panel.get(WATCH).content.decode()
     settings_form = body.split('id="watch-settings"', 1)[1].split("</form>", 1)[0]
     assert "watch_enabled" not in body and "watch_action" not in body
-    assert "همیشه خودکار بررسی می‌شود" in settings_form
+    assert "قیمت و موجودی تأمین‌کننده‌های متصل مرتب بررسی می‌شود" in settings_form
     assert "قیمت فروش را فقط خودتان عوض می‌کنید" in settings_form
     for word in ("خاموش", "روشن", "بدون تأیید شما"):
         assert word not in settings_form
@@ -412,7 +412,7 @@ def test_a_refused_check_setting_keeps_what_was_typed_beside_its_reason(panel: C
     assert [field["value"] for field in fields.values()] == ["3", "7", "abc"]
     # Every refused box says so under itself, by the label it has on the page.
     interval = fields["watch_interval_minutes"]["error"]
-    assert interval == "مقدار «فاصله‌ی بررسی‌ها (دقیقه)» باید عددی بین ۵ و ۱۲۰ باشد."
+    assert interval == "برای «فاصله‌ی بررسی‌ها (دقیقه)» عددی از ۵ تا ۱۲۰ وارد کنید."
     assert "هشدار کاهش قیمت (درصد)" in fields["price_drop_alert_threshold_percent"]["error"]
     assert not fields["price_alert_threshold_percent"]["error"]
     body = answer.content.decode()
@@ -641,7 +641,7 @@ def test_a_confirmation_ends_the_wait_and_the_page_says_what_came_of_it(panel: C
         follow=True,
     )
     (refused,) = stale.context["messages"]
-    assert refused.level_tag == "error" and "تأمین می‌شود" not in str(refused)
+    assert refused.level_tag == "error" and "می‌خرید" not in str(refused)
     assert stale.context["decisions"]
 
     confirmed = panel.post(
@@ -683,7 +683,7 @@ def test_a_changed_description_is_told_on_its_card_and_asks_for_nothing(panel: C
     ("typed", "told"),
     [
         ("300000", "نرخ تتر از ۲۹۰,۰۰۰ تومان به ۳۰۰,۰۰۰ تومان تغییر کرد."),
-        ("290000", "نرخ مشترک تتر روی ۲۹۰,۰۰۰ تومان ذخیره شد."),
+        ("290000", "نرخ تتر ۲۹۰,۰۰۰ تومان ذخیره شد."),
     ],
 )
 def test_a_new_rate_is_told_beside_the_old_one(panel: Client, typed: str, told: str) -> None:
@@ -705,7 +705,7 @@ def test_a_rate_far_from_the_last_one_is_asked_about_before_it_moves_a_cost(
         assert supplier_feed.get_shared_usdt_rate() == 290_000, address
         assert not list(page.context["messages"])
         body = page.content.decode()
-        assert "این نرخ هنوز ذخیره نشده است" in body and "نرخ قبلی (۲۹۰,۰۰۰ تومان)" in body
+        assert "با نرخ قبلی (۲۹۰,۰۰۰ تومان) فرق دارد و هنوز ذخیره نشده است" in body
         assert 'name="confirmed_usdt_rate" value="29000"' in body
     # The word was given for one number: another slip is asked about again.
     data = {"usdt_rate": "2900", "confirmed_usdt_rate": "29000", "next": WATCH}
@@ -748,7 +748,7 @@ def test_a_queued_refresh_names_its_supplier(
     address = reverse("admin:catalog_product_supplier_refresh_one", args=[supplier.key])
     page = panel.post(address, {"next": _plan_url(link.plan)}, follow=True)
     (message,) = page.context["messages"]
-    assert supplier.label in str(message) and "در صف دریافت است" in str(message)
+    assert supplier.label in str(message) and "در صف به‌روزرسانی است" in str(message)
 
 
 @pytest.mark.django_db
@@ -760,9 +760,9 @@ def test_a_queued_refresh_names_its_supplier(
             2,
             1,
             "warning",
-            "به‌روزرسانی تمام شد. ۲ فهرست به‌روز شد و دریافت ۱ فهرست ناموفق بود.",
+            "به‌روزرسانی تمام شد. ۲ فهرست به‌روز شد و ۱ فهرست به‌روز نشد.",
         ),
-        (0, 3, "error", "به‌روزرسانی تمام شد، ولی دریافت ۳ فهرست ناموفق بود."),
+        (0, 3, "error", "به‌روزرسانی تمام شد، ولی ۳ فهرست به‌روز نشد."),
     ],
 )
 def test_the_end_of_a_refresh_says_how_many_lists_came(
@@ -853,16 +853,19 @@ def test_a_refresh_is_promised_soon_only_while_its_program_runs(
     refresh_all = reverse("admin:catalog_product_supplier_refresh_all")
     own_page = reverse("admin:catalog_product_supplier_detail", args=[supplier.key])
     label = f"\u2068{supplier.label}\u2069"
-    in_the_queue = f"فهرست {label} در صف ماند، چون به‌روزرسانی تأمین‌کننده‌ها متوقف است."
+    in_the_queue = (
+        "به‌روزرسانی تأمین‌کننده‌ها فعلاً کار نمی‌کند."
+        f" وقتی راه بیفتد، فهرست {label} هم به‌روز می‌شود."
+    )
     # Each press with what it is answered while nothing carries it out.
     for address, data, still_waiting, waits in (
-        (refresh_all, {}, False, "درخواست به‌روزرسانی ۱ تأمین‌کننده ثبت شد."),
-        (refresh_all, {}, True, "۱ فهرست از قبل در صف دریافت است."),
+        (refresh_all, {}, False, "فهرست ۱ تأمین‌کننده در صف به‌روزرسانی است."),
+        (refresh_all, {}, True, "۱ فهرست از قبل در صف به‌روزرسانی است."),
         (
             reverse("admin:catalog_product_supplier_retry_failed"),
             {},
             False,
-            "تلاش دوباره برای ۱ تأمین‌کننده ثبت شد.",
+            "فهرست ۱ تأمین‌کننده دوباره در صف به‌روزرسانی است.",
         ),
         (
             reverse("admin:catalog_product_supplier_refresh_one", args=[supplier.key]),
@@ -870,8 +873,8 @@ def test_a_refresh_is_promised_soon_only_while_its_program_runs(
             False,
             in_the_queue,
         ),
-        (own_page, {"action": "refresh"}, False, "درخواست به‌روزرسانی ثبت شد."),
-        (own_page, {"action": "refresh"}, True, "این فهرست از قبل در صف دریافت است."),
+        (own_page, {"action": "refresh"}, False, "فهرست در صف به‌روزرسانی است."),
+        (own_page, {"action": "refresh"}, True, "این فهرست از قبل در صف به‌روزرسانی است."),
     ):
         if not still_waiting:
             # Free again, as if its last refresh were long over.
@@ -899,7 +902,7 @@ def test_one_problem_is_told_once_with_one_button(panel: Client, settings: Any) 
     assert body.count(f'action="{card["refresh_url"]}"') == 1
     # The last figures are known, and the task says that they are the last ones.
     assert page.context["margin_display"] == "۵۰۰,۰۰۰ تومان"
-    assert "مال آخرین دریافت است" in step["text"]
+    assert "از آخرین به‌روزرسانی مانده است" in step["text"]
 
 
 @pytest.mark.django_db
@@ -1243,7 +1246,7 @@ def test_a_refresh_leaves_the_columns_of_the_suppliers_where_they_are(
     failed.last_error_code, failed.last_error_at = "timeout", timezone.now()
     failed.save(update_fields=["last_error_code", "last_error_at"])
     page.reload()
-    expect(page.locator("[data-supplier-job-pill]:visible")).to_have_text("در صف دریافت")
+    expect(page.locator("[data-supplier-job-pill]:visible")).to_have_text("در صف")
     expect(page.get_by_role("button", name="تلاش دوباره", exact=True)).to_be_visible()
     assert page.evaluate(edges) == before
 
@@ -1285,7 +1288,7 @@ def test_the_last_button_of_a_supplier_stays_inside_its_table(
     )
     page = open_panel(DIRECTORY, width=1440)
     row = page.locator("[data-dir-row]")
-    expect(row.get_by_role("link", name="بررسی و تأیید کاهش")).to_be_visible()
+    expect(row.get_by_role("link", name="بررسی و تأیید فهرست جدید")).to_be_visible()
     for width in (390, 768, 950, 1024, 1090, 1280, 1366, 1920):
         page.set_viewport_size({"width": width, "height": 900})
         outside = page.locator(".supply-table-box").evaluate("""(box) => {
@@ -1474,7 +1477,7 @@ def test_a_price_form_older_than_the_cost_is_refused_and_shows_the_new_one(panel
     supplier_watch.settle_after_edit(plan.product_id)
     refused = panel.post(page.context["approve_url"], sent)
     assert refused.status_code == 400
-    assert "بعد از باز شدن فرم عوض شده است" in refused.context["approval_error"]
+    assert "در همین فاصله عوض شده است" in refused.context["approval_error"]
     body = refused.content.decode()
     # The new cost, what was typed, and the loss that would be.
     assert refused.context["cost_display"] == "۱,۱۰۰,۰۰۰ تومان"
@@ -1497,7 +1500,7 @@ def test_a_discount_that_starts_later_is_weighed_against_the_cost_too(panel: Cli
     losing = {"promo_action": "update", "new_promo_price": "900000"}
     refused = _send_price(panel, plan, **losing)
     assert refused.status_code == 400
-    assert "تخفیف زمان‌بندی‌شده کمتر از قیمت تأمین (۱,۰۰۰,۰۰۰ تومان)" in (
+    assert "هنوز شروع نشده، ولی قیمت تخفیفی از قیمت تأمین (۱,۰۰۰,۰۰۰ تومان) کمتر است." in (
         refused.context["approval_error"]
     )
     assert "با قیمت ۹۰۰,۰۰۰ تومان هر فروش ۱۰۰,۰۰۰ تومان ضرر دارد" in refused.content.decode()
@@ -1555,7 +1558,7 @@ def test_a_removed_offer_never_reads_as_in_stock(panel: Client, owner: User) -> 
         is_active=False, removed_at=timezone.now()
     )
     body = panel.get(_plan_url(link.plan)).content.decode()
-    assert "حذف‌شده از تأمین‌کننده" in body and not stock.search(body)
+    assert "حذف‌شده از فهرست" in body and not stock.search(body)
 
 
 # How a plan is supplied now, in one line
@@ -1629,15 +1632,14 @@ def _scene(state: str) -> Plan:
 
 
 MAIN, SPARE = "\u2068Supplier main\u2069", "\u2068Supplier spare\u2069"
-FROM_MAIN = (
-    f"پلن با قیمت تأمین ۱,۰۰۰,۰۰۰ تومان از {MAIN} تأمین می‌شود و هر فروش ۵۰۰,۰۰۰ تومان سود دارد."
-)
+FROM_MAIN = f"هر عدد را ۱,۰۰۰,۰۰۰ تومان از {MAIN} می‌خرید و هر فروش ۵۰۰,۰۰۰ تومان سود دارد."
 FROM_SPARE = (
-    f"پلن فعلاً با قیمت تأمین ۱,۲۰۰,۰۰۰ تومان از {SPARE} تأمین می‌شود"
-    " و هر فروش ۳۰۰,۰۰۰ تومان سود دارد."
+    f"فعلاً هر عدد را ۱,۲۰۰,۰۰۰ تومان از {SPARE} می‌خرید" " و هر فروش ۳۰۰,۰۰۰ تومان سود دارد."
 )
-NO_PROFIT = f"پلن از {MAIN} تأمین می‌شود، ولی سودش حساب نمی‌شود."
-RAISE_IT = "قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر می‌فروشید، در فرم قیمت تأییدش کنید."
+NO_PROFIT = f"این پلن را از {MAIN} می‌خرید، ولی سودش معلوم نیست."
+RAISE_IT = (
+    "قیمت فروش را بیشتر کنید، یا اگر عمداً با ضرر می‌فروشید، در بخش «قیمت فروش پلن» تأییدش کنید."
+)
 
 
 @pytest.mark.django_db
@@ -1670,36 +1672,36 @@ RAISE_IT = "قیمت فروش را بیشتر کنید، یا اگر عمداً 
         (
             "nobody",
             "problem",
-            "هیچ تأمین‌کننده‌ای این پلن را ندارد، پس فروش آن متوقف است."
-            " وقتی یکی موجود شود، فروش خودش دوباره شروع می‌شود.",
+            "فروش این پلن متوقف است، چون الان هیچ تأمین‌کننده‌ای آن را ندارد."
+            " با موجود شدن یکی از آن‌ها، فروش دوباره شروع می‌شود.",
         ),
         (
             "removed",
             "problem",
-            "هیچ تأمین‌کننده‌ای این پلن را ندارد، پس فروش آن متوقف است."
-            " وقتی یکی موجود شود، فروش خودش دوباره شروع می‌شود.",
+            "فروش این پلن متوقف است، چون الان هیچ تأمین‌کننده‌ای آن را ندارد."
+            " با موجود شدن یکی از آن‌ها، فروش دوباره شروع می‌شود.",
         ),
         (
             "loss",
             "problem",
-            f"{MAIN} هر عدد را ۱,۶۰۰,۰۰۰ تومان می‌دهد و مشتری ۱,۵۰۰,۰۰۰ تومان می‌پردازد، پس فروش"
-            f" خودش متوقف شد. {RAISE_IT}",
+            f"{MAIN} هر عدد را ۱,۶۰۰,۰۰۰ تومان می‌دهد، ولی مشتری ۱,۵۰۰,۰۰۰ تومان می‌پردازد."
+            f" برای جلوگیری از ضرر، فروش متوقف شد. {RAISE_IT}",
         ),
         (
             "waiting",
             "attention",
             f"پیشنهاد {MAIN} با پلن فرق دارد و منتظر تأیید شماست."
-            " تا تأییدش نکنید، قیمت تأمین و موجودی پلن عوض نمی‌شود.",
+            " تأییدش کنید تا قیمت تأمین و موجودی پلن از این پیشنهاد به‌روز شود.",
         ),
         (
             "misfit",
             "problem",
-            f"پیشنهاد {MAIN} با این پلن هم‌خوان نیست. برای این پلن پیشنهاد دیگری انتخاب کنید.",
+            f"پیشنهاد {MAIN} به این پلن نمی‌خورد. برای این پلن پیشنهاد دیگری انتخاب کنید.",
         ),
         (
             "unknown",
             "attention",
-            f"موجودی {MAIN} مشخص نیست. تا مشخص شود، موجودی پلن در سایت همان می‌ماند که بود.",
+            f"موجودی {MAIN} مشخص نیست. فعلاً موجودی پلن در سایت عوض نمی‌شود.",
         ),
         ("no rate", "attention", f"نرخ تتر ثبت نشده است. {NO_PROFIT}"),
         ("no currency rate", "attention", f"نرخ \u2068RUB\u2069 ثبت نشده است. {NO_PROFIT}"),
@@ -1712,7 +1714,8 @@ RAISE_IT = "قیمت فروش را بیشتر کنید، یا اگر عمداً 
             "no price after a loss",
             "problem",
             "قیمت این پیشنهاد در فهرست تأمین‌کننده صفر است. آخرین قیمت تأمین این پلن ۱,۶۰۰,۰۰۰"
-            f" تومان است و مشتری ۱,۵۰۰,۰۰۰ تومان می‌پردازد، پس فروش خودش متوقف شد. {RAISE_IT}",
+            " تومان است، ولی مشتری ۱,۵۰۰,۰۰۰ تومان می‌پردازد."
+            f" برای جلوگیری از ضرر، فروش متوقف شد. {RAISE_IT}",
         ),
     ],
 )
@@ -1746,13 +1749,13 @@ def test_an_accepted_loss_and_a_plan_switched_off_are_part_of_the_outcome(owner:
 
     Plan.objects.filter(pk=plan.pk).update(is_available=False)
     text, tone = supplier_watch_admin.outcome(plan.pk)
-    assert tone == "attention" and "گزینه‌ی «در حال فروش» این پلن خاموش است" in text
+    assert tone == "attention" and "گزینه‌ی «در حال فروش» آن خاموش است" in text
     empty = _make_plan(slug="empty")
     _offers(empty, last={"stock_status": "out_of_stock", "available": 0})
     Plan.objects.filter(pk=empty.pk).update(stock_quantity=0)
     text, tone = supplier_watch_admin.outcome(empty.pk)
-    assert tone == "problem" and "خودش دوباره شروع" not in text
-    assert text.endswith("موجودی فروشگاه این پلن صفر است و تا بیشترش نکنید، فروخته نمی‌شود.")
+    assert tone == "problem" and "دوباره شروع می‌شود" not in text
+    assert text.endswith("این پلن فروخته نمی‌شود، چون موجودی فروشگاه آن صفر است.")
 
 
 # What the pages say in each of these states
@@ -1778,8 +1781,8 @@ OLD_WORDS = (
         ("none", "بدون تأمین‌کننده", None, ["انتخاب تأمین‌کننده"], None),
         ("main", "آماده", 0, [], set()),
         ("alone", "آماده", 0, [], set()),
-        ("backup", "از جایگزین", 1, [], set()),
-        ("main too dear", "از جایگزین", 1, [], set()),
+        ("backup", "خرید از جایگزین", 1, [], set()),
+        ("main too dear", "خرید از جایگزین", 1, [], set()),
         (
             "nobody",
             "هیچ تأمین‌کننده‌ای موجود ندارد",
@@ -1789,13 +1792,13 @@ OLD_WORDS = (
         ),
         (
             "loss",
-            "فروش متوقف، قیمت تأمین بیشتر است",
+            "فروش متوقف به‌خاطر ضرر",
             None,
             ["تغییر قیمت فروش"],
             {"stopped", "below_cost"},
         ),
         ("waiting", "در انتظار تأیید", None, ["مقایسه و تأیید"], {"waiting"}),
-        ("misfit", "با پلن هم‌خوان نیست", None, ["انتخاب پیشنهاد دیگر"], {"misfits"}),
+        ("misfit", "به پلن نمی‌خورد", None, ["انتخاب پیشنهاد دیگر"], {"misfits"}),
         (
             "removed",
             "هیچ تأمین‌کننده‌ای موجود ندارد",
@@ -1810,16 +1813,16 @@ OLD_WORDS = (
         ("no price", "آماده", 0, ["انتخاب پیشنهاد دیگر"], {"supply"}),
         (
             "no price after a loss",
-            "فروش متوقف، قیمت تأمین بیشتر است",
+            "فروش متوقف به‌خاطر ضرر",
             None,
             ["تغییر قیمت فروش", "انتخاب پیشنهاد دیگر"],
             {"stopped", "below_cost"},
         ),
         # The only one who can type the rate is told so, whoever the plan is supplied from now.
-        ("main without its rate", "از جایگزین", 1, ["ثبت نرخ"], {"supply"}),
+        ("main without its rate", "خرید از جایگزین", 1, ["ثبت نرخ"], {"supply"}),
         (
             "loss beside a missing rate",
-            "فروش متوقف، قیمت تأمین بیشتر است",
+            "فروش متوقف به‌خاطر ضرر",
             None,
             ["ثبت نرخ", "تغییر قیمت فروش"],
             {"stopped", "below_cost", "supply"},
@@ -1912,7 +1915,9 @@ def test_a_cost_that_cannot_be_counted_makes_no_profit_anywhere(panel: Client) -
     # The box is open again, and says what its figure is for until the rate is typed.
     form = panel.get(reverse("admin:catalog_plan_change", args=[plan.pk])).context["adminform"].form
     assert not form.fields["cost_price"].disabled
-    assert "همین عدد جلوی فروش با ضرر را می‌گیرد" in str(form.fields["cost_price"].help_text)
+    assert "اگر قیمت فروش از این عدد کمتر باشد، فروش متوقف می‌شود" in str(
+        form.fields["cost_price"].help_text
+    )
 
 
 @pytest.mark.django_db
@@ -1989,7 +1994,7 @@ def test_every_action_on_a_supplier_says_what_came_of_it(panel: Client) -> None:
         (message,) = panel.post(address, sent, follow=True).context["messages"]
         return message.level_tag, str(message)
 
-    from_spare = FROM_SPARE.replace("پلن فعلاً", "پلن")
+    from_spare = FROM_SPARE.replace("فعلاً هر", "هر")
     assert told(cards[1]["primary_url"]) == (
         "success",
         f"تأمین‌کننده‌ی اصلی این پلن عوض شد. {from_spare}",
@@ -2006,7 +2011,7 @@ def test_every_action_on_a_supplier_says_what_came_of_it(panel: Client) -> None:
     assert level == "warning"
     assert text.startswith("اتصال تأمین‌کننده حذف شد. این پلن الان بدون تأمین‌کننده فروخته می‌شود")
     level, text = told(cards[1]["remove_url"])
-    assert level == "error" and "تأمین می‌شود" not in text
+    assert level == "error" and "می‌خرید" not in text
 
 
 @pytest.mark.django_db

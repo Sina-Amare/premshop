@@ -205,7 +205,7 @@ def test_orders_live_search_shows_failure_and_enter_falls_back_to_form_submit(
 
         error_notice = page.locator("[data-orders-live-error]")
         expect(error_notice).to_be_visible()
-        expect(error_notice).to_contain_text("جستجوی زنده انجام نشد")
+        expect(error_notice).to_contain_text("نتیجه‌ی جستجو نرسید")
         # It says the rows under it are old, so it stands apart like every other failure.
         look = error_notice.evaluate("""node => {
             const style = getComputedStyle(node);

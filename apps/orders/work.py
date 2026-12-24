@@ -104,10 +104,10 @@ def stopped_jobs(user: Any, expiry: ExpiryCheck, *, suppliers_off: bool = False)
     if expiry.program_off or suppliers_off:
         start_url = workers.start_url(user)
         if not expiry.program_off:
-            text = _("به‌روزرسانی تأمین‌کننده‌ها متوقف است")
-            note = _("قیمت و موجودی پیشنهادها قدیمی می‌ماند")
+            text = _("به‌روزرسانی تأمین‌کننده‌ها کار نمی‌کند")
+            note = _("قیمت و موجودی پیشنهادها به‌روز نمی‌شود")
         else:
-            text = _("کارهای خودکار فروشگاه متوقف است")
+            text = _("کارهای خودکار فروشگاه انجام نمی‌شود")
             note = (
                 _("پیام‌های سفارش، لغو سفارش‌های پرداخت‌نشده و به‌روزرسانی تأمین‌کننده‌ها")
                 if suppliers_off
@@ -126,15 +126,15 @@ def stopped_jobs(user: Any, expiry: ExpiryCheck, *, suppliers_off: bool = False)
         )
     if expiry.stale and not expiry.program_off:
         waiting = ngettext(
-            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
-            "%(count)s سفارش پس از مهلت پرداخت باز مانده است",
+            "مهلت پرداخت %(count)s سفارش گذشته، ولی هنوز لغو نشده است",
+            "مهلت پرداخت %(count)s سفارش گذشته، ولی هنوز لغو نشده است",
             expiry.backlog,
         ) % {"count": to_panel_digits(expiry.backlog)}
         jobs.append(
             Job(
                 key="expiry",
                 count=None,
-                text=_("لغو خودکار سفارش‌های پرداخت‌نشده خطا دارد"),
+                text=_("لغو خودکار سفارش‌های پرداخت‌نشده از کار افتاده است"),
                 action=_("بررسی"),
                 url=unpaid_url,
                 tone="problem",
@@ -178,8 +178,8 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
         (
             "refunds",
             ngettext(
-                "سفارش با بازپرداخت در انتظار واریز",
-                "سفارش با بازپرداخت در انتظار واریز",
+                "سفارش منتظر واریز بازپرداخت",
+                "سفارش منتظر واریز بازپرداخت",
                 count("refunds"),
             ),
             _("ثبت واریز"),
@@ -192,8 +192,8 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
             ngettext("سفارش منتظر اطلاعات مشتری", "سفارش منتظر اطلاعات مشتری", count("waiting")),
             _("پیگیری"),
             ngettext(
-                "%(count)s سفارش بیش از ۷ روز منتظر",
-                "%(count)s سفارش بیش از ۷ روز منتظر",
+                "%(count)s سفارش بیش از ۷ روز منتظر مانده",
+                "%(count)s سفارش بیش از ۷ روز منتظر مانده",
                 stale,
             )
             % {"count": to_panel_digits(stale)},

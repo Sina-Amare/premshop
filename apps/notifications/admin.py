@@ -25,7 +25,7 @@ from apps.notifications.models import Notification
 
 # What the sender leaves in `last_error_class`, in words. The code itself is on the message's page.
 _REASONS: dict[str, Any] = {
-    "superseded": _("سفارش عوض شد و این خبر دیگر درست نبود."),
+    "superseded": _("وضعیت سفارش عوض شد و دیگر لازم نبود این پیام فرستاده شود."),
     "binding_changed": _("مشتری حساب تلگرامش را عوض کرده یا اتصالش را قطع کرده است."),
     "TelegramError 400": _("ربات نمی‌تواند به این مشتری پیام بدهد."),
     "TelegramError 403": _("ربات نمی‌تواند به این مشتری پیام بدهد."),
@@ -81,9 +81,7 @@ class NotificationAdmin(RecordPageMixin, ListPageMixin):
     search_help_text = _("شماره‌ی سفارش یا گیرنده")
     palette_private = True
     empty_title = _("هنوز پیامی فرستاده نشده است")
-    empty_text = _(
-        "پیام‌های هر سفارش، مثل تأیید پرداخت و تحویل، پس از ثبت سفارش در این فهرست می‌آید."
-    )
+    empty_text = _("پیام‌های هر سفارش، مثل تأیید پرداخت و تحویل، اینجا ثبت می‌شود.")
 
     # The last order's message is what brings somebody here.
     ordering = ("-created_at", "-pk")
@@ -278,34 +276,40 @@ class NotificationAdmin(RecordPageMixin, ListPageMixin):
         if request.method == "POST":
             outcome = messaging_status.refresh_providers(user)
             if not outcome["eligible"]:
-                messages.info(request, _("سرویس بیرونی فعالی برای به‌روزرسانی تنظیم نشده است."))
+                messages.info(
+                    request,
+                    _("هنوز سرویس ایمیل یا پیامکی روی سرور تنظیم نشده است."),
+                )
             elif not outcome["queued"] and not outcome["failed"]:
                 messages.info(
                     request,
                     _(
-                        "همین الان درخواست به‌روزرسانی ثبت شده است. یک دقیقه‌ی دیگر دوباره "
-                        "امتحان کنید."
+                        "یک به‌روزرسانی همین الان شروع شده است. یک دقیقه‌ی دیگر "
+                        "دوباره امتحان کنید."
                     ),
                 )
             elif outcome["queued"] and workers.is_off(workers.ORDERS):
                 messages.warning(
                     request,
-                    _("درخواست به‌روزرسانی در صف ماند، چون کارهای خودکار فروشگاه متوقف است."),
+                    _(
+                        "برنامه‌ی کارهای خودکار فروشگاه خاموش است. وقتی روشنش کنید، "
+                        "این به‌روزرسانی هم انجام می‌شود."
+                    ),
                 )
             elif outcome["queued"] and not outcome["failed"]:
                 messages.info(
                     request,
-                    _("درخواست به‌روزرسانی ثبت شد. چند ثانیه‌ی دیگر صفحه را دوباره باز کنید."),
+                    _("به‌روزرسانی شروع شد. چند ثانیه‌ی دیگر صفحه را دوباره باز کنید."),
                 )
             elif outcome["queued"] and outcome["failed"]:
                 messages.warning(
                     request,
-                    _("فقط بخشی از درخواست‌های به‌روزرسانی ثبت شد. وضعیت هر بخش را ببینید."),
+                    _("به‌روزرسانی فقط برای بعضی بخش‌ها شروع شد. وضعیت هر بخش را ببینید."),
                 )
             else:
                 messages.error(
                     request,
-                    _("درخواست به‌روزرسانی ثبت نشد. کمی بعد دوباره امتحان کنید."),
+                    _("به‌روزرسانی شروع نشد. کمی بعد دوباره امتحان کنید."),
                 )
             target = (
                 request.path

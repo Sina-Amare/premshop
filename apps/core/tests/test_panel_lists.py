@@ -224,8 +224,8 @@ def test_a_form_that_can_only_be_read_says_so(client):
         *Permission.objects.filter(codename__in=["view_product", "view_plan"])
     )
     line, switch = (
-        "شما فقط اجازه‌ی مشاهده‌ی این صفحه را دارید.",
-        "خاموش که باشد، این پلن فروخته نمی‌شود.",
+        "شما فقط اجازه‌ی دیدن این صفحه را دارید.",
+        "اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد.",
     )
     address = reverse("admin:catalog_plan_change", args=[plan.pk])
 

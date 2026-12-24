@@ -38,7 +38,7 @@ from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_name
 from apps.orders import supply
 from apps.orders.admin import OrderAdmin
-from apps.orders.models import Order, OrderItem
+from apps.orders.models import Order
 from apps.orders.panel_steps import Rights
 from apps.orders.services import can_pay_order
 from apps.orders.templatetags.order_tones import payment_tone
@@ -90,7 +90,8 @@ class PaymentOrderAdmin(OrderAdmin):
             self.message_user(
                 request,
                 _(
-                    "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. تراکنش را در حساب بانکی بررسی کنید."
+                    "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. در گردش "
+                    "حساب بانکی ببینید پول هر دو سفارش آمده است یا نه."
                 ),
                 messages.WARNING,
             )
@@ -105,6 +106,14 @@ class PaymentOrderAdmin(OrderAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
+        payable = can_pay_order(order)
+        late = payable and order.cancelled_at is not None
+        units = (
+            list(order.items.select_related("plan__product").defer("customer_input"))
+            if payable
+            else []
+        )
+        short = supply.short_since_released(units) if late else []
         form = ManualPaymentForm(request.POST if request.method == "POST" else None)
         if request.method == "POST" and form.is_valid():
             try:
@@ -119,6 +128,9 @@ class PaymentOrderAdmin(OrderAdmin):
             else:
                 self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
+                # Said again: the form may have been open since before the order was cancelled.
+                for note in short:
+                    self.message_user(request, note, messages.WARNING)
                 return self._to_order(request, order.pk)
         return render(
             request,
@@ -130,21 +142,42 @@ class PaymentOrderAdmin(OrderAdmin):
                 "opts": self.opts,
                 "order": order,
                 "form": form,
-                "moved": supply.moved_since_ordered(
-                    order.items.filter(status=OrderItem.Status.PENDING_PAYMENT)
-                    .select_related("plan__product")
-                    .defer("customer_input")
-                ),
+                "late": late,
+                "moved": [
+                    *(self._newer_order(request, order) if late else []),
+                    *short,
+                    *supply.moved_since_ordered(units),
+                ],
                 "amount": order.total_amount,
                 # The service's own refusal, before a form is filled in for nothing.
                 "closed": (
                     ""
-                    if form.is_bound or can_pay_order(order)
+                    if form.is_bound or payable
                     else _("دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید.")
                 ),
             },
             status=400 if form.is_bound else 200,
         )
+
+    def _newer_order(self, request: HttpRequest, order: Order) -> list[str]:
+        """The site invites the customer of an expired order to place another, so the money may
+        be for that one."""
+        number = (
+            self.get_queryset(request)
+            .filter(user_id=order.user_id, pk__gt=order.pk, cancelled_at=None)
+            .order_by("-pk")
+            .values_list("order_number", flat=True)
+            .first()
+        )
+        if number is None:
+            return []
+        return [
+            gettext(
+                "این مشتری بعداً سفارش %(newer)s را هم ثبت کرده است. پیش از ثبت، مطمئن شوید پول برای"
+                " سفارش %(this)s است."
+            )
+            % {"newer": to_panel_digits(number), "this": to_panel_digits(order.order_number)}
+        ]
 
     def panel_rights(self, request: HttpRequest) -> Rights:
         return replace(
@@ -247,7 +280,7 @@ class PaymentOrderAdmin(OrderAdmin):
             {
                 **self.admin_site.each_context(request),
                 "opts": self.opts,
-                "title": _("تطبیق یک روز با حساب بانکی"),
+                "title": _("مقایسه‌ی یک روز با حساب بانکی"),
                 "form": form,
                 # An order opened from this day leads back to this day.
                 "here": page_address(request),
@@ -322,8 +355,8 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
 
     list_filter = ("status", "method")
     empty_text = _(
-        "پرداخت هر سفارش با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از درگاه را از صفحه‌ی"
-        " همان سفارش ثبت کنید."
+        "همه‌ی پرداخت‌ها با شماره‌ی پیگیری بانک اینجا ثبت می‌شود. پرداخت خارج از "
+        "درگاه را در صفحه‌ی همان سفارش ثبت کنید."
     )
     search_fields = ("bank_ref",)
     search_help_text = _("شماره‌ی پیگیری، سفارش یا مبلغ")
