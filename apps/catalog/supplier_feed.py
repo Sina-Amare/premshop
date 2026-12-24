@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -2577,7 +2577,9 @@ def _publish_refresh_result_under_lock(
                 row.currency = catalog_result.currency[:8]
                 row.source_lang = catalog_result.source_lang[:16]
                 row.catalog_mode = catalog_result.catalog_mode
-                row.fetched_at = finished
+                # The claim was taken as the read began, and the list may be as old as that.
+                read_until = cast(datetime, row.refresh_expires_at)
+                row.fetched_at = read_until - timedelta(seconds=CLAIM_TTL_SECONDS)
                 row.items_synced_at = finished
                 row.last_diff_summary = diff_summary
                 row.last_error_code = row.last_error_detail = ""

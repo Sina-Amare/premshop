@@ -826,6 +826,31 @@ def test_a_unit_sent_as_a_replacement_is_not_sold_again(
     assert _now(plan) == (2_030_000, 3, "main"), "the next list has counted it"
 
 
+def test_a_unit_delivered_while_a_list_is_being_read_is_not_sold_again(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1))
+    item = order(plan)
+    answer = supplier_feed.fetch_upstream_products
+
+    def slowly(**asked: Any) -> UpstreamResponse:
+        listed = answer(**asked)
+        clock.shift(20)
+        _deliver(item, operator)
+        clock.shift(20)
+        return listed
+
+    clock.shift(timedelta(minutes=15))
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", slowly)
+    suppliers.read("main")
+    assert _now(plan) == (2_030_000, 0, "main"), "the list was written while it was still there"
+
+
 def test_a_delivered_last_unit_does_not_send_the_plan_back_and_forth(
     suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
 ) -> None:
