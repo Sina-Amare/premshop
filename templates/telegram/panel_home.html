@@ -1,3 +1,7 @@
-{% load fa %}<h2>{{ e.HOME }} فروشگاه PremShop</h2>
-{% if account %}<p><b>{{ e.ACCOUNT }} حساب کاربری:</b> {{ account }}</p>{% endif %}
+{% load fa %}<h2>{{ e.HOME }} پنل سفارش‌های PremShop</h2>
+<table bordered striped compact>{% if account %}
+<tr><th>{{ e.ACCOUNT }} حساب کاربری</th><td><code>{{ account }}</code></td></tr>{% endif %}
+<tr><th>{{ e.ORDER }} خلاصه‌ی سفارش‌ها</th><td>{% if total_orders %}<mark>{{ total_orders|fa_digits }} سفارش</mark>{% if counts.current %} · {{ counts.current|fa_digits }} در جریان{% endif %}{% if counts.unpaid %} · {{ counts.unpaid|fa_digits }} در انتظار پرداخت{% endif %}{% if counts.delivered %} · {{ counts.delivered|fa_digits }} تحویل‌شده{% endif %}{% if counts.cancelled %} · {{ counts.cancelled|fa_digits }} لغوشده{% endif %}{% else %}هنوز سفارشی ثبت نشده است{% endif %}</td></tr>
+</table>
+<hr/>
 <footer>پیام‌هایی که اینجا می‌نویسید به دست ما نمی‌رسد. برای کمک، «پشتیبانی» را بزنید.</footer>

@@ -11,22 +11,31 @@ encrypted connection costs most of a second, and the bot's replies should not.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import select
 import socket
 import ssl
 import threading
 import time
+import uuid
+from functools import lru_cache
 from http.client import HTTPSConnection, InvalidURL
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
 
 from django.conf import settings
+from django.core.cache import cache
 
 HOST = "api.telegram.org"
 # Longer idle, and the connection may have been dropped on the way without a word.
 IDLE_SECONDS = 30
+CONFETTI_EFFECT_ID = "5046509860389126442"
+HERO_MEDIA_ID = "hero"
+HERO_VIDEO_TAG = f'<video src="tg://video?id={HERO_MEDIA_ID}"></video>'
+_HERO_CACHE_PREFIX = "telegram:hero-file-id:"
 _local = threading.local()
 
 
@@ -37,11 +46,13 @@ class TelegramError(Exception):
         retry_after: int | None = None,
         *,
         uncertain: bool = False,
+        not_modified: bool = False,
     ) -> None:
         super().__init__(f"Telegram request failed ({status or 'network'})")
         self.status = status
         self.retry_after = retry_after
         self.uncertain = uncertain
+        self.not_modified = not_modified
 
 
 def _parse_json_object(body: bytes) -> dict[str, Any] | None:
@@ -98,7 +109,32 @@ def _connection(timeout: float) -> HTTPSConnection:
     return connection
 
 
-def call(method: str, payload: dict[str, Any], *, timeout: float = 5) -> Any:
+def _encode_multipart(
+    fields: dict[str, Any], files: dict[str, tuple[str, bytes, str]]
+) -> tuple[bytes, str]:
+    boundary = uuid.uuid4().hex
+    parts: list[bytes] = []
+    for name, value in fields.items():
+        rendered = value if isinstance(value, str) else json.dumps(value)
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{rendered}\r\n'.encode()
+        )
+    for name, (filename, data, content_type) in files.items():
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode() + data + b"\r\n"
+        )
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def call(
+    method: str,
+    payload: dict[str, Any],
+    *,
+    timeout: float = 5,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+) -> Any:
     try:
         connection = _connection(timeout)
         if connection.sock is None and callable(getattr(connection, "connect", None)):
@@ -107,11 +143,15 @@ def call(method: str, payload: dict[str, Any], *, timeout: float = 5) -> Any:
         _drop()
         raise TelegramError(None, uncertain=False) from None
     try:
+        if files:
+            request_body, content_type = _encode_multipart(payload, files)
+        else:
+            request_body, content_type = json.dumps(payload).encode(), "application/json"
         connection.request(
             "POST",
             f"/bot{settings.TELEGRAM_BOT_TOKEN}/{method}",
-            body=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json"},
+            body=request_body,
+            headers={"Content-Type": content_type},
         )
     except ConnectionRefusedError, socket.gaierror, InvalidURL, ssl.SSLCertVerificationError:
         _drop()
@@ -133,23 +173,37 @@ def call(method: str, payload: dict[str, Any], *, timeout: float = 5) -> Any:
     if response.status != 200:
         parsed = _parse_json_object(body)
         confirmed_telegram_rejection = parsed is not None and parsed.get("ok") is False
+        description = (
+            parsed.get("description", "")
+            if parsed is not None and isinstance(parsed.get("description"), str)
+            else ""
+        )
+        not_modified = response.status == 400 and "message is not modified" in description.lower()
         # Proxy/relay 5xx (especially 502/503/504) or non-JSON 5xx can occur after Telegram
         # already accepted the POST; confirmed 4xx/429 rejections did not post a message.
         uncertain = 500 <= response.status < 600 and not confirmed_telegram_rejection
         if response.status in (502, 503, 504):
             uncertain = True
-        raise TelegramError(response.status, _retry_after(body), uncertain=uncertain) from None
+        raise TelegramError(
+            response.status,
+            _retry_after(body),
+            uncertain=uncertain,
+            not_modified=not_modified,
+        ) from None
     parsed = _parse_json_object(body)
     if parsed is None or parsed.get("ok") is False or "result" not in parsed:
         raise TelegramError(None, uncertain=True) from None
     return parsed["result"]
 
 
-def _text(text: str, rich: bool) -> dict[str, Any]:
+def _text(text: str, rich: bool, media: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if rich:
-        # A rich message (Bot API 10.1) has headings, tables and paragraphs. Right to left,
-        # a line or a cell that opens with a Latin name keeps its Persian in order.
-        return {"rich_message": {"html": text, "is_rtl": True}}
+        # A rich message (Bot API 10.1+) has headings, tables, drawers and media blocks.
+        # Right to left, a line or cell opening with a Latin name keeps its Persian in order.
+        rich_payload: dict[str, Any] = {"html": text, "is_rtl": True}
+        if media:
+            rich_payload["media"] = media
+        return {"rich_message": rich_payload}
     return {"text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
 
 
@@ -157,18 +211,26 @@ def send_message(
     chat_id: int,
     text: str,
     *,
-    buttons: list[list[dict[str, str]]] | None = None,
+    buttons: list[list[dict[str, Any]]] | None = None,
     rich: bool = False,
     disable_notification: bool = False,
+    media: list[dict[str, Any]] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+    effect_id: str | None = None,
 ) -> Any:
     """`text` is Telegram HTML, or with `rich` a rich message's HTML: the caller escapes
     every value it puts in."""
-    payload = {"chat_id": chat_id, **_text(text, rich)}
+    payload = {"chat_id": chat_id, **_text(text, rich, media=media)}
     if disable_notification:
         payload["disable_notification"] = True
+    if effect_id:
+        payload["message_effect_id"] = effect_id
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": buttons}
-    return call("sendRichMessage" if rich else "sendMessage", payload)
+    method = "sendRichMessage" if rich else "sendMessage"
+    if files:
+        return call(method, payload, timeout=20, files=files)
+    return call(method, payload)
 
 
 def edit_message(
@@ -178,12 +240,80 @@ def edit_message(
     *,
     buttons: list[list[dict[str, Any]]] | None = None,
     rich: bool = False,
+    media: list[dict[str, Any]] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
 ) -> Any:
     """Either kind of message may be edited into the other."""
-    payload = {"chat_id": chat_id, "message_id": message_id, **_text(text, rich)}
+    payload = {"chat_id": chat_id, "message_id": message_id, **_text(text, rich, media=media)}
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": buttons}
+    if files:
+        return call("editMessageText", payload, timeout=20, files=files)
     return call("editMessageText", payload)
+
+
+@lru_cache(maxsize=2)
+def _read_hero_asset(path: Path) -> tuple[str, bytes] | None:
+    if not path.is_file():
+        return None
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()[:12]
+    return digest, data
+
+
+def extract_media_file_id(result: Any) -> str | None:
+    """Read the Telegram file_id of the first animation/video block in a rich message."""
+    if not isinstance(result, dict):
+        return None
+    rich_message = result.get("rich_message")
+    if not isinstance(rich_message, dict):
+        return None
+    for block in rich_message.get("blocks") or ():
+        if not isinstance(block, dict):
+            continue
+        for key in ("animation", "video", "photo"):
+            media = block.get(key)
+            if isinstance(media, dict) and isinstance(media.get("file_id"), str):
+                return media["file_id"]
+    return None
+
+
+def hero_payload(
+    text: str,
+) -> tuple[str, list[dict[str, Any]] | None, dict[str, tuple[str, bytes, str]] | None, str | None]:
+    """Wrap `text` with the bot's looping hero banner when available.
+
+    Reuses the cached Telegram `file_id` over plain JSON once uploaded, and falls back to
+    a multipart upload on cache miss. Returns `(html, media, files, cache_key)`.
+    """
+    asset = _read_hero_asset(Path(settings.BASE_DIR) / "static" / "telegram" / "bot-hero.mp4")
+    if asset is None:
+        return text, None, None, None
+    digest, data = asset
+    cache_key = f"{_HERO_CACHE_PREFIX}{digest}"
+    file_id = cache.get(cache_key)
+    html = f"{HERO_VIDEO_TAG}\n{text}"
+    if isinstance(file_id, str) and file_id:
+        media = [{"id": HERO_MEDIA_ID, "media": {"type": "animation", "media": file_id}}]
+        return html, media, None, cache_key
+    media = [
+        {"id": HERO_MEDIA_ID, "media": {"type": "animation", "media": f"attach://{HERO_MEDIA_ID}"}}
+    ]
+    files = {HERO_MEDIA_ID: ("bot-hero.mp4", data, "video/mp4")}
+    return html, media, files, cache_key
+
+
+def remember_hero_file_id(cache_key: str | None, result: Any) -> None:
+    if not cache_key:
+        return
+    file_id = extract_media_file_id(result)
+    if file_id:
+        cache.set(cache_key, file_id, timeout=30 * 24 * 3600)
+
+
+def clear_hero_file_id(cache_key: str | None) -> None:
+    if cache_key:
+        cache.delete(cache_key)
 
 
 def edit_buttons(chat_id: int, message_id: int, buttons: list[list[dict[str, Any]]]) -> Any:

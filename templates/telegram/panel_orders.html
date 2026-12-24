@@ -1,5 +1,7 @@
 {% load fa %}<h2>{{ icon }} {{ label }}</h2>
-{% if rows %}<table bordered striped>
+{% if rows %}<table bordered striped compact><caption>{{ rows|length|fa_digits }} سفارش اخیر</caption>
 <tr><th>سفارش</th><th>محصول</th><th>وضعیت</th><th>تاریخ</th></tr>
-{% for row in rows %}<tr><td>{{ row.emoji }} {{ row.order.order_number|fa_digits }}</td><td>{{ row.names|join:" و " }}</td><td>{{ row.status }}</td><td>{{ row.order.created_at|jalali_numeric }}</td></tr>
-{% endfor %}</table>{% else %}<p>{{ empty }}</p>{% endif %}
+{% for row in rows %}<tr><td>{{ row.emoji }} {{ row.order.order_number|fa_digits }}</td><td>{% for name in row.names %}{% if not forloop.first %} و {% endif %}{{ name|tg_isolate }}{% endfor %}</td><td>{{ row.status }}</td><td>{{ row.order.created_at|jalali_numeric }}</td></tr>
+{% endfor %}</table>
+<hr/>
+<footer>برای دیدن جزئیات هر سفارش، دکمه‌ی شماره‌ی آن را بزنید.</footer>{% else %}<aside><p>{{ empty }}</p></aside>{% endif %}

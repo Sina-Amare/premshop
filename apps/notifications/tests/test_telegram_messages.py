@@ -32,11 +32,12 @@ def telegram(settings, monkeypatch):
     settings.TELEGRAM_BOT_TOKEN = (
         "123456789:AAEexampleSECRETexampleSECRETexample12"  # noqa: S105  # nosec B105
     )
-    fake = SimpleNamespace(sent=[], error=None)
+    fake = SimpleNamespace(sent=[], effects=[], error=None)
 
     def send_message(chat_id, text, **kwargs):
         assert kwargs.get("rich") is True, "a notice goes as a rich message"
         fake.sent.append((chat_id, text, kwargs.get("buttons")))
+        fake.effects.append(kwargs.get("effect_id"))
         if fake.error:
             raise fake.error
         return {"message_id": 1}
@@ -76,8 +77,8 @@ def test_a_linked_customer_gets_an_email_row_and_a_telegram_row(
     # The product's emoji and a bold title, the state in a quote, the facts as label and value;
     # the order's page is a button the send adds (test_a_telegram_row_is_sent).
     assert row.text_body.startswith(f"<h2>{emoji.OTHER_PRODUCT} {email.subject}</h2>\n")
-    assert f"<tr><th>{emoji.STATUS} وضعیت</th><td><b>" in row.text_body
-    assert f"<tr><th>{emoji.AMOUNT} مبلغ</th><td>" in row.text_body and "تومان" in row.text_body
+    assert f"<tr><th>{emoji.STATUS} وضعیت</th><td><mark><b>" in row.text_body
+    assert f"<tr><th>{emoji.AMOUNT} مبلغ</th><td><b>" in row.text_body and "تومان" in row.text_body
     framed(row.text_body)
     assert "PRIVATE-BANK" not in row.text_body
 
@@ -120,7 +121,10 @@ def test_an_item_update_names_the_product_and_a_delay_its_new_deadline(buyer, pl
     services.enqueue_event("supply_delayed", 60, order.pk, item_id=item.pk, due_at=due)
     text = Notification.objects.get(channel="telegram").text_body
     assert text.startswith(f"<h2>{emoji.PRODUCTS['netflix']} ")
-    assert f"<tr><th>{emoji.PRODUCT} محصول</th><td>{item.product_snapshot['name']}، " in text
+    assert (
+        f"<tr><th>{emoji.PRODUCT} محصول</th><td>\u2068{item.product_snapshot['name']}\u2069، "
+        in text
+    )
     assert f"<tr><th>{emoji.DEADLINE} زمان تحویل جدید</th><td>تا " in text
 
 
@@ -162,7 +166,8 @@ def test_catalogue_text_is_escaped_in_the_notice(buyer, plan, telegram):
     due = timezone.now() + timedelta(days=1)
     services.enqueue_event("supply_delayed", 64, order.pk, item_id=order.items.get().pk, due_at=due)
     assert (
-        "محصول</th><td>&lt;b&gt;&amp;، " in Notification.objects.get(channel="telegram").text_body
+        "محصول</th><td>\u2068&lt;b&gt;&amp;\u2069، "
+        in Notification.objects.get(channel="telegram").text_body
     )
 
 
@@ -194,10 +199,19 @@ def test_a_telegram_row_is_sent(queued, telegram, settings):
     queued.refresh_from_db()
     assert queued.status == "sent" and queued.sent_at is not None
     url = settings.SITE_URL.rstrip("/") + reverse("order-detail", args=[queued.order.order_number])
-    # The button comes from the row's order at send time, so a queued notice needs no new column.
-    button = {"text": f"{emoji.ORDER} مشاهده‌ی سفارش", "url": url, "style": "primary"}
-    assert telegram.sent == [(555, queued.text_body, [[button]])]
-    framed(queued.text_body, [[button]])
+    # The buttons come from the row's order at send time, so a queued notice needs no new column.
+    buttons = [
+        [
+            {"text": f"{emoji.ORDER} مشاهده‌ی سفارش", "url": url, "style": "primary"},
+            {
+                "text": f"{emoji.COPY} کپی شماره",
+                "copy_text": {"text": str(queued.order.order_number)},
+            },
+        ]
+    ]
+    assert telegram.sent == [(555, queued.text_body, buttons)]
+    assert telegram.effects == [telegram_api.CONFETTI_EFFECT_ID]
+    framed(queued.text_body, buttons)
 
 
 @pytest.mark.parametrize(

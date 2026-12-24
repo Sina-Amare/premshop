@@ -1,2 +1,6 @@
-<b>کد ورود به پرم‌شاپ:</b> <code>{{ code }}</code>
-این کد را به کسی ندهید.
+<h2>{{ e.KEY }} کد ورود به پرم‌شاپ</h2>
+<table bordered compact>
+<tr><th>{{ e.SHIELD }} کد ورود</th><td><code>{{ code }}</code></td></tr>
+<tr><th>{{ e.DEADLINE }} اعتبار کد</th><td><tg-time unix="{{ expires_at }}" format="r">تا ۱۰ دقیقه</tg-time></td></tr>
+</table>
+<aside><p>این کد را به کسی ندهید.</p></aside>

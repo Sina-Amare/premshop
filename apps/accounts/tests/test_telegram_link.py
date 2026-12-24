@@ -27,37 +27,54 @@ pytestmark = pytest.mark.django_db(transaction=True)
 # with one left open, and the customer's press would draw nothing.
 RICH_TAGS = {
     "a",
+    "aside",
+    "b",
+    "blockquote",
+    "caption",
+    "code",
+    "details",
+    "footer",
     "h2",
     "h4",
-    "p",
-    "b",
-    "code",
-    "table",
-    "tr",
-    "th",
-    "td",
-    "blockquote",
-    "footer",
+    "hr",
     "mark",
+    "p",
+    "summary",
+    "table",
+    "td",
+    "tg-button",
+    "tg-button-row",
+    "tg-time",
+    "th",
+    "tr",
+    "video",
 }
+VOID_RICH_TAGS = {"hr"}
 
 
 def framed(text, buttons=(), *, success=False):
-    """The frame of every bot screen: a rich message that opens with its emoji and title as a
-    heading, with balanced tags Telegram accepts and at most two buttons per row.
-    At most one button is coloured."""
-    assert re.match(r"<h2>[^\w<]+ [^<]+</h2>", text), text[:80]
+    """The frame of every bot screen: a rich message that opens with an optional hero clip
+    and its emoji and title as a heading, with balanced tags Telegram accepts and at most
+    two buttons per row. At most one button is coloured."""
+    heading_text = text.removeprefix(f"{telegram_api.HERO_VIDEO_TAG}\n")
+    assert re.match(r"<h2>[^\w<]+ [^<]+</h2>", heading_text), text[:100]
     opened = []
-    for closing, tag in re.findall(r"<(/?)(\w+)[^>]*>", text):
+    for closing, tag, self_closing in re.findall(r"<(/?)([\w-]+)(?:[^>]*?)(/?)>", text):
         assert tag in RICH_TAGS, tag
+        if tag in VOID_RICH_TAGS or self_closing:
+            continue
         if closing:
             assert opened and opened.pop() == tag, tag
         else:
             opened.append(tag)
     assert not opened, opened
     assert all(len(row) <= 2 for row in buttons)
+    inline_styles = re.findall(r'<tg-button\b[^>]*\bstyle="([^"]+)"', text)
     styles = [button["style"] for row in buttons for button in row if "style" in button]
-    assert len(styles) <= 1 and set(styles) <= ({"success"} if success else {"primary"}), styles
+    all_styles = styles + inline_styles
+    assert len(all_styles) <= 1 and set(all_styles) <= (
+        {"success"} if success else {"primary"}
+    ), all_styles
 
 
 def body(payload):
@@ -93,7 +110,7 @@ def bot(settings, monkeypatch):
     settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
     calls = []
 
-    def call(method, payload, *, timeout=5):
+    def call(method, payload, *, timeout=5, files=None):
         calls.append((method, payload))
         return {"message_id": 99} if method != "answerCallbackQuery" else True
 
@@ -145,7 +162,9 @@ def test_start_shows_the_masked_email_and_keeps_the_token(bot, user):
     links.handle_update(start(f"/start {token}"))
     method, payload = last_sent(bot)
     assert method == "sendRichMessage" and payload["chat_id"] == 555
-    assert f"<b>{emoji.ACCOUNT} حساب کاربری:</b> <code>b•••@example.test</code>" in body(payload)
+    assert f"<th>{emoji.ACCOUNT} حساب کاربری</th><td><code>b•••@example.test</code></td>" in body(
+        payload
+    )
     assert user.email not in body(payload)
     # The one green button in the bot: the customer's own yes.
     framed(body(payload), payload["reply_markup"]["inline_keyboard"], success=True)
@@ -177,6 +196,7 @@ def test_a_confirmed_link_offers_its_settings_and_opens_the_panel_beneath(bot, u
     ]
     # The panel is a message of its own below, so the next press edits the panel, not this.
     assert [method for method, _ in bot][-1] == "sendRichMessage"
+    assert bot[-1][1]["message_effect_id"] == telegram_api.CONFETTI_EFFECT_ID
     assert panel_buttons[0][0]["callback_data"] == "p:l:unpaid"
     assert cache.get("telegram-panel:555") == 99
 
@@ -365,7 +385,10 @@ def test_anything_else_gets_a_pointer_to_the_account_page(bot, user, settings, t
     assert f'به <a href="{support_url}">پشتیبانی</a> پیام بدهید.' in body(payload)
     assert buttons == [
         [account_button(f"{emoji.LINK} اتصال حساب", settings)],
-        [{"text": f"{emoji.BUY} خرید از سایت", "url": settings.SITE_URL + reverse("home")}],
+        [
+            {"text": f"{emoji.BUY} خرید از سایت", "url": settings.SITE_URL + reverse("home")},
+            {"text": f"{emoji.SUPPORT} پشتیبانی", "url": support_url},
+        ],
     ]
     assert User.objects.get(pk=user.pk).telegram_id is None
 

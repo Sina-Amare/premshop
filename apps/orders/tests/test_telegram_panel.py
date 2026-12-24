@@ -68,7 +68,7 @@ def shown_orders(buttons):
 
 
 def links_in(text, buttons):
-    hrefs = re.findall(r'href="([^"]+)"', text)
+    hrefs = re.findall(r'(?:href|url)="([^"]+)"', text)
     return hrefs + [b["url"] for row in buttons for b in row if "url" in b]
 
 
@@ -77,7 +77,10 @@ def test_home_is_a_grid_counting_each_kind_of_order(buyer, plan, operator, setti
     placed(buyer, plan)
     placed(User.objects.create_user("stranger@example.test"), plan)
     text, buttons = telegram_panel.render(buyer, "home")
-    assert f"<b>{emoji.ACCOUNT} حساب کاربری:</b> {account_label(buyer)}" in text
+    assert (
+        f"<th>{emoji.ACCOUNT} حساب کاربری</th><td><code>{account_label(buyer)}</code></td>" in text
+    )
+    assert "<mark>۲ سفارش</mark>" in text
     framed(text, buttons)
     site = settings.SITE_URL
     assert buttons == [
@@ -228,25 +231,35 @@ def test_an_order_screen_shows_its_facts_and_returns_to_its_list(buyer, plan, se
     framed(text, buttons)
     assert f"سفارش {to_persian_digits(order.order_number)}</h2>" in text
     rows = dict(re.findall(r"<tr><th>(.+?)</th><td>(.+?)</td></tr>", text))
-    assert rows[f"{emoji.STATUS} وضعیت"] == "<b>در انتظار پرداخت</b>"
+    assert rows[f"{emoji.STATUS} وضعیت"] == "<mark><b>در انتظار پرداخت</b></mark>"
     assert f"{emoji.DEADLINE} مهلت پرداخت" in rows
+    assert "<tg-time " in rows[f"{emoji.DEADLINE} مهلت پرداخت"]
     assert rows[f"{emoji.PRODUCT} محصول"] == "سرویس نمونه، یک ماهه"
-    assert rows[f"{emoji.AMOUNT} مبلغ"] == "۲۰۰,۰۰۰ تومان"
+    assert rows[f"{emoji.AMOUNT} مبلغ"] == "<b>۲۰۰,۰۰۰ تومان</b>"
     assert rows[f"{emoji.DATE} تاریخ ثبت"].startswith(f"{jalali(order.created_at)}، ساعت ")
-    assert buttons == [
-        [
-            {"text": f"{emoji.COPY} کپی شماره", "copy_text": {"text": str(order.order_number)}},
-            {
-                "text": f"{emoji.WEB} صفحه‌ی سفارش",
-                "url": settings.SITE_URL + reverse("order-detail", args=[order.order_number]),
-            },
-        ],
-        [{"text": f"{emoji.BACK} بازگشت", "callback_data": "p:l:unpaid"}],
-    ]
+    order_url = settings.SITE_URL + reverse("order-detail", args=[order.order_number])
+    assert f'<tg-button type="copy_text" text="{order.order_number}">' in text
+    assert f'<tg-button type="url" style="primary" url="{order_url}">' in text
+    assert buttons == [[{"text": f"{emoji.BACK} بازگشت", "callback_data": "p:l:unpaid"}]]
 
 
-# The bot names the one account a customer's message should go to.
-HANDLE = support.details()["telegram"]
+def test_latin_product_names_and_support_handle_are_bidi_isolated(buyer, plan, operator):
+    plan.product.name = "Apple Gift Card"
+    plan.product.save(update_fields=["name"])
+    plan.title = "۱۰ دلاری"
+    plan.save(update_fields=["title"])
+    order, item = queued(buyer, plan, operator)
+    cancel(item, operator)
+    text, buttons = telegram_panel.render(buyer, f"o:{order.order_number}")
+    framed(text, buttons)
+    assert "\u2068Apple Gift Card\u2069، ۱۰ دلاری" in text
+    assert f"\u2066{support.details()['telegram']}\u2069" in text
+    # Support button is primary in the keyboard, so the in-message page button stays neutral.
+    assert 'type="url" style="primary"' not in text
+
+
+# The bot names the one account a customer's message should go to, isolated left to right.
+HANDLE = f"\u2066{support.details()['telegram']}\u2069"
 
 
 @pytest.mark.parametrize(
@@ -289,7 +302,7 @@ def test_every_state_names_its_next_step_as_the_order_page_does(buyer, plan, sta
     text = render_to_string("telegram/panel_order.html", context)
     assert "تماس بگیرید" not in text
     if sentence is None:
-        assert "<blockquote>" not in text
+        assert "<aside>" not in text
     else:
         assert sentence in text
 

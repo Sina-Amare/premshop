@@ -12,6 +12,7 @@ from django.template.loader import render_to_string
 from apps.accounts import otp
 from apps.accounts.models import User
 from apps.core import telegram
+from apps.core import telegram_emoji as emoji
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,12 @@ def deliver_code(
     try:
         message = telegram.send_message(
             chat_id,
-            render_to_string("telegram/login_code.txt", {"code": code}).strip(),
+            render_to_string(
+                "telegram/login_code.txt",
+                {"code": code, "expires_at": expires_at, "e": emoji},
+            ).strip(),
+            buttons=[[{"text": f"{emoji.COPY} کپی کد", "copy_text": {"text": code}}]],
+            rich=True,
         )
     except telegram.TelegramError as error:
         logger.error("Telegram code not sent: HTTP %s", error.status or "network")
