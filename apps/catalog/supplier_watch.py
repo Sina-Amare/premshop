@@ -2408,6 +2408,15 @@ def _extract_message_id(result: Any) -> int | None:
     return None
 
 
+def _is_overtaken(alert: SupplierAlert) -> bool:
+    """Whether the operator has a newer word on how the same plan is supplied."""
+    family = f"plan:{alert.plan_id}:supply:"
+    newer = SupplierAlert.objects.filter(
+        plan=alert.plan_id, pk__gt=alert.pk, dedupe_key__startswith=family
+    )
+    return alert.dedupe_key.startswith(family) and newer.exists()
+
+
 def deliver_due_supplier_alerts(
     *,
     now: datetime | None = None,
@@ -2436,9 +2445,10 @@ def deliver_due_supplier_alerts(
                 continue
             is_answered = row.acknowledged_at is not None and row.acknowledged_at > row.created_at
             if row.retry_attempts >= ALERT_MAX_AUTO_ATTEMPTS or (
-                # "The sale has stopped" must not arrive after "the sale is on again".
+                # "The sale has stopped" must not arrive after "the sale is on again", nor the
+                # other way round: good news is born answered, so only a newer word tells.
                 row.retry_attempts
-                and is_answered
+                and (is_answered or _is_overtaken(row))
             ):
                 row.status = SupplierAlert.Status.FAILED
                 row.next_attempt_at = None

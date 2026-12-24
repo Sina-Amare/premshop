@@ -1334,6 +1334,16 @@ def test_a_message_that_is_no_longer_so_is_not_sent_late(
     suppliers.says("main", 7, 5)
     supplier_watch.deliver_due_supplier_alerts(now=timezone.now() + timedelta(hours=1))
     assert len(sent) == 1 and "فروش دوباره شروع شد" in sent[0]
+    # Good news is written as already handled, and it can be out of date just the same.
+    suppliers.says("main", 7, 0)
+    is_down = True
+    suppliers.says("main", 7, 2)
+    supplier_watch.deliver_due_supplier_alerts()
+    is_down = False
+    suppliers.says("main", 7, 0)
+    for hours in (1, 2):
+        supplier_watch.deliver_due_supplier_alerts(now=timezone.now() + timedelta(hours=hours))
+    assert len(sent) == 2 and "فروش متوقف شد" in sent[1]
 
 
 @pytest.mark.django_db(transaction=True)
