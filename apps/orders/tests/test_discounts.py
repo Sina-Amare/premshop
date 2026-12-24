@@ -80,6 +80,14 @@ def test_unknown_and_malformed_codes_do_not_silently_disappear(buyer, plan, code
     assert not Order.objects.exists()
 
 
+def test_a_code_pasted_with_marks_nobody_can_see_is_the_same_code(buyer, plan):
+    DiscountCode.objects.create(code="SAVE", kind="fixed", value=100)
+    order = services.place_order(
+        user=buyer, lines=[OrderLine(plan, 1)], discount_code="\u200fsave \u200e"
+    )
+    assert order.discount_amount == 100
+
+
 def test_idempotent_replay_precedes_empty_lines_and_expiry_checks(buyer, plan):
     checkout_id = uuid.uuid4()
     order = services.place_order(

@@ -10,6 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.inputs import normalize_customer_input
 from apps.catalog.models import Plan
 from apps.core.formatting import format_jalali
 from apps.orders import services
@@ -79,6 +80,21 @@ def test_username_policy_normalizes_a_customer_identifier(buyer, plan, operator)
     submit(item, buyer, " @corrected_name ")
     item.refresh_from_db()
     assert item.customer_input == "corrected_name"
+
+
+@pytest.mark.parametrize(
+    "kind, pasted, kept",
+    [
+        ("username", "\u200fsara-dev", "sara-dev"),
+        ("username", "sara-dev \u200e", "sara-dev"),
+        ("username", "\u2068@sara-dev\u2069", "sara-dev"),
+        ("username", "می\u200cرا", "می\u200cرا"),
+        ("email", "\u200esara@gmail.com\u200f", "sara@gmail.com"),
+    ],
+)
+def test_marks_nobody_can_see_are_dropped_from_a_pasted_identifier(kind, pasted, kept):
+    """Copied from a right-to-left chat, a name carries them; the refusal then looked false."""
+    assert normalize_customer_input(kind, pasted) == kept
 
 
 @pytest.mark.parametrize("policy", ["telegram", "none", "unreviewed", "missing"])

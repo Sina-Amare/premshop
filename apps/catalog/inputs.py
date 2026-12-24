@@ -12,6 +12,8 @@ def normalize_customer_input(kind: str, value: str | None) -> str:
         value = ""
     if not isinstance(value, str) or len(value) > 2000 or "\x00" in value:
         raise ValidationError("اطلاعات فعال‌سازی درست نیست.")
+    # Marks a right-to-left chat leaves on a copied name; the half-space a name may hold stays.
+    value = "".join(ch for ch in value if ch == "\u200c" or unicodedata.category(ch) != "Cf")
     value = unicodedata.normalize("NFC", value.strip())
     if kind == "none":
         if value:

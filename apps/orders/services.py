@@ -24,7 +24,7 @@ from django.utils.crypto import constant_time_compare
 from django.utils.translation import gettext_lazy
 
 from apps.accounts.models import User
-from apps.accounts.otp import GMAIL_ERROR, normalize_gmail
+from apps.accounts.otp import GMAIL_ERROR, normalize_digits, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
 from apps.catalog.models import Plan, PlanWatchState, Product, ProductSection
 from apps.catalog.pricing import effective_price
@@ -1073,7 +1073,7 @@ def _support_channels() -> str:
 def _code_name(value: str) -> str:
     if not isinstance(value, str) or len(value) > 32:
         raise ValidationError("این کد تخفیف درست نیست.")
-    value = value.strip().upper()
+    value = normalize_digits(value).upper()
     if value and not re.fullmatch(r"[A-Z0-9]{4,8}", value):
         raise ValidationError("این کد تخفیف درست نیست.")
     return value
