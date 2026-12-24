@@ -756,6 +756,7 @@ def retention_deadline(
     delivered_at: datetime,
     expires_at: date | None,
     warranty: str | None,
+    warranty_ends_on: date | None = None,
     latest_set_at: datetime | None = None,
 ) -> date:
     """ADR-0007: the later of the subscription's end and the warranty's end, then 30 days.
@@ -764,8 +765,8 @@ def retention_deadline(
     """
     delivered = timezone.localdate(delivered_at)
     warranty_end = delivered + timedelta(days=Product.Warranty.fixed_days(warranty))
-    # A full-period warranty ends at expires_at, which its delivery cannot leave empty.
-    end = max(expires_at or delivered, warranty_end)
+    # A replacement may end sooner than what was sold, and the warranty then outlives expires_at.
+    end = max(expires_at or delivered, warranty_end, warranty_ends_on or delivered)
     if latest_set_at is not None:
         end = max(end, timezone.localdate(latest_set_at))
     return end + timedelta(days=RETENTION_DAYS)
@@ -779,6 +780,7 @@ def _details_due(item: OrderItem, today: date) -> bool:
             delivered_at=item.delivered_at,
             expires_at=item.expires_at,
             warranty=item.product_snapshot.get("warranty"),
+            warranty_ends_on=item.warranty_ends_on,
             latest_set_at=Delivery.objects.filter(order_item_id=item.pk)
             .order_by("-pk")
             .values_list("created_at", flat=True)

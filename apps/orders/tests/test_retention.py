@@ -125,6 +125,24 @@ def test_a_replacement_after_the_deadline_reaches_the_customer_first(buyer, plan
     assert raw(item) == (0, 0, "")
 
 
+def test_a_shorter_replacement_keeps_the_details_while_the_warranty_runs(buyer, plan, operator):
+    plan.product.warranty = "full_period"
+    plan.product.save()
+    _, item = queued(buyer, plan, operator)
+    models.OrderItem.objects.filter(pk=item.pk).update(customer_input=INPUT)
+    today = timezone.localdate()
+    deliver(item, operator, expires_at=today + timedelta(days=365))
+    claim(item, operator)
+    replace(item, operator, expires_at=today + timedelta(days=30))
+    # The warranty stays the one that was bought, so a claim may still need the details.
+    deadline = today + timedelta(days=365 + 30)
+    for day in (today + timedelta(days=60), deadline - timedelta(days=1)):
+        assert services.delete_expired_details(today=day) == 0
+    assert raw(item)[0] == 2 and raw(item)[2] != ""
+    assert services.delete_expired_details(today=deadline) == 1
+    assert raw(item) == (0, 0, "")
+
+
 def test_a_second_run_changes_nothing(buyer, plan, operator):
     item = delivered_item(buyer, plan, operator, days_ago=40)
     assert services.delete_expired_details() == 1
@@ -207,7 +225,7 @@ def test_customers_see_a_moved_delivery_time_but_never_a_deletion(buyer, plan, o
         delay(item, operator)
     with time_machine.travel(start + timedelta(minutes=10), tick=False):
         deliver(item, operator)
-    backdate(item, start - timedelta(days=60))
+    backdate(item, start - timedelta(days=60), warranty_ends_on=None)
     with time_machine.travel(start + timedelta(minutes=15), tick=False):
         assert services.delete_expired_details() == 1
     assert item.events.filter(from_status=F("to_status")).count() == 2
