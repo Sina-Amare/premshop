@@ -119,6 +119,15 @@ def test_reference_is_required_and_bounded(order, operator, reference):
     assert not Payment.objects.exists()
 
 
+def test_a_reference_typed_in_persian_digits_is_stored_in_latin_ones(order, operator):
+    payment = record(order, operator, bank_ref=" TR-۱۲۳٤ ")
+    assert payment.bank_ref == "TR-1234"
+    assert record(order, operator, bank_ref="TR-1234") == payment
+    # One recorded before the digits were turned is the same reference still.
+    Payment.objects.update(bank_ref="TR-۱۲۳۴")
+    assert record(order, operator, bank_ref="TR-۱۲۳۴") == payment
+
+
 def test_replay_cannot_replace_reference_or_bypass_amount_check(order, operator):
     original = record(order, operator)
     for changes in ({"bank_ref": "different"}, {"amount": Decimal("1")}):

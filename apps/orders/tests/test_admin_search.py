@@ -253,6 +253,28 @@ def test_a_payments_own_page_names_its_order_and_keeps_to_the_accounts_rights(
     assert leads not in body and buyer.email not in body and operator.email not in body
 
 
+@pytest.mark.parametrize("typed", ["123456", "۱۲۳۴۵۶"])
+@pytest.mark.parametrize("stored", ["TR-123456", "TR-۱۲۳۴۵۶"])
+def test_a_bank_reference_is_found_whatever_digits_it_was_typed_in(
+    client, operator, buyer, plan, monkeypatch, stored, typed
+):
+    from apps.orders.tests.test_paid_cancellation import cancel
+    from apps.payments.models import Refund
+    from apps.payments.tests.test_refund_execution import execute
+
+    # As recorded before the digits were turned; an executed refund never changes afterwards.
+    monkeypatch.setattr("apps.payments.services._bank_reference", str)
+    paid, _ = _paid_with_ref(buyer, operator, plan, stored)
+    refunded, (item,) = _paid_with_ref(buyer, operator, plan, "another")
+    cancel(item, operator)
+    execute(refunded, list(Refund.objects.all()), operator, bank_ref=stored)
+
+    payments = client.get(reverse("admin:payments_payment_changelist"), {"q": typed})
+    assert list(payments.context["cl"].result_list) == [paid.payments.get()]
+    orders = client.get(reverse("admin:orders_order_changelist"), {"q": typed, "tab": "all"})
+    assert set(orders.context["cl"].result_list) == {paid, refunded}
+
+
 def test_user_admin_searches_telegram_username_and_id(client, operator):
     linked = User.objects.create_user(
         "linked@example.test",

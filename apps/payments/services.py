@@ -23,7 +23,7 @@ from apps.accounts.models import User
 from apps.accounts.otp import normalize_digits, normalize_email
 from apps.cart.models import Cart, CartItem
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import panel_toman
+from apps.core.formatting import panel_toman, to_latin_digits
 from apps.orders import holiday
 from apps.orders.models import Order, OrderItem
 from apps.orders.selectors import current_unpaid_order
@@ -72,7 +72,7 @@ def _bank_reference(bank_ref: str) -> str:
         raise ValidationError(
             _("شماره‌ی پیگیری بانک را وارد کنید. این شماره حداکثر ۶۴ کاراکتر دارد.")
         )
-    return bank_ref.strip()
+    return to_latin_digits(bank_ref.strip())
 
 
 @sensitive_variables()
@@ -84,7 +84,10 @@ def record_manual_payment(*, order_id: int, actor: User, amount: Decimal, bank_r
     bank_ref = _bank_reference(bank_ref)
     verified = order.payments.select_for_update().filter(status=Payment.Status.VERIFIED).first()
     if verified is not None:
-        if verified.method != Payment.Method.MANUAL or verified.bank_ref != bank_ref:
+        if (
+            verified.method != Payment.Method.MANUAL
+            or to_latin_digits(verified.bank_ref) != bank_ref
+        ):
             raise ValidationError(_("پرداخت این سفارش قبلاً با مشخصات دیگری ثبت شده است."))
         return confirm_payment(payment_id=verified.pk, actor=account)
     if not can_pay_order(order):

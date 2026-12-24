@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from django.db.models import Q, QuerySet
 
+from apps.core.formatting import to_latin_digits, to_persian_digits
 from apps.orders.models import Order
 from apps.orders.selectors import item_numbers
 from apps.payments.models import Payment, Refund
@@ -16,6 +17,16 @@ TEHRAN = ZoneInfo("Asia/Tehran")
 def reference_key(reference: str) -> str:
     digits = reference.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
     return "".join(digits.split())
+
+
+def reference_search(typed: str) -> Q:
+    """Stored with Latin digits; one recorded earlier keeps the digits it was typed in."""
+    latin = to_latin_digits(typed)
+    return (
+        Q(bank_ref__icontains=latin)
+        | Q(bank_ref__icontains=to_persian_digits(latin))
+        | Q(bank_ref__icontains=typed)
+    )
 
 
 def reference_index(orders: QuerySet[Order] | None = None) -> dict[str, dict[int, int]]:

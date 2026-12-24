@@ -110,6 +110,7 @@ from apps.orders.services import (
 )
 from apps.orders.work import expiry_check, order_jobs, stopped_jobs
 from apps.payments.models import Payment, Refund
+from apps.payments.selectors import reference_search
 
 admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
@@ -1442,15 +1443,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 cond |= Q(user__telegram_id=int(latin))
 
         if request.user.has_perm("payments.view_payment"):
-            pay_q = Q(bank_ref__icontains=latin)
-            if raw != latin:
-                pay_q |= Q(bank_ref__icontains=raw)
+            pay_q = reference_search(raw)
             cond |= Q(Exists(Payment.objects.filter(order_id=OuterRef("pk")).filter(pay_q)))
 
         if request.user.has_perm("payments.view_refund"):
-            refund_q = Q(bank_ref__icontains=latin)
-            if raw != latin:
-                refund_q |= Q(bank_ref__icontains=raw)
+            refund_q = reference_search(raw)
             if latin.isascii() and latin.isdigit() and len(latin) == 4:
                 refund_q |= Q(destination_last4=latin)
             cond |= Q(

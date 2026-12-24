@@ -44,7 +44,7 @@ from apps.orders.services import can_pay_order
 from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
-from apps.payments.selectors import reconciliation, reference_matches
+from apps.payments.selectors import reconciliation, reference_matches, reference_search
 from apps.payments.services import execute_refunds, record_manual_payment
 
 # Keep the payment presentation downstream of orders, like its services.
@@ -457,9 +457,7 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
         if not raw:
             return queryset, False
         latin = to_latin_digits(raw)
-        cond = Q(bank_ref__icontains=latin)
-        if raw != latin:
-            cond |= Q(bank_ref__icontains=raw)
+        cond = reference_search(raw)
 
         order_digits = re.sub(r"^(?:#|سفارش\s*)+", "", latin).strip()
         if order_digits.isascii() and order_digits.isdigit() and len(order_digits) <= 18:
