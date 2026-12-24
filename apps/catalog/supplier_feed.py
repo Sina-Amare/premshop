@@ -1860,8 +1860,12 @@ def _sync_normalized_items_under_lock(
     record_changes: bool = True,
 ) -> tuple[int, dict[str, Any]]:
     """Upsert `SupplierItem` rows, reconcile absent offers, and log per-item changes."""
+    # An offer that left the list long ago is read only when it returns.
     existing_map: dict[str, SupplierItem] = {
-        obj.product_id: obj for obj in SupplierItem.objects.filter(supplier=row)
+        obj.product_id: obj
+        for obj in SupplierItem.objects.filter(supplier=row).filter(
+            Q(is_active=True) | Q(product_id__in=[item.product_id for item in fetched.items])
+        )
     }
     # Track baseline by whether the supplier has completed any prior successful fetch,
     # so an empty successful `in_stock_only` first fetch establishes the baseline.
@@ -3056,7 +3060,8 @@ def reconcile_stalled_jobs() -> int:
 
 
 def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
-    """Prune per-item change history, finished refresh jobs, and terminal alerts older than `days`."""
+    """Prune per-item change history, finished refresh jobs, terminal alerts, and offers that no
+    plan is linked to and that left their list, all older than `days`."""
     from apps.catalog.models import SupplierAlert
 
     cutoff = timezone.now() - timedelta(days=days)
@@ -3073,7 +3078,12 @@ def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
         ],
         created_at__lt=cutoff,
     ).delete()
-    return changes_deleted + jobs_deleted + alerts_deleted
+    offers_deleted, _ = (
+        SupplierItem.objects.only("pk")
+        .filter(is_active=False, removed_at__lt=cutoff, plan_links=None)
+        .delete()
+    )
+    return changes_deleted + jobs_deleted + alerts_deleted + offers_deleted
 
 
 def refresh_snapshot(
