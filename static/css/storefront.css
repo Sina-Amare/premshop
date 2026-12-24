@@ -824,8 +824,9 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
   .cart-summary .cart-cta--bar .btn{flex:none;width:auto;min-height:48px;margin:0;padding-inline:16px;white-space:nowrap}
   :root:has(.cart-cta--bar){scroll-padding-block-end:calc(65px + env(safe-area-inset-bottom))}
   :root:has(.cart-cta--bar) body{padding-block-end:calc(65px + env(safe-area-inset-bottom))}
-  /* While a field is being typed in, the keyboard needs the room. */
-  :root:has(.checkout-page :is(input,textarea):focus) .cart-cta--bar{display:none}
+  /* Where the keyboard shortens the window it needs the room, so the bar stands in the page. Not
+     while a field has focus: pressing the button takes that away, and it would move before the press lands. */
+  @media(max-height:500px){.checkout-page .cart-cta--bar{position:static;padding-inline:0}}
   /* Three facts per product were three lines per product. */
   .checkout-box:has(>.checkout-item)>h2{padding:16px 16px 12px}
   .checkout-item{padding:12px 16px 14px}

@@ -468,3 +468,40 @@ def test_long_checkout_without_consent_and_empty_cart_remain_readable(
         screenshot(page, "empty", width, tmp_path)
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("height", [844, 440])
+def test_a_long_checkout_can_be_placed_while_a_field_has_the_cursor(
+    browser, live_server, buyer, plan, height
+):
+    """From three products up the total and the button sit in a bar at the foot of a phone.
+    440 is a window the keyboard has shrunk: there they stand in the page and leave it the room."""
+    cart = Cart.objects.create(user=buyer)
+    CartItem.objects.create(cart=cart, plan=plan)
+    for title in ("دوم", "سوم"):
+        extra = Plan.objects.create(
+            product=plan.product,
+            title=title,
+            sale_price=plan.sale_price,
+            cost_price=plan.cost_price,
+            input_type=Plan.InputType.NONE,
+            telegram_required=False,
+        )
+        CartItem.objects.create(cart=cart, plan=extra)
+    with context_for(browser, live_server, buyer, 390) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 390, "height": height})
+        page.goto(live_server.url + reverse("checkout"))
+        email = page.locator("#id_email")
+        place = page.get_by_role("button", name="ثبت سفارش", exact=True)
+        email.fill("not-an-address")
+        place.click(timeout=5000)
+        # The refusal puts the cursor in the wrong field, and the button is still there.
+        expect(email).to_be_focused()
+        expect(email).to_have_attribute("aria-invalid", "true")
+        expect(page.locator(".cart-cta")).to_have_css(
+            "position", "fixed" if height == 844 else "static"
+        )
+        email.fill("buyer@gmail.com")
+        place.click(timeout=5000)
+        page.wait_for_url("**/account/orders/*/")
