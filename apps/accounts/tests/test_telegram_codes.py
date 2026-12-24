@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from apps.accounts import otp, services, tasks, views
 from apps.accounts.models import User
-from apps.accounts.tests.test_phone_sign_in import send_code
+from apps.accounts.tests.test_phone_sign_in import at
 from apps.core import ratelimit, sms
 from apps.core import telegram as api
 from apps.core.formatting import to_persian_digits
@@ -54,6 +54,11 @@ def sent(monkeypatch):
 
 def ask(client, channel="telegram", **extra):
     return client.post(reverse("login-code"), {"phone": PHONE, "channel": channel, **extra}, **JSON)
+
+
+def own(client):
+    """What this browser's code for the number is kept under."""
+    return services.code_subject(client, PHONE)
 
 
 def deliver(job):
@@ -120,6 +125,63 @@ def test_the_fifth_wrong_code_ends_the_page_alike_for_every_number(client, queue
         # The right code, too late, is not called wrong; it is past use.
         assert client.post(url, {"code": real}, **JSON).json()["error"] == views.CODE_SPENT
         assert "_auth_user_id" not in client.session
+
+
+def type_code(client, code):
+    return client.post(reverse("login-code-verify"), {"code": code}, **JSON)
+
+
+@pytest.mark.parametrize("guesses", [otp.MAX_ATTEMPTS, 10])
+@pytest.mark.parametrize("first", ["customer", "other"])
+def test_another_browsers_wrong_codes_leave_the_customers_code_alone(
+    client, linked, queued, guesses, first
+):
+    """One number's tries were counted together, whoever made them."""
+    other = Client(REMOTE_ADDR="10.0.0.9")
+    if first == "customer":
+        ask(client, "sms")
+    ask(other)
+    code = code_from(sms.outbox) if first == "customer" else "000000"
+    for _ in range(guesses):
+        type_code(other, f"{(int(code) + 1) % 10**6:06d}")
+    if first == "other":
+        ask(client, "sms")
+
+    answer = type_code(client, code_from(sms.outbox))
+
+    assert answer.status_code == 200 and client.session["_auth_user_id"] == str(linked.pk)
+
+
+def test_a_code_opens_only_the_browser_that_asked_for_it(client, linked, queued, sent):
+    ask(client, "sms")
+    code = code_from(sms.outbox)
+    other = Client(REMOTE_ADDR="10.0.0.9")
+    ask(other)
+
+    assert type_code(other, code).json()["error"] == views.WRONG_CODE
+    assert "_auth_user_id" not in other.session
+
+    deliver(queued[0])
+    assert type_code(other, code_from(sent)).json()["ok"]
+    assert type_code(client, code).json()["ok"], "another browser's request ended this code"
+
+
+def test_more_browsers_give_no_more_guesses_at_a_number(linked, queued, sent, monkeypatch):
+    """Each code takes five guesses, and the number's own limits bound the codes."""
+    compared = []
+    monkeypatch.setattr(otp, "constant_time_compare", lambda *pair: compared.append(1))
+    with time_machine.travel("2026-11-14 09:00:00", tick=False) as clock:
+        for number in range(29):
+            browser = Client(REMOTE_ADDR=f"10.0.1.{number}")
+            for channel in ("telegram", "sms"):
+                if ask(browser, channel).status_code == 200:
+                    if channel == "telegram":
+                        deliver(queued[-1])
+                for _ in range(otp.MAX_ATTEMPTS + 1):
+                    type_code(browser, "000000")
+            clock.shift(2 * 60)
+    assert len(sent) == len(sms.outbox) == 5
+    assert 0 < len(compared) <= 10 * otp.MAX_ATTEMPTS
 
 
 def test_sign_in_page_says_the_number_also_makes_the_account(client):
@@ -255,22 +317,22 @@ def test_worker_sends_a_copyable_code_and_stores_only_the_hash(client, linked, q
     assert "این کد را به کسی ندهید." in sent[0][1]
     assert "<tg-time " in sent[0][1]
     assert sent[0][2]["buttons"][0][0]["copy_text"] == {"text": code}
-    issuance = cache.get(otp._key(PHONE))
-    record = cache.get(otp._record_key(PHONE, issuance))
+    issuance = cache.get(otp._key(own(client)))
+    record = cache.get(otp._record_key(own(client), issuance))
     assert record["digest"] == otp._digest(code) and "code" not in record
-    assert len(queued[0]) == 4 and len(queued[0][1]) >= 22
+    assert len(queued[0]) == 5 and len(queued[0][1]) >= 22
 
 
 def test_queueing_alone_and_a_failed_send_preserve_the_live_sms(
     client, linked, queued, monkeypatch
 ):
-    issued = send_code(PHONE)
+    ask(client, "sms")
     ask(client)
     monkeypatch.setattr(
         api, "send_message", lambda *a, **kw: (_ for _ in ()).throw(api.TelegramError(403))
     )
     deliver(queued[0])
-    assert otp.verify(PHONE, issued.code)
+    assert otp.verify(own(client), code_from(sms.outbox))
 
 
 def test_an_sms_replacement_cancels_an_older_job(client, linked, queued, sent):
@@ -278,7 +340,7 @@ def test_an_sms_replacement_cancels_an_older_job(client, linked, queued, sent):
     client.post(reverse("login-code-resend"), {"channel": "sms"}, **JSON)
     deliver(queued[0])
     assert not sent
-    assert otp.verify(PHONE, code_from(sms.outbox))
+    assert otp.verify(own(client), code_from(sms.outbox))
 
 
 def test_sms_accepted_during_telegram_send_cannot_be_overwritten(
@@ -294,8 +356,8 @@ def test_sms_accepted_during_telegram_send_cannot_be_overwritten(
 
     monkeypatch.setattr(api, "send_message", delayed)
     deliver(queued[0])
-    assert otp.verify(PHONE, code_from(sms.outbox))
-    assert not otp.verify(PHONE, code_from(sent))
+    assert otp.verify(own(client), code_from(sms.outbox))
+    assert not otp.verify(own(client), code_from(sent))
 
 
 @pytest.mark.parametrize("when", ["before", "during", "after"])
@@ -321,7 +383,7 @@ def test_changing_the_link_invalidates_the_request_and_the_code(
     if when == "before":
         assert not sent
     elif when == "during":
-        assert cache.get(otp._key(PHONE)) is None
+        assert cache.get(otp._key(own(client))) is None
     else:
         change()
         response = client.post(reverse("login-code-verify"), {"code": code_from(sent)}, **JSON)
@@ -349,7 +411,7 @@ def test_queue_failure_preserves_the_live_code_and_session(client, linked, queue
     monkeypatch.setattr(tasks, "send_telegram_code", fail)
     assert ask(client).status_code == 503
     assert client.session["accounts.pending_expires_at"] == expiry
-    assert otp.verify(PHONE, code_from(sms.outbox))
+    assert otp.verify(own(client), code_from(sms.outbox))
 
 
 def test_successful_sign_in_only_queues_message_deletion(
@@ -451,7 +513,7 @@ def test_a_transport_failure_is_private_and_does_not_activate_a_code(
     response = ask(client)
     deliver(queued[0])
     assert response.status_code == 200 and response.json()["ok"]
-    assert cache.get(otp._key(PHONE)) is None
+    assert cache.get(otp._key(own(client))) is None
     assert PHONE not in caplog.text and not sms.outbox
 
 
@@ -509,7 +571,7 @@ def test_sms_transport_does_not_hold_the_account_lock(rf, linked, monkeypatch):
         assert results == [True], "SMS transport held the account row lock"
 
     monkeypatch.setattr(sms, "send_code", send)
-    services.request_login_code(rf.post("/"), PHONE)
+    services.request_login_code(at(rf), PHONE)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -531,7 +593,7 @@ def test_real_tasks_generate_only_in_the_worker_and_delete_after_login(
     monkeypatch.setattr(otp, "_new_code", generate)
     assert ask(client).json()["ok"] and not generated
     job = HUEY.dequeue()
-    assert len(job.args) == 4 and job.args[0] == PHONE and len(job.args[1]) >= 22
+    assert len(job.args) == 5 and job.args[0] == PHONE and len(job.args[1]) >= 22
     HUEY.execute(job)
     assert generated == [True] and len(sent) == 1
     response = client.post(reverse("login-code-verify"), {"code": code_from(sent)}, **JSON)

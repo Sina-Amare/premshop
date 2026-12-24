@@ -148,8 +148,9 @@ def test_resend_replaces_the_code_and_restarts_the_clock(waiting, user):
     assert len(sms.outbox) == 2
     second_code = code_from(sms.outbox[1])
 
-    assert not otp.verify(user.phone, first_code), "the old code must be dead"
-    assert otp.verify(user.phone, second_code), "the new one must work"
+    subject = services.code_subject(waiting, user.phone)
+    assert not otp.verify(subject, first_code), "the old code must be dead"
+    assert otp.verify(subject, second_code), "the new one must work"
 
 
 def test_resend_is_rate_limited_like_a_first_request(waiting):
@@ -201,7 +202,7 @@ def test_a_plain_resend_comes_back_to_the_page_with_a_new_code(waiting, user):
     assert len(sms.outbox) == 2
     body = waiting.get(response["Location"]).content.decode()
     assert ">کد جدید را برایتان پیامک کردیم.</span>" in body
-    assert otp.verify(user.phone, code_from(sms.outbox[1]))
+    assert otp.verify(services.code_subject(waiting, user.phone), code_from(sms.outbox[1]))
 
 
 def test_a_refused_plain_resend_says_why_and_sends_nothing(waiting):
@@ -256,7 +257,7 @@ def test_checkout_resume_uses_session_even_if_the_cached_code_disappeared(client
     fields = {"phone": user.phone, "next": reverse("checkout")}
     with time_machine.travel("2026-11-29 09:00:00", tick=False) as clock:
         client.post(start, fields, **JSON)
-        cache.delete(otp._key(user.phone))
+        cache.delete(otp._key(services.code_subject(client, user.phone)))
         clock.shift(121)
         response = client.post(start, fields, **JSON)
         assert response.json() == {

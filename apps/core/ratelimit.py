@@ -51,6 +51,8 @@ TELEGRAM_CODES_PER_IP = Limit("tgcode:ip", times=10, seconds=60 * 60)
 LOGIN_ATTEMPTS_PER_PHONE = Limit("login:phone", times=10, seconds=15 * 60)
 # The code form's own budget: no code opens a staff account, so sharing the panel's let
 # anyone who knows the operator's number keep the panel's sign-in shut from the shop.
+# Counted for a number in one browser (services.code_subject). Across browsers each code sent
+# takes otp.MAX_ATTEMPTS guesses, and the limits above bound the codes sent to a number.
 CODE_ATTEMPTS_PER_PHONE = Limit("login:code:phone", times=10, seconds=15 * 60)
 LOGIN_ATTEMPTS_PER_IP = Limit("login:ip", times=30, seconds=60 * 60)
 # Catalog search: a person searching does not exceed this; a scraper does.

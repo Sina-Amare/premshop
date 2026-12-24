@@ -117,6 +117,16 @@ def signed_in_lately(request: HttpRequest) -> bool:
     return time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
 
 
+# A code works, and counts its wrong tries, only in the browser that asked for it. The sign-in
+# page and the checkout share the session, so a code asked for on one works on the other.
+CODE_BROWSER_KEY = "accounts.code_browser"
+
+
+def code_subject(request: HttpRequest, phone: str) -> str:
+    """What a sign-in code is kept under: the number, and this browser's own mark."""
+    return f"{phone}:{request.session.setdefault(CODE_BROWSER_KEY, secrets.token_hex(16))}"
+
+
 def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
     """Count a password attempt; the message to show when a budget is spent.
 
@@ -172,7 +182,7 @@ def _code_request_budget(request: HttpRequest, phone: str) -> None:
             raise RateLimited(message)
 
 
-def _send_code(phone: str) -> otp.Issued:
+def _send_code(request: HttpRequest, phone: str) -> otp.Issued:
     """Text a code, or raise CodeNotSent. Logged by SMS.ir's statuses, never by the
     number or the code.
 
@@ -195,8 +205,9 @@ def _send_code(phone: str) -> otp.Issued:
         late = True
     with transaction.atomic():
         User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-        issued = otp._store(phone, code)
-        cache.delete(telegram_codes.pending_key(phone))
+        subject = code_subject(request, phone)
+        issued = otp._store(subject, code)
+        cache.delete(telegram_codes.pending_key(subject))
     return replace(issued, late=late)
 
 
@@ -245,7 +256,7 @@ def request_login_code(request: HttpRequest, phone: str, *, channel: str = "sms"
     _code_request_budget(request, phone)
 
     try:
-        issued = _send_code(phone)
+        issued = _send_code(request, phone)
     except CodeNotSent:
         ip = ratelimit.client_ip(request)
         if ratelimit.hit(ratelimit.OTP_RETURNS_PER_IP, ip):
@@ -276,13 +287,15 @@ def _request_telegram_code(request: HttpRequest, phone: str) -> CodeRequest:
             raise RateLimited(message)
     request_id = secrets.token_urlsafe(16)
     expires_at = int(time.time()) + otp.CODE_TTL_SECONDS
-    key = telegram_codes.pending_key(phone)
+    subject = code_subject(request, phone)
+    key = telegram_codes.pending_key(subject)
     with transaction.atomic():
         user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
         previous = cache.get(key)
         cache.set(key, request_id, timeout=otp.CODE_TTL_SECONDS)
         try:
-            send_telegram_code(phone, request_id, expires_at, telegram_codes.link_generation(user))
+            generation = telegram_codes.link_generation(user)
+            send_telegram_code(phone, request_id, expires_at, generation, subject)
         except Exception as error:  # noqa: BLE001 - queue details can contain credentials
             if previous:
                 cache.set(key, previous, timeout=otp.CODE_TTL_SECONDS)
@@ -302,15 +315,16 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
     """
     phone = normalize_mobile_phone(phone)
     ip = ratelimit.client_ip(request)
+    subject = code_subject(request, phone)
 
-    if not ratelimit.hit(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone):
+    if not ratelimit.hit(ratelimit.CODE_ATTEMPTS_PER_PHONE, subject):
         raise RateLimited(TOO_MANY_ATTEMPTS)
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ip):
         raise RateLimited(TOO_MANY_FROM_NETWORK)
 
     with login_session(request):
         user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-        record = otp.consume(phone, code, telegram_link=telegram_codes.link_generation(user))
+        record = otp.consume(subject, code, telegram_link=telegram_codes.link_generation(user))
         if record is None:
             return None
         if user is None:
@@ -319,11 +333,11 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
             return None
         django_login(request, user, backend=CODE_SIGN_IN)
         user.mark_verified()
-        cache.delete(telegram_codes.pending_key(phone))
+        cache.delete(telegram_codes.pending_key(subject))
         if message := record.get("telegram_message"):
             transaction.on_commit(partial(_queue_code_deletion, *message))
 
-    ratelimit.reset(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone)
+    ratelimit.reset(ratelimit.CODE_ATTEMPTS_PER_PHONE, subject)
     return user
 
 

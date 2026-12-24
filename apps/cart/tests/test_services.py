@@ -301,13 +301,13 @@ def test_login_waits_for_guest_write_then_merges_the_fresh_session(plan, buyer):
     from django.db import connection
 
     from apps.accounts import otp
-    from apps.accounts.services import complete_code_login
+    from apps.accounts.services import code_subject, complete_code_login
 
-    code = otp.issue(buyer.phone).code
     session = SessionStore()
     session.save()
     key = session.session_key
     login_request = request_for(session=SessionStore(session_key=key))
+    code = otp.issue(code_subject(login_request, buyer.phone)).code
     assert login_request.session.get(GUEST_CART_ID) is None
     written, release = Event(), Event()
     pids = Queue()

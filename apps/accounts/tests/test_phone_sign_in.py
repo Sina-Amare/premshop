@@ -11,6 +11,7 @@ import re
 import pytest
 import time_machine
 from django.conf import settings
+from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.test import Client
 from django.urls import reverse
@@ -45,7 +46,10 @@ def ask(client, phone: str = PHONE, **extra):
 
 
 def at(rf, ip: str = "127.0.0.1"):
-    return rf.post("/", REMOTE_ADDR=ip)
+    """A request from a browser never seen before."""
+    request = rf.post("/", REMOTE_ADDR=ip)
+    request.session = SessionStore()
+    return request
 
 
 # --- Signing in ----------------------------------------------------------------

@@ -23,9 +23,13 @@ STUCK_SECONDS = 180
 
 @db_task()
 def send_telegram_code(
-    phone: str, request_id: str, expires_at: int, generation: otp.TelegramLink | None
+    phone: str,
+    request_id: str,
+    expires_at: int,
+    generation: otp.TelegramLink | None,
+    subject: str,
 ) -> None:
-    telegram_codes.deliver_code(phone, request_id, expires_at, generation)
+    telegram_codes.deliver_code(phone, request_id, expires_at, generation, subject)
 
 
 @db_task()
