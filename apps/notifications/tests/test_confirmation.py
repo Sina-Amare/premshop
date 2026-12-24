@@ -248,6 +248,21 @@ def test_a_mail_server_out_of_reach_ends_the_run_and_costs_the_others_no_attempt
     assert len(mail.outbox) == 3
 
 
+def test_an_answer_that_is_not_smtp_counts_as_a_try(plan, monkeypatch):
+    # A proxy or a filter page on the mail server's address: smtplib gives it the code -1.
+    another_order(plan, 1)
+    services.discover_confirmations()
+
+    def not_smtp(self):
+        raise SMTPConnectError(-1, b"HTTP/1.1 400 Bad Request")
+
+    monkeypatch.setattr(EmailBackend, "open", not_smtp)
+    assert services.send_due_notifications() == 0
+    row = Notification.objects.get()
+    assert (row.status, row.attempts, row.smtp_code) == ("pending", 1, None)
+    assert row.last_error_class == "SMTPConnectError"
+
+
 @pytest.mark.parametrize("missing_baseline", [False, True])
 def test_quota_stops_tick_and_shared_cooldown_covers_arrivals_and_retries(
     plan, settings, missing_baseline

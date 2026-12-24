@@ -252,10 +252,15 @@ def reserve(name: str, recipients: list[str]) -> list[int]:
     return ids
 
 
+def reply_code(error: Exception | None) -> int | None:
+    """The server's own code. An answer that is not SMTP has none, or -1 from smtplib."""
+    code = getattr(error, "smtp_code", None)
+    return code if isinstance(code, int) and 100 <= code <= 599 else None
+
+
 def finish(ids: list[int], status: str, error: Exception | None = None) -> None:
     if not ids:
         return
-    code = getattr(error, "smtp_code", None)
     with _cursor() as cursor:
         cursor.execute(
             "UPDATE core_mailattempt SET status = %s, completed_at = %s, "
@@ -264,7 +269,7 @@ def finish(ids: list[int], status: str, error: Exception | None = None) -> None:
                 status,
                 timezone.now(),
                 type(error).__name__[:64] if error else "",
-                code if isinstance(code, int) and 100 <= code <= 599 else None,
+                reply_code(error),
                 ids,
             ],
         )

@@ -4,7 +4,6 @@ from smtplib import (
     SMTPConnectError,
     SMTPException,
     SMTPRecipientsRefused,
-    SMTPResponseException,
     SMTPServerDisconnected,
 )
 from typing import Any
@@ -606,9 +605,7 @@ def send_due_notifications() -> int:
             except Exception as error:  # noqa: BLE001 - keep only the class and numeric SMTP status
                 out_of_reach = _out_of_reach(error)
                 row.last_error_class = type(error).__name__
-                row.smtp_code = (
-                    error.smtp_code if isinstance(error, SMTPResponseException) else None
-                )
+                row.smtp_code = email_log.reply_code(error)
                 row.attempts += 1
                 row.last_attempt_at = timezone.now()
                 # Only a refused recipient is about this message; login, sender, DATA
