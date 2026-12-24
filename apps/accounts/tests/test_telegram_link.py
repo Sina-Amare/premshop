@@ -638,10 +638,8 @@ def test_each_poll_queues_the_next_once_its_lock_is_free(polls, monkeypatch):
     assert held == [False]
 
 
-def test_a_failed_poll_leaves_the_retry_to_the_minute_run(settings, monkeypatch):
+def test_a_failed_poll_leaves_the_retry_to_the_minute_run(bot, monkeypatch):
     # An outage must not turn the chain into a loop that fails as fast as it can.
-    settings.TELEGRAM_BOT_TOKEN = TOKEN
-
     def down(offset, timeout):
         raise telegram_api.TelegramError(None)
 
