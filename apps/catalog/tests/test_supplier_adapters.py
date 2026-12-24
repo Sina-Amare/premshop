@@ -2594,3 +2594,34 @@ class TestEnhancedPaginatedAndParentDetailAdapters:
         assert item.price_amount == "8.36"
         assert item.secondary_price_currency == expected_secondary
         assert item.secondary_price_amount == "209000"
+
+    def test_flat_catalog_reads_a_price_and_a_balance_written_per_currency(self) -> None:
+        """Some lists put the map under `price` and `balance` themselves, with no `amount`."""
+        product = {
+            "id": "sample-1",
+            "name": "Sample key",
+            "delivery": "code",
+            "warranty": "Full warranty",
+            "stock": 396,
+            "price": {"IDR": 10100, "USD": 0.55},
+            "tiers": [{"min": 1, "price": {"IDR": 10100, "USD": 0.55}}],
+        }
+        sold_out = {**product, "id": "sample-2", "stock": 0, "price": {"IDR": 18000, "USD": 1}}
+        conn = _conn(adapter="flat_catalog_v1", balance_url="https://supplier.example.test/balance")
+
+        def fetcher(*, url: str, **_kwargs: Any) -> UpstreamResponse:
+            wallet = {"ok": True, "balance": {"IDR": 90900, "USD": 4.95}}
+            catalog = {"ok": True, "products": [product, sold_out]}
+            answer = wallet if url == conn.balance_url else catalog
+            return UpstreamResponse(status=200, body=json.dumps(answer).encode())
+
+        adapter, deadline = get_adapter("flat_catalog_v1"), time.monotonic() + 30.0
+        result = adapter.fetch_catalog(conn, fetcher=fetcher, deadline=deadline)
+        first, second = result.items
+        assert (first.price_amount, first.price_currency) == ("0.55", "USD")
+        assert (first.secondary_price_amount, first.secondary_price_currency) == ("10100", "IDR")
+        assert (first.product_type, first.available) == ("code", 396)
+        assert (second.price_amount, second.stock_status) == ("1", "out_of_stock")
+        balance = adapter.fetch_balance(conn, fetcher=fetcher, deadline=deadline)
+        assert balance is not None
+        assert (balance.amount, balance.currency) == (Decimal("4.95"), "USD")

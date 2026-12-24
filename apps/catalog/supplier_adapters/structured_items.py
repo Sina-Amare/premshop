@@ -240,6 +240,9 @@ def _resolve_prices(
 
     # 1. Nested `prices` currency map (e.g. {"usd": 0.84, "vnd": 21800} or {"vnd": 9500}).
     raw_prices = raw.get("prices")
+    # Some lists write the same map under `price`, which elsewhere is {"amount", "currency"}.
+    if not raw_prices and isinstance(raw.get("price"), dict) and "amount" not in raw["price"]:
+        raw_prices = raw["price"]
     if isinstance(raw_prices, dict) and raw_prices:
         norm_map: dict[str, str] = {}
         for cur_key, amount_val in raw_prices.items():
@@ -725,6 +728,10 @@ def parse_structured_balance(
         )
     ):
         node = envelope["data"]
+
+    # A wallet written per currency, e.g. {"balance": {"IDR": 90900, "USD": 4.95}}.
+    if isinstance(node.get("balance"), dict):
+        node = {str(currency).lower(): amount for currency, amount in node["balance"].items()}
 
     fallback_cur = clean_currency(default_currency or "USD")
     node_cur = (
