@@ -8,6 +8,7 @@ an operator: a staff account's session found on its side is ended there.
 from __future__ import annotations
 
 import re
+from urllib.parse import urlencode
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -202,3 +203,21 @@ def test_a_shop_route_under_the_panels_address_stays_on_the_shops_side(rf):
     """Routing decides, not the address: a shop page never runs with the panel's session."""
     assert not on_panel(rf.get("/admin/shadow/"))
     assert on_panel(rf.get("/admin/"))
+
+
+def test_a_panel_form_sent_after_the_sign_in_ended_leads_back_to_its_page(client, operator):
+    """Most of the panel's buttons post to an address with no page of its own."""
+    page = reverse("admin:orders_order_changelist") + "?q=1043"
+    button = reverse("admin:orders_order_support_lookup")
+
+    response = client.post(button, headers={"referer": f"http://testserver{page}"})
+
+    login = f"{reverse('admin:login')}?{urlencode({'next': page}, safe='/')}"
+    assert response.status_code == 302 and response["Location"] == login
+    assert "درخواستتان ثبت نشد." in client.get(login).content.decode()
+    signed_in = client.post(login, {"username": STAFF, "password": PASSWORD, "next": page})
+    assert signed_in["Location"] == page
+
+    client.post(reverse("admin:logout"))
+    foreign = client.post(button, headers={"referer": "https://elsewhere.test/admin/"})
+    assert foreign["Location"] == reverse("admin:login")

@@ -449,6 +449,8 @@ MIDDLEWARE = [
     # Django's, with no staff account ever signed in on the shop's side.
     "apps.core.middleware.AuthenticationPerSide",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # After messages: it leaves one for the sign-in page.
+    "apps.core.middleware.SignInBackToTheForm",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

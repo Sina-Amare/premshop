@@ -7,12 +7,15 @@ import time
 from collections.abc import Callable
 from functools import cache
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import get_user
 from django.contrib.auth.middleware import AuthenticationMiddleware
 from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.views import redirect_to_login
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.exceptions import SessionInterrupted
 from django.contrib.sessions.middleware import SessionMiddleware
@@ -21,7 +24,8 @@ from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control, patch_vary_headers
 from django.utils.functional import SimpleLazyObject
-from django.utils.http import http_date
+from django.utils.http import http_date, url_has_allowed_host_and_scheme
+from django.utils.translation import gettext
 from redis.exceptions import RedisError
 
 from apps.core import support
@@ -296,3 +300,31 @@ class AuthenticationPerSide(AuthenticationMiddleware):
 
         request.user = cast(Any, SimpleLazyObject(shop_user))
         request.auser = sync_to_async(shop_user)
+
+
+class SignInBackToTheForm:
+    """A form sent after the sign-in ended is not filed. Most of these addresses answer only a
+    POST, so signing in leads back to the page the form stood on, not to a blank one. The
+    sign-in pages check `next` again themselves."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        if request.method != "POST" or response.status_code != 302:
+            return response
+        login = reverse("admin:login") if on_panel(request) else settings.LOGIN_URL
+        if response["Location"] != redirect_to_login(request.get_full_path(), login).url:
+            return response
+        messages.info(
+            request, gettext("درخواستتان ثبت نشد. وارد حساب کاربری شوید و دوباره امتحان کنید.")
+        )
+        referer = request.headers.get("Referer", "")
+        if url_has_allowed_host_and_scheme(
+            referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            page = urlsplit(referer)._replace(scheme="", netloc="", fragment="").geturl()
+            login = redirect_to_login(page, login).url
+        response["Location"] = login
+        return response

@@ -9406,3 +9406,6 @@ msgstr "With “Required”, the customer is asked for details after payment, an
 
 msgid "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
 msgstr "Markdown: ### headings, lists, **bold**, links and tables. In Benefits and Features, each heading becomes a card."
+
+msgid "درخواستتان ثبت نشد. وارد حساب کاربری شوید و دوباره امتحان کنید."
+msgstr "Your request was not saved. Sign in and try again."
