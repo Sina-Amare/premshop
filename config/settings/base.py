@@ -448,6 +448,8 @@ MIDDLEWARE = [
     # the admin's language switch writes the choice and nothing reads it.
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Around Django's check: the panel's forms have a token of their own (ADR-0033).
+    "apps.core.middleware.CsrfCookiePerSide",
     "django.middleware.csrf.CsrfViewMiddleware",
     # Django's, with no staff account ever signed in on the shop's side.
     "apps.core.middleware.AuthenticationPerSide",
@@ -740,10 +742,11 @@ UNFOLD = {
     # Matches --radius-sm on the storefront, so the two do not look like two
     # products. Unfold's default is rounder than anything this project draws.
     "BORDER_RADIUS": "6px",
-    # The switch the owner asked for. It needs LocaleMiddleware and the
-    # set_language URL, both wired above and in config/urls.py — with
-    # SHOW_LANGUAGES on and either missing, every admin page raises.
+    # The switch the owner asked for. It needs LocaleMiddleware, wired above, and
+    # a set_language URL. That one is the panel's own (config/urls.py), since the
+    # switch is a form of the panel and carries its token.
     "SHOW_LANGUAGES": True,
+    "LANGUAGES": {"action": reverse_lazy("admin:set_language")},
     # No LANGUAGE_FLAGS: a flag is a country, not a language, and the menu
     # already names each one in its own script. The repository also bans
     # emoji outright, and the lint caught these.

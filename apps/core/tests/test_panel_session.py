@@ -18,12 +18,20 @@ from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_K
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.models import Session
 from django.http import HttpRequest, HttpResponse
+from django.test import Client
 from django.urls import path, reverse
 
 from apps.accounts.models import User
+from apps.catalog.models import Category
 from apps.core import sms
 from apps.core.admin_site import PASSWORD_BACKEND
-from apps.core.middleware import PANEL_COOKIE, AuthenticationPerSide, SessionPerSide, on_panel
+from apps.core.middleware import (
+    PANEL_COOKIE,
+    PANEL_CSRF_COOKIE,
+    AuthenticationPerSide,
+    SessionPerSide,
+    on_panel,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -78,13 +86,34 @@ def panel_session(client) -> SessionStore:
 
 def browser_cookies(client, url: str) -> list[dict[str, str]]:
     """A test client's cookies for a Playwright context, as the server sets them: the
-    panel's session for the panel's address alone, every other for the whole site."""
-    panel = reverse("admin:index")
+    panel's own two for the panel's address alone, every other for the whole site."""
+    panel = {PANEL_COOKIE: reverse("admin:index"), PANEL_CSRF_COOKIE: reverse("admin:index")}
     return [
-        {"name": name, "value": morsel.value, "url": url + (panel if name == PANEL_COOKIE else "/")}
+        {"name": name, "value": morsel.value, "url": url + panel.get(name, "/")}
         for name, morsel in client.cookies.items()
         if morsel.value
     ]
+
+
+def form_token(response) -> dict[str, str]:
+    """What a page's forms send back, as a browser that has the page open would."""
+    found = re.search(r'name="csrfmiddlewaretoken" value="(\w+)"', response.content.decode())
+    assert found, "no form on the page"
+    return {"csrfmiddlewaretoken": found.group(1)}
+
+
+@pytest.fixture
+def strict() -> Client:
+    return Client(enforce_csrf_checks=True)
+
+
+def strict_shop_sign_in(client: Client) -> None:
+    phone = {"phone": CUSTOMER} | form_token(client.get(reverse("login-code")))
+    assert client.post(reverse("login-code"), phone).status_code == 302
+    found = re.search(r"\b\d{6}\b", sms.outbox[-1][1])
+    assert found, "no code in the sign-in message"
+    code = {"code": found.group(0)} | form_token(client.get(reverse("login-code-verify")))
+    assert client.post(reverse("login-code-verify"), code).status_code == 302
 
 
 def signed_in_on_the_shop(client) -> bool:
@@ -132,6 +161,72 @@ def test_signing_out_of_the_shop_leaves_the_panel_open(client, operator):
 
     assert not signed_in_on_the_shop(client)
     assert client.get(reverse("admin:index")).status_code == 200
+
+
+def test_a_sign_in_on_the_shop_leaves_an_open_panel_form_good(strict, operator):
+    from apps.catalog.tests.test_admin import form_of  # it imports this module
+
+    strict.force_login(operator)
+    url = reverse("admin:catalog_category_add")
+    typed = form_of(strict, url, "category_form") | {"name": "آموزش", "slug": "learn"}
+
+    strict_shop_sign_in(strict)
+
+    assert strict.post(url, typed).status_code == 302
+    assert Category.objects.filter(slug="learn").exists()
+    assert signed_in_on_the_shop(strict)
+
+
+def test_a_sign_in_at_the_panel_leaves_an_open_shop_form_good(strict, operator):
+    page = strict.get(reverse("login-code"))
+    credentials = {"username": STAFF, "password": PASSWORD}
+    login = reverse("admin:login")
+
+    assert strict.post(login, credentials | form_token(strict.get(login))).status_code == 302
+
+    asked = strict.post(reverse("login-code"), {"phone": CUSTOMER} | form_token(page))
+    assert asked.status_code == 302
+
+
+def test_the_panels_token_has_a_cookie_for_the_panel_alone(client, operator, settings):
+    settings.CSRF_COOKIE_SECURE = settings.CSRF_COOKIE_HTTPONLY = True
+    client.cookies[settings.CSRF_COOKIE_NAME] = "s" * 32
+
+    for response in (client.get(reverse("admin:login")), panel_sign_in(client)):
+        assert set(response.cookies) - {PANEL_COOKIE} == {PANEL_CSRF_COOKIE}
+        cookie = response.cookies[PANEL_CSRF_COOKIE]
+        assert cookie["path"] == reverse("admin:index")
+        assert cookie["secure"] and cookie["httponly"]
+        assert cookie["samesite"] == settings.CSRF_COOKIE_SAMESITE
+        assert cookie["max-age"] == settings.CSRF_COOKIE_AGE
+    shop = client.get(reverse("login-code"))
+    assert shop.cookies[settings.CSRF_COOKIE_NAME]["path"] == "/"
+    assert PANEL_CSRF_COOKIE not in shop.cookies
+
+
+def test_the_panel_takes_no_token_from_the_shop(strict, operator):
+    strict.force_login(operator)
+    shop = form_token(strict.get(reverse("login-code")))
+
+    assert strict.post(reverse("admin:logout"), shop).status_code == 403
+    strict.get(reverse("admin:index"))
+    assert strict.post(reverse("admin:logout"), shop).status_code == 403
+
+
+def test_the_panels_language_and_sign_out_go_with_the_panels_token(strict, operator):
+    strict.force_login(operator)
+    home = strict.get(reverse("admin:index"))
+    language = reverse("admin:set_language")
+    assert f'action="{language}"' in home.content.decode()
+
+    chosen = {"language": "en", "next": reverse("admin:index")}
+    assert strict.post(language, chosen).status_code == 403
+    changed = strict.post(language, chosen | form_token(home), follow=True)
+    assert changed.redirect_chain == [(reverse("admin:index"), 302)]
+    assert '<html lang="en"' in changed.content.decode()
+
+    assert strict.post(reverse("admin:logout"), form_token(home)).status_code == 302
+    assert strict.get(reverse("admin:index")).status_code == 302
 
 
 def test_the_panel_takes_no_session_from_the_shops_cookie(client, operator):

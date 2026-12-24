@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Plan, PlanWatchState
 from apps.core.formatting import panel_toman, to_persian_digits
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders.models import DiscountCode, Order
 from apps.orders.services import (
     OrderLine,
@@ -58,7 +59,7 @@ def test_form_get_does_not_write_and_csrf_is_required(order, operator):
     assert not Payment.objects.exists()
     data = {"amount": "200000", "bank_ref": "private-bank-reference"}
     assert client.post(url(order), data).status_code == 403
-    data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+    data["csrfmiddlewaretoken"] = client.cookies[PANEL_CSRF_COOKIE].value
     assert client.post(url(order), data).status_code == 302
     assert Payment.objects.get().bank_ref == "private-bank-reference"
 

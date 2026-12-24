@@ -23,6 +23,7 @@ from django.templatetags.static import static as static_url
 from django.urls import include, path
 from django.utils._os import safe_join
 from django.utils.http import http_date
+from django.views.i18n import set_language
 from django.views.static import serve as static_serve
 from django.views.static import was_modified_since
 
@@ -50,6 +51,7 @@ def favicon(request: HttpRequest) -> HttpResponse:
 
 # In the panel's own namespace, which is what makes a page the panel's (on_panel).
 guide = path("guide/", admin.site.admin_view(panel_guide_view), name="guide")
+language = path("language/", set_language, name="set_language")
 panel_pages, panel_app, panel_name = admin.site.urls
 
 urlpatterns = [
@@ -58,10 +60,6 @@ urlpatterns = [
     path("favicon.ico", favicon),
     path("", include("apps.catalog.urls")),
     path("", include("apps.cms.urls")),
-    # set_language, which the operator panel's language switch posts to. Unfold
-    # reverses this name on every sidebar render, so without it the whole admin
-    # raises NoReverseMatch the moment SHOW_LANGUAGES is on.
-    path("i18n/", include("django.conf.urls.i18n")),
     # The design system rendered, for review. Not linked from the shop.
     path("styleguide/", debug_only(core_views.styleguide), name="styleguide"),
     path("healthz", core_views.healthz, name="healthz"),
@@ -72,7 +70,7 @@ urlpatterns = [
     path("cart/", include("apps.cart.urls")),
     path("", include("apps.payments.urls")),
     path("", include("apps.orders.urls")),
-    path(settings.ADMIN_PATH, ([guide, *panel_pages], panel_app, panel_name)),
+    path(settings.ADMIN_PATH, ([guide, language, *panel_pages], panel_app, panel_name)),
 ]
 
 handler400 = "apps.core.errors.bad_request"

@@ -15,6 +15,7 @@ from django.views.debug import ExceptionReporter
 
 from apps.accounts.models import User
 from apps.core.formatting import format_jalali
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders.clock import TEHRAN
 from apps.orders.models import Order, OrderItemEvent
 from apps.orders.services import OrderLine
@@ -60,12 +61,12 @@ def test_the_form_requires_csrf_and_get_does_not_execute(owed, operator):
     assert OrderItemEvent.objects.count() == before
     data = post_data(refunds[:2])
     assert client.post(url(order), data).status_code == 403
-    data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+    data["csrfmiddlewaretoken"] = client.cookies[PANEL_CSRF_COOKIE].value
     assert client.post(url(order), data).status_code == 302
     assert Refund.objects.filter(status="executed").count() == 2
     assert order.items.filter(status="REFUNDED").count() == 2
     assert (
-        client.put(url(order), HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value).status_code
+        client.put(url(order), HTTP_X_CSRFTOKEN=client.cookies[PANEL_CSRF_COOKIE].value).status_code
         == 405
     )
 

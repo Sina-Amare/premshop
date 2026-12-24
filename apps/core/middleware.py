@@ -1,4 +1,4 @@
-"""Honest pages instead of tracebacks, the panel's language, and its own session."""
+"""Honest pages instead of tracebacks, the panel's language, and its own session and token."""
 
 from __future__ import annotations
 
@@ -208,6 +208,8 @@ class PersianUnlessChosen:
 # script on a shop page could still reach the panel's pages), so the panel moves to an
 # address of its own at deployment (ADR-0033).
 PANEL_COOKIE = "panel_session"
+# The token that the panel's forms send back.
+PANEL_CSRF_COOKIE = "panel_csrftoken"
 
 
 def on_panel(request: HttpRequest) -> bool:
@@ -277,6 +279,35 @@ class SessionPerSide(SessionMiddleware):
                     need_vary_cookie = True
         if need_vary_cookie:
             patch_vary_headers(response, ("Cookie",))
+        return response
+
+
+class CsrfCookiePerSide:
+    """The panel's forms carry a token of their own. A sign-in changes the token of its side,
+    so with one for both a sign-in on the shop refused every form open in the panel, and what
+    was typed in it was lost.
+
+    Django's check, here and in the admin's own decorators, knows one cookie name, the one in
+    the settings. On the panel's requests this stands around it and puts the panel's cookie
+    under that name.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        if not on_panel(request):
+            return self.get_response(request)
+        name = settings.CSRF_COOKIE_NAME
+        request.COOKIES.pop(name, None)
+        if PANEL_CSRF_COOKIE in request.COOKIES:
+            request.COOKIES[name] = request.COOKIES[PANEL_CSRF_COOKIE]
+        response = self.get_response(request)
+        if name in response.cookies:
+            cookie = response.cookies.pop(name)
+            cookie.set(PANEL_CSRF_COOKIE, cookie.value, cookie.coded_value)
+            cookie["path"] = reverse("admin:index")
+            response.cookies[PANEL_CSRF_COOKIE] = cookie
         return response
 
 

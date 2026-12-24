@@ -1414,9 +1414,9 @@ def test_the_paths_arrows_point_the_way_a_persian_reader_moves(client, operator,
 
 @pytest.fixture
 def english(client, operator):
-    client.post(reverse("set_language"), {"language": "en", "next": "/admin/"})
+    client.post(reverse("admin:set_language"), {"language": "en", "next": "/admin/"})
     yield
-    client.post(reverse("set_language"), {"language": "fa", "next": "/admin/"})
+    client.post(reverse("admin:set_language"), {"language": "fa", "next": "/admin/"})
 
 
 def chrome(body: str) -> list[str]:

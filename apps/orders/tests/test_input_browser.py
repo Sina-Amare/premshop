@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.tests.test_input_clock import event_id, purchase
 from apps.orders.tests.test_input_clock import operator as operator
@@ -70,7 +71,7 @@ def test_operator_input_cycle_and_customer_handoff(
             form={
                 "expected_event_id": str(episode),
                 "csrfmiddlewaretoken": next(
-                    c["value"] for c in context.cookies() if c["name"] == "csrftoken"
+                    c["value"] for c in context.cookies() if c["name"] == PANEL_CSRF_COOKIE
                 ),
             },
         )

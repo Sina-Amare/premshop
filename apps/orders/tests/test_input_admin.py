@@ -3,6 +3,7 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders import services
 from apps.orders.tests.test_input_clock import act, event_id, purchase
 from apps.orders.tests.test_input_clock import operator as operator
@@ -47,7 +48,7 @@ def test_admin_input_controls_require_csrf_and_valid_episode(buyer, plan, operat
     client.get(reverse("admin:orders_order_change", args=[item.order_id]))
     data = {"expected_event_id": event_id(item)}
     assert client.post(url(item, "receive"), data).status_code == 403
-    data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+    data["csrfmiddlewaretoken"] = client.cookies[PANEL_CSRF_COOKIE].value
     data["expected_event_id"] = "bad"
     assert client.post(url(item, "receive"), data).status_code == 400
     data["expected_event_id"] = 0

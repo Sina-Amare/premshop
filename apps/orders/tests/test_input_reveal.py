@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Plan
 from apps.core.formatting import to_persian_digits
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.core.tests.test_panel_session import browser_cookies, panel_session
 from apps.orders import models, services
 
@@ -223,7 +224,7 @@ def test_other_methods_cannot_reveal(client, input_order, operator, method):
     assert not models.CredentialAccessLog.objects.exists()
 
 
-def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, settings):
+def test_csrf_and_expired_session_return_to_masked_order(input_order, operator):
     from django.contrib.sessions.models import Session
     from django.test import Client
 
@@ -235,7 +236,7 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
     url = reveal_url(input_order)
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
     client.get(detail)
-    token = client.cookies[settings.CSRF_COOKIE_NAME].value
+    token = client.cookies[PANEL_CSRF_COOKIE].value
     assert client.post(url).status_code == 403
     Session.objects.filter(session_key=panel_session(client).session_key).update(
         expire_date=timezone.now() - timedelta(seconds=1)
@@ -251,7 +252,7 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
         {
             "username": "09127770009",
             "password": "test-only-password-24",
-            "csrfmiddlewaretoken": client.cookies[settings.CSRF_COOKIE_NAME].value,
+            "csrfmiddlewaretoken": client.cookies[PANEL_CSRF_COOKIE].value,
         },
     )
     assert response.status_code == 302 and response.url == detail
