@@ -587,8 +587,13 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
         )
     if expiry is None:
         return item.paid_amount
-    days = (expiry - delivered).days + 1
-    unused = days - (claimed - delivered).days
+    start = delivered
+    bought = item.product_snapshot.get("duration_days")
+    if item.renews_id is not None and bought:
+        # A renewal delivered early begins where the subscription it continues ends.
+        start = max(start, expiry - timedelta(days=bought - 1))
+    days = (expiry - start).days + 1
+    unused = days - max(0, (claimed - start).days)
     # Whole toman, half up, like a percentage discount.
     return (item.paid_amount * unused * 2 + days) // (days * 2)
 

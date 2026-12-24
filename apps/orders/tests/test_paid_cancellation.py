@@ -12,6 +12,7 @@ from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection
 from django.db.migrations.executor import MigrationExecutor
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan, Product
@@ -69,6 +70,28 @@ def paid_order(buyer, operator, lines, code=""):
 def tehran(year, month, day):
     # 01:00 in Tehran is still the previous day in UTC, so a UTC date reads a day early.
     return time_machine.travel(datetime(year, month, day, 1, tzinfo=TEHRAN), tick=False)
+
+
+@pytest.mark.parametrize("day, unused", [(0, 30), (8, 30), (22, 16), (37, 1)])
+def test_a_renewal_delivered_early_counts_only_its_own_days_as_used(
+    buyer, plan, operator, day, unused
+):
+    """The page offers the renewed subscription's end plus the bought days, so the days
+    left on the old one are not days of this purchase."""
+    Product.objects.filter(pk=plan.product_id).update(warranty=Product.Warranty.FULL_PERIOD)
+    Plan.objects.filter(pk=plan.pk).update(duration_days=30)
+    plan.refresh_from_db()
+    _, [old] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
+    _, [item] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
+    OrderItem.objects.filter(pk=item.pk).update(renews=old)
+    deliver(item, operator, expires_at=timezone.localdate() + timedelta(days=37))
+    with time_machine.travel(timezone.now() + timedelta(days=day), tick=False):
+        legacy_claim(item, operator)
+    item.refresh_from_db()
+
+    owed = services.refund_amount(item, "warranty_refund")
+
+    assert owed == (item.paid_amount * unused * 2 + 30) // 60
 
 
 # Each item's share of the discount
