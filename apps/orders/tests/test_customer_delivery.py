@@ -195,9 +195,11 @@ def test_codes_and_proofs_expire_and_five_wrong_guesses_spend_a_code(buyer, plan
     now = timezone.now()
     with time_machine.travel(now, tick=False):
         code = request_code(order, buyer)
-        for _ in range(5):
+        for _ in range(4):
             assert not confirm(order, buyer, "not-a-code")
-        assert not confirm(order, buyer, code)
+        for typed in ("not-a-code", code):
+            with pytest.raises(ValidationError, match="باطل شد"):
+                confirm(order, buyer, typed)
     with time_machine.travel(now + timedelta(seconds=61), tick=False):
         code = request_code(order, buyer)
     with time_machine.travel(now + timedelta(seconds=662), tick=False):
@@ -287,6 +289,30 @@ def test_a_limited_delivery_code_can_only_be_reused_in_the_same_browser_session(
         request_code(order, buyer, session="other-session")
     assert not confirm(order, buyer, code, session="other-session")
     assert confirm(order, buyer, code)
+
+
+def test_five_wrong_delivery_codes_say_that_the_code_is_gone(buyer, plan, operator):
+    order, item = delivered(buyer, plan, operator)
+    code_url, confirm_url, _ = urls(order, item)
+    client = Client()
+    client.force_login(buyer)
+
+    def typed(code):
+        return client.post(confirm_url, {"code": code}, HTTP_ACCEPT="application/json").json()
+
+    client.post(code_url)
+    code = re.search(r"(?<!\d)\d{6}(?!\d)", mail.outbox[-1].body).group()
+    wrong = "000000" if code != "000000" else "111111"
+    assert all("کد اشتباه است" in typed(wrong)["error"] for _ in range(4))
+    gone = "کد بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
+    assert typed(wrong)["error"] == gone
+    assert typed(code)["error"] == gone, "the right code was called wrong"
+
+    again = client.post(code_url).content.decode()
+    assert "همان کد را وارد کنید" not in again, "sent back to a code that no longer works"
+    assert "کد قبلی بعد از ۵ بار اشتباه باطل شد. تا یک دقیقه صبر کنید و کد جدید بگیرید." in again
+    with time_machine.travel(timezone.now() + timedelta(seconds=61), tick=False):
+        assert client.post(code_url).status_code == 302
 
 
 def refusal(order, actor) -> str:

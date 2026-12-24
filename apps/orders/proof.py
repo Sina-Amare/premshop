@@ -33,6 +33,8 @@ CHANGED = "ایمیل یا شماره‌ی این سفارش همین حالا �
 LIMITED = "درخواست کد موقتاً محدود شده است. کمی بعد دوباره امتحان کنید."
 LAPSED = "مهلت دیدن اطلاعات تحویل تمام شد. برای دیدن دوباره، کد جدیدی بگیرید."
 DELIVERY_LIMITED = "همین الان برای این سفارش کد گرفتید. همان کد را وارد کنید."
+USED_UP = "کد بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
+USED_UP_WAIT = "کد قبلی بعد از ۵ بار اشتباه باطل شد. تا یک دقیقه صبر کنید و کد جدید بگیرید."
 # Each delivery-code limit in its own words: the rule and its window, which is also when
 # to try again. Several can be spent at once, so the longer wait is named first and, of
 # two equal waits, this order's own.
@@ -157,7 +159,10 @@ def request_code(
             if channel == "sms":
                 blocked_phone = to
                 _sms_budget(to, email=email)
-            _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITS)
+            said = DELIVERY_LIMITS
+            if otp.used_up(subject):
+                said = said | {"order:60": USED_UP_WAIT}
+            _budget(order, actor, "delivery-code", ip, said)
             # The page offers the code beside a delivery; a posted form can ask for any order.
             if not order.items.filter(
                 status__in=(OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED)
@@ -214,6 +219,8 @@ def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> 
         order, _ = locked_order(order_id, actor)
         subject = _subject(order, session_key)
         if otp.consume(subject, code) is None:
+            if otp.used_up(subject):
+                raise ValidationError(USED_UP)
             return False
         cache.set(f"{subject}:proof", int(time.time()) + TTL, timeout=TTL)
         return is_confirmed(order=order, session_key=session_key)

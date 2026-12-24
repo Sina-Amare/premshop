@@ -146,6 +146,15 @@ def consume(
     return record if matches and cache.delete(record_key) else None
 
 
+def used_up(subject: str) -> bool:
+    """Whether wrong guesses ended this subject's last code before its time."""
+    issuance = cache.get(_key(subject))
+    return (
+        isinstance(issuance, str)
+        and (cache.get(_attempts_key(subject, issuance)) or 0) >= MAX_ATTEMPTS
+    )
+
+
 def _count_attempt(phone: str, issuance: str, ttl: int) -> int:
     """This attempt's number. Two requests at the same instant get two numbers."""
     key = _attempts_key(phone, issuance)
