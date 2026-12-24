@@ -166,3 +166,43 @@ def test_failed_sweep_does_not_claim_success_or_hide_the_backlog(buyer, plan, mo
     HUEY.execute(HUEY.dequeue())
     state.refresh_from_db()
     assert state.last_success_at == success and state.overdue_count == 1
+
+
+def test_an_order_that_cannot_expire_keeps_the_alarm_on_while_the_rest_go(buyer, plan, monkeypatch):
+    """The check goes on past it, but its stock is still held and only the panel can say so."""
+    from apps.accounts.models import User
+    from apps.orders import services, tasks, work
+
+    stuck = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    other = User.objects.create_user("other@example.test")
+    fine = place_order(user=other, lines=[OrderLine(plan, 1)])
+    Order.objects.update(unpaid_expires_at=timezone.now())
+    cancel = services._cancel
+
+    def fail_one(**kwargs):
+        if kwargs["order_id"] == stuck.pk:
+            raise RuntimeError
+        return cancel(**kwargs)
+
+    def sweep():
+        tasks.sweep_unpaid_orders.call_local()
+        return work.expiry_check(timezone.now())
+
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        monkeypatch.setattr(services, "_cancel", fail_one)
+        assert sweep().last_success_at is None
+        assert fine.items.get().status == OrderItem.Status.CANCELLED
+
+        monkeypatch.setattr(services, "_cancel", cancel)
+        success = sweep().last_success_at
+        assert success == timezone.now()
+
+        again = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+        stuck.pk = again.pk
+        Order.objects.filter(pk=again.pk).update(unpaid_expires_at=timezone.now())
+        monkeypatch.setattr(services, "_cancel", fail_one)
+        for _ in range(5):
+            clock.shift(60)
+            state = sweep()
+        assert (state.last_success_at, state.backlog) == (success, 1)
+        assert timezone.now() - success > work.EXPIRY_CHECK_LIMIT
