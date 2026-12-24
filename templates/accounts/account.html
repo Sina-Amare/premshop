@@ -31,6 +31,10 @@
   {% include "accounts/_field.html" with field=profile_form.email %}
   <button type="submit" class="btn btn--primary" data-busy="در حال ذخیره…">ذخیره</button>
 </form>
+<form method="post" action="{% url 'logout' %}" class="acct__form acct__form--spaced">
+  {% csrf_token %}
+  <button type="submit" name="everywhere" value="1" class="btn btn--secondary">خروج از همه‌ی دستگاه‌ها</button>
+</form>
 </section>
 <div class="acct-panels">
 

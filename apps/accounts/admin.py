@@ -22,7 +22,7 @@ from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
 
-from apps.accounts import services
+from apps.accounts import services, telegram
 from apps.accounts.models import User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.catalog.admin_form import CalmFormMixin
@@ -114,9 +114,9 @@ class UserForm(KeepsNewerValues):
                 )
                 if self.instance.has_usable_password()
                 else _(
-                    "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود و "
-                    "باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، دیگر نمی‌تواند "
-                    "وارد شود."
+                    "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود، اتصال "
+                    "تلگرامش قطع می‌شود و باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، "
+                    "دیگر نمی‌تواند وارد شود."
                 )
             )
         if "is_staff" in self.fields:
@@ -224,6 +224,12 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
             changed |= {"password", "is_verified"}
         if changed:
             obj.save(update_fields=changed)
+        if "is_active" in changed:
+            # Switched off for a lost device: switching it on again must not open that one.
+            obj.end_sessions()
+        if "password" in changed:
+            # The old number's Telegram would receive the new number's sign-in codes.
+            telegram.unlink(obj)
 
     # The row's link: the number, with the address under it. With no number the address, or
     # the account's own name, is the link itself, so every row can be opened.

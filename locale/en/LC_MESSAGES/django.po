@@ -8179,8 +8179,8 @@ msgstr "Type an order number, a customer's mobile number, a product's name or th
 msgid "جستجو در پنل"
 msgstr "Search the panel"
 
-msgid "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود و باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، دیگر نمی‌تواند وارد شود."
-msgstr "If the number changes, the customer is signed out everywhere and has to sign in with the new number. Without a number, signing in is not possible."
+msgid "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود، اتصال تلگرامش قطع می‌شود و باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، دیگر نمی‌تواند وارد شود."
+msgstr "If the number changes, the customer is signed out everywhere, their Telegram is disconnected and they have to sign in with the new number. Without a number, signing in is not possible."
 
 msgid "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور و دسترسی هر بخش روی سرور تنظیم می‌شود."
 msgstr "This switch is not enough on its own. The password and the access to each section are set on the server."

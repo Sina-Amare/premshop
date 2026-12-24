@@ -6,7 +6,9 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
 from django.urls import reverse
+from django.utils.timezone import now
 
 from apps.accounts.backends import CODE_SIGN_IN
 from apps.accounts.models import User
@@ -140,3 +142,65 @@ def test_the_account_page_says_a_number_change_goes_through_support(client):
 
     assert "data-phone-change" in body
     assert "برای تغییر شماره‌ی موبایل به پشتیبانی پیام بدهید." in body
+
+
+@pytest.mark.parametrize("staff", [False, True])
+def test_switching_an_account_off_and_on_brings_no_old_device_back(admin_client, client, staff):
+    password = "x-Long-enough-1" if staff else None
+    user = User.objects.create_user(phone="09121112233", password=password, is_staff=staff)
+    page = reverse("admin:index") if staff else reverse("account")
+    if staff:
+        client.post(
+            reverse("admin:login"), {"username": user.phone, "password": password, "next": page}
+        )
+    else:
+        client.force_login(user, backend=CODE_SIGN_IN)
+    assert client.get(page).status_code == 200
+
+    change = reverse("admin:accounts_user_change", args=[user.pk])
+    fields = {"phone": user.phone, **({"is_staff": "on"} if staff else {})}
+    for posted in (fields, {**fields, "is_active": "on"}):
+        assert admin_client.post(change, posted).status_code == 302
+
+    user.refresh_from_db()
+    assert user.is_active
+    assert client.get(page).status_code == 302
+
+
+def test_a_customer_can_sign_out_of_every_device(client):
+    customer = User.objects.create_user(phone="09121112233", is_verified=True)
+    other = Client()
+    for device in (client, other):
+        device.force_login(customer, backend=CODE_SIGN_IN)
+    assert 'name="everywhere"' in client.get(reverse("account")).content.decode()
+
+    client.post(reverse("logout"), {"everywhere": "1"})
+
+    assert client.get(reverse("account")).status_code == 302
+    assert other.get(reverse("account")).status_code == 302
+
+
+def test_an_ordinary_sign_out_leaves_the_other_devices(client):
+    customer = User.objects.create_user(phone="09121112233", is_verified=True)
+    other = Client()
+    for device in (client, other):
+        device.force_login(customer, backend=CODE_SIGN_IN)
+
+    client.post(reverse("logout"))
+
+    assert other.get(reverse("account")).status_code == 200
+
+
+def test_moving_an_account_to_a_new_number_also_drops_its_telegram(admin_client):
+    customer = User.objects.create_user(
+        phone="09121112233", telegram_id=777, telegram_username="old", telegram_linked_at=now()
+    )
+
+    admin_client.post(
+        reverse("admin:accounts_user_change", args=[customer.pk]),
+        {"phone": "0912 444 5566", "is_active": "on"},
+    )
+
+    customer.refresh_from_db()
+    assert customer.phone == "09124445566"
+    assert customer.telegram_id is None and customer.telegram_linked_at is None
