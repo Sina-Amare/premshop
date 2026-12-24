@@ -41,7 +41,7 @@ from apps.catalog.supplier_adapters.base import (
 )
 
 _BLOCK_BREAK_RE = re.compile(r"(?:<br\s*/?>|</(?:p|div|li|blockquote)>)", re.I)
-_ANY_TAG_RE = re.compile(r"<[^>]+>")
+_ANY_TAG_RE = re.compile(r"<[^<>]+>")
 _MULTI_NEWLINES_RE = re.compile(r"\n{3,}")
 _MULTI_SPACES_RE = re.compile(r"[ \t]{2,}")
 

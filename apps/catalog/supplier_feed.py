@@ -704,7 +704,9 @@ _SUBJECT_NOT_COVERED_RE = re.compile(
     r"([A-Za-z0-9][A-Za-z0-9 &.+/-]{0,60}?)\s+(?:is|are)\s+not\s+covered\b",
     re.I,
 )
-_SENTENCE_SPLIT_RE = re.compile(r"[;|]+|\.+\s+")
+# The patterns here try every place inside a gap and a row of dots, so neither may be long.
+_WIDE_GAP_RE = re.compile(r"\s{9,}")
+_SENTENCE_SPLIT_RE = re.compile(r"[;|]+|(?<!\.)\.+\s+")
 _CLAUSE_SPLIT_RE = re.compile(r"[,/]+|\s+[–—-]\s+|\)\s*\(|\s*\(")
 _GENERIC_DENIAL_TOKENS = frozenset(
     {
@@ -1755,6 +1757,7 @@ def reconcile_legacy_snapshots_if_needed() -> int:
             _sync_normalized_items_under_lock(
                 row,
                 AdapterCatalogResult(normalized, "full", is_complete=True, currency=row.currency),
+                texts=_read_texts(normalized),
                 finished=row.fetched_at,
                 refresh_job=None,
                 record_changes=False,
@@ -1819,10 +1822,29 @@ def _legacy_usd_items(items: list[NormalizedSupplierItem]) -> list[dict[str, Any
     return out
 
 
+def _read_texts(items: list[NormalizedSupplierItem]) -> dict[str, tuple[str, WarrantyInfo]]:
+    """The section and the warranty of every offer, by its id."""
+    return {
+        item.product_id: (
+            classify_item_section(item.name, item.upstream_category),
+            resolve_warranty(
+                item.name,
+                item.description,
+                structured_days=item.structured_warranty_days,
+                structured_minutes=item.structured_warranty_minutes,
+                structured_type=item.structured_warranty_type,
+                structured_text=item.structured_warranty_text,
+            ),
+        )
+        for item in items
+    }
+
+
 def _sync_normalized_items_under_lock(
     row: SupplierSnapshot,
     fetched: AdapterCatalogResult,
     *,
+    texts: dict[str, tuple[str, WarrantyInfo]],
     finished: datetime,
     refresh_job: SupplierRefreshJob | None,
     record_changes: bool = True,
@@ -1920,15 +1942,7 @@ def _sync_normalized_items_under_lock(
 
     for item in fetched.items:
         incoming_ids.add(item.product_id)
-        sec_key = classify_item_section(item.name, item.upstream_category)
-        warranty = resolve_warranty(
-            item.name,
-            item.description,
-            structured_days=item.structured_warranty_days,
-            structured_minutes=item.structured_warranty_minutes,
-            structured_type=item.structured_warranty_type,
-            structured_text=item.structured_warranty_text,
-        )
+        sec_key, warranty = texts[item.product_id]
         name_sort_key = fold_for_match(item.name)[:1000]
         search_text = fold_for_match(f"{item.name} {item.product_id} {item.description}")
         price_dec = Decimal(item.price_amount).quantize(Decimal("0.0001"))
@@ -2394,6 +2408,8 @@ def _publish_refresh_result_under_lock(
     """Phase 3: verify claim ownership & expiry, check drop guard, publish atomically."""
     pending_error: SupplierFeedError | None = None
     published: SupplierSnapshot | None = None
+    # Before the lock: a long list takes a while, and a new rate and every other check wait for it.
+    texts = _read_texts(catalog_result.items) if catalog_result is not None else {}
 
     with transaction.atomic():
         row = _get_or_create_locked_snapshot(key)
@@ -2534,6 +2550,7 @@ def _publish_refresh_result_under_lock(
                 active_count, diff_summary = _sync_normalized_items_under_lock(
                     row,
                     catalog_result,
+                    texts=texts,
                     finished=finished,
                     refresh_job=job,
                     record_changes=True,
@@ -3484,6 +3501,10 @@ def resolve_warranty(
     structured warranty text always clears `min_days`, even when structured days
     are provided. Genuine misuse caveats retain `min_days`.
     """
+    name, description, structured_text = (
+        _WIDE_GAP_RE.sub(lambda gap: "\n" if "\n" in gap[0] else " ", text)
+        for text in (name, description, structured_text)
+    )
     product_tokens = _offered_product_tokens(name)
     name_outright, name_scoped = _inspect_denials(name, product_tokens)
     desc_outright, desc_scoped = _inspect_denials(description, product_tokens)

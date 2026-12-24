@@ -12,6 +12,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 import zlib
 from collections.abc import Callable
 from datetime import timedelta
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
@@ -36,6 +38,7 @@ from apps.catalog.supplier_adapters import (
     base,
     get_adapter,
 )
+from apps.catalog.supplier_adapters.structured_items import clean_markup_text
 from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401 (fixtures)
     Suppliers,
     _link,
@@ -977,3 +980,51 @@ def test_a_saved_list_is_what_was_read(suppliers: Suppliers) -> None:  # noqa: F
     assert str(offer.price_amount) == "7.1235"
     assert (offer.stock_status, offer.available, offer.sold) == ("out_of_stock", 0, 0)
     assert (offer.min_quantity, offer.max_quantity, offer.description) == (1, None, "")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "warranty" + "\u00a0" * 6_000 + "1",
+        "no warranty for a" + " " * 2_500 + "1",
+        "warranty" + "\n" * 6_000 + "1",
+        "." * 19_900 + "x",
+    ],
+    ids=["gap", "denied-gap", "empty-lines", "dots"],
+)
+def test_the_warranty_of_an_odd_text_is_found_as_fast_as_any(text: str) -> None:
+    started = time.process_time()
+    found = supplier_feed.resolve_warranty("Canva Pro", f"30 days warranty\n{text}")
+    assert time.process_time() - started < 1
+    assert "30 days warranty" in found.summary
+
+
+def test_wide_gaps_in_a_text_part_its_lines_as_before() -> None:
+    gap = " " * 30
+    found = supplier_feed.resolve_warranty(
+        "Canva Pro", f"Warranty:{gap}30 days{gap}\n{gap}No warranty for{gap}password changes"
+    )
+    assert (found.bucket, found.min_days) == ("conditional", 30)
+
+
+def test_marks_that_never_close_are_read_as_fast_as_any() -> None:
+    started = time.process_time()
+    assert clean_markup_text("<" * 100_000 + "a") == "<" * 100_000 + "a"
+    assert time.process_time() - started < 1
+    assert clean_markup_text("5 < 7 <b>days</b><br/>full") == "5 < 7 days\nfull"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_long_texts_are_read_before_the_supplier_is_locked(
+    suppliers: Suppliers, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """Whoever saves a rate, and the minute's check, wait for that lock."""
+    resolve, locked = supplier_feed.resolve_warranty, []
+
+    def watched(*args: Any, **kwargs: Any) -> Any:
+        locked.append(connection.in_atomic_block)
+        return resolve(*args, **kwargs)
+
+    monkeypatch.setattr(supplier_feed, "resolve_warranty", watched)
+    assert suppliers.says("main", 7, 5, description="30 days warranty").warranty_min_days == 30
+    assert locked == [False]
