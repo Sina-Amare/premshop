@@ -2120,7 +2120,7 @@ def expire_unpaid_orders(*, limit: int = 100, user_id: int | None = None) -> int
             if _cancel(order_id=order_id, due_at=at) is not None:
                 processed += 1
                 continue
-        except ValidationError as error:
+        except Exception as error:  # one order must not keep every later order waiting
             logger.error(
                 "Unpaid expiry needs review for order %s: %s", order_id, type(error).__name__
             )

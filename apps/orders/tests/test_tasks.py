@@ -84,8 +84,9 @@ def test_daily_cleanup_uses_the_queue_and_keeps_live_sessions_and_account_carts(
     assert list(Session.objects.values_list("session_key", flat=True)) == ["recent"]
 
 
+@pytest.mark.parametrize("failure", [ValidationError, RuntimeError])
 def test_expiry_batches_catch_up_and_a_bad_order_does_not_block_later_orders(
-    buyer, plan, monkeypatch, caplog
+    buyer, plan, monkeypatch, caplog, failure
 ):
     from apps.accounts.models import User
     from apps.orders import services
@@ -99,7 +100,7 @@ def test_expiry_batches_catch_up_and_a_bad_order_does_not_block_later_orders(
 
     def skip_bad_order(**kwargs):
         if kwargs["order_id"] == orders[0].pk:
-            raise ValidationError("private-customer-input")
+            raise failure("private-customer-input")
         return cancel(**kwargs)
 
     monkeypatch.setattr(services, "_cancel", skip_bad_order)
