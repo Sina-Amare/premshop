@@ -45,13 +45,16 @@ services:
   worker:
     <<: *application
     command: ["python", "manage.py", "run_huey"]
-    # SIGINT lets the consumer finish the task in hand; SIGTERM stops it mid-task.
+    # SIGINT lets the consumer finish the task in hand; SIGTERM stops it mid-task, and
+    # so does Docker's own limit of ten seconds.
     stop_signal: SIGINT
+    stop_grace_period: 2m
 
   supplier-worker:
     <<: *application
     command: ["python", "manage.py", "run_supplier_huey"]
     stop_signal: SIGINT
+    stop_grace_period: 2m
 
   db:
     image: postgres:15

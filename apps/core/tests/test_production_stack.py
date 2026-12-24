@@ -43,6 +43,14 @@ def test_every_service_log_is_size_capped():
         assert {"max-size", "max-file"} <= set(logging.get("options", {})), name
 
 
+def test_a_worker_is_given_the_time_its_longest_task_needs():
+    """Docker kills a container ten seconds after asking it to stop. The worker's bot poll
+    holds a thread for about a minute, and a supplier's refresh may take longer."""
+    for name in ("worker", "supplier-worker"):
+        assert services()[name]["stop_signal"] == "SIGINT"
+        assert services()[name].get("stop_grace_period") == "2m", name
+
+
 def test_redis_needs_its_password():
     stack = services()
     assert "--requirepass" in " ".join(stack["redis"]["command"])
