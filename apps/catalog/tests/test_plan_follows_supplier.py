@@ -277,6 +277,34 @@ def test_an_offer_taken_off_the_list_is_one_that_ran_out(suppliers: Suppliers, p
     assert _now(plan) == (2_610_000, 4, "spare")
 
 
+@pytest.mark.parametrize("has_count", [True, False])
+def test_an_offer_that_ran_out_stops_the_sale_whatever_else_its_title_says(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], has_count: bool
+) -> None:
+    offer = suppliers.says("main", 7, 5)
+    _link(plan, offer)
+    if not has_count:
+        SupplierItem.objects.filter(pk=offer.pk).update(stock_status="manual", available=None)
+        _check()
+    # Read as an offer of two days, which on its own would only wait for the operator's word.
+    suppliers.says("main", 1, 0, name="ChatGPT Plus - restock in 2 days")
+    assert (_now(plan), _state(plan)) == ((2_030_000, 0, ""), supplier_watch.OUT_OF_STOCK)
+    stopped = SupplierAlert.objects.get()
+    assert stopped.kind == SupplierAlert.Kind.ALL_SUPPLY_OOS and not stopped.silent
+    assert "این پیشنهاد الان ناموجود است" in stopped.body_html
+    with pytest.raises(ValidationError, match="موجود نیست"):
+        order(plan)
+    suppliers.says("main", 7, 3)
+    assert _now(plan) == (2_030_000, 3, "main")
+    assert SupplierAlert.objects.latest("pk").title.startswith("فروش دوباره شروع شد")
+
+
+def test_an_offer_the_operator_never_took_stops_nothing(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 7, 0, name="ChatGPT Plus 3 months"))
+    assert (_now(plan), _state(plan)) == ((2_088_000, None, ""), supplier_watch.UNDECIDED)
+    assert plan.is_in_stock
+
+
 @pytest.mark.parametrize("code", ["timeout", "upstream_error", "invalid_payload", "auth_failed"])
 def test_a_list_that_cannot_be_read_changes_nothing(
     suppliers: Suppliers, plan: Plan, code: str

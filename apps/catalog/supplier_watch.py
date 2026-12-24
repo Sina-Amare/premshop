@@ -796,6 +796,11 @@ def evaluate_plan_supply(
         current, supply_state = fitting[0], OUT_OF_STOCK
     else:
         current, supply_state = None, UNDECIDED
+        # An offer the operator took and that has run out is out, also when its title has become
+        # that of another length: «restock in 2 days». One with stock left waits for a word.
+        taken = [ev for ev in evals if ev.link.verified_at is not None]
+        if taken and all(OUT_CODES.intersection(ev.reasons) for ev in taken):
+            supply_state = OUT_OF_STOCK
 
     summary = ""
     if not evals:
@@ -805,7 +810,9 @@ def evaluate_plan_supply(
     elif supply_state != FROM_THE_FIRST:
         first = evals[0]
         if first.reasons:
-            summary = str(USABILITY_REASON_LABELS[first.reasons[0]])
+            out = [code for code in first.reasons if code in OUT_CODES]
+            reasons = out if out and supply_state == OUT_OF_STOCK else first.reasons
+            summary = str(USABILITY_REASON_LABELS[reasons[0]])
         elif first.reading.is_silent:
             summary = gettext("تأمین‌کننده‌ی اصلی بیش از شش ساعت است جواب نمی‌دهد.")
         elif costs[first.link.pk] is None:
@@ -1210,7 +1217,7 @@ def _settle_locked(
             # Its moves while another supplier was in use changed nothing here.
             _reset_price_baseline(ev.link, now=now)
             changed_links.append(ev.link)
-        if used is None and supply.supply_state == FROM_THE_FIRST:
+        if used is None and supply.supply_state == FROM_THE_FIRST and stock_was != 0:
             is_news = False
         elif supply.is_stopped:
             is_news = supply_was != supply.supply_state or stock_was != 0
