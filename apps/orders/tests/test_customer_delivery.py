@@ -23,12 +23,21 @@ from apps.core import email_log, ratelimit, sms
 from apps.core.fields import EncryptedTextField
 from apps.core.formatting import to_persian_digits
 from apps.orders import models, services
-from apps.orders.tests.test_delivery import LINE, NOTE, VALUE, deliver, queued, staff_with
+from apps.orders.tests.test_delivery import (
+    BANK_REF,
+    LINE,
+    NOTE,
+    VALUE,
+    deliver,
+    queued,
+    staff_with,
+)
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
 from apps.orders.tests.test_paid_cancellation import cancel
 from apps.orders.tests.test_replacement import claim, replace
 from apps.payments.models import Refund
+from apps.payments.services import record_manual_payment
 from apps.payments.tests.test_refund_execution import execute
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -152,6 +161,18 @@ def test_proof_is_bound_to_owner_order_and_session(buyer, plan, operator):
     User.objects.filter(pk=buyer.pk).update(is_active=False)
     with pytest.raises(PermissionDenied):
         reveal(order, item, buyer)
+
+
+def test_no_code_goes_out_before_anything_is_delivered(buyer, plan, operator, mailoutbox):
+    order, item = queued(buyer, plan, operator)
+    mailoutbox.clear()
+    with pytest.raises(ValidationError):
+        request_code(order, buyer)
+    assert not mailoutbox
+
+    cache.clear()
+    deliver(item, operator)
+    assert request_code(order, buyer)
 
 
 def test_blank_frozen_email_does_not_use_a_later_contact(buyer, plan, operator, mailoutbox):
@@ -292,7 +313,7 @@ def test_request_budgets_cover_account_order_and_ip(buyer, plan, operator):
     cache.clear()
     for number in range(10):
         account = User.objects.create_user(f"buyer{number}@example.test")
-        purchase = services.place_order(user=account, lines=[services.OrderLine(plan, 1)])
+        purchase, _ = delivered(account, plan, operator)
         request_code(purchase, account)
     assert "از این شبکه" in refusal(order, buyer)
 
@@ -620,7 +641,15 @@ def test_source_migration_backfills_existing_rows_and_reverses(buyer, plan, oper
 
 
 def test_reveal_for_a_purchase_still_in_the_queue_does_not_call_it_cancelled(buyer, plan, operator):
-    order, item = queued(buyer, plan, operator)
+    plan.telegram_required, plan.input_type, plan.max_quantity = False, "none", 2
+    plan.save()
+    order = services.place_order(user=buyer, lines=[services.OrderLine(plan, 2)])
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref=BANK_REF
+    )
+    first, item = order.items.order_by("pk")
+    deliver(first, operator)
+    models.CredentialAccessLog.objects.all().delete()
     client = Client()
     client.force_login(buyer)
     verified(order, buyer, client.session.session_key)

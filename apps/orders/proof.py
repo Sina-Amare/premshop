@@ -21,7 +21,7 @@ from apps.core import ratelimit, sms, telegram
 from apps.core import telegram_emoji as emoji
 from apps.core.email import send_templated_email
 from apps.core.formatting import to_persian_digits
-from apps.orders.models import Order, OrderEmailRecovery
+from apps.orders.models import Order, OrderEmailRecovery, OrderItem
 
 logger = logging.getLogger(__name__)
 TTL = 600
@@ -157,6 +157,11 @@ def request_code(
                 blocked_phone = to
                 _sms_budget(to, email=email)
             _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITS)
+            # The page offers the code beside a delivery; a posted form can ask for any order.
+            if not order.items.filter(
+                status__in=(OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED)
+            ).exists():
+                raise ValidationError("برای این سفارش هنوز چیزی تحویل نشده است.")
     except _ShopSmsBudgetFull:
         from apps.core import sms_log
 
