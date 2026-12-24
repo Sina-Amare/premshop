@@ -2,11 +2,12 @@
 # Rehearses scripts/deploy.py on the production stack with throwaway secrets, the
 # way the runbooks in docs/runbooks/ use it: a first deploy; a deploy of an image
 # that never answers, which must end back on the first image by itself; a deploy
-# refused because its compose file changes db and redis; a deploy carrying a
-# changed nginx file, which must take effect, and a rollback; and restores into
-# fresh volumes: the last backup must decrypt the seeded input with the right key
-# and fail with a different one, and the first, taken before any order, must fail
-# without --allow-empty. CI runs it after deploy/smoke.sh.
+# refused because its compose file changes db and redis; a deploy after a switch
+# that was cut off, carrying a changed nginx file, which must take effect; an nginx
+# that ends, which must come back; a rollback; and restores into fresh volumes: the
+# last backup must decrypt the seeded input with the right key and fail with a
+# different one, and the first, taken before any order, must fail without
+# --allow-empty and, as a drill, start no worker. CI runs it after deploy/smoke.sh.
 #
 #   bash deploy/rehearse.sh premshop:<commit> <commit>
 set -euo pipefail
@@ -150,11 +151,22 @@ echo "rehearse: a compose file that changes db and redis stopped the deploy befo
 # itself is not recreated.
 sed -i 's|^    location = /maintenance.html {|    location = /rehearsal { return 200 changed; }\n&|' \
     "$checkout/deploy/nginx/premshop.conf"
+# A switch cut off halfway: the old containers are gone, the new ones never started.
+PREMSHOP_IMAGE=$second stack up --no-start --no-deps web worker supplier-worker >/dev/null 2>&1
+[ "$(serving)" != "${image#premshop:}" ] || fail "the cut-off switch still serves"
 deploy deploy "$second" || fail "the deploy of $second failed"
 on "$second" "after its deploy"
 [ "$(curl -s --cacert "$SSL_CERT_FILE" "https://localhost:$PREMSHOP_HTTPS_PORT/rehearsal")" = changed ] \
     || fail "nginx did not take up the changed file"
-echo "rehearse: the deploy reloaded nginx with the changed file"
+echo "rehearse: the deploy started what a cut-off switch left and reloaded nginx with the changed file"
+# After a crash or a reboot Docker starts only what it does not count as stopped by hand.
+stack exec -T nginx kill -QUIT 1
+for _ in $(seq 30); do
+    [ "$(serving)" = "${second#premshop:}" ] && break
+    sleep 1
+done
+on "$second" "after nginx ended by itself"
+echo "rehearse: nginx came back after it ended"
 deploy rollback || fail "rollback failed"
 on "$image" "after the rollback"
 echo "rehearse: rollback returned the stack to $image"
@@ -191,3 +203,9 @@ fi
 grep -q "nothing proves the key" "$work/empty.log" || fail "the empty restore gave no reason"
 [[ $(stack ps --status running --services) != *web* ]] || fail "web runs after a restore that proved no key"
 echo "rehearse: a backup with no encrypted value fails the restore without --allow-empty"
+
+stack down --volumes >/dev/null 2>&1
+deploy restore "$first" "$image" --allow-empty --drill || fail "the drill failed"
+[ "$(serving)" = "${image#premshop:}" ] || fail "the drill does not serve $image"
+[[ $(stack ps --all --services) != *worker* ]] || fail "the drill started a worker"
+echo "rehearse: a drill opens the shop and starts no worker"

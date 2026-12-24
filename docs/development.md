@@ -101,7 +101,7 @@ bash deploy/smoke.sh "premshop:$COMMIT" "$COMMIT"
 bash deploy/rehearse.sh "premshop:$COMMIT" "$COMMIT"
 ```
 
-`deploy/smoke.sh` verifies HTTPS routing, `/healthz`, hashed CSS, `ADMIN_PATH` vs. `/admin/` 404, proxy-header rate limiting, Redis auth, worker health, token log redaction and the 503 maintenance page on ephemeral ports `8443`/`8080`. `deploy/rehearse.sh` exercises `scripts/deploy.py` on `8543`/`8180` across initial deploy, automatic rollback on broken health, refused `db`/`redis` mutations, nginx reload, rollback, encrypted restore verification and `--allow-empty` refusal. Production stacks pass one external `--env-file` (`PREMSHOP_ENV_FILE`, hex DB/Redis passwords, `PREMSHOP_IMAGE`, `PREMSHOP_TLS_DIR` and `prod.py` variables).
+`deploy/smoke.sh` verifies HTTPS routing, `/healthz`, hashed CSS, `ADMIN_PATH` vs. `/admin/` 404, proxy-header rate limiting, Redis auth, worker health, token log redaction and the 503 maintenance page on ephemeral ports `8443`/`8080`. `deploy/rehearse.sh` exercises `scripts/deploy.py` on `8543`/`8180`: its header lists what. Production stacks pass one external `--env-file` (`PREMSHOP_ENV_FILE`, hex DB/Redis passwords, `PREMSHOP_IMAGE`, `PREMSHOP_TLS_DIR` and `prod.py` variables).
 
 ## Troubleshooting
 

@@ -4,13 +4,14 @@
     python3 scripts/deploy.py deploy premshop:<commit> [--load <image archive>]
     python3 scripts/deploy.py backup
     python3 scripts/deploy.py rollback
-    python3 scripts/deploy.py restore <dump> premshop:<commit> [--load <image archive>]
+    python3 scripts/deploy.py restore <dump> premshop:<commit> [--load <image archive>] [--drill]
 
 It runs on the server with the system Python and its standard library alone, and
-drives deploy/compose.yaml through docker compose. A deploy tests nginx's files,
-backs up the database, migrates with the new image, checks that the encryption key
-reads what is stored, switches web and worker to the image and checks /healthz; when
-/healthz fails it switches back to the image that was running. Migrations only go
+drives deploy/compose.yaml through docker compose. A deploy fetches the image, tests
+nginx's files, backs up the database, migrates with the new image, checks that the
+encryption key reads what is stored, switches the workers and web to the image and
+checks /healthz and the first page; when either fails it switches back to the image
+that was running. Migrations only go
 forward and the previous image runs on the new schema, so going back never needs a
 down-migration, and nothing here runs one.
 """
@@ -26,6 +27,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -44,6 +46,9 @@ NGINX_CONF = "/etc/nginx/conf.d/nginx.conf"
 DUMP_SIGNATURE = b"PGDMP"
 HEALTH_POLL_SECONDS = 2
 STORES = ("db", "redis")
+WORKERS = ("worker", "supplier-worker")
+# What an image's worker logs, with one traceback, for a waiting task only another image has.
+UNKNOWN_TASK = "not found in TaskRegistry"
 
 
 class Failed(Exception):
@@ -54,9 +59,9 @@ def say(message: str) -> None:
     print(f"deploy: {message}", flush=True)
 
 
-def fetch_health(url: str) -> Any:
+def fetch_page(url: str) -> bytes:
     with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310 the operator's own URL
-        return json.load(response)
+        return response.read()
 
 
 def read_state(path: str) -> dict[str, str | None]:
@@ -92,6 +97,7 @@ class Stack:
         self.env_file = str(Path(options.env_file).resolve())
         self.health_url, self.health_timeout = options.health_url, options.health_timeout
         self.run, self.fetch = run, fetch
+        self.drill = getattr(options, "drill", False)
         self._supplier_worker_support: dict[str, bool] = {}
 
     def compose(self, image: str, *args: str, **kwargs: Any) -> subprocess.CompletedProcess:
@@ -140,7 +146,9 @@ class Stack:
         # nginx reads deploy/nginx/ from this checkout: a file it refuses stops the
         # command before it changes anything, rather than at nginx's next restart.
         # Never inside a switch, where a Docker error read as a refusal would keep a
-        # failed image up instead of returning to the one before it.
+        # failed image up instead of returning to the one before it. Pulled apart from
+        # the test, so a registry that cannot be reached does not read as a bad file.
+        self.compose(image, "pull", "--policy", "missing", "nginx")
         test = ["run", "--rm", "--no-deps", "nginx", "nginx", "-t", "-c", NGINX_CONF]
         if self.compose(image, *test, check=False).returncode:
             raise Failed("nginx refuses the files in deploy/nginx/; nothing was changed")
@@ -179,37 +187,38 @@ class Stack:
             probe.returncode, probe.args, output=stdout_text, stderr=stderr_text
         )
 
+    def workers(self, image: str) -> tuple[str, ...]:
+        """None in a drill: they would write to the customers in the backup."""
+        if self.drill:
+            return ()
+        return WORKERS if self.has_supplier_worker(image) else WORKERS[:1]
+
     def switch(self, image: str) -> None:
         # Static files are copied beside the ones already there, so a page loaded
-        # before the switch still finds its stylesheet. While web is replaced,
-        # nginx answers with the maintenance page.
+        # before the switch still finds its stylesheet.
         self.compose(image, "run", "--rm", "--no-deps", "static")
-        if self.has_supplier_worker(image):
-            self.compose(
-                image, "up", "--detach", "--no-deps", "web", "worker", "supplier-worker", "nginx"
-            )
-        else:
-            existing = self.compose(
-                image,
-                "ps",
-                "--all",
-                "--quiet",
-                "supplier-worker",
-                capture_output=True,
-                text=True,
-            ).stdout.split()
-            if existing:
+        workers = self.workers(image)
+        # A switch that was cut off leaves containers that `up` replaces but never starts.
+        self.compose(image, "rm", "--force", "web", *WORKERS)
+        if workers == WORKERS[:1]:
+            existing = ["ps", "--all", "--quiet", "supplier-worker"]
+            if self.compose(image, *existing, capture_output=True, text=True).stdout.split():
                 self.compose(image, "rm", "--stop", "--force", "supplier-worker")
-            self.compose(image, "up", "--detach", "--no-deps", "web", "worker", "nginx")
-        # The official image reloads its configuration on SIGHUP.
-        self.compose(image, "kill", "--signal", "HUP", "nginx")
+        # The workers first: each may take two minutes to finish its task, and the old
+        # web serves meanwhile. While web is replaced, nginx shows the maintenance page.
+        if workers:
+            self.compose(image, "up", "--detach", "--no-deps", *workers)
+        self.compose(image, "up", "--detach", "--no-deps", "web", "nginx")
+        # nginx reloads its configuration on SIGHUP. Sent from inside: a signal sent with
+        # `docker kill` marks the container as stopped by hand, and Docker would not start
+        # it again after a crash or a reboot.
+        self.compose(image, "exec", "-T", "nginx", "kill", "-HUP", "1")
 
     def worker_running(self, image: str) -> bool:
         # A crash-looping worker is "running" between its restarts, and one that
         # cannot reach Redis may stay up and only log the error.
         output: dict[str, Any] = {"capture_output": True, "text": True}
-        services = ("worker", "supplier-worker") if self.has_supplier_worker(image) else ("worker",)
-        for service in services:
+        for service in self.workers(image):
             container = self.compose(
                 image, "ps", "--all", "--quiet", service, **output
             ).stdout.split()
@@ -217,7 +226,9 @@ class Stack:
             state = self.run([*inspect, *container], check=False, **output).stdout.split()
             # Compose writes a container's stderr, where the app logs, to its own stderr.
             logs = self.compose(image, "logs", "--no-color", service, **output)
-            if state != ["running", "0"] or "Traceback" in logs.stdout + logs.stderr:
+            log = logs.stdout + logs.stderr
+            faults = log.count("Traceback") - log.count(UNKNOWN_TASK)
+            if state != ["running", "0"] or faults > 0:
                 say(
                     f"the {service} on {image} is not running cleanly: "
                     f"{' '.join(state) or 'missing'}"
@@ -229,15 +240,19 @@ class Stack:
         commit = image.rpartition(":")[2]
         deadline = time.monotonic() + self.health_timeout
         while True:
+            asked = "/healthz"
             try:
-                report = self.fetch(self.health_url)
+                report = json.loads(self.fetch(self.health_url))
+                if isinstance(report, dict) and report.get("status") == "ok":
+                    if report.get("commit") == commit:
+                        # /healthz asks only the database and Redis.
+                        asked = "the shop's first page"
+                        self.fetch(urllib.parse.urljoin(self.health_url, "/"))
+                        return self.worker_running(image)
             except (OSError, ValueError, http.client.HTTPException) as error:
-                report = {"status": f"unreachable ({type(error).__name__})"}
-            if isinstance(report, dict) and report.get("status") == "ok":
-                if report.get("commit") == commit:
-                    return self.worker_running(image)
+                report = {"status": f"unreachable ({type(error).__name__}: {error})"}
             if time.monotonic() >= deadline:
-                say(f"/healthz never reported {commit} healthy; last answer: {report}")
+                say(f"{asked} never reported {commit} healthy; last answer: {report}")
                 return False
             time.sleep(HEALTH_POLL_SECONDS)
 
@@ -305,10 +320,11 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
         raise Failed(f"{image} is already the running image")
     if current:
         stack.require(current, "a failed health check would have nothing to return to")
+    # First, since the archive may also hold the images of nginx and the stores.
+    stack.fetch_image(image, options.load)
     stack.check_nginx(image)
     stack.start_stores(image)
     say(f"database backed up to {backup(stack, image, options.backup_dir)}")
-    stack.fetch_image(image, options.load)
     stack.manage(image, "migrate", "--noinput")
     # Under another key /healthz stays green while no delivery opens and new values are
     # written that the right key cannot read. A new shop has nothing encrypted yet.
@@ -343,8 +359,8 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     with dump.open("rb") as file:
         if file.read(len(DUMP_SIGNATURE)) != DUMP_SIGNATURE:
             raise Failed(f"{dump} is not a pg_dump archive")
-    stack.check_nginx(image)
     stack.fetch_image(image, options.load)
+    stack.check_nginx(image)
     stack.start_stores(image)
     count = "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"
     tables = stack.database(
@@ -413,6 +429,9 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     command.add_argument(
         "--allow-empty", action="store_true", help="accept a backup with no encrypted value"
     )
+    command.add_argument(
+        "--drill", action="store_true", help="start no worker, so no customer hears from the copy"
+    )
     command.set_defaults(action=restore)
     return parser.parse_args(argv)
 
@@ -420,7 +439,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 def main(
     argv: list[str] | None = None,
     run: Callable = subprocess.run,
-    fetch: Callable = fetch_health,
+    fetch: Callable = fetch_page,
 ) -> int:
     options = parse(argv)
     try:

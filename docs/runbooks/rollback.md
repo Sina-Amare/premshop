@@ -1,6 +1,6 @@
 # Rollback
 
-`scripts/deploy.py rollback` restores the previous release: it switches `web`, `worker` and (when supported) `supplier-worker` to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database and schema stay untouched; no down-migration runs. This holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives": new columns are nullable or set `db_default`, and nothing is renamed or dropped while an older image still reads it.
+`scripts/deploy.py rollback` switches back to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database stays untouched, which holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives".
 
 A deploy whose health check fails already returns by itself ([deploy.md](deploy.md)). This is for the release that passed its check and then misbehaved: a page that breaks, a wrong price, a flow that stops.
 
