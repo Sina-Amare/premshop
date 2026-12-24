@@ -8248,6 +8248,9 @@ msgstr "Telegram did not answer."
 msgid "تلگرام پیام را نپذیرفت."
 msgstr "Telegram did not accept the message."
 
+msgid "شاید بعضی پیام‌های سفارش به مشتری نرسیده باشد"
+msgstr "Some order messages may not have reached the customer"
+
 msgid "پاسخ سرویس ارسال به ما نرسید و معلوم نیست پیام رسیده باشد."
 msgstr "The sending service's answer never came, so the message may or may not have arrived."
 

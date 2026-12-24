@@ -45,3 +45,15 @@ C1 uses six attempts: now, then delays of 1m, 5m, 15m, 1h and 6h after successiv
 **Amended 2026-12-24 — an answered claim needs no alert.** The sweep now skips a claim that was answered before it was found. A late alert would ask the operator to look at finished work, and setting the alert address months after opening would spend a day of mail on old claims. An open claim is still found, however old.
 
 **Amended 2026-12-24 — a message that may have arrived is sent once more only.** When a mail or Telegram message was handed over and the answer never came, the ladder used to send it up to six times, and the customer could read the same news six times. It now goes out once more, an hour later, so that what lost the answer has time to pass. A try that does not get through to the service is not that one more. If the second answer is lost too, the message fails and the panel says that it may have arrived.
+
+**Amended 2026-12-24 — tries go on for ten days.** Six tries end after 7 hours and 21 minutes, and a cut of the country's connection lasts longer: [ADR-0031](0031-sign-in-by-phone.md) records one of about nine days. Such a cut made every message of its first hours fail for good, though the shop had only to wait. So a fault of the shop's own (no connection, a timeout, a 5xx, a refused login or token) no longer ends at the sixth failure: the last delay, six hours, repeats until the message is ten days old, one day more than the longest cut on record. What stays final:
+
+- a recipient the mail server refuses, and a chat Telegram refuses with 400 or 403, as before;
+- a Telegram notice whose email has gone, at its sixth failure: the customer has the news;
+- a message that is no longer true. The check before each send now also drops the purchase record of an order that is wholly cancelled, which asks for a payment, and the alert of an answered claim.
+
+The row's count of tries stays at five while the last delay repeats, since the column holds six at most and the previous release must be able to finish the row after a rollback.
+
+Mail that waited out an outage must not spend the allowance of the day after it. Mail older than the whole ladder goes at 45 a day, half of the 90 that unpaid orders cannot use, and waits without a try once that is spent. The panel's first page says when a customer's message was given up in the last seven days.
+
+Every Telegram call now has one deadline for the whole exchange, so an outage holds a customer's row for up to ten seconds on each attempt, not five.

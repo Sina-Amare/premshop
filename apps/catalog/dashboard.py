@@ -28,6 +28,8 @@ from apps.catalog.supplier_offers_admin import RATE_IS_OLD_AFTER
 from apps.catalog.supplier_watch_admin import linked_plan_rows
 from apps.core.formatting import panel_moment, to_panel_digits
 from apps.core.panel_links import with_return_to
+from apps.notifications import status as messaging_status
+from apps.notifications.models import Notification
 from apps.orders.admin import queue_overview
 from apps.orders.models import DiscountCode, Order, Review
 from apps.orders.work import Job, by_urgency, expiry_check, order_jobs, stopped_jobs
@@ -232,12 +234,30 @@ def _review_job() -> Job | None:
     )
 
 
+def _messages_job() -> Job | None:
+    label, _days = messaging_status.PERIODS["7"]
+    if not messaging_status.given_up(messaging_status.period_start("7", timezone.now())).exists():
+        return None
+    return Job(
+        key="messages",
+        # The list it opens also has the messages that had no need to go.
+        count=None,
+        text=gettext("شاید بعضی پیام‌های سفارش به مشتری نرسیده باشد"),
+        action=gettext("بررسی"),
+        url=reverse("admin:notifications_notification_changelist")
+        + "?status__exact=failed&period=7",
+        tone="attention",
+        note=str(label),
+    )
+
+
 def _waiting_jobs(
     request: HttpRequest, supply: dict[str, Any] | None, suppliers: list[SupplierSnapshot]
 ) -> list[Job] | None:
     """Everything waiting that this account may open; None when it may open none of it."""
     can_open_orders, can_open_reviews = _opens(request, Order), _opens(request, Review)
-    if not (can_open_orders or can_open_reviews or _is_owner(request)):
+    can_open_messages = _opens(request, Notification)
+    if not (can_open_orders or can_open_reviews or can_open_messages or _is_owner(request)):
         return None
     orders = (
         [
@@ -255,7 +275,11 @@ def _waiting_jobs(
     paid = [job for job in orders if job.key != "unpaid"]
     unpaid = [job for job in orders if job.key == "unpaid"]
     supplied = _supply_jobs(supply) if supply else []
-    others = [_lists_job(suppliers), _review_job() if can_open_reviews else None]
+    others = [
+        _messages_job() if can_open_messages else None,
+        _lists_job(suppliers),
+        _review_job() if can_open_reviews else None,
+    ]
     return by_urgency([*paid, *supplied, *(job for job in others if job), *unpaid])
 
 

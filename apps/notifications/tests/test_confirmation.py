@@ -4,7 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import timedelta
 from queue import Queue
-from smtplib import SMTPConnectError, SMTPDataError, SMTPServerDisconnected
+from smtplib import (
+    SMTPConnectError,
+    SMTPDataError,
+    SMTPRecipientsRefused,
+    SMTPServerDisconnected,
+)
 from threading import Event
 
 import pytest
@@ -179,8 +184,19 @@ def test_a_long_queue_does_not_make_its_program_look_stopped(plan, monkeypatch):
     assert called_off == [False] * 3
 
 
-@pytest.mark.parametrize("failure", [SMTPDataError(550, b"SECRET-REPLY"), "zero"])
-def test_all_smtp_failures_take_the_six_attempt_ladder(plan, monkeypatch, failure):
+@pytest.mark.parametrize(
+    "failure, patience",
+    [
+        # Longer than the nine days the country has been cut off at a time.
+        (SMTPDataError(550, b"SECRET-REPLY"), timedelta(days=10)),
+        ("zero", timedelta(days=10)),
+        # An address the server refuses is not the shop's to repair.
+        (SMTPRecipientsRefused({"a": (550, b"SECRET-REPLY")}), timedelta(hours=7, minutes=21)),
+    ],
+)
+def test_a_failed_mail_is_tried_for_as_long_as_it_may_still_go(
+    plan, monkeypatch, failure, patience
+):
     another_order(plan, 1)
     services.discover_confirmations()
 
@@ -191,23 +207,27 @@ def test_all_smtp_failures_take_the_six_attempt_ladder(plan, monkeypatch, failur
 
     monkeypatch.setattr(EmailBackend, "send_messages", fail)
     with time_machine.travel(timezone.now(), tick=False) as clock:
-        for index, delay in enumerate([60, 300, 900, 3600, 21600, None], 1):
+        for index, delay in enumerate([60, 300, 900, 3600, 21600], 1):
             assert services.send_due_notifications() == 0
             row = Notification.objects.get()
             assert row.attempts == index
             assert "SECRET-REPLY" not in json.dumps(
                 {"error": row.last_error_class, "smtp": row.smtp_code}
             )
-            if delay is not None:
-                assert row.status == "pending"
-                assert row.next_attempt_at == timezone.now() + timedelta(seconds=delay)
-                clock.shift(delay - 1)
-                services.send_due_notifications()
-                assert Notification.objects.get().attempts == index
-                clock.shift(1)
-            else:
-                assert row.status == "failed" and row.next_attempt_at is None
-        assert MailAttempt.objects.count() == 6
+            assert row.status == "pending"
+            assert row.next_attempt_at == timezone.now() + timedelta(seconds=delay)
+            clock.shift(delay - 1)
+            services.send_due_notifications()
+            assert MailAttempt.objects.count() == index
+            clock.shift(1)
+        while timezone.now() < row.created_at + patience:
+            services.send_due_notifications()
+            assert Notification.objects.get().next_attempt_at == timezone.now() + timedelta(hours=6)
+            clock.shift(timedelta(hours=6))
+        services.send_due_notifications()
+        given_up = Notification.objects.get()
+        assert (given_up.status, given_up.next_attempt_at) == ("failed", None)
+        assert given_up.last_attempt_at - row.created_at < patience + timedelta(hours=6)
 
 
 @pytest.mark.parametrize(

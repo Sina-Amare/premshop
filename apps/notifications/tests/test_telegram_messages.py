@@ -246,12 +246,32 @@ def test_telegram_failures_follow_their_rules(
         assert queued.next_attempt_at >= queued.last_attempt_at + timedelta(seconds=least_wait)
 
 
-def test_the_ladder_still_ends_after_six_attempts(queued, telegram):
-    telegram.error = telegram_api.TelegramError(429, 1)
-    Notification.objects.filter(pk=queued.pk).update(attempts=5)
+@pytest.mark.parametrize(
+    "error, days, mailed, outcome",
+    [
+        (None, 1, False, "pending"),
+        (401, 9, False, "pending"),
+        (502, 10, False, "failed"),
+        # Its email has told the customer: weeks of old notices at once would tell nothing new.
+        (None, 1, True, "failed"),
+    ],
+)
+def test_a_notice_outlasts_an_outage_unless_its_email_went(
+    queued, telegram, error, days, mailed, outcome
+):
+    telegram.error = telegram_api.TelegramError(error)
+    since = timezone.now() - timedelta(days=days)
+    Notification.objects.filter(pk=queued.pk).update(attempts=5, created_at=since)
+    if mailed:
+        Notification.objects.filter(channel="email").update(status="sent")
     services.send_due_telegram()
     queued.refresh_from_db()
-    assert (queued.status, queued.attempts, queued.next_attempt_at) == ("failed", 6, None)
+    assert queued.status == outcome
+    if outcome == "pending":
+        assert queued.next_attempt_at >= timezone.now() + timedelta(hours=5)
+        telegram.error = None
+        Notification.objects.filter(pk=queued.pk).update(next_attempt_at=timezone.now())
+        assert services.send_due_telegram() == 1
 
 
 def test_a_notice_whose_answer_was_lost_goes_out_once_more_at_most(queued, telegram):

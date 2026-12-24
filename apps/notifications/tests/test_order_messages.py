@@ -427,6 +427,38 @@ def test_the_mail_of_unpaid_orders_waits_for_its_own_share_and_holds_no_other(
         assert services.send_due_notifications() == 2
 
 
+def test_the_mail_of_a_long_outage_leaves_room_for_the_orders_after_it(
+    buyer, plan, operator, monkeypatch
+):
+    monkeypatch.setattr(services, "_LATE_A_DAY", 2)
+    reach = EmailBackend.open
+
+    def out_of_reach(self):
+        raise ConnectionRefusedError(111, "refused")
+
+    def mails(order):
+        services.discover_confirmations()
+        return Notification.objects.filter(order=order).exclude(status="sent").count()
+
+    monkeypatch.setattr(EmailBackend, "open", out_of_reach)
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        before = [queued(buyer, plan, operator)[0] for _ in range(2)]
+        assert [mails(order) for order in before] == [2, 2]
+        services.send_due_notifications()
+        clock.shift(timedelta(days=1))
+        after, _ = queued(buyer, plan, operator)
+        assert mails(after) == 2
+        monkeypatch.setattr(EmailBackend, "open", reach)
+        assert services.send_due_notifications() == 4
+        assert mails(after) == 0
+        waiting = Notification.objects.exclude(status="sent")
+        assert {row.next_attempt_at - timezone.now() for row in waiting} == {timedelta(minutes=15)}
+        clock.shift(timedelta(hours=23))
+        assert services.send_due_notifications() == 0
+        clock.shift(timedelta(hours=1))
+        assert services.send_due_notifications() == 2
+
+
 def test_each_notice_names_its_state_in_words_and_colour(buyer, plan, operator, telegram):
     linked(buyer)
     delivered, item = queued(buyer, plan, operator)
