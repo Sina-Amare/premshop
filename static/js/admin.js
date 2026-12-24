@@ -75,6 +75,23 @@
     form.addEventListener("submit", () => window.removeEventListener("beforeunload", hold));
   };
 
+  // On a slow line nothing seems to happen after a press, and a second one would store the same
+  // plan or supplier twice. A form on its way is not sent again, whichever button is pressed.
+  // It answers again once its page comes back or its sending is stopped, and in any case after
+  // a while: a file, an empty answer or an older browser's stop button tells the page nothing.
+  // On the window, so a script that sends the form itself has already said so.
+  const SENDING_FOR_MS = 30_000;
+  let sentAt = new WeakMap();
+  const canSendAgain = () => { sentAt = new WeakMap(); };
+  window.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (event.defaultPrevented || form.getAttribute("method")?.toLowerCase() !== "post") return;
+    if (event.timeStamp - sentAt.get(form) < SENDING_FOR_MS) event.preventDefault();
+    else sentAt.set(form, event.timeStamp);
+  });
+  window.addEventListener("pageshow", canSendAgain);
+  window.navigation?.addEventListener("navigateerror", canSendAgain);
+
   // The same failed save renders the saved rows in their stored order, while
   // each row's `sort_order` still holds the operator's drag. Saved as shown,
   // the shop would list them in an order nobody saw, so they are put back in
