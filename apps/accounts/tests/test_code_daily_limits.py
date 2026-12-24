@@ -106,15 +106,15 @@ def test_twenty_daily_ip_sends_across_numbers_then_expiry(rf):
 
 
 def test_daily_overshoot_after_acceptance_does_not_refuse_the_sent_code(rf, monkeypatch):
-    original = otp.prepare_login_code
+    original = sms.send_code
 
     def concurrent(*args, **kwargs):
         for limit, subject in budgets()[:2]:
             for _ in range(limit.times):
                 ratelimit.hit(limit, subject)
-        return original(*args, **kwargs)
+        original(*args, **kwargs)
 
-    monkeypatch.setattr(otp, "prepare_login_code", concurrent)
+    monkeypatch.setattr(sms, "send_code", concurrent)
     assert services.request_login_code(rf.post("/"), PHONE).channel == "sms"
     assert len(sms.outbox) == 1
     assert otp.verify(PHONE, sms_code())

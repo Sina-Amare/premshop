@@ -25,6 +25,7 @@ from apps.accounts.models import User
 from apps.core import ratelimit, sms, support
 from apps.core.observability import sentry_options
 from apps.core.tests.test_panel_session import panel_session
+from apps.core.tests.test_sms import smsir as smsir
 
 pytestmark = pytest.mark.django_db
 
@@ -541,6 +542,44 @@ def test_a_failed_send_does_not_move_the_inbox_codes_deadline(user, monkeypatch,
         clock.shift(61 if late else 59)
 
         assert otp.verify(user.phone, inbox) is not late
+
+
+@pytest.mark.parametrize("path", ["request", "request-json", "resend", "resend-json"])
+def test_a_code_whose_sms_got_no_clear_answer_still_signs_in(client, user, smsir, path):
+    """SMS.ir can take the message and its answer be lost: the code that reaches the phone
+    works, and the page says it can be late."""
+    json_answer = {"HTTP_ACCEPT": "application/json"} if path.endswith("json") else {}
+    if path.startswith("resend"):
+        client.post(reverse("login-code"), {"phone": user.phone})
+        ratelimit.reset(ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, user.phone)
+    before = daily_left(user.phone)
+    smsir.error = TimeoutError()
+
+    where = "login-code" if path.startswith("request") else "login-code-resend"
+    response = client.post(reverse(where), {"phone": user.phone}, **json_answer)
+
+    assert response.status_code == (200 if json_answer else 302), "no page to type the code on"
+    if json_answer:
+        assert response.json()["sms_notice"] == views.CODE_LATE
+    page = client.get(reverse("login-code-verify")).content.decode()
+    assert views.CODE_LATE in page and "پیامک کردیم" not in page
+    # It may have been paid for, so it counts as a sent one.
+    assert daily_left(user.phone) == tuple(left - 1 for left in before)
+    code = code_from((user.phone, smsir.calls[-1][2]["messageText"]))
+    client.post(reverse("login-code-verify"), {"code": code})
+    assert client.session["_auth_user_id"] == str(user.pk)
+
+
+def test_the_next_answered_send_drops_the_word_about_a_late_sms(client, user, smsir):
+    smsir.error = TimeoutError()
+    client.post(reverse("login-code"), {"phone": user.phone})
+    ratelimit.reset(ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, user.phone)
+    smsir.error = None
+
+    response = client.post(reverse("login-code-resend"), HTTP_ACCEPT="application/json")
+
+    assert response.json()["sms_notice"] == views.CODE_RESENT
+    assert views.CODE_LATE not in client.get(reverse("login-code-verify")).content.decode()
 
 
 def disconnect(*args, **kwargs):

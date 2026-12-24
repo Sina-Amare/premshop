@@ -22,6 +22,7 @@ from apps.accounts.models import User
 from apps.core import email_log, ratelimit, sms
 from apps.core.fields import EncryptedTextField
 from apps.core.formatting import to_persian_digits
+from apps.core.tests.test_sms import smsir as smsir
 from apps.orders import models, services
 from apps.orders.tests.test_delivery import (
     BANK_REF,
@@ -796,6 +797,28 @@ def test_a_refused_sms_keeps_no_code_and_logs_why_without_the_number(
     assert not confirm(order, buyer, "000000")
     assert "delivery code SMS not sent: HTTP 503, SMS.ir status 7" in caplog.text
     assert "09123456789" not in caplog.text
+
+
+def test_a_delivery_sms_with_no_clear_answer_keeps_its_code_and_may_be_late(
+    buyer, plan, operator, smsir, caplog
+):
+    order, item = delivered(buyer, plan, operator)
+    give_phone(order, buyer)
+    code_url, confirm_url, _ = urls(order, item)
+    client = Client()
+    client.force_login(buyer)
+    smsir.error = TimeoutError()
+
+    response = client.post(code_url, {"channel": "sms"})
+
+    assert response.status_code == 302, "the buyer was told that nothing was sent"
+    card = client.get(response.url).content.decode().partition('id="order-delivery"')[2]
+    assert "ممکن است پیامک کد" in card and "پیامک کردیم" not in card
+    assert ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop") == 299
+    assert "09123456789" not in caplog.text
+    code = re.search(r"\d{6}", smsir.calls[-1][2]["messageText"]).group()
+    confirmed = client.post(confirm_url, {"code": code}, HTTP_ACCEPT="application/json")
+    assert confirmed.json()["ok"] is True
 
 
 @pytest.mark.parametrize("channel", ["email", "sms"])

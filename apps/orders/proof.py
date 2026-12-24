@@ -138,8 +138,9 @@ def _budget(
 
 def request_code(
     *, order_id: int, actor: User, session_key: str, ip: str, channel: str = "email"
-) -> None:
-    """Send a code to the order's email or, with channel "sms", to the account's number."""
+) -> bool:
+    """Send a code to the order's email or, with channel "sms", to the account's number.
+    False when SMS.ir gave no clear answer, so the message may take a while."""
     if channel not in ("email", "sms"):
         raise ValidationError(UNSENT)
     blocked_phone = ""
@@ -167,18 +168,21 @@ def request_code(
 
         sms_log.record_blocked(blocked_phone, kind="delivery_code")
         raise
-    code = otp._new_code()
+    code, answered = otp._new_code(), True
     if channel == "sms":
         try:
             sms.send_code(to, code, kind="delivery_code")
         except sms.SmsNotSent as error:
             # SMS.ir's statuses only: its replies can repeat the number and the code.
             logger.error(
-                "delivery code SMS not sent: HTTP %s, SMS.ir status %s",
+                "delivery code SMS %s: HTTP %s, SMS.ir status %s",
+                "uncertain" if error.uncertain else "not sent",
                 error.status or "none",
                 "none" if error.provider_status is None else error.provider_status,
             )
-            raise ValidationError(SMS_UNSENT) from None
+            if not error.uncertain:
+                raise ValidationError(SMS_UNSENT) from None
+            answered = False
         account_services.record_sms_sent(to)
     else:
         try:
@@ -202,6 +206,7 @@ def request_code(
             # The code went out but is not stored, so it would not work: ask for a new one.
             raise ValidationError(CHANGED)
         otp._store(subject, code)
+    return answered
 
 
 def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> bool:

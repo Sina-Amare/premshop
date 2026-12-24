@@ -32,6 +32,7 @@ PENDING_NEXT_KEY = "accounts.pending_next"
 PENDING_CHANNEL_KEY = "accounts.pending_channel"
 PENDING_RESEND_AT_KEY = "accounts.pending_resend_at"
 SMS_RESENT_KEY = "accounts.sms_resent"
+SMS_LATE_KEY = "accounts.sms_late"
 # This page's wrong answers for the code it waits on. Counted here, never read from the
 # cache, so a number with no code (an unlinked Telegram) answers like one with a code.
 PENDING_MISSES_KEY = "accounts.pending_misses"
@@ -46,6 +47,8 @@ WRONG_CODE = "کد ورود اشتباه است یا اعتبارش تمام ش�
 # The server deletes a code at its fifth wrong guess (otp.MAX_ATTEMPTS).
 CODE_SPENT = "کد ورود بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
 CODE_RESENT = "کد جدید را برایتان پیامک کردیم."
+# SMS.ir gave no clear answer, so the page does not say that the message went.
+CODE_LATE = "ممکن است پیامک کد ورود کمی دیر برسد. اگر تا دو دقیقه نرسید، دوباره کد بگیرید."
 # Shown on the code page by its script and on the number page without one, so
 # it names the page that ran out.
 PAGE_EXPIRED = "درخواست کد ورود را پیدا نکردیم. شماره‌ی موبایلتان را دوباره وارد کنید."
@@ -159,6 +162,7 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
                 request.session.pop(PENDING_CHANNEL_KEY, None)
                 request.session.pop(PENDING_RESEND_AT_KEY, None)
                 request.session.pop(SMS_RESENT_KEY, None)
+                request.session.pop(SMS_LATE_KEY, None)
                 request.session.pop(PENDING_MISSES_KEY, None)
                 destination = request.session.pop(PENDING_NEXT_KEY, None) or reverse("account")
                 if _wants_json(request):
@@ -190,7 +194,6 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
             status=status,
         )
 
-    sms_resent = request.session.get(SMS_RESENT_KEY, False)
     return render(
         request,
         "accounts/login_code_verify.html",
@@ -201,7 +204,7 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
             "phone": to_persian_digits(phone),
             "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
             "resend_cooldown": _seconds_left(request.session.get(PENDING_RESEND_AT_KEY, 0)),
-            "sms_delivery_text": CODE_RESENT if sms_resent else "",
+            "sms_delivery_text": _sms_notice(request),
             "next": request.session.get(PENDING_NEXT_KEY) or reverse("account"),
             "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
             "telegram_bot_url": telegram.bot_url(),
@@ -218,11 +221,21 @@ def _remember_code_request(request: HttpRequest, phone: str, issued: services.Co
     request.session[PENDING_EXPIRES_KEY] = issued.expires_at
     request.session[PENDING_CHANNEL_KEY] = issued.channel
     request.session[PENDING_RESEND_AT_KEY] = int(time.time()) + RESEND_COOLDOWN_SECONDS
+    request.session[SMS_LATE_KEY] = issued.late
     request.session.pop(PENDING_MISSES_KEY, None)
 
 
+def _sms_notice(request: HttpRequest) -> str:
+    """What the page says of the last SMS in place of its first line; empty keeps that line."""
+    if request.session.get(SMS_LATE_KEY):
+        return CODE_LATE
+    return CODE_RESENT if request.session.get(SMS_RESENT_KEY) else ""
+
+
 def _pending_code_data(request: HttpRequest) -> dict[str, str | int | bool]:
+    late = {"sms_notice": CODE_LATE} if request.session.get(SMS_LATE_KEY) else {}
     return {
+        **late,
         "ok": True,
         "expires_in": _seconds_left(request.session.get(PENDING_EXPIRES_KEY, 0)),
         "cooldown": _seconds_left(request.session.get(PENDING_RESEND_AT_KEY, 0)),
@@ -255,8 +268,8 @@ def _seconds_left(expires_at: int) -> int:
 def login_code_resend(request: HttpRequest) -> HttpResponse:
     """Send a fresh code to the number already waiting in the session.
 
-    Replaces the outstanding code once the new message is accepted; a send that
-    fails leaves the code already on the phone, and its expiry, as they were. The
+    Replaces the outstanding code unless the new message was clearly refused; a send
+    that fails leaves the code already on the phone, and its expiry, as they were. The
     page's script asks for JSON and restarts its countdown from the new expiry; a
     plain form post, from a browser with JavaScript off, is sent back to the page
     with a message.
@@ -297,12 +310,7 @@ def login_code_resend(request: HttpRequest) -> HttpResponse:
     request.session[SMS_RESENT_KEY] = issued.channel == "sms"
     if not _wants_json(request):
         return redirect("login-code-verify")
-    return JsonResponse(
-        {
-            **_pending_code_data(request),
-            "sms_notice": CODE_RESENT if issued.channel == "sms" else "",
-        }
-    )
+    return JsonResponse({**_pending_code_data(request), "sms_notice": _sms_notice(request)})
 
 
 @require_http_methods(["POST"])

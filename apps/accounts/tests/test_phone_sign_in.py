@@ -35,7 +35,9 @@ def sms_code() -> str:
 
 def send_code(subject: str) -> otp.Issued:
     """Text a code and make it live, without the service's account lock or limits."""
-    return otp._store(subject, otp.prepare_login_code(subject))
+    code = otp._new_code()
+    sms.send_code(subject, code)
+    return otp._store(subject, code)
 
 
 def ask(client, phone: str = PHONE, **extra):

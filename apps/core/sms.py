@@ -3,7 +3,8 @@
 One attempt per request, as a code email was sent: the customer's resend is the
 retry, since a code that arrives minutes late is no use. A failure keeps only the
 HTTP status and SMS.ir's own status number, because a reply's text can repeat the
-number and the code. The API is in Iran, so it is called directly, never through a
+number and the code. One with no clear answer is marked uncertain: the message may
+still arrive. The API is in Iran, so it is called directly, never through a
 proxy the machine may hold for Telegram.
 
 SMS_IR_TEMPLATE_ID set: SMS.ir's `verify` call with the shop's approved template,
@@ -35,10 +36,17 @@ TEMPLATE_SETTINGS = {
 
 
 class SmsNotSent(Exception):
-    def __init__(self, status: int | None, provider_status: int | None = None) -> None:
+    def __init__(
+        self,
+        status: int | None,
+        provider_status: int | None = None,
+        *,
+        uncertain: bool = False,
+    ) -> None:
         super().__init__(f"SMS not sent (HTTP {status or 'network'}, SMS.ir {provider_status})")
         self.status = status
         self.provider_status = provider_status
+        self.uncertain = uncertain
 
 
 def _parse_send_data(payload: Any) -> tuple[int | None, Decimal | None]:
@@ -101,7 +109,7 @@ def send_code(mobile: str, code: str, *, kind: str = "login_code") -> None:
     try:
         message_id, cost = _post(path, body)
     except SmsNotSent as error:
-        status = SmsAttempt.Status.UNCERTAIN if error.status is None else SmsAttempt.Status.REJECTED
+        status = SmsAttempt.Status.UNCERTAIN if error.uncertain else SmsAttempt.Status.REJECTED
         sms_log.record_attempt(
             mobile,
             kind=kind,
@@ -127,7 +135,10 @@ def send_code(mobile: str, code: str, *, kind: str = "login_code") -> None:
 
 def _post(path: str, body: dict[str, Any]) -> tuple[int | None, Decimal | None]:
     connection = HTTPSConnection(HOST, timeout=TIMEOUT)
+    connected = False
     try:
+        connection.connect()
+        connected = True
         connection.request(
             "POST",
             path,
@@ -141,14 +152,17 @@ def _post(path: str, body: dict[str, Any]) -> tuple[int | None, Decimal | None]:
         response = connection.getresponse()
         raw = response.read()
     except Exception:  # noqa: BLE001 - socket, TLS and http.client errors; some quote the body
-        raise SmsNotSent(None) from None
+        raise SmsNotSent(None, uncertain=connected) from None
     finally:
         connection.close()
     try:
         parsed = json.loads(raw)
         status = parsed.get("status")
     except Exception:  # noqa: BLE001 - a gateway's error page, or a reply of another shape
-        raise SmsNotSent(response.status) from None
-    if response.status != 200 or status != 1:
-        raise SmsNotSent(response.status, status if isinstance(status, int) else None)
-    return _parse_send_data(parsed)
+        parsed = status = None
+    if response.status == 200 and status == 1:
+        return _parse_send_data(parsed)
+    provider_status = status if isinstance(status, int) else None
+    # A gateway's error can come after SMS.ir took the message; a 4xx or SMS.ir's own number cannot.
+    refused = 400 <= response.status < 500 or provider_status not in (None, 1, response.status)
+    raise SmsNotSent(response.status, provider_status, uncertain=not refused)

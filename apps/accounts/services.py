@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 from django.conf import settings
@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 class CodeRequest:
     expires_at: int
     channel: str
+    late: bool = False
 
 
 # Unknown and inactive accounts must cost the same hash work as a live account.
@@ -65,9 +66,8 @@ _CODES_PAUSED = "فعلاً نمی‌توانیم کد ورود پیامک کن�
 
 
 class CodeNotSent(Exception):
-    """SMS.ir refused or did not answer, or the shop's day of SMS is spent. Answered
-    on the page, as a refused send is; no daily unit is spent, since only accepted
-    sends count."""
+    """SMS.ir refused or could not be reached, or the shop's day of SMS is spent.
+    Answered on the page; no daily unit is spent, since no message went out."""
 
     def __init__(self, sentence: str = _CODE_NOT_SENT) -> None:
         handle, url = support.details()["telegram"], support.details()["telegram_url"]
@@ -174,21 +174,30 @@ def _code_request_budget(request: HttpRequest, phone: str) -> None:
 
 def _send_code(phone: str) -> otp.Issued:
     """Text a code, or raise CodeNotSent. Logged by SMS.ir's statuses, never by the
-    number or the code."""
+    number or the code.
+
+    A clear refusal stores nothing, so the live code keeps its own deadline and its own
+    count of wrong guesses. A send with no clear answer is stored: its message may still
+    arrive. Sent before taking the account lock; only activation needs that lock.
+    """
+    code, late = otp._new_code(), False
     try:
-        code = otp.prepare_login_code(phone)
-        with transaction.atomic():
-            User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-            issued = otp._store(phone, code)
-            cache.delete(telegram_codes.pending_key(phone))
-            return issued
+        sms.send_code(phone, code)
     except sms.SmsNotSent as error:
         logger.error(
-            "code SMS not sent: HTTP %s, SMS.ir status %s",
+            "code SMS %s: HTTP %s, SMS.ir status %s",
+            "uncertain" if error.uncertain else "not sent",
             error.status or "none",
             "none" if error.provider_status is None else error.provider_status,
         )
-        raise CodeNotSent from None
+        if not error.uncertain:
+            raise CodeNotSent from None
+        late = True
+    with transaction.atomic():
+        User.objects.select_for_update(no_key=True).filter(phone=phone).first()
+        issued = otp._store(phone, code)
+        cache.delete(telegram_codes.pending_key(phone))
+    return replace(issued, late=late)
 
 
 def _code_sent(request: HttpRequest, phone: str) -> None:
@@ -198,7 +207,8 @@ def _code_sent(request: HttpRequest, phone: str) -> None:
 
 
 def record_sms_sent(phone: str) -> None:
-    """An accepted SMS, a sign-in code or a delivery code, spends the number's day and the shop's."""
+    """A sign-in or delivery code spends the number's day and the shop's once SMS.ir accepts it,
+    or gives no clear answer: that one may have gone out and been paid for."""
     ratelimit.hit(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone)
     # One send of each window is the 100th, so the operator hears once a window,
     # however many sends cross the mark at once.
@@ -236,7 +246,7 @@ def request_login_code(request: HttpRequest, phone: str, *, channel: str = "sms"
 
     issued = _send_code(phone)
     _code_sent(request, phone)
-    return CodeRequest(expires_at=issued.expires_at, channel="sms")
+    return CodeRequest(expires_at=issued.expires_at, channel="sms", late=issued.late)
 
 
 def _request_telegram_code(request: HttpRequest, phone: str) -> CodeRequest:

@@ -62,6 +62,7 @@ DELIVERY_NOTICE = "order-delivery"
 DELIVERY_SENT = {
     "email": "کد را به ایمیل {target} فرستادیم.",
     "sms": "کد را به شماره‌ی {target} پیامک کردیم.",
+    "late": "ممکن است پیامک کد کمی دیر به شماره‌ی {target} برسد. اگر تا دو دقیقه نرسید، دوباره کد بگیرید.",
 }
 
 
@@ -364,7 +365,9 @@ def delivery_code(
                 raise ValidationError("کد اشتباه است یا اعتبارش تمام شده است.")
         else:
             channel = "sms" if request.POST.get("channel") == "sms" else "email"
-            proof.request_code(**arguments, ip=ratelimit.client_ip(request), channel=channel)
+            answered = proof.request_code(
+                **arguments, ip=ratelimit.client_ip(request), channel=channel
+            )
             order = summary["order"]
             target = (
                 mask_phone(proof.phone_for(order))
@@ -372,10 +375,11 @@ def delivery_code(
                 else _masked_email(proof.email_for(order)[0])
             )
             # Isolated left to right, or the bullets flip the halves inside Persian text.
-            sent = DELIVERY_SENT[channel].format(
+            sent = DELIVERY_SENT[channel if answered else "late"].format(
                 target=f"\N{LEFT-TO-RIGHT ISOLATE}{target}\N{POP DIRECTIONAL ISOLATE}"
             )
-            messages.success(request, sent, DELIVERY_NOTICE)
+            say = messages.success if answered else messages.info
+            say(request, sent, DELIVERY_NOTICE)
     except ValidationError as invalid:
         if wants_json:
             return JsonResponse({"ok": False, "error": " ".join(invalid.messages)}, status=400)

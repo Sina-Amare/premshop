@@ -38,6 +38,9 @@ class FakeConnection:
     def __init__(self, host: str, timeout: float) -> None:
         self.host, self.timeout = host, timeout
 
+    def connect(self) -> None:
+        pass
+
     def request(self, method: str, path: str, body: bytes, headers: dict) -> None:
         if FakeConnection.error is not None:
             raise FakeConnection.error
