@@ -1088,5 +1088,7 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.server": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        # Without a handler here each worker adds its own, which hides no private link.
+        "huey": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
