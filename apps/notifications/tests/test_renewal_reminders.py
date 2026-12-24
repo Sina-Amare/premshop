@@ -13,11 +13,13 @@ from apps.notifications import tasks as notification_tasks
 from apps.notifications.models import Notification
 from apps.notifications.tests.test_telegram_messages import linked
 from apps.notifications.tests.test_telegram_messages import telegram as telegram
+from apps.orders import services as order_services
 from apps.orders.models import OrderItem
 from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection
 from apps.orders.tests.test_paid_cancellation import tehran
+from apps.orders.tests.test_replacement import claim, replace
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -218,6 +220,7 @@ def test_a_subscription_already_renewed_gets_no_reminder(buyer, plan, operator):
     [
         (date(2026, 12, 1), date(2026, 12, 4), False, True),
         (date(2026, 12, 1), date(2026, 12, 4), True, False),
+        (date(2026, 12, 1), ENDS, False, False),
         (date(2026, 12, 1), date(2026, 12, 9), False, False),
         (ENDS, ENDS, False, True),
         (ENDS, date(2026, 12, 9), False, False),
@@ -243,3 +246,29 @@ def test_a_reminder_held_back_goes_only_while_it_is_still_true(
         sent = services.send_due_notifications() + services.send_due_telegram()
     assert sent == (2 if goes else 0)
     assert set(reminders().values_list("status", flat=True)) == {"sent" if goes else "failed"}
+
+
+@pytest.mark.parametrize("change", ["replaced", "refunded"])
+def test_a_reminder_held_back_is_dropped_when_its_subscription_changed(
+    buyer, plan, operator, change
+):
+    renewable(plan)
+    order, item = delivered(buyer, plan, operator)
+    run_on(date(2026, 12, 1))
+    Notification.objects.exclude(template_name="renewal_reminder").update(status="sent")
+    with tehran(2026, 12, 2):
+        claim(item, operator)
+        if change == "replaced":
+            replace(item, operator, expires_at=date(2027, 1, 20))
+        else:
+            order_services.cancel_paid_item(
+                order_id=order.pk,
+                item_id=item.pk,
+                actor=operator,
+                expected_event_id=item.events.latest("pk").pk,
+                reason="warranty_refund",
+                note="تأمین‌کننده جایگزین نداد",
+            )
+    with tehran(2026, 12, 4):
+        services.send_due_notifications()
+    assert reminders().get().last_error_class == "superseded"

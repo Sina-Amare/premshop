@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from smtplib import (
     SMTPConnectError,
     SMTPException,
@@ -98,11 +98,18 @@ def _stale_delay(row: Notification) -> bool:
 
 
 def _stale_renewal(row: Notification) -> bool:
-    """The day its key names has passed, or the buyer has renewed since."""
-    item_id, ends, _ = row.dedupe_key.split(":")[1].split("-")
-    return (
-        ends < f"{timezone.localdate():%Y%m%d}" or renewed_items().filter(pk=int(item_id)).exists()
+    """What its key names is over: the subscription no longer ends on that day, the buyer has
+    renewed, or the day has come. The last day has a reminder of its own."""
+    item_id, ends, week = row.dedupe_key.split(":")[1].split("-")
+    left = (date.strptime(ends, "%Y%m%d") - timezone.localdate()).days
+    if left < 0 or (left == 0 and week != "0"):
+        return True
+    still = OrderItem.objects.filter(
+        pk=int(item_id),
+        status=OrderItem.Status.DELIVERED,
+        expires_at=timezone.localdate() + timedelta(days=left),
     )
+    return not still.exclude(pk__in=renewed_items().values("pk")).exists()
 
 
 def _outdated(row: Notification) -> bool:
