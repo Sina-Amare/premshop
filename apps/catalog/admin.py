@@ -430,6 +430,15 @@ class PlanForm(KeepsNewerValues):
             raise ValidationError(_("قیمت فروش باید بیشتر از صفر باشد."))
         return price
 
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        end = cleaned.get("promo_ends_at")
+        # Only a discount typed now. One that ended last month stays open to every other edit.
+        typed = {"promo_price", "promo_starts_at", "promo_ends_at"} & {*self.changed_data}
+        if typed and cleaned.get("promo_price") and end and end <= timezone.now():
+            self.add_error("promo_ends_at", ValidationError(_("این تاریخ گذشته است."), "past"))
+        return cleaned
+
     def locked_row(self) -> Plan:
         """Checkout locks products before plans, so this does too."""
         plan = Plan.objects.filter(pk=self.instance.pk)

@@ -731,6 +731,44 @@ def test_a_plan_rule_is_reported_under_its_own_field(client, operator, catalogue
     assert "قیمت تخفیفی باید بیشتر از صفر و کمتر از قیمت فروش باشد." in error.group(1)
 
 
+@pytest.mark.parametrize("page", ["plan", "product"])
+def test_a_discount_that_is_already_over_is_refused_only_when_it_is_typed(
+    client, operator, catalogue, page
+):
+    """A new discounted price over last month's dates was saved with a green notice, and
+    customers went on paying the full price."""
+    plan = catalogue["live"].plans.get()
+    over = timezone.now() - timedelta(days=20)
+    Plan.objects.filter(pk=plan.pk).update(promo_price=Decimal("150000"), promo_ends_at=over)
+    if page == "plan":
+        url, form_id, box = reverse("admin:catalog_plan_change", args=[plan.pk]), "plan_form", ""
+    else:
+        url, form_id, box = change_url(plan.product), "product_form", "plans-0-"
+
+    def save(**typed: str) -> str:
+        data = form_of(client, url, form_id)
+        data.update({f"{box}{name}": [value] for name, value in typed.items()})
+        response = client.post(url, data)
+        plan.refresh_from_db()
+        return "" if response.status_code == 302 else response.content.decode()
+
+    # The old discount stands in the way of nothing else.
+    assert not save(sale_price="250000")
+    assert (plan.sale_price, plan.promo_price) == (Decimal("250000"), Decimal("150000"))
+    for typed in ({"promo_price": "140000"}, {"promo_ends_at_0": "1405/01/15"}):
+        refused = save(**typed)
+        assert "این تاریخ گذشته است." in errors_under(refused, f"{box}promo_ends_at"), typed
+        assert plan.promo_price == Decimal("150000")
+        assert plan.promo_ends_at.replace(microsecond=0) == over.replace(microsecond=0)
+    day = timezone.localdate() + timedelta(days=5)
+    assert not save(promo_price="140000", promo_ends_at_0=day.isoformat())
+    assert plan.promotion_is_active and plan.promo_price == Decimal("140000")
+    # Taking a discount that is over off the plan is no new discount.
+    Plan.objects.filter(pk=plan.pk).update(promo_ends_at=over)
+    assert not save(promo_price="")
+    assert plan.promo_price is None
+
+
 def test_a_failed_save_says_so_in_persian(client, operator, catalogue):
     product = catalogue["live"]
     data = form_of(client, change_url(product))
