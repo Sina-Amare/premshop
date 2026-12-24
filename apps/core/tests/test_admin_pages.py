@@ -97,7 +97,10 @@ def test_what_someone_else_saved_at_the_same_moment_is_said_to_exist(
 
     assert refused.status_code == 200
     assert not others and model.objects.count() == count + 1
-    [field] = refused.context["adminform"].form.errors
+    errors = dict(refused.context["adminform"].form.errors)
+    if model is Product:
+        assert "فایل را دوباره انتخاب کنید" in str(errors.pop("image"))
+    [field] = errors
     assert field in typed
-    assert "از قبل موجود است" in str(refused.context["adminform"].form.errors[field])
+    assert "از قبل موجود است" in str(errors[field])
     assert not list(refused.context["messages"])
