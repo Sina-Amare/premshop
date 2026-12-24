@@ -11,7 +11,7 @@ from django.utils.html import strip_tags
 from apps.core.email_log import fingerprint
 from apps.core.formatting import format_jalali, panel_moment, to_persian_digits
 from apps.core.models import MailAttempt
-from apps.notifications.models import ConfirmationSweep, Notification
+from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders.models import Order
 
 pytestmark = pytest.mark.django_db
@@ -290,6 +290,20 @@ def test_what_went_wrong_is_a_sentence_and_its_code_stays_on_the_messages_page(c
     page = reverse("admin:notifications_notification_change", args=[message.pk])
     body = client.get(page).content.decode()
     assert reason in body and "SMTPDataError" in body and "۵۵۰" in body
+
+
+def test_a_message_that_may_have_arrived_is_not_called_lost(client, operator):
+    message = message_for(
+        operator,
+        "error",
+        status="failed",
+        next_attempt_at=None,
+        last_error_class=f"SMTPServerDisconnected{MAYBE_SENT}",
+    )
+    page = reverse("admin:notifications_notification_change", args=[message.pk])
+    body = client.get(page).content.decode()
+    assert "معلوم نیست پیام رسیده باشد" in body
+    assert "این ایمیل به مشتری نرسید" not in body and "برقرار نشد" not in body
 
 
 def test_a_mail_attempt_is_named_with_a_persian_number(client, operator):

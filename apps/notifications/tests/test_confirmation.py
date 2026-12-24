@@ -179,9 +179,7 @@ def test_a_long_queue_does_not_make_its_program_look_stopped(plan, monkeypatch):
     assert called_off == [False] * 3
 
 
-@pytest.mark.parametrize(
-    "failure", [SMTPDataError(550, b"SECRET-REPLY"), SMTPServerDisconnected("SECRET-REPLY"), "zero"]
-)
+@pytest.mark.parametrize("failure", [SMTPDataError(550, b"SECRET-REPLY"), "zero"])
 def test_all_smtp_failures_take_the_six_attempt_ladder(plan, monkeypatch, failure):
     another_order(plan, 1)
     services.discover_confirmations()
@@ -407,6 +405,34 @@ def test_successful_overlapping_senders_send_one_order_once(plan, monkeypatch):
     assert len(mail.outbox) == MailAttempt.objects.count() == 1
 
 
+def test_a_mail_whose_answer_was_lost_goes_out_once_more_at_most(plan, monkeypatch):
+    another_order(plan, 1)
+    services.discover_confirmations()
+    taken = []
+    reach = EmailBackend.open
+
+    def out_of_reach(self):
+        raise ConnectionRefusedError(111, "refused")
+
+    def answer_lost(self, messages):
+        taken.extend(messages)
+        raise SMTPServerDisconnected("private reply")
+
+    monkeypatch.setattr(EmailBackend, "send_messages", answer_lost)
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        for opened, hours, status, sent in [
+            (reach, 0, "pending", 1),
+            # A try that never got through to the server is not the one more.
+            (out_of_reach, 1, "pending", 1),
+            (reach, 6, "failed", 2),
+            (reach, 24, "failed", 2),
+        ]:
+            monkeypatch.setattr(EmailBackend, "open", opened)
+            clock.shift(timedelta(hours=hours))
+            assert services.send_due_notifications() == 0
+            assert (Notification.objects.get().status, len(taken)) == (status, sent)
+
+
 def test_uncertain_failure_then_success_reuses_content_and_clears_error(plan, monkeypatch):
     another_order(plan, 1)
     services.discover_confirmations()
@@ -420,7 +446,7 @@ def test_uncertain_failure_then_success_reuses_content_and_clears_error(plan, mo
     with time_machine.travel(timezone.now(), tick=False) as clock:
         services.send_due_notifications()
         assert MailAttempt.objects.get().status == "uncertain"
-        clock.shift(60)
+        clock.shift(3600)
         monkeypatch.setattr(EmailBackend, "send_messages", original)
         assert services.send_due_notifications() == 1
     row = Notification.objects.get()

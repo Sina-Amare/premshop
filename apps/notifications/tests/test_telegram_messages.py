@@ -9,6 +9,7 @@ from django.db import OperationalError, connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
+from time_machine import travel
 
 from apps.accounts.models import User
 from apps.accounts.tests.test_telegram_link import framed
@@ -32,7 +33,7 @@ def telegram(settings, monkeypatch):
     settings.TELEGRAM_BOT_TOKEN = (
         "123456789:AAEexampleSECRETexampleSECRETexample12"  # noqa: S105  # nosec B105
     )
-    fake = SimpleNamespace(sent=[], effects=[], error=None)
+    fake = SimpleNamespace(sent=[], effects=[], error=None, out_of_reach=None)
 
     def send_message(chat_id, text, **kwargs):
         assert kwargs.get("rich") is True, "a notice goes as a rich message"
@@ -42,7 +43,13 @@ def telegram(settings, monkeypatch):
             raise fake.error
         return {"message_id": 1}
 
+    def call(method, payload):
+        if fake.out_of_reach:
+            raise fake.out_of_reach
+        return {}
+
     monkeypatch.setattr(telegram_api, "send_message", send_message)
+    monkeypatch.setattr(telegram_api, "call", call)
     return fake
 
 
@@ -245,6 +252,24 @@ def test_the_ladder_still_ends_after_six_attempts(queued, telegram):
     services.send_due_telegram()
     queued.refresh_from_db()
     assert (queued.status, queued.attempts, queued.next_attempt_at) == ("failed", 6, None)
+
+
+def test_a_notice_whose_answer_was_lost_goes_out_once_more_at_most(queued, telegram):
+    telegram.error = telegram_api.TelegramError(None, uncertain=True)
+    lost = telegram_api.TelegramError(502, uncertain=True)
+    with travel(timezone.now(), tick=False) as clock:
+        for out_of_reach, hours, status, sent in [
+            (None, 0, "pending", 1),
+            # A relay that answers for a Telegram it cannot reach does not cost the one more.
+            (lost, 1, "pending", 1),
+            (None, 6, "failed", 2),
+            (None, 24, "failed", 2),
+        ]:
+            telegram.out_of_reach = out_of_reach
+            clock.shift(timedelta(hours=hours))
+            assert services.send_due_telegram() == 0
+            queued.refresh_from_db()
+            assert (queued.status, len(telegram.sent)) == (status, sent)
 
 
 @pytest.mark.parametrize("now_linked_to", [None, 777])

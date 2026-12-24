@@ -25,13 +25,15 @@ from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
 from apps.core.formatting import to_persian_digits
 from apps.core.richtext import absolute_markdown_links
-from apps.notifications.models import ConfirmationSweep, Notification
+from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.services import renewed_items
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
+# A message that may have arrived is sent once more only, so whatever lost its answer gets time.
+_MAYBE_SENT_WAIT = 3600
 _FALLBACK_DELAY = timedelta(minutes=15)
 _ABOUT_DETAILS = (
     Notification.Template.INPUT,
@@ -540,6 +542,21 @@ def discover_confirmations() -> int:
     return created
 
 
+def _after_failure(
+    row: Notification, error: str, *, refused: bool, maybe_sent: bool, wait: int = 0
+) -> None:
+    """When the message is tried again, if at all. Nobody can take a message back that arrived
+    without a word, so the second one of unknown fate is the last."""
+    sent_before = row.last_error_class.endswith(MAYBE_SENT)
+    row.last_error_class = error + (MAYBE_SENT if maybe_sent or sent_before else "")
+    row.attempts += 1
+    if refused or (maybe_sent and sent_before) or row.attempts == 6:
+        row.status, row.next_attempt_at = "failed", None
+        return
+    wait = max(_DELAYS[row.attempts - 1], wait, _MAYBE_SENT_WAIT if maybe_sent else 0)
+    row.next_attempt_at = timezone.now() + timedelta(seconds=wait)
+
+
 def _out_of_reach(error: Exception) -> bool:
     """No connection, or none that lasted: nothing about this message, so the next one would
     only wait the same time out. An SMTP answer is an OSError too."""
@@ -613,9 +630,7 @@ def send_due_notifications() -> int:
                 return sent
             except Exception as error:  # noqa: BLE001 - keep only the class and numeric SMTP status
                 out_of_reach = _out_of_reach(error)
-                row.last_error_class = type(error).__name__
                 row.smtp_code = email_log.reply_code(error)
-                row.attempts += 1
                 row.last_attempt_at = timezone.now()
                 # Only a refused recipient is about this message; login, sender, DATA
                 # and connection 5xx describe the shop's account and may clear later.
@@ -624,14 +639,11 @@ def send_due_notifications() -> int:
                     and bool(error.recipients)
                     and all(500 <= response[0] < 600 for response in error.recipients.values())
                 )
-                failed = row.attempts == 6 or (
-                    row.template_name != "purchase_confirmation" and permanent
-                )
-                row.status = "failed" if failed else "pending"
-                row.next_attempt_at = (
-                    row.last_attempt_at + timedelta(seconds=_DELAYS[row.attempts - 1])
-                    if not failed
-                    else None
+                _after_failure(
+                    row,
+                    type(error).__name__,
+                    refused=permanent and row.template_name != "purchase_confirmation",
+                    maybe_sent=getattr(error, "uncertain", False),
                 )
             else:
                 row.attempts += 1
@@ -704,13 +716,19 @@ def send_due_telegram() -> int:
                 row.save()
                 _finish_fallback(row, Notification.Status.FAILED, timezone.now())
                 continue
-            row.attempts += 1
             row.last_attempt_at = timezone.now()
+            out_of_reach = False
             if current is None or current != row.chat_id:
                 row.status, row.next_attempt_at = "failed", None
+                row.attempts += 1
                 row.last_error_class = "binding_changed"
             else:
+                asking = row.last_error_class.endswith(MAYBE_SENT)
                 try:
+                    if asking:
+                        # A relay in front of Telegram may fail every call: not worth the last send.
+                        telegram.call("getMe", {})
+                        asking = False
                     telegram.send_message(
                         current,
                         row.text_body,
@@ -719,19 +737,19 @@ def send_due_telegram() -> int:
                         effect_id=_notice_effect(row),
                     )
                 except telegram.TelegramError as error:
-                    row.last_error_class = f"TelegramError {error.status or 'network'}"
+                    out_of_reach = error.status is None
                     # 400 and 403 are about this chat or message (bot blocked, chat gone);
                     # 401, 5xx and timeouts are the shop's side and may clear.
-                    failed = row.attempts == 6 or error.status in (400, 403)
-                    row.status = "failed" if failed else "pending"
-                    row.next_attempt_at = (
-                        None
-                        if failed
-                        else row.last_attempt_at
-                        + timedelta(seconds=max(_DELAYS[row.attempts - 1], error.retry_after or 0))
+                    _after_failure(
+                        row,
+                        f"TelegramError {error.status or 'network'}",
+                        refused=error.status in (400, 403) and not asking,
+                        maybe_sent=error.uncertain and not asking,
+                        wait=error.retry_after or 0,
                     )
                 else:
                     row.status, row.sent_at, row.next_attempt_at = "sent", timezone.now(), None
+                    row.attempts += 1
                     row.last_error_class = ""
                     sent += 1
             row.save()
@@ -739,5 +757,5 @@ def send_due_telegram() -> int:
                 release = row.sent_at is None or row.sent_at >= row.created_at + _FALLBACK_DELAY
                 status = Notification.Status.PENDING if release else Notification.Status.SKIPPED
                 _finish_fallback(row, status, timezone.now())
-            if row.last_error_class == "TelegramError network":
+            if out_of_reach:
                 return sent  # out of reach for the others too, and the mail goes after them
