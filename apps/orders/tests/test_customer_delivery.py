@@ -17,6 +17,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from apps.accounts.models import User
 from apps.core import email_log, ratelimit, sms
@@ -819,6 +820,22 @@ def test_a_delivery_sms_with_no_clear_answer_keeps_its_code_and_may_be_late(
     code = re.search(r"\d{6}", smsir.calls[-1][2]["messageText"]).group()
     confirmed = client.post(confirm_url, {"code": code}, HTTP_ACCEPT="application/json")
     assert confirmed.json()["ok"] is True
+
+
+def test_a_delivered_order_opens_without_the_cache_but_keeps_its_content_shut(
+    buyer, plan, operator
+):
+    order, item = delivered(buyer, plan, operator)
+    code_url, _, reveal_url = urls(order, item)
+    client = Client()
+    client.force_login(buyer)
+    with patch("apps.orders.proof.cache.get", side_effect=RedisConnectionError("refused")):
+        page = client.get(reverse("order-detail", args=[order.order_number]))
+        revealed = client.post(reveal_url)
+
+    assert page.status_code == 200
+    assert code_url in page.content.decode() and VALUE not in page.content.decode()
+    assert revealed.status_code == 503 and VALUE not in revealed.content.decode()
 
 
 @pytest.mark.parametrize("channel", ["email", "sms"])

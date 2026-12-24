@@ -482,7 +482,10 @@ CSRF_FAILURE_VIEW = "apps.core.errors.csrf_failure"
 WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {"default": database_from_url(env("DATABASE_URL", required=True))}
-DATABASES["default"]["OPTIONS"] = {"options": "-c pg_trgm.word_similarity_threshold=0.3"}
+DATABASES["default"]["OPTIONS"] = {
+    "options": "-c pg_trgm.word_similarity_threshold=0.3",
+    "connect_timeout": 3,  # seconds; a frozen server must not hold a web thread
+}
 
 REDIS_URL = env("REDIS_URL", "redis://localhost:6379/0")
 
@@ -524,6 +527,9 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": REDIS_URL,
+        # Seconds, so that a frozen Redis answers as a stopped one does. Not for Huey's own
+        # connections above: a worker waits on Redis for its next task.
+        "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
     }
 }
 

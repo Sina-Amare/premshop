@@ -16,6 +16,7 @@ from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
+from redis.exceptions import RedisError
 
 from apps.accounts.models import User
 from apps.cart.services import renewable
@@ -331,16 +332,18 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
         row["claim_pill"] = order_status.claim_pill(outcome) if outcome else None
     email, _ = proof.email_for(order) if rows else ("", 0)
     phone = proof.phone_for(order) if rows else ""
+    try:
+        confirmed = bool(rows) and proof.is_confirmed(
+            order=order, session_key=request.session.session_key or ""
+        )
+    except RedisError:  # only the proof lives there, so the page opens with the content shut
+        confirmed = False
     return {
         "delivery_rows": rows,
         "delivery_ready": any(row["available"] and row["delivery"] for row in rows),
         "delivery_email": _masked_email(email),
         "delivery_phone": mask_phone(phone),
-        "delivery_confirmed": (
-            proof.is_confirmed(order=order, session_key=request.session.session_key or "")
-            if rows
-            else False
-        ),
+        "delivery_confirmed": confirmed,
     }
 
 
