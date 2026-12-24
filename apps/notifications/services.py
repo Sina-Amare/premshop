@@ -1,6 +1,12 @@
 import logging
 from datetime import datetime, timedelta
-from smtplib import SMTPException, SMTPRecipientsRefused, SMTPResponseException
+from smtplib import (
+    SMTPConnectError,
+    SMTPException,
+    SMTPRecipientsRefused,
+    SMTPResponseException,
+    SMTPServerDisconnected,
+)
 from typing import Any
 
 from django.conf import settings
@@ -526,6 +532,14 @@ def discover_confirmations() -> int:
     return created
 
 
+def _out_of_reach(error: Exception) -> bool:
+    """No connection, or none that lasted: nothing about this message, so the next one would
+    only wait the same time out. An SMTP answer is an OSError too."""
+    return isinstance(error, SMTPServerDisconnected | SMTPConnectError) or (
+        isinstance(error, OSError) and not isinstance(error, SMTPException)
+    )
+
+
 def send_due_notifications() -> int:
     ConfirmationSweep.objects.get_or_create(pk=1)
     sent = 0
@@ -535,7 +549,12 @@ def send_due_notifications() -> int:
         workers.mark_seen(workers.ORDERS)
         # Each result commits before the next SMTP call; a crash may duplicate only its current row.
         with transaction.atomic():
-            sweep = ConfirmationSweep.objects.select_for_update().get(pk=1)
+            # A run that waited here for another's send would hold the worker's second thread.
+            sweep = (
+                ConfirmationSweep.objects.select_for_update(skip_locked=True).filter(pk=1).first()
+            )
+            if sweep is None:
+                return sent
             now = timezone.now()
             if sweep.quota_wait_until and sweep.quota_wait_until > now:
                 return sent
@@ -551,6 +570,7 @@ def send_due_notifications() -> int:
                 _drop(row)
                 row.save()
                 continue
+            out_of_reach = False
             try:
                 accepted = send_templated_email(
                     row.template_name,
@@ -569,6 +589,7 @@ def send_due_notifications() -> int:
                 ).update(next_attempt_at=wait)
                 return sent
             except Exception as error:  # noqa: BLE001 - keep only the class and numeric SMTP status
+                out_of_reach = _out_of_reach(error)
                 row.last_error_class = type(error).__name__
                 row.smtp_code = (
                     error.smtp_code if isinstance(error, SMTPResponseException) else None
@@ -600,6 +621,8 @@ def send_due_notifications() -> int:
                 row.smtp_code = None
                 sent += 1
             row.save()
+            if out_of_reach:
+                return sent
 
 
 def _finish_fallback(row: Notification, status: Notification.Status, now: datetime) -> int:
@@ -695,3 +718,5 @@ def send_due_telegram() -> int:
                 release = row.sent_at is None or row.sent_at >= row.created_at + _FALLBACK_DELAY
                 status = Notification.Status.PENDING if release else Notification.Status.SKIPPED
                 _finish_fallback(row, status, timezone.now())
+            if row.last_error_class == "TelegramError network":
+                return sent  # out of reach for the others too, and the mail goes after them

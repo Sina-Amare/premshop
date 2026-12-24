@@ -313,3 +313,31 @@ def test_the_email_quota_wait_leaves_telegram_alone(queued, telegram, monkeypatc
         Notification.objects.get(template_name=queued.template_name, channel="email").status
         == "skipped"
     )
+
+
+def test_a_slow_mail_server_does_not_keep_the_telegram_notices_waiting(
+    queued, telegram, monkeypatch
+):
+    sent_before_mail = []
+
+    def slow(*args, **kwargs):
+        sent_before_mail.append(len(telegram.sent))
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(services, "send_templated_email", slow)
+    send_order_notifications.call_local()
+    assert sent_before_mail == [1]
+
+
+@pytest.mark.parametrize("status, tried", [(None, 1), (502, 2)])
+def test_a_telegram_out_of_reach_ends_the_run_and_costs_the_others_no_attempt(
+    queued, telegram, status, tried
+):
+    # The mail goes after Telegram, so it must not wait out every notice's timeout.
+    services.enqueue_event("payment_confirmed", 51, queued.order_id)
+    telegram.error = telegram_api.TelegramError(status)
+    assert services.send_due_telegram() == 0
+    notices = Notification.objects.filter(channel="telegram").order_by("pk")
+    assert list(notices.values_list("attempts", flat=True)) == [1] * tried + [0] * (2 - tried)
+    telegram.error = None
+    assert services.send_due_telegram() == 2 - tried
