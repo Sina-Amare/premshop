@@ -240,7 +240,9 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
     Session.objects.filter(session_key=panel_session(client).session_key).update(
         expire_date=timezone.now() - timedelta(seconds=1)
     )
-    response = client.post(url, {"csrfmiddlewaretoken": token})
+    response = client.post(
+        url, {"csrfmiddlewaretoken": token}, headers={"referer": f"http://testserver{detail}"}
+    )
     assert response.status_code == 302 and reverse("admin:login") in response.url
     login_url = response.url
     assert client.get(login_url).status_code == 200
@@ -252,8 +254,9 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
             "csrfmiddlewaretoken": client.cookies[settings.CSRF_COOKIE_NAME].value,
         },
     )
-    assert response.status_code == 302 and response.url == url
-    response = client.get(response.url, follow=True)
+    assert response.status_code == 302 and response.url == detail
+    # An older link to the button's own address leads to the same masked order.
+    response = client.get(url, follow=True)
     assert response.status_code == 200
     assert response.redirect_chain == [(detail, 302)]
     assert VALUE not in response.content.decode()

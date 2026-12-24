@@ -98,7 +98,8 @@ def run(consumer):
         logging.getLogger("huey").exception("task failed")
 
 django.setup()
-with mock.patch("huey.consumer.Consumer.run", run):
+# Clearing old locks is the one step of a start that needs a running Redis.
+with mock.patch("huey.consumer.Consumer.run", run), mock.patch("huey.api.Huey.flush_locks"):
     call_command(sys.argv[1])
 """
 
