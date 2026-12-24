@@ -56,6 +56,9 @@ SIGN_IN_TO_LINK = "برای اتصال تلگرام، یک بار دیگر وا�
 SIGN_IN_TO_CHANGE_EMAIL = (
     "ایمیل جدیدتان ذخیره نشد. یک بار دیگر وارد حساب کاربری شوید و آن را دوباره بنویسید."
 )
+SIGN_IN_TO_REMOVE_EMAIL = (
+    "ایمیلتان حذف نشد. یک بار دیگر وارد حساب کاربری شوید و آن را دوباره حذف کنید."
+)
 
 
 def _safe_next(request: HttpRequest) -> str:
@@ -71,7 +74,8 @@ def _safe_next(request: HttpRequest) -> str:
     worth more to a phisher on a shop's own domain than on anyone else's.
     """
     candidate = request.POST.get("next") or request.GET.get("next") or ""
-    if candidate and url_has_allowed_host_and_scheme(
+    # A path, or `redirect` reads the word as the name of a page and fails.
+    if candidate.startswith("/") and url_has_allowed_host_and_scheme(
         candidate, allowed_hosts={request.get_host()}, require_https=request.is_secure()
     ):
         return candidate
@@ -327,10 +331,12 @@ def account(request: HttpRequest) -> HttpResponse:
     had_email = bool(previous)
     form = ProfileForm(request.POST or None, instance=user)
     if request.method == "POST" and form.is_valid():
-        # A new address receives the next orders' delivery codes, so only a fresh sign-in sets it.
-        if user.email and user.email != previous and not services.signed_in_lately(request):
+        # The account's address receives the next orders' delivery codes, so only a fresh sign-in
+        # changes it. Removing it counts: the next order's address would take its place.
+        if user.email != previous and not services.signed_in_lately(request):
+            refused = SIGN_IN_TO_CHANGE_EMAIL if user.email else SIGN_IN_TO_REMOVE_EMAIL
             django_logout(request)
-            messages.info(request, SIGN_IN_TO_CHANGE_EMAIL)
+            messages.info(request, refused)
             return redirect(f"{reverse('login-code')}?{urlencode({'next': reverse('account')})}")
         form.save(commit=False).save(update_fields=["email"])
         if user.email or had_email:

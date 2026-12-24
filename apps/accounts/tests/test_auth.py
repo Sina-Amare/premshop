@@ -715,7 +715,16 @@ def test_signing_in_from_the_header_link_returns_to_that_page(client, user):
 
 
 @pytest.mark.parametrize(
-    "hostile", ["//evil.example", "https://evil.example/", "javascript:alert(1)", "/\\evil.example"]
+    "hostile",
+    [
+        "//evil.example",
+        "https://evil.example/",
+        "javascript:alert(1)",
+        "/\\evil.example",
+        # No address at all: Django's redirect reads it as the name of a page.
+        "0",
+        "order-detail",
+    ],
 )
 def test_a_hostile_next_lands_on_the_account_page(client, user, hostile):
     """The header link only ever carries a path on this site, so the login
