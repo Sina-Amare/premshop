@@ -211,16 +211,12 @@ def _send_code(request: HttpRequest, phone: str) -> otp.Issued:
     return replace(issued, late=late)
 
 
-def _code_sent(request: HttpRequest, phone: str) -> None:
-    # shortcut: preflight can race; short windows bound concurrent daily overshoot.
-    ratelimit.hit(ratelimit.OTP_REQUESTS_PER_IP_DAILY, ratelimit.client_ip(request))
-    record_sms_sent(phone)
-
-
-def record_sms_sent(phone: str) -> None:
-    """A sign-in or delivery code spends the number's day and the shop's once SMS.ir accepts it,
-    or gives no clear answer: that one may have gone out and been paid for."""
-    ratelimit.hit(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone)
+def record_sms_sent(phone: str, *, answered: bool = True) -> None:
+    """A sign-in or delivery code spends the shop's day once SMS.ir accepts it, or gives no
+    clear answer: that one may have gone out and been paid for. Only an accepted one spends
+    the number's day, so an outage does not shut its owner out until tomorrow."""
+    if answered:
+        ratelimit.hit(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone)
     # One send of each window is the 100th, so the operator hears once a window,
     # however many sends cross the mark at once.
     if ratelimit.count(ratelimit.SMS_DAILY_BUDGET, "shop") == ratelimit.SMS_ALERT_AT:
@@ -255,15 +251,22 @@ def request_login_code(request: HttpRequest, phone: str, *, channel: str = "sms"
         raise ValueError("Unknown code channel")
     _code_request_budget(request, phone)
 
+    ip = ratelimit.client_ip(request)
     try:
         issued = _send_code(request, phone)
     except CodeNotSent:
-        ip = ratelimit.client_ip(request)
         if ratelimit.hit(ratelimit.OTP_RETURNS_PER_IP, ip):
             ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_PHONE, phone)
             ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_IP, ip)
         raise
-    _code_sent(request, phone)
+    if issued.late and ratelimit.hit(ratelimit.OTP_RETURNS_PER_IP, ip):
+        # The number keeps its hour: messages it may have received are counted against it.
+        ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_IP, ip)
+        record_sms_sent(phone, answered=False)
+    else:
+        # shortcut: preflight can race; short windows bound concurrent daily overshoot.
+        ratelimit.hit(ratelimit.OTP_REQUESTS_PER_IP_DAILY, ip)
+        record_sms_sent(phone)
     return CodeRequest(expires_at=issued.expires_at, channel="sms", late=issued.late)
 
 

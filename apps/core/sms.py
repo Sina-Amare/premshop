@@ -17,10 +17,7 @@ whose text would tell the customer someone is signing in.
 from __future__ import annotations
 
 import json
-import socket
-import threading
 import time
-from contextlib import suppress
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPSConnection
 from typing import Any
@@ -29,8 +26,10 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from apps.core.https import cut_after
+
 HOST = "api.sms.ir"
-# Seconds for one whole send, since a customer's page waits for it.
+# Seconds for one whole send, connecting included, since a customer's page waits for it.
 TIMEOUT = 5
 MAX_RESPONSE_BYTES = 65_536
 # The fake backend's record, for tests: (mobile, text) per send.
@@ -139,40 +138,33 @@ def send_code(mobile: str, code: str, *, kind: str = "login_code") -> None:
     )
 
 
-def _cut(sock: socket.socket) -> None:
-    with suppress(OSError):  # the other end can be gone already
-        sock.shutdown(socket.SHUT_RDWR)
-
-
 def _post(path: str, body: dict[str, Any]) -> tuple[int | None, Decimal | None]:
     deadline = time.monotonic() + TIMEOUT
     connection = HTTPSConnection(HOST, timeout=TIMEOUT)
-    limit: threading.Timer | None = None
+    asked = False
     try:
-        connection.connect()
+        with cut_after(connection, TIMEOUT):
+            connection.connect()
         if (left := deadline - time.monotonic()) <= 0:
             raise TimeoutError
-        # The connection's own timeout is for each read, so an answer that drips never meets it.
-        limit = threading.Timer(left, _cut, [connection.sock])
-        limit.start()
-        connection.request(
-            "POST",
-            path,
-            body=json.dumps(body).encode(),
-            headers={
-                "X-API-KEY": settings.SMS_IR_API_KEY,
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-        )
-        response = connection.getresponse()
-        raw = response.read(MAX_RESPONSE_BYTES)
+        asked = True
+        with cut_after(connection, left):
+            connection.request(
+                "POST",
+                path,
+                body=json.dumps(body).encode(),
+                headers={
+                    "X-API-KEY": settings.SMS_IR_API_KEY,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            response = connection.getresponse()
+            raw = response.read(MAX_RESPONSE_BYTES)
     except Exception:  # noqa: BLE001 - socket, TLS and http.client errors; some quote the body
         # Before the request started, no message can have gone out.
-        raise SmsNotSent(None, uncertain=limit is not None) from None
+        raise SmsNotSent(None, uncertain=asked) from None
     finally:
-        if limit is not None:
-            limit.cancel()
         connection.close()
     try:
         parsed = json.loads(raw)

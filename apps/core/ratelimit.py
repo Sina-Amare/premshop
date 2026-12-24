@@ -37,8 +37,8 @@ OTP_REQUESTS_PER_PHONE_COOLDOWN = Limit("otpreq:phone:cooldown", times=1, second
 OTP_REQUESTS_PER_PHONE = Limit("otpreq:phone", times=5, seconds=60 * 60)
 OTP_REQUESTS_PER_PHONE_DAILY = Limit("otpreq:phone:daily", times=10, seconds=24 * 60 * 60)
 OTP_REQUESTS_PER_IP = Limit("otpreq:ip", times=10, seconds=60 * 60)
-# Sends that never left give the two hourly counts back, this many times for a network, so
-# that an outage locks nobody out and one address still cannot ask without end.
+# Sends that never left, or got no clear answer, give a network its count back this many times,
+# so that an outage shuts no network out and one address still cannot ask without end.
 OTP_RETURNS_PER_IP = Limit("otpreq:ip:returned", times=30, seconds=60 * 60)
 OTP_REQUESTS_PER_IP_DAILY = Limit("otpreq:ip:daily", times=20, seconds=24 * 60 * 60)
 # The shop's own day of SMS: the operator hears once at SMS_ALERT_AT, and past

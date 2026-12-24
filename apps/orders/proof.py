@@ -190,7 +190,7 @@ def request_code(
             if not error.uncertain:
                 raise ValidationError(SMS_UNSENT) from None
             answered = False
-        account_services.record_sms_sent(to)
+        account_services.record_sms_sent(to, answered=answered)
     else:
         try:
             sent = send_templated_email(

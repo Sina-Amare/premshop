@@ -491,7 +491,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {"default": database_from_url(env("DATABASE_URL", required=True))}
 DATABASES["default"]["OPTIONS"] = {
     "options": "-c pg_trgm.word_similarity_threshold=0.3",
-    "connect_timeout": 3,  # seconds; a frozen server must not hold a web thread
+    # Seconds, for a new connection only.
+    # shortcut: one already open waits as long as a frozen server does; libpq has no read limit.
+    "connect_timeout": 3,
 }
 
 REDIS_URL = env("REDIS_URL", "redis://localhost:6379/0")

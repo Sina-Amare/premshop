@@ -172,6 +172,32 @@ def test_an_answer_that_comes_byte_by_byte_ends_with_the_whole_calls_limit(
     assert raised.value.uncertain
 
 
+def test_a_line_that_opens_slowly_takes_its_time_from_the_same_limit(smsir, monkeypatch):
+    """Connecting and the TLS handshake each had the whole limit to themselves."""
+    monkeypatch.setattr(sms, "TIMEOUT", 1)
+
+    class Slow(HTTPConnection):
+        def connect(self) -> None:
+            super().connect()
+            time.sleep(0.7)  # the way there
+            assert self.sock is not None
+            self.sock.recv(1)  # the handshake, which nobody answers
+            raise ConnectionError
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        monkeypatch.setattr(
+            sms, "HTTPSConnection", lambda host, timeout: Slow("127.0.0.1", port, timeout)
+        )
+        began = time.monotonic()
+        with pytest.raises(sms.SmsNotSent) as raised:
+            sms.send_code(PHONE, CODE)
+        took = time.monotonic() - began
+
+    assert took < 1.5, f"the page waited {took:.1f} s"
+    assert not raised.value.uncertain
+
+
 def test_an_answer_of_any_size_is_read_only_so_far(smsir):
     smsir.reply = (200, b" " * 1_000_000 + json.dumps(ACCEPTED[1]).encode())
 

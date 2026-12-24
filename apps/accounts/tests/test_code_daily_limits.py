@@ -1,3 +1,4 @@
+import contextlib
 from unittest.mock import patch
 
 import pytest
@@ -86,6 +87,42 @@ def test_an_outage_locks_out_neither_the_number_nor_its_network(rf):
         with pytest.raises(services.RateLimited, match="هر دو دقیقه"):
             services.request_login_code(at(rf), PHONE)
     assert sms.outbox[-1][0] == PHONE
+
+
+def lose_the_answer(mobile, code, **kind):
+    raise sms.SmsNotSent(502, uncertain=True)
+
+
+def test_sends_without_an_answer_shut_no_network_out_and_leave_the_number_its_day(rf):
+    """The message may have gone out, so the number keeps its hour and the shop pays for it."""
+    with time_machine.travel("2026-11-03 10:00:00", tick=False) as clock:
+        with patch.object(sms, "send_code", lose_the_answer):
+            for number in range(20):
+                assert services.request_login_code(at(rf), f"0912000{number:04d}").late
+            for _ in range(5):
+                assert services.request_login_code(at(rf), PHONE).late
+                clock.shift(2 * 60)
+            with pytest.raises(services.RateLimited, match="فقط ۵ بار"):
+                services.request_login_code(at(rf), PHONE)
+        assert [ratelimit.remaining(*budget) for budget in budgets()] == [10, 20, 1, 0, 10]
+        shop = ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop")
+        assert shop == ratelimit.SMS_DAILY_BUDGET.times - 25
+
+        clock.shift(60 * 60)
+        services.request_login_code(at(rf), PHONE)
+    assert sms.outbox[-1][0] == PHONE
+
+
+def test_a_network_past_its_returns_pays_for_sends_without_an_answer(rf):
+    asked = []
+    with patch.object(
+        sms, "send_code", lambda mobile, code: asked.append(1) or lose_the_answer(mobile, code)
+    ):
+        for number in range(60):
+            with contextlib.suppress(services.RateLimited):
+                services.request_login_code(at(rf), f"0912000{number:04d}")
+    assert len(asked) == 40
+    assert ratelimit.remaining(ratelimit.OTP_REQUESTS_PER_IP_DAILY, IP) == 10
 
 
 def test_refused_sends_between_accepted_ones_add_no_message_to_the_hour(rf):
