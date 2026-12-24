@@ -880,6 +880,44 @@ def test_a_form_pressed_twice_is_sent_once(open_panel):
     assert suppliers() == 1
 
 
+def test_a_jump_on_the_page_does_not_send_a_form_on_its_way_again(open_panel):
+    """The steps beside a long form move the page's address, and the browser then reports the
+    sending as given up although the server already has it."""
+    page = open_panel("/admin/catalog/product/supplier/")
+    button = type_supplier(page)
+    held = hold_posts(page)
+    # Set beforehand, since Playwright runs nothing in a page with a form on its way.
+    jump = "() => setTimeout(() => history.replaceState(null, '', '#supplier-add'), 500)"
+    page.evaluate(f"window.addEventListener('submit', {jump}, {{ once: true }})")
+
+    press(page, button)
+    page.wait_for_timeout(400)
+    press(page, button)
+
+    assert len(held) == 1
+    held[0].abort()
+
+
+def test_a_form_pressed_twice_over_a_slow_link_is_sent_once(open_panel):
+    """Sending it gives the link up, and the browser reports that one too."""
+    page = open_panel("/admin/catalog/product/supplier/")
+    button = type_supplier(page)
+    held = hold_posts(page)
+    page.route("**/admin/orders/order/", lambda route: None)  # never answered
+    # Not awaited in the page, since Playwright would wait there for the answer.
+    page.evaluate("setTimeout(() => { location.href = '/admin/orders/order/'; }, 50)")
+    page.wait_for_timeout(400)
+
+    page.mouse.click(*button)
+    page.wait_for_timeout(150)
+    page.mouse.click(*button)
+    page.wait_for_timeout(400)
+
+    assert len(held) == 1
+    finish(page, held[0])
+    assert suppliers() == 1
+
+
 def test_a_form_whose_sending_was_stopped_can_be_sent_again(open_panel):
     page = open_panel("/admin/catalog/product/supplier/")
     button = type_supplier(page)
@@ -888,6 +926,7 @@ def test_a_form_whose_sending_was_stopped_can_be_sent_again(open_panel):
     press(page, button)
 
     browser_itself.send("Page.stopLoading")
+    page.wait_for_timeout(300)
     press(page, button)
 
     assert len(held) == 2

@@ -90,7 +90,11 @@
     else sentAt.set(form, event.timeStamp);
   });
   window.addEventListener("pageshow", canSendAgain);
-  window.navigation?.addEventListener("navigateerror", canSendAgain);
+  // A stopped sending ends in an error and nothing after it. A jump on the page, or this form
+  // taking the place of a slow link, ends in the same error with a new navigation behind it.
+  let stopped;
+  window.navigation?.addEventListener("navigateerror", () => { stopped = setTimeout(canSendAgain, 200); });
+  window.navigation?.addEventListener("navigate", () => clearTimeout(stopped));
 
   // The same failed save renders the saved rows in their stored order, while
   // each row's `sort_order` still holds the operator's drag. Saved as shown,
