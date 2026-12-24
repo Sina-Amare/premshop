@@ -164,6 +164,25 @@ def _deliver(item: OrderItem, operator: User) -> None:
     )
 
 
+def _replace(item: OrderItem, operator: User) -> None:
+    """The customer's one does not work, so the operator buys and sends another."""
+    of_item = {"order_id": item.order_id, "item_id": item.pk, "actor": operator}
+    order_services.open_claim(
+        **of_item,
+        expected_event_id=item.events.latest("pk").pk,
+        note="It does not work.",
+        reason="details_failed",
+    )
+    order_services.replace_delivery(
+        **of_item,
+        expected_event_id=item.events.latest("pk").pk,
+        lines=[DeliveryLine("Code", "another")],
+        note="",
+        expires_at=None,
+        extra_cost=Decimal(1),
+    )
+
+
 def _link(plan: Plan, *offers: SupplierItem) -> list[PlanSupplierLink]:
     return [supplier_watch.add_plan_link(plan.pk, offer.pk) for offer in offers]
 
@@ -480,6 +499,7 @@ def test_an_unclear_stock_says_what_becomes_of_the_sale(
     offer = suppliers.says("main", 7, 5)
     _link(plan, offer)
     Plan.objects.filter(pk=plan.pk).update(supplier_stock=last)
+    PlanWatchState.objects.filter(pk=plan.pk).update(supplier_total=last)
     SupplierItem.objects.filter(pk=offer.pk).update(stock_status="unknown", available=None)
     _check()
     told = SupplierAlert.objects.get()
@@ -833,21 +853,7 @@ def test_a_unit_sent_as_a_replacement_is_not_sold_again(
     clock.shift(timedelta(minutes=15))
     suppliers.says("main", 7, 1)
     clock.shift(60)
-    of_item = {"order_id": item.order_id, "item_id": item.pk, "actor": operator}
-    order_services.open_claim(
-        **of_item,
-        expected_event_id=item.events.latest("pk").pk,
-        note="It does not work.",
-        reason="details_failed",
-    )
-    order_services.replace_delivery(
-        **of_item,
-        expected_event_id=item.events.latest("pk").pk,
-        lines=[DeliveryLine("Code", "another")],
-        note="",
-        expires_at=None,
-        extra_cost=Decimal(1),
-    )
+    _replace(item, operator)
     _check()
     assert _now(plan) == (2_030_000, 0, "main"), "the last one went to the first customer"
     suppliers.says("main", 7, 3)
@@ -984,6 +990,7 @@ def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     _expire(first)
     _expire(second)
     _check()
+    _check()
     assert _now(plan)[1] == 2, "two people who never paid closed the sale for good"
     # The same when the buyer orders again, which cancels the order that ran out by itself.
     again = order(plan)
@@ -994,6 +1001,7 @@ def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     order_services.place_order(
         user=again.order.user, lines=[OrderLine(plan=plan, quantity=1)], email="buyer@gmail.com"
     )
+    _check()
     assert _now(plan)[1] == 1
     # Where the stock is known, the check alone gives it back: never twice.
     suppliers.says("main", 7, 2)
@@ -1002,6 +1010,42 @@ def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     assert _now(plan)[1] == 0
     _check()
     assert _now(plan)[1] == 1
+
+
+def test_an_unpaid_order_that_ends_starts_no_sale_its_supplier_had_stopped(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+) -> None:
+    _link(plan, suppliers.says("main", 7, 3))
+    kept, dropped = order(plan), order(plan)
+    suppliers.says("main", 7, 0)
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.OUT_OF_STOCK, 0)
+    suppliers.says("main", 7, None)
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 0)
+    _expire(dropped)
+    _check()
+    assert _now(plan)[1] == 0, "nobody is known to have it"
+    # Where our own orders had taken the last ones, the one that is given up is there again.
+    suppliers.says("main", 7, 2)
+    order(plan)
+    suppliers.says("main", 7, None)
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 0)
+    _expire(kept)
+    _check()
+    assert _now(plan)[1] == 1
+
+
+def test_a_replacement_is_taken_from_the_last_number_nobody_can_renew(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
+) -> None:
+    _link(plan, suppliers.says("main", 7, 3))
+    suppliers.says("main", 7, None)
+    item = order(plan)
+    _deliver(item, operator)
+    _check()
+    assert _now(plan)[1] == 2
+    _replace(item, operator)
+    _check()
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 1)
 
 
 def test_a_manual_offer_is_sold_without_a_limit(suppliers: Suppliers, plan: Plan) -> None:

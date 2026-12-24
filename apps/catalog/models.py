@@ -2584,6 +2584,11 @@ class PlanWatchState(models.Model):
     )
     # The highest cost the operator agreed to sell this plan under. A new price takes it back.
     accepted_cost = MoneyField(verbose_name=_("ضرر پذیرفته‌شده تا"), null=True, blank=True)
+    # The suppliers' last known number and every unit ordered from the shop until then. Less what
+    # is ordered by now, it is what is left while nobody knows. Empty when they gave no number.
+    supplier_total = models.IntegerField(
+        _("موجودی تأمین‌کننده با سفارش‌های ثبت‌شده"), null=True, blank=True, editable=False
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

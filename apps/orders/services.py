@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -26,7 +26,7 @@ from django.utils.translation import gettext_lazy
 from apps.accounts.models import User
 from apps.accounts.otp import GMAIL_ERROR, normalize_digits, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
-from apps.catalog.models import Plan, PlanWatchState, Product, ProductSection
+from apps.catalog.models import Plan, Product, ProductSection
 from apps.catalog.pricing import effective_price
 from apps.cms.models import Page
 from apps.core import events, support
@@ -1423,7 +1423,7 @@ def place_order(
             Plan.objects.filter(pk=line.plan.pk).update(stock_quantity=line.plan.stock_quantity)
         if line.plan.supplier_stock is not None:
             # So the supplier's last unit is not sold twice before its next list. The check of the
-            # supply counts open orders itself, and gives a cancelled one back.
+            # supply counts open orders itself, and is the only one to give a cancelled one back.
             line.plan.supplier_stock -= line.quantity
             Plan.objects.filter(pk=line.plan.pk).update(supplier_stock=line.plan.supplier_stock)
         for _ in range(line.quantity):
@@ -1975,7 +1975,6 @@ def _release(
                 )
             plan.stock_quantity = quantity
             Plan.objects.filter(pk=plan_id).update(stock_quantity=quantity)
-    _give_back_to_suppliers(plans, Counter(item.plan_id for item in pending))
     _release_redemption(order, code, at)
     released = []
     for item in pending:
@@ -2003,20 +2002,6 @@ def _release(
     order.cancelled_at = at
     order.save(update_fields=["cancelled_at"])
     return True
-
-
-def _give_back_to_suppliers(plans: Mapping[int, Plan], quantities: Mapping[int, int]) -> None:
-    """While nobody knows what a plan's suppliers have, their last number stands still and only
-    orders move it. At any other time the check of the supply counts the open orders itself."""
-    still = PlanWatchState.objects.filter(
-        plan_id__in=quantities,
-        supply_state=PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP,
-    )
-    for plan_id in still.values_list("plan_id", flat=True):
-        plan = plans[plan_id]
-        if plan.supplier_stock is not None:
-            plan.supplier_stock += quantities[plan_id]
-            Plan.objects.filter(pk=plan_id).update(supplier_stock=plan.supplier_stock)
 
 
 def _release_redemption(order: Order, code: DiscountCode | None, at: datetime) -> None:

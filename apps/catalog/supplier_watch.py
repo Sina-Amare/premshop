@@ -82,6 +82,7 @@ FROM_A_BACKUP = PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY
 OUT_OF_STOCK = PlanWatchState.SupplyState.ALL_SUPPLY_OOS
 STOPPED_FOR_LOSS = PlanWatchState.SupplyState.STOPPED_FOR_LOSS
 UNDECIDED = PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+MAX_STOCK = 32_000  # what the column of `Plan.supplier_stock` holds, in a round number
 
 CATALOG_FAILURE_CODES = frozenset(
     {
@@ -237,6 +238,8 @@ class PlanSupplySummary:
     costs: Mapping[int, int | None]
     # What goes into `Plan.supplier_stock`, unless nothing is decided.
     stock: int | None
+    # The orders that wait and that none of these suppliers has a unit for.
+    uncovered: int
     # Why the first supplier is not the one in use.
     blocking_summary: str
 
@@ -779,6 +782,7 @@ def evaluate_plan_supply(
             break
         evals[place] = replace(ev, units=0, usable=False, reasons=("all_reserved",))
         before.append((ev.units, since))
+    uncovered = max(0, waiting - sum(max(0, had - gone) for had, gone in before))
     fitting = [ev for ev in evals if ev.fits]
     may_have_it = [ev for ev in fitting if ev.usable or _UNKNOWN_CODES.intersection(ev.reasons)]
     without_loss = [ev for ev in may_have_it if cost_of(ev) <= ceiling]
@@ -827,13 +831,13 @@ def evaluate_plan_supply(
         ready_backups=tuple(ev for ev in without_loss if ev.usable and ev is not current),
         costs=costs,
         stock=0 if supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS} else _stock_of(current),
+        uncovered=uncovered,
         blocking_summary=summary,
     )
 
 
 def _stock_of(ev: LinkUsability | None) -> int | None:
-    # Below the end of the column, so that what a cancelled order gives back still fits.
-    return None if ev is None or ev.units is None else min(ev.units, 32_000)
+    return None if ev is None or ev.units is None else min(ev.units, MAX_STOCK)
 
 
 def evaluate_discount_risks(
@@ -1117,25 +1121,59 @@ def usdt_rate_of(settings_row: SupplierSettings) -> int | None:
     return None if rate is None else int(rate)
 
 
+def _units_sent(plan_ids: Iterable[int]) -> dict[int, int]:
+    """How many units of each plan were ever delivered, replacements too. Counted in the history,
+    which stays when the details of a delivery are deleted."""
+    from apps.orders.models import OrderItem, OrderItemEvent
+
+    status = OrderItem.Status
+    sent = OrderItemEvent.objects.filter(
+        order_item__plan__in=plan_ids,
+        from_status__in=[status.QUEUED, status.REPLACEMENT_REQUESTED],
+        to_status=status.DELIVERED,
+        note="",
+    )
+    counted = sent.order_by().values_list("order_item__plan").annotate(Count("pk"))
+    return dict(counted)
+
+
 def _follow(
-    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, now: datetime
+    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, sent: int, now: datetime
 ) -> tuple[bool, bool]:
     """Write the outcome on the two rows in memory. Says which of the two it changed."""
     plan_was = (plan.cost_price, plan.supplier_stock)
-    state_was = (state.supply_state, state.current_link_id, state.margin_state)
+    state_was = (
+        state.supply_state,
+        state.current_link_id,
+        state.margin_state,
+        state.supplier_total,
+    )
+    ordered = sent + cast(Any, supply.link_evals[0].link).units_waiting
     if supply.cost is not None:
         plan.cost_price = Decimal(supply.cost)
     if supply.is_decided:
         plan.supplier_stock = supply.stock
+        state.supplier_total = None
+        if supply.stock is not None and supply.supply_state != STOPPED_FOR_LOSS:
+            left = supply.stock or -supply.uncovered
+            state.supplier_total = left + ordered
     elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is not None:
         # The price had emptied it, not the supplier, who gives no count and is no longer too dear.
         plan.supplier_stock = None
+    elif state.supplier_total is not None:
+        # The last number stands still and only orders move it. Where the suppliers had run out it
+        # is below what was ordered, so an order that ends starts no sale.
+        plan.supplier_stock = min(MAX_STOCK, max(0, state.supplier_total - ordered))
+    elif plan.supplier_stock:
+        # From before this total was kept.
+        state.supplier_total = plan.supplier_stock + ordered
     state.supply_state = supply.supply_state
     state.current_link = supply.current_eval.link if supply.current_eval is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
     return (
         plan_was != (plan.cost_price, plan.supplier_stock),
-        state_was != (state.supply_state, state.current_link_id, state.margin_state),
+        state_was
+        != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
 
 
@@ -1194,6 +1232,7 @@ def _settle_locked(
     news: list[_News] = []
     answered: list[Plan] = []
     settled: list[PlanSupplySummary] = []
+    sent = _units_sent([plan.pk for plan in plans])
     for plan in plans:
         state = states[plan.pk]
         supply_was, used = state.supply_state, state.current_link_id
@@ -1207,7 +1246,9 @@ def _settle_locked(
             now=now,
         )
         settled.append(supply)
-        plan_changed, state_changed = _follow(plan, state, supply, now=now)
+        plan_changed, state_changed = _follow(
+            plan, state, supply, sent=sent.get(plan.pk, 0), now=now
+        )
         if plan_changed:
             changed_plans.append(plan)
         ev = supply.current_eval
@@ -1242,7 +1283,14 @@ def _settle_locked(
     Plan.objects.bulk_update(changed_plans, ["cost_price", "supplier_stock"])
     PlanWatchState.objects.bulk_update(
         changed_states,
-        ["supply_state", "supply_episode_seq", "margin_state", "current_link", "updated_at"],
+        [
+            "supply_state",
+            "supply_episode_seq",
+            "margin_state",
+            "current_link",
+            "supplier_total",
+            "updated_at",
+        ],
     )
     _put_supply_alerts_away(answered, now=now)
 
@@ -1510,6 +1558,7 @@ def _plans_to_settle(
     links = _grouped(plan_links(plan_ids))
     states = {row.plan_id: row for row in PlanWatchState.objects.filter(plan_id__in=links)}
     rate = usdt_rate_of(settings_row)
+    sent = _units_sent(links)
     due = []
     for plan in Plan.objects.select_related("product").filter(pk__in=links):
         state = states.get(plan.pk) or PlanWatchState(plan=plan)
@@ -1520,7 +1569,7 @@ def _plans_to_settle(
             state=state,
             now=now,
         )
-        if any(_follow(plan, state, supply, now=now)) or (
+        if any(_follow(plan, state, supply, sent=sent.get(plan.pk, 0), now=now)) or (
             _plan_is_monitored(plan) and _price_move(supply, settings_row) is not None
         ):
             due.append(plan.pk)
@@ -1933,13 +1982,14 @@ def remove_plan_link(link_id: int) -> None:
     # The row stays, so that its count of episodes never repeats and an alert of a later outage
     # is never taken for one that was already sent.
     state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN
-    state.accepted_cost = None
+    state.accepted_cost = state.supplier_total = None
     state.save(
         update_fields=[
             "supply_state",
             "margin_state",
             "current_link",
             "accepted_cost",
+            "supplier_total",
             "updated_at",
         ]
     )

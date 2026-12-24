@@ -9227,6 +9227,9 @@ msgstr "USDT rate saved at"
 msgid "ضرر پذیرفته‌شده تا"
 msgstr "Loss accepted up to"
 
+msgid "موجودی تأمین‌کننده با سفارش‌های ثبت‌شده"
+msgstr "Supplier stock with the orders placed"
+
 msgid "فروش متوقف به‌خاطر ضرر"
 msgstr "Sale stopped, the cost is higher"
 
