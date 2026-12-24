@@ -1164,6 +1164,15 @@ def test_a_box_opened_before_another_save_does_not_bring_its_old_rate_back(
     # A slip in one box: the page that comes back shows the newer rate in the other.
     told, box = _save_rates(panel, **{**opened, "rate_RUB": "80 rub"})
     assert told == [] and fields(box)["usdt_rate"] == "350,000"
+    # The same when the answer to that slip was lost and the rate moved before the box reopened.
+    pages = {"next": reverse("admin:catalog_product_supplier_watch")}
+    slip = {**opened, "usdt_rate_shown": "350,000", "usdt_rate": "350,000", "rate_RUB": "80 rub"}
+    panel.post(reverse("admin:catalog_product_supplier_rate"), {**pages, **slip})
+    supplier_feed.save_shared_usdt_rate(360_000, other_rates={"RUB": Decimal(80)})
+    body = panel.get(pages["next"]).content.decode()
+    box = body[body.index('<details class="supply-rate"') :]
+    assert fields(box)["usdt_rate"] == "360,000" and "80 rub" in box
+    supplier_feed.save_shared_usdt_rate(350_000, other_rates={"RUB": Decimal(80)})
     told, _ = _save_rates(panel, **{**opened, "rate_RUB": "90"})
     assert told == ["نرخ‌ها ذخیره شد."] and _now(plan)[0] == 2_450_000
     assert supplier_feed.currency_rates() == {"RUB": Decimal(90)}

@@ -976,7 +976,8 @@ def _save_typed_rates(request: HttpRequest) -> bool:
             ) % {"old": old}
     if errors:
         request.session[supplier_offers_admin.REFUSED_RATE] = {
-            "typed": typed,
+            # Not what nobody touched: it may change before the box is opened again.
+            "typed": {name: text for name, text in typed.items() if text != saved.get(name, "")},
             "errors": errors,
             "confirm": to_confirm,
         }
