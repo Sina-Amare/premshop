@@ -589,5 +589,7 @@ def poll(seconds: float = 55) -> int:
                 )
             cache.set(OFFSET_KEY, int(update["update_id"]) + 1, timeout=None)
             received += 1
+            if time.monotonic() >= deadline:
+                break  # Telegram keeps the rest of the batch for the next poll
         if time.monotonic() >= deadline:
             return received

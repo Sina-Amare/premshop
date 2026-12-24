@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 # inside the body would survive a killed worker and stop every later poll.
 POLL_LOCK = HUEY.lock_task("telegram-updates")
 STARTED_KEY = "telegram:poll-started"
-# A poll window is about 55 s, plus at most one call's timeout, so a lock still held
+# A poll window is about 55 s, plus at most the update in hand, so a lock still held
 # three minutes after its poll began has no poll behind it.
 STUCK_SECONDS = 180
 

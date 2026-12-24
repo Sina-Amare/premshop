@@ -2,6 +2,7 @@ import logging
 import re
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
@@ -500,11 +501,10 @@ def test_the_account_page_moves_through_its_three_states(bot, client, user, sett
 
 def test_the_poll_keeps_its_place_and_survives_a_bad_update(bot, monkeypatch, caplog):
     offsets = []
-    batches = [[{"update_id": 5}, {"update_id": 6}], []]
 
     def get_updates(offset, timeout):
         offsets.append(offset)
-        return batches.pop(0) if batches else []
+        return [{"update_id": number} for number in (5, 6) if number >= (offset or 0)]
 
     handled = []
 
@@ -516,10 +516,29 @@ def test_the_poll_keeps_its_place_and_survives_a_bad_update(bot, monkeypatch, ca
     monkeypatch.setattr(telegram_api, "get_updates", get_updates)
     monkeypatch.setattr(links, "handle_update", handle)
     with caplog.at_level(logging.INFO):
-        assert links.poll(seconds=0) == 2
-        assert links.poll(seconds=0) == 0
-    assert handled == [6] and offsets == [None, 7]
+        assert [links.poll(seconds=0) for _ in range(3)] == [1, 1, 0]
+    assert handled == [6] and offsets == [None, 6, 7]
     assert "KeyError" in caplog.text and TOKEN not in caplog.text
+
+
+def test_a_slow_poll_ends_on_time_and_the_next_one_takes_the_rest(bot, monkeypatch):
+    # A poll that ran on past its window was taken for a dead one, and a second poll
+    # answered the same presses beside it.
+    clock, handled = SimpleNamespace(now=0.0), []
+
+    def handle(update):
+        handled.append(update["update_id"])
+        clock.now += 30
+
+    waiting = [{"update_id": number} for number in range(1, 101)]
+    monkeypatch.setattr(links, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(
+        telegram_api, "get_updates", lambda offset, timeout: waiting[(offset or 1) - 1 :]
+    )
+    monkeypatch.setattr(links, "handle_update", handle)
+    assert links.poll() == 2 and clock.now < account_tasks.STUCK_SECONDS
+    assert links.poll() == 2
+    assert handled == [1, 2, 3, 4]
 
 
 def test_an_outage_logs_one_error_then_warnings_until_it_recovers(bot, monkeypatch, caplog):
