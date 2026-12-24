@@ -772,21 +772,28 @@ def retention_deadline(
     return end + timedelta(days=RETENTION_DAYS)
 
 
+def details_deadline(item: OrderItem, latest_set_at: datetime | None = None) -> date | None:
+    """The day a delivered item's details are deleted; None while a claim is open, since the
+    operator judges it against the current set."""
+    if item.delivered_at is None or item.status == OrderItem.Status.REPLACEMENT_REQUESTED:
+        return None
+    return retention_deadline(
+        delivered_at=item.delivered_at,
+        expires_at=item.expires_at,
+        warranty=item.product_snapshot.get("warranty"),
+        warranty_ends_on=item.warranty_ends_on,
+        latest_set_at=latest_set_at
+        or Delivery.objects.filter(order_item_id=item.pk)
+        .order_by("-pk")
+        .values_list("created_at", flat=True)
+        .first(),
+    )
+
+
 def _details_due(item: OrderItem, today: date) -> bool:
-    if item.status == OrderItem.Status.REPLACEMENT_REQUESTED:
-        return False  # the operator judges an open claim against the current set
     if item.delivered_at is not None:
-        due = retention_deadline(
-            delivered_at=item.delivered_at,
-            expires_at=item.expires_at,
-            warranty=item.product_snapshot.get("warranty"),
-            warranty_ends_on=item.warranty_ends_on,
-            latest_set_at=Delivery.objects.filter(order_item_id=item.pk)
-            .order_by("-pk")
-            .values_list("created_at", flat=True)
-            .first(),
-        )
-        return due <= today
+        due = details_deadline(item)
+        return due is not None and due <= today
     if item.status not in (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED):
         return False
     cancelled_at = (

@@ -22,7 +22,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from apps.accounts.models import User
 from apps.core import email_log, ratelimit, sms
 from apps.core.fields import EncryptedTextField
-from apps.core.formatting import to_persian_digits
+from apps.core.formatting import format_jalali, to_persian_digits
 from apps.core.tests.test_sms import smsir as smsir
 from apps.orders import models, services
 from apps.orders.tests.test_delivery import (
@@ -37,7 +37,7 @@ from apps.orders.tests.test_delivery import (
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
 from apps.orders.tests.test_paid_cancellation import cancel
-from apps.orders.tests.test_replacement import claim, replace
+from apps.orders.tests.test_replacement import claim, reject, replace
 from apps.payments.models import Refund
 from apps.payments.services import record_manual_payment
 from apps.payments.tests.test_refund_execution import execute
@@ -407,6 +407,31 @@ def test_order_gets_mask_without_loading_encrypted_fields_and_post_requires_proo
     assert (
         VALUE not in client.get(reverse("order-detail", args=[order.order_number])).content.decode()
     )
+
+
+def test_the_buyer_reads_until_when_the_details_are_kept(buyer, plan, operator):
+    plan.product.warranty = "none"
+    plan.product.save()
+    order, item = delivered(buyer, plan, operator)
+    client = Client()
+    client.force_login(buyer)
+    page = reverse("order-detail", args=[order.order_number])
+    request_url, confirm_url, reveal_url = urls(order, item)
+    last = timezone.localdate() + timedelta(days=29)
+    said = f"تا پایان {format_jalali(last)} می‌توانید این اطلاعات را اینجا ببینید"
+    assert said in client.get(page).content.decode()
+    client.post(request_url)
+    client.post(confirm_url, {"code": code_from_mail()})
+    assert said in client.post(reveal_url).content.decode()
+    # The page keeps its word: still there that night, gone the next.
+    assert services.delete_expired_details(today=last) == 0
+    # An open request holds the details for as long as it takes, so no day is promised.
+    claim(item, operator)
+    for body in (client.get(page), client.post(reveal_url)):
+        assert "می‌توانید این اطلاعات را اینجا ببینید" not in body.content.decode()
+    reject(item, operator)
+    assert services.delete_expired_details(today=last + timedelta(days=1)) == 1
+    assert said not in client.get(page).content.decode()
 
 
 def test_the_reveal_page_trail_reaches_back_to_the_order_it_belongs_to(buyer, plan, operator):
