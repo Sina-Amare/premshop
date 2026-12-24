@@ -120,8 +120,8 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
     _validate_quantity(plan, quantity)
     _check_stock(plan, quantity)
     cart = cast(Cart, _locked_cart(request, create=True))
-    plan = Plan.objects.select_for_update().get(pk=plan_id)
-    _available_plan(plan_id)
+    Plan.objects.select_for_update().filter(pk=plan_id).first()
+    plan = _available_plan(plan_id)
     item = cart.items.filter(plan_id=plan_id).first()
     new_quantity = quantity + (item.quantity if item else 0)
     _check_stock(plan, new_quantity, renewing=bool(item and item.renews_id))
@@ -142,8 +142,8 @@ def set_quantity(request: HttpRequest, *, plan_id: int, quantity: int) -> None:
     plan = _available_plan(plan_id)
     _validate_quantity(plan, quantity)
     if cart := _locked_cart(request, create=False):
-        plan = Plan.objects.select_for_update().get(pk=plan_id)
-        _available_plan(plan_id)
+        Plan.objects.select_for_update().filter(pk=plan_id).first()
+        plan = _available_plan(plan_id)
         if item := cart.items.filter(plan_id=plan_id).first():
             _check_stock(plan, quantity, renewing=bool(item.renews_id))
             item.quantity = quantity

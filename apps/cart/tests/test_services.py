@@ -386,3 +386,25 @@ def test_deactivation_after_request_start_preserves_both_carts(plan, buyer, acti
         operations[action]()
     assert list(CartItem.objects.order_by("pk").values_list("pk", "cart_id", "quantity")) == before
     assert Cart.objects.filter(pk=guest_cart.pk, user__isnull=True).exists()
+
+
+@pytest.mark.parametrize("change", ["add", "set"])
+def test_a_plan_deleted_in_the_same_moment_is_not_available(plan, buyer, change):
+    request, plan_id = request_for(buyer), plan.pk
+    Cart.objects.create(user=buyer)
+    from apps.cart import services
+
+    locked = services._locked_cart
+
+    def deleted_meanwhile(*args, **kwargs):
+        plan.delete()
+        return locked(*args, **kwargs)
+
+    with (
+        patch.object(services, "_locked_cart", deleted_meanwhile),
+        pytest.raises(ValidationError, match="این محصول فعلاً موجود نیست"),
+    ):
+        if change == "add":
+            add_to_cart(request, plan_id=plan_id)
+        else:
+            set_quantity(request, plan_id=plan_id, quantity=1)
