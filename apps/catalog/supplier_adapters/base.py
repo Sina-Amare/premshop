@@ -479,7 +479,8 @@ def read_text(raw: Any, *, most: int | None = None) -> str:
 
 
 def unescape_html(text: str) -> str:
-    return html.unescape(_NO_CHARACTER_RE.sub("", text))
+    # A space in its place, or what stood around it could join into another such code.
+    return html.unescape(_NO_CHARACTER_RE.sub(" ", text))
 
 
 def read_id(raw: Any) -> str:

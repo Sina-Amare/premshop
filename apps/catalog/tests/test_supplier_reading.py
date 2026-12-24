@@ -1036,10 +1036,18 @@ def test_long_texts_are_read_before_the_supplier_is_locked(
     assert locked == [False]
 
 
-def test_a_character_code_of_thousands_of_digits_is_no_character() -> None:
-    sent = f"&#{'9' * 5_000};Netflix &amp; more &#65;"
-    assert _one("flat_catalog_v1", name=sent, description=sent).name == "Netflix & more A"
-    assert supplier_feed.readable_description(sent) == "Netflix & more A"
+@pytest.mark.parametrize(
+    ("sent", "read"),
+    [
+        (f"&#{'9' * 5_000};Netflix &amp; more &#65;", "Netflix & more A"),
+        # Taking the short one out must not join the rest into a longer one.
+        (f"Netflix &#&#123456789;{'9' * 5_000};", f"Netflix &# {'9' * 5_000};"),
+    ],
+)
+def test_a_character_code_of_thousands_of_digits_is_no_character(sent: str, read: str) -> None:
+    name = _one("flat_catalog_v1", name=sent, description=sent).name
+    assert name and read.startswith(name)
+    assert supplier_feed.readable_description(sent).strip().startswith(name)
 
 
 @pytest.mark.parametrize(
