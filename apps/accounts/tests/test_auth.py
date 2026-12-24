@@ -570,8 +570,8 @@ def test_a_code_whose_sms_got_no_clear_answer_still_signs_in(client, user, smsir
         assert response.json()["sms_notice"] == views.CODE_LATE
     page = client.get(reverse("login-code-verify")).content.decode()
     assert views.CODE_LATE in page and "پیامک کردیم" not in page
-    # It may have been paid for, so it counts as a sent one.
-    assert daily_left(user.phone) == tuple(left - 1 for left in before)
+    # An outage shuts nobody out for a day; only the shop's own day counts it (test_code_daily_limits).
+    assert daily_left(user.phone) == before
     code = code_from((user.phone, smsir.calls[-1][2]["messageText"]))
     client.post(reverse("login-code-verify"), {"code": code})
     assert client.session["_auth_user_id"] == str(user.pk)
