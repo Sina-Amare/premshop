@@ -19,11 +19,12 @@ import ssl
 import threading
 import time
 import uuid
+from base64 import b64encode
 from functools import lru_cache
 from http.client import HTTPSConnection, InvalidURL
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
 from django.conf import settings
@@ -86,7 +87,11 @@ def _open(timeout: float) -> HTTPSConnection:
     if proxy and not proxy_bypass(HOST):
         address = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
         connection = HTTPSConnection(address.hostname or "", address.port or 80, timeout=timeout)
-        connection.set_tunnel(HOST, 443)
+        headers = {}
+        if address.username:
+            login = f"{unquote(address.username)}:{unquote(address.password or '')}"
+            headers["Proxy-Authorization"] = f"Basic {b64encode(login.encode()).decode()}"
+        connection.set_tunnel(HOST, 443, headers=headers)
         return connection
     return HTTPSConnection(HOST, timeout=timeout)
 

@@ -2,6 +2,7 @@ import json
 import logging
 import socket
 import threading
+from base64 import b64encode
 from http.client import IncompleteRead, InvalidURL
 from types import SimpleNamespace
 
@@ -41,8 +42,8 @@ def api(monkeypatch):
             self.timeout, self.sock, self.closed = timeout, None, False
             fake.connections.append(self)
 
-        def set_tunnel(self, host, port=None):
-            self.tunnel = (host, port)
+        def set_tunnel(self, host, port=None, headers=None):
+            self.tunnel, self.tunnel_headers = (host, port), headers
 
         def request(self, method, path, body, headers):
             outcome = fake.outcomes.pop(0) if fake.outcomes else (200, SENT)
@@ -294,6 +295,20 @@ def test_a_system_proxy_carries_the_connection_as_urllib_did(api, monkeypatch):
         ("127.0.0.1", 10809),
         ("api.telegram.org", 443),
     )
+    assert not connection.tunnel_headers
+
+
+def test_a_proxy_that_asks_for_a_password_is_given_it(api, monkeypatch):
+    monkeypatch.setattr(
+        telegram, "getproxies", lambda: {"https": "http://shop:p%40ss@127.0.0.1:10809"}
+    )
+    monkeypatch.setattr(telegram, "proxy_bypass", lambda host: False)
+    telegram.send_message(42, "x")
+    [connection] = api.connections
+    assert connection.address == ("127.0.0.1", 10809)
+    assert connection.tunnel_headers == {
+        "Proxy-Authorization": "Basic " + b64encode(b"shop:p@ss").decode()
+    }
 
 
 def test_the_bot_token_is_scrubbed_from_logs_and_error_reports():
