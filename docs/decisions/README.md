@@ -15,7 +15,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0007](0007-credential-encryption-key-escrow-retention.md) | Credential encryption, key escrow and retention | Accepted, amended | 2026-11-07 |
 | [0008](0008-content-free-messages-and-magic-link.md) | Messages carry no credential values; a single-use magic link is the one convenience | Accepted, amended | 2026-10-29 |
 | [0009](0009-sla-clock-and-input-timeout-ladder.md) | Delivery deadlines, pause arithmetic and the input-timeout ladder | Accepted, amended | 2026-11-15 |
-| [0010](0010-event-log-and-notification-outbox.md) | Append-only event log and notification outbox | Accepted, amended | 2026-11-10 |
+| [0010](0010-event-log-and-notification-outbox.md) | Append-only event log and notification outbox | Accepted, amended | 2026-12-24 |
 | [0011](0011-buy-now-checkout-no-cart.md) | Buy-now checkout without a cart | Superseded by [0018](0018-shopping-cart-and-guest-checkout.md) | 2026-10-23 |
 | [0012](0012-auth-email-otp.md) | Email identity, inline checkout sign-in, one way in per account | Superseded by [0031](0031-sign-in-by-phone.md) | 2026-11-12 |
 | [0013](0013-payment-provider-interface-deferred.md) | No payment-provider interface until a second gateway exists | Accepted | 2026-09-01 |
@@ -27,7 +27,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0019](0019-payment-gateway.md) | The payment gateway is the rail; verification is server-side and confirmation idempotent | Accepted, amended | 2026-12-24 |
 | [0020](0020-discount-codes.md) | Discount codes: scoped, server-computed, concurrency-safe, floored at zero | Accepted, amended | 2026-11-08 |
 | [0021](0021-promotional-pricing.md) | Promotional pricing lives on the plan, behind one function | Accepted, amended | 2026-10-24 |
-| [0022](0022-transactional-email.md) | Transactional email through an SMTP relay, with attempt accounting | Accepted, amended | 2026-11-12 |
+| [0022](0022-transactional-email.md) | Transactional email through an SMTP relay, with attempt accounting | Accepted, amended | 2026-12-24 |
 | [0023](0023-email-templates.md) | Email templates: hand-built tables, system fonts, wordmark set in type | Accepted, amended | 2026-10-31 |
 | [0024](0024-auth-implementation.md) | Authentication: cache-backed codes, one flow for sign-in and registration | Accepted, amended | 2026-12-24 |
 | [0025](0025-catalog-implementation.md) | Catalogue: whole-toman money, one price function, a seeded shop | Accepted, amended | 2026-11-04 |
@@ -40,7 +40,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0032](0032-catalogue-categories-by-use.md) | Catalogue categories by use | Accepted | 2026-11-29 |
 | [0033](0033-panel-and-shop-sessions.md) | The panel and the shop keep separate sessions | Accepted | 2026-12-03 |
 | [0034](0034-panel-organised-by-task.md) | The panel is organised by task, with one answer for each fact | Accepted, amended | 2026-12-23 |
-| [0035](0035-plan-follows-its-suppliers.md) | A plan is sold from its suppliers: their cost and their stock | Accepted | 2026-12-23 |
+| [0035](0035-plan-follows-its-suppliers.md) | A plan is sold from its suppliers: their cost and their stock | Accepted; how long an unpaid order holds a unit: [0029](0029-unpaid-claims-and-scheduled-release.md) | 2026-12-23 |
 
 ## Writing a record
 
