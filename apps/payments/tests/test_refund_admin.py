@@ -338,6 +338,26 @@ def test_refund_form_errors_name_what_is_missing(client, owed, operator):
     assert errors["destination_last4"] == ["چهار رقم آخر کارت یا شبا را وارد کنید."]
 
 
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "6037997512349813",
+        "۶۰۳۷-۹۹۷۵-۱۲۳۴-۹۸۱۳",
+        "6037 9975 1234 9813",
+        "IR062960000000100324209813",
+    ],
+)
+def test_a_whole_card_or_sheba_number_gives_its_last_four_digits(client, owed, operator, pasted):
+    order, refunds = owed
+    client.force_login(operator)
+    # A length limit on the box would cut a pasted number to its first four.
+    assert "maxlength" not in str(client.get(url(order)).context["form"]["destination_last4"])
+    data = {**post_data(refunds[:1]), "destination_last4": pasted}
+    assert client.post(url(order), data).status_code == 302
+    refunds[0].refresh_from_db()
+    assert refunds[0].destination_last4 == "9813"
+
+
 def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)

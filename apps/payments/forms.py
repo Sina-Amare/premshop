@@ -12,7 +12,7 @@ from apps.accounts.forms import EmailField
 from apps.accounts.models import User
 from apps.accounts.otp import GMAIL_ERROR, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import panel_toman, to_panel_digits
+from apps.core.formatting import panel_toman, to_latin_digits, to_panel_digits
 from apps.core.panel_dates import PanelDateField, PanelTimeField
 from apps.orders.clock import TEHRAN
 from apps.orders.selectors import item_numbers
@@ -46,6 +46,16 @@ class ManualPaymentForm(forms.Form):
     )
 
 
+class LastFourField(forms.RegexField):
+    """Four digits, or a whole card or Sheba number, whose last four are kept."""
+
+    def to_python(self, value: Any) -> Any:
+        number = re.sub(
+            r"[\s-]|^\s*IR", "", to_latin_digits(super().to_python(value) or ""), flags=re.I
+        )
+        return number[-4:] if re.fullmatch(r"\d{16}|\d{24}", number) else number
+
+
 class ReconciliationForm(forms.Form):
     day = PanelDateField(gregorian=False, label=_("روز (شمسی)"))
 
@@ -58,10 +68,9 @@ class RefundTransferForm(ManualPaymentForm):
         error_messages={"required": _("دست‌کم یک بازپرداخت را انتخاب کنید.")},
     )
     destination_kind = forms.ChoiceField(label=_("نوع مقصد"), choices=Refund.Destination.choices)
-    destination_last4 = forms.RegexField(
+    destination_last4 = LastFourField(
         label=_("چهار رقم آخر مقصد"),
         regex=r"^\d{4}$",
-        max_length=4,
         error_messages={"invalid": _("چهار رقم آخر کارت یا شبا را وارد کنید.")},
         widget=forms.TextInput(
             attrs={
