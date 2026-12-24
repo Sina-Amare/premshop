@@ -309,6 +309,14 @@ def refund_action(order_id: int, back: str, *, primary: bool = False) -> Action:
     )
 
 
+def _payment_action(order_id: int, back: str, *, primary: bool = False) -> Action:
+    return Action(
+        gettext("ثبت پرداخت خارج از درگاه"),
+        _url("record_manual_payment", order_id, back=back),
+        primary=primary,
+    )
+
+
 _NO_RIGHT = _("حساب شما اجازه‌ی این کار را ندارد. به مدیر فروشگاه خبر بدهید.")
 
 
@@ -331,7 +339,13 @@ def step_panel(
 ) -> Panel:
     """The next step in words, with the control that does it and why one is missing."""
     if step is None:
-        return _closing(lines, rights, back, holiday_open)
+        return _closing(
+            lines,
+            rights,
+            back,
+            holiday_open,
+            [_payment_action(order_id, back)] if rights.record_payment and can_pay else [],
+        )
     line, item = step.line, step.line.item
     chat = (
         [Action(gettext("پیام در تلگرام"), f"https://t.me/{telegram}", external=True)]
@@ -434,13 +448,7 @@ def step_panel(
     actions = []
     if rights.record_payment and can_pay:
         text += " " + gettext("اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید.")
-        actions.append(
-            Action(
-                gettext("ثبت پرداخت خارج از درگاه"),
-                _url("record_manual_payment", order_id, back=back),
-                primary=True,
-            )
-        )
+        actions.append(_payment_action(order_id, back, primary=True))
     elif rights.record_payment:
         text += " " + gettext(
             "فعلاً نمی‌توانید پرداخت ثبت کنید، چون پرداخت دیگری در جریان است یا اطلاعات"
@@ -580,9 +588,10 @@ def _section(
     )
 
 
-def _past_payment(line: Line | None) -> Panel:
-    """Only the check that cancels an unpaid order is left to act on it. While nothing runs it,
-    the page says what that means for this order; the line above it says how to start it."""
+def _past_payment(line: Line | None, payment: list[Action]) -> Panel:
+    """The check that cancels an unpaid order acts on it next, unless money that came late is
+    recorded first. While nothing runs the check, the page says what that means for this order;
+    the line above it says how to start it."""
     check = expiry_check(timezone.now())
     if check.program_off:
         text = gettext(
@@ -595,11 +604,16 @@ def _past_payment(line: Line | None) -> Panel:
         )
     else:
         text = gettext("کاری لازم نیست. سفارش تا چند دقیقه‌ی دیگر خودکار لغو می‌شود.")
-    return Panel(gettext("مهلت پرداخت این سفارش تمام شده است"), text, line, done=True)
+    if payment:
+        text += " " + gettext("اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید.")
+    return Panel(gettext("مهلت پرداخت این سفارش تمام شده است"), text, line, payment, done=True)
 
 
-def _closing(lines: list[Line], rights: Rights, back: str, holiday_open: bool) -> Panel:
-    """An order that asks nothing of the operator still says why, and what may come later."""
+def _closing(
+    lines: list[Line], rights: Rights, back: str, holiday_open: bool, payment: list[Action]
+) -> Panel:
+    """An order that asks nothing of the operator still says why, and what may come later.
+    `payment` records money that arrived after the deadline, on an order that can still take it."""
     states = {line.state for line in lines}
     line = _stopped(lines)
     if line is not None:
@@ -628,14 +642,14 @@ def _closing(lines: list[Line], rights: Rights, back: str, holiday_open: bool) -
             done=True,
         )
     if any(line.item.status == S.PENDING_PAYMENT for line in lines):
-        return _past_payment(first)
+        return _past_payment(first, payment)
     if states:
-        return Panel(
-            gettext("این سفارش لغو شده است"),
-            gettext("کاری لازم نیست و پولی به مشتری بدهکار نیستید."),
-            first,
-            done=True,
-        )
+        text = gettext("کاری لازم نیست و پولی به مشتری بدهکار نیستید.")
+        if payment:
+            text += " " + gettext(
+                "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید تا سفارش دوباره باز شود."
+            )
+        return Panel(gettext("این سفارش لغو شده است"), text, first, payment, done=True)
     return Panel(gettext("این سفارش محصولی ندارد"), gettext("کاری لازم نیست."), None, done=True)
 
 

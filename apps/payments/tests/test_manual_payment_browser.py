@@ -138,7 +138,7 @@ def test_payment_actions_follow_eligibility_on_long_and_empty_orders(
             expect(page.get_by_role("heading", name="تاریخچه‌ی سفارش", exact=True)).to_be_visible()
             expect(
                 page.get_by_role("link", name="ثبت پرداخت خارج از درگاه", exact=True)
-            ).to_have_count(1 if state == "telegram" else 0)
+            ).to_have_count(1 if state in ("expired", "telegram") else 0)
             page.evaluate("document.fonts.ready")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             page.screenshot(path=str(tmp_path / f"{state}-{width}.png"), full_page=True)

@@ -2282,6 +2282,12 @@ msgstr "Nothing was entered, or it was deleted after the retention period. See t
 msgid "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید برای تأیید پرداخت کافی نیست."
 msgstr "First make sure the money has reached the bank account. A receipt screenshot is not enough to confirm a payment."
 
+msgid "این سفارش با پایان مهلت پرداخت لغو شده است. با ثبت پرداخت دوباره باز می‌شود و باید تحویلش بدهید."
+msgstr "This order was cancelled when its payment deadline passed. Recording the payment opens it again, and you then have to deliver it."
+
+msgid "این مشتری بعداً سفارش %(newer)s را هم ثبت کرده است. پیش از ثبت، مطمئن شوید پول برای سفارش %(this)s است."
+msgstr "This customer also placed order %(newer)s later. Before you record the payment, make sure the money is for order %(this)s."
+
 msgid "این بخش با اطلاعات فعلی در صفحه‌ی محصول دیده نمی‌شود. راهنمای کنار فیلد را ببینید."
 msgstr "With the current details this section does not appear on the product page. See the field's hint."
 
@@ -5907,6 +5913,9 @@ msgstr "Get the activation information from the customer"
 msgid "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید."
 msgstr "If you received the money outside the gateway, record the payment."
 
+msgid "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید تا سفارش دوباره باز شود."
+msgstr "If you received the money outside the gateway, record the payment to open the order again."
+
 msgid "متوقف تا پایان تعطیلی"
 msgstr "Paused until the holiday ends"
 
@@ -9324,6 +9333,9 @@ msgstr "The toman price of every offer and the cost of every plan with a supplie
 
 msgid "الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را موجود ندارد."
 msgstr "No supplier has %(product)s, %(plan)s in stock right now."
+
+msgid "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر تأمین نمی‌شود، باید لغو و بازپرداخت شود."
+msgstr "There is not enough of %(product)s, %(plan)s left for this order. If it cannot be supplied, it has to be cancelled and refunded."
 
 msgid "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت %(paid)s سفارش داده است."
 msgstr "%(product)s, %(plan)s now costs %(cost)s, but the customer ordered it for %(paid)s."

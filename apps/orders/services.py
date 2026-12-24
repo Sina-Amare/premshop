@@ -1458,13 +1458,22 @@ def place_order(
     return order
 
 
+def _payable(item: OrderItem) -> bool:
+    """Money that comes after the deadline still counts: a unit given up only because nobody had
+    paid for it yet can be paid for. What the customer or the shop cancelled stays cancelled."""
+    return item.status == OrderItem.Status.PENDING_PAYMENT or (
+        item.status == OrderItem.Status.CANCELLED
+        and item.cancel_reason == OrderItem.CancelReason.EXPIRED_UNPAID
+    )
+
+
 def can_pay_order(
     order: Order,
     *,
     items: Sequence[OrderItem] | None = None,
     payment_id: int | None = None,
 ) -> bool:
-    if order.cancelled_at or order.unpaid_expires_at <= timezone.now() or order.total_amount <= 0:
+    if order.total_amount <= 0:
         return False
     payments = order.payments.filter(status__in=["created", "initiated", "verified"])
     if payment_id is not None:
@@ -1478,7 +1487,7 @@ def can_pay_order(
     for item in items:
         facts = item.product_snapshot
         if (
-            item.status != OrderItem.Status.PENDING_PAYMENT
+            not _payable(item)
             or type(facts.get("telegram_required")) is not bool
             or facts.get("input_type") not in ("none", "email", "username")
             or facts.get("requires_customer_input") is not (facts.get("input_type") != "none")
@@ -1518,12 +1527,25 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
     order = Order.objects.select_for_update().get(pk=order.pk)
     holiday.lock()
     opened = holiday.current()
+    plans: dict[int, Plan] = {}
+    code: DiscountCode | None = None
+    if order.cancelled_at:
+        plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
+        code = (
+            DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
+            if order.discount_code_id
+            else None
+        )
     items = list(order.items.select_for_update().defer("customer_input").order_by("pk"))
     if not can_pay_order(order, items=items, payment_id=payment.pk):
         raise ValidationError(gettext_lazy("برای این سفارش در وضعیت فعلی نمی‌توان پرداخت ثبت کرد."))
+    if order.cancelled_at:
+        _reclaim(order, items, plans, code)
     events.emit("payment_confirmed", payment.pk, order.pk)
     for item in items:
-        item.status, item.paid_at = OrderItem.Status.QUEUED, payment.verified_at
+        before = item.status
+        item.status, item.cancel_reason = OrderItem.Status.QUEUED, None
+        item.paid_at = payment.verified_at
         item.due_at = delivery_deadline(
             paid_at=item.paid_at,
             delivery_hours=item.product_snapshot["delivery_hours"],
@@ -1531,10 +1553,19 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             input_received_at=item.input_received_at,
         )
         holiday.hold(item, item.paid_at, opened)
-        item.save(update_fields=["status", "paid_at", "due_at", "sla_paused_at"])
+        item.save(
+            update_fields=[
+                "status",
+                "cancel_reason",
+                "stock_debited",
+                "paid_at",
+                "due_at",
+                "sla_paused_at",
+            ]
+        )
         event = OrderItemEvent.objects.create(
             order_item=item,
-            from_status=OrderItem.Status.PENDING_PAYMENT,
+            from_status=before,
             to_status=item.status,
             actor=OrderItemEvent.Actor.OPERATOR,
             actor_user=actor,
@@ -1543,6 +1574,32 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             request_input(
                 order_id=order.pk, item_id=item.pk, actor=actor, expected_event_id=event.pk
             )
+
+
+def _reclaim(
+    order: Order, items: Sequence[OrderItem], plans: dict[int, Plan], code: DiscountCode | None
+) -> None:
+    """Takes back what the expiry of an unpaid order gave up. Its money is in hand, so nothing here
+    refuses it: it takes the units that are left, and keeps the discount its total was paid with
+    even when the code has run out since."""
+    for item in items:
+        plan = plans[item.plan_id]
+        # Only a unit really taken goes back to stock if the item is cancelled later.
+        item.stock_debited = bool(plan.stock_quantity)
+        if plan.stock_quantity:
+            plan.stock_quantity -= 1
+        if plan.supplier_stock:
+            plan.supplier_stock -= 1
+    for plan in plans.values():
+        Plan.objects.filter(pk=plan.pk).update(
+            stock_quantity=plan.stock_quantity, supplier_stock=plan.supplier_stock
+        )
+    redemption = DiscountRedemption.objects.filter(order=order, released_at__isnull=False)
+    if code is not None and redemption.update(released_at=None):
+        code.used_count += 1
+        code.save(update_fields=["used_count"])
+    order.cancelled_at = None
+    order.save(update_fields=["cancelled_at"])
 
 
 def _input_item(

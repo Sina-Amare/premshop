@@ -11,10 +11,18 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan
+from apps.orders.clock import delivery_deadline
 from apps.orders.models import DiscountCode, Order, OrderItemEvent
-from apps.orders.services import OrderLine, cancel_unpaid_order, expire_unpaid_orders, place_order
+from apps.orders.services import (
+    OrderLine,
+    cancel_paid_item,
+    cancel_unpaid_order,
+    delete_expired_details,
+    expire_unpaid_orders,
+    place_order,
+)
 from apps.payments import services
-from apps.payments.models import Payment
+from apps.payments.models import Payment, Refund
 
 pytestmark = pytest.mark.django_db
 
@@ -29,6 +37,25 @@ def order(buyer, plan):
     Plan.objects.filter(pk=plan.pk).update(stock_quantity=2)
     DiscountCode.objects.create(code="SAVE", kind="fixed", value=100, max_uses=1)
     return place_order(user=buyer, lines=[OrderLine(plan, 2)], discount_code="SAVE")
+
+
+def lapse(order):
+    """The sweep cancels it: its units go back to stock and its code can be used again."""
+    Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
+    assert expire_unpaid_orders() == 1
+    order.refresh_from_db()
+
+
+@pytest.fixture
+def lapsed(order):
+    lapse(order)
+    return order
+
+
+def claims(order):
+    """What the order holds: units left on its plan, and uses of its code."""
+    plan = Plan.objects.get(pk=order.items.first().plan_id)
+    return plan.stock_quantity, DiscountCode.objects.get(code="SAVE").used_count
 
 
 def record(order, operator, **changes):
@@ -103,12 +130,14 @@ def test_replay_cannot_replace_reference_or_bypass_amount_check(order, operator)
     assert OrderItemEvent.objects.filter(to_status="QUEUED").count() == 2
 
 
-@pytest.mark.parametrize("state", ["expired", "cancelled", "missing_input", "unknown"])
+@pytest.mark.parametrize(
+    "state", ["cancelled", "cancelled_by_customer", "missing_input", "unknown"]
+)
 def test_ineligible_orders_cannot_be_confirmed(order, operator, state):
-    if state == "expired":
-        Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
-    elif state == "cancelled":
+    if state == "cancelled":
         cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو آزمایشی")
+    elif state == "cancelled_by_customer":
+        cancel_unpaid_order(order_id=order.pk, actor=order.user)
     else:
         item = order.items.first()
         facts = item.product_snapshot.copy()
@@ -123,6 +152,95 @@ def test_ineligible_orders_cannot_be_confirmed(order, operator, state):
         record(order, operator)
     assert not Payment.objects.exists()
     assert list(order.items.values_list("status", flat=True)) == previous
+
+
+def test_a_late_payment_opens_the_order_again_and_takes_back_what_it_held(lapsed, operator):
+    assert lapsed.cancelled_at is not None and claims(lapsed) == (2, 0)
+    payment = record(lapsed, operator)
+    assert record(lapsed, operator).pk == payment.pk
+    lapsed.refresh_from_db()
+    assert payment.status == "verified" and lapsed.cancelled_at is None
+    for item in lapsed.items.all():
+        assert (item.status, item.cancel_reason, item.stock_debited) == ("QUEUED", None, True)
+        # The clock starts with the payment, never with the order's own date.
+        assert item.paid_at == payment.verified_at
+        assert item.due_at == delivery_deadline(
+            paid_at=payment.verified_at, delivery_hours=item.product_snapshot["delivery_hours"]
+        )
+    assert claims(lapsed) == (0, 1)
+    assert lapsed.discountredemption.released_at is None
+    opened = OrderItemEvent.objects.filter(order_item__order=lapsed, from_status="CANCELLED")
+    assert (
+        list(opened.values_list("to_status", "actor", "actor_user"))
+        == [("QUEUED", "operator", operator.pk)] * 2
+    )
+    assert expire_unpaid_orders() == 0
+
+
+def test_a_payment_between_the_deadline_and_the_sweep_takes_nothing_twice(order, operator):
+    Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
+    record(order, operator)
+    assert set(order.items.values_list("status", "stock_debited")) == {("QUEUED", True)}
+    assert claims(order) == (0, 1)
+    assert expire_unpaid_orders() == 0
+
+
+@pytest.mark.parametrize(
+    "left, after, debited",
+    [(5, 3, [True, True]), (1, 0, [True, False]), (0, 0, [False] * 2), (None, None, [False] * 2)],
+)
+def test_a_late_payment_takes_only_the_units_that_are_left(lapsed, operator, left, after, debited):
+    Plan.objects.update(stock_quantity=left, supplier_stock=left)
+    record(lapsed, operator)
+    plan = Plan.objects.get(pk=lapsed.items.first().plan_id)
+    assert (plan.stock_quantity, plan.supplier_stock) == (after, after)
+    # A later cancellation returns only what was really taken.
+    assert list(lapsed.items.order_by("pk").values_list("stock_debited", flat=True)) == debited
+
+
+def test_a_late_payment_keeps_its_discount_after_the_code_has_run_out(lapsed, operator):
+    DiscountCode.objects.update(used_count=1)
+    assert record(lapsed, operator).amount == lapsed.total_amount == Decimal("399900")
+    assert claims(lapsed) == (0, 2)
+
+
+def test_a_late_order_that_cannot_be_supplied_owes_its_whole_payment(lapsed, operator):
+    Plan.objects.update(stock_quantity=0)
+    payment = record(lapsed, operator)
+    for item in lapsed.items.all():
+        cancel_paid_item(
+            order_id=lapsed.pk,
+            item_id=item.pk,
+            actor=operator,
+            expected_event_id=item.events.latest("pk").pk,
+            reason="supply_failure",
+            note="تأمین نشد",
+        )
+    assert sum(refund.amount for refund in Refund.objects.all()) == payment.amount
+    assert claims(lapsed) == (0, 0)
+
+
+def test_a_late_payment_that_fails_leaves_the_order_cancelled(lapsed, operator):
+    with patch("apps.orders.services.delivery_deadline", side_effect=RuntimeError("clock failed")):
+        with pytest.raises(RuntimeError, match="clock failed"):
+            record(lapsed, operator)
+    lapsed.refresh_from_db()
+    assert lapsed.cancelled_at is not None and not Payment.objects.exists()
+    assert set(lapsed.items.values_list("status", "cancel_reason", "paid_at")) == {
+        ("CANCELLED", "expired_unpaid", None)
+    }
+    assert claims(lapsed) == (2, 0) and lapsed.discountredemption.released_at is not None
+
+
+def test_a_late_payment_is_refused_once_the_details_it_needs_are_deleted(buyer, plan, operator):
+    plan.input_type, plan.max_quantity = "email", 1
+    plan.save()
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1, "target@example.test")])
+    lapse(order)
+    assert delete_expired_details(timezone.localdate() + timedelta(days=30)) == 1
+    with pytest.raises(ValidationError):
+        record(order, operator)
+    assert order.items.get().status == "CANCELLED" and not Payment.objects.exists()
 
 
 def test_collected_input_is_allowed_from_snapshot_not_current_plan(buyer, plan, operator):
@@ -172,8 +290,6 @@ def test_event_failure_rolls_back_payment_items_and_times(order, operator):
 
 
 def test_deadlines_use_saved_hours_and_survive_replay(order, operator, monkeypatch):
-    from apps.orders.clock import delivery_deadline
-
     saved = list(order.items.values_list("product_snapshot__delivery_hours", flat=True))
     product = order.items.first().plan.product
     product.delivery_hours = 1 if saved[0] != 1 else 2
@@ -189,8 +305,6 @@ def test_deadlines_use_saved_hours_and_survive_replay(order, operator, monkeypat
 
 
 def test_collected_details_have_a_recorded_receipt_and_start_at_payment(buyer, plan, operator):
-    from apps.orders.clock import delivery_deadline
-
     plan.input_type, plan.max_quantity = "email", 1
     plan.save()
     order = place_order(user=buyer, lines=[OrderLine(plan, 1, "target@example.test")])

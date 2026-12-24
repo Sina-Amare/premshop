@@ -7,14 +7,15 @@ link itself is made on the supply pages; here it is only read.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from django.urls import reverse
 from django.utils.translation import gettext
 
-from apps.catalog.models import Plan, SupplierSnapshot
+from apps.catalog.models import Plan, PlanWatchState, SupplierSnapshot
 from apps.core.formatting import panel_toman, to_panel_digits
 from apps.core.panel_links import with_return_to
 from apps.orders.models import OrderItem
@@ -119,6 +120,38 @@ def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
     return sources, len(links)
 
 
+def _ordered_as(item: OrderItem) -> dict[str, str]:
+    """The names it was ordered under, as the rest of the page has them."""
+    bought = item.product_snapshot
+    return {
+        "product": f"\u2068{bought['name']}\u2069",
+        "plan": f"\u2068{bought['plan_title']}\u2069",
+    }
+
+
+def _stock_left(plan: Plan) -> int | None:
+    # A sale stopped for its cost also reads as none left, and that has a note of its own.
+    state = getattr(plan, "watch_state", None)
+    if state is not None and state.supply_state == PlanWatchState.SupplyState.STOPPED_FOR_LOSS:
+        return plan.stock_quantity
+    return plan.stock_left
+
+
+def short_since_released(items: Sequence[OrderItem]) -> list[str]:
+    """A cancelled order gave its units back, and others may have bought them since."""
+    units = Counter(item.plan_id for item in items)
+    notes = []
+    for item in {item.plan_id: item for item in items}.values():
+        left = _stock_left(item.plan)
+        if left is not None and left < units[item.plan_id]:
+            text = gettext(
+                "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر تأمین نمی‌شود، باید لغو و"
+                " بازپرداخت شود."
+            )
+            notes.append(text % _ordered_as(item))
+    return notes
+
+
 def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
     """What an order in hand can no longer count on, said before its money is taken and before
     it is bought: a supplier that has it, and a cost below what this customer pays."""
@@ -148,12 +181,7 @@ def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
         paid = min(item.paid_amount for item in units)
         # A loss the operator has agreed to is no news.
         covered = max(paid, (state.accepted_cost if state else None) or 0)
-        # By the names it was ordered under, as the rest of the page has them.
-        bought = units[0].product_snapshot
-        values = {
-            "product": f"\u2068{bought['name']}\u2069",
-            "plan": f"\u2068{bought['plan_title']}\u2069",
-        }
+        values = _ordered_as(units[0])
         if supply.supply_state == supplier_watch.OUT_OF_STOCK:
             text = gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را موجود ندارد.")
         elif supply.is_decided and supply.cost is not None and supply.cost > covered:

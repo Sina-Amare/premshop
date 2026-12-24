@@ -14,7 +14,13 @@ from django.utils import timezone, translation
 from apps.accounts.models import User
 from apps.orders import panel_steps
 from apps.orders.models import Order, OrderItem, UnpaidExpirySweep
-from apps.orders.services import OrderLine, cancel_unpaid_order, request_input, resume_input
+from apps.orders.services import (
+    OrderLine,
+    cancel_unpaid_order,
+    expire_unpaid_orders,
+    request_input,
+    resume_input,
+)
 from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import act, purchase
 from apps.orders.tests.test_input_clock import operator as operator
@@ -124,7 +130,7 @@ def test_an_order_nothing_cancels_does_not_promise_it(client, operator, buyer, p
 
     UnpaidExpirySweep.objects.create(last_success_at=now, processed_count=0, overdue_count=0)
     text = first_section(client, order)
-    assert promise in text and "order-input-action" not in text
+    assert promise in text and text.count("order-input-action") == 1  # the payment, if it came
 
     # The program runs, and the check itself fails.
     UnpaidExpirySweep.objects.update(last_success_at=now - timedelta(hours=1))
@@ -136,6 +142,28 @@ def test_an_order_nothing_cancels_does_not_promise_it(client, operator, buyer, p
     text = first_section(client, order)
     assert "تا کارهای خودکار فروشگاه روشن نشود، این سفارش لغو نمی‌شود" in text
     assert promise not in text
+
+
+def test_money_that_comes_after_the_deadline_still_has_its_place(client, operator, buyer, plan):
+    """An order was cancelled at 24 hours, and the money that arrived for it could not be
+    recorded anywhere."""
+    client.force_login(operator)
+    order = make_order(buyer, plan, "PENDING_PAYMENT")
+    Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
+    pay = f'href="{reverse("admin:orders_order_record_manual_payment", args=[order.pk])}'
+    received = "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید"
+    text = first_section(client, order)
+    assert "مهلت پرداخت این سفارش تمام شده است" in text and f"{received}." in text and pay in text
+
+    assert expire_unpaid_orders() == 1
+    text = first_section(client, order)
+    assert "این سفارش لغو شده است" in text and pay in text
+    assert f"{received} تا سفارش دوباره باز شود." in text
+    assert "order-input-primary" not in text  # nothing waits here unless the money has come
+
+    staff_with(client, "view_order", "change_order", "change_orderitem")
+    text = first_section(client, order)
+    assert "پولی به مشتری بدهکار نیستید" in text and pay not in text and received not in text
 
 
 STOPPED = "کارهای خودکار فروشگاه متوقف است."
