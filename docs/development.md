@@ -2,17 +2,6 @@
 
 How to set up, run, test and build PremShop locally. System structure lives in [architecture](architecture.md); production procedures live in the [runbooks](runbooks/deploy.md).
 
-- [Prerequisites and setup](#prerequisites-and-setup)
-- [Configuration and encryption keys](#configuration-and-encryption-keys)
-- [Running locally](#running-locally)
-- [Sample data and commands](#sample-data-and-commands)
-- [Quality gate and CI](#quality-gate-and-ci)
-- [Tests](#tests)
-- [Front-end assets](#front-end-assets)
-- [Translations and documentation](#translations-and-documentation)
-- [Production image](#production-image)
-- [Troubleshooting](#troubleshooting)
-
 ## Prerequisites and setup
 
 Requires **Python 3.14** (`.python-version`), **uv**, **Node.js 20+**, **PostgreSQL 15**, **Redis 7**, and **Docker** (inside WSL on Windows for Redis and production-image checks). Tests always run on PostgreSQL, never SQLite.
