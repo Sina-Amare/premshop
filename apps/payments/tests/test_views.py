@@ -409,6 +409,7 @@ def test_unpaid_order_message_explains_the_block_without_a_false_action(client, 
     response = client.get(reverse("checkout"))
     explanation = "اول سفارش فعلی را پرداخت یا لغو کنید."
     assert explanation in response.content.decode()
+    assert "منتظر تأیید پرداخت بمانید." in response.content.decode()
     assert reverse("order-detail", args=[order.order_number]) in response.content.decode()
     with pytest.raises(UnpaidOrderExists) as caught:
         quote_checkout(user=buyer)

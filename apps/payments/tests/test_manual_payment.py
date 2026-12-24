@@ -130,14 +130,10 @@ def test_replay_cannot_replace_reference_or_bypass_amount_check(order, operator)
     assert OrderItemEvent.objects.filter(to_status="QUEUED").count() == 2
 
 
-@pytest.mark.parametrize(
-    "state", ["cancelled", "cancelled_by_customer", "missing_input", "unknown"]
-)
+@pytest.mark.parametrize("state", ["cancelled", "missing_input", "unknown"])
 def test_ineligible_orders_cannot_be_confirmed(order, operator, state):
     if state == "cancelled":
         cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو آزمایشی")
-    elif state == "cancelled_by_customer":
-        cancel_unpaid_order(order_id=order.pk, actor=order.user)
     else:
         item = order.items.first()
         facts = item.product_snapshot.copy()
@@ -175,6 +171,20 @@ def test_a_late_payment_opens_the_order_again_and_takes_back_what_it_held(lapsed
         == [("QUEUED", "operator", operator.pk)] * 2
     )
     assert expire_unpaid_orders() == 0
+
+
+def test_money_already_sent_opens_an_order_its_customer_cancelled(order, operator):
+    """Checkout asks for the open order to be paid or cancelled, so a customer waiting for
+    the payment to be confirmed may cancel it."""
+    cancel_unpaid_order(order_id=order.pk, actor=order.user)
+    assert claims(order) == (2, 0)
+    payment = record(order, operator)
+    order.refresh_from_db()
+    assert payment.status == "verified" and order.cancelled_at is None
+    assert set(order.items.values_list("status", "cancel_reason", "stock_debited")) == {
+        ("QUEUED", None, True)
+    }
+    assert claims(order) == (0, 1)
 
 
 def test_a_payment_between_the_deadline_and_the_sweep_takes_nothing_twice(order, operator):

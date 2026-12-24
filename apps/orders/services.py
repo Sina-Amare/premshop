@@ -1468,11 +1468,15 @@ def place_order(
 
 
 def _payable(item: OrderItem) -> bool:
-    """Money that comes after the deadline still counts: a unit given up only because nobody had
-    paid for it yet can be paid for. What the customer or the shop cancelled stays cancelled."""
+    """Money that comes after the deadline still counts, and so does money its customer had sent
+    before cancelling. What the shop cancelled stays cancelled."""
     return item.status == OrderItem.Status.PENDING_PAYMENT or (
         item.status == OrderItem.Status.CANCELLED
-        and item.cancel_reason == OrderItem.CancelReason.EXPIRED_UNPAID
+        and item.cancel_reason
+        in (
+            OrderItem.CancelReason.EXPIRED_UNPAID,
+            OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT,
+        )
     )
 
 
@@ -1588,7 +1592,7 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
 def _reclaim(
     order: Order, items: Sequence[OrderItem], plans: dict[int, Plan], code: DiscountCode | None
 ) -> None:
-    """Takes back what the expiry of an unpaid order gave up. Its money is in hand, so nothing here
+    """Takes back what an unpaid order gave up when it ended. Its money is in hand, so nothing here
     refuses it: it takes the units that are left, and keeps the discount its total was paid with
     even when the code has run out since."""
     for item in items:

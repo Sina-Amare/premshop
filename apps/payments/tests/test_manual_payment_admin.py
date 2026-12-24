@@ -71,6 +71,7 @@ def test_form_get_does_not_write_and_csrf_is_required(order, operator):
         ("overdue", True),
         ("expired", True),
         ("cancelled", False),
+        ("cancelled_by_customer", True),
         ("telegram", True),
         ("missing_input", False),
         ("lost_input", False),
@@ -99,6 +100,8 @@ def test_payment_action_and_service_share_eligibility(client, order, operator, s
             assert expire_unpaid_orders() == 1
     elif state == "cancelled":
         cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو آزمایشی")
+    elif state == "cancelled_by_customer":
+        cancel_unpaid_order(order_id=order.pk, actor=order.user)
     elif state in {"created_payment", "initiated_payment"}:
         Payment.objects.create(
             order=order,
@@ -199,6 +202,14 @@ def test_the_payment_page_of_an_expired_order_says_what_has_changed_since(
     body = client.get(url(order)).content.decode()
     assert f"also placed order {newer.order_number}" in body
     assert "was cancelled when its payment deadline passed" in body
+
+
+def test_the_payment_page_says_when_the_customer_cancelled_the_order(client, order, operator):
+    cancel_unpaid_order(order_id=order.pk, actor=order.user)
+    client.force_login(operator)
+    body = client.get(url(order)).content.decode()
+    assert "مشتری این سفارش را پیش از ثبت پرداخت لغو کرد." in body
+    assert "به‌موقع پرداخت نشد" not in body
 
 
 @pytest.mark.parametrize(

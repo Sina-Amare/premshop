@@ -2280,6 +2280,9 @@ msgstr "First make sure the money has reached the bank account. A receipt screen
 msgid "این سفارش به‌موقع پرداخت نشد و لغو شد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید."
 msgstr "This order was cancelled when its payment deadline passed. Recording the payment opens it again, and you then have to deliver it."
 
+msgid "مشتری این سفارش را پیش از ثبت پرداخت لغو کرد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید."
+msgstr "The customer cancelled this order before a payment was recorded. Recording the payment opens it again, and you then have to deliver it."
+
 msgid "این مشتری بعداً سفارش %(newer)s را هم ثبت کرده است. پیش از ثبت، مطمئن شوید پول برای سفارش %(this)s است."
 msgstr "This customer also placed order %(newer)s later. Before you record the payment, make sure the money is for order %(this)s."
 

@@ -30,7 +30,7 @@ How each `OrderItem` moves from placement to delivery, claim resolution or refun
 | `AWAITING_INPUT` | Waiting for required customer activation details; delivery clock unstarted or paused. |
 | `DELIVERED` | Current credential set delivered (`delivered_at` required). |
 | `REPLACEMENT_REQUESTED` | Open buyer or operator warranty claim after delivery. |
-| `CANCELLED` | Ended without active delivery. Terminal unless its refund transfer is recorded (`A12`) or its order, cancelled unpaid by the sweep, is paid late (`A13`). |
+| `CANCELLED` | Ended without active delivery. Terminal unless its refund transfer is recorded (`A12`) or its order is paid after the sweep or its customer cancelled it (`A13`). |
 | `REFUNDED` | Refund transfer recorded (`Refund.status = executed`). Terminal. |
 
 ## Transitions
@@ -49,7 +49,7 @@ stateDiagram-v2
     REPLACEMENT_REQUESTED --> DELIVERED: A10a replaced or A10b rejected
     REPLACEMENT_REQUESTED --> CANCELLED: A11 warranty refund
     CANCELLED --> REFUNDED: A12 refund executed
-    CANCELLED --> QUEUED: A13 paid after the deadline
+    CANCELLED --> QUEUED: A13 paid after all
     REFUNDED --> [*]
 ```
 
@@ -67,7 +67,7 @@ stateDiagram-v2
 | A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
 | A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim | operator |
 | A12 | `CANCELLED` → `REFUNDED` | Completed manual bank transfer recorded against owed `Refund` | operator |
-| A13 | `CANCELLED` → `QUEUED` | Exact manual payment recorded after the expiry sweep | operator |
+| A13 | `CANCELLED` → `QUEUED` | Exact manual payment recorded after the sweep or the customer's cancel | operator |
 
 ### Every ordered pair
 
@@ -90,11 +90,11 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 `payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it refuses new orders while a holiday is open (after honouring exact `checkout_id` + `submission_digest` replays), expires overdue unpaid orders of that buyer, refuses a second live unpaid order, re-prices plans via `effective_price`, validates any `renews` delivered item ownership/eligibility, claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
 
-`cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (where `stock_debited` is true and stock tracking remains enabled) and mark `DiscountRedemption.released_at` without touching paid items. A payment recorded after the sweep (`A13`) takes back the stock still left and the code's use, even past its limit.
+`cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (where `stock_debited` is true and stock tracking remains enabled) and mark `DiscountRedemption.released_at` without touching paid items. A payment recorded afterwards (`A13`) takes back the stock still left and the code's use, even past its limit.
 
 ## Payment and delivery clocks
 
-`record_manual_payment` verifies an exact whole-toman amount and `bank_ref` under buyer and order locks (`payment_one_verified_per_order` backs it in SQL) and calls `confirm_payment` (`A2`), setting `paid_at` and moving items to `QUEUED`. `can_pay_order` accepts an order past its deadline but blocks one the customer or operator cancelled, missing non-Telegram input or conflicting open payment attempts.
+`record_manual_payment` verifies an exact whole-toman amount and `bank_ref` under buyer and order locks (`payment_one_verified_per_order` backs it in SQL) and calls `confirm_payment` (`A2`), setting `paid_at` and moving items to `QUEUED`. `can_pay_order` accepts an order expired or cancelled by its customer but blocks one the operator cancelled, missing non-Telegram input or conflicting open payment attempts.
 
 `orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Elapsed purchased `delivery_hours` snap forward when landing outside Tehran's daily **10:00–22:00** support window, capped at **start + 48 hours** even outside support hours ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline by 1–72 hours with a required note.
 

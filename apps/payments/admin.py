@@ -38,7 +38,7 @@ from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_name
 from apps.orders import supply
 from apps.orders.admin import OrderAdmin
-from apps.orders.models import Order
+from apps.orders.models import Order, OrderItem
 from apps.orders.panel_steps import Rights
 from apps.orders.services import can_pay_order
 from apps.orders.templatetags.order_tones import payment_tone
@@ -143,6 +143,10 @@ class PaymentOrderAdmin(OrderAdmin):
                 "order": order,
                 "form": form,
                 "late": late,
+                "by_customer": any(
+                    unit.cancel_reason == OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
+                    for unit in units
+                ),
                 "moved": [
                     *(self._newer_order(request, order) if late else []),
                     *short,

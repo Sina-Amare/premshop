@@ -241,13 +241,19 @@ def test_page_headings_match_status_delivery_and_purchase_sections(
     assert titles[1:] == [*delivery, "محصولات و مبلغ سفارش", *review]
 
 
-def test_a_cancelled_unpaid_order_says_no_payment_was_recorded_and_offers_no_support(
+def test_a_cancelled_unpaid_order_says_where_to_turn_with_money_already_sent(
     client, buyer, plan, operator
 ):
     card = card_of(page(client, buyer, order_for_state(buyer, plan, operator, "cancelled")))
     assert "پرداختی برای آن ثبت نشده بود." in card
-    assert support.details()["telegram_url"] not in card
+    assert "اگر مبلغی واریز کرده‌اید" in card and support.details()["telegram_url"] in card
     assert "دیدن محصولات" in card
+
+
+def test_cancelling_warns_a_customer_who_has_already_sent_the_money(client, buyer, plan, operator):
+    body = page(client, buyer, order_for_state(buyer, plan, operator, "unpaid"))
+    box = body[body.index('id="order-cancel"') :]
+    assert "اگر مبلغ سفارش را واریز کرده‌اید، آن را لغو نکنید" in box[: box.index("</details>")]
 
 
 def test_an_overdue_order_offers_a_new_order_and_no_payment(client, buyer, plan, operator):
