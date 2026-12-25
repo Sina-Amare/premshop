@@ -301,6 +301,38 @@ def test_the_toast_keeps_below_the_header_when_the_header_slides_back(browser, l
         context.close()
 
 
+@pytest.mark.parametrize(("width", "fits"), [(1024, False), (1440, True)])
+def test_the_page_index_shows_every_entry_or_fades_where_more_follow(
+    browser, live_server, shop, width, fits
+):
+    product = Product.objects.get(slug="chatgpt-plus")
+    titles = {
+        "benefits": "امکانات پلاس",
+        "comparison": "چرا پلاس؟",
+        "free": "کدام مدل به کارتان می‌آید؟",
+        "includes": "کدنویسی با Codex",
+    }
+    Product.objects.filter(pk=product.pk).update(usage_notes="پلاس روی اکانت تازه فعال است.")
+    for order, (kind, title) in enumerate(titles.items()):
+        ProductSection.objects.create(
+            product=product, kind=kind, title=title, body="یک بند.", sort_order=order
+        )
+    context, page = open_page(browser, live_server, width, "/p/chatgpt-plus/")
+    try:
+        row = page.locator(".pdp__index-list")
+        assert row.evaluate("list => list.scrollWidth <= list.clientWidth") is fits
+        assert row.evaluate("list => getComputedStyle(list).maskImage") != "none"
+        # At the row's own end the last entry's words stand clear of the fade.
+        row.evaluate("list => list.scrollTo({left: -list.scrollWidth, behavior: 'instant'})")
+        gap = row.evaluate(
+            "list => list.querySelector('li:last-child span').getBoundingClientRect().left"
+            " - list.getBoundingClientRect().left"
+        )
+        assert gap >= 31
+    finally:
+        context.close()
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_the_page_index_stays_under_the_header_and_marks_the_section_it_jumped_to(
     browser, live_server, shop, width
