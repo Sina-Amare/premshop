@@ -54,13 +54,17 @@ def _page(
         account.refresh_from_db()
     quote = None
     existing = None
+    order_limit = ""
     if request.user.is_authenticated:
         try:
             quote = services.quote_checkout(user=request.user, discount_code=discount_code)
         except UnpaidOrderExists as exc:
             existing = exc.order
         except ValidationError as exc:
-            error = error or " ".join(exc.messages)
+            if getattr(exc, "code", None) == "order_limit":
+                order_limit = " ".join(exc.messages)
+            else:
+                error = error or " ".join(exc.messages)
             if request.method == "POST" and status == 200:
                 status = 400
     # An order held back for a changed code: a valid code shows its new total and why
@@ -118,6 +122,7 @@ def _page(
             "quote": quote,
             "purchase": purchase,
             "existing": existing,
+            "order_limit": order_limit,
             "error": error,
             "form": form,
             "cart": summary,
@@ -203,7 +208,7 @@ def checkout(request: HttpRequest) -> HttpResponse:
         code_name = getattr(exc, "code", None)
         if code_name == "email_required":
             return _page(request, discount_code=code, email_error=exc, status=400)
-        if code_name == "holiday":
+        if code_name in ("holiday", "order_limit"):
             return _page(request, discount_code=code, status=409)
         if code_name == "unapplied_discount":
             return _page(request, discount_code=code, held=exc)

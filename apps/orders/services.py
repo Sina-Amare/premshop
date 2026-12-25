@@ -1043,6 +1043,26 @@ class UnpaidOrderExists(ValidationError):
         super().__init__("اول سفارش فعلی را پرداخت یا لغو کنید.")
 
 
+# Counted over the last 24 hours, cancelled orders included: each one sends its messages.
+ORDERS_PER_DAY = 10
+
+
+def check_order_limit(account: User) -> None:
+    placed = Order.objects.filter(user_id=account.pk).order_by("-created_at")
+    earliest = placed.values_list("created_at", flat=True)[ORDERS_PER_DAY - 1 : ORDERS_PER_DAY]
+    again = earliest[0] + timedelta(hours=24) if earliest else None
+    if again is None or again <= timezone.now():
+        return
+    # Up to the next whole minute, so the time shown is never early.
+    shown = timezone.localtime(again) + timedelta(minutes=1, microseconds=-1)
+    raise ValidationError(
+        f"در هر ۲۴ ساعت تا {to_persian_digits(ORDERS_PER_DAY)} سفارش می‌توانید ثبت کنید و"
+        f" سفارش‌های لغوشده هم حساب می‌شوند. از {format_jalali(shown)}، ساعت"
+        f" {to_persian_digits(shown.strftime('%H:%M'))} دوباره می‌توانید سفارش ثبت کنید.",
+        code="order_limit",
+    )
+
+
 def _money(value: Decimal) -> Decimal:
     if (
         not value.is_finite()
@@ -1451,6 +1471,7 @@ def place_order(
             )
         else:
             raise UnpaidOrderExists(order)
+    check_order_limit(account)
     code = codes.get(requested_code_id) if requested_code_id is not None else None
     if name and (code is None or code.code != name):
         raise ValidationError("این کد تخفیف درست نیست.")

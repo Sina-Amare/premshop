@@ -31,6 +31,7 @@ from apps.orders.services import (
     OrderLine,
     Purchase,
     UnpaidOrderExists,
+    check_order_limit,
     expire_unpaid_orders,
     mark_item_refunded,
     mark_order_paid,
@@ -280,6 +281,7 @@ def quote_checkout(*, user: User, discount_code: str = "") -> CheckoutQuote:
     items = list(cart.items.select_related("plan").order_by("pk")) if cart else []
     if cart is None or not items:
         raise ValidationError("سبد خرید شما خالی است.")
+    check_order_limit(account)
     purchase = quote_order(
         user=account,
         lines=[OrderLine(item.plan, item.quantity, renews_id=item.renews_id) for item in items],

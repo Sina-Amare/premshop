@@ -5,6 +5,7 @@ from cryptography.fernet import Fernet
 
 from apps.accounts.models import User
 from apps.catalog.models import Category, Plan, Product
+from apps.orders import services
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +17,12 @@ def encryption_keys(settings):
 @pytest.fixture
 def buyer():
     return User.objects.create_user("buyer@example.test")
+
+
+@pytest.fixture
+def many_orders(monkeypatch):
+    """For a list that needs more of one buyer's orders at once than a day allows."""
+    monkeypatch.setattr(services, "ORDERS_PER_DAY", 1000)
 
 
 @pytest.fixture

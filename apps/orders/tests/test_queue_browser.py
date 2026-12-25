@@ -15,6 +15,7 @@ pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
 
 @pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.usefixtures("many_orders")
 @pytest.mark.parametrize("javascript", [True, False])
 def test_queue_tabs_keyboard_search_and_delivery_shell(
     browser, live_server, buyer, plan, width, javascript, tmp_path
