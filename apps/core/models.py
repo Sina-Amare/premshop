@@ -40,6 +40,7 @@ class MailAttempt(models.Model):
             ("telegram_changed", _("خبر تغییر تلگرام")),
             ("sms_budget", _("هشدار سقف پیامک")),
             ("panel_signin", _("هشدار ورود به پنل")),
+            ("many_openings", _("هشدار باز شدن اطلاعات محرمانه")),
         ],
     )
     recipient_hash = models.CharField(_("اثر انگشت گیرنده"), max_length=64, db_index=True)

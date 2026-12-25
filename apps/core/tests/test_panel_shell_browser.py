@@ -552,7 +552,17 @@ def test_the_side_menu_shows_the_page_it_is_on_above_its_fading_end(open_panel):
             .map(part => part.getBoundingClientRect()).find(box => box.bottom > top + 1);
         return [row.top - top, bottom - row.bottom, seen.top - top];
     }""")
-    assert above >= 0 and below >= 32 and abs(first) <= 1
+    # The first row is whole; near the list's end there may be room above it.
+    assert above >= 0 and below >= 32 and -1 <= first < 38
+
+
+def test_the_last_page_of_the_side_menu_is_shown_above_the_fading_end_too(open_panel):
+    page = open_panel(reverse("admin:orders_credentialaccesslog_changelist"), 1440, 900)
+    menu = page.locator("#nav-sidebar-apps")
+    expect(menu).not_to_have_js_property("scrollTop", 0)
+    below = menu.evaluate("""list => list.getBoundingClientRect().bottom
+        - list.querySelector('a[aria-current="page"]').getBoundingClientRect().bottom""")
+    assert below >= 32
 
 
 def test_the_phone_menu_holds_the_page_and_gives_it_back(open_panel):

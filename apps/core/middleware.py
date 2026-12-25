@@ -29,6 +29,7 @@ from django.utils.translation import gettext
 from redis.exceptions import RedisError
 
 from apps.core import support
+from apps.core.formatting import numbers_shown
 from apps.core.observability import redact_url
 
 logger = logging.getLogger(__name__)
@@ -331,6 +332,25 @@ class AuthenticationPerSide(AuthenticationMiddleware):
 
         request.user = cast(Any, SimpleLazyObject(shop_user))
         request.auser = sync_to_async(shop_user)
+
+
+class NumbersPerReader:
+    """On the panel, customers' and colleagues' mobile numbers are for whoever may open their
+    accounts; an account is named to everybody else with half of its number hidden. Django and
+    the panel print an account in lists, histories, filters and titles, so the name itself asks
+    (`User.__str__`), and no page has to."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        if not on_panel(request):
+            return self.get_response(request)
+        asked = numbers_shown.set(lambda: request.user.has_perm("accounts.view_user"))
+        try:
+            return self.get_response(request)
+        finally:
+            numbers_shown.reset(asked)
 
 
 class SignInBackToTheForm:

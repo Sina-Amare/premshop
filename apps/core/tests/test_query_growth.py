@@ -38,12 +38,13 @@ from apps.orders import services, telegram_panel
 from apps.orders import status as order_status
 from apps.orders.models import DiscountCode, Order, Review
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
+from apps.orders.tests.conftest import many_orders as many_orders
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import act
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.orders.tests.test_replacement import claim
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("many_orders")]
 
 # Each paid order's items, in turn: delivered and reviewed, refunded, queued, claimed, waiting.
 KINDS = 5

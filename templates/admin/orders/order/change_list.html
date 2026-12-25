@@ -27,7 +27,7 @@
 {% if cl.result_count %}{% unfold_result_list cl %}{% else %}
 <section class="order-queue-empty">
   <h2>{% if cl.query %}{% translate "سفارشی پیدا نکردیم" %}{% else %}{{ queue_empty }}{% endif %}</h2>
-  {% if cl.query %}<p>{% translate "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید." %}</p>
+  {% if cl.query %}<p>{% if perms.accounts.view_user %}{% translate "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید." %}{% else %}{% translate "شماره‌ی سفارش یا نام محصول را امتحان کنید." %}{% endif %}</p>
   <a class="order-input-action" href="?tab={{ request.GET.tab|default:'queued'|urlencode }}" data-orders-clear-search>{% translate "پاک کردن جستجو" %}</a>
   {% elif queue_busy %}<p>{% if queue_tab == "queued" %}{% translate "هر سفارشی که پرداختش تأیید شود، به این فهرست می‌آید." %} {% endif %}{% translate "این فهرست‌ها الان سفارش دارند:" %}</p>
   <p class="order-queue-empty__links">{% for tab in queue_busy %}<a class="order-input-action" href="{{ tab.url }}">{{ tab.label }} ({{ tab.count|panel_digits }})</a>{% endfor %}</p>

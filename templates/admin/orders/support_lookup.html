@@ -15,7 +15,7 @@
   {% elif outcome == "unavailable" %}<p id="support-outcome" role="status" class="report-result" data-tone="problem">{% translate "الان نمی‌توانیم شناسه را بررسی کنیم و معلوم نیست درست است یا نه." %}</p>
   {% elif outcome == "found" %}<p id="support-outcome" role="status" class="report-result" data-tone="done">{% blocktranslate with number=order.order_number|panel_digits %}این شناسه‌ی سفارش {{ number }} است.{% endblocktranslate %}</p>
   <p class="order-now__text">{% translate "شناسه‌ی درست به‌تنهایی ثابت نمی‌کند که خود مشتری پیام داده یا پول سفارش را پرداخته است." %}</p>{% endif %}
-  {% if not order %}<p class="order-now__text">{% translate "مشتری این شناسه را در صفحه‌ی سفارشش می‌بیند. اگر شناسه را ندارد، سفارش را با شماره‌ی سفارش یا شماره‌ی موبایل پیدا کنید." %} <a href="{% url 'admin:orders_order_changelist' %}?tab=all">{% translate "جستجو در سفارش‌ها" %}</a></p>{% endif %}
+  {% if not order %}<p class="order-now__text">{% if perms.accounts.view_user %}{% translate "مشتری این شناسه را در صفحه‌ی سفارشش می‌بیند. اگر شناسه را ندارد، سفارش را با شماره‌ی سفارش یا شماره‌ی موبایل پیدا کنید." %}{% else %}{% translate "مشتری این شناسه را در صفحه‌ی سفارشش می‌بیند. اگر شناسه را ندارد، سفارش را با شماره‌ی سفارش پیدا کنید." %}{% endif %} <a href="{% url 'admin:orders_order_changelist' %}?tab=all">{% translate "جستجو در سفارش‌ها" %}</a></p>{% endif %}
 </section>
 {% if order %}
 <section class="order-now" aria-labelledby="support-order-title">

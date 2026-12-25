@@ -35,7 +35,7 @@ from apps.orders.tests.test_delivery import NOTE, VALUE, deliver, queued
 from apps.orders.tests.test_input_clock import act, event_id
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection
-from apps.orders.tests.test_paid_cancellation import cancel, paid_order, tehran
+from apps.orders.tests.test_paid_cancellation import cancel, paid_order, tehran, warn
 from apps.orders.tests.test_replacement import claim
 from apps.payments.models import Refund
 from apps.payments.services import execute_refunds, record_manual_payment
@@ -715,6 +715,7 @@ def test_a_missing_details_notice_marks_the_reason_under_the_numbered_item_title
     linked(buyer)
     with tehran(2026, 11, 3):
         order, item = queued(buyer, plan, operator, telegram=True)
+    warn(item)
     with tehran(2026, 11, 24):
         cancel(item, operator, "input_timeout")
 

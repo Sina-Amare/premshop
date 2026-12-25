@@ -1666,8 +1666,11 @@ msgstr "By this plan's length the subscription should end on %(usual)s, but you 
 msgid "بعد از ثبت تحویل، نمی‌توانید این تاریخ را اصلاح کنید."
 msgstr "You cannot correct this date once the delivery is recorded."
 
-msgid "تاریخ حذف اطلاعات تحویل آن سفارش"
-msgstr "That order's delivery details are deleted on"
+msgid "اطلاعات تحویل آن سفارش حذف شده است."
+msgstr "That order's delivery details have been deleted."
+
+msgid "اطلاعات تحویل آن سفارش تا تحویل این تمدید حذف نمی‌شود."
+msgstr "That order's delivery details stay until this renewal is delivered."
 
 msgid "اطلاعات ورود را کامل اینجا بنویسید، حتی اگر همان اکانت قبلی است."
 msgstr "Write the full sign-in details here, even if the account is the same as before."
@@ -1732,8 +1735,8 @@ msgstr "Check this plan's stock."
 msgid "نوع مقصد"
 msgstr "Destination type"
 
-msgid "هنوز ۲۱ روز از درخواست اطلاعات نگذشته است."
-msgstr "21 days have not yet passed since the details were requested."
+msgid "مشتری تا پایان %(day)s برای فرستادن اطلاعات فرصت دارد. بعد از آن می‌توانید خرید را با این دلیل لغو کنید."
+msgstr "The customer has until the end of %(day)s to send the details. After that you can cancel the purchase for this reason."
 
 msgid "واریز شد"
 msgstr "Transferred"
@@ -1976,6 +1979,9 @@ msgstr "Customer's replacement request"
 
 msgid "مهلت ثبت درخواست با این دلیل تمام شده است."
 msgstr "The time to ask for a replacement for this reason has passed."
+
+msgid "روز لغو خودکار"
+msgstr "Automatic cancellation day"
 
 msgid "پایان گارانتی زمان تحویل"
 msgstr "Warranty deadline at first delivery"
@@ -2450,6 +2456,9 @@ msgstr "SMTP reply code"
 
 msgid "۷ روز پس از تحویل"
 msgstr "7 days after delivery"
+
+msgid "۷ روز پس از شروع دوره‌ی جدید"
+msgstr "7 days after the new period starts"
 
 msgid "اگر «لازم است» باشد، اطلاعات را بعد از پرداخت می‌گیریم و مهلت تحویل از همان‌وقت شروع می‌شود."
 msgstr "With “Required”, the customer is asked for details after payment, and the delivery deadline does not start until they arrive."
@@ -3077,6 +3086,9 @@ msgstr "%(days)s d %(hours)s h"
 msgid "تا ۲۸ روز پس از تحویل"
 msgstr "Up to 28 days after delivery"
 
+msgid "تا ۲۸ روز پس از شروع دوره‌ی جدید"
+msgstr "Up to 28 days after the new period starts"
+
 msgid "برچسب‌های کارت"
 msgstr "Card tags"
 
@@ -3672,6 +3684,9 @@ msgstr "SMTP2GO quota"
 
 msgid "شماره‌ی گیرنده‌ها را ذخیره نمی‌کنیم. برای دیدن پیامک‌های یک نفر، شماره‌ی کاملش را جستجو کنید. «سرویس پیامک پذیرفت» یعنی پیامک تا سرویس پیامک رفته است، ولی شاید به گوشی گیرنده نرسیده باشد."
 msgstr "Mobile numbers are not stored in this log. “Accepted by SMS provider” means the message reached the provider, not necessarily the recipient's phone."
+
+msgid "شماره‌ی گیرنده‌ها را اینجا نشان نمی‌دهیم. «سرویس پیامک پذیرفت» یعنی پیامک تا سرویس پیامک رفته است، ولی شاید به گوشی گیرنده نرسیده باشد."
+msgstr "Recipients' numbers are not shown here. “Accepted by SMS provider” means the message reached the provider, not necessarily the recipient's phone."
 
 msgid "شماره‌ی موبایل را کامل وارد کنید."
 msgstr "Enter the full mobile number."
@@ -5827,6 +5842,9 @@ msgstr "Backup code"
 msgid "سفارش، مشتری یا محصول"
 msgstr "Order, customer or product"
 
+msgid "سفارش یا محصول"
+msgstr "Order or product"
+
 msgid "محصول و وضعیت"
 msgstr "Product and status"
 
@@ -6254,6 +6272,9 @@ msgstr "Deadline"
 msgid "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید."
 msgstr "Try the order number, product name, mobile number, email or reference number."
 
+msgid "شماره‌ی سفارش یا نام محصول را امتحان کنید."
+msgstr "Try the order number or product name."
+
 msgid "سفارش‌های دیگر اینجا هستند:"
 msgstr "Other orders are here:"
 
@@ -6283,6 +6304,9 @@ msgstr "The reviews you hide stay here."
 
 msgid "مشتری این شناسه را در صفحه‌ی سفارشش می‌بیند. اگر شناسه را ندارد، سفارش را با شماره‌ی سفارش یا شماره‌ی موبایل پیدا کنید."
 msgstr "The customer sees this identifier on their order page. Without it, find the order by order number or mobile number."
+
+msgid "مشتری این شناسه را در صفحه‌ی سفارشش می‌بیند. اگر شناسه را ندارد، سفارش را با شماره‌ی سفارش پیدا کنید."
+msgstr "The customer sees this identifier on their order page. Without it, find the order by order number."
 
 msgid "جستجو در سفارش‌ها"
 msgstr "Search the orders"
@@ -8209,6 +8233,9 @@ msgstr "Recent drafts"
 msgid "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید."
 msgstr "Type an order number, a customer's mobile number, a product's name or the name of a page of the panel."
 
+msgid "شماره‌ی سفارش، نام محصول یا نام یک صفحه‌ی پنل را بنویسید."
+msgstr "Type an order number, a product's name or the name of a page of the panel."
+
 msgid "جستجو در پنل"
 msgstr "Search the panel"
 
@@ -8779,8 +8806,8 @@ msgstr "Add, edit and publish products here. A product's prices are in its plans
 msgid "تغییر قیمت و موجودی پیشنهادها و پیشنهادهای جدید یا حذف‌شده را می‌بینید."
 msgstr "See which offers changed in price or stock, and which were added or removed."
 
-msgid "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، شماره‌اش را اینجا جستجو کنید."
-msgstr "The result of every SMS sent. When a customer says the code did not arrive, search for their number here."
+msgid "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، اینجا را ببینید."
+msgstr "The result of every SMS sent. When a customer says the code did not arrive, look here."
 
 msgid "هر دسته‌بندی که محصول منتشرشده داشته باشد، در منوی فروشگاه دیده می‌شود."
 msgstr "A category is shown in the shop's menu once it has a published product."
@@ -9536,8 +9563,8 @@ msgstr "The mobile number, password, or authenticator code is not right."
 msgid "تلاش‌های امروز برای کد احراز هویت این حساب تمام شده است. ۲۴ ساعت صبر کنید و دوباره امتحان کنید."
 msgstr "Today's authenticator code attempts for this account are used up. Wait 24 hours, then try again."
 
-msgid "شماره‌ی موبایل، ایمیل یا نشانی شبکه"
-msgstr "Mobile number, email, or network address"
+msgid "حساب یا نشانی شبکه"
+msgstr "Account or network address"
 
 msgid "تلاش"
 msgstr "attempt"
@@ -9553,3 +9580,43 @@ msgstr "Panel sign-in attempts for staff accounts and their outcomes."
 
 msgid "هشدار ورود به پنل"
 msgstr "Panel sign-in alert"
+
+msgid "هشدار باز شدن اطلاعات محرمانه"
+msgstr "Opened details alert"
+
+msgid "تاریخچه‌ی دیدن اطلاعات محرمانه"
+msgstr "Who opened confidential details"
+
+msgid "دیدن اطلاعات محرمانه"
+msgstr "Opening of confidential details"
+
+msgid "هر بار که همکاری اطلاعات فعال‌سازی یا تحویل یک مشتری را باز کرده است، با زمان، سفارش و نشانی شبکه."
+msgstr "Every time a colleague opened a customer's activation or delivery details, with the time, the order and the network address."
+
+msgid "اگر خود مشتری اطلاعاتش را باز کرده باشد، در صفحه‌ی همان سفارش نوشته شده است. هر ردیف یک سال می‌ماند."
+msgstr "When customers open their own details, the page of that order says so. Each row is kept for a year."
+
+msgid "هنوز همکاری این اطلاعات را باز نکرده است"
+msgstr "No colleague has opened these details yet"
+
+msgid "هر بار که همکاری اطلاعات فعال‌سازی یا تحویل یک مشتری را باز کند، اینجا ثبت می‌شود."
+msgstr "Every time a colleague opens a customer's activation or delivery details, it is recorded here."
+
+msgid "همکار"
+msgstr "Colleague"
+
+msgctxt "a date"
+msgid "روز"
+msgstr "Day"
+
+msgid "بار"
+msgstr "openings"
+
+msgid "زمان باز کردن"
+msgstr "Opened at"
+
+msgid "چه چیزی"
+msgstr "What"
+
+msgid "دیدن اطلاعات سفارش %(number)s"
+msgstr "Details of order %(number)s opened"

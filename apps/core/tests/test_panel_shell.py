@@ -222,7 +222,7 @@ def test_the_english_dashboard_counts_in_latin_digits_and_isolates_its_dates(cli
         user=operator,
         content_type=ContentType.objects.get_for_model(User),
         object_id=operator.pk,
-        object_repr=str(operator),
+        object_repr=operator.phone,
         action_flag=CHANGE,
         change_message="x",
     )
@@ -276,11 +276,11 @@ def test_the_no_access_notice_keeps_an_address_as_written_and_a_number_in_the_pa
         User.objects.filter(pk=user.pk).update(is_staff=False)
         english(client)
         body = client.get(reverse("admin:login")).content.decode()
-        assert (username or kwargs["phone"]) in body, (username, kwargs)
+        assert (username or "0912•••7788") in body, (username, kwargs)
         assert not re.search("[۰-۹]", body.split("<form", 1)[0]), username
         client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fa"
         body = client.get(reverse("admin:login")).content.decode()
-        expected = username or "۰۹۱۲۵۵۵۷۷۸۸"
+        expected = username or "۰۹۱۲•••۷۷۸۸"
         assert expected in body, (username, kwargs)
         client.logout()
 

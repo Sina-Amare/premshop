@@ -263,6 +263,7 @@ def test_a_typed_order_number_leads_the_results(client, operator, buyer, plan):
     assert found(tab="all", q=number, o="-1") == [newer, order]
 
 
+@pytest.mark.usefixtures("many_orders")
 def test_pagination_preserves_search_and_tab(client, operator, buyer, plan):
     for _ in range(26):
         make_order(buyer, plan)
@@ -330,6 +331,7 @@ def test_lists_never_select_or_render_customer_input(client, operator, buyer, pl
         assert not any('"customer_input"' in query["sql"] for query in queries)
 
 
+@pytest.mark.usefixtures("many_orders")
 def test_second_page_five_and_fifteen_rows_cost_the_same_queries(
     client, operator, buyer, plan, queries_for
 ):

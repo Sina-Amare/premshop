@@ -21,7 +21,7 @@ LINK = "https://premshop.ir/d/x?a=1&b=2"
 PRODUCT = "Tom's AT&T <Plus>"
 
 
-OPERATOR_ALERTS = {"customer_claim", "sms_budget", "panel_signin"}
+OPERATOR_ALERTS = {"customer_claim", "sms_budget", "panel_signin", "many_openings"}
 
 
 @pytest.mark.parametrize("name", sorted(set(EMAIL_PREVIEWS) - OPERATOR_ALERTS))

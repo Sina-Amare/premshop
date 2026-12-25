@@ -68,6 +68,7 @@ from apps.core.templatetags.fa import panel_name
 from apps.orders import holiday, panel_steps, supply
 from apps.orders import report as order_report
 from apps.orders import status as order_status
+from apps.orders.access_log_admin import AccessLogAdmin
 from apps.orders.discount_admin import DiscountAdmin
 from apps.orders.models import (
     ClaimDetail,
@@ -92,7 +93,6 @@ from apps.orders.services import (
     delay_supply,
     deliver_item,
     delivery_content,
-    details_deadline,
     find_support_order,
     input_escalation_cutoff,
     match_support_token,
@@ -115,6 +115,7 @@ from apps.payments.selectors import reference_search
 
 admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
+admin.site.register(CredentialAccessLog, AccessLogAdmin)
 
 # Which product and plan an item row is about, read from the purchase record in
 # the same query. An annotation, so no OrderItem is built and the encrypted
@@ -1273,7 +1274,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
-                "renewed_until": details_deadline(item.renews) if item.renews else None,
+                "renewed_login": item.renews.deliveries.exists() if item.renews else False,
                 "line": panel_steps.item_line(
                     item,
                     order.unpaid_expires_at,
@@ -1415,6 +1416,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[PanelChangeList]:
         return OrderChangeList
+
+    def get_changelist_instance(self, request: HttpRequest) -> Any:
+        changelist = super().get_changelist_instance(request)
+        # The search finds a customer only for whoever may open accounts (get_search_results).
+        if not request.user.has_perm("accounts.view_user"):
+            changelist.search_help_text = gettext("سفارش یا محصول")
+        return changelist
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Order], search_term: str
@@ -1740,11 +1748,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     @admin.display(description=_("مشتری"))
     def customer(self, obj: Order) -> str:
-        who = str(obj.user)
         return format_html(
             '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
-            " order-customer--number" if who.isdigit() else "",
-            panel_name(who),
+            " order-customer--number" if obj.user.phone else "",
+            panel_name(obj.user),
         )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")

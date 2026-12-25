@@ -4,11 +4,12 @@ account card, tracking, the invoice and the bot read it here, so they cannot dis
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.utils import timezone
+from django.utils.translation import gettext_lazy
 
 from apps.catalog.models import Product
 from apps.orders.models import OrderItem
@@ -137,16 +138,44 @@ def pill(state: str) -> dict[str, Any]:
     return {"state": state, "label": label, "tone": tone, "badge": BADGE[tone], "icon": icon}
 
 
+_RENEWAL_WARRANTY = {
+    Product.Warranty.DAYS_7.value: gettext_lazy("۷ روز پس از شروع دوره‌ی جدید"),
+    Product.Warranty.DAYS_28.value: gettext_lazy("تا ۲۸ روز پس از شروع دوره‌ی جدید"),
+}
+
+
+def warranty_label(facts: Mapping[str, Any], *, renewal: bool) -> str:
+    """The warranty as it was sold, named by the day its count starts."""
+    warranty = facts.get("warranty") or ""
+    if renewal and facts.get("duration_days") and warranty in _RENEWAL_WARRANTY:
+        return str(_RENEWAL_WARRANTY[warranty])
+    return str(dict(Product.Warranty.choices).get(warranty, ""))
+
+
+def period_first_day(item: OrderItem, delivered: date) -> date:
+    """The first day this purchase paid for: its warranty and its refund count from here.
+
+    A renewal delivered early begins the day after the subscription it continues ends, so
+    the days left on the old one are not days of this purchase. A late one begins at its
+    delivery, like any other purchase.
+    """
+    bought = item.product_snapshot.get("duration_days")
+    if item.renews_id is None or not bought or item.first_expires_on is None:
+        return delivered
+    continued = item.first_expires_on - timedelta(days=bought)
+    return continued + timedelta(days=1) if continued > delivered else delivered
+
+
 def warranty_last_day(item: OrderItem) -> date | None:
     """The purchased claim deadline, kept when a replacement changes subscription dates."""
     if item.warranty_ends_on is not None:
         return item.warranty_ends_on
     if item.delivered_at is None:
         return None
-    delivered = timezone.localdate(item.delivered_at)
     warranty = item.product_snapshot.get("warranty")
     if days := Product.Warranty.fixed_days(warranty):
-        end = delivered + timedelta(days=days)
+        start = period_first_day(item, timezone.localdate(item.delivered_at))
+        end = start + timedelta(days=days)
         return min(end, item.expires_at) if item.expires_at else end
     if warranty == Product.Warranty.FULL_PERIOD:
         return item.expires_at

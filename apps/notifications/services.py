@@ -449,8 +449,8 @@ def discover_customer_claims() -> int:
 
 def confirmation_context(order: Order) -> dict[str, Any]:
     lines: list[dict[str, Any]] = []
-    for facts, price in order.items.order_by("pk").values_list(
-        "product_snapshot", "price_snapshot"
+    for facts, price, renews in order.items.order_by("pk").values_list(
+        "product_snapshot", "price_snapshot", "renews_id"
     ):
         line = next(
             (line for line in lines if line["snapshot"] == facts and line["price"] == price), None
@@ -489,7 +489,7 @@ def confirmation_context(order: Order) -> dict[str, Any]:
                 "price": price,
                 "quantity": 1,
                 "amount": price,
-                "warranty": str(dict(Product.Warranty.choices).get(facts.get("warranty"), "")),
+                "warranty": order_status.warranty_label(facts, renewal=renews is not None),
                 "delivery": str(
                     dict(Product.DeliveryType.choices).get(facts.get("delivery_type"), "")
                 ),

@@ -5,8 +5,8 @@ How each `OrderItem` moves from placement to delivery, claim resolution or refun
 ## Rules and concurrency
 
 - **Services own every transition.** Only functions in `apps/orders/services.py` and `apps/payments/services.py` write `OrderItem.status`.
-- **One lock order everywhere:** buyer `User`, `Cart`, existing `Order` rows, `Payment`, `Product`, `Plan`, `DiscountCode`, then `OrderItem` (and `Refund`), each group ordered by primary key; paths that start or pause delivery clocks also take one shared advisory lock after payment rows and before items. Every service re-reads state and actor permissions under the lock.
-- **Immutable history in the same transaction.** Every transition writes an `OrderItemEvent` row (`orders_event_immutable` trigger forbids `UPDATE`/`DELETE`). Same-status annotations record moved deadlines, holiday pauses/resumes and retention wipes.
+- **One lock order everywhere:** buyer `User`, `Cart`, existing `Order` rows, `Payment`, `Product`, `Plan`, `DiscountCode`, then `OrderItem` (and `Refund`), each group ordered by primary key; paths that start or pause delivery clocks also take one shared advisory lock after payment rows and before items. Services re-read state and actor permissions under the lock.
+- **Immutable history in the same transaction.** Transitions write an `OrderItemEvent` row (`orders_event_immutable` trigger forbids `UPDATE`/`DELETE`). Same-status annotations record moved deadlines, holiday pauses/resumes and retention wipes.
 - **Idempotent replays.** Repeated checkouts, cancellations, manual payments, deliveries, input submissions and claims either return the first committed result or refuse stale `expected_event_id` pages without double-writing.
 
 ## Statuses
@@ -32,7 +32,7 @@ stateDiagram-v2
     AWAITING_INPUT --> QUEUED: A7 information received
     QUEUED --> DELIVERED: A5 delivered
     QUEUED --> CANCELLED: A6 supply failure
-    AWAITING_INPUT --> CANCELLED: A8 supply failure or 21-day timeout
+    AWAITING_INPUT --> CANCELLED: A8 supply failure or input timeout
     DELIVERED --> REPLACEMENT_REQUESTED: A9 warranty claim
     REPLACEMENT_REQUESTED --> DELIVERED: A10a replaced or A10b rejected
     REPLACEMENT_REQUESTED --> CANCELLED: A11 warranty refund
@@ -50,7 +50,7 @@ stateDiagram-v2
 | A5 | `QUEUED` → `DELIVERED` | Encrypted credential set stored | operator |
 | A6 | `QUEUED` → `CANCELLED` | Supply failure | operator |
 | A7 | `AWAITING_INPUT` → `QUEUED` | Customer submits form input, or operator confirms receipt/resume | customer, operator |
-| A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing at 21:00 Tehran on day 21 | operator, system |
+| A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing on the timeout day | operator, system |
 | A9 | `DELIVERED` → `REPLACEMENT_REQUESTED` | Warranty claim, opened by the buyer or recorded by the operator | customer, operator |
 | A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
 | A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim | operator |
@@ -76,9 +76,9 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 ## Placement, unpaid cancellation and expiry
 
-`payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it refuses new orders while a holiday is open (after honouring exact `checkout_id` + `submission_digest` replays), expires overdue unpaid orders of that buyer, refuses a second live unpaid order, re-prices plans via `effective_price`, validates any `renews` delivered item ownership/eligibility, claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
+`payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it honours exact `checkout_id` + `submission_digest` replays, refuses new orders during a holiday, expires that buyer's overdue unpaid orders, refuses a second live unpaid order or an eleventh order in 24 hours (cancelled ones count), re-prices plans via `effective_price`, checks each `renews` item (the buyer's, delivered, ended under 30 days ago), claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
 
-`cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (where `stock_debited` is true and stock tracking remains enabled) and mark `DiscountRedemption.released_at` without touching paid items. A payment recorded afterwards (`A13`) takes back the stock still left and the code's use, even past its limit.
+`cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (`stock_debited`, while stock is tracked) and mark `DiscountRedemption.released_at` without touching paid items. A payment recorded afterwards (`A13`) takes back the stock still left and the code's use, even past its limit.
 
 ## Payment and delivery clocks
 
@@ -93,28 +93,28 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 **Input-timeout ladder ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)):** Anchored to the episode's `input_requested_at` and never paused by holidays (`OrderItem.input_notice` tracks sent steps; `climb_input_ladder` acts 10:00–22:00 Tehran):
 - **+48 hours:** `input_reminder` naming the 20th Tehran day as the last day to send.
 - **>7 days:** flagged on the panel dashboard and shown in overdue tone in the queue.
-- **Day 14 Tehran:** `input_final_warning`.
-- **Day 21 Tehran from 21:00:** cancelled (`A8`) for `input_timeout`, with a system-attributed `Refund` (`created_by = NULL`), returning the unit to stock.
+- **Day 14 Tehran:** `input_final_warning`, storing `input_cancel_on`: day 21, or 7 days after a late warning.
+- **That day from 21:00:** cancelled (`A8`) for `input_timeout`, with a system-attributed `Refund` (`created_by = NULL`), returning the unit to stock.
 
 **Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts while keeping carts intact, blocks `delay_supply`, and still permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
 
 ## Delivery, warranty claims and retention
 
-`deliver_item` (`A5`) validates active staff permissions and `expected_event_id`, stores a `Delivery` with up to six encrypted `DeliveryField` lines, optional encrypted `note`, `expires_at` (required for full-period warranties, freezing `warranty_ends_on` and `first_expires_on`) and `actual_cost`. Double-submits from the same page warn that the typed values were not saved.
+`deliver_item` (`A5`) validates active staff permissions and `expected_event_id`, stores a `Delivery` with up to six encrypted `DeliveryField` lines, optional encrypted `note`, `expires_at` (required for full-period warranties, freezing `warranty_ends_on` and `first_expires_on`) and `actual_cost`. An early renewal's warranty and refund days start the day after the old period ends (`period_first_day`); claims open at delivery. Double-submits warn that the typed values were not saved.
 
 **Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a reported claim with no time window: `details_failed`, `stopped_early` on a dated or covered item, `subscription_mismatch` on a dated one, and never `other`, since the operator's note says what is wrong. `replace_delivery` (`A10a`) appends a new `Delivery` generation and adds extra supply cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) records a note and returns to `DELIVERED`.
 
-**Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 days after each replacement, 30 days after undelivered cancellation, and never while a claim is open).
+**Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 days after each replacement, 30 days after undelivered cancellation, never under an open claim or an undelivered renewal).
 
 ## Paid cancellation, refunds and reconciliation
 
-Voluntary post-payment cancellation does not exist. `cancel_paid_item` cancels only for `supply_failure` (`A6`/`A8`, full paid amount), `input_timeout` (`A8`, full paid amount + stock return) or `warranty_refund` (`A11`). Each records an owed `Refund` when its amount is positive. Paid amount is `price_snapshot − discount_share`. Unreplaceable `details_failed`/`subscription_mismatch` chains (and undated covered items) owe the full paid amount; `stopped_early` owes unused Tehran calendar days from claim filing through `first_expires_on` inclusive over total days from first delivery through `first_expires_on` (for delivery on 22 November with a 21 December end, a claim on 2 December used 10 of 30 days, so 96,667 toman owes `96,667 × 20 ÷ 30 = 64,445`, half-up). Discount redemptions release only when every discounted item ends undelivered.
+`cancel_paid_item` cancels a paid item only for `supply_failure` (`A6`/`A8`, full paid amount), `input_timeout` (`A8`, full paid amount + stock return) or `warranty_refund` (`A11`). Each positive amount records an owed `Refund`. Paid amount is `price_snapshot − discount_share`. Unreplaceable `details_failed`/`subscription_mismatch` chains (and undated covered items) owe it in full; `stopped_early` owes unused Tehran calendar days from claim filing through `first_expires_on` inclusive over total days from the period's start through `first_expires_on` (10 of 30 days used: 96,667 toman owes `96,667 × 20 ÷ 30 = 64,445`, half-up). Discount redemptions release only when every discounted item ends undelivered.
 
-`payments.services.execute_refunds` records a completed manual transfer across selected owed `Refund` rows for an exact whole-toman total, card/Sheba `destination_last4`, `bank_ref` and Tehran `executed_at`, transitioning each item to `REFUNDED` (`A12`) under SQL trigger backstops. Daily Tehran reconciliation totals verified payments, newly owed refunds and executed transfers, warning on duplicate bank references across orders.
+`payments.services.execute_refunds` records a manual transfer across owed `Refund` rows for an exact whole-toman total, card/Sheba `destination_last4`, `bank_ref` and Tehran `executed_at`, transitioning each item to `REFUNDED` (`A12`) under SQL trigger backstops. Daily Tehran reconciliation totals verified payments, newly owed refunds and executed transfers, warning on duplicate bank references across orders.
 
 ## Support ownership matching
 
-Each order stores an encrypted 12-character `OrderSupportIdentifier` (excluding `0/O/1/I/L`), shown grouped on the signed-in owner's order page (`no-store`, `Content-Encoding: identity`) with owner-only rotation. Staff submit a customer-supplied code to a permission-checked comparison form that answers only match, mismatch or key-unavailable and grants no reveal or state-change authority.
+Each order stores an encrypted 12-character `OrderSupportIdentifier` (excluding `0/O/1/I/L`), shown on the owner's order page (`no-store`, `Content-Encoding: identity`) with owner-only rotation. Staff check a customer's code on a permission-checked form that answers only match, mismatch or key-unavailable.
 
 ## History, notifications and customer delivery access
 

@@ -22,7 +22,8 @@ UNUSABLE = "!"  # noqa: S105 - Django's mark for an unusable password
 
 def test_the_phone_is_the_username():
     assert User.USERNAME_FIELD == "phone"
-    assert str(User.objects.create_user("x@example.test", phone="09120000003")) == "09120000003"
+    user = User.objects.create_user("x@example.test", phone="09120000003")
+    assert user.get_username() == "09120000003"
 
 
 def test_two_spellings_of_one_number_are_one_account():

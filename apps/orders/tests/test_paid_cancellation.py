@@ -72,26 +72,28 @@ def tehran(year, month, day):
     return time_machine.travel(datetime(year, month, day, 1, tzinfo=TEHRAN), tick=False)
 
 
-@pytest.mark.parametrize("day, unused", [(0, 30), (8, 30), (22, 16), (37, 1)])
-def test_a_renewal_delivered_early_counts_only_its_own_days_as_used(
-    buyer, plan, operator, day, unused
-):
+@pytest.mark.parametrize(
+    "left, day, unused, days",
+    [(7, 0, 30, 30), (7, 8, 30, 30), (7, 22, 16, 30), (7, 37, 1, 30), (0, 1, 30, 31)],
+)
+def test_a_renewal_counts_only_its_own_days_as_used(buyer, plan, operator, left, day, unused, days):
     """The page offers the renewed subscription's end plus the bought days, so the days
-    left on the old one are not days of this purchase."""
+    left on the old one are not days of this purchase. With none left, it counts from its
+    delivery like any other."""
     Product.objects.filter(pk=plan.product_id).update(warranty=Product.Warranty.FULL_PERIOD)
     Plan.objects.filter(pk=plan.pk).update(duration_days=30)
     plan.refresh_from_db()
     _, [old] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
     _, [item] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
     OrderItem.objects.filter(pk=item.pk).update(renews=old)
-    deliver(item, operator, expires_at=timezone.localdate() + timedelta(days=37))
+    deliver(item, operator, expires_at=timezone.localdate() + timedelta(days=left + 30))
     with time_machine.travel(timezone.now() + timedelta(days=day), tick=False):
         legacy_claim(item, operator)
     item.refresh_from_db()
 
     owed = services.refund_amount(item, "warranty_refund")
 
-    assert owed == (item.paid_amount * unused * 2 + 30) // 60
+    assert owed == (item.paid_amount * unused * 2 + days) // (days * 2)
 
 
 # Each item's share of the discount
@@ -179,6 +181,8 @@ def item_in(state, buyer, plan, operator):
 def test_each_reason_cancels_only_from_its_own_statuses(buyer, plan, operator, state, reason):
     item = item_in(state, buyer, plan, operator)
     status, refunds = item.status, Refund.objects.count()
+    if state == "waiting":
+        warn(item)
     with time_machine.travel(item.created_at + timedelta(days=22)):
         if (state, reason) in ALLOWED:
             cancel(item, operator, reason)
@@ -221,11 +225,20 @@ def test_a_cancellation_needs_a_note(buyer, plan, operator):
 # Missing details: 21 Tehran calendar days, and the unit goes back to stock
 
 
+def warn(item):
+    """The final warning on its own day, a week before the 21st."""
+    with time_machine.travel(item.input_requested_at + timedelta(days=14), tick=False):
+        services.advance_input_ladder(
+            item_id=item.pk, requested_at=item.input_requested_at, now=timezone.now()
+        )
+
+
 def test_missing_details_cancel_from_the_21st_tehran_day_after_the_request(buyer, plan, operator):
     with tehran(2026, 11, 3):
         _, item = queued(buyer, plan, operator, telegram=True)
+    warn(item)
     with time_machine.travel(datetime(2026, 11, 23, 23, 59, tzinfo=TEHRAN), tick=False):
-        with pytest.raises(ValidationError, match="۲۱ روز"):
+        with pytest.raises(ValidationError, match="تا پایان ۲ آذر ۱۴۰۵"):
             cancel(item, operator, "input_timeout")
     with time_machine.travel(datetime(2026, 11, 24, 0, 1, tzinfo=TEHRAN), tick=False):
         cancel(item, operator, "input_timeout")
@@ -241,6 +254,7 @@ def test_only_a_missing_details_cancellation_returns_the_unit_to_stock(
     _, item = queued(buyer, plan, operator, telegram=True)
     plan.refresh_from_db()
     assert plan.stock_quantity == 4
+    warn(item)
     with time_machine.travel(item.created_at + timedelta(days=22)):
         cancel(item, operator, reason)
     plan.refresh_from_db()

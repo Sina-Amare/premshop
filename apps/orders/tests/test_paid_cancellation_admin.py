@@ -9,11 +9,11 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Product
-from apps.core.formatting import format_toman
+from apps.core.formatting import format_jalali, format_toman
 from apps.orders.tests.test_delivery import delivery_url, queued
 from apps.orders.tests.test_input_clock import event_id
 from apps.orders.tests.test_input_clock import operator as operator
-from apps.orders.tests.test_paid_cancellation import REASON
+from apps.orders.tests.test_paid_cancellation import REASON, warn
 from apps.orders.tests.test_replacement import claim, delivered
 from apps.payments.models import Refund
 
@@ -58,11 +58,15 @@ def test_a_queued_items_page_offers_a_supply_failure_refund_of_its_paid_amount(
 
 def test_a_waiting_item_offers_missing_details_only_from_day_21(buyer, plan, operator):
     _, item = queued(buyer, plan, operator, telegram=True)
-    page = signed_in(operator).get(delivery_url(item)).content.decode()
-    assert offered(page) == ["supply_failure"]
-    with time_machine.travel(item.created_at + timedelta(days=22)):
-        page = signed_in(operator).get(delivery_url(item)).content.decode()
-    assert offered(page) == ["supply_failure", "input_timeout"]
+
+    def offers(days):
+        with time_machine.travel(item.created_at + timedelta(days=days)):
+            return offered(signed_in(operator).get(delivery_url(item)).content.decode())
+
+    assert offers(0) == ["supply_failure"]
+    assert offers(22) == ["supply_failure"]  # the final warning has not gone yet
+    warn(item)
+    assert offers(22) == ["supply_failure", "input_timeout"]
 
 
 def test_a_claim_offers_its_unused_day_refund_inside_the_warranty_only(buyer, plan, operator):
@@ -95,7 +99,8 @@ def test_cancelling_lists_the_owed_refund_on_the_order_page(buyer, plan, operato
 def test_a_refused_cancellation_explains_itself_and_writes_nothing(buyer, plan, operator):
     _, item = queued(buyer, plan, operator, telegram=True)
     response = post_cancel(signed_in(operator), item, "input_timeout")
-    assert response.status_code == 400 and "۲۱ روز" in response.content.decode()
+    day = format_jalali(timezone.localdate() + timedelta(days=20))
+    assert response.status_code == 400 and f"تا پایان {day}" in response.content.decode()
     item.refresh_from_db()
     assert item.status == "AWAITING_INPUT" and not Refund.objects.exists()
 

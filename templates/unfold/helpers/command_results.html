@@ -40,7 +40,7 @@ no row, since Enter opens one, and the line says what can be looked for.
         </ul>
     {% else %}
         <p class="panel-command__empty">{% trans "Nothing matched your search" %}</p>
-        <p class="panel-command__hint">{% translate "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}</p>
+        <p class="panel-command__hint">{% if perms.accounts.view_user %}{% translate "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}{% else %}{% translate "شماره‌ی سفارش، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}{% endif %}</p>
     {% endif %}
 </div>
 

@@ -199,7 +199,7 @@ def item_line(item: OrderItem, unpaid_until: datetime, at: datetime, *, sees_ref
         elif item.input_requested_at is not None:
             facts["clock"] = _since(item.input_requested_at, at)
         if item.input_requested_at is not None:
-            facts["cancel_on"] = input_timeout_day(item.input_requested_at)
+            facts["cancel_on"] = input_timeout_day(item, timezone.localdate(at))
             facts["stale"] = item.input_requested_at < input_escalation_cutoff(at)
     elif item.status == S.QUEUED:
         if item.due_at is None:

@@ -1,0 +1,13 @@
+{% extends "email/base.html" %}{% load fa %}
+{% block title %}اطلاعات محرمانه‌ی {{ orders|fa_digits }} سفارش پشت سر هم باز شد{% endblock %}
+{% block preheader %}حساب {{ account_label|fa_digits }} این اطلاعات را در پنل باز کرده است.{% endblock %}
+{% block content %}
+<div style="overflow-wrap:anywhere;word-break:break-word;">
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">اطلاعات محرمانه‌ی {{ orders|fa_digits }} سفارش پشت سر هم باز شد</h1>
+<p>حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> از {{ since|jalali }}، ساعت {{ since|date:"H:i"|fa_digits }} اطلاعات محرمانه‌ی {{ orders|fa_digits }} سفارش را در پنل باز کرده است.</p>
+{% if addresses %}<p>نشانی شبکه: {% for address in addresses %}<bdi dir="ltr">{{ address }}</bdi>{% if not forloop.last %}، {% endif %}{% endfor %}</p>{% endif %}
+<p>اگر این کار خودتان یا همکارتان نیست، همین حالا از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید. با عوض شدن کلید، این حساب از همه‌ی دستگاه‌ها خارج می‌شود.</p>
+<p style="margin:0;">سفارش‌ها را در پنل، در «تاریخچه‌ی دیدن اطلاعات محرمانه» ببینید.</p>
+</div>
+{% endblock %}
+{% block footer %}<div dir="ltr">premshop.ir</div>{% endblock %}

@@ -60,9 +60,12 @@ def panel_flash(value: object) -> object:
 @register.filter(name="panel_name")
 def panel_name(value: object) -> str:
     """An account's name, which is its mobile number or its email: the number in the panel's
-    digits, an address untouched, since the digits of an address are part of it."""
+    digits, whole only for whoever may know it, and an address untouched, since the digits of
+    an address are part of it."""
     text = str(value)
-    return formatting.to_panel_digits(text) if re.fullmatch(r"09[0-9]{9}", text) else text
+    if not re.fullmatch(r"09[0-9]{9}", text):
+        return text
+    return formatting.to_panel_digits(formatting.shown_phone(text))
 
 
 @register.filter(name="name_direction")
