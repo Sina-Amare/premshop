@@ -2081,8 +2081,8 @@ msgstr "This order's payment is recorded as %(amount)s with tracking number %(re
 msgid "این پول بعد از ثبت پرداخت این سفارش رسیده است، پس در آن پرداخت حساب نشده است."
 msgstr "This money arrived after this order's payment was recorded, so that payment does not include it."
 
-msgid "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت اشتباه» کند و پول را در دو ردیف دوباره بنویسد."
-msgstr "This is more than the order's payment (%(left)s). The shop's owner has to close this entry as a mistake and enter the money again as two entries."
+msgid "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت اشتباه» کند و پول را در دو ردیف، هر کدام با شماره‌ی سفارش خودش، دوباره بنویسد."
+msgstr "This is more than the order's payment (%(left)s). The shop's owner has to close this entry as a mistake and enter the money again as two entries, each with its own order number."
 
 msgid "اول پول را به فرستنده برگردانید. بعد این مشخصات را از روی رسید بانک بنویسید."
 msgstr "First send the money back. Then copy these details from the bank receipt."
