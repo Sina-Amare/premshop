@@ -652,6 +652,7 @@ AUTH_USER_MODEL = "accounts.User"
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
     "apps.accounts.backends.CodeSignInBackend",
+    "apps.accounts.backends.PanelSignInBackend",
 ]
 
 FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY")
@@ -1058,6 +1059,15 @@ UNFOLD = {
                             "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، شماره‌اش را اینجا جستجو کنید."
                         ),
                         "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
+                    },
+                    {
+                        "title": _("تاریخچه‌ی ورود به پنل"),
+                        "icon": "lock",
+                        "link": reverse_lazy("admin:accounts_panelsigninevent_changelist"),
+                        "about": _("تلاش‌های ورود به پنل با حساب‌های همکار و نتیجه‌ی هر کدام."),
+                        "permission": lambda request: request.user.has_perm(
+                            "accounts.view_panelsigninevent"
+                        ),
                     },
                 ],
             },

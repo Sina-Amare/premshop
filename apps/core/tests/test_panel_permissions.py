@@ -102,11 +102,22 @@ def test_the_panel_leads_to_a_draft_only_from_its_own_pages(client):
 
 @pytest.mark.parametrize("target", ["//evil.example", "https://evil.example/", ""])
 def test_an_unsafe_next_after_the_panel_sign_in_leads_to_the_panel(client, target):
-    User.objects.create_user(phone="09120000031", password=PASSWORD, is_staff=True)
+    from apps.accounts import totp
+
+    staff = User.objects.create_user(phone="09120000031", password=PASSWORD, is_staff=True)
+    secret, _ = totp.provision_for_user(staff)
     url = reverse("admin:login") + f"?next={target}"
 
     page = client.get(url).content.decode()
-    signed_in = client.post(url, {"username": "09120000031", "password": PASSWORD, "next": target})
+    signed_in = client.post(
+        url,
+        {
+            "username": "09120000031",
+            "password": PASSWORD,
+            "otp_code": totp.code_at(secret),
+            "next": target,
+        },
+    )
 
     assert f'name="next" value="{reverse("admin:index")}"' in page
     assert signed_in.status_code == 302 and signed_in["Location"] == reverse("admin:index")
@@ -119,7 +130,10 @@ def test_an_account_that_lost_panel_access_is_told_so_before_it_signs_in_again(c
     url = reverse("admin:login") + "?next=/admin/"
 
     shown = client.get(url).content.decode()
-    retried = client.post(url, {"username": user.phone, "password": PASSWORD, "next": "/admin/"})
+    retried = client.post(
+        url,
+        {"username": user.phone, "password": PASSWORD, "otp_code": "000000", "next": "/admin/"},
+    )
 
     assert "با حساب \u2068۰۹۱۲۰۰۰۰۰۴۱\u2069 وارد شدید" in shown
     # The refused sign-in says one thing: that account is not a manager's.

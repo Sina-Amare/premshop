@@ -1,0 +1,19 @@
+{% extends "email/base.html" %}{% load fa %}
+{% block title %}{% if outcome == "wrong_code" %}هشدار ورود ناموفق به پنل{% elif used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}{% endblock %}
+{% block preheader %}{% if outcome == "wrong_code" %}رمز عبور حساب {{ account_label|fa_digits }} درست بود اما کد احراز هویت اشتباه وارد شد.{% else %}حساب {{ account_label|fa_digits }} وارد پنل مدیریت شد.{% endif %}{% endblock %}
+{% block content %}
+<div style="overflow-wrap:anywhere;word-break:break-word;">
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if outcome == "wrong_code" %}هشدار ورود ناموفق به پنل{% elif used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}</h1>
+{% if outcome == "wrong_code" %}
+<p>کسی در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} با رمز عبور درست حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> تلاش کرد وارد پنل شود، اما کد احراز هویت را اشتباه زد.</p>
+{% if ip %}<p>نشانی شبکه: <bdi dir="ltr">{{ ip }}</bdi></p>{% endif %}
+<p>این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید.</p>
+{% else %}
+<p>حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} وارد پنل مدیریت شد.</p>
+{% if used_backup_code %}<p>این ورود با یکی از کدهای پشتیبان انجام شد.</p>{% endif %}
+{% if ip %}<p>نشانی شبکه: <bdi dir="ltr">{{ ip }}</bdi></p>{% endif %}
+<p>اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید.</p>
+{% endif %}
+</div>
+{% endblock %}
+{% block footer %}<div dir="ltr">premshop.ir</div>{% endblock %}

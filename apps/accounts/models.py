@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.validators import normalize_mobile_phone
+from apps.core.fields import EncryptedTextField
 
 
 class UserManager(BaseUserManager["User"]):
@@ -153,3 +154,69 @@ class User(AbstractBaseUser, PermissionsMixin):
         if not self.is_verified:
             self.is_verified = True
             self.save(update_fields=["is_verified"])
+
+
+class StaffTotp(models.Model):
+    """Per-staff TOTP key and hashed single-use backup codes.
+
+    Never registered in the panel so a stolen panel session can neither read nor replace a key.
+    """
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="panel_totp")
+    secret = EncryptedTextField()
+    last_used_step = models.BigIntegerField(null=True, blank=True)
+    backup_codes = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("کلید احراز هویت پنل")
+        verbose_name_plural = _("کلیدهای احراز هویت پنل")
+
+    def __str__(self) -> str:
+        return f"totp:{self.user_id}"
+
+
+class PanelSignInEvent(models.Model):
+    """Audit record of panel sign-in attempts for staff accounts.
+
+    Never stores input for unknown or customer numbers, because people type passwords into the
+    wrong box. Rows older than one year are purged by `clean_panel_sign_in_events`.
+    """
+
+    class Outcome(models.TextChoices):
+        SIGNED_IN = "signed_in", _("ورود موفق")
+        WRONG_PASSWORD = "wrong_password", _("رمز عبور نادرست")
+        WRONG_CODE = "wrong_code", _("کد نادرست")
+        NO_KEY = "no_key", _("بدون کلید")
+        TOO_MANY_TRIES = "too_many_tries", _("تلاش بیش از حد")
+
+    user = models.ForeignKey(User, on_delete=models.PROTECT, verbose_name=_("کاربر"))
+    ip = models.GenericIPAddressField(_("نشانی شبکه"), null=True, blank=True)
+    outcome = models.CharField(_("نتیجه"), max_length=20, choices=Outcome.choices)
+    used_backup_code = models.BooleanField(_("با کد پشتیبان"), default=False)
+    created_at = models.DateTimeField(
+        _("زمان"), default=timezone.now, editable=False, db_index=True
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        verbose_name = _("ورود به پنل")
+        verbose_name_plural = _("تاریخچه‌ی ورود به پنل")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    outcome__in=[
+                        "signed_in",
+                        "wrong_password",
+                        "wrong_code",
+                        "no_key",
+                        "too_many_tries",
+                    ]
+                ),
+                name="panel_signin_outcome_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id} / {self.outcome} / {self.created_at.isoformat()}"

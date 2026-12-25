@@ -19,11 +19,15 @@ STAFF, CUSTOMER = "09121110001", "09121110002"
 
 
 def panel_sign_in(page, live_server):
-    User.objects.create_superuser("operator@example.test", PASSWORD, phone=STAFF)
+    from apps.accounts import totp
+
+    user = User.objects.create_superuser("operator@example.test", PASSWORD, phone=STAFF)
+    secret, _ = totp.provision_for_user(user)
     page.goto(live_server.url + reverse("admin:login"))
     page.locator("input[name=username]").fill(STAFF)
     page.locator("input[name=password]").fill(PASSWORD)
-    page.locator("input[name=password]").press("Enter")
+    page.locator("input[name=otp_code]").fill(totp.code_at(secret))
+    page.locator("input[name=otp_code]").press("Enter")
     expect(page).to_have_url(live_server.url + reverse("admin:index"))
 
 

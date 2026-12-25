@@ -1,0 +1,1 @@
+{% if outcome == "wrong_code" %}هشدار: رمز عبور درست و کد احراز هویت نادرست در پنل PremShop{% elif used_backup_code %}ورود به پنل مدیریت PremShop با کد پشتیبان{% else %}ورود به پنل مدیریت PremShop{% endif %}

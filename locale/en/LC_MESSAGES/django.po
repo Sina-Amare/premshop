@@ -9493,3 +9493,63 @@ msgstr "If you were submitting a form, it may already be saved. Check whether yo
 
 msgid "اطلاعاتی که مشتری برای این سفارش فرستاده بود، ۳۰ روز پس از لغو حذف شده است و دیگر نمی‌توانید برای آن پرداخت ثبت کنید. از مشتری بخواهید سفارش جدید ثبت کند یا مبلغ را برگردانید."
 msgstr "The details the customer sent for this order were deleted 30 days after cancellation, so payment can no longer be recorded for it. Ask the customer to place a new order, or return the money."
+
+msgid "کلید احراز هویت پنل"
+msgstr "Panel authenticator key"
+
+msgid "کلیدهای احراز هویت پنل"
+msgstr "Panel authenticator keys"
+
+msgid "ورود موفق"
+msgstr "Signed in"
+
+msgid "رمز عبور نادرست"
+msgstr "Wrong password"
+
+msgid "کد نادرست"
+msgstr "Wrong code"
+
+msgid "بدون کلید"
+msgstr "No key"
+
+msgid "تلاش بیش از حد"
+msgstr "Too many tries"
+
+msgid "با کد پشتیبان"
+msgstr "With backup code"
+
+msgid "ورود به پنل"
+msgstr "Panel sign-in"
+
+msgid "تاریخچه‌ی ورود به پنل"
+msgstr "Panel sign-in history"
+
+msgid "کد احراز هویت"
+msgstr "Authenticator code"
+
+msgid "کد ۶ رقمی اپلیکیشن یا یکی از کدهای پشتیبان را وارد کنید."
+msgstr "Enter the 6-digit app code or one of the backup codes."
+
+msgid "شماره‌ی موبایل، رمز عبور یا کد احراز هویت درست نیست."
+msgstr "The mobile number, password, or authenticator code is not right."
+
+msgid "تلاش‌های امروز برای کد احراز هویت این حساب تمام شده است. ۲۴ ساعت صبر کنید و دوباره امتحان کنید."
+msgstr "Today's authenticator code attempts for this account are used up. Wait 24 hours, then try again."
+
+msgid "شماره‌ی موبایل، ایمیل یا نشانی شبکه"
+msgstr "Mobile number, email, or network address"
+
+msgid "تلاش"
+msgstr "attempt"
+
+msgid "هنوز تلاشی ثبت نشده است"
+msgstr "No attempts recorded yet"
+
+msgid "تلاش‌های ورود به پنل با حساب‌های همکار اینجا ثبت می‌شود."
+msgstr "Panel sign-in attempts for staff accounts are recorded here."
+
+msgid "تلاش‌های ورود به پنل با حساب‌های همکار و نتیجه‌ی هر کدام."
+msgstr "Panel sign-in attempts for staff accounts and their outcomes."
+
+msgid "هشدار ورود به پنل"
+msgstr "Panel sign-in alert"

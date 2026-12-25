@@ -236,6 +236,13 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         # 11:02 UTC is 14:32 in Tehran — the template must render local time.
         "at": datetime(2026, 11, 12, 11, 2, tzinfo=UTC),
     },
+    "panel_signin": {
+        "account_label": "09120000000",
+        "ip": "198.51.100.14",
+        "outcome": "wrong_code",
+        "used_backup_code": False,
+        "happened_at": datetime(2026, 12, 25, 11, 2, tzinfo=UTC),
+    },
 }
 
 

@@ -17,23 +17,30 @@ import logging
 import secrets
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from functools import partial
+from html import escape
+from ipaddress import ip_address
 
 from django.conf import settings
+from django.contrib.auth import BACKEND_SESSION_KEY
 from django.contrib.auth import login as django_login
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.http import HttpRequest
 from django.utils import timezone
 from django.utils.html import format_html
 
-from apps.accounts import otp, telegram_codes
-from apps.accounts.backends import CODE_SIGN_IN
-from apps.accounts.models import User
+from apps.accounts import otp, telegram_codes, totp
+from apps.accounts.backends import CODE_SIGN_IN, PANEL_SIGN_IN
+from apps.accounts.models import PanelSignInEvent, StaffTotp, User
 from apps.accounts.validators import normalize_mobile_phone
 from apps.core import ratelimit, sms, support
+from apps.core import telegram as core_telegram
 from apps.core.email import send_templated_email
+from apps.core.formatting import format_jalali, to_persian_digits
 from apps.core.sessions import login_session
 
 logger = logging.getLogger(__name__)
@@ -99,18 +106,24 @@ TOO_MANY_CODES_FROM_NETWORK_DAILY = (
 )
 TOO_MANY_ATTEMPTS = "با این شماره در ۱۵ دقیقه فقط ۱۰ بار می‌توانید برای ورود تلاش کنید. تا ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."
 TOO_MANY_FROM_NETWORK = "از این شبکه بارها برای ورود تلاش شده است. یک ساعت دیگر دوباره امتحان کنید."
+TOO_MANY_PANEL_CODES = "تلاش‌های امروز برای کد احراز هویت این حساب تمام شده است. ۲۴ ساعت صبر کنید و دوباره امتحان کنید."
 
 
 # When this session last signed in. Linking a Telegram, which then receives sign-in codes,
 # asks for a sign-in this recent, so a session left open cannot add someone else's.
 SIGNED_IN_AT_KEY = "accounts.signed_in_at"
 FRESH_SIGN_IN_SECONDS = 10 * 60
+# Every panel sign-in ends after a week, regardless of activity (fixed expiry timestamp).
+PANEL_SESSION_LIFETIME = timedelta(days=7)
 
 
 def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object) -> None:
     """Connected to user_logged_in (AccountsConfig.ready), so every way in stamps it."""
     if request is not None and hasattr(request, "session"):
         request.session[SIGNED_IN_AT_KEY] = int(time.time())
+        if request.session.get(BACKEND_SESSION_KEY) == PANEL_SIGN_IN:
+            # Passing a timedelta stores a fixed ISO deadline, so session saves never extend it.
+            request.session.set_expiry(PANEL_SESSION_LIFETIME)
 
 
 def signed_in_lately(request: HttpRequest) -> bool:
@@ -141,7 +154,7 @@ def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
 
 @transaction.atomic
 def authenticate_password(request: HttpRequest, phone: str, password: str) -> User | None:
-    """The panel's sign-in: staff are the only accounts with a password."""
+    """Password check with rate limits and constant one-hash work."""
     if refusal := password_attempt_refusal(request, phone):
         raise RateLimited(refusal)
     user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
@@ -153,6 +166,208 @@ def authenticate_password(request: HttpRequest, phone: str, password: str) -> Us
     if not authenticated:
         return None
     return user
+
+
+def _valid_ip(raw: str) -> str | None:
+    try:
+        return str(ip_address(raw))
+    except ValueError:
+        return None
+
+
+def _record_panel_event(
+    user: User, ip: str | None, outcome: str, *, used_backup_code: bool = False
+) -> PanelSignInEvent:
+    return PanelSignInEvent.objects.create(
+        user=user,
+        ip=ip,
+        outcome=outcome,
+        used_backup_code=used_backup_code,
+    )
+
+
+def _queue_panel_alert(
+    event_id: int,
+    account_label: str,
+    ip: str,
+    outcome: str,
+    used_backup_code: bool,
+    happened_at: datetime,
+) -> None:
+    from apps.accounts.tasks import send_panel_sign_in_alert
+
+    try:
+        send_panel_sign_in_alert(
+            event_id=event_id,
+            account_label=account_label,
+            ip=ip,
+            outcome=outcome,
+            used_backup_code=used_backup_code,
+            happened_at=happened_at,
+        )
+    except Exception as error:  # noqa: BLE001 - alert queue failure must not undo sign-in
+        logger.error("panel sign-in alert not queued: %s", type(error).__name__)
+
+
+def deliver_panel_sign_in_alert(
+    *,
+    event_id: int,
+    account_label: str,
+    ip: str,
+    outcome: str,
+    used_backup_code: bool,
+    happened_at: datetime,
+) -> None:
+    """Send operator alerts outside the panel for panel sign-ins and wrong-code attempts."""
+    telegram_ready = bool(
+        settings.TELEGRAM_BOT_TOKEN and settings.OPERATOR_TELEGRAM_CHAT_ID is not None
+    )
+    alert_email = settings.OPERATOR_ALERT_EMAIL.strip()
+    if not telegram_ready and not alert_email:
+        logger.warning(
+            "panel sign-in alert not sent: OPERATOR_TELEGRAM_CHAT_ID and OPERATOR_ALERT_EMAIL"
+            " are blank (event=%s, outcome=%s)",
+            event_id,
+            outcome,
+        )
+        return
+
+    local_at = timezone.localtime(happened_at)
+    when_date = format_jalali(local_at)
+    when_clock = to_persian_digits(local_at.strftime("%H:%M"))
+    shown_account = escape(to_persian_digits(account_label))
+    ip_line = f"\nنشانی شبکه: <code>{escape(ip)}</code>" if ip else ""
+
+    if outcome == PanelSignInEvent.Outcome.WRONG_CODE:
+        tg_body = (
+            "<b>هشدار ورود ناموفق به پنل</b>\n"
+            f"کسی در {when_date}، ساعت {when_clock} با رمز عبور درست حساب {shown_account} "
+            "تلاش کرد وارد پنل شود، اما کد احراز هویت را اشتباه زد."
+            f"{ip_line}\n"
+            "این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید."
+        )
+    else:
+        title = "ورود به پنل مدیریت با کد پشتیبان" if used_backup_code else "ورود به پنل مدیریت"
+        backup_line = "\nاین ورود با یکی از کدهای پشتیبان انجام شد." if used_backup_code else ""
+        tg_body = (
+            f"<b>{title}</b>\n"
+            f"حساب {shown_account} در {when_date}، ساعت {when_clock} وارد پنل مدیریت شد."
+            f"{backup_line}{ip_line}\n"
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید."
+        )
+
+    if telegram_ready and settings.OPERATOR_TELEGRAM_CHAT_ID is not None:
+        try:
+            core_telegram.send_message(int(settings.OPERATOR_TELEGRAM_CHAT_ID), tg_body)
+        except Exception as error:  # noqa: BLE001 - email alert still runs if Telegram fails
+            logger.error("panel sign-in Telegram alert failed: %s", type(error).__name__)
+
+    if alert_email:
+        try:
+            send_templated_email(
+                "panel_signin",
+                to=[alert_email],
+                context={
+                    "account_label": account_label,
+                    "ip": ip,
+                    "outcome": outcome,
+                    "used_backup_code": used_backup_code,
+                    "happened_at": happened_at,
+                },
+            )
+        except Exception as error:  # noqa: BLE001 - alert delivery failure stays logged
+            logger.error("panel sign-in email alert failed: %s", type(error).__name__)
+
+
+def authenticate_panel(
+    request: HttpRequest, phone: str, password: str, otp_code: str
+) -> User | None:
+    """Verify staff password and single-use TOTP or backup code in one locked flow.
+
+    Rate limits are cleared only after both factors pass. Non-staff inputs never write an audit row.
+    """
+    ip = _valid_ip(ratelimit.client_ip(request))
+    if refusal := password_attempt_refusal(request, phone):
+        staff = User.objects.filter(phone=phone, is_staff=True).first()
+        if staff is not None:
+            _record_panel_event(staff, ip, PanelSignInEvent.Outcome.TOO_MANY_TRIES)
+        raise RateLimited(refusal)
+
+    daily_limited = False
+    signed_in_user: User | None = None
+    with transaction.atomic():
+        user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
+        if user is not None and user.is_active:
+            authenticated = user.check_password(password)
+        else:
+            check_password(password, _DUMMY_HASH)
+            authenticated = False
+
+        if user is None or not user.is_staff:
+            return None
+        if not authenticated:
+            _record_panel_event(user, ip, PanelSignInEvent.Outcome.WRONG_PASSWORD)
+            return None
+
+        if not ratelimit.hit(ratelimit.PANEL_CODE_ATTEMPTS_PER_USER, str(user.pk)):
+            _record_panel_event(user, ip, PanelSignInEvent.Outcome.TOO_MANY_TRIES)
+            daily_limited = True
+        else:
+            try:
+                record = StaffTotp.objects.select_for_update().filter(user=user).first()
+            except ImproperlyConfigured:
+                logger.error("panel TOTP secret unreadable for staff user %s", user.pk)
+                _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                return None
+
+            if record is None:
+                _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                return None
+
+            try:
+                matched, used_backup = totp.consume_code(record, otp_code)
+            except ValueError:
+                logger.error("panel TOTP secret malformed for staff user %s", user.pk)
+                _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                return None
+
+            if not matched:
+                event = _record_panel_event(user, ip, PanelSignInEvent.Outcome.WRONG_CODE)
+                transaction.on_commit(
+                    partial(
+                        _queue_panel_alert,
+                        event.pk,
+                        user.get_username(),
+                        ip or "",
+                        event.outcome,
+                        False,
+                        event.created_at,
+                    )
+                )
+                return None
+
+            event = _record_panel_event(
+                user, ip, PanelSignInEvent.Outcome.SIGNED_IN, used_backup_code=used_backup
+            )
+            transaction.on_commit(
+                partial(
+                    _queue_panel_alert,
+                    event.pk,
+                    user.get_username(),
+                    ip or "",
+                    event.outcome,
+                    used_backup,
+                    event.created_at,
+                )
+            )
+            signed_in_user = user
+
+    if daily_limited:
+        raise RateLimited(TOO_MANY_PANEL_CODES)
+    if signed_in_user is not None:
+        ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+        ratelimit.reset(ratelimit.PANEL_CODE_ATTEMPTS_PER_USER, str(signed_in_user.pk))
+    return signed_in_user
 
 
 def _code_request_budget(request: HttpRequest, phone: str) -> None:

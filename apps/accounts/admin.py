@@ -27,18 +27,18 @@ from unfold.forms import AuthenticationForm
 from unfold.widgets import INPUT_CLASSES
 
 from apps.accounts import services, telegram
-from apps.accounts.models import User
+from apps.accounts.models import PanelSignInEvent, User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.catalog.admin_form import CalmFormMixin
 from apps.catalog.delete_page import DeletePageMixin, Instead
 from apps.core import ratelimit
-from apps.core.admin import NOTHING
+from apps.core.admin import NOTHING, RecordPageMixin
 from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_lists import ListPageMixin, yes_no_filter
 from apps.core.admin_return import ReturnToAdminMixin
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.form_snapshot import KeepsNewerValues
-from apps.core.formatting import panel_join, to_latin_digits, to_panel_digits
+from apps.core.formatting import panel_join, panel_moment, to_latin_digits, to_panel_digits
 from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_count, panel_date, panel_name, panel_when
 from apps.orders.models import Order
@@ -46,19 +46,42 @@ from apps.orders.models import Order
 RECENT_ORDERS = 5
 
 
+class _CodeInput(forms.TextInput):
+    """Text input that never echoes a submitted code back in the HTML after a failed sign-in."""
+
+    def format_value(self, value: Any) -> None:
+        return None
+
+
 class PanelLoginForm(AuthenticationForm):
-    """The panel's sign-in, with a budget of its own.
+    """The panel's sign-in: mobile number, password, and authenticator or backup code.
 
-    Unfold's form underneath, which is Django's admin form with Unfold's
-    styling on the two inputs.
-
-    The panel is where every price on the shop is changed, and its sign-in was
-    the one without a limit. Ten tries per number in fifteen minutes, a budget the
-    shop's code form cannot spend, and thirty per IP in an hour, shared with the
-    shop's sign-in. The window opens
-    with the first attempt and no later guess moves it (ratelimit.hit). Staff
-    sign in by phone, the account's username.
+    Unfold's form underneath, keeping Unfold's styling on all three inputs.
+    Ten tries per number in fifteen minutes, thirty per IP in an hour, and ten
+    wrong codes per day after a right password. Staff sign in by phone, the
+    account's username, and every staff account needs a configured TOTP key.
     """
+
+    otp_code = forms.CharField(
+        label=_("کد احراز هویت"),
+        help_text=_("کد ۶ رقمی اپلیکیشن یا یکی از کدهای پشتیبان را وارد کنید."),
+        max_length=32,
+        required=True,
+        widget=_CodeInput(
+            attrs={
+                "inputmode": "numeric",
+                "autocomplete": "one-time-code",
+                "dir": "ltr",
+                "data-format": "digits",
+                "class": " ".join(INPUT_CLASSES),
+            }
+        ),
+    )
+
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": _("شماره‌ی موبایل، رمز عبور یا کد احراز هویت درست نیست."),
+    }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -74,20 +97,20 @@ class PanelLoginForm(AuthenticationForm):
             # Not a number: it matches nobody, and still costs one hash and one try.
             username = typed
         self.cleaned_data["username"] = username
-        if username and (password := self.cleaned_data.get("password")):
+        password = self.cleaned_data.get("password")
+        otp_code = self.cleaned_data.get("otp_code")
+        if username and password and otp_code:
             try:
-                self.user_cache = services.authenticate_password(self.request, username, password)
+                self.user_cache = services.authenticate_panel(
+                    self.request, username, password, otp_code
+                )
             except services.RateLimited as error:
                 raise ValidationError(_(error.message), code="rate_limited") from None
             if self.user_cache is None:
                 raise self.get_invalid_login_error()
-            # The password backend, never the code's: the panel lets this session in.
+            # Marked as password + authenticator code so older sessions cannot enter.
             self.user_cache.backend = PASSWORD_BACKEND
             self.confirm_login_allowed(self.user_cache)
-        # Only a sign-in that passed. A post with no password skips the check
-        # and returns cleanly too; clearing on it would undo the limit.
-        if self.get_user() is not None:
-            ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, username)
         return self.cleaned_data
 
 
@@ -530,6 +553,85 @@ def _orders_of(user: User) -> str:
 
 def _out_of_reach(request: HttpRequest, obj: User | None) -> bool:
     return obj is not None and (obj.is_staff or obj.is_superuser) and not request.user.is_superuser
+
+
+@admin.register(PanelSignInEvent)
+class PanelSignInEventAdmin(RecordPageMixin, ListPageMixin):
+    """Read-only panel sign-in log for staff accounts; owner-only unless view is granted."""
+
+    list_display = ("happened_at", "account_shown", "outcome_pill", "ip_shown")
+    list_filter = (
+        "outcome",
+        ("used_backup_code", yes_no_filter(_("با کد پشتیبان"), _("بله"), _("خیر"))),
+    )
+    search_fields = ("user__phone", "user__email", "ip")
+    search_help_text = _("شماره‌ی موبایل، ایمیل یا نشانی شبکه")
+    palette_private = True
+    actions = None
+    counted_noun = _("تلاش")
+    empty_title = _("هنوز تلاشی ثبت نشده است")
+    empty_text = _("تلاش‌های ورود به پنل با حساب‌های همکار اینجا ثبت می‌شود.")
+    record_fields = (
+        "outcome_pill",
+        "account_shown",
+        "ip_shown",
+        "backup_used_shown",
+        "happened_at",
+    )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[PanelSignInEvent]:
+        return super().get_queryset(request).select_related("user")
+
+    @admin.display(description=_("زمان"), ordering="created_at")
+    def happened_at(self, obj: PanelSignInEvent) -> str:
+        return panel_moment(obj.created_at, seconds=True)
+
+    @admin.display(description=_("حساب"), ordering="user__phone")
+    def account_shown(self, obj: PanelSignInEvent) -> str:
+        return panel_name(obj.user)
+
+    @admin.display(description=_("نتیجه"), ordering="outcome")
+    def outcome_pill(self, obj: PanelSignInEvent) -> str:
+        tones: dict[str, str] = {
+            PanelSignInEvent.Outcome.SIGNED_IN: "done",
+            PanelSignInEvent.Outcome.WRONG_PASSWORD: "problem",
+            PanelSignInEvent.Outcome.WRONG_CODE: "problem",
+            PanelSignInEvent.Outcome.NO_KEY: "problem",
+            PanelSignInEvent.Outcome.TOO_MANY_TRIES: "attention",
+        }
+        tone = tones.get(obj.outcome, "closed")
+        label = obj.get_outcome_display()
+        if obj.used_backup_code:
+            return format_html(
+                '<span class="panel-pill" data-tone="{}">{}</span> <span>{}</span>',
+                tone,
+                label,
+                gettext("با کد پشتیبان"),
+            )
+        return format_html('<span class="panel-pill" data-tone="{}">{}</span>', tone, label)
+
+    @admin.display(description=_("نشانی شبکه"), ordering="ip")
+    def ip_shown(self, obj: PanelSignInEvent) -> str:
+        if not obj.ip:
+            return NOTHING
+        return format_html('<bdi dir="ltr">{}</bdi>', obj.ip)
+
+    @admin.display(description=_("با کد پشتیبان"))
+    def backup_used_shown(self, obj: PanelSignInEvent) -> str:
+        return gettext("بله") if obj.used_backup_code else ""
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: PanelSignInEvent | None = None
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: PanelSignInEvent | None = None
+    ) -> bool:
+        return False
 
 
 # Groups are Django's role system, and this project does not have roles: there

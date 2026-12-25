@@ -16,7 +16,7 @@ The script needs only the server's own `python3` and Docker. It reads these from
 
 After each renewal copy both files there and run `docker compose exec nginx kill -HUP 1`. Until then nginx serves the old certificate.
 
-After the first deploy, make the panel's first account: `manage.py createsuperuser` in the `web` service, with a long random password and never with `--noinput`, which skips the password rules. `manage.py changepassword <number>` replaces a forgotten one and ends that account's sign-ins. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists the accounts that enter the panel.
+After the first deploy, make the panel's first account: `manage.py createsuperuser` in `web`, with a long random password (never `--noinput`, which skips password rules). Next, run `manage.py setup_panel_totp <number>` yourself in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
 
 Every hour, from root's crontab, back the database up. The line keeps two days of copies, then one a day for two weeks. A copy a day old already lacks payments:
 
@@ -49,17 +49,17 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## When it stops
 
-- **`another command holds`**: nothing changed. A deploy, backup, rollback or restore is running: wait for it to end.
-- **`workers still wait`**: nothing changed. Finish [restore.md](restore.md) first.
-- **`changes the db or redis service`**: nothing changed. A deploy never recreates either: see "Changing db or redis" below, or "Replacing secrets" after a new password.
-- **`only ... MB free on the disk`**: nothing changed. A deploy needs 1 GB. Remove old images by name, never one the state file names.
-- **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.
-- **`nginx refuses the files in deploy/nginx/`**: nothing changed. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main`.
-- **`stopped: ... migrate --noinput exited with 1`**: the old image is still serving, and ignores any table a half-done migration added.
-- **`the encryption key does not read every stored value`** (a rollback says it too): nothing switched. The lines above name the values. `Field encryption key <id> is missing`: put that key back in the environment file, after a rotation in `FIELD_ENCRYPTION_KEY_FALLBACKS`. `Cannot decrypt encrypted field`: a damaged value. When only a few are named and the key is right, `--accept-unreadable` goes on without them.
-- **`returning to premshop:<old>` then `back on premshop:<old>`**: the new image failed its health check and the site is back on the old one; the status is 1. The last `/healthz` answer, or the worker's state, is printed. Read its logs first.
-- **`is not healthy either`**: neither image answers, and visitors see the maintenance page. Follow "When the return fails" in [rollback.md](rollback.md).
-- **Interrupted**: run the same deploy again. The state file changes only after a health check passes, so it still names the image that ran before, and `rollback` would go one release further back.
+- **`another command holds`**: another deploy, backup, rollback or restore is running; wait.
+- **`workers still wait`**: finish [restore.md](restore.md) first.
+- **`changes the db or redis service`**: a deploy never recreates either; see "Changing db or redis" or "Replacing secrets".
+- **`only ... MB free on the disk`**: a deploy needs 1 GB. Remove old images by name, never one in the state file.
+- **`the backup came out empty, cut short or not a pg_dump archive`**: `db` is down, refused `pg_dump`, or the disk is full (`docker compose ps db`, logs, `df -h`).
+- **`nginx refuses the files in deploy/nginx/`**: return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
+- **`stopped: ... migrate --noinput exited with 1`**: the old image keeps serving and ignores added tables.
+- **`the encryption key does not read every stored value`** (rollback too): the lines above name the rows. `Field encryption key <id> is missing`: restore that key to the env file (`FIELD_ENCRYPTION_KEY_FALLBACKS` during rotation). `Cannot decrypt encrypted field`: damaged data; `--accept-unreadable` proceeds without those few rows when the key is right.
+- **`returning to premshop:<old>` then `back on premshop:<old>`**: the new image failed health checks and rolled back (exit 1). Read the printed `/healthz` or worker state and its logs.
+- **`is not healthy either`**: neither image answers and visitors see maintenance; follow "When the return fails" in [rollback.md](rollback.md).
+- **Interrupted**: re-run the same deploy. The state file updates only after health checks pass, so `rollback` would step one release further back.
 
 ## Changing db or redis
 

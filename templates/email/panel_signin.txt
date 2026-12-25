@@ -1,0 +1,11 @@
+{% load fa %}PremShop
+{% if outcome == "wrong_code" %}هشدار ورود ناموفق به پنل
+کسی در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} با رمز عبور درست حساب {{ account_label|fa_digits }} تلاش کرد وارد پنل شود، اما کد احراز هویت را اشتباه زد.
+{% if ip %}نشانی شبکه: {{ ip }}
+{% endif %}این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید.{% else %}{% if used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}
+حساب {{ account_label|fa_digits }} در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} وارد پنل مدیریت شد.
+{% if used_backup_code %}این ورود با یکی از کدهای پشتیبان انجام شد.
+{% endif %}{% if ip %}نشانی شبکه: {{ ip }}
+{% endif %}اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید.{% endif %}
+
+premshop.ir

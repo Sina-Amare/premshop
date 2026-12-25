@@ -53,11 +53,26 @@ urlpatterns = [
 
 @pytest.fixture
 def operator() -> User:
-    return User.objects.create_superuser("operator@example.test", PASSWORD, phone=STAFF)
+    from apps.accounts import totp
+
+    user = User.objects.create_superuser("operator@example.test", PASSWORD, phone=STAFF)
+    totp.provision_for_user(user)
+    return user
+
+
+def _panel_code() -> str:
+    from apps.accounts import totp
+    from apps.accounts.models import StaffTotp
+
+    record = StaffTotp.objects.get(user__phone=STAFF)
+    return totp.code_at(record.secret)
 
 
 def panel_sign_in(client):
-    return client.post(reverse("admin:login"), {"username": STAFF, "password": PASSWORD})
+    return client.post(
+        reverse("admin:login"),
+        {"username": STAFF, "password": PASSWORD, "otp_code": _panel_code()},
+    )
 
 
 def shop_sign_in(client, phone: str = CUSTOMER):
@@ -179,7 +194,7 @@ def test_a_sign_in_on_the_shop_leaves_an_open_panel_form_good(strict, operator):
 
 def test_a_sign_in_at_the_panel_leaves_an_open_shop_form_good(strict, operator):
     page = strict.get(reverse("login-code"))
-    credentials = {"username": STAFF, "password": PASSWORD}
+    credentials = {"username": STAFF, "password": PASSWORD, "otp_code": _panel_code()}
     login = reverse("admin:login")
 
     assert strict.post(login, credentials | form_token(strict.get(login))).status_code == 302
@@ -310,7 +325,10 @@ def test_a_panel_form_sent_after_the_sign_in_ended_leads_back_to_its_page(client
     login = f"{reverse('admin:login')}?{urlencode({'next': page}, safe='/')}"
     assert response.status_code == 302 and response["Location"] == login
     assert "درخواستتان ثبت نشد." in client.get(login).content.decode()
-    signed_in = client.post(login, {"username": STAFF, "password": PASSWORD, "next": page})
+    signed_in = client.post(
+        login,
+        {"username": STAFF, "password": PASSWORD, "otp_code": _panel_code(), "next": page},
+    )
     assert signed_in["Location"] == page
 
     client.post(reverse("admin:logout"))
