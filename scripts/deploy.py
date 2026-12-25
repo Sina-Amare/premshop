@@ -297,7 +297,16 @@ class Stack:
         return False
 
 
+def require_space() -> None:
+    # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
+    free = shutil.disk_usage(COMPOSE_FILE).free
+    if free < FREE_BYTES:
+        raise Failed(f"only {free // 1024**2} MB free on the disk; nothing was changed")
+
+
 def backup(stack: Stack, image: str, directory: str) -> Path:
+    # Here too: hourly copies made by root would fill what is left, and the database stops first.
+    require_space()
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -352,10 +361,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
         raise Failed("a restored shop's workers still wait; finish docs/runbooks/restore.md first")
     if image == current:
         raise Failed(f"{image} is already the running image")
-    # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
-    free = shutil.disk_usage(COMPOSE_FILE).free
-    if free < FREE_BYTES:
-        raise Failed(f"only {free // 1024**2} MB free on the disk; nothing was changed")
+    require_space()
     if current:
         stack.require(current, "a failed health check would have nothing to return to")
     # First, since the archive may also hold the images of nginx and the stores.
