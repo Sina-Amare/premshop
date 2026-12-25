@@ -166,6 +166,15 @@ def admin_user(db: Any, django_user_model: Any) -> Any:
 
 
 @pytest.fixture(autouse=True)
+def test_field_encryption_key(settings: Any) -> None:
+    """Every test gets a valid Fernet key independent of any local .env."""
+    from cryptography.fernet import Fernet
+
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
+
+
+@pytest.fixture(autouse=True)
 def sms_kept_in_memory(settings: Any) -> None:
     """No test sends a real SMS, whatever key the local .env holds; each starts empty."""
     from apps.core import sms

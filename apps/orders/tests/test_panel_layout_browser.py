@@ -195,15 +195,19 @@ def test_a_summary_that_was_not_updated_says_so(browser, live_server, why):
         if why == "signed out":
             # A new sign-in changes the token every form carries, so signing in is not enough:
             # the open form is refused until the page is opened again, as the line says.
+            from apps.accounts import totp
+
             owner = User.objects.get(email="layout@example.test")
             owner.phone = "09121110001"
             owner.set_password("CorrectHorse!2026")
             owner.save()
+            secret, _ = totp.provision_for_user(owner)
             other = page.context.new_page()
             other.goto(live_server.url + reverse("admin:index"))
             other.locator("input[name=username]").fill(owner.phone)
             other.locator("input[name=password]").fill("CorrectHorse!2026")
-            other.locator("input[name=password]").press("Enter")
+            other.locator("input[name=otp_code]").fill(totp.code_at(secret))
+            other.locator("input[name=otp_code]").press("Enter")
             expect(other).to_have_url(live_server.url + reverse("admin:index"))
             with page.expect_response(f"**{address}") as refused:
                 value.fill("30")
