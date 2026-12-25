@@ -793,7 +793,7 @@ def test_a_restore_goes_past_every_order_number_given_since_the_copy(paths):
     assert docker.calls.index(next(a for a in docker.calls if "setval" in a[-1])) < opened
 
 
-@pytest.mark.parametrize("script", ["deploy", "offsite"])
+@pytest.mark.parametrize("script", ["deploy", "offsite", "alarm"])
 def test_the_scripts_run_on_the_servers_python_with_its_standard_library_alone(script):
     """Ubuntu 24.04's system Python is 3.12; the project's interpreter is newer."""
     source = SCRIPT.with_name(f"{script}.py").read_text(encoding="utf-8")
@@ -808,4 +808,4 @@ def test_the_scripts_run_on_the_servers_python_with_its_standard_library_alone(s
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     }
-    assert imported <= sys.stdlib_module_names | {"__future__", "deploy"}
+    assert imported <= sys.stdlib_module_names | {"__future__", "deploy", "offsite"}

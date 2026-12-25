@@ -18,12 +18,13 @@ x-application: &application
     DJANGO_SETTINGS_MODULE: config.settings.prod
     # A role that owns nothing (deploy/roles.sql).
     DATABASE_URL: postgres://premshop_site:${POSTGRES_SITE_PASSWORD}@db:5432/premshop
-    # Not the site's to know, and env_file would bring them along: the owner's password, and
-    # what opens the copies off the server.
+    # Not the site's to know, and env_file would bring them along: the owner's password, what
+    # opens the copies off the server, and where the alarm reports.
     POSTGRES_PASSWORD: ""
     OFFSITE_PASSWORD: ""
     OFFSITE_KEY_ID: ""
     OFFSITE_SECRET_KEY: ""
+    HEARTBEAT_URL: ""
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
   depends_on:
     db:

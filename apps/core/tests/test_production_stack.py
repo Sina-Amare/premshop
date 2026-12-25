@@ -134,6 +134,12 @@ def test_the_site_cannot_open_the_copies_off_the_server():
             assert all(service["environment"][secret] == "" for secret in given), name
 
 
+def test_only_the_alarm_can_tell_the_monitor_that_all_is_well():
+    for name, service in services().items():
+        if "env_file" in service:
+            assert service["environment"]["HEARTBEAT_URL"] == "", name
+
+
 def test_the_copy_off_the_server_never_sees_the_environment_file():
     """`scripts/offsite.py` adds the backups' directory and nothing else."""
     offsite = services()["offsite"]
