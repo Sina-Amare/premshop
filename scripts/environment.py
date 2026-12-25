@@ -3,6 +3,7 @@
 
     python3 scripts/environment.py new                         writes the file, once
     python3 scripts/environment.py check [premshop:<commit>]   before the first deploy
+    python3 scripts/environment.py paper                       once the escrow's copy is written
 
 `new` copies .env.example without the lines that only development reads, and fills in what nobody
 has to know: the passwords, the keys and the panel's path. It never touches a file that is there,
@@ -11,6 +12,9 @@ because the field key in it opens every stored delivery.
 `check` names each line that is still blank with what does not work without it, and each value
 that Compose would alter. It prints no value. With an image that is on this machine it also runs
 the site's own checks, which refuse a value of the wrong kind. Status 1: the shop would not start.
+
+`paper` asks for each line of the escrow's copy, shows nothing, and names the one that differs: a
+letter misread there is found on the day the server is lost.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import secrets
 import subprocess
 import sys
 from collections.abc import Callable
+from getpass import getpass
 from pathlib import Path
 
 from alarm import read_environment
@@ -67,6 +72,15 @@ MISSED = {
     "OFFSITE_SECRET_KEY": NO_COPY,
     "HEARTBEAT_URL": "nobody is told when the shop stops",
 }
+
+# What an empty machine needs to open a copy (ADR-0007).
+ON_PAPER = (
+    "FIELD_ENCRYPTION_KEY",
+    "OFFSITE_REPOSITORY",
+    "OFFSITE_PASSWORD",
+    "OFFSITE_KEY_ID",
+    "OFFSITE_SECRET_KEY",
+)
 
 
 def say(message: str) -> None:
@@ -142,16 +156,30 @@ def check(options: argparse.Namespace, run: Callable) -> int:
     return 0
 
 
+def paper(options: argparse.Namespace, run: Callable) -> int:
+    values = read_environment(options.env_file)
+    wrong = 0
+    for name in ON_PAPER:
+        typed = getpass(f"{name}, as the paper has it: ").strip()
+        if not typed or typed != values.get(name):
+            say(f"{name} is not what the file has")
+            wrong = 1
+    if not wrong:
+        say("the paper is right")
+    return wrong
+
+
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     setting(parser, "--env-file", "PREMSHOP_ENV_FILE", "the environment file with the secrets")
-    commands = parser.add_subparsers(required=True, metavar="new | check")
+    commands = parser.add_subparsers(required=True, metavar="new | check | paper")
     commands.add_parser("new").set_defaults(action=new)
     command = commands.add_parser("check")
     command.add_argument("image", nargs="?", help="premshop:<commit>, already on this machine")
     command.set_defaults(action=check)
+    commands.add_parser("paper").set_defaults(action=paper)
     return parser.parse_args(argv)
 
 

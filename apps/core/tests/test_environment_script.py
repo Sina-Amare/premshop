@@ -138,6 +138,29 @@ def test_both_templates_do_without_a_line_number(path):
     assert check(path) == 0
 
 
+def test_the_paper_is_compared_line_by_line_and_never_shown(path, capsys, monkeypatch):
+    opened = {"OFFSITE_REPOSITORY": "s3:https://storage.example/shop", "OFFSITE_KEY_ID": "an-id"}
+    write(path, **opened, OFFSITE_SECRET_KEY="'half$open'")  # noqa: S106
+    paper = {name: alarm.read_environment(path)[name] for name in environment.ON_PAPER}
+    monkeypatch.setattr(environment, "getpass", lambda asked: f" {paper[asked.split(',')[0]]}")
+    assert environment.main(["--env-file", str(path), "paper"]) == 0
+
+    # The letter that is easiest to misread.
+    paper["FIELD_ENCRYPTION_KEY"] = paper["FIELD_ENCRYPTION_KEY"].swapcase()
+    capsys.readouterr()
+    assert environment.main(["--env-file", str(path), "paper"]) == 1
+    said = capsys.readouterr().out
+    assert "FIELD_ENCRYPTION_KEY" in said and "OFFSITE" not in said
+    assert not [value for value in paper.values() if value in said]
+
+
+def test_a_line_that_is_blank_in_the_file_is_no_match_for_a_blank_paper(path, monkeypatch):
+    paper = alarm.read_environment(path)
+    monkeypatch.setattr(environment, "getpass", lambda asked: paper[asked.split(",")[0]])
+    assert not paper["OFFSITE_KEY_ID"]
+    assert environment.main(["--env-file", str(path), "paper"]) == 1
+
+
 def test_with_an_image_the_site_itself_judges_the_values(path, capsys):
     refused = "django.core.exceptions.ImproperlyConfigured: SECURE_HSTS_SECONDS must be a number"
 

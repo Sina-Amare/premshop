@@ -8,7 +8,7 @@
 
 1. Fill in `/etc/premshop/shop.env` in an editor. The setup has made its secrets: write the escrow's copy now ([restore.md](restore.md)).
 2. Run `. /etc/premshop/settings`, in this and in every later session: it exports where the scripts find the environment file, the state file, the backups, the certificate and `/healthz`. No script or command below works without it.
-3. `python3 scripts/environment.py check` names what the file still lacks.
+3. `python3 scripts/environment.py check` names what the file still lacks; `paper` compares the escrow's copy.
 4. Once the shop's name, its `www.` and the panel's lead to the server: `python3 scripts/certificate.py issue --dry-run`, then without `--dry-run`. Its `--help` says what to do when Let's Encrypt cannot be reached.
 5. `docker load < <archive>`, `python3 scripts/environment.py check premshop:<commit>`, and the first deploy, as below.
 6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (never `--noinput`, which skips password rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
