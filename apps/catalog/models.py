@@ -682,13 +682,13 @@ class ProductQuerySet(models.QuerySet["Product"]):
         return self.filter(status=Product.Status.ACTIVE)
 
     def public_pages(self) -> Iterator[Product]:
-        """Yield public pages; unavailable content must pass the publishing rule."""
+        """Yield public pages; an unavailable product's content must be complete."""
         for product in (
             self.filter(status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE])
             .select_related("category")
             .prefetch_related("plans", "specs", "sections", "questions")
         ):
-            if product.is_public or not product.publish_problems():
+            if product.is_public or not product.page_problems():
                 yield product
 
     def search(self, query: str) -> ProductQuerySet:
@@ -1123,6 +1123,12 @@ class Product(ChecksNameTheirField, models.Model):
     def publish_problems(self) -> list[str]:
         """Every reason this product may not go live, in Persian; empty when it may."""
         return [message for _row, _field, message in self.publish_findings()]
+
+    def page_problems(self) -> list[str]:
+        """Why nobody may see this product's page once it is «ناموجود»; empty when they may.
+
+        The publishing rule but for a plan on sale: links to the page outlive its last plan."""
+        return [message for _row, field, message in self.publish_findings() if field != "plans"]
 
     def publish_findings(self) -> list[tuple[models.Model, str, str]]:
         """Each reason with the row and the field that fixes it, so the form can link there.

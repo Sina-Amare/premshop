@@ -97,7 +97,7 @@ def test_sitemap_escapes_legacy_category_addresses(client, settings, product):
     assert b"old&amp;category" in client.get("/sitemap.xml").content
 
 
-@pytest.mark.parametrize("problem", ["summary", "notes", "plan", "section", "stale"])
+@pytest.mark.parametrize("problem", ["summary", "notes", "section", "stale"])
 def test_incomplete_unavailable_product_has_no_public_page_or_sitemap_entry(
     client, admin_client, settings, product, problem
 ):
@@ -105,18 +105,67 @@ def test_incomplete_unavailable_product_has_no_public_page_or_sitemap_entry(
         product.short_description = ""
     elif problem == "notes":
         product.usage_notes = ""
-    elif problem == "plan":
-        product.plans.update(is_available=False)
     elif problem == "section":
         ProductSection.objects.create(product=product, kind="benefits", body="[تصمیم مالک: متن]")
     else:
         product.time_sensitive = True
         product.facts_checked_on = timezone.localdate() - timedelta(days=8)
     product.save()
+    # Beside a reason that closes the page, a plan off sale does not open it.
+    product.plans.update(is_available=False)
     assert product.publish_problems()
     for visitor in (client, admin_client):
         assert visitor.get(product.get_absolute_url()).status_code == 404
         assert SITE + product.get_absolute_url() not in sitemap(visitor, settings)
+
+
+@pytest.mark.parametrize("plans", ["off_sale", "deleted"])
+def test_a_product_with_no_plan_on_sale_keeps_its_page(client, settings, product, plans):
+    """Old orders, saved links and search results lead here after its last plan is taken off."""
+    settings.SITE_URL = SITE
+    other = Product.objects.create(
+        category=product.category, name="Gemini", slug="gemini", status=Product.Status.ACTIVE
+    )
+    if plans == "off_sale":
+        product.plans.update(is_available=False)
+    else:
+        product.plans.all().delete()
+    path = product.get_absolute_url()
+
+    response = client.get(path)
+
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert "disabled>ناموجود</button>" in body
+    assert "بپرسید چه زمانی دوباره موجود می‌شود." in body
+    assert other in response.context["related"]
+    assert f'href="{other.get_absolute_url()}"' in body
+    assert "تومان" not in body[body.index('<div class="card buybox">') : body.index("</aside>")]
+    assert 'content="noindex"' not in body
+    schemas = [
+        json.loads(value)
+        for value in re.findall(r'<script type="application/ld\+json">(.*?)</script>', body, re.S)
+    ]
+    assert "BreadcrumbList" in [schema["@type"] for schema in schemas]
+    assert not re.search(r'"(offers|price|availability)"', json.dumps(schemas))
+    assert SITE + path in sitemap(client, settings)
+    for listing in ("/", reverse("category", args=[product.category.slug]), "/search/?q=Claude"):
+        assert f'href="{path}"' not in client.get(listing).content.decode(), listing
+
+
+def test_the_panel_says_a_product_with_no_plan_on_sale_still_has_its_page(admin_client, product):
+    product.plans.update(is_available=False)
+
+    response = admin_client.get(reverse("admin:catalog_product_change", args=[product.pk]))
+
+    guide = response.context["guide"]
+    assert (guide.heading, guide.lead, guide.tone) == (
+        "ناموجود",
+        "مشتری صفحه‌ی محصول را می‌بیند، ولی نمی‌تواند بخرد.",
+        "",
+    )
+    # Selling it again still waits for a plan.
+    assert [gap.message for step in guide.steps for gap in step.gaps] == product.publish_problems()
 
 
 def test_adobe_like_unavailable_product_explains_its_missing_content_in_panel(

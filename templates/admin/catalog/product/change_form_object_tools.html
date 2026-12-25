@@ -2,8 +2,8 @@
 {% comment %}
 Unfold's tools above a product form, with the page link named for what it
 opens: a live product's own address, or for a draft the panel's preview of
-its saved version (ProductAdmin.view_on_site). An unavailable product has no
-page for anyone, staff included, so it gets no link. Live is read from the
+its saved version (ProductAdmin.view_on_site). An unavailable product gets no
+link, since its page may be closed (Product.page_problems). Live is read from the
 database: after a refused save, `original` holds the status that was refused.
 {% endcomment %}
 
