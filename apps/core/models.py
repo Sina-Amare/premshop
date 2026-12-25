@@ -37,6 +37,7 @@ class MailAttempt(models.Model):
             ("supply_delayed", _("تغییر مهلت تحویل")),
             ("item_cancelled", _("لغو خرید")),
             ("item_refunded", _("واریز بازپرداخت")),
+            ("refund_returned", _("برگشت واریز بازپرداخت")),
             ("renewal_reminder", _("یادآوری تمدید")),
             ("telegram_changed", _("خبر تغییر تلگرام")),
             ("sms_budget", _("هشدار سقف پیامک")),

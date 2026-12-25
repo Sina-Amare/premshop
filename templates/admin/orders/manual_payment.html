@@ -21,18 +21,8 @@
 {% if not closed %}
 <section class="panel-section" aria-labelledby="manual-payment-form-title">
   <h2 id="manual-payment-form-title">{% if refund_transfer %}{% translate "مشخصات واریز" %}{% else %}{% translate "مشخصات پرداخت" %}{% endif %}</h2>
-  <div class="panel-box"><form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
-    {% csrf_token %}{% include "admin/orders/_back.html" %}
-    {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
-    {% if refund_transfer %}<p class="delivery-help">{% translate "پس از واریز، این مشخصات را از روی رسید بانک بنویسید." %}</p>{% endif %}
-    {% for field in form %}
-      {% if field.name == 'refund_ids' %}<fieldset><legend data-required>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
-      {% else %}<div class="order-half"><label for="{{ field.id_for_label }}" data-required>{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}</div>{% endif %}
-    {% endfor %}
-    {% if cautions %}<div class="order-final" data-panel-notice="warning" role="alert" tabindex="-1" data-focus-on-load>{% include "admin/notice_cue.html" with tone="warning" only %}<div class="panel-notice__body">{% for key, said in cautions.items %}<p><strong>{{ said }}</strong></p><input type="hidden" name="told" value="{{ key }}">{% endfor %}<p>{% translate "اگر در گردش حساب بانکی هم همین را می‌بینید، «ثبت با همین مشخصات» را بزنید." %}</p></div></div>{% endif %}
-    <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{% if refund_transfer %}{% translate "بعد از ثبت نمی‌توانید مشخصات واریز را عوض یا حذف کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}{% else %}{% translate "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود. ثبت اشتباه را فقط مدیر فروشگاه می‌تواند لغو کند، آن هم پیش از تحویل. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}{% endif %}</p></div>
-    <button type="submit" class="order-input-action order-input-primary">{% if cautions %}{% translate "ثبت با همین مشخصات" %}{% else %}{{ title }}{% endif %}</button>
-  </form></div>
+  {% if refund_transfer %}{% translate "پس از واریز، این مشخصات را از روی رسید بانک بنویسید." as lead %}{% translate "بعد از ثبت نمی‌توانید مشخصات واریز را عوض یا حذف کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." as effects %}{% else %}{% translate "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود. ثبت اشتباه را فقط مدیر فروشگاه می‌تواند لغو کند، آن هم پیش از تحویل. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." as effects %}{% endif %}
+  {% include "admin/orders/_money_form.html" with button=title %}
 </section>
 {% endif %}
 {% endblock %}

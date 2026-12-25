@@ -40,6 +40,7 @@ _MOVES: dict[tuple[str | None, str], str] = {
     (S.AWAITING_INPUT, S.PENDING_PAYMENT): "ثبت اشتباه پرداخت اصلاح شد",
     (S.AWAITING_INPUT, S.QUEUED): "اطلاعات فعال‌سازی رسید",
     (S.QUEUED, S.QUEUED): "زمان تحویل تغییر کرد",
+    (S.REFUNDED, S.CANCELLED): "بانک پول را به ما برگرداند",
 }
 # An item's latest move: when a replacement was asked for, and whether the answer was no.
 _LAST_MOVE = (
@@ -381,6 +382,7 @@ def _card_facts(
         "in_warranty": any(end is not None and today <= end for end in ends),
         "refund": sum((row.amount for row in rows), Decimal(0)),
         "refunded_at": max(sent) if len(sent_days) == 1 else None,
+        "returned": any(getattr(item, "moved_from", None) == S.REFUNDED for item in items),
         "requested_at": max(
             (
                 moved

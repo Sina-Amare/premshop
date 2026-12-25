@@ -41,7 +41,7 @@ from apps.core.panel_links import page_address, read_return_to, with_return_to
 from apps.core.templatetags.fa import panel_name
 from apps.orders import panel_steps, supply
 from apps.orders.admin import OrderAdmin
-from apps.orders.models import Order, OrderItem
+from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.panel_steps import Rights
 from apps.orders.services import (
     can_pay_order,
@@ -50,19 +50,27 @@ from apps.orders.services import (
     undo_payment_refusal,
 )
 from apps.orders.templatetags.order_tones import payment_tone
-from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
-from apps.payments.models import Payment, Refund
+from apps.payments.forms import (
+    ManualPaymentForm,
+    ReconciliationForm,
+    RefundTransferForm,
+    ReturnedTransferForm,
+)
+from apps.payments.models import Payment, Refund, ReturnedTransfer
 from apps.payments.selectors import (
     reconciliation,
     reference_key,
     reference_matches,
     reference_search,
+    sent_together,
 )
 from apps.payments.services import (
     PAYMENT_UNDONE,
     SENT_EARLY,
+    TRANSFER_RETURNED,
     execute_refunds,
     record_manual_payment,
+    return_transfer,
     sent_early,
     undo_payment,
 )
@@ -86,6 +94,11 @@ class PaymentOrderAdmin(OrderAdmin):
                 name="orders_order_execute_refunds",
             ),
             path(
+                "<int:order_id>/refund/<int:refund_id>/returned/",
+                self.admin_site.admin_view(self.return_transfer_view),
+                name="orders_order_return_transfer",
+            ),
+            path(
                 "<int:order_id>/payment/",
                 self.admin_site.admin_view(self.record_payment_view),
                 name="orders_order_record_manual_payment",
@@ -106,22 +119,27 @@ class PaymentOrderAdmin(OrderAdmin):
         orders = self.get_queryset(request).filter(pk__in=pks).prefetch_related(None)
         return {order.pk for order in orders if self.has_view_permission(request, order)}
 
-    def reference_caution(
-        self, request: HttpRequest, reference: str, order_id: int
-    ) -> dict[str, Any]:
-        """One transfer can pay for two orders, so this asks and never refuses."""
+    def reference_elsewhere(self, request: HttpRequest, reference: str, order_id: int) -> str:
         others = reference_matches(
             reference, order_id, viewable=partial(self.viewable_orders, request)
         )
         if not others:
-            return {}
+            return ""
         numbers = [to_panel_digits(number) for number in others.values() if number is not None]
-        said = (
+        return (
             gettext("این شماره‌ی پیگیری برای سفارش %(numbers)s هم ثبت شده است.")
             % {"numbers": panel_join(numbers)}
             if numbers
             else gettext("این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است.")
         )
+
+    def reference_caution(
+        self, request: HttpRequest, reference: str, order_id: int
+    ) -> dict[str, Any]:
+        """One transfer can pay for two orders, so this asks and never refuses."""
+        said = self.reference_elsewhere(request, reference, order_id)
+        if not said:
+            return {}
         enough = gettext("مبلغ این واریز باید به اندازه‌ی همه‌ی این سفارش‌ها باشد.")
         return {f"reference {reference_key(reference)}": f"{said} {enough}"}
 
@@ -317,6 +335,11 @@ class PaymentOrderAdmin(OrderAdmin):
             cautions = self.reference_caution(request, form.cleaned_data["bank_ref"], order.pk)
             sent = form.cleaned_data["executed_at"]
             chosen = [row for row in refunds if row.pk in form.cleaned_data["refund_ids"]]
+            typed = reference_key(form.cleaned_data["bank_ref"])
+            if any(reference_key(row.bank_ref) == typed for row in _returned(order)):
+                cautions[f"returned {typed}"] = _(
+                    "بانک واریزی را که همین شماره‌ی پیگیری را داشت به حساب فروشگاه برگردانده است."
+                )
             if early := sent_early(chosen, sent):
                 cautions[f"sent {sent.isoformat()}"] = SENT_EARLY % early
             told = _told(request, cautions)
@@ -366,6 +389,61 @@ class PaymentOrderAdmin(OrderAdmin):
         )
 
     @method_decorator(sensitive_variables())
+    def return_transfer_view(
+        self, request: HttpRequest, order_id: int, refund_id: int
+    ) -> HttpResponse:
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        # A refund whose money never went out has nothing to come back.
+        refund = get_object_or_404(
+            Refund.objects.filter(order_item__order=order)
+            .exclude(status=Refund.Status.OWED, returned=None)
+            .distinct(),
+            pk=refund_id,
+        )
+        together = sent_together(
+            refund, Refund.objects.filter(order_item__order=order).select_related("order_item")
+        )
+        latest = OrderItemEvent.objects.filter(order_item=refund.order_item_id).latest("pk")
+        form = ReturnedTransferForm(
+            request.POST if request.method == "POST" else None,
+            initial={"expected_event_id": latest.pk},
+        )
+        if form.is_bound and form.is_valid():
+            try:
+                return_transfer(refund_id=refund.pk, actor=request.user, **form.cleaned_data)
+            except ValidationError as error:
+                form.add_error(_box_of(error), error)
+            else:
+                self.message_user(
+                    request,
+                    _("برگشت واریز ثبت شد. این مبلغ دوباره در انتظار واریز است."),
+                    messages.SUCCESS,
+                )
+                return self._to_order(request, order.pk)
+        return render(
+            request,
+            "admin/orders/returned_transfer.html",
+            {
+                **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
+                "opts": self.opts,
+                "order": order,
+                "title": _("ثبت برگشت واریز"),
+                "form": form,
+                "refund": refund,
+                "amount": sum(row.amount for row in together),
+                "products": [row.order_item.product_snapshot["name"] for row in together],
+                "elsewhere": self.reference_elsewhere(request, refund.bank_ref, order.pk),
+                "closed": "" if refund.status == Refund.Status.EXECUTED else TRANSFER_RETURNED,
+            },
+            status=400 if form.is_bound else 200,
+        )
+
+    @method_decorator(sensitive_variables())
     def reconciliation_view(self, request: HttpRequest) -> HttpResponse:
         if not self.has_view_permission(request) or not request.user.has_perms(
             ["payments.view_payment", "payments.view_refund"]
@@ -410,9 +488,28 @@ class PaymentOrderAdmin(OrderAdmin):
     ) -> Any:
         if obj:
             if request.user.has_perm("payments.view_refund"):
-                context["refund_history"] = Refund.objects.filter(
-                    order_item__order=obj, status=Refund.Status.EXECUTED
-                ).select_related("executed_by")
+                sent = list(
+                    Refund.objects.filter(
+                        order_item__order=obj, status=Refund.Status.EXECUTED
+                    ).select_related("executed_by")
+                )
+                # One control for a transfer, after the last product it paid back.
+                context["refund_history"] = [
+                    (
+                        row,
+                        (
+                            panel_steps.return_transfer_action(
+                                obj.pk, row.pk, read_return_to(request)
+                            )
+                            if request.user.is_superuser and sent_together(row, sent)[-1] == row
+                            else None
+                        ),
+                    )
+                    for row in sent
+                ]
+                context["returned_transfers"] = _returned(obj).select_related(
+                    "refund", "executed_by", "created_by"
+                )
             context["can_record_payment"] = self.can_record_payment(request) and can_pay_order(obj)
             if request.user.has_perm("payments.view_payment"):
                 context["payment_history"] = obj.payments.select_related("matched_by", "undone_by")
@@ -433,7 +530,12 @@ def _box_of(error: ValidationError) -> str | None:
         "amount_mismatch": "amount",
         "before_debt": "bank_time",
         "before_order": "bank_time",
+        "returned_on": "returned_on",
     }.get(getattr(error, "code", None) or "")
+
+
+def _returned(order: Order) -> QuerySet[ReturnedTransfer]:
+    return ReturnedTransfer.objects.filter(refund__order_item__order=order)
 
 
 def _told(request: HttpRequest, cautions: dict[str, Any]) -> bool:

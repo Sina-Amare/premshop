@@ -60,6 +60,15 @@ class ReconciliationForm(forms.Form):
     day = PanelDateField(gregorian=False, label=_("روز (شمسی)"))
 
 
+class ReturnedTransferForm(forms.Form):
+    expected_event_id = forms.IntegerField(widget=forms.HiddenInput)
+    returned_on = PanelDateField(
+        gregorian=False,
+        label=_("تاریخ برگشت پول (شمسی)"),
+        help_text=_("روزی که در گردش حساب بانکی کنار این پول نوشته شده است."),
+    )
+
+
 class RefundTransferForm(ManualPaymentForm):
     refund_ids = forms.TypedMultipleChoiceField(
         label=_("کدام بازپرداخت‌ها را واریز کرده‌اید"),

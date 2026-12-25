@@ -469,6 +469,7 @@ def test_no_focus_ring_is_cut_off_by_its_container(browser, live_server, shop):
         "supply_delayed",
         "item_cancelled",
         "item_refunded",
+        "refund_returned",
     ],
 )
 def test_no_email_has_a_serious_accessibility_violation(browser, live_server, settings, name):

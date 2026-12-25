@@ -1906,7 +1906,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                             (words,)
                             for words in (
                                 event.get_claim_reason_display(),
-                                _payment_undone_words(event),
+                                _correction_words(event),
                                 event.note,
                             )
                             if words
@@ -1921,9 +1921,16 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         return format_html('<ol class="order-timeline">{}</ol>', rows)
 
 
-def _payment_undone_words(event: OrderItemEvent) -> str:
-    undone = event.from_status and event.to_status == OrderItem.Status.PENDING_PAYMENT
-    return gettext("ثبت پرداخت لغو شد") if undone else ""
+def _correction_words(event: OrderItemEvent) -> str:
+    """What turned an order back: its two statuses alone do not say it."""
+    if event.from_status and event.to_status == OrderItem.Status.PENDING_PAYMENT:
+        return gettext("ثبت پرداخت لغو شد")
+    if (event.from_status, event.to_status) == (
+        OrderItem.Status.REFUNDED,
+        OrderItem.Status.CANCELLED,
+    ):
+        return gettext("بانک پول را به حساب فروشگاه برگرداند")
+    return ""
 
 
 _SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{8,20}$")

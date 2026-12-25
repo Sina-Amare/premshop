@@ -1,0 +1,26 @@
+{% extends "admin/orders/_page.html" %}{% load i18n fa %}
+{% comment %}The bank sent a refund back: which transfer it was, then the day the money came back.{% endcomment %}
+{% block extrahead %}{{ block.super }}{{ form.media }}{% endblock %}
+{% block page %}
+<section class="order-now" aria-labelledby="returned-title"{% if request.method == "POST" %} data-posted{% endif %}>
+  <h2 id="returned-title">{{ title }}</h2>
+  {% if closed %}<p role="status" class="order-now__text">{{ closed }}</p>
+  {% else %}<p class="order-now__text">{% translate "این کار فقط برای وقتی است که در گردش حساب بانکی می‌بینید پول به حساب فروشگاه برگشته است." %}</p>
+  {% if elsewhere %}<p class="order-now__text">{{ elsewhere }} {% translate "اگر آن هم با همین واریز رفته بود، برگشتش را در همان سفارش هم ثبت کنید." %}</p>{% endif %}{% endif %}
+  <dl class="order-facts">
+    {% if not closed %}<div><dt>{% translate "مبلغ واریز" %}</dt><dd><strong>{{ amount|panel_toman }}</strong></dd></div>
+    <div><dt>{% translate "محصول" %}</dt><dd>{% for name in products %}<bdi>{{ name }}</bdi>{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}</dd></div>
+    <div><dt>{% translate "زمان واریز" %}</dt><dd>{{ refund.executed_at|panel_moment:"s" }}</dd></div>
+    <div><dt>{{ refund.get_destination_kind_display }}</dt><dd><bdi dir="ltr">{{ refund.destination_last4|panel_digits }}</bdi></dd></div>
+    <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi></dd></div>{% endif %}
+    <div><dt>{% translate "سفارش" %}</dt><dd>{{ order.order_number|panel_digits }}</dd></div>
+    <div><dt>{% translate "مشتری" %}</dt><dd><bdi dir="ltr" class="order-customer">{{ order.user|panel_name }}</bdi></dd></div>
+  </dl>
+</section>
+{% if not closed %}
+<section class="panel-section" aria-labelledby="returned-title">
+  {% translate "ثبت برگشت را نمی‌توانید لغو کنید. این مبلغ دوباره بدهی فروشگاه به مشتری می‌شود و واریز قبلی در تاریخچه‌ی سفارش می‌ماند. اگر ایمیل یا تلگرام مشتری را داشته باشیم، شماره‌ی کارت یا شبای درست را از او می‌خواهیم." as effects %}
+  {% include "admin/orders/_money_form.html" with button=title %}
+</section>
+{% endif %}
+{% endblock %}

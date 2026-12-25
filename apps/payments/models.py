@@ -104,9 +104,10 @@ class Payment(models.Model):
 class Refund(models.Model):
     """Money owed back for one cancelled paid item, then the transfer that returned it.
 
-    Database triggers keep it: never deleted, an executed refund never changes, an owed one
-    changes only by becoming executed, it never exceeds its item's paid amount nor the order's
-    refunds its verified payment, and no item is REFUNDED without an executed one.
+    Database triggers keep it: never deleted, an owed refund changes only by becoming executed,
+    an executed one only by becoming owed again once a `ReturnedTransfer` keeps its facts, it
+    never exceeds its item's paid amount nor the order's refunds its verified payment, and no item
+    is REFUNDED without an executed one.
     """
 
     class Status(models.TextChoices):
@@ -188,3 +189,43 @@ class Refund(models.Model):
 
     def __str__(self) -> str:
         return str(self.order_item)
+
+
+class ReturnedTransfer(models.Model):
+    """A refund's transfer that the bank sent back: what `Refund` said of it before the money was
+    owed again. Triggers write it only for a transfer that is on the refund now, once, and never
+    change or delete it."""
+
+    refund = models.ForeignKey(
+        Refund, on_delete=models.PROTECT, related_name="returned", verbose_name=_("بازپرداخت")
+    )
+    amount = MoneyField(verbose_name=_("مبلغ بازپرداخت"))
+    destination_kind = models.CharField(
+        _("نوع مقصد"), max_length=8, choices=Refund.Destination.choices
+    )
+    destination_last4 = models.CharField(_("چهار رقم آخر مقصد"), max_length=4)
+    bank_ref = models.CharField(_("شماره‌ی پیگیری بانک"), max_length=64)
+    executed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name=_("واریزکننده"),
+    )
+    executed_at = models.DateTimeField(_("زمان واریز"))
+    # A day and not a moment: the bank's list is compared by day, and gives a return no more.
+    returned_on = models.DateField(_("تاریخ برگشت پول"))
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name=_("ثبت‌کننده"),
+    )
+    created_at = models.DateTimeField(_("زمان ثبت"), default=timezone.now, editable=False)
+
+    class Meta:
+        verbose_name = _("واریز برگشتی")
+        verbose_name_plural = _("واریزهای برگشتی")
+        ordering = ["created_at", "pk"]
+
+    def __str__(self) -> str:
+        return str(self.refund)

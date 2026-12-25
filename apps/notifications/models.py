@@ -20,6 +20,7 @@ class Notification(models.Model):
         DELAY = "supply_delayed", _("تغییر مهلت تحویل")
         CANCELLATION = "item_cancelled", _("لغو خرید")
         REFUND = "item_refunded", _("واریز بازپرداخت")
+        REFUND_RETURNED = "refund_returned", _("برگشت واریز بازپرداخت")
         CLAIM = "customer_claim", _("درخواست تعویض مشتری")
         RENEWAL = "renewal_reminder", _("یادآوری تمدید")
 
@@ -92,6 +93,7 @@ class Notification(models.Model):
                         "supply_delayed",
                         "item_cancelled",
                         "item_refunded",
+                        "refund_returned",
                         "customer_claim",
                         "renewal_reminder",
                     ]

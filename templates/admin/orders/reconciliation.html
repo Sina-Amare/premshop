@@ -23,6 +23,7 @@
     <div><dt>{% translate "پرداخت‌های تأییدشده" %}</dt><dd>{{ payment_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
     <div><dt>{% translate "بدهی جدید به مشتری‌ها" %}</dt><dd>{{ owed_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
     <div><dt>{% translate "بازپرداخت‌های واریزشده" %}</dt><dd>{{ sent_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
+    {% if returned_total %}<div><dt>{% translate "بازپرداخت‌های برگشته از بانک" %}</dt><dd>{{ returned_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>{% endif %}
   </dl></div>
   {% if repeated %}{% include "admin/orders/reference_warning.html" %}{% endif %}
 </section>
@@ -44,12 +45,12 @@
   {% if refunds %}<p class="panel-section__lead">{% translate "هر ردیف برای یک محصول است. شاید پول چند محصول یک سفارش را یک‌جا واریز کرده باشید." %}</p>
   <div class="report-scroll"><table class="report-table reconciliation-table">
     <thead><tr><th scope="col">{% translate "سفارش و محصول" %}</th><th scope="col">{% translate "مبلغ" %}</th><th scope="col">{% translate "وضعیت در این روز" %}</th><th scope="col">{% translate "ثبت بدهی" %}</th><th scope="col">{% translate "واریز" %}</th></tr></thead>
-    <tbody>{% for row in refunds %}{% with refund=row.refund %}<tr>
+    <tbody>{% for row in refunds %}{% with refund=row.refund transfer=row.transfer %}<tr>
       <td data-label="{% translate 'سفارش و محصول' %}"><span><a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "سفارش" %} {{ refund.order_item.order.order_number|panel_digits }}</a>{% translate "،" %} <a href="{% url 'admin:orders_order_change' refund.order_item.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "محصول" %} {{ item_numbers|item_place:refund.order_item_id|panel_digits }}</a></span></td>
       <td data-label="{% translate 'مبلغ' %}">{{ refund.amount|panel_toman }}</td>
-      <td data-label="{% translate 'وضعیت در این روز' %}">{% if row.owed_today %}<span class="order-status" data-tone="attention">{% translate "بدهی در این روز ثبت شد" %}</span> {% endif %}{% if row.sent_today %}<span class="order-status" data-tone="done">{% translate "در این روز واریز شد" %}</span>{% endif %}</td>
+      <td data-label="{% translate 'وضعیت در این روز' %}">{% if row.owed_today %}<span class="order-status" data-tone="attention">{% translate "بدهی در این روز ثبت شد" %}</span> {% endif %}{% if row.sent_today %}<span class="order-status" data-tone="done">{% translate "در این روز واریز شد" %}</span> {% endif %}{% if row.returned_today %}<span class="order-status" data-tone="problem">{% translate "بانک در این روز برگرداند" %}</span>{% endif %}</td>
       <td data-label="{% translate 'ثبت بدهی' %}" class="is-labelled"><span>{{ refund.created_at|panel_moment:"s" }}</span><small>{% if refund.created_by %}<bdi dir="ltr">{{ refund.created_by|panel_name }}</bdi>{% else %}{% translate "سیستم" %}{% endif %}</small></td>
-      <td data-label="{% translate 'واریز' %}" class="is-labelled">{% if refund.executed_at %}<span>{{ refund.executed_at|panel_moment:"s" }}</span><small><bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></small><small>{{ refund.get_destination_kind_display }}{% translate "،" %} <bdi dir="ltr">{{ refund.destination_last4|panel_digits }}</bdi></small><small>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention" data-icon="alert">{% translate "تکراری" %}</span>{% endif %}</small>{% else %}{% translate "هنوز واریز نشده" %}{% endif %}</td>
+      <td data-label="{% translate 'واریز' %}" class="is-labelled">{% if transfer.executed_at %}<span>{{ transfer.executed_at|panel_moment:"s" }}</span><small><bdi dir="ltr">{{ transfer.executed_by|panel_name }}</bdi></small><small>{{ transfer.get_destination_kind_display }}{% translate "،" %} <bdi dir="ltr">{{ transfer.destination_last4|panel_digits }}</bdi></small><small>{% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ transfer.bank_ref }}</bdi>{% if row.duplicates %} <span class="panel-pill" data-tone="attention" data-icon="alert">{% translate "تکراری" %}</span>{% endif %}</small>{% if transfer.returned_on %}<small>{% translate "تاریخ برگشت پول" %}: {{ transfer.returned_on|panel_jalali }}</small>{% endif %}{% else %}{% translate "هنوز واریز نشده" %}{% endif %}</td>
     </tr>{% endwith %}{% endfor %}</tbody>
   </table></div>
   {% else %}<p class="work-empty">{% translate "در این روز نه بدهی جدیدی ثبت شد، نه بازپرداختی واریز شد." %}</p>{% endif %}

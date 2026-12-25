@@ -15,7 +15,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem
-from apps.payments.models import Payment, Refund
+from apps.payments.models import Payment, Refund, ReturnedTransfer
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 # The period's key, its tab label, and how many Tehran days it covers (None: since the start).
@@ -52,22 +52,36 @@ def period_start(key: str, now: datetime) -> datetime | None:
 
 
 def money(start: datetime | None, orders: QuerySet[Order]) -> dict[str, Any]:
-    """Payments verified and refunds sent in the period, and the refunds still owed now."""
+    """Payments verified, refunds sent and those the bank sent back in the period, and the
+    refunds still owed now."""
     payments = Payment.objects.filter(status=Payment.Status.VERIFIED, order__in=orders)
     sent = Refund.objects.filter(status=Refund.Status.EXECUTED, order_item__order__in=orders)
+    first_sent = ReturnedTransfer.objects.filter(refund__order_item__order__in=orders)
+    returned = first_sent
     if start is not None:
         payments = payments.filter(verified_at__gte=start)
         sent = sent.filter(executed_at__gte=start)
+        first_sent = first_sent.filter(executed_at__gte=start)
+        returned = returned.filter(returned_on__gte=start.date())
     owed = Refund.objects.filter(status=Refund.Status.OWED, order_item__order__in=orders)
-    totals = {
-        name: rows.aggregate(total=Sum("amount"), count=Count("pk"))
-        for name, rows in (("received", payments), ("sent", sent), ("owed", owed))
-    }
+
+    def figure(*parts: QuerySet[Any]) -> dict[str, Any]:
+        rows = [part.aggregate(total=Sum("amount"), count=Count("pk")) for part in parts]
+        return {
+            "total": sum((row["total"] or 0 for row in rows), Decimal(0)),
+            "count": sum(row["count"] for row in rows),
+        }
+
     figures = {
-        name: {"total": row["total"] or Decimal(0), "count": row["count"]}
-        for name, row in totals.items()
+        "received": figure(payments),
+        # A transfer that came back went out all the same.
+        "sent": figure(sent, first_sent),
+        "returned": figure(returned),
+        "owed": figure(owed),
     }
-    figures["net"] = figures["received"]["total"] - figures["sent"]["total"]
+    figures["net"] = (
+        figures["received"]["total"] - figures["sent"]["total"] + figures["returned"]["total"]
+    )
     return figures
 
 

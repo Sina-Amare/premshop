@@ -317,6 +317,12 @@ def undo_payment_action(order_id: int, payment_id: int, back: str) -> Action:
     )
 
 
+def return_transfer_action(order_id: int, refund_id: int, back: str) -> Action:
+    return Action(
+        gettext("ثبت برگشت واریز"), _url("return_transfer", order_id, refund_id, back=back)
+    )
+
+
 def _payment_action(order_id: int, back: str, *, primary: bool = False) -> Action:
     return Action(
         gettext("ثبت پرداخت خارج از درگاه"),

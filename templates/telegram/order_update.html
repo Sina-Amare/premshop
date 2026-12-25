@@ -2,7 +2,7 @@
 <table bordered striped compact>{% if pill_state %}
 <tr><th>{{ e.STATUS }} وضعیت</th><td><mark><b>{{ pill_state|state_label }}</b></mark></td></tr>{% endif %}{% if product_name %}
 <tr><th>{{ e.PRODUCT }} محصول</th><td>{{ product_name|tg_isolate }}، {{ plan_title|tg_isolate }}</td></tr>{% elif products %}
-<tr><th>{{ e.PRODUCT }} {% if products|length > 1 %}محصولات{% else %}محصول{% endif %}</th><td>{% for name in products %}{% if not forloop.first %} و {% endif %}{{ name|tg_isolate }}{% endfor %}</td></tr>{% endif %}{% if template_name == "payment_confirmed" or template_name == "item_refunded" or template_name == "item_cancelled" and amount %}
+<tr><th>{{ e.PRODUCT }} {% if products|length > 1 %}محصولات{% else %}محصول{% endif %}</th><td>{% for name in products %}{% if not forloop.first %} و {% endif %}{{ name|tg_isolate }}{% endfor %}</td></tr>{% endif %}{% if template_name == "payment_confirmed" or template_name == "item_refunded" or template_name == "refund_returned" or template_name == "item_cancelled" and amount %}
 <tr><th>{{ e.AMOUNT }} {% if template_name == "item_cancelled" %}مبلغ بازگشت وجه{% else %}مبلغ{% endif %}</th><td><b>{{ amount|toman_plain }} تومان</b></td></tr>{% elif template_name == "supply_delayed" and due_at %}
 <tr><th>{{ e.DEADLINE }} زمان تحویل جدید</th><td>تا {{ due_at|jalali }}، ساعت {{ due_at|date:"H:i"|fa_digits }}{% if due_at_unix %} (<tg-time unix="{{ due_at_unix }}" format="r">به‌زودی</tg-time>){% endif %}</td></tr>{% elif template_name == "input_reminder" or template_name == "input_final_warning" %}
 <tr><th>{{ e.DEADLINE }} مهلت ارسال اطلاعات</th><td>تا پایان {{ due_at|jalali }}{% if due_at_unix %} (<tg-time unix="{{ due_at_unix }}" format="r">مهلت ارسال</tg-time>){% endif %}</td></tr>{% elif template_name == "renewal_reminder" %}
@@ -11,7 +11,10 @@
 </table>{% if template_name == "renewal_reminder" %}
 <aside><p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p></aside>{% endif %}{% if template_name == "payment_undone" %}
 <aside><p>{% include "email/_payment_undone.txt" %}</p></aside>
-<p>اگر پول این سفارش را فرستاده‌اید، شماره‌ی سفارش را برای {{ support.telegram|tg_isolate }} بفرستید.</p>{% endif %}{% if template_name == "delivery_completed" %}
+<p>اگر پول این سفارش را فرستاده‌اید، شماره‌ی سفارش را برای {{ support.telegram|tg_isolate }} بفرستید.</p>{% endif %}{% if template_name == "refund_returned" %}
+<aside><p>{% include "email/_refund_returned.txt" %}</p>
+<p>برای واریز دوباره، شماره‌ی کارت یا شبای درست را همراه شماره‌ی سفارش برای {{ support.telegram|tg_isolate }} بفرستید. حساب باید به نام خودتان باشد.</p>
+<p>پشتیبانی هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.</p></aside>{% endif %}{% if template_name == "delivery_completed" %}
 <aside><p>برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید.</p>{% if kept_until %}<p>بعد از این تاریخ حذف می‌شود. یک نسخه جای دیگری هم نگه دارید.</p>{% endif %}</aside>{% endif %}{% if template_name == "replacement_rejected" %}
 <aside><p>برای اطلاع از دلیل، به {{ support.telegram|tg_isolate }} پیام بدهید.</p></aside>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
 <aside><p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p></aside>{% endif %}{% if template_name == "input_requested" %}

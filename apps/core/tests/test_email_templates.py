@@ -80,6 +80,7 @@ def test_a_subject_prints_its_numbers_in_persian_digits(name):
         "supply_delayed",
         "item_cancelled",
         "item_refunded",
+        "refund_returned",
     ],
 )
 def test_an_order_notice_names_its_state(name):

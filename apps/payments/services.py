@@ -6,9 +6,9 @@ import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 from django.core import signing
@@ -23,7 +23,8 @@ from apps.accounts.models import User
 from apps.accounts.otp import normalize_digits, normalize_email
 from apps.cart.models import Cart, CartItem
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import panel_moment, panel_toman, to_latin_digits
+from apps.core import events
+from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_latin_digits
 from apps.orders import holiday
 from apps.orders.models import Order, OrderItem
 from apps.orders.selectors import current_unpaid_order
@@ -32,6 +33,7 @@ from apps.orders.services import (
     Purchase,
     UnpaidOrderExists,
     expire_unpaid_orders,
+    mark_item_owed_again,
     mark_item_refunded,
     mark_order_paid,
     mark_order_unpaid,
@@ -41,7 +43,8 @@ from apps.orders.services import (
     replay_checkout,
     undo_payment_refusal,
 )
-from apps.payments.models import Payment, Refund
+from apps.payments.models import Payment, Refund, ReturnedTransfer
+from apps.payments.selectors import sent_together
 
 QUOTE_SALT = "payments.quote"
 QUOTE_AGE = 15 * 60
@@ -52,6 +55,16 @@ def _payment_operator(actor: User, permission: str = "payments.add_payment") -> 
     if account is None or not account.has_perms(
         [permission, "orders.change_order", "orders.change_orderitem"]
     ):
+        raise PermissionDenied
+    return account
+
+
+def _owner(actor: User) -> User:
+    """The shop's owner, whatever rights staff have."""
+    account = User.objects.filter(
+        pk=actor.pk, is_active=True, is_staff=True, is_superuser=True
+    ).first()
+    if account is None:
         raise PermissionDenied
     return account
 
@@ -132,12 +145,8 @@ PAYMENT_UNDONE = _("ثبت این پرداخت قبلاً لغو شده است."
 
 @transaction.atomic
 def undo_payment(*, payment_id: int, actor: User, reason: str) -> Payment:
-    """A manual payment recorded on the wrong order. Only the owner, whatever rights staff have."""
-    account = User.objects.filter(
-        pk=actor.pk, is_active=True, is_staff=True, is_superuser=True
-    ).first()
-    if account is None:
-        raise PermissionDenied
+    """A manual payment recorded on the wrong order."""
+    account = _owner(actor)
     reason = reason.strip()
     if not reason:
         raise ValidationError(_("بنویسید چرا ثبت این پرداخت را لغو می‌کنید."))
@@ -281,6 +290,78 @@ def execute_refunds(
         )
         mark_item_refunded(item=items[refund.order_item_id], refund=refund, actor=account)
     return refunds
+
+
+TRANSFER_RETURNED = _("برگشت این واریز قبلاً ثبت شده است.")
+
+
+@transaction.atomic
+def return_transfer(
+    *, refund_id: int, actor: User, returned_on: date, expected_event_id: int
+) -> list[Refund]:
+    """The bank sent a refund back, so all that its transfer carried is owed again. What the
+    transfer said is kept beside each refund, on the day it was made."""
+    account = _owner(actor)
+    order = _payment_order(
+        Refund.objects.values_list("order_item__order_id", flat=True).get(pk=refund_id)
+    )
+    items = {
+        item.pk: item
+        for item in order.items.select_for_update().defer("customer_input").order_by("pk")
+    }
+    refunds = list(
+        Refund.objects.select_for_update().filter(order_item_id__in=items).order_by("pk")
+    )
+    refund = next(row for row in refunds if row.pk == refund_id)
+    if refund.status != Refund.Status.EXECUTED:
+        raise ValidationError(TRANSFER_RETURNED)
+    if items[refund.order_item_id].events.latest("pk").pk != expected_event_id:
+        # It came back and was sent again since: this press is about the first transfer.
+        raise ValidationError(_("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+    together = sent_together(refund, refunds)
+    sent_on = max(timezone.localdate(row.executed_at) for row in together)
+    if returned_on < sent_on:
+        raise ValidationError(
+            _("این واریز در %(day)s انجام شده است و پول نمی‌تواند پیش از آن برگشته باشد."),
+            code="returned_on",
+            params={"day": panel_jalali(sent_on)},
+        )
+    if returned_on > timezone.localdate():
+        raise ValidationError(
+            _("این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب فروشگاه برگشته است."),
+            code="returned_on",
+        )
+    now, moves = timezone.now(), []
+    for row in together:
+        ReturnedTransfer.objects.create(
+            refund=row,
+            amount=row.amount,
+            destination_kind=row.destination_kind,
+            destination_last4=row.destination_last4,
+            bank_ref=row.bank_ref,
+            executed_by_id=cast(int, row.executed_by_id),
+            executed_at=cast(datetime, row.executed_at),
+            returned_on=returned_on,
+            created_by=account,
+            created_at=now,
+        )
+        moves.append(mark_item_owed_again(item=items[row.order_item_id], actor=account))
+        row.status = Refund.Status.OWED
+        row.destination_kind = row.destination_last4 = row.bank_ref = ""
+        row.executed_by = row.executed_at = None
+        row.save(
+            update_fields=[
+                "status",
+                "destination_kind",
+                "destination_last4",
+                "bank_ref",
+                "executed_by",
+                "executed_at",
+            ]
+        )
+    # One transfer, one message, whatever it carried.
+    events.emit("refund_returned", moves[0].pk, order.pk)
+    return together
 
 
 @dataclass(frozen=True)

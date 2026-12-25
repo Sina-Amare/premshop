@@ -7,7 +7,7 @@
     <div><dt>{% translate "تخفیف" %}{% if original.discount_code %} <bdi dir="ltr">{{ original.discount_code }}</bdi>{% endif %}</dt><dd><bdi dir="ltr">−</bdi> {{ original.discount_amount|panel_toman }}</dd></div>{% endif %}
     <div class="order-ledger__total"><dt>{% translate "جمع نهایی" %}</dt><dd>{{ original.total_amount|panel_toman }}</dd></div>
   </dl>
-  {% if payment_history is not None or refund_rows or refund_history %}<div class="panel-box panel-box--rows">
+  {% if payment_history is not None or refund_rows or refund_history or returned_transfers %}<div class="panel-box panel-box--rows">
   {% if payment_history is not None %}<h3 id="order-payment-title" class="sr-only">{% translate "پرداخت‌های سفارش" %}</h3>
   {% if payment_history %}<dl class="order-ledger" aria-labelledby="order-payment-title">{% for payment in payment_history %}
     <div><dt>{% if payment.method == "gateway" %}{% translate "پرداخت از درگاه" %}{% else %}{% translate "پرداخت خارج از درگاه" %}{% endif %} <span class="order-status" data-tone="{{ payment|payment_tone }}">{{ payment.get_status_display }}</span></dt><dd>{{ payment.amount|panel_toman }}</dd>
@@ -15,11 +15,13 @@
       <dd><small>{% translate "ثبت پرداخت لغو شد" %}: {{ payment.undone_at|panel_moment }}{% translate "،" %} {% translate "لغوکننده‌ی ثبت" %}: <bdi dir="ltr">{{ payment.undone_by|panel_name }}</bdi></small></dd>{% endif %}</div>
   {% endfor %}</dl>
   {% if undo_action %}<div class="order-actions">{% include "admin/orders/_action.html" with action=undo_action %}</div>{% endif %}{% else %}<p>{% translate "هنوز پرداختی ثبت نشده است." %}</p>{% endif %}{% endif %}
-  {% if refund_rows or refund_history %}<h3 id="refund-history-title" class="sr-only">{% translate "بازپرداخت‌های سفارش" %}</h3>
+  {% if refund_rows or refund_history or returned_transfers %}<h3 id="refund-history-title" class="sr-only">{% translate "بازپرداخت‌های سفارش" %}</h3>
   <dl class="order-ledger" aria-labelledby="refund-history-title">
     {% for section in refund_rows %}<div><dt>{% blocktranslate with number=section.number|panel_digits %}بازپرداخت محصول {{ number }}{% endblocktranslate %} <span class="order-status" data-tone="attention">{{ section.line.item.refund.get_status_display }}</span></dt><dd>{{ section.line.item.refund.amount|panel_toman }}</dd></div>{% endfor %}
-    {% for refund in refund_history %}<div><dt>{% blocktranslate with number=item_numbers|item_place:refund.order_item_id|panel_digits %}بازپرداخت محصول {{ number }}{% endblocktranslate %} <span class="order-status" data-tone="done">{{ refund.get_status_display }}</span></dt><dd>{{ refund.amount|panel_toman }}</dd>
-      {% if refund.executed_at %}<dd><small>{% translate "زمان واریز" %}: {{ refund.executed_at|panel_moment:"s" }}{% translate "،" %} {{ refund.get_destination_kind_display }} <bdi dir="ltr">{{ refund.destination_last4|panel_digits }}</bdi>{% translate "،" %} {% translate "شماره‌ی پیگیری بانک" %}: <bdi dir="ltr" class="order-bank-reference">{{ refund.bank_ref }}</bdi>{% translate "،" %} {% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ refund.executed_by|panel_name }}</bdi></small></dd>{% endif %}</div>{% endfor %}
+    {% for back in returned_transfers %}<div><dt>{% blocktranslate with number=item_numbers|item_place:back.refund.order_item_id|panel_digits %}بازپرداخت محصول {{ number }}{% endblocktranslate %} <span class="order-status" data-tone="closed">{% translate "برگشته از بانک" %}</span></dt><dd>{{ back.amount|panel_toman }}</dd>
+      <dd>{% include "admin/orders/_transfer.html" with transfer=back only %}<small>{% translate "تاریخ برگشت پول" %}: {{ back.returned_on|panel_jalali }}{% translate "،" %} {% translate "ثبت‌کننده‌ی برگشت" %}: <bdi dir="ltr">{{ back.created_by|panel_name }}</bdi></small></dd></div>{% endfor %}
+    {% for refund, action in refund_history %}<div><dt>{% blocktranslate with number=item_numbers|item_place:refund.order_item_id|panel_digits %}بازپرداخت محصول {{ number }}{% endblocktranslate %} <span class="order-status" data-tone="done">{{ refund.get_status_display }}</span></dt><dd>{{ refund.amount|panel_toman }}</dd>
+      <dd>{% include "admin/orders/_transfer.html" with transfer=refund only %}</dd>{% if action %}<dd class="order-actions">{% include "admin/orders/_action.html" %}</dd>{% endif %}</div>{% endfor %}
   </dl>
   {% if owed_action %}<div class="order-actions">{% include "admin/orders/_action.html" with action=owed_action %}</div>{% endif %}{% endif %}
   </div>{% endif %}

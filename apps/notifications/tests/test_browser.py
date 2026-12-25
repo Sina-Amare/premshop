@@ -78,6 +78,7 @@ def test_order_email_previews(browser, live_server, settings, monkeypatch, width
         "supply_delayed": "زمان تحویل تغییر کرد",
         "item_cancelled": "خرید لغو شد",
         "item_refunded": "بازگشت وجه انجام شد",
+        "refund_returned": "واریز بازگشت وجه انجام نشد",
     }
     try:
         for name, heading in headings.items():

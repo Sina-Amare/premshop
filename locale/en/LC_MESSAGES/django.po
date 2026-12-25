@@ -1375,6 +1375,9 @@ msgstr "Record payment outside the gateway"
 msgid "لغو ثبت پرداخت"
 msgstr "Undo payment"
 
+msgid "برگشت واریز بازپرداخت"
+msgstr "Refund returned by the bank"
+
 msgid "این کار فقط برای وقتی است که پول برای سفارش دیگری بوده یا اصلاً نرسیده است."
 msgstr "Only for when the money was for another order, or never arrived."
 
@@ -1870,6 +1873,60 @@ msgstr "Daily reconciliation"
 msgid "ثبت واریز بازپرداخت"
 msgstr "Record refund transfer"
 
+msgid "ثبت برگشت واریز"
+msgstr "Record returned transfer"
+
+msgid "این کار فقط برای وقتی است که در گردش حساب بانکی می‌بینید پول به حساب فروشگاه برگشته است."
+msgstr "Do this only once the bank statement shows the money back in the shop's account."
+
+msgid "اگر آن هم با همین واریز رفته بود، برگشتش را در همان سفارش هم ثبت کنید."
+msgstr "If its refund went out in this same transfer, record the return on that order too."
+
+msgid "مبلغ واریز"
+msgstr "Amount transferred"
+
+msgid "ثبت برگشت را نمی‌توانید لغو کنید. این مبلغ دوباره بدهی فروشگاه به مشتری می‌شود و واریز قبلی در تاریخچه‌ی سفارش می‌ماند. اگر ایمیل یا تلگرام مشتری را داشته باشیم، شماره‌ی کارت یا شبای درست را از او می‌خواهیم."
+msgstr "You cannot undo a recorded return. The shop owes the customer this amount again, and the earlier transfer stays in the order's history. If we have the customer's email or Telegram, we ask them for the right card or Sheba number."
+
+msgid "تاریخ برگشت پول (شمسی)"
+msgstr "Date the money came back (Jalali)"
+
+msgid "روزی که در گردش حساب بانکی کنار این پول نوشته شده است."
+msgstr "The day the bank statement gives for this money."
+
+msgid "این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب فروشگاه برگشته است."
+msgstr "This day has not come yet. Enter the day the money came back to the shop's account."
+
+msgid "این واریز در %(day)s انجام شده است و پول نمی‌تواند پیش از آن برگشته باشد."
+msgstr "This transfer was made on %(day)s, so the money cannot have come back before then."
+
+msgid "برگشت این واریز قبلاً ثبت شده است."
+msgstr "The return of this transfer is already recorded."
+
+msgid "برگشت واریز ثبت شد. این مبلغ دوباره در انتظار واریز است."
+msgstr "Return recorded. This amount is waiting to be transferred again."
+
+msgid "بانک واریزی را که همین شماره‌ی پیگیری را داشت به حساب فروشگاه برگردانده است."
+msgstr "The bank has already returned a transfer with this tracking number."
+
+msgid "برگشته از بانک"
+msgstr "Returned by the bank"
+
+msgid "تاریخ برگشت پول"
+msgstr "Money came back on"
+
+msgid "ثبت‌کننده‌ی برگشت"
+msgstr "Return recorded by"
+
+msgid "بانک پول را به حساب فروشگاه برگرداند"
+msgstr "The bank returned the money to the shop's account"
+
+msgid "واریز برگشتی"
+msgstr "returned transfer"
+
+msgid "واریزهای برگشتی"
+msgstr "returned transfers"
+
 msgid "روز (شمسی)"
 msgstr "Day (Jalali)"
 
@@ -2300,6 +2357,15 @@ msgstr "New refund obligations"
 
 msgid "بازپرداخت‌های واریزشده"
 msgstr "Refunds transferred"
+
+msgid "بازپرداخت‌های برگشته از بانک"
+msgstr "Refunds returned by the bank"
+
+msgid "بانک در این روز برگرداند"
+msgstr "Returned by the bank that day"
+
+msgid "بازپرداخت برگشته از بانک، %(count)s مورد"
+msgstr "Refunds returned by the bank, %(count)s"
 
 msgid "هر ردیف برای یک محصول است. شاید پول چند محصول یک سفارش را یک‌جا واریز کرده باشید."
 msgstr "Each row is for one item. One transfer can cover several items from the same order."

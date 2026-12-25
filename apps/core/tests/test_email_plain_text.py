@@ -75,6 +75,7 @@ ORDER_NOTICES = [
     "supply_delayed",
     "replacement_rejected",
     "item_refunded",
+    "refund_returned",
     "item_cancelled",
 ]
 

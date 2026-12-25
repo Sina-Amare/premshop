@@ -700,6 +700,15 @@ def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> None:
     _input_event(item, actor, OrderItem.Status.CANCELLED, notification="item_refunded")
 
 
+def mark_item_owed_again(*, item: OrderItem, actor: User) -> OrderItemEvent:
+    """A15, A12 taken back; return_transfer holds the order, item and refund locks."""
+    if item.status != OrderItem.Status.REFUNDED:
+        raise ValidationError(gettext_lazy("این محصول بازپرداخت واریزشده ندارد."))
+    item.status = OrderItem.Status.CANCELLED
+    item.save(update_fields=["status"])
+    return _input_event(item, actor, OrderItem.Status.REFUNDED)
+
+
 NO_OPEN_CLAIM = gettext_lazy("برای این محصول درخواست تعویضی باز نیست.")
 MAX_DELAY_HOURS = 72
 
@@ -805,6 +814,8 @@ def _details_due(item: OrderItem, today: date) -> bool:
         return False
     moved = (
         item.events.filter(to_status=OrderItem.Status.CANCELLED)
+        # A refund the bank sent back ends nothing anew.
+        .exclude(from_status=OrderItem.Status.REFUNDED)
         .order_by("-pk")
         .values_list("created_at", "order_item__order__cancelled_at")
         .first()

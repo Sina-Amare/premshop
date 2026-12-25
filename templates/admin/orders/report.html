@@ -16,6 +16,7 @@
   <dl class="figure-list report-money">
     <div><dt>{% blocktranslate with count=money.received.count|panel_digits %}دریافتی، {{ count }} پرداخت{% endblocktranslate %}</dt><dd><strong>{{ money.received.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
     <div><dt>{% blocktranslate with count=money.sent.count|panel_digits %}بازپرداخت واریزشده، {{ count }} مورد{% endblocktranslate %}</dt><dd><strong>{{ money.sent.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
+    {% if money.returned.count %}<div><dt>{% blocktranslate with count=money.returned.count|panel_digits %}بازپرداخت برگشته از بانک، {{ count }} مورد{% endblocktranslate %}</dt><dd><strong>{{ money.returned.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>{% endif %}
     <div data-total><dt>{% translate "خالص، دریافتی منهای بازپرداخت" %}</dt><dd><strong>{{ money.net|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
     <div{% if money.owed.count %} data-tone="attention"{% endif %}><dt>{% blocktranslate with count=money.owed.count|panel_digits %}بدهی به مشتری‌ها تا امروز، {{ count }} بازپرداخت{% endblocktranslate %}</dt><dd><strong>{{ money.owed.total|panel_toman_plain }}</strong> {% translate "تومان" %}</dd></div>
   </dl>

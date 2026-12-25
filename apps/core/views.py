@@ -197,6 +197,13 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "due_at": datetime(2026, 11, 11, 11, 2, tzinfo=UTC),
         "pill_state": "unpaid",
     },
+    "refund_returned": {
+        "order_number": 14050217,
+        "order_url": "https://premshop.ir/account/orders/14050217/",
+        "products": ["اشتراک نمونه Example Pro", "ChatGPT Plus"],
+        "amount": Decimal("2840000"),
+        "pill_state": "refund_owed",
+    },
     # Each notice with the state it reports, named as apps/orders/status.py names it.
     **{
         name: {
