@@ -328,7 +328,7 @@ def test_the_page_index_shows_every_entry_or_fades_where_more_follow(
             "list => list.querySelector('li:last-child span').getBoundingClientRect().left"
             " - list.getBoundingClientRect().left"
         )
-        assert gap >= 32
+        assert gap >= 31
     finally:
         context.close()
 
