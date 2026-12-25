@@ -45,7 +45,7 @@ class Docker:
         self.calls: list[list[str]] = []
         self.running, self.broken = running, set(broken)
         self.dump, self.tables, self.decrypts, self.nginx = dump, tables, decrypts, nginx
-        self.restored = b""
+        self.restored = self.granted = b""
         # db and redis as the compose file defines them, and as their containers run.
         self.defined = "db 1111\nredis 2222\n"
         self.stores = self.defined if stores is None else stores
@@ -72,7 +72,8 @@ class Docker:
     def run(self, args, *, check=False, env=None, stdin=None, stdout=None, **kwargs):
         args = list(args)
         self.calls.append(args)
-        assert "migrate" not in args or args[-2:] == ["migrate", "--noinput"], args
+        # A service of its own, which connects as the tables' owner.
+        assert "migrate" not in args or args[-4:] == ["run", "--rm", "--no-deps", "migrate"], args
         returncode, output, errors = 0, "", ""
         if self.failing & set(args):
             returncode = 1
@@ -88,6 +89,8 @@ class Docker:
             )
         elif "pg_restore" in args:
             self.restored = stdin.read()
+        elif "psql" in args and stdin:
+            self.granted = stdin.read()
         elif "psql" in args:
             output = self.tables + "\n"
         elif "verify_decrypt" in args:
@@ -158,6 +161,8 @@ class Docker:
                 name = "image"
             elif "pg_restore" in args:
                 name = "restore"
+            elif "psql" in args and "--command" not in args:
+                name = "roles"
             elif "migrate" in args:
                 name = "migrate"
             elif "verify_decrypt" in args:
@@ -211,7 +216,7 @@ def test_a_deploy_fetches_backs_up_migrates_switches_then_checks_health(paths):
     record(paths, OLD)
     docker = Docker(running=OLD)
     assert main(docker, paths, "deploy", NEW) == 0
-    assert docker.steps() == ["image", "backup", "migrate", "decrypt", "switch", "health"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate", "decrypt", "switch", "health"]
     assert docker.running == NEW
     assert recorded(paths) == {"current": NEW, "previous": OLD}
     [backup] = paths["backups"].iterdir()
@@ -235,6 +240,7 @@ def test_a_failed_health_check_returns_to_the_previous_image_and_fails(paths):
     assert docker.steps() == [
         "image",
         "backup",
+        "roles",
         "migrate",
         "decrypt",
         "switch",
@@ -333,7 +339,7 @@ def test_a_failed_migration_stops_the_deploy_before_the_switch(paths):
     docker = Docker(running=OLD)
     docker.failing = {"migrate"}
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["image", "backup", "migrate"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 
@@ -344,7 +350,7 @@ def test_a_key_that_does_not_read_the_stored_values_stops_the_deploy_before_the_
     record(paths, OLD)
     docker = Docker(running=OLD, decrypts=False)
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["image", "backup", "migrate", "decrypt"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate", "decrypt"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
     assert "verify_decrypt" in capsys.readouterr().out
@@ -362,7 +368,7 @@ def test_a_switch_that_fails_returns_to_the_previous_image(paths):
     docker = Docker(running=OLD)
     docker.unstartable = {NEW}
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["image", "backup", "migrate", "decrypt", "switch", "health"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate", "decrypt", "switch", "health"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 
@@ -457,6 +463,7 @@ def test_the_return_to_the_previous_image_runs_no_nginx_test_that_could_stop_it(
     assert docker.steps() == [
         "image",
         "backup",
+        "roles",
         "migrate",
         "decrypt",
         "switch",
@@ -565,8 +572,23 @@ def test_a_restore_checks_decryption_before_the_site_opens(paths):
     docker = Docker()
     assert main(docker, paths, "restore", str(paths["dump"]), NEW) == 0
     assert docker.restored == DUMP
-    assert docker.steps() == ["image", "restore", "migrate", "decrypt", "switch", "health"]
+    assert docker.steps() == ["image", "restore", "roles", "migrate", "decrypt", "switch", "health"]
     assert recorded(paths) == {"current": NEW, "previous": None, "workers_wait": True}
+
+
+def test_a_deploy_and_a_restore_give_the_sites_role_its_grants_before_migrating(paths):
+    """They cover the tables that are there and, by default, those that a migration adds."""
+    paths["dump"].write_bytes(DUMP)
+    roles = (SCRIPT.parent.parent / "deploy" / "roles.sql").read_bytes()
+    for command in (["deploy", OLD], ["restore", str(paths["dump"]), NEW]):
+        docker = Docker()
+        assert main(docker, paths, *command) == 0
+        assert docker.granted == roles
+        # This script prints a command line that fails, so none carries a password.
+        assert not any("PASSWORD" in part for args in docker.calls for part in args)
+    [restored] = [args for args in docker.calls if "--single-transaction" in args]
+    # The copy's own grants name a role that a new volume doesn't have yet.
+    assert "--no-privileges" in restored
 
 
 def test_a_restore_that_cannot_decrypt_fails_and_the_site_stays_closed(paths):

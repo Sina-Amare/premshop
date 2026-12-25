@@ -101,12 +101,31 @@ def test_redis_needs_its_password():
         assert url.password == "${REDIS_PASSWORD}"  # noqa: S105 — a Compose reference, not a value
 
 
+def test_the_site_connects_as_a_role_that_owns_no_table():
+    """Migrations alone run as the owner; no other container of the site has its password."""
+    stack = services()
+    for name, service in stack.items():
+        if "env_file" not in service:
+            continue
+        connects = urlsplit(service["environment"]["DATABASE_URL"])
+        role = (connects.username, connects.password)
+        if name == "migrate":
+            assert role == ("premshop", "${POSTGRES_PASSWORD}")
+        else:
+            assert role == ("premshop_site", "${POSTGRES_SITE_PASSWORD}"), name
+        # The environment file reaches these containers whole, but for this line of it.
+        assert service["environment"]["POSTGRES_PASSWORD"] == "", name
+    # Run by a deploy alone, never started by `up`.
+    assert stack["migrate"]["profiles"] and stack["migrate"]["restart"] == "no"
+    assert stack["migrate"]["command"] == ["python", "manage.py", "migrate", "--noinput"]
+
+
 def test_no_service_gets_a_secret_value_inline():
     for name, service in services().items():
         if "env_file" in service:
             assert REFERENCE.fullmatch(service["env_file"]), name
         for key, value in (service.get("environment") or {}).items():
-            if SECRET_NAME.search(key):
+            if SECRET_NAME.search(key) and value != "":
                 assert REFERENCE.fullmatch(str(value)), (name, key)
             if "://" in str(value):
                 password = urlsplit(str(value)).password

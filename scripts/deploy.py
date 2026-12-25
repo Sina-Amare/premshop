@@ -41,6 +41,8 @@ except ImportError:  # shortcut: no lock on Windows, where only the tests run; t
     fcntl = None  # type: ignore[assignment]
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent / "deploy" / "compose.yaml"
+# Makes and grants the role the site connects as; safe to repeat.
+ROLES = COMPOSE_FILE.with_name("roles.sql")
 # What the nginx service starts with: it writes the site's names into nginx's files first.
 NGINX = ("sh", "/etc/nginx/conf.d/nginx.sh")
 # pg_dump --format custom starts every archive with this; an error message, an empty
@@ -120,6 +122,13 @@ class Stack:
         """A one-off container from the image, beside whatever web is running."""
         command = ["run", "--rm", "--no-deps", "web", "python", "manage.py", *args]
         return self.compose(image, *command, **kwargs)
+
+    def migrate(self, image: str) -> None:
+        """As the tables' owner. The site's role comes first: its grants cover the tables that
+        are there and, by default, the ones the migrations add."""
+        with ROLES.open("rb") as file:
+            self.database(image, "psql", "--quiet", stdin=file)
+        self.compose(image, "run", "--rm", "--no-deps", "migrate")
 
     def require(self, image: str, reason: str) -> None:
         inspect = ["docker", "image", "inspect", image]
@@ -368,7 +377,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     stack.check_nginx(image)
     stack.start_stores(image)
     say(f"database backed up to {backup(stack, image, options.backup_dir)}")
-    stack.manage(image, "migrate", "--noinput")
+    stack.migrate(image)
     check_key(stack, image, options)
     if not stack.switch_or_return(image, current):
         return 1
@@ -431,9 +440,10 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     # it would start the workers. With no image named, only another restore goes on.
     write_state(options.state_file, None, None, workers_wait=True)
     with dump.open("rb") as file:
-        once = ["--no-owner", "--exit-on-error", "--single-transaction"]
+        # Its grants name a role that a new volume doesn't have; `migrate` gives them again.
+        once = ["--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction"]
         stack.database(image, "pg_restore", *once, stdin=file)
-    stack.manage(image, "migrate", "--noinput")
+    stack.migrate(image)
     # Before the site opens: under the wrong key it would also write new values
     # that the right key cannot read. A backup with no encrypted value proves no
     # key, so it fails too unless the operator says it holds none.

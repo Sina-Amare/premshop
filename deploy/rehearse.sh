@@ -55,6 +55,9 @@ serving() {
     curl -s --cacert "$SSL_CERT_FILE" "$PREMSHOP_HEALTH_URL" \
         | python3 -c 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null || true
 }
+site_role() {
+    stack exec -T web python - <"$here/site_role.py" || fail "the site's database role is wrong $1"
+}
 on() {
     [ "$(serving)" = "${1#premshop:}" ] || fail "/healthz does not report ${1#premshop:} $2"
     [ "$(stack ps --format '{{.Image}}' web worker supplier-worker | sort -u)" = "$1" ] \
@@ -84,6 +87,7 @@ ADMIN_PATH=rehearsal-panel/
 SMS_IR_API_KEY=$(secret)
 SMS_IR_LINE_NUMBER=500000000000000
 POSTGRES_PASSWORD=$(secret)
+POSTGRES_SITE_PASSWORD=$(secret)
 REDIS_PASSWORD=$(secret)
 EOF
 wrong=$work/wrong-key.env
@@ -102,6 +106,7 @@ EOF
 
 deploy deploy "$image" || fail "the first deploy of $image failed"
 on "$image" "after the first deploy"
+site_role "after the first deploy"
 
 # One order item with encrypted input, placed through the order service.
 stack run --rm --no-deps -T web python manage.py shell --command "$(cat <<'EOF'
@@ -181,6 +186,7 @@ deploy restore "$dump" "$image" | tee "$work/restore.log" || fail "the restore f
 grep -q "orders.OrderItem.customer_input: 1 decrypted, 0 failed" "$work/restore.log" \
     || fail "the restore did not decrypt the seeded input"
 [ "$(serving)" = "${image#premshop:}" ] || fail "the restored shop does not serve $image"
+site_role "after the restore"
 [[ $(stack ps --all --services) != *worker* ]] || fail "the restore started a worker by itself"
 last="SELECT max(order_number) + 100 < nextval('orders_order_number_seq') FROM orders_order"
 [ "$(stack exec -T db psql -U premshop -d premshop -Atc "$last")" = t ] \

@@ -53,6 +53,7 @@ ADMIN_PATH=smoke-panel/
 SMS_IR_API_KEY=$(secret)
 SMS_IR_LINE_NUMBER=500000000000000
 POSTGRES_PASSWORD=$(secret)
+POSTGRES_SITE_PASSWORD=$(secret)
 REDIS_PASSWORD=$(secret)
 EOF
 
@@ -62,7 +63,9 @@ leaked=$(docker run --rm --user root --entrypoint find "$image" / -xdev \( -name
 [ -z "$leaked" ] || fail "private files in the image: $leaked"
 
 stack up --detach --wait db redis
-stack run --rm --no-deps web python manage.py migrate --noinput >/dev/null
+# As scripts/deploy.py does it: the site's role, then the tables.
+stack exec -T db psql --quiet --username premshop --dbname premshop <"$here/roles.sql"
+stack run --rm --no-deps migrate >/dev/null
 # seed_catalog seeds only a development database; this one is thrown away at the end.
 stack run --rm --no-deps -e DJANGO_SETTINGS_MODULE=config.settings.dev -e DEBUG=true \
     web python manage.py seed_catalog --no-images >/dev/null
@@ -197,6 +200,18 @@ assert ask("localhost", "/smoke-panel") == (404, None)
 assert ask("elsewhere.example", "/")[0] == 400
 EOF
 echo "smoke: the shop and the panel each answer on their own name, and no other name does"
+
+# Every deploy runs roles.sql again, which also ends a grant given by hand.
+stack exec -T db psql --quiet --username premshop --dbname premshop \
+    --command "GRANT TRUNCATE ON payments_refund TO premshop_site"
+stack exec -T db psql --quiet --username premshop --dbname premshop <"$here/roles.sql"
+stack exec -T web python - <"$here/site_role.py" || fail "the site's database role is not as it should be"
+# The commands an operator runs by hand, as that role.
+stack exec -T web python manage.py verify_decrypt --allow-empty >/dev/null || fail "verify_decrypt failed"
+stack exec -T -e DJANGO_SUPERUSER_PASSWORD="$(secret)" web python manage.py createsuperuser \
+    --noinput --phone 09121110001 >/dev/null || fail "createsuperuser failed"
+stack exec -T web python manage.py setup_panel_totp 09121110001 >/dev/null || fail "setup_panel_totp failed"
+echo "smoke: the site's database role reads and writes rows and is refused everything else"
 
 # Public media answers through nginx; legacy supplier avatars stay 404 across equivalent paths.
 stack exec -T web python - <<'EOF'
