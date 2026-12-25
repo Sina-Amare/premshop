@@ -210,9 +210,10 @@ def oriented_image(file: Any) -> tuple[Image.Image, str, bytes | None]:
 def reencoded(file: Any, max_side: int, *, webp: bool = False) -> tuple[ContentFile[bytes], str]:
     """The upload redrawn to fit `max_side`, with only its colour profile."""
     image, kind, profile = oriented_image(file)
-    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     see_through = image.mode in {"RGBA", "LA", "PA"} or "transparency" in image.info
+    # Before it is made smaller: Pillow drops pixels of a picture with a palette, not blends them.
     image = image.convert("RGBA" if see_through and kind != "JPEG" else "RGB")
+    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     image.info = {}
     extra = {"icc_profile": profile} if profile else {}
     out = BytesIO()

@@ -12,7 +12,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from PIL import ExifTags, Image, PngImagePlugin
+from PIL import ExifTags, Image, ImageDraw, PngImagePlugin
 
 from apps.catalog.models import (
     FUZZY_THRESHOLD,
@@ -22,6 +22,7 @@ from apps.catalog.models import (
     ProductQuestion,
     ProductSection,
     ProductSpec,
+    reencoded,
 )
 from apps.catalog.pricing import effective_price
 
@@ -835,6 +836,18 @@ def test_a_logo_is_kept_light_for_a_page_that_shows_a_hundred_of_them(product, m
     with Image.open(product.image.path) as stored:
         assert (stored.format, stored.size) == ("WEBP", (256, 256))
     assert product.image.size < 12_000
+
+
+def test_a_picture_with_a_palette_is_made_smaller_with_smooth_edges():
+    image = Image.new("1", (512, 512))
+    ImageDraw.Draw(image).ellipse((40, 40, 470, 470), fill=1)
+    out = BytesIO()
+    image.convert("P").save(out, "PNG")
+
+    content, _ = reencoded(BytesIO(out.getvalue()), 256)
+
+    with Image.open(content) as smaller:
+        assert len(smaller.getcolors(maxcolors=70_000)) > 2, "pixels were dropped, not blended"
 
 
 def test_a_logo_keeps_its_transparent_margin(product, media):
