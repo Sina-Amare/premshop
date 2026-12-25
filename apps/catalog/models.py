@@ -207,7 +207,7 @@ def oriented_image(file: Any) -> tuple[Image.Image, str, bytes | None]:
         return ImageOps.exif_transpose(source), kind, profile
 
 
-def reencoded(file: Any, max_side: int) -> tuple[ContentFile[bytes], str]:
+def reencoded(file: Any, max_side: int, *, webp: bool = False) -> tuple[ContentFile[bytes], str]:
     """The upload redrawn to fit `max_side`, with only its colour profile."""
     image, kind, profile = oriented_image(file)
     image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
@@ -216,6 +216,8 @@ def reencoded(file: Any, max_side: int) -> tuple[ContentFile[bytes], str]:
     image.info = {}
     extra = {"icc_profile": profile} if profile else {}
     out = BytesIO()
+    if webp:
+        kind = "WEBP"
     if kind == "PNG":
         image.save(out, "PNG", optimize=True, **extra)
     elif kind == "WEBP":
@@ -266,13 +268,16 @@ class ReencodedImageField(models.ImageField):
 
     default_validators = [validate_image_upload]
 
-    def __init__(self, *args: Any, max_side: int = 1600, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, max_side: int = 1600, webp: bool = False, **kwargs: Any) -> None:
         self.max_side = max_side
+        self.webp = webp
         super().__init__(*args, **kwargs)
 
     def deconstruct(self) -> Any:
         name, path, args, kwargs = super().deconstruct()
         kwargs["max_side"] = self.max_side
+        if self.webp:
+            kwargs["webp"] = True
         return name, path, args, kwargs
 
     def formfield(self, **kwargs: Any) -> Any:
@@ -283,7 +288,7 @@ class ReencodedImageField(models.ImageField):
     def pre_save(self, model_instance: models.Model, add: bool) -> Any:
         file = getattr(model_instance, self.attname)
         if file and not file._committed:
-            file.file, file.name = reencoded(file, self.max_side)
+            file.file, file.name = reencoded(file, self.max_side, webp=self.webp)
         return super().pre_save(model_instance, add)
 
 
@@ -829,7 +834,9 @@ class Product(ChecksNameTheirField, models.Model):
         upload_to="products/",
         null=True,
         blank=True,
-        max_side=512,
+        # Shown at 96 px or less, and the home page shows one for every product.
+        max_side=256,
+        webp=True,
         help_text=_(
             "لوگوی محصول، PNG،\u200f JPEG یا WebP. مربع، با حاشیه‌ی شفاف. سایت آن را در اندازه‌ی ثابت نشان می‌دهد."
         ),

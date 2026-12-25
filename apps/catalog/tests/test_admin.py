@@ -2445,7 +2445,7 @@ def test_a_logo_uploaded_in_the_panel_is_stored_redrawn(client, operator, catalo
 
     assert response.status_code == 302, response.content.decode()[:3000]
     live.refresh_from_db()
-    assert Image.open(live.image.path).size == (512, 512)
+    assert Image.open(live.image.path).size == (256, 256)
 
 
 @pytest.mark.parametrize("route", ["save", "preview"])
@@ -2467,7 +2467,7 @@ def test_a_phone_photo_with_a_second_picture_inside_is_taken(
     assert client.post(change_url(live), data).status_code == 302
     live.refresh_from_db()
     with Image.open(live.image.path) as stored:
-        assert (stored.format, stored.size[0]) == ("JPEG", 512)
+        assert (stored.format, stored.size[0]) == ("WEBP", 256)
 
 
 def test_an_svg_logo_is_refused_in_persian(client, operator, catalogue, media):
