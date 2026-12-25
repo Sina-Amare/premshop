@@ -21,6 +21,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.validators import normalize_mobile_phone
 from apps.core.fields import EncryptedTextField
+from apps.core.formatting import shown_phone
 
 
 class UserManager(BaseUserManager["User"]):
@@ -128,11 +129,11 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         # An account whose number moved away may have neither; a blank name is a blank link.
-        return self.get_username() or str(_("بدون شماره و ایمیل"))
+        name = shown_phone(self.phone) if self.phone else self.email
+        return name or str(_("بدون شماره و ایمیل"))
 
     def get_username(self) -> str:
-        # Wherever Django or the panel names an account: its number, or the email
-        # of an account with none.
+        # What Django signs in with, always whole; a page prints the account itself.
         return self.phone or self.email
 
     def clean(self) -> None:

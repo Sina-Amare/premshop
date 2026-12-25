@@ -565,7 +565,7 @@ class PanelSignInEventAdmin(RecordPageMixin, ListPageMixin):
         ("used_backup_code", yes_no_filter(_("با کد پشتیبان"), _("بله"), _("خیر"))),
     )
     search_fields = ("user__phone", "user__email", "ip")
-    search_help_text = _("شماره‌ی موبایل، ایمیل یا نشانی شبکه")
+    search_help_text = _("حساب یا نشانی شبکه")
     palette_private = True
     actions = None
     counted_noun = _("تلاش")
@@ -578,6 +578,11 @@ class PanelSignInEventAdmin(RecordPageMixin, ListPageMixin):
         "backup_used_shown",
         "happened_at",
     )
+
+    def get_search_fields(self, request: HttpRequest) -> list[str]:
+        # A number half hidden is not to be tried out in the search.
+        hidden = set() if request.user.has_perm("accounts.view_user") else {"user__phone"}
+        return [name for name in self.search_fields if name not in hidden]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[PanelSignInEvent]:
         return super().get_queryset(request).select_related("user")

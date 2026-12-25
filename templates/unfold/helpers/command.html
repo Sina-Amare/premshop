@@ -55,7 +55,7 @@ to an order.
             </div>
 
             <div class="panel-command__found" x-on:htmx:after-swap="handleContentLoaded($event)">
-                <p class="panel-command__hint" x-show="!hasResponse">{% translate "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}</p>
+                <p class="panel-command__hint" x-show="!hasResponse">{% if perms.accounts.view_user %}{% translate "شماره‌ی سفارش، شماره‌ی موبایل مشتری، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}{% else %}{% translate "شماره‌ی سفارش، نام محصول یا نام یک صفحه‌ی پنل را بنویسید." %}{% endif %}</p>
                 <div id="command-results"></div>
                 {% if command_show_history %}{% include "unfold/helpers/command_history.html" %}{% endif %}
             </div>

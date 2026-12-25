@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 from calendar import monthrange
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextvars import ContextVar
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -100,7 +101,18 @@ def mask_phone(phone: str) -> str:
     """A mobile number half hidden, «۰۹۱۲•••۶۷۸۹»: enough for its owner to know it,
     too little for anyone reading over a shoulder. Callers isolate it left to right,
     or the bullets flip its two halves in right-to-left text."""
-    return to_persian_digits(f"{phone[:4]}•••{phone[-4:]}") if phone else ""
+    return to_panel_digits(f"{phone[:4]}•••{phone[-4:]}") if phone else ""
+
+
+# Whether whoever reads this page of the panel may know people's mobile numbers. The panel's
+# requests answer it (NumbersPerReader); anywhere else, a worker or a log, the answer is no.
+numbers_shown: ContextVar[Callable[[], bool]] = ContextVar("numbers_shown", default=lambda: False)
+
+
+def shown_phone(phone: str) -> str:
+    """An account's number for whoever is reading: whole for those who may open accounts,
+    half hidden and isolated left to right for everybody else."""
+    return phone if numbers_shown.get()() else f"\u2066{mask_phone(phone)}\u2069"
 
 
 def format_toman(amount: Decimal | int, *, with_unit: bool = True) -> str:

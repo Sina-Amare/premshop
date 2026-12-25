@@ -453,6 +453,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     # Django's, with no staff account ever signed in on the shop's side.
     "apps.core.middleware.AuthenticationPerSide",
+    "apps.core.middleware.NumbersPerReader",
     "django.contrib.messages.middleware.MessageMiddleware",
     # After messages: it leaves one for the sign-in page.
     "apps.core.middleware.SignInBackToTheForm",
@@ -1056,7 +1057,7 @@ UNFOLD = {
                         "icon": "sms",
                         "link": reverse_lazy("admin:core_smsattempt_changelist"),
                         "about": _(
-                            "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، شماره‌اش را اینجا جستجو کنید."
+                            "نتیجه‌ی ارسال هر پیامک. وقتی مشتری می‌گوید پیامک کد نرسیده است، اینجا را ببینید."
                         ),
                         "permission": lambda request: request.user.has_perm("core.view_smsattempt"),
                     },

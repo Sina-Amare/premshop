@@ -1415,6 +1415,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[PanelChangeList]:
         return OrderChangeList
 
+    def get_changelist_instance(self, request: HttpRequest) -> Any:
+        changelist = super().get_changelist_instance(request)
+        # The search finds a customer only for whoever may open accounts (get_search_results).
+        if not request.user.has_perm("accounts.view_user"):
+            changelist.search_help_text = gettext("سفارش یا محصول")
+        return changelist
+
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Order], search_term: str
     ) -> tuple[QuerySet[Order], bool]:
@@ -1739,11 +1746,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     @admin.display(description=_("مشتری"))
     def customer(self, obj: Order) -> str:
-        who = str(obj.user)
         return format_html(
             '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
-            " order-customer--number" if who.isdigit() else "",
-            panel_name(who),
+            " order-customer--number" if obj.user.phone else "",
+            panel_name(obj.user),
         )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")

@@ -135,7 +135,7 @@ def test_an_account_that_lost_panel_access_is_told_so_before_it_signs_in_again(c
         {"username": user.phone, "password": PASSWORD, "otp_code": "000000", "next": "/admin/"},
     )
 
-    assert "با حساب \u2068۰۹۱۲۰۰۰۰۰۴۱\u2069 وارد شدید" in shown
+    assert "با حساب \u2068\u2066۰۹۱۲•••۰۰۴۱\u2069\u2069 وارد شدید" in shown
     # The refused sign-in says one thing: that account is not a manager's.
     assert retried.content.decode().count('class="errornote') == 1
     assert "وارد شدید" not in retried.content.decode()

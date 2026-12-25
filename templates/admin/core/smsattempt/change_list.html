@@ -1,9 +1,14 @@
 {% extends "admin/change_list.html" %}
 {% load i18n panel_lists %}
 {% block search %}
+{% if cl.search_fields %}
 {% translate "جستجو با شماره‌ی کامل موبایل" as label %}
 {% translate "شماره‌ی گیرنده‌ها را ذخیره نمی‌کنیم. برای دیدن پیامک‌های یک نفر، شماره‌ی کاملش را جستجو کنید. «سرویس پیامک پذیرفت» یعنی پیامک تا سرویس پیامک رفته است، ولی شاید به گوشی گیرنده نرسیده باشد." as help %}
 {% translate "فقط پیامک‌های همین شماره را می‌بینید." as narrowed %}
 {% list_unsearched cl as all_url %}
 {% include "admin/core/_log_search.html" with type="tel" format="phone" %}
+{% else %}
+{% include "admin/includes/list_tools.html" %}
+<p class="list-tools-note">{% translate "شماره‌ی گیرنده‌ها را اینجا نشان نمی‌دهیم. «سرویس پیامک پذیرفت» یعنی پیامک تا سرویس پیامک رفته است، ولی شاید به گوشی گیرنده نرسیده باشد." %}</p>
+{% endif %}
 {% endblock %}
