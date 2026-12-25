@@ -78,3 +78,7 @@ A cart records purchase intentions without reserving stock. There is no cart dea
 Stock changes never silently remove a selection. Unavailable rows stay visible with a restock-support link and an explicit removal action. Invalid quantities stay visible for correction. Either condition blocks the cart's readiness to proceed, even when other rows have a valid subtotal. A login merge keeps selections up to the per-line policy limit without clamping them to stock; a stock shortage remains visible for the customer to resolve.
 
 The alternative was to retain timed holds with a less technical duration label. Untimed selections avoid expiry confusion and stock being held by customers who are still browsing. Checkout remains unbuilt and must atomically recheck and claim stock when it creates an order, with its own bounded payment lifecycle. Cart availability alone must never authorize a payment or guarantee delivery. Revisit cart holds only if measured demand makes an order-stage claim insufficient.
+
+### Amendment — 2026-12-25: signing in ends the guest session's time
+
+A guest's cart still gives the session 30 days from its last change. Signing in no longer puts back the expiry the session had before the cart: the sign-in sets its own fixed end ([ADR-0031](0031-sign-in-by-phone.md)), whether or not there was a guest cart.

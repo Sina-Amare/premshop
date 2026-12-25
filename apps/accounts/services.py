@@ -113,17 +113,19 @@ TOO_MANY_PANEL_CODES = "تلاش‌های امروز برای کد احراز ه
 # asks for a sign-in this recent, so a session left open cannot add someone else's.
 SIGNED_IN_AT_KEY = "accounts.signed_in_at"
 FRESH_SIGN_IN_SECONDS = 10 * 60
-# Every panel sign-in ends after a week, regardless of activity (fixed expiry timestamp).
+# A sign-in ends this long after it, however active the session is.
 PANEL_SESSION_LIFETIME = timedelta(days=7)
+CUSTOMER_SESSION_LIFETIME = timedelta(days=30)
 
 
 def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object) -> None:
     """Connected to user_logged_in (AccountsConfig.ready), so every way in stamps it."""
     if request is not None and hasattr(request, "session"):
         request.session[SIGNED_IN_AT_KEY] = int(time.time())
-        if request.session.get(BACKEND_SESSION_KEY) == PANEL_SIGN_IN:
-            # Passing a timedelta stores a fixed ISO deadline, so session saves never extend it.
-            request.session.set_expiry(PANEL_SESSION_LIFETIME)
+        panel = request.session.get(BACKEND_SESSION_KEY) == PANEL_SIGN_IN
+        # Passing a timedelta stores a fixed ISO deadline, so session saves never extend it. It
+        # also takes the place of the time a guest cart gave the session (cart.services._touch).
+        request.session.set_expiry(PANEL_SESSION_LIFETIME if panel else CUSTOMER_SESSION_LIFETIME)
 
 
 def signed_in_lately(request: HttpRequest) -> bool:

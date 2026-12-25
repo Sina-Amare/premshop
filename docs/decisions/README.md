@@ -23,7 +23,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0015](0015-error-tracking-glitchtip.md) | Error tracking: sentry-sdk reporting to self-hosted GlitchTip | Accepted | 2026-09-01 |
 | [0016](0016-brand-and-type.md) | Brand and type: Estedad over Vazirmatn; the accent colour; amber means attention; five status tones | Accepted, amended (cobalt accent since 2026-10-25; status tones 2026-11-11) | 2026-11-11 |
 | [0017](0017-development-environment.md) | Development on Windows, parity enforced by CI, Docker in WSL | Accepted, amended | 2026-10-23 |
-| [0018](0018-shopping-cart-and-guest-checkout.md) | Persistent cross-device cart and anonymous browsing | Accepted, amended | 2026-10-27 |
+| [0018](0018-shopping-cart-and-guest-checkout.md) | Persistent cross-device cart and anonymous browsing | Accepted, amended | 2026-12-25 |
 | [0019](0019-payment-gateway.md) | The payment gateway is the rail; verification is server-side and confirmation idempotent | Accepted, amended | 2026-12-24 |
 | [0020](0020-discount-codes.md) | Discount codes: scoped, server-computed, concurrency-safe, floored at zero | Accepted, amended | 2026-11-08 |
 | [0021](0021-promotional-pricing.md) | Promotional pricing lives on the plan, behind one function | Accepted, amended | 2026-10-24 |
@@ -36,7 +36,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0028](0028-product-page-content-model.md) | A product page is facts in fields and prose in sections of six kinds | Accepted, amended | 2026-12-25 |
 | [0029](0029-unpaid-claims-and-scheduled-release.md) | Unpaid claims, whole-order release and scheduled jobs | Accepted, amended | 2026-12-25 |
 | [0030](0030-legal-page-drafts.md) | Legal pages with protected drafts | Accepted, amended | 2026-12-03 |
-| [0031](0031-sign-in-by-phone.md) | Sign-in by mobile number and SMS code | Accepted, amended | 2026-12-24 |
+| [0031](0031-sign-in-by-phone.md) | Sign-in by mobile number and SMS code | Accepted, amended | 2026-12-25 |
 | [0032](0032-catalogue-categories-by-use.md) | Catalogue categories by use | Accepted | 2026-11-29 |
 | [0033](0033-panel-and-shop-sessions.md) | The panel and the shop keep separate sessions | Accepted, amended | 2026-12-24 |
 | [0034](0034-panel-organised-by-task.md) | The panel is organised by task, with one answer for each fact | Accepted, amended | 2026-12-23 |

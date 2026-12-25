@@ -1,14 +1,19 @@
 import re
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+import time_machine
 from django.conf import settings
 from django.test import Client
+from django.utils import timezone
 
 from apps.cart.models import Cart, CartItem
 from apps.cart.services import GUEST_CART_ID
+from apps.catalog.models import Plan
 from apps.core import sms
 from apps.core.middleware import PANEL_COOKIE
+from apps.orders.models import Order
 
 pytestmark = pytest.mark.django_db
 
@@ -24,7 +29,7 @@ def sign_in_by_code(client, phone: str, *, follow: bool = False, **extra):
     return client.post("/login/code/verify/", {"code": mailed_code()}, follow=follow)
 
 
-def test_real_login_rotates_session_keeps_cart_and_restores_auth_lifetime(client, buyer, plan):
+def test_real_login_rotates_the_session_and_keeps_the_cart(client, buyer, plan):
     client.post("/cart/add/", {"plan": plan.pk, "quantity": 2})
     guest = Cart.objects.get()
     guest_key, guest_id = client.session.session_key, guest.pk
@@ -33,7 +38,6 @@ def test_real_login_rotates_session_keeps_cart_and_restores_auth_lifetime(client
     assert response.url == "/cart/"
     assert client.session.session_key != guest_key
     assert GUEST_CART_ID not in client.session
-    assert client.session.get_expiry_age() == settings.SESSION_COOKIE_AGE
     guest.refresh_from_db()
     assert guest.user_id == buyer.pk and guest.session_key is None
     assert guest.pk == guest_id and guest.items.get().quantity == 2
@@ -76,13 +80,71 @@ def test_browser_restart_restores_guest_cart_but_other_browser_cannot_read_it(cl
     assert not Client().get("/cart/").context["cart"].lines
 
 
-def test_existing_custom_session_expiry_survives_guest_cart_and_login(client, buyer, plan):
-    session = client.session
-    session.set_expiry(3600)
-    session.save()
-    client.post("/cart/add/", {"plan": plan.pk})
-    sign_in_by_code(client, buyer.phone)
-    assert client.session.get_expiry_age() == 3600
+MONTH = timedelta(days=30)
+
+
+@pytest.mark.parametrize("guest_cart", [False, True], ids=["no_cart", "guest_cart"])
+def test_a_customers_sign_in_ends_thirty_days_after_it_however_often_they_come(
+    client, buyer, plan, guest_cart
+):
+    """A guest cart gives its session thirty days from every change; signing in ends that."""
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        if guest_cart:
+            client.post("/cart/add/", {"plan": plan.pk})
+        response = sign_in_by_code(client, buyer.phone)
+        assert response.cookies[settings.SESSION_COOKIE_NAME]["max-age"] == MONTH.total_seconds()
+        client.post("/cart/add/", {"plan": plan.pk})
+        for day in range(1, 30):
+            clock.shift(timedelta(days=1))
+            # Each writes the session: the checkout keeps its code there, and a new code its mark.
+            code = client.post("/checkout/", {"action": "review", "discount_code": f"DAY{day}"})
+            left = MONTH - timedelta(days=day)
+            assert code.cookies[settings.SESSION_COOKIE_NAME]["max-age"] == left.total_seconds()
+        clock.shift(timedelta(days=1, seconds=-1))
+        assert client.get("/account/").status_code == 200
+        clock.shift(timedelta(seconds=1))
+        assert client.get("/account/")["Location"] == "/login/?next=/account/"
+
+
+def test_a_sign_in_that_ends_midway_leads_back_to_the_page_with_the_cart(client, buyer, plan):
+    second = Plan.objects.create(
+        product=plan.product,
+        title="سه ماهه",
+        cost_price=1,
+        sale_price=500000,
+        max_quantity=3,
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
+    )
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        sign_in_by_code(client, buyer.phone)
+        client.post("/cart/add/", {"plan": plan.pk, "quantity": 2})
+        page = client.get("/checkout/")
+        order = {
+            "action": "checkout",
+            "quote": page.context["form"]["quote"].value(),
+            "checkout_id": page.context["form"]["checkout_id"].value(),
+            "email": "buyer@gmail.com",
+        }
+        clock.shift(MONTH)
+        # Not filed: the page asks for the sign-in, and says so.
+        response = client.post(
+            "/checkout/", order, headers={"referer": "http://testserver/checkout/"}
+        )
+        assert response["Location"] == "/login/?next=/checkout/"
+        assert (
+            "درخواستتان ثبت نشد." in client.get(response["Location"], follow=True).content.decode()
+        )
+        assert not Order.objects.exists()
+        # What they add before signing in again joins what they had.
+        client.post("/cart/add/", {"plan": second.pk})
+        response = sign_in_by_code(client, buyer.phone, follow=True, next="/checkout/")
+    assert response.redirect_chain[-1][0] == "/checkout/"
+    assert [(line.plan_id, line.quantity) for line in response.context["cart"].lines] == [
+        (plan.pk, 2),
+        (second.pk, 1),
+    ]
+    assert response.context["quote"] is not None
 
 
 def test_logout_does_not_expose_account_cart_to_the_next_visitor(client, buyer, plan):

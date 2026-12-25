@@ -21,7 +21,6 @@ from apps.orders.models import OrderItem
 from apps.orders.services import RENEWAL_CLOSED, renewed_items
 
 GUEST_CART_ID = "guest_cart_id"
-GUEST_PREVIOUS_EXPIRY = "guest_cart_previous_expiry"
 GUEST_AGE = 30 * 86400
 
 
@@ -65,8 +64,6 @@ def _locked_cart(request: HttpRequest, *, create: bool) -> Cart | None:
 def _touch(request: HttpRequest, cart: Cart) -> None:
     Cart.objects.filter(pk=cart.pk).update(updated_at=timezone.now())
     if cart.user_id is None:
-        if GUEST_PREVIOUS_EXPIRY not in request.session:
-            request.session[GUEST_PREVIOUS_EXPIRY] = request.session.get("_session_expiry")
         request.session[GUEST_CART_ID] = cart.pk
         request.session.set_expiry(GUEST_AGE)
         request.session.save()
