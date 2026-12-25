@@ -7,10 +7,20 @@
   if (!root) {
     const error = document.querySelector('[data-checkout-error]')
       || document.querySelector('.field__input[aria-invalid="true"]');
-    error?.focus();
+    // With nothing refused, what the last button did: a live region says nothing on a new page.
+    const said = document.querySelector('.checkout-page > [role="status"]');
+    if (!error && said) said.tabIndex = -1;
+    (error || said)?.focus();
     return;
   }
   const phone = root.querySelector('[data-inline-phone]');
+  const number = phone.elements.phone;
+  const numberHint = number.getAttribute('aria-describedby') || '';
+  // The refusal stands above the form, so the field names it, as on the sign-in page.
+  const markNumber = (refused) => {
+    number.setAttribute('aria-describedby', `${numberHint}${refused ? ' checkout-login-status' : ''}`.trim());
+    if (refused) number.setAttribute('aria-invalid', 'true'); else number.removeAttribute('aria-invalid');
+  };
   const code = root.querySelector('[data-inline-code]');
   const resend = root.querySelector('[data-inline-resend]');
   const sms = root.querySelector('[data-inline-sms]');
@@ -104,6 +114,7 @@
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
       window.showNotice(status, 'info', 'در حال بررسی…');
+      markNumber(false);
       said.textContent = '';
       if (form === code) cells().lock();
       try {
@@ -116,6 +127,7 @@
         if (!data.ok) {
           window.showNotice(status, 'error', data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.');
           if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
+          markNumber(form === phone);
           return;
         }
         // Reload after session rotation to obtain the merged cart, CSRF token and quote.

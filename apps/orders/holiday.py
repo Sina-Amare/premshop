@@ -140,7 +140,8 @@ def end(*, actor: User, expected_open: int) -> Holiday:
         raise ValidationError(gettext_lazy("فروشگاه الان تعطیل نیست."))
     if opened.pk != expected_open:
         raise ValidationError(STALE)
-    ended = timezone.now()
+    # One that a wrong clock started ends at once when the clock is right again.
+    ended = max(timezone.now(), opened.started_at)
     opened.ended_at, opened.ended_by = ended, account
     opened.save(update_fields=["ended_at", "ended_by"])
     items = list(

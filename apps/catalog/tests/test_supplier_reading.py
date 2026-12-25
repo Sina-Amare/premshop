@@ -12,6 +12,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 import zlib
 from collections.abc import Callable
 from datetime import timedelta
@@ -21,12 +22,19 @@ from typing import Any
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.catalog import supplier_feed, supplier_watch
-from apps.catalog.models import Plan, SupplierItem, SupplierItemChange, SupplierSnapshot
+from apps.catalog.models import (
+    Plan,
+    SupplierItem,
+    SupplierItemChange,
+    SupplierRefreshJob,
+    SupplierSnapshot,
+)
 from apps.catalog.supplier_adapters import (
     AdapterCatalogResult,
     NormalizedSupplierItem,
@@ -36,6 +44,7 @@ from apps.catalog.supplier_adapters import (
     base,
     get_adapter,
 )
+from apps.catalog.supplier_adapters.structured_items import clean_markup_text
 from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401 (fixtures)
     Suppliers,
     _link,
@@ -977,3 +986,103 @@ def test_a_saved_list_is_what_was_read(suppliers: Suppliers) -> None:  # noqa: F
     assert str(offer.price_amount) == "7.1235"
     assert (offer.stock_status, offer.available, offer.sold) == ("out_of_stock", 0, 0)
     assert (offer.min_quantity, offer.max_quantity, offer.description) == (1, None, "")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "warranty" + "\u00a0" * 6_000 + "1",
+        "no warranty for a" + " " * 2_500 + "1",
+        "warranty" + "\n" * 6_000 + "1",
+        "." * 19_900 + "x",
+    ],
+    ids=["gap", "denied-gap", "empty-lines", "dots"],
+)
+def test_the_warranty_of_an_odd_text_is_found_as_fast_as_any(text: str) -> None:
+    started = time.process_time()
+    found = supplier_feed.resolve_warranty("Canva Pro", f"30 days warranty\n{text}")
+    assert time.process_time() - started < 1
+    assert "30 days warranty" in found.summary
+
+
+def test_wide_gaps_in_a_text_part_its_lines_as_before() -> None:
+    gap = " " * 30
+    found = supplier_feed.resolve_warranty(
+        "Canva Pro", f"Warranty:{gap}30 days{gap}\n{gap}No warranty for{gap}password changes"
+    )
+    assert (found.bucket, found.min_days) == ("conditional", 30)
+
+
+def test_marks_that_never_close_are_read_as_fast_as_any() -> None:
+    started = time.process_time()
+    assert clean_markup_text("<" * 100_000 + "a") == "<" * 100_000 + "a"
+    assert time.process_time() - started < 1
+    assert clean_markup_text("5 < 7 <b>days</b><br/>full") == "5 < 7 days\nfull"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_long_texts_are_read_before_the_supplier_is_locked(
+    suppliers: Suppliers, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """Whoever saves a rate, and the minute's check, wait for that lock."""
+    resolve, locked = supplier_feed.resolve_warranty, []
+
+    def watched(*args: Any, **kwargs: Any) -> Any:
+        locked.append(connection.in_atomic_block)
+        return resolve(*args, **kwargs)
+
+    monkeypatch.setattr(supplier_feed, "resolve_warranty", watched)
+    assert suppliers.says("main", 7, 5, description="30 days warranty").warranty_min_days == 30
+    assert locked == [False]
+
+
+@pytest.mark.parametrize(
+    ("sent", "read"),
+    [
+        (f"&#{'9' * 5_000};Netflix &amp; more &#65;", "Netflix & more A"),
+        # Taking the short one out must not join the rest into a longer one.
+        (f"Netflix &#&#123456789;{'9' * 5_000};", f"Netflix &# {'9' * 5_000};"),
+    ],
+)
+def test_a_character_code_of_thousands_of_digits_is_no_character(sent: str, read: str) -> None:
+    name = _one("flat_catalog_v1", name=sent, description=sent).name
+    assert name and read.startswith(name)
+    assert supplier_feed.readable_description(sent).strip().startswith(name)
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [(ValueError("unforeseen"), "invalid_payload"), (BlockingIOError(), "upstream_error")],
+)
+def test_a_refresh_that_breaks_down_fails_at_once_with_a_reason(
+    suppliers: Suppliers, monkeypatch: pytest.MonkeyPatch, error: Exception, code: str  # noqa: F811
+) -> None:
+    suppliers.says("main", 7, 5)
+
+    def breaks(**_: Any) -> UpstreamResponse:
+        raise error
+
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", breaks)
+    suppliers.read("main")
+    row, job = SupplierSnapshot.objects.get(), SupplierRefreshJob.objects.latest("pk")
+    assert (row.last_error_code, row.refresh_token, row.consecutive_failures) == (code, "", 1)
+    assert (job.status, job.error_code) == ("failed", code)
+
+
+def test_a_balance_that_breaks_down_costs_no_list(
+    suppliers: Suppliers, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    suppliers.says("main", 7, 5)
+    connection_of_main = suppliers.settings.SUPPLIER_CONNECTIONS["main"]
+    connection_of_main["balance_url"] = "https://supplier.example/balance"
+    answer = supplier_feed.fetch_upstream_products
+
+    def breaks(*, url: str, **rest: Any) -> UpstreamResponse:
+        if url.endswith("/balance"):
+            raise ValueError("unforeseen")
+        return answer(url=url, **rest)
+
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", breaks)
+    suppliers.read("main")
+    row = SupplierSnapshot.objects.get()
+    assert (row.last_error_code, row.wallet_error_code) == ("", "invalid_payload")

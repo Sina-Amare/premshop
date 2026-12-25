@@ -15,6 +15,7 @@ from django.views.debug import ExceptionReporter
 
 from apps.accounts.models import User
 from apps.core.formatting import format_jalali
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders.clock import TEHRAN
 from apps.orders.models import Order, OrderItemEvent
 from apps.orders.services import OrderLine
@@ -60,12 +61,12 @@ def test_the_form_requires_csrf_and_get_does_not_execute(owed, operator):
     assert OrderItemEvent.objects.count() == before
     data = post_data(refunds[:2])
     assert client.post(url(order), data).status_code == 403
-    data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+    data["csrfmiddlewaretoken"] = client.cookies[PANEL_CSRF_COOKIE].value
     assert client.post(url(order), data).status_code == 302
     assert Refund.objects.filter(status="executed").count() == 2
     assert order.items.filter(status="REFUNDED").count() == 2
     assert (
-        client.put(url(order), HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value).status_code
+        client.put(url(order), HTTP_X_CSRFTOKEN=client.cookies[PANEL_CSRF_COOKIE].value).status_code
         == 405
     )
 
@@ -326,6 +327,34 @@ def test_out_of_day_reference_matches_respect_object_permissions(
         assert not any(message.level_tag == "warning" for message in response.context["messages"])
 
 
+def test_a_repeated_reference_is_looked_for_without_loading_every_order(
+    client, owed, buyer, plan, operator, monkeypatch
+):
+    order, refunds = owed
+    same, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    others = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(3)]
+    Payment.objects.exclude(order=order).update(verified_at=timezone.now() - timedelta(days=1))
+    Payment.objects.filter(order=same).update(bank_ref="735192")
+    for other in others:
+        Payment.objects.filter(order=other).update(bank_ref=f"other-{other.pk}")
+    asked: set[int] = set()
+    model_admin = type(admin.site._registry[Order])
+    original = model_admin.has_view_permission
+
+    def ask(self, request, obj=None):
+        if obj is not None:
+            asked.add(obj.pk)
+        return original(self, request, obj)
+
+    monkeypatch.setattr(model_admin, "has_view_permission", ask)
+    client.force_login(operator)
+    response = client.post(url(order), post_data(refunds[:1]) | {"bank_ref": "735192"}, follow=True)
+    assert any(message.level_tag == "warning" for message in response.context["messages"])
+    (row,) = [one for one in client.get(report_url()).context["refunds"] if one["duplicates"]]
+    assert row["duplicates"] == {same.pk: same.order_number}
+    assert asked == {order.pk, same.pk}
+
+
 def test_refund_form_errors_name_what_is_missing(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)
@@ -336,6 +365,26 @@ def test_refund_form_errors_name_what_is_missing(client, owed, operator):
     assert response.status_code == 400
     assert errors["refund_ids"] == ["دست‌کم یک بازپرداخت را انتخاب کنید."]
     assert errors["destination_last4"] == ["چهار رقم آخر کارت یا شبا را وارد کنید."]
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "6037997512349813",
+        "۶۰۳۷-۹۹۷۵-۱۲۳۴-۹۸۱۳",
+        "6037 9975 1234 9813",
+        "IR062960000000100324209813",
+    ],
+)
+def test_a_whole_card_or_sheba_number_gives_its_last_four_digits(client, owed, operator, pasted):
+    order, refunds = owed
+    client.force_login(operator)
+    # A length limit on the box would cut a pasted number to its first four.
+    assert "maxlength" not in str(client.get(url(order)).context["form"]["destination_last4"])
+    data = {**post_data(refunds[:1]), "destination_last4": pasted}
+    assert client.post(url(order), data).status_code == 302
+    refunds[0].refresh_from_db()
+    assert refunds[0].destination_last4 == "9813"
 
 
 def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed, operator):

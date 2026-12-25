@@ -689,9 +689,13 @@ def account(**changes: Any) -> tuple[User, str]:
     return user, reverse("admin:accounts_user_change", args=[user.pk])
 
 
+def account_form(client: Client, url: str) -> dict[str, list[str]]:
+    return {**form_of(client, url, "user_form"), "own_password": ["x"]}
+
+
 def test_an_account_turned_off_meanwhile_stays_off(client, operator):  # noqa: F811
     user, url = account(is_staff=True)
-    old_page, newer_page = (form_of(client, url, "user_form") for _ in range(2))
+    old_page, newer_page = (account_form(client, url) for _ in range(2))
     del newer_page["is_active"], newer_page["is_staff"]
     assert client.post(url, newer_page).status_code == 302
     old_page["phone"] = ["09124445566"]
@@ -706,7 +710,7 @@ def test_an_account_turned_off_meanwhile_stays_off(client, operator):  # noqa: F
 
 def test_a_number_moved_meanwhile_does_not_go_back_to_the_lost_one(client, operator):  # noqa: F811
     user, url = account()
-    old_page, newer_page = (form_of(client, url, "user_form") for _ in range(2))
+    old_page, newer_page = (account_form(client, url) for _ in range(2))
     newer_page["phone"] = ["09124445566"]
     assert client.post(url, newer_page).status_code == 302
     User.objects.filter(pk=user.pk).update(is_verified=True)
@@ -723,7 +727,7 @@ def test_a_number_moved_meanwhile_does_not_go_back_to_the_lost_one(client, opera
 @pytest.mark.parametrize(("meanwhile", "words"), [("09129998877", "۰۹۱۲۹۹۹۸۸۷۷"), (None, "خالی")])
 def test_two_people_moving_one_account_are_told(client, operator, meanwhile, words):  # noqa: F811
     user, url = account()
-    data = form_of(client, url, "user_form")
+    data = account_form(client, url)
     User.objects.filter(pk=user.pk).update(phone=meanwhile)
     data["phone"] = ["09124445566"]
 
@@ -733,7 +737,7 @@ def test_two_people_moving_one_account_are_told(client, operator, meanwhile, wor
     assert f"{CHANGED} {words}." in text_of(refused)
     user.refresh_from_db()
     assert user.phone == meanwhile
-    second = FormFields.read(refused.content.decode(), "user_form")
+    second = {**FormFields.read(refused.content.decode(), "user_form"), "own_password": ["x"]}
     assert client.post(url, second).status_code == 302
     user.refresh_from_db()
     assert user.phone == "09124445566"
@@ -747,7 +751,7 @@ def test_a_change_on_an_opened_page_still_signs_the_person_out(
     person = Client()
     person.force_login(user, backend=CODE_SIGN_IN)
     assert person.get(reverse("account")).status_code == 200
-    data = form_of(client, url, "user_form")
+    data = account_form(client, url)
     assert data["form_mark"] != [""]
     if change == "turned off":
         del data["is_active"]

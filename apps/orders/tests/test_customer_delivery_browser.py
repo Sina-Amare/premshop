@@ -185,7 +185,7 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         response = seen.value
         assert "no-store" in response.headers["cache-control"]
         assert response.headers["content-encoding"] == "identity"
-        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["referrer-policy"] == "same-origin"
         expect(page.locator("[data-customer-delivery]")).to_contain_text("delivered-secret")
         capture(page, reveal, "[data-customer-delivery]", "revealed", width, tmp_path)
         scan(page)
@@ -197,6 +197,28 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         assert denied.status == 403
         assert "no-store" in denied.headers["cache-control"]
         assert denied.headers["content-encoding"] == "identity"
+    finally:
+        context.close()
+
+
+def test_the_page_that_shows_a_delivery_still_signs_the_customer_out(
+    browser, https_server, buyer, plan, operator, monkeypatch
+):
+    """Under no-referrer every form on the page posted Origin: null, and got a 403."""
+    order, _ = delivered(buyer, plan, operator)
+    monkeypatch.setattr("apps.orders.proof.is_confirmed", lambda **_: True)
+    context, _ = customer_context(browser, https_server, buyer, 1440)
+    page = context.new_page()
+    try:
+        page.goto(https_server + reverse("order-detail", args=[order.order_number]))
+        page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True).click()
+        expect(page.locator("[data-customer-delivery]")).to_contain_text("delivered-secret")
+        page.get_by_role("button", name="خروج از حساب", exact=True).click()
+        with page.expect_navigation() as left:
+            page.get_by_role("button", name="بله، خروج از حساب").click()
+        assert left.value.status == 200
+        page.goto(https_server + reverse("account"))
+        assert reverse("login") in page.url
     finally:
         context.close()
 

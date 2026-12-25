@@ -1,11 +1,16 @@
 import logging
-from datetime import datetime, timedelta
-from smtplib import SMTPException, SMTPRecipientsRefused, SMTPResponseException
+from datetime import date, datetime, timedelta
+from smtplib import (
+    SMTPConnectError,
+    SMTPException,
+    SMTPRecipientsRefused,
+    SMTPServerDisconnected,
+)
 from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import CharField, Exists, OuterRef, Value
+from django.db.models import CharField, Exists, F, OuterRef, QuerySet, Value
 from django.db.models.functions import Cast, Concat
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -14,20 +19,33 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.cart.services import renewable
 from apps.catalog.models import Product
-from apps.core import support, telegram, workers
+from apps.core import email_log, support, telegram, workers
 from apps.core import telegram_emoji as emoji
 from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
 from apps.core.formatting import to_persian_digits
 from apps.core.richtext import absolute_markdown_links
-from apps.notifications.models import ConfirmationSweep, Notification
+from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.services import renewed_items
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
+# Tries go on every six hours this long: the country has been cut off for nine days at a time.
+_KEEP_TRYING = timedelta(days=10)
+# Mail older than all the delays waited out an outage. So many go a day, half of the part of the
+# allowance that paid orders are sure of; the other half stays for the orders of the day.
+_LATE = timedelta(seconds=sum(_DELAYS))
+_LATE_A_DAY = email_log.DAILY_UNPAID // 2
+# A message that may have arrived is sent once more only, so whatever lost its answer gets time.
+_MAYBE_SENT_WAIT = 3600
 _FALLBACK_DELAY = timedelta(minutes=15)
+_ABOUT_DETAILS = (
+    Notification.Template.INPUT,
+    Notification.Template.INPUT_REMINDER,
+    Notification.Template.INPUT_FINAL,
+)
 
 
 def _order_url(order_number: int) -> str:
@@ -64,25 +82,55 @@ def _occurrence(key: str) -> int:
 
 
 def _superseded(event_id: int) -> bool:
-    """A delay's item has changed since: a pause, a details request, a delivery, a
-    cancellation or a newer delay. The new time the notice names is no longer true."""
+    """The notice's item has changed since: for a delay a pause, a details request, a delivery,
+    a cancellation or a newer delay, so the new time it names is no longer true; for a word
+    about details, the details or a cancellation; for a claim, its answer."""
     return OrderItemEvent.objects.filter(order_item__events__pk=event_id, pk__gt=event_id).exists()
 
 
 def _stale_delay(row: Notification) -> bool:
-    """Locks the delay's item until this send commits, so nothing can change it between
-    this check and the provider's answer: a holiday that starts meanwhile waits."""
+    """Overtaken, or the new time it promises has passed. Locks the delay's item until this send
+    commits, so nothing can change it between this check and the provider's answer: a holiday
+    that starts meanwhile waits."""
     event_id = _occurrence(row.dedupe_key)
     item_id = OrderItemEvent.objects.filter(pk=event_id).values_list("order_item_id", flat=True)
-    list(OrderItem.objects.select_for_update().filter(pk__in=item_id).values_list("pk", flat=True))
-    return _superseded(event_id)
+    [due_at] = (
+        OrderItem.objects.select_for_update()
+        .filter(pk__in=item_id)
+        .values_list("due_at", flat=True)
+    )
+    return _superseded(event_id) or (due_at is not None and due_at <= timezone.now())
+
+
+def _stale_renewal(row: Notification) -> bool:
+    """What its key names is over: the subscription no longer ends on that day, the buyer has
+    renewed, or the day has come. The last day has a reminder of its own."""
+    item_id, ends, week = row.dedupe_key.split(":")[1].split("-")
+    left = (date.strptime(ends, "%Y%m%d") - timezone.localdate()).days
+    if left < 0 or (left == 0 and week != "0"):
+        return True
+    still = OrderItem.objects.filter(
+        pk=int(item_id),
+        status=OrderItem.Status.DELIVERED,
+        expires_at=timezone.localdate() + timedelta(days=left),
+    )
+    return not still.exclude(pk__in=renewed_items().values("pk")).exists()
 
 
 def _outdated(row: Notification) -> bool:
-    """What the notice says is no longer true: the time a delay names, or the cancellation of an
-    unpaid order that a late payment has opened again."""
+    """What the notice says is no longer true: how to pay for an order of which nothing stands,
+    the time a delay names, details that have come, a claim that has its answer, a subscription
+    that has ended or been renewed, or the cancellation of an unpaid order that a late payment has
+    opened again."""
+    if row.template_name == Notification.Template.PURCHASE:
+        over = (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED)
+        return not OrderItem.objects.filter(order=row.order_id).exclude(status__in=over).exists()
     if row.template_name == Notification.Template.DELAY:
         return _stale_delay(row)
+    if row.template_name in (*_ABOUT_DETAILS, Notification.Template.CLAIM):
+        return _superseded(_occurrence(row.dedupe_key))
+    if row.template_name == Notification.Template.RENEWAL:
+        return _stale_renewal(row)
     return (
         row.template_name == Notification.Template.CANCELLATION
         and OrderItemEvent.objects.filter(
@@ -369,13 +417,19 @@ def discover_customer_claims() -> int:
             Value("customer_claim:"), Cast(OuterRef("pk"), CharField()), Value(":operator:email")
         )
     )
+    # Months of answered claims would spend the day's mail once an address is set.
+    answered = OrderItemEvent.objects.filter(
+        order_item=OuterRef("order_item"),
+        pk__gt=OuterRef("pk"),
+        from_status="REPLACEMENT_REQUESTED",
+    ).exclude(to_status="REPLACEMENT_REQUESTED")
     claims = (
         OrderItemEvent.objects.filter(
             actor="customer",
             to_status="REPLACEMENT_REQUESTED",
             claim_reason__in=OrderItemEvent.ClaimReason.values,
         )
-        .filter(~Exists(existing))
+        .filter(~Exists(existing), ~Exists(answered))
         .order_by("pk")
     )
     created = 0
@@ -507,6 +561,62 @@ def discover_confirmations() -> int:
     return created
 
 
+def _after_failure(
+    row: Notification,
+    error: str,
+    *,
+    refused: bool,
+    keep_trying: bool,
+    maybe_sent: bool,
+    wait: int = 0,
+) -> None:
+    """When the message is tried again, if at all. Nobody can take a message back that arrived
+    without a word, so the second one of unknown fate is the last."""
+    now = timezone.now()
+    sent_before = row.last_error_class.endswith(MAYBE_SENT)
+    row.last_error_class = error + (MAYBE_SENT if maybe_sent or sent_before else "")
+    over = row.attempts >= len(_DELAYS) and (
+        not keep_trying or now >= row.created_at + _KEEP_TRYING
+    )
+    if refused or over or (maybe_sent and sent_before):
+        row.attempts += 1
+        row.status, row.next_attempt_at = "failed", None
+        return
+    # The column holds six tries at most, so the count stands still while the last delay repeats.
+    row.attempts = min(row.attempts + 1, len(_DELAYS))
+    wait = max(_DELAYS[row.attempts - 1], wait, _MAYBE_SENT_WAIT if maybe_sent else 0)
+    row.next_attempt_at = now + timedelta(seconds=wait)
+
+
+def _out_of_reach(error: Exception) -> bool:
+    """No connection, or none that lasted: nothing about this message, so the next one would
+    only wait the same time out. An SMTP answer is an OSError too."""
+    return isinstance(error, SMTPServerDisconnected | SMTPConnectError) or (
+        isinstance(error, OSError) and not isinstance(error, SMTPException)
+    )
+
+
+def _due_unpaid_mail(now: datetime) -> QuerySet[Notification]:
+    """The due mail about orders nobody has paid for."""
+    return Notification.objects.filter(
+        channel="email",
+        status="pending",
+        next_attempt_at__lte=now,
+        template_name__in=email_log.UNPAID,
+    ).exclude(order__payments__status="verified")
+
+
+def _late_share_spent(now: datetime) -> bool:
+    return (
+        Notification.objects.filter(
+            channel="email",
+            sent_at__gt=now - timedelta(hours=24),
+            created_at__lt=F("sent_at") - _LATE,
+        ).count()
+        >= _LATE_A_DAY
+    )
+
+
 def send_due_notifications() -> int:
     ConfirmationSweep.objects.get_or_create(pk=1)
     sent = 0
@@ -516,7 +626,12 @@ def send_due_notifications() -> int:
         workers.mark_seen(workers.ORDERS)
         # Each result commits before the next SMTP call; a crash may duplicate only its current row.
         with transaction.atomic():
-            sweep = ConfirmationSweep.objects.select_for_update().get(pk=1)
+            # A run that waited here for another's send would hold the worker's second thread.
+            sweep = (
+                ConfirmationSweep.objects.select_for_update(skip_locked=True).filter(pk=1).first()
+            )
+            if sweep is None:
+                return sent
             now = timezone.now()
             if sweep.quota_wait_until and sweep.quota_wait_until > now:
                 return sent
@@ -532,6 +647,20 @@ def send_due_notifications() -> int:
                 _drop(row)
                 row.save()
                 continue
+            unpaid = _due_unpaid_mail(now)
+            if unpaid.filter(pk=row.pk).exists() and email_log.unpaid_share_spent():
+                # Only these wait, without an attempt; the mail of paid orders goes on.
+                unpaid.update(next_attempt_at=now + timedelta(minutes=15))
+                continue
+            if row.created_at < now - _LATE and _late_share_spent(now):
+                Notification.objects.filter(
+                    channel="email",
+                    status="pending",
+                    next_attempt_at__lte=now,
+                    created_at__lt=now - _LATE,
+                ).update(next_attempt_at=now + timedelta(minutes=15))
+                continue
+            out_of_reach = False
             try:
                 accepted = send_templated_email(
                     row.template_name,
@@ -550,11 +679,8 @@ def send_due_notifications() -> int:
                 ).update(next_attempt_at=wait)
                 return sent
             except Exception as error:  # noqa: BLE001 - keep only the class and numeric SMTP status
-                row.last_error_class = type(error).__name__
-                row.smtp_code = (
-                    error.smtp_code if isinstance(error, SMTPResponseException) else None
-                )
-                row.attempts += 1
+                out_of_reach = _out_of_reach(error)
+                row.smtp_code = email_log.reply_code(error)
                 row.last_attempt_at = timezone.now()
                 # Only a refused recipient is about this message; login, sender, DATA
                 # and connection 5xx describe the shop's account and may clear later.
@@ -563,14 +689,13 @@ def send_due_notifications() -> int:
                     and bool(error.recipients)
                     and all(500 <= response[0] < 600 for response in error.recipients.values())
                 )
-                failed = row.attempts == 6 or (
-                    row.template_name != "purchase_confirmation" and permanent
-                )
-                row.status = "failed" if failed else "pending"
-                row.next_attempt_at = (
-                    row.last_attempt_at + timedelta(seconds=_DELAYS[row.attempts - 1])
-                    if not failed
-                    else None
+                _after_failure(
+                    row,
+                    type(error).__name__,
+                    refused=permanent and row.template_name != "purchase_confirmation",
+                    keep_trying=isinstance(error, OSError)
+                    and not isinstance(error, SMTPRecipientsRefused),
+                    maybe_sent=getattr(error, "uncertain", False),
                 )
             else:
                 row.attempts += 1
@@ -581,11 +706,18 @@ def send_due_notifications() -> int:
                 row.smtp_code = None
                 sent += 1
             row.save()
+            if out_of_reach:
+                return sent
+
+
+def _email_key(row: Notification) -> str:
+    """The email that says the same as this Telegram notice."""
+    return row.dedupe_key.removesuffix(":telegram") + ":email"
 
 
 def _finish_fallback(row: Notification, status: Notification.Status, now: datetime) -> int:
     return Notification.objects.filter(
-        dedupe_key=row.dedupe_key.removesuffix(":telegram") + ":email",
+        dedupe_key=_email_key(row),
         status=Notification.Status.HELD,
     ).update(
         status=status,
@@ -641,13 +773,19 @@ def send_due_telegram() -> int:
                 row.save()
                 _finish_fallback(row, Notification.Status.FAILED, timezone.now())
                 continue
-            row.attempts += 1
             row.last_attempt_at = timezone.now()
+            out_of_reach = False
             if current is None or current != row.chat_id:
                 row.status, row.next_attempt_at = "failed", None
+                row.attempts += 1
                 row.last_error_class = "binding_changed"
             else:
+                asking = row.last_error_class.endswith(MAYBE_SENT)
                 try:
+                    if asking:
+                        # A relay in front of Telegram may fail every call: not worth the last send.
+                        telegram.call("getMe", {})
+                        asking = False
                     telegram.send_message(
                         current,
                         row.text_body,
@@ -656,19 +794,23 @@ def send_due_telegram() -> int:
                         effect_id=_notice_effect(row),
                     )
                 except telegram.TelegramError as error:
-                    row.last_error_class = f"TelegramError {error.status or 'network'}"
+                    out_of_reach = error.status is None
                     # 400 and 403 are about this chat or message (bot blocked, chat gone);
                     # 401, 5xx and timeouts are the shop's side and may clear.
-                    failed = row.attempts == 6 or error.status in (400, 403)
-                    row.status = "failed" if failed else "pending"
-                    row.next_attempt_at = (
-                        None
-                        if failed
-                        else row.last_attempt_at
-                        + timedelta(seconds=max(_DELAYS[row.attempts - 1], error.retry_after or 0))
+                    _after_failure(
+                        row,
+                        f"TelegramError {error.status or 'network'}",
+                        refused=error.status in (400, 403) and not asking,
+                        # Once its email has gone, old news need not come here as well.
+                        keep_trying=not Notification.objects.filter(
+                            dedupe_key=_email_key(row), status="sent"
+                        ).exists(),
+                        maybe_sent=error.uncertain and not asking,
+                        wait=error.retry_after or 0,
                     )
                 else:
                     row.status, row.sent_at, row.next_attempt_at = "sent", timezone.now(), None
+                    row.attempts += 1
                     row.last_error_class = ""
                     sent += 1
             row.save()
@@ -676,3 +818,5 @@ def send_due_telegram() -> int:
                 release = row.sent_at is None or row.sent_at >= row.created_at + _FALLBACK_DELAY
                 status = Notification.Status.PENDING if release else Notification.Status.SKIPPED
                 _finish_fallback(row, status, timezone.now())
+            if out_of_reach:
+                return sent  # out of reach for the others too, and the mail goes after them

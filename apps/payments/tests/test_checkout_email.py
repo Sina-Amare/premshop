@@ -6,6 +6,7 @@ import re
 import uuid
 
 import pytest
+import time_machine
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
@@ -116,12 +117,41 @@ def test_the_services_refuse_an_email_the_form_would(phone_only, plan, email):
         check_out(phone_only, email=email)
 
 
+KEPT = "اگر در حساب کاربری ایمیلی ثبت نکرده‌اید، همین ایمیل در حسابتان هم ثبت می‌شود."
+
+
 def test_checkout_says_a_typed_email_is_kept_on_an_account_without_one(client, phone_only):
     client.force_login(phone_only)
 
     page = client.get(reverse("checkout")).content.decode()
 
-    assert "اگر در حساب کاربری ایمیلی ثبت نکرده‌اید، همین ایمیل در حسابتان هم ثبت می‌شود." in page
+    assert KEPT in page
+
+
+def test_a_session_signed_in_long_ago_orders_without_giving_the_account_an_address(
+    client, phone_only
+):
+    """The account page asks for a recent sign-in before it takes an address, so an order
+    from a session left open does not write one either."""
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        client.force_login(phone_only)
+        clock.shift(11 * 60)
+        page = client.get(reverse("checkout"))
+        response = client.post(
+            reverse("checkout"),
+            {
+                "action": "checkout",
+                "quote": page.context["quote"].token,
+                "checkout_id": uuid.uuid4(),
+                "email": "typed@gmail.com",
+            },
+        )
+
+    assert response.status_code == 302
+    assert Order.objects.get(user=phone_only).placement_email == "typed@gmail.com"
+    phone_only.refresh_from_db()
+    assert phone_only.email == ""
+    assert KEPT not in page.content.decode()
 
 
 GMAIL_ERROR = "ایمیل Gmail را کامل و به شکل name@gmail.com وارد کنید."

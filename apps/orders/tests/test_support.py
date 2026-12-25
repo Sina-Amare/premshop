@@ -184,7 +184,7 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
         assert (caution in body) is (supplied == order.support_identifier.support_token)
         assert supplied not in body and order.support_identifier.support_token not in body
         assert "no-store" in response["Cache-Control"]
-        assert response["Referrer-Policy"] == "no-referrer"
+        assert response["Referrer-Policy"] == "same-origin"
     from apps.orders.admin import OrderAdmin
 
     with patch.object(

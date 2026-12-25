@@ -638,7 +638,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .cart-summary__total{display:flex;justify-content:flex-end;margin:4px 0 24px}.cart-summary__total .price{align-items:baseline;gap:8px}.cart-summary__total .price__num{font-size:32px;font-variant-numeric:proportional-nums}.cart-summary__total.cart-money--long .price__num{font-size:26px}.cart-summary__total .price__cur{font-size:14px}
 .cart-summary .btn{width:100%;justify-content:center;gap:8px;font-size:15px;min-height:48px}.cart-summary .btn[disabled]{color:var(--v-text)}.cart-summary .v-icon{flex:none;width:16px;height:16px;margin-top:3px}
 .cart-summary__help{border-top:1px solid var(--v-line);padding-top:16px;margin-top:24px;font-size:13px;line-height:1.9;color:var(--v-text)}.cart-summary__help p,.cart-summary__support{display:flex;align-items:flex-start;gap:8px;margin:0}.cart-summary__support{align-items:center;min-height:44px;margin-top:4px}.cart-summary__support-name{color:var(--v-accent)}.cart-summary__support:hover .cart-summary__support-name{text-decoration:underline}
-.cart-empty{max-width:32rem;text-align:start;padding-block:24px}.cart-empty__icon{display:inline-grid;place-items:center;width:56px;height:56px;background:var(--v-soft);border-radius:var(--radius-lg);color:var(--v-text);margin-bottom:16px}.cart-empty__icon svg{width:36px;height:36px}.cart-empty h2{font:600 21px/1.9 var(--font-head);margin:0}.cart-empty p{font-size:15px;color:var(--v-text);margin:8px 0 0;line-height:1.85}.cart-empty .btn{gap:8px;font-size:14px;margin-top:24px;min-height:48px}.cart-empty .v-icon{width:20px;height:20px}.cart-empty .cart-empty__signin{font-size:14px;margin-top:24px}.cart-empty__signin a{color:var(--v-accent)}
+.cart-empty{max-width:32rem;text-align:start;padding-block:24px}.cart-empty__icon{display:inline-grid;place-items:center;width:56px;height:56px;background:var(--v-soft);border-radius:var(--radius-lg);color:var(--v-text);margin-bottom:16px}.cart-empty__icon svg{width:36px;height:36px}.cart-empty h2{font:600 21px/1.9 var(--font-head);margin:0}.cart-empty p{font-size:15px;color:var(--v-text);margin:8px 0 0;line-height:1.85}.cart-empty .btn{gap:8px;font-size:14px;margin-top:24px;min-height:48px}.cart-empty .v-icon{width:20px;height:20px}.cart-empty .cart-empty__signin{font-size:14px;margin-top:24px}.cart-empty__signin a{color:var(--v-accent);text-decoration:underline}
 .cart-notice{margin-block-end:24px}.v-messages{padding-block-start:16px}.cart-line__warning{margin-block-start:8px}
 .cart-line__restock{display:inline-flex;align-items:center;padding-block:8px;font-size:13px;line-height:1.9;color:var(--v-accent);min-height:44px}.cart-line__restock:hover{text-decoration:underline}
 .cart-line__error{grid-column:1/-1}.cart-summary__blocked{margin:0 0 20px}.cart-page[aria-busy=true] button{cursor:progress}
@@ -824,8 +824,9 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
   .cart-summary .cart-cta--bar .btn{flex:none;width:auto;min-height:48px;margin:0;padding-inline:16px;white-space:nowrap}
   :root:has(.cart-cta--bar){scroll-padding-block-end:calc(65px + env(safe-area-inset-bottom))}
   :root:has(.cart-cta--bar) body{padding-block-end:calc(65px + env(safe-area-inset-bottom))}
-  /* While a field is being typed in, the keyboard needs the room. */
-  :root:has(.checkout-page :is(input,textarea):focus) .cart-cta--bar{display:none}
+  /* Where the keyboard shortens the window it needs the room, so the bar stands in the page. Not
+     while a field has focus: pressing the button takes that away, and it would move before the press lands. */
+  @media(max-height:500px){.checkout-page .cart-cta--bar{position:static;padding-inline:0}}
   /* Three facts per product were three lines per product. */
   .checkout-box:has(>.checkout-item)>h2{padding:16px 16px 12px}
   .checkout-item{padding:12px 16px 14px}
@@ -848,7 +849,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .checkout-login__body{margin-inline:0}
 
 /* States: the alert takes focus for screen readers, and that must not paint a blue box over its tone's bar. */
-[data-checkout-error]:focus{outline:none}
+[data-checkout-error]:focus,.checkout-page>[role="status"]:focus{outline:none}
 .cart-notice{max-inline-size:40rem}
 .cart-layout:not(:has(>.cart-summary)){grid-template-columns:minmax(0,1fr)}
 .cart-layout:not(:has(>.cart-summary))>.checkout-fields,.checkout-page>.checkout-box{max-inline-size:40rem}
@@ -856,6 +857,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 
 /* Account: the save button had no room under it, and four menu items wrapped on a phone. */
 .acct__form--spaced{margin-block-end:32px}
+[data-lost]{margin-block-start:12px}
 .acct-order{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:20px 24px}
 .acct-order__title{margin:0 0 8px;font:600 16px/1.6 var(--font-head)}
 .acct-order__details{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0;font-size:14px}
@@ -1094,6 +1096,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .pdp__facts .fact::after{display:none} @media(max-width:509px){.pdp__facts .fact:nth-child(odd):last-child{grid-column:1/-1}}
 .pdp__facts .fact__k{font-size:13px}
 .pdp__facts .fact__v{font-size:16px;font-weight:700;line-height:1.6}
+.pdp__facts .fact__note{margin:0;font-size:13px;color:var(--v-text)}
 .pdp__main{min-inline-size:0}
 /* The page index rides under the header for the whole main column. Each entry carries its section's marker colour, and the one on screen wears that section's wash. storefront.js sets --pdp-index-top to the header's height, or 0 while the phone header is away; 58px is the bar's own height. */
 .pdp__index{position:sticky;inset-block-start:var(--pdp-index-top,var(--hdr-h));z-index:20;margin-block-start:20px;padding:6px;border:1px solid var(--v-line);border-radius:16px;background:#fff;transition:inset-block-start 200ms ease,box-shadow 200ms ease}

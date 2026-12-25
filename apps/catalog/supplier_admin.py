@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import (
     Http404,
@@ -32,6 +33,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import supplier_feed, supplier_watch
 from apps.catalog.models import (
+    Plan,
     PlanSupplierLink,
     PlanWatchState,
     Product,
@@ -42,6 +44,7 @@ from apps.catalog.models import (
 )
 from apps.core import formatting, workers
 from apps.core.admin_return import place_name
+from apps.core.form_snapshot import CHANGED
 from apps.core.panel_files import PanelFileInput
 from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
 
@@ -510,15 +513,16 @@ def _supplier_wait_info(
 ) -> tuple[int | None, str, Any | None]:
     if active_job is not None:
         return None, "active_job", None
-    if snapshot.retry_after_until and snapshot.retry_after_until > now:
-        wait = max(1, int((snapshot.retry_after_until - now).total_seconds()))
-        return wait, "rate_limited", snapshot.retry_after_until
+    waits_until = supplier_feed.owner_waits_until(snapshot)
+    if waits_until and waits_until > now:
+        wait = max(1, int((waits_until - now).total_seconds()))
+        return wait, "rate_limited", waits_until
     if snapshot.refresh_token and snapshot.refresh_expires_at and snapshot.refresh_expires_at > now:
         wait = max(1, int((snapshot.refresh_expires_at - now).total_seconds()))
         return wait, "refresh_in_progress", snapshot.refresh_expires_at
     if snapshot.last_attempted_at is not None:
         elapsed = (now - snapshot.last_attempted_at).total_seconds()
-        if elapsed < supplier_feed.COOLDOWN_SECONDS:
+        if 0 <= elapsed < supplier_feed.COOLDOWN_SECONDS:
             wait = max(1, int(supplier_feed.COOLDOWN_SECONDS - elapsed + 0.999))
             return (
                 wait,
@@ -911,20 +915,32 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     return _private(render(request, "admin/catalog/supplier_directory.html", context))
 
 
+@transaction.atomic
 def _save_typed_rates(request: HttpRequest) -> bool:
     """Save the rates of the shared box. What is refused opens the box again on the page that
-    comes next, whichever of its pages that is, with the reason under its field."""
+    comes next, whichever of its pages that is, with the reason under its field.
+
+    The box posts every rate, also one that another page has changed since it was opened: left
+    alone it keeps the newer rate, and typed over it is asked about (apps/core/form_snapshot.py).
+    """
     from apps.catalog import supplier_offers_admin
 
+    supplier_feed._get_or_create_locked_settings()
+    row = supplier_feed.reconcile_legacy_rate_if_needed()
+    saved = supplier_offers_admin.saved_rates(row)
     fields = {"usdt_rate", *supplier_offers_admin.other_rate_fields()}
-    typed = {name: str(value)[:40] for name, value in request.POST.items() if name in fields}
+    typed = {
+        name: saved.get(name, "") if value == request.POST.get(f"{name}_shown") else str(value)[:40]
+        for name, value in request.POST.items()
+        if name in fields
+    }
     if "usdt_rate" not in typed:
         messages.error(request, _("نرخ تتر ذخیره نشد. دوباره امتحان کنید."))
         return False
     errors: dict[str, str] = {}
     to_confirm: dict[str, str] = {}
-    rate = rate_before = supplier_feed.get_shared_usdt_rate()
-    others = supplier_feed.currency_rates()
+    rate = rate_before = supplier_watch.usdt_rate_of(row)
+    others = supplier_feed.currency_rates(row)
     for name, value in typed.items():
         before: Decimal | int | None
         new: Decimal | int | None
@@ -941,6 +957,11 @@ def _save_typed_rates(request: HttpRequest) -> bool:
         except ValidationError as exc:
             errors[name] = " ".join(exc.messages)
             continue
+        is_saved = saved.get(name, "")
+        if new != before and request.POST.get(f"{name}_shown", is_saved) != is_saved:
+            now = old if before is not None else gettext("خالی")
+            errors[name] = str(CHANGED) % {"value": now}
+            continue
         is_far = (
             new is not None
             and before is not None
@@ -956,7 +977,8 @@ def _save_typed_rates(request: HttpRequest) -> bool:
             ) % {"old": old}
     if errors:
         request.session[supplier_offers_admin.REFUSED_RATE] = {
-            "typed": typed,
+            # Not what nobody touched: it may change before the box is opened again.
+            "typed": {name: text for name, text in typed.items() if text != saved.get(name, "")},
             "errors": errors,
             "confirm": to_confirm,
         }
@@ -994,9 +1016,11 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
                 gettext("مشاهده‌ی پلن‌های متوقف"),
             ),
         )
-    if started := stopped_before - stopped_now:
+    # One whose supplier has none left stays closed after the loss.
+    ended = Plan.objects.filter(pk__in=stopped_before - stopped_now)
+    if started := ended.exclude(supplier_stock=0).count():
         text = gettext("با این نرخ، فروش %(count)s پلن دوباره شروع شد.")
-        messages.success(request, text % {"count": formatting.to_panel_digits(len(started))})
+        messages.success(request, text % {"count": formatting.to_panel_digits(started)})
 
 
 def _say_the_new_rate(
@@ -1569,8 +1593,9 @@ def supplier_catalog_view(
     active_job = None
     if snapshot is not None:
         active_job = _active_jobs_by_supplier().get(snapshot.pk)
-        if snapshot.retry_after_until and snapshot.retry_after_until > now:
-            wait_seconds = max(1, int((snapshot.retry_after_until - now).total_seconds()))
+        waits_until = supplier_feed.owner_waits_until(snapshot)
+        if waits_until and waits_until > now:
+            wait_seconds = max(1, int((waits_until - now).total_seconds()))
             wait_reason = "rate_limited"
         elif (
             snapshot.refresh_token
@@ -1581,7 +1606,7 @@ def supplier_catalog_view(
             wait_reason = "refresh_in_progress"
         elif snapshot.last_attempted_at is not None:
             elapsed = (now - snapshot.last_attempted_at).total_seconds()
-            if elapsed < supplier_feed.COOLDOWN_SECONDS:
+            if 0 <= elapsed < supplier_feed.COOLDOWN_SECONDS:
                 wait_seconds = max(1, int(supplier_feed.COOLDOWN_SECONDS - elapsed + 0.999))
                 wait_reason = "cooldown"
 

@@ -126,6 +126,11 @@ class PanelSite(UnfoldAdminSite):
     # The first page has one name, in the menu and at the top of the page.
     index_title = _("خانه")
 
+    def get_urls(self) -> list[Any]:
+        # No page here links to Django's shortcut to a record's public address: products and
+        # texts have links and previews of their own.
+        return [url for url in super().get_urls() if getattr(url, "name", "") != "view_on_site"]
+
     def each_context(self, request: HttpRequest) -> dict[str, Any]:
         from apps.core import email_log, quota_notices, sms_log, workers
 

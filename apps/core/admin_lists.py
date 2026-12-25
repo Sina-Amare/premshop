@@ -14,7 +14,9 @@ from django.contrib import admin
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.options import IncorrectLookupParameters
 from django.contrib.admin.views.main import ORDER_VAR
+from django.core.exceptions import FieldDoesNotExist
 from django.db.models import Model
+from django.db.models.constants import LOOKUP_SEP
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext
@@ -32,6 +34,18 @@ class PanelChangeList(ChangeList):
     def __init__(self, request: HttpRequest, *args: Any, **kwargs: Any) -> None:
         super().__init__(request, *args, **kwargs)
         self.may_change: bool = self.model_admin.has_change_permission(request)
+
+    def get_filters(self, request: HttpRequest) -> Any:
+        """What the filters above the list have not taken from the address must ask about a
+        field of the record, not about a number the list works out for its rows."""
+        filters = super().get_filters(request)
+        try:
+            for lookup in filters[2]:
+                if (name := lookup.split(LOOKUP_SEP, 1)[0]) != "pk":
+                    self.opts.get_field(name)
+        except FieldDoesNotExist as error:
+            raise IncorrectLookupParameters(error) from error
+        return filters
 
     def get_results(self, request: HttpRequest) -> None:
         """A bookmark, or a page whose last rows were just published, names a page that is

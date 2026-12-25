@@ -1,18 +1,6 @@
 # Order lifecycle
 
-How each `OrderItem` moves from placement to delivery, claim resolution or refund, and how concurrent requests stay consistent. Status lives on `OrderItem`, never on `Order`; an order's headline state is derived from its items via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
-
-- [Rules and concurrency](#rules-and-concurrency)
-- [Statuses](#statuses)
-- [Transitions](#transitions) and [every ordered pair](#every-ordered-pair)
-- [Placement, unpaid cancellation and expiry](#placement-unpaid-cancellation-and-expiry)
-- [Payment and delivery clocks](#payment-and-delivery-clocks)
-- [Input requests, timeout ladder and holiday](#input-requests-timeout-ladder-and-holiday)
-- [Operator queue](#operator-queue)
-- [Delivery, warranty claims and retention](#delivery-warranty-claims-and-retention)
-- [Paid cancellation, refunds and reconciliation](#paid-cancellation-refunds-and-reconciliation)
-- [Support ownership matching](#support-ownership-matching)
-- [History, notifications and customer delivery access](#history-notifications-and-customer-delivery-access)
+How each `OrderItem` moves from placement to delivery, claim resolution or refund. Status lives on `OrderItem`, never on `Order`; an order's headline state is derived via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
 
 ## Rules and concurrency
 
@@ -30,7 +18,7 @@ How each `OrderItem` moves from placement to delivery, claim resolution or refun
 | `AWAITING_INPUT` | Waiting for required customer activation details; delivery clock unstarted or paused. |
 | `DELIVERED` | Current credential set delivered (`delivered_at` required). |
 | `REPLACEMENT_REQUESTED` | Open buyer or operator warranty claim after delivery. |
-| `CANCELLED` | Ended without active delivery. Terminal unless its refund transfer is recorded (`A12`) or its order, cancelled unpaid by the sweep, is paid late (`A13`). |
+| `CANCELLED` | Ended without active delivery. Terminal unless its refund transfer is recorded (`A12`) or its order is paid after the sweep or its customer cancelled it (`A13`). |
 | `REFUNDED` | Refund transfer recorded (`Refund.status = executed`). Terminal. |
 
 ## Transitions
@@ -49,7 +37,7 @@ stateDiagram-v2
     REPLACEMENT_REQUESTED --> DELIVERED: A10a replaced or A10b rejected
     REPLACEMENT_REQUESTED --> CANCELLED: A11 warranty refund
     CANCELLED --> REFUNDED: A12 refund executed
-    CANCELLED --> QUEUED: A13 paid after the deadline
+    CANCELLED --> QUEUED: A13 paid after all
     REFUNDED --> [*]
 ```
 
@@ -67,7 +55,7 @@ stateDiagram-v2
 | A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
 | A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim | operator |
 | A12 | `CANCELLED` → `REFUNDED` | Completed manual bank transfer recorded against owed `Refund` | operator |
-| A13 | `CANCELLED` → `QUEUED` | Exact manual payment recorded after the expiry sweep | operator |
+| A13 | `CANCELLED` → `QUEUED` | Exact manual payment recorded after the sweep or the customer's cancel | operator |
 
 ### Every ordered pair
 
@@ -90,13 +78,13 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 `payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it refuses new orders while a holiday is open (after honouring exact `checkout_id` + `submission_digest` replays), expires overdue unpaid orders of that buyer, refuses a second live unpaid order, re-prices plans via `effective_price`, validates any `renews` delivered item ownership/eligibility, claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
 
-`cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (where `stock_debited` is true and stock tracking remains enabled) and mark `DiscountRedemption.released_at` without touching paid items. A payment recorded after the sweep (`A13`) takes back the stock still left and the code's use, even past its limit.
+`cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release finite stock (where `stock_debited` is true and stock tracking remains enabled) and mark `DiscountRedemption.released_at` without touching paid items. A payment recorded afterwards (`A13`) takes back the stock still left and the code's use, even past its limit.
 
 ## Payment and delivery clocks
 
-`record_manual_payment` verifies an exact whole-toman amount and `bank_ref` under buyer and order locks (`payment_one_verified_per_order` backs it in SQL) and calls `confirm_payment` (`A2`), setting `paid_at` and moving items to `QUEUED`. `can_pay_order` accepts an order past its deadline but blocks one the customer or operator cancelled, missing non-Telegram input or conflicting open payment attempts.
+`record_manual_payment` verifies an exact whole-toman amount and `bank_ref` under buyer and order locks (`payment_one_verified_per_order` backs it in SQL) and calls `confirm_payment` (`A2`), setting `paid_at` and moving items to `QUEUED`. `can_pay_order` accepts an order expired or cancelled by its customer but blocks one the operator cancelled, missing non-Telegram input or conflicting open payment attempts.
 
-`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Elapsed purchased `delivery_hours` snap forward when landing outside Tehran's daily **10:00–22:00** support window, capped at **start + 48 hours** even outside support hours ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline by 1–72 hours with a required note.
+`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Elapsed purchased `delivery_hours` snap forward when landing outside Tehran's daily **10:00–22:00** support window, capped at **start + 48 hours** even outside support hours ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline (from now once late) by 1–72 hours with a required note.
 
 ## Input requests, timeout ladder and holiday
 
@@ -110,15 +98,11 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 
 **Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts while keeping carts intact, blocks `delay_supply`, and still permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
 
-## Operator queue
-
-The order list tabs across queued work (sorted by earliest running deadline, overdue first, then paused), unpaid (by payment expiry), waiting-for-details (by oldest request), claims (by oldest delivery), renewals (paid items with `renews` awaiting delivery), owed refunds (oldest first, permission-gated) and all orders. Searching order number or email switches to all-orders.
-
 ## Delivery, warranty claims and retention
 
 `deliver_item` (`A5`) validates active staff permissions and `expected_event_id`, stores a `Delivery` with up to six encrypted `DeliveryField` lines, optional encrypted `note`, `expires_at` (required for full-period warranties, freezing `warranty_ends_on` and `first_expires_on`) and `actual_cost`. Double-submits from the same page warn that the typed values were not saved.
 
-**Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a claim the customer reported with no time window: `details_failed`, `subscription_mismatch` or `stopped_early` on a dated item, only `details_failed` on an undated one, and never `other`, since the operator's note says what is wrong. `replace_delivery` (`A10a`) appends a new `Delivery` generation and adds extra supply cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) records a note and returns to `DELIVERED`.
+**Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a reported claim with no time window: `details_failed`, `stopped_early` on a dated or covered item, `subscription_mismatch` on a dated one, and never `other`, since the operator's note says what is wrong. `replace_delivery` (`A10a`) appends a new `Delivery` generation and adds extra supply cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) records a note and returns to `DELIVERED`.
 
 **Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 days after each replacement, 30 days after undelivered cancellation, and never while a claim is open).
 

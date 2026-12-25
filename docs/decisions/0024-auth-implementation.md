@@ -65,3 +65,5 @@ The shop's day of SMS begins at its first send; the operator hears at the 100th,
 ```sh
 python manage.py shell -c "from apps.core import ratelimit; ratelimit.reset(ratelimit.SMS_DAILY_BUDGET, 'shop')"
 ```
+
+**Amendment — 2026-12-24: per browser, and uncertain sends.** A code, its five guesses and the ten tries in 15 minutes now belong to a number in the browser that asked, not to the number alone, and a code whose SMS got no clear answer is stored too ([ADR-0031](0031-sign-in-by-phone.md), amended the same day).

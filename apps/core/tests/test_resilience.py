@@ -10,11 +10,16 @@ traceback listing the settings, the database URL and the whole environment.
 from __future__ import annotations
 
 import re
+import socket
+import time
 from unittest import mock
 
 import pytest
+from django.core.cache.backends.redis import RedisCache
+from django.db import OperationalError, close_old_connections, connection
 from django.urls import reverse
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 pytestmark = pytest.mark.django_db
 
@@ -57,6 +62,60 @@ def test_the_outage_page_offers_a_way_back(client):
         body = client.post(reverse("login-code"), {"phone": "09125550011"}).content.decode()
 
     assert reverse("login-code") in body, "a dead end is not an error page"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_first_visitor_after_the_database_restarts_gets_a_page(client):
+    """A web process keeps its connection for a minute, and a restart ends it unseen."""
+    connection.ensure_connection()
+    kept = connection.connection.info.backend_pid
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [kept])
+    finally:
+        other.close()
+
+    # Django does this as each request starts; its test client leaves it out.
+    close_old_connections()
+    assert client.get(reverse("home")).status_code == 200
+
+
+@pytest.fixture
+def silent_port():
+    """A server that takes the connection and never says a word, as a frozen one does."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        yield server.getsockname()[1]
+
+
+def test_a_cache_that_never_answers_is_given_up_in_seconds(reload_base, silent_port):
+    """Each request waited until gunicorn killed its process, and a few closed the shop."""
+    params = reload_base().CACHES["default"]
+    cache = RedisCache(f"redis://127.0.0.1:{silent_port}", {"OPTIONS": params.get("OPTIONS", {})})
+    assert params["OPTIONS"]["socket_connect_timeout"] <= 3
+    began = time.monotonic()
+    with pytest.raises(RedisTimeoutError):
+        cache.get("anything")
+    assert time.monotonic() - began < 5
+
+
+def test_the_queues_keep_their_long_wait_on_redis(reload_base):
+    base = reload_base()
+    for queue in (base.HUEY, base.SUPPLIER_HUEY):
+        assert queue["connection"] == {"url": base.REDIS_URL}
+
+
+def test_a_database_that_never_answers_is_given_up_in_seconds(reload_base, silent_port):
+    options = reload_base().DATABASES["default"]["OPTIONS"]
+    assert "word_similarity_threshold" in options["options"]
+    assert "jit=off" in options["options"]
+    assert options["connect_timeout"] <= 5
+    frozen = connection.copy()
+    frozen.settings_dict.update(HOST="127.0.0.1", PORT=str(silent_port), OPTIONS=options)
+    began = time.monotonic()
+    with pytest.raises(OperationalError):
+        frozen.ensure_connection()
+    assert time.monotonic() - began < 8
 
 
 # --- Compression safety ------------------------------------------------------

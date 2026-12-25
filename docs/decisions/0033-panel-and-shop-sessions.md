@@ -17,3 +17,5 @@
 **Consequences.** A cookie path is not a security boundary inside one origin. A script running on a shop page could fetch the panel's pages: the browser would send the panel's cookie with the request, and the script could read the answer. The panel therefore moves to its own subdomain at deployment, so that the browser's same-origin rule separates the two sides. The CSRF cookie stays shared, and a sign-in on either side rotates it, as before. An operator who wants to buy something as a customer uses a second account without staff access. In tests, `force_login` of a staff account signs in at the panel only (`apps/conftest.py`).
 
 **Revisit when** the panel moves to its own subdomain. Its cookie then becomes host-only, and the routing check stays as a second line.
+
+**Amendment — 2026-12-24.** The CSRF cookie is split the same way, as `panel_csrftoken` (`CsrfCookiePerSide`). A sign-in rotates it, and with one cookie for both, a sign-in on the shop refused every form open in the panel. The panel's language switch moved to the panel's own address, so that it carries the panel's token.

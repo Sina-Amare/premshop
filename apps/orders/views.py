@@ -1,5 +1,5 @@
 import re
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from django.conf import settings
@@ -16,6 +16,7 @@ from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
+from redis.exceptions import RedisError
 
 from apps.accounts.models import User
 from apps.cart.services import renewable
@@ -46,6 +47,7 @@ from apps.orders.services import (
     available_claim_reasons,
     can_submit_customer_input,
     cancel_unpaid_order,
+    details_deadline,
     input_last_day,
     open_customer_claim,
     replace_support_token,
@@ -62,6 +64,7 @@ DELIVERY_NOTICE = "order-delivery"
 DELIVERY_SENT = {
     "email": "کد را به ایمیل {target} فرستادیم.",
     "sms": "کد را به شماره‌ی {target} پیامک کردیم.",
+    "late": "ممکن است پیامک کد کمی دیر به شماره‌ی {target} برسد. اگر تا دو دقیقه نرسید، دوباره کد بگیرید.",
 }
 
 
@@ -262,7 +265,7 @@ def _input_refusal(
     input_requests: list[dict[str, Any]], input_error: tuple[int, str] | None
 ) -> str:
     """Say a refused answer beside its own field; once no field takes it any more, the page
-    says it. What the buyer typed is never put back: it may be a credential."""
+    says it."""
     if input_error is None:
         return ""
     item_id, message = input_error
@@ -271,6 +274,12 @@ def _input_refusal(
             row["error"] = message
             return ""
     return message
+
+
+def _kept_until(item: OrderItem, latest_set_at: datetime | None = None) -> date | None:
+    """The last whole day the buyer finds the delivered details here, while one is certain."""
+    due = details_deadline(item, latest_set_at)
+    return due - timedelta(days=1) if due and due > timezone.localdate() else None
 
 
 def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
@@ -300,6 +309,7 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
     ]
     for row in rows:
         item, delivery = row["item"], row["delivery"]
+        row["kept_until"] = _kept_until(item, delivery.created_at) if delivery else None
         available = available_claim_reasons(
             item, current_delivery_at=delivery.created_at if delivery else None
         )
@@ -330,16 +340,18 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
         row["claim_pill"] = order_status.claim_pill(outcome) if outcome else None
     email, _ = proof.email_for(order) if rows else ("", 0)
     phone = proof.phone_for(order) if rows else ""
+    try:
+        confirmed = bool(rows) and proof.is_confirmed(
+            order=order, session_key=request.session.session_key or ""
+        )
+    except RedisError:  # only the proof lives there, so the page opens with the content shut
+        confirmed = False
     return {
         "delivery_rows": rows,
         "delivery_ready": any(row["available"] and row["delivery"] for row in rows),
         "delivery_email": _masked_email(email),
         "delivery_phone": mask_phone(phone),
-        "delivery_confirmed": (
-            proof.is_confirmed(order=order, session_key=request.session.session_key or "")
-            if rows
-            else False
-        ),
+        "delivery_confirmed": confirmed,
     }
 
 
@@ -361,10 +373,15 @@ def delivery_code(
     try:
         if confirm:
             if not proof.confirm_code(**arguments, code=request.POST.get("code", "")):
-                raise ValidationError("کد اشتباه است یا اعتبارش تمام شده است.")
+                raise ValidationError(
+                    "کد اشتباه است یا اعتبارش تمام شده است. "
+                    "اگر آن را در مرورگر دیگری گرفته‌اید، اینجا کد جدید بگیرید."
+                )
         else:
             channel = "sms" if request.POST.get("channel") == "sms" else "email"
-            proof.request_code(**arguments, ip=ratelimit.client_ip(request), channel=channel)
+            answered = proof.request_code(
+                **arguments, ip=ratelimit.client_ip(request), channel=channel
+            )
             order = summary["order"]
             target = (
                 mask_phone(proof.phone_for(order))
@@ -372,10 +389,11 @@ def delivery_code(
                 else _masked_email(proof.email_for(order)[0])
             )
             # Isolated left to right, or the bullets flip the halves inside Persian text.
-            sent = DELIVERY_SENT[channel].format(
+            sent = DELIVERY_SENT[channel if answered else "late"].format(
                 target=f"\N{LEFT-TO-RIGHT ISOLATE}{target}\N{POP DIRECTIONAL ISOLATE}"
             )
-            messages.success(request, sent, DELIVERY_NOTICE)
+            say = messages.success if answered else messages.info
+            say(request, sent, DELIVERY_NOTICE)
     except ValidationError as invalid:
         if wants_json:
             return JsonResponse({"ok": False, "error": " ".join(invalid.messages)}, status=400)
@@ -423,12 +441,12 @@ def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> Ht
             "order": summary["order"],
             "item": item,
             "content": content,
+            "kept_until": _kept_until(item) if content else None,
             "state": state,
             "section": "orders",
         },
     )
     response["Content-Encoding"] = "identity"
-    response["Referrer-Policy"] = "no-referrer"
     return response
 
 

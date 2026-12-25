@@ -74,8 +74,9 @@ def test_customer_claim_states(browser, live_server, buyer, plan, operator, widt
             if state in ("rejected", "replaced"):
                 expect(box.locator(f'[data-state="claim_{state}"]')).to_be_visible()
             if state == "no_end":
-                assert box.locator('input[name="reason"]').count() == 2
+                assert box.locator('input[name="reason"]').count() == 3
                 expect(box.locator(f'input[value="{A}"]')).to_be_visible()
+                expect(box.locator(f'input[value="{C}"]')).to_be_visible()
             elif state == "warranty":
                 assert box.locator('input[name="reason"]').count() == 2
                 expect(box.locator(f'input[value="{C}"]')).to_be_visible()

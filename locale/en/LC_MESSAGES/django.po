@@ -413,6 +413,15 @@ msgstr "Entries: %(total)s"
 msgid "فرم ذخیره نشد. موارد مشخص‌شده را اصلاح کنید."
 msgstr "Not saved. Correct the errors below."
 
+msgid "فایل‌های انتخاب‌شده هم ذخیره نشد. دوباره انتخابشان کنید."
+msgstr "The files you chose were not saved either. Choose them again."
+
+msgid "فایل را دوباره انتخاب کنید."
+msgstr "Choose the file again."
+
+msgid "این بخش تصویری ندارد. تصویر را انتخاب کنید یا این متن را پاک کنید."
+msgstr "This section has no picture. Choose one, or clear this text."
+
 msgid "تاریخ عضویت"
 msgstr "Joined"
 
@@ -1648,6 +1657,24 @@ msgstr "The extra supply cost is not valid."
 msgid "چند ساعت دیرتر (۱ تا ۷۲)"
 msgstr "Hours later (1 to 72)"
 
+msgid "طبق مدت این پلن، اشتراک باید تا %(usual)s باشد، ولی شما %(typed)s را نوشته‌اید."
+msgstr "By this plan's length the subscription should end on %(usual)s, but you typed %(typed)s."
+
+msgid "طبق مدت این پلن، اشتراک باید تا %(usual)s باشد، ولی شما پایان اشتراک را خالی گذاشته‌اید."
+msgstr "By this plan's length the subscription should end on %(usual)s, but you left the end date empty."
+
+msgid "بعد از ثبت تحویل، نمی‌توانید این تاریخ را اصلاح کنید."
+msgstr "You cannot correct this date once the delivery is recorded."
+
+msgid "تاریخ حذف اطلاعات تحویل آن سفارش"
+msgstr "That order's delivery details are deleted on"
+
+msgid "اطلاعات ورود را کامل اینجا بنویسید، حتی اگر همان اکانت قبلی است."
+msgstr "Write the full sign-in details here, even if the account is the same as before."
+
+msgid "چند ساعت از حالا (۱ تا ۷۲)"
+msgstr "Hours from now (1 to 72)"
+
 msgid "گارانتی این محصول تا پایان اشتراک است، پس تاریخ پایان اشتراک را وارد کنید."
 msgstr "This item's warranty runs to the end of the period; enter the subscription's last day."
 
@@ -2279,6 +2306,9 @@ msgstr "First make sure the money has reached the bank account. A receipt screen
 
 msgid "این سفارش به‌موقع پرداخت نشد و لغو شد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید."
 msgstr "This order was cancelled when its payment deadline passed. Recording the payment opens it again, and you then have to deliver it."
+
+msgid "مشتری این سفارش را پیش از ثبت پرداخت لغو کرد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید."
+msgstr "The customer cancelled this order before a payment was recorded. Recording the payment opens it again, and you then have to deliver it."
 
 msgid "این مشتری بعداً سفارش %(newer)s را هم ثبت کرده است. پیش از ثبت، مطمئن شوید پول برای سفارش %(this)s است."
 msgstr "This customer also placed order %(newer)s later. Before you record the payment, make sure the money is for order %(this)s."
@@ -6527,8 +6557,8 @@ msgstr "Has its own explanation"
 msgid "موجودی تمام شده است"
 msgstr "Out of stock"
 
-msgid "پیش‌نویس: فقط در پنل دیده می‌شود. منتشرشده: مشتری آن را در سایت می‌بیند. ناموجود: در فهرست‌ها نیست و مشتری نمی‌تواند بخرد، ولی لینک صفحه‌اش باز می‌شود."
-msgstr "A draft appears only in the panel. A published product is on the site and in the lists. An unavailable one leaves the lists: its page stays open, but it cannot be bought."
+msgid "پیش‌نویس: فقط در پنل دیده می‌شود. منتشرشده: مشتری آن را در سایت می‌بیند. ناموجود: در فهرست‌ها نیست و مشتری نمی‌تواند بخرد، ولی اگر صفحه‌اش کامل باشد، لینکش باز می‌شود."
+msgstr "A draft appears only in the panel. A published product is on the site and in the lists. An unavailable one leaves the lists and cannot be bought, but its page stays open if it is complete."
 
 msgid "روی کارت محصول، زیر نام آن دیده می‌شود."
 msgstr "Shown on the product card, below its name."
@@ -7078,6 +7108,9 @@ msgstr "The product “%(name)s” is now on the site."
 
 msgid "محصول «%(name)s» از فروشگاه برداشته شد."
 msgstr "The product “%(name)s” was taken off the shop."
+
+msgid "محصول «%(name)s» ناموجود شد، ولی مشتری صفحه‌اش را نمی‌بیند. برای باز شدن صفحه، موارد زیر را کامل کنید."
+msgstr "The product “%(name)s” is now unavailable, but customers cannot see its page. To open the page, complete the items below."
 
 msgid "محصول «%(name)s» ناموجود شد. مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد."
 msgstr "The product “%(name)s” is now unavailable. Its page stays open, but it cannot be bought."
@@ -8179,8 +8212,11 @@ msgstr "Type an order number, a customer's mobile number, a product's name or th
 msgid "جستجو در پنل"
 msgstr "Search the panel"
 
-msgid "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود و باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، دیگر نمی‌تواند وارد شود."
-msgstr "If the number changes, the customer is signed out everywhere and has to sign in with the new number. Without a number, signing in is not possible."
+msgid "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود، اتصال تلگرامش قطع می‌شود و باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، دیگر نمی‌تواند وارد شود."
+msgstr "If the number changes, the customer is signed out everywhere, their Telegram is disconnected and they have to sign in with the new number. Without a number, signing in is not possible."
+
+msgid "این کاربر با شماره‌ی موبایل وارد پنل می‌شود. شماره‌اش را وارد کنید."
+msgstr "This user enters the panel with their mobile number. Enter their number."
 
 msgid "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور و دسترسی هر بخش روی سرور تنظیم می‌شود."
 msgstr "This switch is not enough on its own. The password and the access to each section are set on the server."
@@ -8203,8 +8239,8 @@ msgstr "Deleting does not stop them from signing in again. To stop that, turn �
 msgid "از این حساب سفارش ثبت شده، برای همین حذف نمی‌شود."
 msgstr "This account has orders, and orders have to stay in the sales history."
 
-msgid "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروش ثبت است، برای همین حذف نمی‌شود."
-msgstr "What this account did is part of the sales history and has to stay."
+msgid "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروشگاه ثبت است، برای همین حذف نمی‌شود."
+msgstr "What this account did is part of the shop's history and has to stay."
 
 msgid "حساب همین حالا غیرفعال است و کاربر نمی‌تواند وارد شود."
 msgstr "The account is already inactive, so the user cannot sign in."
@@ -8212,8 +8248,8 @@ msgstr "The account is already inactive, so the user cannot sign in."
 msgid "سبد خرید این حساب هم حذف می‌شود."
 msgstr "The cart of this account is deleted too."
 
-msgid "کارهایی که با این حساب‌ها انجام شده در تاریخچه‌ی فروش ثبت است، برای همین حذف نمی‌شوند. اگر نمی‌خواهید وارد شوند، «فعال» را در صفحه‌ی هر کاربر خاموش کنید."
-msgstr "What these accounts did is part of the sales history and has to stay. Instead of deleting, turn “Active” off on each user's page, so they can no longer sign in."
+msgid "کارهایی که با این حساب‌ها انجام شده در تاریخچه‌ی فروشگاه ثبت است، برای همین حذف نمی‌شوند. اگر نمی‌خواهید وارد شوند، «فعال» را در صفحه‌ی هر کاربر خاموش کنید."
+msgstr "What these accounts did is part of the shop's history and has to stay. Instead of deleting, turn “Active” off on each user's page, so they can no longer sign in."
 
 msgid "%(total)s سفارش"
 msgstr "orders: %(total)s"
@@ -8241,6 +8277,12 @@ msgstr "Telegram did not answer."
 
 msgid "تلگرام پیام را نپذیرفت."
 msgstr "Telegram did not accept the message."
+
+msgid "شاید بعضی پیام‌های سفارش به مشتری نرسیده باشد"
+msgstr "Some order messages may not have reached the customer"
+
+msgid "پاسخ سرویس ارسال به ما نرسید و معلوم نیست پیام رسیده باشد."
+msgstr "The sending service's answer never came, so the message may or may not have arrived."
 
 msgid "سرویس ایمیل این نشانی را نپذیرفت."
 msgstr "The mail service did not accept this address."
@@ -8280,6 +8322,9 @@ msgstr "Quota running low"
 
 msgid "بیشتر سهمیه‌ی ایمیل مصرف شده است."
 msgstr "Most of the email quota is used up."
+
+msgid "سفارش‌های پرداخت‌نشده نصف سهمیه‌ی ایمیل را مصرف کرده‌اند. ایمیل ثبت و لغو آن‌ها در صف می‌ماند تا سهمیه آزاد شود و بقیه‌ی ایمیل‌ها فرستاده می‌شود."
+msgstr "Unpaid orders have used half of the email quota. Emails about placing and cancelling them wait in the queue until it frees up. All other email still goes out."
 
 msgid "سهمیه‌ی روزانه‌ی پیامک فروشگاه تمام شده است و فعلاً پیامکی نمی‌فرستیم."
 msgstr "The shop's daily SMS quota is used up. No SMS is sent until it frees up."
@@ -8840,6 +8885,12 @@ msgstr "After this change, plan “%(plan)s” has to be compared with its suppl
 msgid "فروش پلن «%(plan)s» متوقف است، چون فعلاً تأمین‌کننده‌ای برای آن نداریم."
 msgstr "Plan “%(plan)s” cannot be supplied for now. It is not sold until it can be."
 
+msgid "اطلاعات فعال‌سازی مشخص نشده"
+msgstr "Activation details undecided"
+
+msgid "مدت پلن نمی‌تواند بیشتر از ۱۰ سال (۳۶۶۰ روز) باشد."
+msgstr "A plan cannot be longer than 10 years (3,660 days)."
+
 msgid "فعلاً تأمین نمی‌شود"
 msgstr "Cannot be supplied for now"
 
@@ -9016,6 +9067,9 @@ msgstr "a loss of %(amount)s"
 
 msgid "%(supplier)s بیش از شش ساعت است جواب نمی‌دهد."
 msgstr "%(supplier)s has not answered for more than six hours."
+
+msgid "متن پیشنهاد %(supplier)s عوض شده و نام محصول شما در عنوانش نیست."
+msgstr "The text of %(supplier)s's offer has changed, and its title does not have your product's name."
 
 msgid "%(supplier)s موجودی ندارد."
 msgstr "%(supplier)s is out of stock."
@@ -9194,6 +9248,9 @@ msgstr "USDT rate saved at"
 msgid "ضرر پذیرفته‌شده تا"
 msgstr "Loss accepted up to"
 
+msgid "موجودی تأمین‌کننده با سفارش‌های ثبت‌شده"
+msgstr "Supplier stock with the orders placed"
+
 msgid "فروش متوقف به‌خاطر ضرر"
 msgstr "Sale stopped, the cost is higher"
 
@@ -9251,6 +9308,9 @@ msgstr "The USDT rate was removed. The cost of plans stays as it is until you sa
 msgid "نرخ را با عدد وارد کنید، مثل ۸۱.۵."
 msgstr "Enter the rate as a number, such as 81.5."
 
+msgid "این نرخ خیلی کم است. بنویسید هر تتر چند واحد از این ارز می‌شود، مثل ۸۱.۵."
+msgstr "This rate is too low. Enter how many units of this currency one Tether is, such as 81.5."
+
 msgid "نرخ‌ها ذخیره شد."
 msgstr "The rates were saved."
 
@@ -9279,7 +9339,7 @@ msgid "جز %(count)s که مشتری‌ها سفارش داده‌اند"
 msgstr "Not counting %(count)s that customers have ordered"
 
 msgid "این نرخ بیشتر از ۳۰٪ با نرخ قبلی (%(old)s) فرق دارد و هنوز ذخیره نشده است. اگر درست است، دوباره «ذخیره‌ی نرخ» را بزنید."
-msgstr "This rate is not saved yet, because it is more than 30% away from the last one (%(old)s). If it is right, press “Save the rate” again."
+msgstr "This rate is not saved yet, because it is more than 30%% away from the last one (%(old)s). If it is right, press “Save the rate” again."
 
 msgid "قیمت پیشنهادها و قیمت تأمین پلن‌های متصل با این نرخ به تومان حساب می‌شود. برای پاک کردن نرخ، خالی ذخیره کنید."
 msgstr "The toman price of every offer and the cost of every plan with a supplier are worked out from this rate. Saving it empty clears it."
@@ -9289,6 +9349,12 @@ msgstr "No supplier has %(product)s, %(plan)s in stock right now."
 
 msgid "موجودی %(product)s، %(plan)s برای این سفارش کافی نیست. اگر نمی‌توانید تهیه‌اش کنید، خرید را لغو کنید و پول مشتری را برگردانید."
 msgstr "There is not enough of %(product)s, %(plan)s left for this order. If it cannot be supplied, it has to be cancelled and refunded."
+
+msgid "جمع محصولات این سفارش با قیمت امروز %(today)s می‌شود و با قیمت روز سفارش %(then)s است. مشتری همان قیمت روز سفارش را می‌پردازد."
+msgstr "At today's prices this order's products come to %(today)s, and at the prices of the day it was placed to %(then)s. The customer pays the prices of that day."
+
+msgid "این مشتری دیگر نمی‌تواند از کد تخفیف %(code)s استفاده کند، ولی این سفارش هنوز تخفیف آن را دارد."
+msgstr "This customer can no longer use discount code %(code)s, but this order still has its discount."
 
 msgid "قیمت تأمین %(product)s، %(plan)s الان %(cost)s است، ولی مشتری آن را به قیمت %(paid)s سفارش داده است."
 msgstr "%(product)s, %(plan)s now costs %(cost)s, but the customer ordered it for %(paid)s."
@@ -9338,6 +9404,9 @@ msgstr "The last known cost is %(amount)s more than the customer pays."
 msgid "اصلاح تخفیف"
 msgstr "Correct the discount"
 
+msgid "فروش پلن «%(plan)s» متوقف است. به مدیر فروشگاه خبر بدهید."
+msgstr "The plan “%(plan)s” is not on sale. Tell the shop's manager."
+
 msgid "مشتری برای پلن «%(plan)s» کمتر از قیمت تأمین (%(cost)s) می‌پردازد و فروشش متوقف شد. قیمت یا تخفیف را درست کنید، یا به مدیر فروشگاه خبر بدهید."
 msgstr "The customer pays less for the plan “%(plan)s” than it costs (%(cost)s), so its sale has stopped. Correct the price or the discount, or tell the shop's manager."
 
@@ -9382,3 +9451,33 @@ msgstr "With “Required”, the customer is asked for details after payment, an
 
 msgid "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
 msgstr "Markdown: ### headings, lists, **bold**, links and tables. In Benefits and Features, each heading becomes a card."
+
+msgid "درخواستتان ثبت نشد. وارد حساب کاربری شوید و دوباره امتحان کنید."
+msgstr "Your request was not saved. Sign in and try again."
+
+msgid "رمز عبور خودتان"
+msgstr "Your own password"
+
+msgid "برای ذخیره‌ی تغییرها، رمزی را بنویسید که با آن وارد پنل می‌شوید."
+msgstr "To save the changes, type the password you sign in to the panel with."
+
+msgid "با این شماره در ۱۵ دقیقه فقط ۱۰ بار می‌توانید برای ورود تلاش کنید. تا ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."
+msgstr "This number can try to sign in only 10 times in 15 minutes. Wait 15 minutes, then try again."
+
+msgid "از این شبکه بارها برای ورود تلاش شده است. یک ساعت دیگر دوباره امتحان کنید."
+msgstr "There were too many sign-in tries from this network. Try again in an hour."
+
+msgid "رمز عبور را ۱۰ بار اشتباه زدید. ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."
+msgstr "That was 10 wrong passwords. Wait 15 minutes, then try again."
+
+msgid "رمز عبور خودتان را وارد کنید."
+msgstr "Enter your own password."
+
+msgid "رمز عبور درست نیست."
+msgstr "The password is not right."
+
+msgid "تأیید تغییر"
+msgstr "Confirm the change"
+
+msgid "نشانی شبکه"
+msgstr "network address"

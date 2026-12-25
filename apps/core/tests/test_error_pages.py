@@ -175,3 +175,17 @@ class TestStyleguide:
         settings.DEBUG = True
 
         assert client.get(reverse("styleguide")).status_code == 200
+
+
+def test_a_stale_form_sent_by_a_script_is_told_to_open_the_page_again(db):
+    """The shop's scripts print `message` (cart) or `error` (sign-in, delivery code). A tab
+    left open across a sign-in in another one can only be opened again."""
+    client = Client(enforce_csrf_checks=True)
+
+    response = client.post(reverse("cart-add"), {"plan": 1}, headers={"accept": "application/json"})
+
+    assert response.status_code == 403
+    said = response.json()
+    assert said["ok"] is False
+    assert said["message"] == said["error"]
+    assert "صفحه را دوباره باز کنید" in said["message"]

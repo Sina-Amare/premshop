@@ -16,8 +16,9 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def test_tasks_are_explicitly_asynchronous_with_one_redis_consumer():
     assert settings.HUEY["immediate"] is False
     assert settings.HUEY["huey_class"] == "huey.RedisHuey"
-    # One consumer with two threads: the Telegram poll holds one (ADR-0029, 2026-11-10).
-    assert settings.HUEY["consumer"]["workers"] == 2
+    # One consumer with three threads: the Telegram poll holds one, a long row of mail another
+    # (ADR-0029, 2026-12-25).
+    assert settings.HUEY["consumer"]["workers"] == 3
 
 
 def test_queue_identity_separates_databases_without_using_credentials():
@@ -84,8 +85,9 @@ def test_daily_cleanup_uses_the_queue_and_keeps_live_sessions_and_account_carts(
     assert list(Session.objects.values_list("session_key", flat=True)) == ["recent"]
 
 
+@pytest.mark.parametrize("failure", [ValidationError, RuntimeError])
 def test_expiry_batches_catch_up_and_a_bad_order_does_not_block_later_orders(
-    buyer, plan, monkeypatch, caplog
+    buyer, plan, monkeypatch, caplog, failure
 ):
     from apps.accounts.models import User
     from apps.orders import services
@@ -99,7 +101,7 @@ def test_expiry_batches_catch_up_and_a_bad_order_does_not_block_later_orders(
 
     def skip_bad_order(**kwargs):
         if kwargs["order_id"] == orders[0].pk:
-            raise ValidationError("private-customer-input")
+            raise failure("private-customer-input")
         return cancel(**kwargs)
 
     monkeypatch.setattr(services, "_cancel", skip_bad_order)
@@ -165,3 +167,43 @@ def test_failed_sweep_does_not_claim_success_or_hide_the_backlog(buyer, plan, mo
     HUEY.execute(HUEY.dequeue())
     state.refresh_from_db()
     assert state.last_success_at == success and state.overdue_count == 1
+
+
+def test_an_order_that_cannot_expire_keeps_the_alarm_on_while_the_rest_go(buyer, plan, monkeypatch):
+    """The check goes on past it, but its stock is still held and only the panel can say so."""
+    from apps.accounts.models import User
+    from apps.orders import services, tasks, work
+
+    stuck = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    other = User.objects.create_user("other@example.test")
+    fine = place_order(user=other, lines=[OrderLine(plan, 1)])
+    Order.objects.update(unpaid_expires_at=timezone.now())
+    cancel = services._cancel
+
+    def fail_one(**kwargs):
+        if kwargs["order_id"] == stuck.pk:
+            raise RuntimeError
+        return cancel(**kwargs)
+
+    def sweep():
+        tasks.sweep_unpaid_orders.call_local()
+        return work.expiry_check(timezone.now())
+
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        monkeypatch.setattr(services, "_cancel", fail_one)
+        assert sweep().last_success_at is None
+        assert fine.items.get().status == OrderItem.Status.CANCELLED
+
+        monkeypatch.setattr(services, "_cancel", cancel)
+        success = sweep().last_success_at
+        assert success == timezone.now()
+
+        again = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+        stuck.pk = again.pk
+        Order.objects.filter(pk=again.pk).update(unpaid_expires_at=timezone.now())
+        monkeypatch.setattr(services, "_cancel", fail_one)
+        for _ in range(5):
+            clock.shift(60)
+            state = sweep()
+        assert (state.last_success_at, state.backlog) == (success, 1)
+        assert timezone.now() - success > work.EXPIRY_CHECK_LIMIT

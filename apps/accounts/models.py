@@ -107,6 +107,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     is_staff = models.BooleanField(_("دسترسی پنل"), default=False)
     date_joined = models.DateTimeField(_("تاریخ عضویت"), default=timezone.now)
+    # Part of every sign-in's mark, so a step up ends them all, on every device.
+    sessions_ended = models.PositiveIntegerField(default=0, db_default=0, editable=False)
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -136,6 +138,15 @@ class User(AbstractBaseUser, PermissionsMixin):
         # One normal form for the number. Not AbstractBaseUser.clean, which writes
         # get_username() back into the phone, email and all.
         self.phone = normalize_mobile_phone(self.phone or "") or None
+
+    def _get_session_auth_hash(self, secret: str | None = None) -> str:
+        # Django's own mark, of the password alone, when nothing was ever ended.
+        mark = super()._get_session_auth_hash(secret=secret)  # type: ignore[misc]
+        return f"{mark}:{self.sessions_ended}" if self.sessions_ended else mark
+
+    def end_sessions(self) -> None:
+        """Sign this account out of every device, the one asking included."""
+        User.objects.filter(pk=self.pk).update(sessions_ended=models.F("sessions_ended") + 1)
 
     def mark_verified(self) -> None:
         """Idempotent: called on every code sign-in, not just the first."""

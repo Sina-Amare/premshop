@@ -28,8 +28,12 @@ class FakeConnection:
     def __init__(self, host: str, timeout: float) -> None:
         self.host, self.timeout = host, timeout
         self._path = ""
+        self.sock = None
 
-    def request(self, method: str, path: str, headers: dict[str, str]) -> None:
+    def connect(self) -> None:
+        pass
+
+    def request(self, method: str, path: str, body: None, headers: dict[str, str]) -> None:
         if FakeConnection.error is not None:
             raise FakeConnection.error
         FakeConnection.calls.append((method, path, headers))

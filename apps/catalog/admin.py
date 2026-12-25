@@ -20,6 +20,7 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import connection, transaction
 from django.db.models import (
     Case,
@@ -83,6 +84,7 @@ from apps.catalog.delete_page import (
 )
 from apps.catalog.form_layout import cost_source, offer_in_use
 from apps.catalog.models import (
+    MAX_PLAN_DAYS,
     NO_AVAILABLE_PLAN,
     PRICE_FIELDS,
     Banner,
@@ -224,7 +226,12 @@ class ProductRowsFormSet(NewerRowsFormSet):
                     _("هر محصول فقط یک بخش «پیش از خرید» دارد. بخش اضافه را حذف کنید.")
                 )
         product = self.instance
-        if product.status != Product.Status.ACTIVE or product.is_live_in_db():
+        if product.status != Product.Status.ACTIVE:
+            return
+        if product.is_live_in_db():
+            if self.model is Plan:
+                for form in rows:
+                    ask_for_activation(form)
             return
         # A row added elsewhere since this page was opened is not on it, and goes live with it.
         on_page = [form.instance.pk for form in self.initial_forms]
@@ -353,6 +360,14 @@ class ProductSpecInline(TabularInline):
         return 0 if obj is not None and obj.specs.exists() else 1
 
 
+def ask_for_activation(form: forms.ModelForm) -> None:
+    """A plan put on sale now needs the decision checkout asks for. One left undecided long ago
+    holds up no other edit; its state in the list says it (`sale_state`)."""
+    put_on_sale = form.instance.pk is None or {"input_type", "is_available"} & {*form.changed_data}
+    if put_on_sale and form.instance.lacks_input_decision and "input_type" not in form.errors:
+        form.add_error("input_type", unreviewed_input(form.instance))
+
+
 class PlanForm(KeepsNewerValues):
     """A plan on its own page and as a row of its product's form.
 
@@ -404,6 +419,13 @@ class PlanForm(KeepsNewerValues):
             self.fields["stock_quantity"].error_messages["min_value"] = _(
                 "موجودی نمی‌تواند منفی باشد."
             )
+        if "duration_days" in self.fields:
+            self.fields["duration_days"].validators.append(
+                MaxValueValidator(
+                    MAX_PLAN_DAYS,
+                    _("مدت پلن نمی‌تواند بیشتر از ۱۰ سال (۳۶۶۰ روز) باشد."),
+                )
+            )
         if "cost_price" in self.fields and self.instance.pk:
             box = self.add_prefix("cost_price")
             offer, cost = offer_in_use(self.instance)
@@ -429,6 +451,22 @@ class PlanForm(KeepsNewerValues):
         if price is not None and price <= 0:
             raise ValidationError(_("قیمت فروش باید بیشتر از صفر باشد."))
         return price
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        end = cleaned.get("promo_ends_at")
+        # Only a discount typed now. One that ended last month stays open to every other edit.
+        typed = {"promo_price", "promo_starts_at", "promo_ends_at"} & {*self.changed_data}
+        if typed and cleaned.get("promo_price") and end and end <= timezone.now():
+            self.add_error("promo_ends_at", ValidationError(_("این تاریخ گذشته است."), "past"))
+        return cleaned
+
+    def _post_clean(self) -> None:
+        super()._post_clean()  # type: ignore[misc]
+        # On the plan's own page. A row of the product's form is asked by its formset, which knows
+        # whether the product stays on the site.
+        if self.prefix is None and self.instance.pk and self.instance.product.is_live_in_db():
+            ask_for_activation(self)
 
     def locked_row(self) -> Plan:
         """Checkout locks products before plans, so this does too."""
@@ -569,6 +607,18 @@ class ProductSectionForm(DraggedRowForm):
                 "تیتر می‌ماند."
             ),
         }
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        # Only a text typed now: an old row with no picture stays open to every other edit. A
+        # picture that was itself refused is not in `cleaned`, and has its own answer.
+        described = "image_alt" in self.changed_data and cleaned.get("image_alt")
+        if described and not cleaned.get("image", True):
+            self.add_error(
+                "image_alt",
+                _("این بخش تصویری ندارد. تصویر را انتخاب کنید یا این متن را پاک کنید."),
+            )
+        return cleaned
 
 
 class ProductSectionInline(StackedInline):
@@ -883,7 +933,12 @@ def supply_line(request: HttpRequest, plan: Plan) -> str:
             gettext("تأمین و سود پلن"),
         )
     state = plan.watch_state.supply_state
-    if state == supplier_watch.STOPPED_FOR_LOSS:
+    if state == supplier_watch.STOPPED_FOR_LOSS and not (
+        request.user.has_perm("catalog.add_plan") or request.user.has_perm("catalog.change_plan")
+    ):
+        # They read the cost nowhere else, and the price is not theirs to correct.
+        text = gettext("فروش پلن «%(plan)s» متوقف است. به مدیر فروشگاه خبر بدهید.")
+    elif state == supplier_watch.STOPPED_FOR_LOSS:
         text = gettext(
             "مشتری برای پلن «%(plan)s» کمتر از قیمت تأمین (%(cost)s) می‌پردازد و "
             "فروشش متوقف شد. قیمت یا تخفیف را درست کنید، یا به مدیر فروشگاه خبر "
@@ -1325,6 +1380,13 @@ class ProductAdmin(
                 gettext("مشاهده در سایت"),
             )
         if obj.status == Product.Status.UNAVAILABLE:
+            # Read again: this save may have written the rows its page waited for.
+            if problems := Product.objects.get(pk=obj.pk).publish_problems():
+                headline = gettext(
+                    "محصول «%(name)s» ناموجود شد، ولی مشتری صفحه‌اش را نمی‌بیند. برای باز "
+                    "شدن صفحه، موارد زیر را کامل کنید."
+                )
+                return reasons_message(headline % words, problems)
             return (
                 gettext(
                     "محصول «%(name)s» ناموجود شد. مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد."
@@ -1753,8 +1815,9 @@ class BannerForm(KeepsNewerValues):
         super().__init__(*args, **kwargs)
         ends_the_day(self, "ends_at")
         # What the upload checks demand, said before the file is chosen. The
-        # model's own help_text stays, so a field's second sentence is kept.
-        for name in ("phone_image", "desktop_image"):
+        # model's own help_text stays, so a field's second sentence is kept. A page that is only
+        # read has none of these fields.
+        for name in {"phone_image", "desktop_image"} & self.fields.keys():
             spec = cast(Any, Banner._meta.get_field(name))
             demand = gettext(
                 "PNG،\u200f JPEG یا WebP، دست‌کم %(width)s در %(height)s پیکسل، "
@@ -1767,10 +1830,11 @@ class BannerForm(KeepsNewerValues):
             self.fields[name].help_text = f"{demand} {self.fields[name].help_text}".strip()
         # The model spells it ذغالی (and a changed choice label is a migration);
         # the category's tone is زغالی, and one shop spells a colour one way.
-        cast(Any, self.fields["tone"]).choices = [
-            (value, TONE_GRAPHITE if value == Banner.Tone.GRAPHITE else label)
-            for value, label in Banner.Tone.choices
-        ]
+        if "tone" in self.fields:
+            cast(Any, self.fields["tone"]).choices = [
+                (value, TONE_GRAPHITE if value == Banner.Tone.GRAPHITE else label)
+                for value, label in Banner.Tone.choices
+            ]
 
 
 @admin.register(Banner)

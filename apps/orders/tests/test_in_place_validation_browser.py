@@ -76,3 +76,61 @@ def test_a_malformed_activation_email_is_refused_in_persian_in_place(
         expect(page).to_have_url(url)
     finally:
         page.context.close()
+
+
+def test_a_form_whose_request_is_lost_keeps_what_was_typed_and_says_so(
+    browser, live_server, buyer, plan, operator
+):
+    order, item = delivered(buyer, plan, operator)
+    page, url = order_page(browser, live_server, buyer, order)
+    try:
+        claim = page.locator(f'[data-claim-item="{item.pk}"]')
+        claim.get_by_text("درخواست تعویض", exact=True).click()
+        claim.get_by_role("radio").first.check()
+        claim.locator('[name="detail"]').fill("از دیروز وارد نمی‌شود.")
+        send = claim.get_by_role("button", name="ثبت درخواست تعویض")
+        # The first request never arrives; the second arrives and its answer is lost.
+        page.route("**/claim/", lambda route: route.abort())
+        send.click()
+        expect(claim.get_by_role("alert")).to_contain_text("پاسخی از سایت نرسید")
+        expect(claim.get_by_role("alert")).to_be_in_viewport()
+        expect(claim.locator('[name="detail"]')).to_have_value("از دیروز وارد نمی‌شود.")
+        item.refresh_from_db()
+        assert item.status == "DELIVERED"
+        page.unroute("**/claim/")
+
+        def answer_lost(route):
+            route.fetch()
+            route.abort()
+
+        page.route("**/claim/", answer_lost)
+        send.click()
+        expect(claim.locator("form[data-sending]")).to_have_count(0)
+        expect(claim.get_by_role("alert")).to_have_count(1)
+        page.unroute("**/claim/")
+        # Pressing again is what the notice asks for: the page shows the request, filed once.
+        send.click()
+        expect(claim.locator('[data-state="claim_open"]')).to_be_visible()
+        assert item.events.filter(to_status="REPLACEMENT_REQUESTED").count() == 1
+        expect(page).to_have_url(url)
+    finally:
+        page.context.close()
+
+
+def test_a_button_that_says_it_is_working_can_be_pressed_again_when_no_answer_came(
+    browser, live_server, buyer
+):
+    page = context_for(browser, live_server, buyer, 390).new_page()
+    page.goto(live_server.url + reverse("account"))
+    try:
+        email = page.locator("main input[name=email]")
+        email.fill("after@gmail.com")
+        page.route("**/account/", lambda route: route.abort())
+        page.get_by_role("button", name="ذخیره", exact=True).click()
+        expect(page.get_by_role("alert")).to_contain_text("پاسخی از سایت نرسید")
+        expect(email).to_have_value("after@gmail.com")
+        page.unroute("**/account/")
+        page.get_by_role("button", name="ذخیره", exact=True).click()
+        expect(page.locator("main").get_by_role("status")).to_contain_text("ایمیل ذخیره شد.")
+    finally:
+        page.context.close()

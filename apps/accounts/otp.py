@@ -38,6 +38,7 @@ class Issued:
     code: str = field(repr=False)
     ttl_minutes: int
     expires_at: int  # unix seconds; the page counts down to this
+    late: bool = False  # SMS.ir gave no clear answer, so the message may take a while
 
 
 def _key(phone: str) -> str:
@@ -145,6 +146,15 @@ def consume(
     return record if matches and cache.delete(record_key) else None
 
 
+def used_up(subject: str) -> bool:
+    """Whether wrong guesses ended this subject's last code before its time."""
+    issuance = cache.get(_key(subject))
+    return (
+        isinstance(issuance, str)
+        and (cache.get(_attempts_key(subject, issuance)) or 0) >= MAX_ATTEMPTS
+    )
+
+
 def _count_attempt(phone: str, issuance: str, ttl: int) -> int:
     """This attempt's number. Two requests at the same instant get two numbers."""
     key = _attempts_key(phone, issuance)
@@ -163,20 +173,6 @@ def _count_attempt(phone: str, issuance: str, ttl: int) -> int:
         cache.touch(key, ttl)
         return MAX_ATTEMPTS + 1
     return count
-
-
-def prepare_login_code(phone: str) -> str:
-    """Text a new code and return it; raises SmsNotSent if SMS.ir refuses.
-
-    The caller stores it only once the send is accepted, so a failed send leaves
-    the live code with its own deadline and its own count of wrong guesses. Sent
-    before taking the account lock; only activation needs that lock.
-    """
-    from apps.core import sms
-
-    code = _new_code()
-    sms.send_code(phone, code)
-    return code
 
 
 def normalize_email(email: str) -> str:

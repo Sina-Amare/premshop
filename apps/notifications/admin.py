@@ -21,7 +21,7 @@ from apps.core.admin_lists import ListPageMixin
 from apps.core.formatting import panel_moment, to_latin_digits, to_panel_digits
 from apps.core.templatetags.fa import text_direction
 from apps.notifications import status as messaging_status
-from apps.notifications.models import Notification
+from apps.notifications.models import MAYBE_SENT, Notification
 
 # What the sender leaves in `last_error_class`, in words. The code itself is on the message's page.
 _REASONS: dict[str, Any] = {
@@ -46,6 +46,8 @@ def _reason(message: Notification) -> Any:
     error = message.last_error_class
     if not error and not message.smtp_code:
         return ""
+    if error.endswith(MAYBE_SENT):
+        return _("پاسخ سرویس ارسال به ما نرسید و معلوم نیست پیام رسیده باشد.")
     if error in _REASONS:
         return _REASONS[error]
     if error.startswith("TelegramError"):
@@ -201,6 +203,8 @@ class NotificationAdmin(RecordPageMixin, ListPageMixin):
             then = _("اگر مشتری ایمیل داشته باشد، همین پیام با ایمیل فرستاده می‌شود.")
         # That one goes to the shop itself.
         elif obj.template_name == Notification.Template.CLAIM:
+            return reason
+        elif obj.last_error_class.endswith(MAYBE_SENT):
             return reason
         else:
             then = _("این ایمیل به مشتری نرسید. راه تماس با او در صفحه‌ی سفارش است.")

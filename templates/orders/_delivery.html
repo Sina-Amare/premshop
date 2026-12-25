@@ -29,6 +29,7 @@
 {% elif not row.delivery %}<p data-delivery-deleted>مهلت نگهداری اطلاعات تحویل این محصول تمام شده و آن را حذف کرده‌ایم.</p>
 {% else %}
 <dl class="order-totals" data-delivery-masked>{% for field in row.delivery.fields.all %}<div><dt><bdi>{{ field.title }}</bdi></dt><dd aria-label="پنهان">••••••</dd></div>{% endfor %}</dl>
+{% include "orders/_kept_until.html" with day=row.kept_until only %}
 {% if delivery_confirmed %}<form method="post" action="{% url 'order-delivery-reveal' order.order_number row.item.pk %}">{% csrf_token %}<button class="btn btn--primary" type="submit">نمایش اطلاعات تحویل</button></form>{% endif %}
 {% endif %}
 {% include "orders/_claim.html" %}

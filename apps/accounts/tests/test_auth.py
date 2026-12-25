@@ -22,9 +22,11 @@ from sentry_sdk.transport import Transport
 
 from apps.accounts import otp, services, views
 from apps.accounts.models import User
+from apps.accounts.tests.test_phone_sign_in import at
 from apps.core import ratelimit, sms, support
 from apps.core.observability import sentry_options
 from apps.core.tests.test_panel_session import panel_session
+from apps.core.tests.test_sms import smsir as smsir
 
 pytestmark = pytest.mark.django_db
 
@@ -216,9 +218,10 @@ def test_the_code_is_never_stored_in_the_clear(client, user):
     client.post(reverse("login-code"), {"phone": user.phone})
     code = code_from(sms.outbox[0])
 
-    # The number's key holds only the issuance; the record it points to holds the code.
-    issuance = cache.get(f"otp:{user.phone}")
-    stored = cache.get(f"otp-code:{issuance}:{user.phone}")
+    # The first key holds only the issuance; the record it points to holds the code.
+    subject = services.code_subject(client, user.phone)
+    issuance = cache.get(f"otp:{subject}")
+    stored = cache.get(f"otp-code:{issuance}:{subject}")
 
     assert stored is not None and stored["digest"]
     assert code not in str(stored)
@@ -365,12 +368,12 @@ def test_a_successful_login_clears_the_attempt_budget(client, user):
     client.post(reverse("login-code"), {"phone": user.phone})
     code = code_from(sms.outbox[-1])
     wrong = f"{(int(code) + 1) % 10**otp.CODE_LENGTH:0{otp.CODE_LENGTH}d}"
+    budget = (ratelimit.CODE_ATTEMPTS_PER_PHONE, services.code_subject(client, user.phone))
     client.post(reverse("login-code-verify"), {"code": wrong})
+    assert ratelimit.remaining(*budget) == ratelimit.CODE_ATTEMPTS_PER_PHONE.times - 1
     client.post(reverse("login-code-verify"), {"code": code})
 
-    assert ratelimit.remaining(ratelimit.CODE_ATTEMPTS_PER_PHONE, user.phone) == (
-        ratelimit.CODE_ATTEMPTS_PER_PHONE.times
-    )
+    assert ratelimit.remaining(*budget) == ratelimit.CODE_ATTEMPTS_PER_PHONE.times
 
 
 def test_two_spellings_of_a_number_share_one_budget(client, user):
@@ -508,39 +511,82 @@ def test_a_failed_resend_keeps_the_code_already_on_the_phone(client, user, monke
 
 
 @pytest.mark.parametrize("wrong_after", [0, 1])
-def test_a_failed_send_neither_refills_nor_spends_the_guesses_left(user, monkeypatch, wrong_after):
+def test_a_failed_send_neither_refills_nor_spends_the_guesses_left(
+    rf, user, monkeypatch, wrong_after
+):
     """A failed send that gave the inbox code a fresh count would make each
     failed send five more guesses at six digits."""
-    inbox = services._send_code(user.phone).code
+    browser = at(rf)
+    subject = services.code_subject(browser, user.phone)
+    inbox = services._send_code(browser, user.phone).code
     wrong = f"{(int(inbox) + 1) % 10**otp.CODE_LENGTH:0{otp.CODE_LENGTH}d}"
     for _ in range(otp.MAX_ATTEMPTS - 1):
-        assert not otp.verify(user.phone, wrong)
+        assert not otp.verify(subject, wrong)
     with monkeypatch.context() as failing:
         failing.setattr(sms, "send_code", disconnect)
         with pytest.raises(services.CodeNotSent):
-            services._send_code(user.phone)
+            services._send_code(browser, user.phone)
 
     for _ in range(wrong_after):
-        assert not otp.verify(user.phone, wrong)
+        assert not otp.verify(subject, wrong)
 
     # One guess was left before the failed send, and is still left: the right
     # code spends it, and a wrong one spends it and the code with it.
-    assert otp.verify(user.phone, inbox) is (wrong_after == 0)
+    assert otp.verify(subject, inbox) is (wrong_after == 0)
 
 
 @pytest.mark.parametrize("late", [False, True], ids=["before-deadline", "after-deadline"])
-def test_a_failed_send_does_not_move_the_inbox_codes_deadline(user, monkeypatch, late):
+def test_a_failed_send_does_not_move_the_inbox_codes_deadline(rf, user, monkeypatch, late):
     """Nor may it buy the code time: the deadline is the one it was sent with."""
+    browser = at(rf)
     with time_machine.travel(START, tick=False) as clock:
-        inbox = services._send_code(user.phone).code
+        inbox = services._send_code(browser, user.phone).code
         clock.shift(otp.CODE_TTL_SECONDS - 60)
         with monkeypatch.context() as failing:
             failing.setattr(sms, "send_code", disconnect)
             with pytest.raises(services.CodeNotSent):
-                services._send_code(user.phone)
+                services._send_code(browser, user.phone)
         clock.shift(61 if late else 59)
 
-        assert otp.verify(user.phone, inbox) is not late
+        assert otp.verify(services.code_subject(browser, user.phone), inbox) is not late
+
+
+@pytest.mark.parametrize("path", ["request", "request-json", "resend", "resend-json"])
+def test_a_code_whose_sms_got_no_clear_answer_still_signs_in(client, user, smsir, path):
+    """SMS.ir can take the message and its answer be lost: the code that reaches the phone
+    works, and the page says it can be late."""
+    json_answer = {"HTTP_ACCEPT": "application/json"} if path.endswith("json") else {}
+    if path.startswith("resend"):
+        client.post(reverse("login-code"), {"phone": user.phone})
+        ratelimit.reset(ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, user.phone)
+    before = daily_left(user.phone)
+    smsir.error = TimeoutError()
+
+    where = "login-code" if path.startswith("request") else "login-code-resend"
+    response = client.post(reverse(where), {"phone": user.phone}, **json_answer)
+
+    assert response.status_code == (200 if json_answer else 302), "no page to type the code on"
+    if json_answer:
+        assert response.json()["sms_notice"] == views.CODE_LATE
+    page = client.get(reverse("login-code-verify")).content.decode()
+    assert views.CODE_LATE in page and "پیامک کردیم" not in page
+    # An outage shuts nobody out for a day; only the shop's own day counts it (test_code_daily_limits).
+    assert daily_left(user.phone) == before
+    code = code_from((user.phone, smsir.calls[-1][2]["messageText"]))
+    client.post(reverse("login-code-verify"), {"code": code})
+    assert client.session["_auth_user_id"] == str(user.pk)
+
+
+def test_the_next_answered_send_drops_the_word_about_a_late_sms(client, user, smsir):
+    smsir.error = TimeoutError()
+    client.post(reverse("login-code"), {"phone": user.phone})
+    ratelimit.reset(ratelimit.OTP_REQUESTS_PER_PHONE_COOLDOWN, user.phone)
+    smsir.error = None
+
+    response = client.post(reverse("login-code-resend"), HTTP_ACCEPT="application/json")
+
+    assert response.json()["sms_notice"] == views.CODE_RESENT
+    assert views.CODE_LATE not in client.get(reverse("login-code-verify")).content.decode()
 
 
 def disconnect(*args, **kwargs):
@@ -715,7 +761,16 @@ def test_signing_in_from_the_header_link_returns_to_that_page(client, user):
 
 
 @pytest.mark.parametrize(
-    "hostile", ["//evil.example", "https://evil.example/", "javascript:alert(1)", "/\\evil.example"]
+    "hostile",
+    [
+        "//evil.example",
+        "https://evil.example/",
+        "javascript:alert(1)",
+        "/\\evil.example",
+        # No address at all: Django's redirect reads it as the name of a page.
+        "0",
+        "order-detail",
+    ],
 )
 def test_a_hostile_next_lands_on_the_account_page(client, user, hostile):
     """The header link only ever carries a path on this site, so the login
@@ -787,9 +842,10 @@ def test_an_empty_search_goes_to_the_shelf_instead_of_a_blank_page(client):
 )
 def test_the_attempt_limit_does_not_blame_the_new_authentication_method(rf, method, limit):
     phone = "09125550008"
+    request = at(rf)
+    subject = services.code_subject(request, phone) if method == "code" else phone
     for _ in range(limit.times):
-        assert ratelimit.hit(limit, phone)
-    request = rf.post("/login/")
+        assert ratelimit.hit(limit, subject)
     if method == "code":
         with pytest.raises(services.RateLimited) as caught:
             services.complete_code_login(request, phone, "123456")

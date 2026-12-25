@@ -20,10 +20,10 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
-from apps.accounts.otp import normalize_email
+from apps.accounts.otp import normalize_digits, normalize_email
 from apps.cart.models import Cart, CartItem
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import panel_toman
+from apps.core.formatting import panel_toman, to_latin_digits
 from apps.orders import holiday
 from apps.orders.models import Order, OrderItem
 from apps.orders.selectors import current_unpaid_order
@@ -72,7 +72,7 @@ def _bank_reference(bank_ref: str) -> str:
         raise ValidationError(
             _("شماره‌ی پیگیری بانک را وارد کنید. این شماره حداکثر ۶۴ کاراکتر دارد.")
         )
-    return bank_ref.strip()
+    return to_latin_digits(bank_ref.strip())
 
 
 @sensitive_variables()
@@ -84,7 +84,10 @@ def record_manual_payment(*, order_id: int, actor: User, amount: Decimal, bank_r
     bank_ref = _bank_reference(bank_ref)
     verified = order.payments.select_for_update().filter(status=Payment.Status.VERIFIED).first()
     if verified is not None:
-        if verified.method != Payment.Method.MANUAL or verified.bank_ref != bank_ref:
+        if (
+            verified.method != Payment.Method.MANUAL
+            or to_latin_digits(verified.bank_ref) != bank_ref
+        ):
             raise ValidationError(_("پرداخت این سفارش قبلاً با مشخصات دیگری ثبت شده است."))
         return confirm_payment(payment_id=verified.pk, actor=account)
     if not can_pay_order(order):
@@ -203,7 +206,9 @@ def execute_refunds(
             params={"total": panel_toman(total), "amount": panel_toman(amount)},
         )
     # The bank-time field displays seconds, not the database's fractional seconds.
-    if executed_at < max(refund.created_at for refund in refunds).replace(microsecond=0):
+    owed_since = max(refund.created_at for refund in refunds).replace(microsecond=0)
+    # Only a wrong clock dates a debt ahead of now, and it is still owed.
+    if executed_at < owed_since <= timezone.now():
         raise ValidationError(_("زمان واریز نمی‌تواند پیش از لغو خرید باشد."), code="before_debt")
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED
@@ -349,13 +354,15 @@ def checkout(
     customer_inputs: Mapping[str, str | None],
     email: str = "",
     discount_code: str | None = None,
+    save_email: bool = False,
 ) -> Order:
+    """`save_email` gives this order's address to an account that has none."""
     account = _account(user, lock=True)
     payload = _payload(quote, account)
     if discount_code is not None and (
         not isinstance(discount_code, str)
         or len(discount_code) > 32
-        or discount_code.strip().upper() != payload["code"]
+        or normalize_digits(discount_code).upper() != payload["code"]
     ):
         # Still refused: the total shown was quoted without the code now in the field.
         raise _code_changed()
@@ -419,6 +426,7 @@ def checkout(
         checkout_id=checkout_id,
         submission_digest=digest,
         expected_terms=payload["terms"],
+        save_email=save_email,
     )
     _check_quote_age(quote)
     cart.items.all().delete()

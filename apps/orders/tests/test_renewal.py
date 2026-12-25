@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import timedelta
 
@@ -17,6 +18,7 @@ from apps.orders.services import OrderLine
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation import paid_order
+from apps.orders.tests.test_replacement import claim
 from apps.payments import services as payments
 
 pytestmark = pytest.mark.django_db
@@ -248,6 +250,35 @@ def test_delivering_a_renewal_continues_from_the_old_end_date(client, operator, 
     assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
 
 
+def renewal_note(client, operator, item):
+    client.force_login(operator)
+    page = client.get(reverse("admin:orders_order_deliver", args=[item.order_id, item.pk]))
+    found = re.search(r"<p[^>]* data-renews>.*?</p>", page.content.decode(), re.S)
+    return found[0] if found else ""
+
+
+def test_the_delivery_page_of_a_renewal_names_the_old_order_and_when_its_login_goes(
+    client, operator, renewal, delivered
+):
+    note = renewal_note(client, operator, renewal)
+    old = delivered.order
+    assert f'href="{reverse("admin:orders_order_change", args=[old.pk])}' in note
+    assert to_persian_digits(old.order_number) in note
+    gone = delivered.expires_at + timedelta(days=30)
+    assert format_jalali(gone) in note and "اطلاعات ورود را کامل اینجا بنویسید" in note
+    assert services.delete_expired_details(today=gone) == 1
+    # Only a renewal has an older login to lose.
+    assert renewal_note(client, operator, delivered) == ""
+
+
+def test_an_open_claim_on_the_renewed_order_leaves_no_day_to_name(
+    client, operator, renewal, delivered
+):
+    claim(delivered, operator)
+    note = renewal_note(client, operator, renewal)
+    assert "تاریخ حذف" not in note and "اطلاعات ورود را کامل اینجا بنویسید" in note
+
+
 def test_delivering_a_renewal_of_a_lapsed_item_starts_today(client, operator, renewal):
     OrderItem.objects.filter(pk=renewal.renews_id).update(
         expires_at=timezone.localdate() - timedelta(days=1)
@@ -260,6 +291,17 @@ def test_a_renewal_ending_today_continues_from_today(client, operator, renewal):
     OrderItem.objects.filter(pk=renewal.renews_id).update(expires_at=timezone.localdate())
     end = timezone.localdate() + timedelta(days=30)
     assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
+
+
+def test_a_renewal_of_a_cancelled_purchase_starts_today(client, operator, renewal):
+    OrderItem.objects.filter(pk=renewal.renews_id).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.WARRANTY_REFUND
+    )
+    end = timezone.localdate() + timedelta(days=30)
+    assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
+    page = client.get(reverse("admin:orders_order_change", args=[renewal.order_id]))
+    line = page.content.decode().split("<div data-renews>", 1)[1].split("</div>", 1)[0]
+    assert str(OrderItem.Status.CANCELLED.label) in line
 
 
 def test_a_renewal_paid_late_continues_from_the_one_bought_in_its_place(

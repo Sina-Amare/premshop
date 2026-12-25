@@ -13,17 +13,20 @@ from smtplib import (
 from unittest.mock import patch
 
 import pytest
+import time_machine
 from django.core import mail
 from django.core.mail.backends.locmem import EmailBackend
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.core import events
 from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.models import MailAttempt
 from apps.core.templatetags.fa import toman_plain
 from apps.notifications import services
-from apps.notifications.models import Notification
+from apps.notifications.models import ConfirmationSweep, Notification
 from apps.notifications.tests.test_telegram_messages import linked
 from apps.notifications.tests.test_telegram_messages import telegram as telegram
 from apps.orders import services as orders
@@ -379,6 +382,81 @@ def test_cancellation_and_refund_messages_distinguish_unpaid_owed_sent_and_zero(
     for body in (zero_row.text_body, zero_row.html_body):
         assert "این خرید بازگشت وجهی ندارد." in body
         assert "شماره‌ی کارت یا شبای" not in body
+
+
+def test_the_mail_of_unpaid_orders_waits_for_its_own_share_and_holds_no_other(
+    buyer, plan, operator
+):
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        withdrawn = orders.place_order(user=buyer, lines=[orders.OrderLine(plan, 1)])
+        orders.cancel_unpaid_order(order_id=withdrawn.pk, actor=buyer)
+        second = User.objects.create_user("second@example.test")
+        unpaid = orders.place_order(user=second, lines=[orders.OrderLine(plan, 1)])
+        services.discover_confirmations()
+        MailAttempt.objects.bulk_create(
+            MailAttempt(template=template, recipient_hash="a" * 64, status="accepted")
+            for template in ("purchase_confirmation", "item_cancelled")
+            for _ in range(45)
+        )
+        clock.shift(1)
+        refunded, item = queued(buyer, plan, operator)
+        cancel(item, operator)
+        paid, _ = queued(buyer, plan, operator)
+        services.discover_confirmations()
+        assert services.send_due_notifications() == 4
+        sent = Notification.objects.filter(status="sent")
+        assert set(sent.values_list("order", "template_name")) == {
+            (refunded.pk, "payment_confirmed"),
+            (refunded.pk, "item_cancelled"),
+            (paid.pk, "purchase_confirmation"),
+            (paid.pk, "payment_confirmed"),
+        }
+        again = timezone.now() + timedelta(minutes=15)
+        waiting = Notification.objects.filter(status="pending")
+        assert set(
+            waiting.values_list("order", "template_name", "attempts", "next_attempt_at")
+        ) == {
+            (withdrawn.pk, "purchase_confirmation", 0, again),
+            (withdrawn.pk, "item_cancelled", 0, again),
+            (unpaid.pk, "purchase_confirmation", 0, again),
+        }
+        # Neither a refused attempt a quarter of an hour nor a pause of all mail.
+        assert not MailAttempt.objects.filter(status="blocked").exists()
+        assert ConfirmationSweep.objects.get().quota_wait_until is None
+        clock.shift(timedelta(hours=24))
+        assert services.send_due_notifications() == 2
+
+
+def test_the_mail_of_a_long_outage_leaves_room_for_the_orders_after_it(
+    buyer, plan, operator, monkeypatch
+):
+    monkeypatch.setattr(services, "_LATE_A_DAY", 2)
+    reach = EmailBackend.open
+
+    def out_of_reach(self):
+        raise ConnectionRefusedError(111, "refused")
+
+    def mails(order):
+        services.discover_confirmations()
+        return Notification.objects.filter(order=order).exclude(status="sent").count()
+
+    monkeypatch.setattr(EmailBackend, "open", out_of_reach)
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        before = [queued(buyer, plan, operator)[0] for _ in range(2)]
+        assert [mails(order) for order in before] == [2, 2]
+        services.send_due_notifications()
+        clock.shift(timedelta(days=1))
+        after, _ = queued(buyer, plan, operator)
+        assert mails(after) == 2
+        monkeypatch.setattr(EmailBackend, "open", reach)
+        assert services.send_due_notifications() == 4
+        assert mails(after) == 0
+        waiting = Notification.objects.exclude(status="sent")
+        assert {row.next_attempt_at - timezone.now() for row in waiting} == {timedelta(minutes=15)}
+        clock.shift(timedelta(hours=23))
+        assert services.send_due_notifications() == 0
+        clock.shift(timedelta(hours=1))
+        assert services.send_due_notifications() == 2
 
 
 def test_each_notice_names_its_state_in_words_and_colour(buyer, plan, operator, telegram):

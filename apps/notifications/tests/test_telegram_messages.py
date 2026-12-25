@@ -9,6 +9,7 @@ from django.db import OperationalError, connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
+from time_machine import travel
 
 from apps.accounts.models import User
 from apps.accounts.tests.test_telegram_link import framed
@@ -32,7 +33,7 @@ def telegram(settings, monkeypatch):
     settings.TELEGRAM_BOT_TOKEN = (
         "123456789:AAEexampleSECRETexampleSECRETexample12"  # noqa: S105  # nosec B105
     )
-    fake = SimpleNamespace(sent=[], effects=[], error=None)
+    fake = SimpleNamespace(sent=[], effects=[], error=None, out_of_reach=None)
 
     def send_message(chat_id, text, **kwargs):
         assert kwargs.get("rich") is True, "a notice goes as a rich message"
@@ -42,7 +43,13 @@ def telegram(settings, monkeypatch):
             raise fake.error
         return {"message_id": 1}
 
+    def call(method, payload):
+        if fake.out_of_reach:
+            raise fake.out_of_reach
+        return {}
+
     monkeypatch.setattr(telegram_api, "send_message", send_message)
+    monkeypatch.setattr(telegram_api, "call", call)
     return fake
 
 
@@ -239,12 +246,50 @@ def test_telegram_failures_follow_their_rules(
         assert queued.next_attempt_at >= queued.last_attempt_at + timedelta(seconds=least_wait)
 
 
-def test_the_ladder_still_ends_after_six_attempts(queued, telegram):
-    telegram.error = telegram_api.TelegramError(429, 1)
-    Notification.objects.filter(pk=queued.pk).update(attempts=5)
+@pytest.mark.parametrize(
+    "error, days, mailed, outcome",
+    [
+        (None, 1, False, "pending"),
+        (401, 9, False, "pending"),
+        (502, 10, False, "failed"),
+        # Its email has told the customer: weeks of old notices at once would tell nothing new.
+        (None, 1, True, "failed"),
+    ],
+)
+def test_a_notice_outlasts_an_outage_unless_its_email_went(
+    queued, telegram, error, days, mailed, outcome
+):
+    telegram.error = telegram_api.TelegramError(error)
+    since = timezone.now() - timedelta(days=days)
+    Notification.objects.filter(pk=queued.pk).update(attempts=5, created_at=since)
+    if mailed:
+        Notification.objects.filter(channel="email").update(status="sent")
     services.send_due_telegram()
     queued.refresh_from_db()
-    assert (queued.status, queued.attempts, queued.next_attempt_at) == ("failed", 6, None)
+    assert queued.status == outcome
+    if outcome == "pending":
+        assert queued.next_attempt_at >= timezone.now() + timedelta(hours=5)
+        telegram.error = None
+        Notification.objects.filter(pk=queued.pk).update(next_attempt_at=timezone.now())
+        assert services.send_due_telegram() == 1
+
+
+def test_a_notice_whose_answer_was_lost_goes_out_once_more_at_most(queued, telegram):
+    telegram.error = telegram_api.TelegramError(None, uncertain=True)
+    lost = telegram_api.TelegramError(502, uncertain=True)
+    with travel(timezone.now(), tick=False) as clock:
+        for out_of_reach, hours, status, sent in [
+            (None, 0, "pending", 1),
+            # A relay that answers for a Telegram it cannot reach does not cost the one more.
+            (lost, 1, "pending", 1),
+            (None, 6, "failed", 2),
+            (None, 24, "failed", 2),
+        ]:
+            telegram.out_of_reach = out_of_reach
+            clock.shift(timedelta(hours=hours))
+            assert services.send_due_telegram() == 0
+            queued.refresh_from_db()
+            assert (queued.status, len(telegram.sent)) == (status, sent)
 
 
 @pytest.mark.parametrize("now_linked_to", [None, 777])
@@ -313,3 +358,31 @@ def test_the_email_quota_wait_leaves_telegram_alone(queued, telegram, monkeypatc
         Notification.objects.get(template_name=queued.template_name, channel="email").status
         == "skipped"
     )
+
+
+def test_a_slow_mail_server_does_not_keep_the_telegram_notices_waiting(
+    queued, telegram, monkeypatch
+):
+    sent_before_mail = []
+
+    def slow(*args, **kwargs):
+        sent_before_mail.append(len(telegram.sent))
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(services, "send_templated_email", slow)
+    send_order_notifications.call_local()
+    assert sent_before_mail == [1]
+
+
+@pytest.mark.parametrize("status, tried", [(None, 1), (502, 2)])
+def test_a_telegram_out_of_reach_ends_the_run_and_costs_the_others_no_attempt(
+    queued, telegram, status, tried
+):
+    # The mail goes after Telegram, so it must not wait out every notice's timeout.
+    services.enqueue_event("payment_confirmed", 51, queued.order_id)
+    telegram.error = telegram_api.TelegramError(status)
+    assert services.send_due_telegram() == 0
+    notices = Notification.objects.filter(channel="telegram").order_by("pk")
+    assert list(notices.values_list("attempts", flat=True)) == [1] * tried + [0] * (2 - tried)
+    telegram.error = None
+    assert services.send_due_telegram() == 2 - tried

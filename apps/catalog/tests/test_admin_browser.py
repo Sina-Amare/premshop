@@ -17,7 +17,7 @@ import pytest
 from django.conf import settings
 from django.test import Client
 from django.utils import timezone
-from playwright.sync_api import Browser, Page
+from playwright.sync_api import Browser, Page, Route
 
 from apps.accounts.models import User
 from apps.catalog.models import (
@@ -27,6 +27,7 @@ from apps.catalog.models import (
     ProductQuestion,
     ProductSection,
     ProductSpec,
+    SupplierSnapshot,
 )
 from apps.core.formatting import format_jalali, format_toman, panel_toman
 from apps.core.tests.test_accessibility_browser import (
@@ -36,6 +37,7 @@ from apps.core.tests.test_accessibility_browser import (
     settle_save_bar,
 )
 from apps.core.tests.test_panel_session import browser_cookies
+from apps.orders.models import DiscountCode
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -814,3 +816,159 @@ def test_source_addresses_read_left_to_right(open_panel, product):
     box = page.locator("textarea[name=sources]")
 
     assert box.evaluate("e => getComputedStyle(e).direction") == "ltr"
+
+
+# --- A form pressed twice ----------------------------------------------------
+
+ADD_SUPPLIER = "[value=add_supplier]"
+
+
+def hold_posts(page: Page) -> list[Route]:
+    """Every form sent from here on waits for the test, as on a slow line."""
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "POST" and route.request.is_navigation_request():
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/*", hold)
+    return held
+
+
+def middle(page: Page, selector: str) -> tuple[float, float]:
+    button = page.locator(selector)
+    button.scroll_into_view_if_needed()
+    box = button.bounding_box()
+    assert box
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def press(page: Page, place: tuple[float, float], times: int = 1) -> None:
+    """With the mouse itself: Playwright's own click waits for a page still on its way."""
+    page.mouse.click(*place, click_count=times)
+    page.wait_for_timeout(400)
+
+
+def finish(page: Page, route: Route) -> None:
+    with page.expect_navigation():
+        route.continue_()
+
+
+def type_supplier(page: Page) -> tuple[float, float]:
+    """A new supplier, since nothing refuses the same one twice; gives the place of its button."""
+    page.locator("#supplier-add").evaluate("box => { box.open = true; }")
+    page.fill("#new-sup-name", "فروشنده‌ی تازه")
+    return middle(page, ADD_SUPPLIER)
+
+
+def suppliers() -> int:
+    return SupplierSnapshot.objects.filter(display_name="فروشنده‌ی تازه").count()
+
+
+def test_a_form_pressed_twice_is_sent_once(open_panel):
+    page = open_panel("/admin/catalog/product/supplier/")
+    button = type_supplier(page)
+    held = hold_posts(page)
+
+    press(page, button, times=2)
+    press(page, button)
+
+    assert len(held) == 1
+    finish(page, held[0])
+    assert suppliers() == 1
+
+
+def test_a_jump_on_the_page_does_not_send_a_form_on_its_way_again(open_panel):
+    """The steps beside a long form move the page's address, and the browser then reports the
+    sending as given up although the server already has it."""
+    page = open_panel("/admin/catalog/product/supplier/")
+    button = type_supplier(page)
+    held = hold_posts(page)
+    # Set beforehand, since Playwright runs nothing in a page with a form on its way.
+    jump = "() => setTimeout(() => history.replaceState(null, '', '#supplier-add'), 500)"
+    page.evaluate(f"window.addEventListener('submit', {jump}, {{ once: true }})")
+
+    press(page, button)
+    page.wait_for_timeout(400)
+    press(page, button)
+
+    assert len(held) == 1
+    held[0].abort()
+
+
+def test_a_form_pressed_twice_over_a_slow_link_is_sent_once(open_panel):
+    """Sending it gives the link up, and the browser reports that one too."""
+    page = open_panel("/admin/catalog/product/supplier/")
+    button = type_supplier(page)
+    held = hold_posts(page)
+    page.route("**/admin/orders/order/", lambda route: None)  # never answered
+    # Not awaited in the page, since Playwright would wait there for the answer.
+    page.evaluate("setTimeout(() => { location.href = '/admin/orders/order/'; }, 50)")
+    page.wait_for_timeout(400)
+
+    page.mouse.click(*button)
+    page.wait_for_timeout(150)
+    page.mouse.click(*button)
+    page.wait_for_timeout(400)
+
+    assert len(held) == 1
+    finish(page, held[0])
+    assert suppliers() == 1
+
+
+def test_a_form_whose_sending_was_stopped_can_be_sent_again(open_panel):
+    page = open_panel("/admin/catalog/product/supplier/")
+    button = type_supplier(page)
+    held = hold_posts(page)
+    browser_itself = page.context.new_cdp_session(page)
+    press(page, button)
+
+    browser_itself.send("Page.stopLoading")
+    page.wait_for_timeout(300)
+    press(page, button)
+
+    assert len(held) == 2
+    finish(page, held[1])
+    assert suppliers() == 1
+
+
+def test_a_form_that_brings_no_new_page_can_be_sent_again(open_panel):
+    """A file, or an answer that never comes: the page stays and nothing tells it so."""
+    page = open_panel("/admin/catalog/product/supplier/")
+    page.clock.install()
+    page.reload()
+    button = type_supplier(page)
+    held = hold_posts(page)
+    press(page, button)
+    held[0].fulfill(body="a,b", headers={"content-disposition": "attachment; filename=list.csv"})
+    page.wait_for_timeout(400)
+
+    page.clock.fast_forward("00:31")
+    press(page, button)
+
+    assert len(held) == 2
+    held[1].abort()
+
+
+def test_the_first_of_two_buttons_counts_and_a_refused_form_is_sent_again(open_panel):
+    page = open_panel("/admin/orders/discountcode/add/")
+    page.fill("[name=code]", "NOWRUZ")
+    page.fill("[name=value]", "500")
+    settle_save_bar(page)
+    stay, save_and_leave = middle(page, "[name=_continue]"), middle(page, "[name=_save]")
+    held = hold_posts(page)
+
+    press(page, stay)
+    press(page, save_and_leave)
+
+    assert len(held) == 1 and "_continue" in (held[0].request.post_data or "")
+    finish(page, held[0])
+    assert page.locator("#id_value_error").is_visible(), "positive control: the save was refused"
+    page.fill("[name=value]", "15")
+    settle_save_bar(page)
+    press(page, middle(page, "[name=_save]"))
+    assert len(held) == 2
+    finish(page, held[1])
+    assert DiscountCode.objects.get().value == 15

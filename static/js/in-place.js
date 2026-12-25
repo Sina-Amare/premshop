@@ -2,7 +2,8 @@
 // answer into <main> instead of reloading, so the customer keeps their place. The server
 // answers exactly as it does a plain post; without this script the form posts as before.
 // An answer that cannot be read is never posted again: the page loads its own address
-// and shows what the server now holds, so a code is not sent twice.
+// and shows what the server now holds, so a code is not sent twice. Without any answer the
+// form stays as the customer filled it in, and says so.
 (function () {
   'use strict';
   if (!window.fetch || !window.DOMParser || !Element.prototype.replaceChildren) return;
@@ -52,23 +53,24 @@
     return true;
   }
 
+  // A redirect is not followed here: fetching the page it leads to would use up the notice
+  // written for the customer. The page's own address shows what a post changed; when that is
+  // redirected too, to sign in, the browser goes there itself and the notice is still to be read.
+  function load(url, init) {
+    return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store', redirect: 'manual' }, init));
+  }
+
   function settle(response, anchorId, offset) {
-    var landed = new URL(response.url, location.href);
-    // A page rendered straight from the post (a 400 with the form's error) belongs here;
-    // only a redirect to another address sends the customer away, and going there repeats nothing.
-    if (response.redirected && (landed.origin !== location.origin || landed.pathname !== location.pathname)) {
-      location.assign(response.url);
-      return true;
-    }
     if ((response.headers.get('content-type') || '').indexOf('text/html') !== 0) return false;
     return response.text().then(function (html) { return swap(html, anchorId, offset); });
   }
 
-  function send(url, init, anchorId, offset) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, init))
-      .then(function (response) { return settle(response, anchorId, offset); })
-      .then(function (done) { if (!done) reload(); })
-      .catch(reload);
+  function refresh(url, anchorId, offset) {
+    return load(url).then(function (response) { return settle(response, anchorId, offset); });
+  }
+
+  function finish(done) {
+    return done.then(function (shown) { if (!shown) reload(); }).catch(reload);
   }
 
   function place(element) {
@@ -94,18 +96,31 @@
     event.preventDefault();
     if (form.hasAttribute('data-sending')) return;
     form.setAttribute('data-sending', '');
+    var lost = form.querySelector('[data-lost]');
+    if (lost) lost.remove();
+    var busy = form.querySelector('button[data-busy]');
+    var label = busy && busy.textContent;
     var body = new FormData(form);
     if (by && by.name) body.append(by.name, by.value);
     var at = place(form);
-    send(new URL(form.getAttribute('action') || '', location.href).href, { method: 'POST', body: body }, at[0], at[1]);
+    load(new URL(form.getAttribute('action') || '', location.href).href, { method: 'POST', body: body }).then(function (response) {
+      finish(Promise.resolve(response.type === 'opaqueredirect'
+        ? refresh(location.href, at[0], at[1])
+        : settle(response, at[0], at[1])));
+    }, function () {
+      form.removeAttribute('data-sending');
+      if (busy) { busy.disabled = false; busy.textContent = label; }
+      form.append(document.getElementById('form-lost').content.cloneNode(true));
+      form.lastElementChild.scrollIntoView({ block: 'nearest' });
+    });
   }, true);
 
   // For a script that already sent its own request and only needs the page brought up to date.
   window.inPlace = {
     refresh: function (url, anchorId) {
       var anchor = anchorId && document.getElementById(anchorId);
-      return send(url || location.href, {}, anchor ? anchorId : null,
-        anchor ? anchor.getBoundingClientRect().top : null);
+      return finish(refresh(url || location.href, anchor ? anchorId : null,
+        anchor ? anchor.getBoundingClientRect().top : null));
     }
   };
 })();

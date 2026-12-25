@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 from django.conf import settings
@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 class CodeRequest:
     expires_at: int
     channel: str
+    late: bool = False
 
 
 # Unknown and inactive accounts must cost the same hash work as a live account.
@@ -65,9 +66,8 @@ _CODES_PAUSED = "فعلاً نمی‌توانیم کد ورود پیامک کن�
 
 
 class CodeNotSent(Exception):
-    """SMS.ir refused or did not answer, or the shop's day of SMS is spent. Answered
-    on the page, as a refused send is; no daily unit is spent, since only accepted
-    sends count."""
+    """SMS.ir refused or could not be reached, or the shop's day of SMS is spent.
+    Answered on the page. No message went out, so only the two-minute wait is spent."""
 
     def __init__(self, sentence: str = _CODE_NOT_SENT) -> None:
         handle, url = support.details()["telegram"], support.details()["telegram_url"]
@@ -114,7 +114,17 @@ def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object)
 
 
 def signed_in_lately(request: HttpRequest) -> bool:
-    return time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
+    return 0 <= time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
+
+
+# A code works, and counts its wrong tries, only in the browser that asked for it. The sign-in
+# page and the checkout share the session, so a code asked for on one works on the other.
+CODE_BROWSER_KEY = "accounts.code_browser"
+
+
+def code_subject(request: HttpRequest, phone: str) -> str:
+    """What a sign-in code is kept under: the number, and this browser's own mark."""
+    return f"{phone}:{request.session.setdefault(CODE_BROWSER_KEY, secrets.token_hex(16))}"
 
 
 def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
@@ -172,34 +182,41 @@ def _code_request_budget(request: HttpRequest, phone: str) -> None:
             raise RateLimited(message)
 
 
-def _send_code(phone: str) -> otp.Issued:
+def _send_code(request: HttpRequest, phone: str) -> otp.Issued:
     """Text a code, or raise CodeNotSent. Logged by SMS.ir's statuses, never by the
-    number or the code."""
+    number or the code.
+
+    A clear refusal stores nothing, so the live code keeps its own deadline and its own
+    count of wrong guesses. A send with no clear answer is stored: its message may still
+    arrive. Sent before taking the account lock; only activation needs that lock.
+    """
+    code, late = otp._new_code(), False
     try:
-        code = otp.prepare_login_code(phone)
-        with transaction.atomic():
-            User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-            issued = otp._store(phone, code)
-            cache.delete(telegram_codes.pending_key(phone))
-            return issued
+        sms.send_code(phone, code)
     except sms.SmsNotSent as error:
         logger.error(
-            "code SMS not sent: HTTP %s, SMS.ir status %s",
+            "code SMS %s: HTTP %s, SMS.ir status %s",
+            "uncertain" if error.uncertain else "not sent",
             error.status or "none",
             "none" if error.provider_status is None else error.provider_status,
         )
-        raise CodeNotSent from None
+        if not error.uncertain:
+            raise CodeNotSent from None
+        late = True
+    with transaction.atomic():
+        User.objects.select_for_update(no_key=True).filter(phone=phone).first()
+        subject = code_subject(request, phone)
+        issued = otp._store(subject, code)
+        cache.delete(telegram_codes.pending_key(subject))
+    return replace(issued, late=late)
 
 
-def _code_sent(request: HttpRequest, phone: str) -> None:
-    # shortcut: preflight can race; short windows bound concurrent daily overshoot.
-    ratelimit.hit(ratelimit.OTP_REQUESTS_PER_IP_DAILY, ratelimit.client_ip(request))
-    record_sms_sent(phone)
-
-
-def record_sms_sent(phone: str) -> None:
-    """An accepted SMS, a sign-in code or a delivery code, spends the number's day and the shop's."""
-    ratelimit.hit(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone)
+def record_sms_sent(phone: str, *, answered: bool = True) -> None:
+    """A sign-in or delivery code spends the shop's day once SMS.ir accepts it, or gives no
+    clear answer: that one may have gone out and been paid for. Only an accepted one spends
+    the number's day, so an outage does not shut its owner out until tomorrow."""
+    if answered:
+        ratelimit.hit(ratelimit.OTP_REQUESTS_PER_PHONE_DAILY, phone)
     # One send of each window is the 100th, so the operator hears once a window,
     # however many sends cross the mark at once.
     if ratelimit.count(ratelimit.SMS_DAILY_BUDGET, "shop") == ratelimit.SMS_ALERT_AT:
@@ -234,9 +251,23 @@ def request_login_code(request: HttpRequest, phone: str, *, channel: str = "sms"
         raise ValueError("Unknown code channel")
     _code_request_budget(request, phone)
 
-    issued = _send_code(phone)
-    _code_sent(request, phone)
-    return CodeRequest(expires_at=issued.expires_at, channel="sms")
+    ip = ratelimit.client_ip(request)
+    try:
+        issued = _send_code(request, phone)
+    except CodeNotSent:
+        if ratelimit.hit(ratelimit.OTP_RETURNS_PER_IP, ip):
+            ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_PHONE, phone)
+            ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_IP, ip)
+        raise
+    if issued.late and ratelimit.hit(ratelimit.OTP_RETURNS_PER_IP, ip):
+        # The number keeps its hour: messages it may have received are counted against it.
+        ratelimit.give_back(ratelimit.OTP_REQUESTS_PER_IP, ip)
+        record_sms_sent(phone, answered=False)
+    else:
+        # shortcut: preflight can race; short windows bound concurrent daily overshoot.
+        ratelimit.hit(ratelimit.OTP_REQUESTS_PER_IP_DAILY, ip)
+        record_sms_sent(phone)
+    return CodeRequest(expires_at=issued.expires_at, channel="sms", late=issued.late)
 
 
 def _request_telegram_code(request: HttpRequest, phone: str) -> CodeRequest:
@@ -259,13 +290,15 @@ def _request_telegram_code(request: HttpRequest, phone: str) -> CodeRequest:
             raise RateLimited(message)
     request_id = secrets.token_urlsafe(16)
     expires_at = int(time.time()) + otp.CODE_TTL_SECONDS
-    key = telegram_codes.pending_key(phone)
+    subject = code_subject(request, phone)
+    key = telegram_codes.pending_key(subject)
     with transaction.atomic():
         user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
         previous = cache.get(key)
         cache.set(key, request_id, timeout=otp.CODE_TTL_SECONDS)
         try:
-            send_telegram_code(phone, request_id, expires_at, telegram_codes.link_generation(user))
+            generation = telegram_codes.link_generation(user)
+            send_telegram_code(phone, request_id, expires_at, generation, subject)
         except Exception as error:  # noqa: BLE001 - queue details can contain credentials
             if previous:
                 cache.set(key, previous, timeout=otp.CODE_TTL_SECONDS)
@@ -285,15 +318,16 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
     """
     phone = normalize_mobile_phone(phone)
     ip = ratelimit.client_ip(request)
+    subject = code_subject(request, phone)
 
-    if not ratelimit.hit(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone):
+    if not ratelimit.hit(ratelimit.CODE_ATTEMPTS_PER_PHONE, subject):
         raise RateLimited(TOO_MANY_ATTEMPTS)
     if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ip):
         raise RateLimited(TOO_MANY_FROM_NETWORK)
 
     with login_session(request):
         user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-        record = otp.consume(phone, code, telegram_link=telegram_codes.link_generation(user))
+        record = otp.consume(subject, code, telegram_link=telegram_codes.link_generation(user))
         if record is None:
             return None
         if user is None:
@@ -302,11 +336,11 @@ def complete_code_login(request: HttpRequest, phone: str, code: str) -> User | N
             return None
         django_login(request, user, backend=CODE_SIGN_IN)
         user.mark_verified()
-        cache.delete(telegram_codes.pending_key(phone))
+        cache.delete(telegram_codes.pending_key(subject))
         if message := record.get("telegram_message"):
             transaction.on_commit(partial(_queue_code_deletion, *message))
 
-    ratelimit.reset(ratelimit.CODE_ATTEMPTS_PER_PHONE, phone)
+    ratelimit.reset(ratelimit.CODE_ATTEMPTS_PER_PHONE, subject)
     return user
 
 

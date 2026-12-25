@@ -516,3 +516,32 @@ def test_the_fifth_wrong_code_stops_the_clock_and_asks_for_a_new_code(page, live
     expect(page.locator("#code-error")).to_contain_text("باطل شد. کد جدید بگیرید.")
     expect(page.locator("#code-clock")).to_have_text("کد منقضی شد")
     expect(page.locator(".otp__cell").first).to_be_disabled()
+
+
+def test_a_code_the_keyboard_offers_fills_every_cell(page, live_server, user):
+    """A phone's suggestion writes the whole code into the cell with the cursor."""
+    request_code(page, live_server, user.phone)
+    page.locator(".otp__cell").first.focus()
+    page.keyboard.insert_text(code_from(sms.outbox[0]))
+    page.wait_for_url("**/account/")
+
+
+def test_a_code_offered_after_a_first_digit_is_taken_whole(page, live_server, user):
+    request_code(page, live_server, user.phone)
+    code = code_from(sms.outbox[0])
+    page.locator(".otp__cell").first.focus()
+    page.keyboard.type(code[:2])
+    page.keyboard.insert_text(code)
+    page.wait_for_url("**/account/")
+
+
+def test_a_digit_typed_over_another_replaces_only_that_one(page, live_server, user):
+    request_code(page, live_server, user.phone)
+    page.keyboard.type("123")
+    for caret in (0, 1):
+        page.locator(".otp__cell").nth(1).evaluate(
+            "(cell, at) => { cell.focus(); cell.setSelectionRange(at, at); }", caret
+        )
+        page.keyboard.type(str(7 + caret))
+        cells = [cell.input_value() for cell in page.locator(".otp__cell").all()]
+        assert cells == ["1", str(7 + caret), "3", "", "", ""]

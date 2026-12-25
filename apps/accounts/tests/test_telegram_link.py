@@ -2,12 +2,14 @@ import logging
 import re
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
 import time_machine
 from django.core import mail
 from django.core.cache import cache
+from django.db import OperationalError, close_old_connections, connection
 from django.urls import reverse
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
@@ -151,6 +153,13 @@ def last_sent(bot):
     return next(call for call in reversed(bot) if call[0] != "deleteMessage")
 
 
+def mailed():
+    """The mail that went out, once the worker has done what was queued."""
+    while (task := HUEY.dequeue()) is not None:
+        HUEY.execute(task)
+    return mail.outbox
+
+
 def linked(user, telegram_id=555, username="buyer_tg"):
     User.objects.filter(pk=user.pk).update(
         telegram_id=telegram_id, telegram_username=username, telegram_linked_at=timezone.now()
@@ -213,7 +222,9 @@ def test_confirm_links_once_and_emails_the_holder(bot, user):
         "answerCallbackQuery",
         "sendRichMessage",
     ]
-    assert len(mail.outbox) == 1 and mail.outbox[0].to == [user.email]
+    # A slow mail server must not keep the bot from its other customers: the worker mails.
+    assert mail.outbox == []
+    assert len(mailed()) == 1 and mail.outbox[0].to == [user.email]
     assert "@buyer_tg" in mail.outbox[0].body and token not in mail.outbox[0].body
     assert links.link_owner(token) is None
     links.handle_update(press(f"link:{token}", telegram_id=777, username="someone_else"))
@@ -224,7 +235,7 @@ def test_confirm_links_once_and_emails_the_holder(bot, user):
 def test_the_alert_never_names_a_telegram_by_its_display_name(bot, user):
     # A display name is free text: a scammer can call theirs «پشتیبانی رسمی PremShop».
     links.confirm_link(links.start_link(user), {"id": 555, "first_name": "پشتیبانی رسمی PremShop"})
-    message = mail.outbox[0]
+    [message] = mailed()
     for part in (message.body, message.alternatives[0][0]):
         assert "رسمی" not in part and "555" in part
 
@@ -232,7 +243,7 @@ def test_the_alert_never_names_a_telegram_by_its_display_name(bot, user):
 def test_relinking_the_same_telegram_sends_no_second_email(bot, user):
     links.confirm_link(links.start_link(user), {"id": 555, "username": "buyer_tg"})
     links.confirm_link(links.start_link(user), {"id": 555, "username": "buyer_tg"})
-    assert len(mail.outbox) == 1
+    assert len(mailed()) == 1
 
 
 def test_changes_from_the_account_page_have_a_daily_limit(bot, client, user):
@@ -249,7 +260,7 @@ def test_changes_from_the_account_page_have_a_daily_limit(bot, client, user):
     linked(user)
     client.post(url, {"action": "unlink"})
     assert User.objects.get(pk=user.pk).telegram_id is None
-    assert [message.to for message in mail.outbox] == [[user.email]]
+    assert [message.to for message in mailed()] == [[user.email]]
 
 
 def test_one_telegram_can_confirm_only_a_few_links_a_day(bot, user):
@@ -316,6 +327,24 @@ def test_expired_link_for_another_account_says_expired_when_telegram_is_already_
     assert user.telegram_id == 555 and other.telegram_id is None
 
 
+@pytest.mark.parametrize("failing", ["queue", "mail"])
+def test_a_link_stands_when_its_notice_cannot_go(bot, user, monkeypatch, caplog, failing):
+    def broken(*args, **kwargs):
+        raise ConnectionError(f"no answer for {user.email}")
+
+    if failing == "queue":
+        monkeypatch.setattr(account_tasks, "send_link_notice", broken)
+    else:
+        monkeypatch.setattr(links, "send_templated_email", broken)
+    with caplog.at_level(logging.ERROR, logger="apps.accounts.telegram"):
+        links.handle_update(press(f"link:{links.start_link(user)}"))
+        assert mailed() == []
+    assert User.objects.get(pk=user.pk).telegram_id == 555
+    [record] = [r for r in caplog.records if r.name == links.logger.name]
+    assert f"user {user.pk}: ConnectionError" in record.getMessage()
+    assert user.email not in record.getMessage()
+
+
 def test_an_expired_or_made_up_token_links_nothing(bot, user, settings):
     token = links.start_link(user)
     with time_machine.travel(timezone.now() + timedelta(minutes=11), tick=False):
@@ -365,7 +394,7 @@ def test_a_telegram_linked_elsewhere_moves_and_its_old_account_is_told(bot, user
     earlier.refresh_from_db()
     assert earlier.telegram_id is None and earlier.telegram_username == ""
     assert User.objects.get(pk=user.pk).telegram_id == 555
-    assert sorted(message.to[0] for message in mail.outbox) == sorted([earlier.email, user.email])
+    assert sorted(message.to[0] for message in mailed()) == sorted([earlier.email, user.email])
 
 
 @pytest.mark.parametrize("text", ["/start", "سلام، سفارشم کی می‌رسد؟"])
@@ -478,7 +507,7 @@ def test_unlink_needs_a_post_from_the_signed_in_holder(bot, client, user):
     other.refresh_from_db()
     assert user.telegram_id is None and user.telegram_linked_at is None
     assert other.telegram_id == 777
-    assert [message.to for message in mail.outbox] == [[user.email]]
+    assert [message.to for message in mailed()] == [[user.email]]
 
 
 def test_the_account_page_moves_through_its_three_states(bot, client, user, settings):
@@ -500,11 +529,10 @@ def test_the_account_page_moves_through_its_three_states(bot, client, user, sett
 
 def test_the_poll_keeps_its_place_and_survives_a_bad_update(bot, monkeypatch, caplog):
     offsets = []
-    batches = [[{"update_id": 5}, {"update_id": 6}], []]
 
     def get_updates(offset, timeout):
         offsets.append(offset)
-        return batches.pop(0) if batches else []
+        return [{"update_id": number} for number in (5, 6) if number >= (offset or 0)]
 
     handled = []
 
@@ -516,10 +544,59 @@ def test_the_poll_keeps_its_place_and_survives_a_bad_update(bot, monkeypatch, ca
     monkeypatch.setattr(telegram_api, "get_updates", get_updates)
     monkeypatch.setattr(links, "handle_update", handle)
     with caplog.at_level(logging.INFO):
-        assert links.poll(seconds=0) == 2
-        assert links.poll(seconds=0) == 0
-    assert handled == [6] and offsets == [None, 7]
+        assert [links.poll(seconds=0) for _ in range(3)] == [1, 1, 0]
+    assert handled == [6] and offsets == [None, 6, 7]
     assert "KeyError" in caplog.text and TOKEN not in caplog.text
+
+
+def test_a_message_that_meets_a_restarting_database_is_answered_later(bot, monkeypatch):
+    handled = []
+
+    def handle(update):
+        handled.append((update["update_id"], User.objects.count()))
+
+    monkeypatch.setattr(
+        telegram_api,
+        "get_updates",
+        lambda offset, timeout: [{"update_id": number} for number in (5, 6) if number >= offset],
+    )
+    monkeypatch.setattr(links, "handle_update", handle)
+    cache.set(links.OFFSET_KEY, 5, timeout=None)
+    connection.ensure_connection()
+    kept = connection.connection.info.backend_pid
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [kept])
+    finally:
+        other.close()
+
+    with pytest.raises(OperationalError):
+        links.poll(seconds=0)
+    assert cache.get(links.OFFSET_KEY) == 5
+    close_old_connections()  # as the worker does after every task
+    assert [links.poll(seconds=0) for _ in range(2)] == [1, 1]
+    assert handled == [(5, 0), (6, 0)]
+
+
+def test_a_slow_poll_ends_on_time_and_the_next_one_takes_the_rest(bot, monkeypatch):
+    # A poll that ran on past its window was taken for a dead one, and a second poll
+    # answered the same presses beside it.
+    clock, handled = SimpleNamespace(now=0.0), []
+
+    def handle(update):
+        handled.append(update["update_id"])
+        clock.now += 30
+
+    waiting = [{"update_id": number} for number in range(1, 101)]
+    monkeypatch.setattr(links, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(
+        telegram_api, "get_updates", lambda offset, timeout: waiting[(offset or 1) - 1 :]
+    )
+    monkeypatch.setattr(links, "handle_update", handle)
+    assert links.poll() == 2 and clock.now < account_tasks.STUCK_SECONDS
+    assert links.poll() == 2
+    assert handled == [1, 2, 3, 4]
 
 
 def test_an_outage_logs_one_error_then_warnings_until_it_recovers(bot, monkeypatch, caplog):
@@ -638,10 +715,8 @@ def test_each_poll_queues_the_next_once_its_lock_is_free(polls, monkeypatch):
     assert held == [False]
 
 
-def test_a_failed_poll_leaves_the_retry_to_the_minute_run(settings, monkeypatch):
+def test_a_failed_poll_leaves_the_retry_to_the_minute_run(bot, monkeypatch):
     # An outage must not turn the chain into a loop that fails as fast as it can.
-    settings.TELEGRAM_BOT_TOKEN = TOKEN
-
     def down(offset, timeout):
         raise telegram_api.TelegramError(None)
 
@@ -672,3 +747,24 @@ def test_start_names_no_account_that_has_neither_number_nor_email(bot, user):
     payload = last_sent(bot)[1]
     framed(body(payload), payload["reply_markup"]["inline_keyboard"], success=True)
     assert "<code>" not in body(payload) and "•••" not in body(payload)
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_disconnecting_also_cancels_a_link_that_is_still_open(bot, user, linked):
+    if linked:
+        links.confirm_link(links.start_link(user), {"id": 555, "username": "buyer_tg"})
+    waiting = links.start_link(user)
+
+    links.unlink(User.objects.get(pk=user.pk))
+
+    assert links.confirm_link(waiting, {"id": 777, "username": "other"}) is None
+    assert User.objects.get(pk=user.pk).telegram_id is None
+
+
+def test_signing_out_everywhere_cancels_a_link_that_is_still_open(bot, client, user):
+    waiting = links.start_link(user)
+    client.force_login(user)
+
+    client.post(reverse("logout"), {"everywhere": "1"})
+
+    assert links.confirm_link(waiting, {"id": 777, "username": "other"}) is None

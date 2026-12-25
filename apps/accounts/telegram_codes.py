@@ -17,8 +17,8 @@ from apps.core import telegram_emoji as emoji
 logger = logging.getLogger(__name__)
 
 
-def pending_key(phone: str) -> str:
-    return f"otp-pending:{phone}"
+def pending_key(subject: str) -> str:
+    return f"otp-pending:{subject}"
 
 
 def link_generation(user: User | None) -> otp.TelegramLink | None:
@@ -33,7 +33,7 @@ def link_generation(user: User | None) -> otp.TelegramLink | None:
 
 def _current(
     user: User | None,
-    phone: str,
+    subject: str,
     request_id: str,
     expires_at: int,
     generation: otp.TelegramLink | None,
@@ -46,7 +46,7 @@ def _current(
         and user.telegram_linked_at
         and link_generation(user) == generation
         and expires_at > int(time.time())
-        and cache.get(pending_key(phone)) == request_id
+        and cache.get(pending_key(subject)) == request_id
     )
 
 
@@ -55,6 +55,7 @@ def deliver_code(
     request_id: str,
     expires_at: int,
     generation: otp.TelegramLink | None,
+    subject: str,
 ) -> None:
     remaining = expires_at - int(time.time())
     if remaining <= 0 or not cache.add(f"otp-dispatch:{request_id}", True, timeout=remaining):
@@ -64,11 +65,11 @@ def deliver_code(
         if (
             user is None
             or user.telegram_id is None
-            or not _current(user, phone, request_id, expires_at, generation)
+            or not _current(user, subject, request_id, expires_at, generation)
         ):
             return
         chat_id = user.telegram_id
-    code = otp._new_code()
+    code, arrived = otp._new_code(), None
     try:
         message = telegram.send_message(
             chat_id,
@@ -80,17 +81,22 @@ def deliver_code(
             rich=True,
         )
     except telegram.TelegramError as error:
-        logger.error("Telegram code not sent: HTTP %s", error.status or "network")
-        return
+        outcome = "uncertain" if error.uncertain else "not sent"
+        logger.error("Telegram code %s: HTTP %s", outcome, error.status or "network")
+        if not error.uncertain:
+            return
+    else:
+        arrived = (chat_id, int(message["message_id"]))
+    # As with an SMS, a send with no clear answer is stored: its message may have arrived.
     with transaction.atomic():
         user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-        if _current(user, phone, request_id, expires_at, generation):
+        if _current(user, subject, request_id, expires_at, generation):
             otp._store(
-                phone,
+                subject,
                 code,
                 expires_at=expires_at,
                 telegram_link=generation,
-                telegram_message=(chat_id, int(message["message_id"])),
+                telegram_message=arrived,
             )
 
 

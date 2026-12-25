@@ -13,13 +13,14 @@ import secrets
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime
 from functools import partial
 from html import escape
 from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import InterfaceError, OperationalError, connection, transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -189,12 +190,17 @@ def _account_url() -> str:
 def start_link(user: User) -> str:
     """Issue the account's one live link token; issuing another replaces it."""
     token = secrets.token_urlsafe(16)
-    previous = cache.get(_current_key(user.pk))
-    if previous:
-        cache.delete(f"telegram-link:{previous}")
+    cancel_link(user)
     cache.set(_record_key(token), user.pk, timeout=LINK_SECONDS)
     cache.set(_current_key(user.pk), _digest(token), timeout=LINK_SECONDS)
     return token
+
+
+def cancel_link(user: User) -> None:
+    """The account's link that is still open, if any, connects nothing from now on."""
+    previous = cache.get(_current_key(user.pk))
+    if previous:
+        cache.delete_many([f"telegram-link:{previous}", _current_key(user.pk)])
 
 
 def deep_link(token: str) -> str:
@@ -274,6 +280,7 @@ def confirm_link(token: str, sender: dict[str, Any]) -> User | None:
 
 
 def unlink(user: User) -> None:
+    cancel_link(user)
     with transaction.atomic():
         holder = User.objects.select_for_update(no_key=True).get(pk=user.pk)
         if holder.telegram_id is None:
@@ -290,22 +297,36 @@ def _notify(user: User, state: str, handle: str) -> None:
     # when the account has one.
     if not user.email:
         return
+    # Imported here because the tasks module imports this one.
+    from apps.accounts import tasks
+
+    try:
+        # The worker mails it: the bot answers everybody in one loop, and a slow mail server
+        # would hold them all.
+        tasks.send_link_notice(user.pk, user.email, state, handle, timezone.now())
+    except Exception as error:  # noqa: BLE001 - a notice cannot undo the link
+        logger.error(
+            "telegram link notice not queued for user %s: %s", user.pk, type(error).__name__
+        )
+
+
+def mail_notice(user_id: int, email: str, state: str, handle: str, changed_at: datetime) -> None:
     try:
         send_templated_email(
             "telegram_changed",
-            to=[user.email],
+            to=[email],
             context={
                 "state": state,
                 "telegram": handle,
-                "changed_at": timezone.now(),
+                "changed_at": changed_at,
                 "account_url": _account_url(),
             },
         )
-    except Exception as error:  # noqa: BLE001 - a notice cannot undo the link
+    except Exception as error:  # noqa: BLE001 - nothing retries it, so the log says so
         status = getattr(error, "smtp_code", None)
         logger.error(
             "telegram link notice not sent for user %s: %s%s",
-            user.pk,
+            user_id,
             type(error).__name__,
             f" (SMTP {status})" if isinstance(status, int) else "",
         )
@@ -450,6 +471,14 @@ def _pressed(callback: dict[str, Any]) -> None:
     if chat_id is None:
         return
     sender = callback["from"]
+    # Each press costs calls in the one loop that serves everybody, whoever presses whatever:
+    # past the limit the first is told to wait, and the rest cost nothing.
+    limit = ratelimit.TELEGRAM_PANEL_PRESSES
+    presses = ratelimit.count(limit, str(sender["id"]))
+    if presses > limit.times:
+        if presses == limit.times + 1:
+            _answer(callback["id"], SLOW)
+        return
     data = str(callback.get("data") or "")
     if data.startswith("p:"):
         _pressed_panel(callback, chat_id, int(message["message_id"]), data.removeprefix("p:"))
@@ -513,9 +542,6 @@ def _pressed_panel(callback: dict[str, Any], chat_id: int, message_id: int, scre
     if user is None:
         _show(callback, chat_id, message_id, _pointer(), hero=True)
         return
-    if not ratelimit.hit(ratelimit.TELEGRAM_PANEL_PRESSES, str(presser)):
-        _answer(callback["id"], SLOW)
-        return
     if screen == "support":
         _show(callback, chat_id, message_id, _support_screen(linked=True))
         return
@@ -578,10 +604,17 @@ def poll(seconds: float = 55) -> int:
                     error.status or "network",
                 )
             except Exception as error:  # noqa: BLE001 - one bad update must not block the rest
+                # A lost database is not the update's fault: Telegram keeps it for the next poll,
+                # which the worker starts on a new connection.
+                lost = isinstance(error, (OperationalError, InterfaceError))
+                if lost and not connection.is_usable():
+                    raise
                 logger.error(
                     "telegram update %s failed: %s", update.get("update_id"), type(error).__name__
                 )
             cache.set(OFFSET_KEY, int(update["update_id"]) + 1, timeout=None)
             received += 1
+            if time.monotonic() >= deadline:
+                break  # Telegram keeps the rest of the batch for the next poll
         if time.monotonic() >= deadline:
             return received

@@ -16,6 +16,7 @@ from huey.contrib.djhuey import HUEY
 
 from apps.catalog import supplier_admin, supplier_feed
 from apps.catalog.models import (
+    PlanSupplierLink,
     SupplierItem,
     SupplierItemChange,
     SupplierRefreshJob,
@@ -24,6 +25,7 @@ from apps.catalog.models import (
 )
 from apps.catalog.supplier_adapters import UpstreamResponse
 from apps.catalog.supplier_queue import SUPPLIER_HUEY
+from apps.catalog.tests.test_supplier_watch import _make_plan
 
 pytestmark = pytest.mark.django_db
 
@@ -504,6 +506,57 @@ class TestReconciliationDiffHistoryAndLegacySafety:
         deleted = supplier_feed.purge_old_history(days=90)
         assert deleted >= 5
         assert SupplierItemChange.objects.count() == 0
+
+    def test_an_offer_long_gone_is_neither_kept_nor_read_with_every_list(
+        self, settings: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _configure_primary(settings)
+
+        def receive(*numbers: int) -> SupplierSnapshot:
+            body = _envelope([_prod(number, available=5) for number in numbers])
+            monkeypatch.setattr(
+                "apps.catalog.supplier_feed.fetch_upstream_products",
+                lambda **kw: UpstreamResponse(status=200, body=body),
+            )
+            SupplierSnapshot.objects.filter(key="primary").update(last_attempted_at=None)
+            return supplier_feed.refresh_snapshot(key="primary")
+
+        def listed(**asked: Any) -> list[str]:
+            offers = SupplierItem.objects.filter(**asked).order_by("product_id")
+            return list(offers.values_list("product_id", flat=True))
+
+        receive(1, 2, 3, 4)
+        snap = receive(1)
+        linked = SupplierItem.objects.get(product_id="p-004")
+        PlanSupplierLink.objects.create(plan=_make_plan(), supplier_item=linked, priority=1)
+
+        read: list[str] = []
+        from_db = SupplierItem.from_db
+        monkeypatch.setattr(
+            SupplierItem,
+            "from_db",
+            lambda *row: (item := from_db(*row), read.append(item.product_id))[0],
+        )
+        receive(1, 2)
+        assert set(read) == {"p-001", "p-002", "p-004"}, "the last one is on a plan"
+        assert listed(is_active=True) == ["p-001", "p-002"], "one that returns is the same offer"
+        assert SupplierItem.objects.filter(supplier=snap).count() == 4
+
+        def gone_for(days: int) -> None:
+            at = timezone.now() - datetime.timedelta(days=days)
+            SupplierItem.objects.update(last_seen_at=at)
+            SupplierItem.objects.filter(is_active=False).update(removed_at=at)
+
+        gone_for(89)
+        assert supplier_feed.purge_old_history() == 0
+        gone_for(91)
+        assert supplier_feed.purge_old_history() == 1
+        assert listed() == ["p-001", "p-002", "p-004"], "what is on the list or on a plan stays"
+
+        # A list of what is in stock alone calls an offer that left it sold out.
+        SupplierItem.objects.exclude(product_id="p-001").update(stock_inferred_oos=True)
+        assert supplier_feed.purge_old_history() == 1
+        assert listed() == ["p-001", "p-004"]
 
     def test_the_last_changes_start_with_what_ran_out_and_the_largest_moves(
         self, settings: Any, monkeypatch: pytest.MonkeyPatch

@@ -129,6 +129,8 @@ def test_mail_and_sms_are_told_apart():
         ({"provider_error": "stale"}, "تعداد ایمیل‌هایی که از SMTP2GO گرفته‌ایم به‌روز نیست"),
         ({"reserve": True, "warning": True}, "نگه داشته‌ایم"),
         ({"warning": True}, "بیشتر سهمیه‌ی ایمیل مصرف شده است"),
+        ({"unpaid_full": True}, "نصف سهمیه‌ی ایمیل"),
+        ({"unpaid_full": True, "warning": True}, "بیشتر سهمیه‌ی ایمیل مصرف شده است"),
     ],
 )
 def test_every_mail_problem_has_its_sentence(state, words):

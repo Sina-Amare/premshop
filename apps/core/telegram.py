@@ -23,15 +23,17 @@ from functools import lru_cache
 from http.client import HTTPSConnection, InvalidURL
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
-from urllib.request import getproxies, proxy_bypass
 
 from django.conf import settings
 from django.core.cache import cache
 
+from apps.core import https
+
 HOST = "api.telegram.org"
 # Longer idle, and the connection may have been dropped on the way without a word.
 IDLE_SECONDS = 30
+# Room for a full batch of a hundred long updates, and an end for an answer without one.
+MAX_ANSWER_BYTES = 32 * 1024 * 1024
 CONFETTI_EFFECT_ID = "5046509860389126442"
 HERO_MEDIA_ID = "hero"
 HERO_VIDEO_TAG = f'<video src="tg://video?id={HERO_MEDIA_ID}"></video>'
@@ -79,18 +81,6 @@ def _drop() -> None:
         connection.close()
 
 
-def _open(timeout: float) -> HTTPSConnection:
-    # The system's proxy, as the urllib client honoured it: a VPN in proxy mode, or a
-    # relay set up as one.
-    proxy = getproxies().get("https")
-    if proxy and not proxy_bypass(HOST):
-        address = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
-        connection = HTTPSConnection(address.hostname or "", address.port or 80, timeout=timeout)
-        connection.set_tunnel(HOST, 443)
-        return connection
-    return HTTPSConnection(HOST, timeout=timeout)
-
-
 def _connection(timeout: float) -> HTTPSConnection:
     connection = getattr(_local, "connection", None)
     if connection is not None:
@@ -102,7 +92,7 @@ def _connection(timeout: float) -> HTTPSConnection:
             _drop()
             connection = None
     if connection is None:
-        connection = _local.connection = _open(timeout)
+        connection = _local.connection = https.open_connection(HOST, timeout)
     connection.timeout = timeout
     if connection.sock is not None:
         connection.sock.settimeout(timeout)
@@ -135,13 +125,26 @@ def call(
     timeout: float = 5,
     files: dict[str, tuple[str, bytes, str]] | None = None,
 ) -> Any:
+    """`timeout` is for each wait; the whole call takes at most twice as long."""
+    end = time.monotonic() + 2 * timeout
     try:
         connection = _connection(timeout)
-        if connection.sock is None and callable(getattr(connection, "connect", None)):
-            connection.connect()
+        if connection.sock is None:
+            with https.cut_after(connection, 2 * timeout):
+                connection.connect()
     except Exception:  # noqa: BLE001 - DNS, connect, proxy tunnel or TLS failure before POST
         _drop()
         raise TelegramError(None, uncertain=False) from None
+    with https.cut_after(connection, max(0, end - time.monotonic())):
+        return _exchange(connection, method, payload, files)
+
+
+def _exchange(
+    connection: HTTPSConnection,
+    method: str,
+    payload: dict[str, Any],
+    files: dict[str, tuple[str, bytes, str]] | None,
+) -> Any:
     try:
         if files:
             request_body, content_type = _encode_multipart(payload, files)
@@ -165,7 +168,9 @@ def call(
         _drop()
         raise TelegramError(None, uncertain=True) from None
     try:
-        body = response.read()
+        body = response.read(MAX_ANSWER_BYTES)
+        if response.length or len(body) == MAX_ANSWER_BYTES:
+            raise ValueError("cut off or too long")
         _local.used = time.monotonic()
     except Exception:  # noqa: BLE001 - a body that breaks off (IncompleteRead) included
         _drop()

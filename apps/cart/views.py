@@ -8,10 +8,12 @@ from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
+from redis.exceptions import RedisError
 
 from apps.cart import services
 from apps.catalog.models import Plan, Product
 from apps.catalog.templatetags.prices import monthly_price_key
+from apps.core import ratelimit
 from apps.core.formatting import format_toman, to_persian_digits
 
 
@@ -48,6 +50,13 @@ def detail(request: HttpRequest) -> HttpResponse:
     return _page(request)
 
 
+def _may_open_cart(request: HttpRequest) -> bool:
+    try:
+        return ratelimit.hit(ratelimit.GUEST_CARTS_PER_IP, ratelimit.client_ip(request))
+    except RedisError:  # nothing else of a cart needs it
+        return True
+
+
 def _change(request: HttpRequest, operation: Callable[..., object]) -> HttpResponse:
     wants_json = request.headers.get("Accept") == "application/json"
 
@@ -71,6 +80,10 @@ def _change(request: HttpRequest, operation: Callable[..., object]) -> HttpRespo
             quantity += form.cleaned_data["step"] or 0
         kwargs["quantity"] = quantity
     new_guest = not request.user.is_authenticated and request.session.session_key is None
+    if new_guest and operation is services.add_to_cart and not _may_open_cart(request):
+        return error(
+            "از این شبکه سبدهای خرید زیادی ساخته شده است. وارد حسابتان شوید یا یک ساعت دیگر دوباره امتحان کنید."
+        )
     try:
         operation(request, **kwargs)
     except ValidationError as exc:

@@ -12,8 +12,10 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog import supplier_feed
 from apps.catalog.models import Category, Plan, Product
 from apps.cms.models import Page
+from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.email_log import fingerprint
 from apps.core.models import MailAttempt
 
@@ -112,6 +114,29 @@ def test_the_tick_of_a_row_says_which_row(client, owner):
 
     [tick] = re.findall(r'<input[^>]*name="_selected_action"[^>]*>', body)
     assert 'aria-label="انتخاب Claude Pro"' in tick
+
+
+@pytest.mark.parametrize(
+    ("model", "right", "counted", "column"),
+    [
+        ("catalog_plan", "view_plan", "_watch_usdt_rate", "sale_price"),
+        ("accounts_user", "view_user", "orders_total", "phone"),
+    ],
+)
+def test_the_address_of_a_list_asks_about_its_columns_only(client, model, right, counted, column):
+    """What a list works out for its rows is no filter: these accounts are not shown it."""
+    supplier_feed.save_shared_usdt_rate(90_000)
+    staff = User.objects.create_user("looks@example.test", is_staff=True)
+    staff.user_permissions.set(Permission.objects.filter(codename=right))
+    client.force_login(staff, backend=PASSWORD_BACKEND)
+    address = reverse(f"admin:{model}_changelist")
+
+    for number in ("0", "999999"):
+        answer = client.get(address, {f"{counted}__gte": number})
+        assert (answer.status_code, answer.get("Location")) == (302, f"{address}?e=1")
+    assert client.get(address, {"e": "1"}).status_code == 200
+    for name in (column, "pk"):
+        assert client.get(address, {f"{name}__gte": "0"}).status_code == 200, name
 
 
 def test_more_users_cost_no_more_queries(client, owner):

@@ -48,7 +48,8 @@ def _load_dotenv(path: Path) -> None:
 
 
 def env(key: str, default: str = "", *, required: bool = False) -> str:
-    value = os.environ.get(key, default)
+    # A line copied from .env.example and left blank is a value not given, not an empty one.
+    value = os.environ.get(key) or default
     if required and not value:
         raise ImproperlyConfigured(
             f"Missing required environment variable: {key}. See .env.example."
@@ -358,6 +359,8 @@ def database_from_url(url: str) -> dict[str, Any]:
         "HOST": parsed.hostname or "",
         "PORT": str(parsed.port or ""),
         "CONN_MAX_AGE": 60,
+        # A restart of PostgreSQL ends kept connections; ask before the first query of a request.
+        "CONN_HEALTH_CHECKS": True,
     }
 
 
@@ -377,6 +380,9 @@ GIT_COMMIT = env("GIT_COMMIT")
 ADMIN_PATH = "admin/"
 # The client's address from X-Real-IP, which only nginx writes; on in prod.py alone.
 TRUST_PROXY_HEADERS = False
+
+# The product form sends about twenty fields for each plan: Django's 1,000 end at some 45 plans.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
 
 INSTALLED_APPS = [
     # unfold must precede django.contrib.admin: it overrides the admin templates,
@@ -442,10 +448,14 @@ MIDDLEWARE = [
     # the admin's language switch writes the choice and nothing reads it.
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Around Django's check: the panel's forms have a token of their own (ADR-0033).
+    "apps.core.middleware.CsrfCookiePerSide",
     "django.middleware.csrf.CsrfViewMiddleware",
     # Django's, with no staff account ever signed in on the shop's side.
     "apps.core.middleware.AuthenticationPerSide",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # After messages: it leaves one for the sign-in page.
+    "apps.core.middleware.SignInBackToTheForm",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -479,7 +489,13 @@ CSRF_FAILURE_VIEW = "apps.core.errors.csrf_failure"
 WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {"default": database_from_url(env("DATABASE_URL", required=True))}
-DATABASES["default"]["OPTIONS"] = {"options": "-c pg_trgm.word_similarity_threshold=0.3"}
+DATABASES["default"]["OPTIONS"] = {
+    # Without the compiling of queries: for the shop's it takes longer than it saves.
+    "options": "-c pg_trgm.word_similarity_threshold=0.3 -c jit=off",
+    # Seconds, for a new connection only.
+    # shortcut: one already open waits as long as a frozen server does; libpq has no read limit.
+    "connect_timeout": 3,
+}
 
 REDIS_URL = env("REDIS_URL", "redis://localhost:6379/0")
 
@@ -489,11 +505,12 @@ HUEY = {
     "connection": {"url": REDIS_URL},
     "immediate": False,
     "results": False,
-    # Two threads: the Telegram poll holds one for most of each minute. flush_locks
+    # Three threads: the Telegram poll holds one for most of each minute and a long row of
+    # mail another, while a sign-in code by Telegram waits for the third. flush_locks
     # clears a lock left by a worker killed mid-task, which never ran its release.
     # max_delay: an idle worker looks at the queue at least every second, so a notice
     # queued after a payment leaves within seconds rather than at the next minute's run.
-    "consumer": {"workers": 2, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
+    "consumer": {"workers": 3, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
 }
 
 # Dedicated queue and consumer for supplier catalog refreshes so slow external
@@ -521,6 +538,9 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": REDIS_URL,
+        # Seconds, so that a frozen Redis answers as a stopped one does. Not for Huey's own
+        # connections above: a worker waits on Redis for its next task.
+        "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
     }
 }
 
@@ -726,10 +746,11 @@ UNFOLD = {
     # Matches --radius-sm on the storefront, so the two do not look like two
     # products. Unfold's default is rounder than anything this project draws.
     "BORDER_RADIUS": "6px",
-    # The switch the owner asked for. It needs LocaleMiddleware and the
-    # set_language URL, both wired above and in config/urls.py — with
-    # SHOW_LANGUAGES on and either missing, every admin page raises.
+    # The switch the owner asked for. It needs LocaleMiddleware, wired above, and
+    # a set_language URL. That one is the panel's own (config/urls.py), since the
+    # switch is a form of the panel and carries its token.
     "SHOW_LANGUAGES": True,
+    "LANGUAGES": {"action": reverse_lazy("admin:set_language")},
     # No LANGUAGE_FLAGS: a flag is a country, not a language, and the menu
     # already names each one in its own script. The repository also bans
     # emoji outright, and the lint caught these.
@@ -1072,6 +1093,7 @@ LOGGING = {
     "formatters": {
         "standard": {
             "format": "{asctime} {levelname} {name} {message}",
+            "datefmt": "%Y-%m-%dT%H:%M:%S%z",
             "style": "{",
         },
     },
@@ -1087,5 +1109,7 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.server": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        # Without a handler here each worker adds its own beside the shop's.
+        "huey": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }

@@ -45,12 +45,15 @@ window.codeCells = function (form, options) {
   }
 
   cells.forEach(function (cell, i) {
-    cell.addEventListener('input', function () {
-      var digits = toAscii(cell.value).replace(/\D/g, '');
+    cell.addEventListener('input', function (e) {
+      // What was typed, where the browser says so: the cell also holds the digit typed over.
+      var digits = toAscii(e.data || cell.value).replace(/\D/g, '');
       cell.value = '';
       if (!digits) { cell.classList.remove('is-filled'); sync(); return; }
       typed();
-      fill(digits, i);                         // handles a single key and an autofill burst alike
+      // A whole code offered after the first digits were typed starts from the first cell too.
+      if (digits.length >= cells.length) { clear(); fill(digits.slice(0, cells.length), 0); }
+      else fill(digits, i);
     });
     cell.addEventListener('keydown', function (e) {
       if (e.key === 'Backspace' && !cell.value && i > 0) {

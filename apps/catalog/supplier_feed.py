@@ -9,7 +9,6 @@ PostgreSQL. Network calls run inside a short-lived stdlib subprocess
 from __future__ import annotations
 
 import base64
-import html
 import json
 import logging
 import os
@@ -26,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -71,6 +70,7 @@ from apps.catalog.supplier_adapters import (
     UpstreamResponse,
     WalletBalanceResult,
     get_adapter,
+    unescape_html,
     verify_items_json_safe,
 )
 from apps.core import formatting, workers
@@ -87,7 +87,8 @@ HISTORY_RETENTION_DAYS = 90
 MAX_QUERY_CODEPOINTS = 120
 MAX_QUERY_WORDS = 8
 FALLBACK_RETRY_AFTER_SECONDS = 60
-MAX_RETRY_AFTER_SECONDS = 30 * 86_400
+# A longer wait is not believed: its plans would be sold at an old price for as long.
+MAX_RETRY_AFTER_SECONDS = 3600
 MAX_ITEM_COUNT_DROP_FLOOR = 20
 DIFF_HIGHLIGHT_LIMIT = 10
 # How an update is read: what ran out, then what costs more, the largest moves first.
@@ -516,7 +517,7 @@ def readable_description(text: str) -> str:
         address, words = match[1], match[2]
         return words if address in words else f"{words} ({address})"
 
-    return html.unescape(_MESSAGE_MARKS.sub("", _MESSAGE_LINK.sub(link, text)))
+    return unescape_html(_MESSAGE_MARKS.sub("", _MESSAGE_LINK.sub(link, text)))
 
 
 def product_types_named_like(product_type: str) -> list[str]:
@@ -704,7 +705,9 @@ _SUBJECT_NOT_COVERED_RE = re.compile(
     r"([A-Za-z0-9][A-Za-z0-9 &.+/-]{0,60}?)\s+(?:is|are)\s+not\s+covered\b",
     re.I,
 )
-_SENTENCE_SPLIT_RE = re.compile(r"[;|]+|\.+\s+")
+# The patterns here try every place inside a gap and a row of dots, so neither may be long.
+_WIDE_GAP_RE = re.compile(r"\s{9,}")
+_SENTENCE_SPLIT_RE = re.compile(r"[;|]+|(?<!\.)\.+\s+")
 _CLAUSE_SPLIT_RE = re.compile(r"[,/]+|\s+[–—-]\s+|\)\s*\(|\s*\(")
 _GENERIC_DENIAL_TOKENS = frozenset(
     {
@@ -1077,6 +1080,15 @@ def parse_retry_after(header_value: str, *, now: datetime | None = None) -> int:
     if delta <= 0:
         return FALLBACK_RETRY_AFTER_SECONDS
     return min(delta, MAX_RETRY_AFTER_SECONDS)
+
+
+def owner_waits_until(row: SupplierSnapshot) -> datetime | None:
+    """When the owner may ask a supplier again that wants to be left alone: after a minute at the
+    most. The scheduled reads keep to the whole wait."""
+    if row.retry_after_until is None or row.last_error_at is None:
+        return row.retry_after_until
+    minute = timedelta(seconds=FALLBACK_RETRY_AFTER_SECONDS)
+    return min(row.retry_after_until, row.last_error_at + minute)
 
 
 def _note_failure(row: SupplierSnapshot, code: str, at: datetime, *, detail: str = "") -> None:
@@ -1612,9 +1624,12 @@ def _apply_currency_rates(row: SupplierSettings, rates: Mapping[str, Decimal]) -
         if before.get(code) == rates.get(code):
             continue
         # Without a rate the dollar price is the supplier's own again, from its next list.
-        SupplierItem.objects.filter(price_currency=code).update(
-            usd_equivalent_price=F("price_amount") / rates[code] if code in rates else None
-        )
+        in_dollars = None
+        if rate := rates.get(code):
+            # Above the highest price we take, one of the two numbers is a mistake.
+            in_reach = When(price_amount__lte=MAX_PRICE_USD * rate, then=F("price_amount") / rate)
+            in_dollars = Case(in_reach)
+        SupplierItem.objects.filter(price_currency=code).update(usd_equivalent_price=in_dollars)
 
 
 def foreign_currencies() -> list[str]:
@@ -1755,6 +1770,7 @@ def reconcile_legacy_snapshots_if_needed() -> int:
             _sync_normalized_items_under_lock(
                 row,
                 AdapterCatalogResult(normalized, "full", is_complete=True, currency=row.currency),
+                texts=_read_texts(normalized),
                 finished=row.fetched_at,
                 refresh_job=None,
                 record_changes=False,
@@ -1819,17 +1835,40 @@ def _legacy_usd_items(items: list[NormalizedSupplierItem]) -> list[dict[str, Any
     return out
 
 
+def _read_texts(items: list[NormalizedSupplierItem]) -> dict[str, tuple[str, WarrantyInfo]]:
+    """The section and the warranty of every offer, by its id."""
+    return {
+        item.product_id: (
+            classify_item_section(item.name, item.upstream_category),
+            resolve_warranty(
+                item.name,
+                item.description,
+                structured_days=item.structured_warranty_days,
+                structured_minutes=item.structured_warranty_minutes,
+                structured_type=item.structured_warranty_type,
+                structured_text=item.structured_warranty_text,
+            ),
+        )
+        for item in items
+    }
+
+
 def _sync_normalized_items_under_lock(
     row: SupplierSnapshot,
     fetched: AdapterCatalogResult,
     *,
+    texts: dict[str, tuple[str, WarrantyInfo]],
     finished: datetime,
     refresh_job: SupplierRefreshJob | None,
     record_changes: bool = True,
 ) -> tuple[int, dict[str, Any]]:
     """Upsert `SupplierItem` rows, reconcile absent offers, and log per-item changes."""
+    # An offer that left the list long ago is read only when it returns.
     existing_map: dict[str, SupplierItem] = {
-        obj.product_id: obj for obj in SupplierItem.objects.filter(supplier=row)
+        obj.product_id: obj
+        for obj in SupplierItem.objects.filter(supplier=row).filter(
+            Q(is_active=True) | Q(product_id__in=[item.product_id for item in fetched.items])
+        )
     }
     # Track baseline by whether the supplier has completed any prior successful fetch,
     # so an empty successful `in_stock_only` first fetch establishes the baseline.
@@ -1920,24 +1959,16 @@ def _sync_normalized_items_under_lock(
 
     for item in fetched.items:
         incoming_ids.add(item.product_id)
-        sec_key = classify_item_section(item.name, item.upstream_category)
-        warranty = resolve_warranty(
-            item.name,
-            item.description,
-            structured_days=item.structured_warranty_days,
-            structured_minutes=item.structured_warranty_minutes,
-            structured_type=item.structured_warranty_type,
-            structured_text=item.structured_warranty_text,
-        )
+        sec_key, warranty = texts[item.product_id]
         name_sort_key = fold_for_match(item.name)[:1000]
         search_text = fold_for_match(f"{item.name} {item.product_id} {item.description}")
         price_dec = Decimal(item.price_amount).quantize(Decimal("0.0001"))
         usd_dec = None
         if item.price_currency in rates:
             # The operator's rate decides, also where the supplier names a dollar price.
-            usd_dec = (price_dec / rates[item.price_currency]).quantize(
-                Decimal("0.0001"), rounding=ROUND_HALF_UP
-            )
+            in_dollars = price_dec / rates[item.price_currency]
+            if in_dollars <= MAX_PRICE_USD:
+                usd_dec = in_dollars.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
         elif item.usd_equivalent_price is not None:
             usd_dec = Decimal(item.usd_equivalent_price).quantize(Decimal("0.0001"))
         sec_dec = (
@@ -2314,6 +2345,16 @@ def _trim_decimal_str(value: Decimal) -> str:
     return text or "0"
 
 
+def _reading_error(error: Exception, conn: SupplierConnection) -> SupplierAdapterError:
+    """What a failed read is saved as. One nobody foresaw must not leave the refresh open either."""
+    if isinstance(error, SupplierAdapterError):
+        return error
+    logger.exception("Supplier read broke down key=%s", conn.profile_key)
+    return SupplierAdapterError(
+        "upstream_error" if isinstance(error, OSError) else "invalid_payload"
+    )
+
+
 def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: datetime) -> tuple[
     AdapterCatalogResult | None,
     WalletBalanceResult | None,
@@ -2345,7 +2386,8 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
         if not catalog_result.is_complete:
             err_code = "incomplete_feed"
             catalog_result = None
-    except SupplierAdapterError as exc:
+    except Exception as error:  # noqa: BLE001 — every failure is saved with its reason
+        exc = _reading_error(error, conn)
         err_code, err_detail = exc.code, exc.detail
         if err_code == "rate_limited":
             retry_wait = parse_retry_after(exc.retry_after)
@@ -2366,8 +2408,8 @@ def _fetch_catalog_and_balance(conn: SupplierConnection, *, claim_expires_at: da
                 deadline=balance_deadline,
                 all_secrets=all_secrets,
             )
-        except SupplierAdapterError as exc:
-            wallet_error_code = exc.code
+        except Exception as error:  # noqa: BLE001 — the list is saved without its balance
+            wallet_error_code = _reading_error(error, conn).code
             logger.warning(
                 "Supplier balance read failed key=%s code=%s",
                 conn.profile_key,
@@ -2394,6 +2436,8 @@ def _publish_refresh_result_under_lock(
     """Phase 3: verify claim ownership & expiry, check drop guard, publish atomically."""
     pending_error: SupplierFeedError | None = None
     published: SupplierSnapshot | None = None
+    # Before the lock: a long list takes a while, and a new rate and every other check wait for it.
+    texts = _read_texts(catalog_result.items) if catalog_result is not None else {}
 
     with transaction.atomic():
         row = _get_or_create_locked_snapshot(key)
@@ -2411,22 +2455,12 @@ def _publish_refresh_result_under_lock(
                 job.finished_at = finished
                 job.save(update_fields=["status", "error_code", "finished_at"])
 
-        if (
-            row.refresh_token != claim_token
-            or row.refresh_expires_at is None
-            or row.refresh_expires_at <= finished
+        if row.refresh_token == claim_token and (
+            row.refresh_expires_at is None or row.refresh_expires_at <= finished
         ):
-            if row.refresh_token == claim_token:
-                # Clear the still-matching expired claim and mark latest refresh unverified.
-                _clear_claim(row)
-                _note_failure(row, "claim_expired", finished)
-                row.save(
-                    update_fields=[
-                        "refresh_token",
-                        "refresh_expires_at",
-                        *_ERROR_FIELDS,
-                    ]
-                )
+            # Whatever was read came too late, and that is a failure like the others.
+            err_code, err_detail, retry_wait = "claim_expired", "", None
+        if row.refresh_token != claim_token:
             _fail_job("claim_expired")
             pending_error = SupplierFeedError("claim_expired")
         elif err_code:
@@ -2534,6 +2568,7 @@ def _publish_refresh_result_under_lock(
                 active_count, diff_summary = _sync_normalized_items_under_lock(
                     row,
                     catalog_result,
+                    texts=texts,
                     finished=finished,
                     refresh_job=job,
                     record_changes=True,
@@ -2545,7 +2580,9 @@ def _publish_refresh_result_under_lock(
                 row.currency = catalog_result.currency[:8]
                 row.source_lang = catalog_result.source_lang[:16]
                 row.catalog_mode = catalog_result.catalog_mode
-                row.fetched_at = finished
+                # The claim was taken as the read began, and the list may be as old as that.
+                read_until = cast(datetime, row.refresh_expires_at)
+                row.fetched_at = read_until - timedelta(seconds=CLAIM_TTL_SECONDS)
                 row.items_synced_at = finished
                 row.last_diff_summary = diff_summary
                 row.last_error_code = row.last_error_detail = ""
@@ -2637,14 +2674,16 @@ def enqueue_supplier_refresh(
             active_drop_token = drop_warning_token(row)
             if not _tokens_match(active_drop_token, confirm_drop_token):
                 raise SupplierFeedError("stale_drop_confirmation")
-        if row.retry_after_until and row.retry_after_until > now:
-            wait = max(1, int((row.retry_after_until - now).total_seconds()))
+        is_scheduled = trigger == SupplierRefreshJob.Trigger.SCHEDULED
+        waits_until = row.retry_after_until if is_scheduled else owner_waits_until(row)
+        if waits_until and waits_until > now:
+            wait = max(1, int((waits_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
         if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
-            if elapsed < COOLDOWN_SECONDS:
+            if 0 <= elapsed < COOLDOWN_SECONDS:
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
         prev_attempted_at = row.last_attempted_at
         row.refresh_token = token
@@ -3026,7 +3065,9 @@ def reconcile_stalled_jobs() -> int:
 
 
 def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
-    """Prune per-item change history, finished refresh jobs, and terminal alerts older than `days`."""
+    """Prune per-item change history, finished refresh jobs, terminal alerts, and offers that no
+    plan is linked to and that left their list, all older than `days`. A list of what is in
+    stock alone says of such an offer only that it is sold out."""
     from apps.catalog.models import SupplierAlert
 
     cutoff = timezone.now() - timedelta(days=days)
@@ -3043,7 +3084,10 @@ def purge_old_history(*, days: int = HISTORY_RETENTION_DAYS) -> int:
         ],
         created_at__lt=cutoff,
     ).delete()
-    return changes_deleted + jobs_deleted + alerts_deleted
+    left = Q(is_active=False, removed_at__lt=cutoff)
+    left |= Q(stock_inferred_oos=True, last_seen_at__lt=cutoff)
+    offers_deleted, _ = SupplierItem.objects.only("pk").filter(left, plan_links=None).delete()
+    return changes_deleted + jobs_deleted + alerts_deleted + offers_deleted
 
 
 def refresh_snapshot(
@@ -3065,14 +3109,15 @@ def refresh_snapshot(
             active_drop_token = drop_warning_token(row)
             if not _tokens_match(active_drop_token, confirm_drop_token):
                 raise SupplierFeedError("stale_drop_confirmation")
-        if row.retry_after_until and row.retry_after_until > now:
-            wait = max(1, int((row.retry_after_until - now).total_seconds()))
+        waits_until = owner_waits_until(row)
+        if waits_until and waits_until > now:
+            wait = max(1, int((waits_until - now).total_seconds()))
             raise SupplierRateLimitError(wait)
         if _has_active_claim(row, now):
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
-            if elapsed < COOLDOWN_SECONDS:
+            if 0 <= elapsed < COOLDOWN_SECONDS:
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
         claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
         row.refresh_token = token
@@ -3484,6 +3529,10 @@ def resolve_warranty(
     structured warranty text always clears `min_days`, even when structured days
     are provided. Genuine misuse caveats retain `min_days`.
     """
+    name, description, structured_text = (
+        _WIDE_GAP_RE.sub(lambda gap: "\n" if "\n" in gap[0] else " ", text)
+        for text in (name, description, structured_text)
+    )
     product_tokens = _offered_product_tokens(name)
     name_outright, name_scoped = _inspect_denials(name, product_tokens)
     desc_outright, desc_scoped = _inspect_denials(description, product_tokens)
@@ -3744,6 +3793,10 @@ def parse_toman_rate(raw: str) -> int | None:
     return value
 
 
+# The dearest currency there is stands at about 0.3 for one Tether.
+MIN_CURRENCY_RATE = Decimal("0.1")
+
+
 def parse_currency_rate(raw: str) -> Decimal | None:
     """Parse how many units of another currency one Tether is, with at most four decimals.
 
@@ -3756,6 +3809,10 @@ def parse_currency_rate(raw: str) -> Decimal | None:
         r"([0-9]{1,7}|[0-9]{1,3}([,٬][0-9]{3}){1,2})([.٫/][0-9]{1,4})?", cleaned
     ) or not (value := Decimal(re.sub(r"[٫/]", ".", re.sub(r"[,٬]", "", cleaned)))):
         raise ValidationError(_("نرخ را با عدد وارد کنید، مثل ۸۱.۵."))
+    if value < MIN_CURRENCY_RATE:
+        raise ValidationError(
+            _("این نرخ خیلی کم است. بنویسید هر تتر چند واحد از این ارز می‌شود، مثل ۸۱.۵.")
+        )
     return value
 
 

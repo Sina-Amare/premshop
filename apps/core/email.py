@@ -105,6 +105,8 @@ def send_templated_email(
             raise
         except Exception as error:
             finish("uncertain", error)
+            # As TelegramError says it: the server may have taken the message.
+            error.uncertain = True  # type: ignore[attr-defined]
             raise
         finish("accepted" if sent else "rejected")
         return sent

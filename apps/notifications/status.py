@@ -10,8 +10,20 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Case, Count, F, Q, QuerySet, Subquery, Sum, When
-from django.db.models.functions import Greatest
+from django.db.models import (
+    Case,
+    Count,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Sum,
+    Value,
+    When,
+)
+from django.db.models.functions import Greatest, Replace
 from django.utils import timezone
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -139,7 +151,7 @@ def _email_health(quota: dict[str, Any], off: bool) -> tuple[str, Any]:
     # Security mail leaves with the request that asks for it, order mail only with the program.
     if quota.get("reserve") or workers.is_off(workers.ORDERS):
         return "attention", _("فقط ایمیل‌های امنیتی")
-    if quota.get("warning"):
+    if quota.get("warning") or quota.get("unpaid_full"):
         return "attention", _("سهمیه کم مانده")
     return "done", _("عادی")
 
@@ -440,6 +452,29 @@ def sms_section(start: datetime, quota: dict[str, Any]) -> dict[str, Any]:
         "period_counts": counts,
         "recent": recent,
     }
+
+
+def given_up(start: datetime) -> QuerySet[Notification]:
+    """Customers' messages that failed for good since then, with no other way left to arrive: the
+    same news in the other channel was not sent and does not wait either."""
+    key = OuterRef("dedupe_key")
+    in_other_channel = Notification.objects.filter(
+        dedupe_key__in=[
+            Replace(key, Value(":telegram"), Value(":email")),
+            Replace(key, Value(":email"), Value(":telegram")),
+        ],
+        status__in=[
+            Notification.Status.SENT,
+            Notification.Status.PENDING,
+            Notification.Status.HELD,
+        ],
+    )
+    return (
+        Notification.objects.filter(in_period(start), status=Notification.Status.FAILED)
+        .exclude(last_error_class="superseded")
+        .exclude(template_name=Notification.Template.CLAIM)
+        .filter(~Exists(in_other_channel))
+    )
 
 
 def notifications_section(period: str, start: datetime, now: datetime) -> dict[str, Any]:

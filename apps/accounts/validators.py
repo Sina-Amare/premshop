@@ -31,20 +31,20 @@ PERSIAN_TO_ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨�
 
 
 def normalize_digits(value: str) -> str:
-    """Persian ۰-۹ (and Arabic-Indic ٠-٩) to ASCII.
+    """Persian ۰-۹ (and Arabic-Indic ٠-٩) to ASCII, without the invisible direction marks
+    that text copied on a right-to-left phone carries.
 
     A customer who copies a code or a number as they were shown it, in Persian
     digits, would otherwise be told, correctly and uselessly, that it is wrong.
     """
-    return (value or "").strip().translate(PERSIAN_TO_ASCII_DIGITS)
+    seen = "".join(ch for ch in value or "" if unicodedata.category(ch) != "Cf")
+    return seen.strip().translate(PERSIAN_TO_ASCII_DIGITS)
 
 
 def normalize_mobile_phone(value: str) -> str:
     if not isinstance(value, str) or len(value) > 32:
         raise ValidationError(_MOBILE_FORMAT)
-    typed = normalize_digits(value)
-    # Contact cards often carry invisible direction marks on RTL phones.
-    number = "".join(ch for ch in typed if unicodedata.category(ch) != "Cf")
+    number = normalize_digits(value)
     if not number:
         return ""
     mobile = re.fullmatch(r"(?:\+98|0098|98)?0?(9[0-9]{9})", re.sub(r"[\s()-]", "", number))

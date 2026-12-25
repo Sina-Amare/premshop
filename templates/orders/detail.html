@@ -55,7 +55,7 @@
 <p>هنگام لغو، پرداختی برای سفارش ثبت نشده بود.</p>
 {% else %}
 <h2 id="order-next-title">این سفارش را{% if card.cancelled_at %} در {{ card.cancelled_at|jalali }}{% endif %} لغو کردید</h2>
-<p>پرداختی برای آن ثبت نشده بود.</p>
+<p>پرداختی برای آن ثبت نشده بود. اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را <a href="{{ support.telegram_url }}" rel="noopener noreferrer">در تلگرام</a> برای پشتیبانی بفرستید.</p>
 <a class="btn btn--secondary" href="{{ again_url }}">دیدن محصولات</a>
 {% endif %}
 {% endwith %}
@@ -67,7 +67,7 @@
 {% if row.can_submit %}<form data-in-place novalidate method="post" action="{% url 'order-input-submit' order.order_number row.item.pk %}">
 {% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ row.item.latest_event_id }}">
 <div class="field"><label class="field__label" for="customer-input-{{ row.item.pk }}">{{ row.item.product_snapshot.customer_input_label }}</label>
-<input class="field__input" id="customer-input-{{ row.item.pk }}" name="customer_input" type="{% if row.item.product_snapshot.input_type == 'email' %}email{% else %}text{% endif %}" maxlength="{% if row.item.product_snapshot.input_type == 'email' %}254" dir="ltr" data-format="email"{% else %}150" dir="auto"{% endif %} autocomplete="off" spellcheck="false" required{% if row.last_day %} aria-describedby="input-deadline-{{ row.item.pk }}"{% endif %}></div>
+<input class="field__input" id="customer-input-{{ row.item.pk }}" name="customer_input" type="{% if row.item.product_snapshot.input_type == 'email' %}email{% else %}text{% endif %}" maxlength="{% if row.item.product_snapshot.input_type == 'email' %}254" dir="ltr" data-format="email"{% else %}150" dir="auto"{% endif %} autocomplete="off" spellcheck="false" required{% if row.error %} value="{{ request.POST.customer_input }}"{% endif %}{% if row.last_day %} aria-describedby="input-deadline-{{ row.item.pk }}"{% endif %}></div>
 <button type="submit" class="btn btn--primary">ثبت اطلاعات</button>
 </form>{% elif has_site_input or card.state != 'awaiting_input' %}<p>اطلاعات این محصول را همراه شماره‌ی سفارش{% if support_identifier %} و شناسه‌ی پشتیبانی{% endif %} در تلگرام برای پشتیبانی بفرستید.</p>{% endif %}
 </div>{% endfor %}</div>{% endif %}
@@ -112,7 +112,7 @@
 {% if timeline %}<details class="order-record" id="order-history"><summary>تاریخچه‌ی این سفارش</summary>
 <ol class="order-timeline">{% for event in timeline %}<li><p><bdi>{{ event.name }}</bdi>، {{ event.status }}</p><time>{{ event.at|jalali }}، ساعت {{ event.at|date:"H:i"|fa_digits }}</time></li>{% endfor %}</ol></details>{% endif %}
 {% if can_cancel %}<details class="order-record" id="order-cancel"><summary>لغو سفارش</summary>
-<p>با این کار، خرید همه‌ی محصولات این سفارش را لغو می‌کنید.</p>
+<p>با این کار، خرید همه‌ی محصولات این سفارش را لغو می‌کنید. اگر مبلغ سفارش را واریز کرده‌اید، آن را لغو نکنید و منتظر تأیید پرداخت بمانید.</p>
 <form data-in-place method="post" action="{% url 'order-cancel' order.order_number %}">{% csrf_token %}<button class="btn btn--secondary order-cancel" type="submit" name="confirm" value="yes">بله، لغو سفارش</button></form>
 </details>{% endif %}
 <a href="{% url 'order-list' %}">همه‌ی سفارش‌ها</a>

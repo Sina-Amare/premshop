@@ -102,6 +102,53 @@ font=$(curl -sk "$url$css" | grep -Eo '/static/fonts/[^")]+\.woff2' | head -1)
 curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font" | grep -qi '^access-control-allow-origin: \*' \
     || fail "$font is refused to the panel's preview frame"
 
+# Six requests that are held up leave the shop open for the next visitor.
+stack exec -T web python - <<'EOF' || fail "a few waiting requests stop every other page"
+import socket, urllib.request
+waiting = [socket.create_connection(("127.0.0.1", 8000)) for _ in range(6)]
+for one in waiting:
+    one.sendall(b"GET / HTTP/1.1\r\n")
+headers = {"Host": "localhost", "X-Forwarded-Proto": "https"}
+request = urllib.request.Request("http://127.0.0.1:8000/healthz", headers=headers)
+assert urllib.request.urlopen(request, timeout=10).status == 200
+EOF
+
+# Nor do thousands of connections whose greeting never ends.
+stack exec -T web python - <<'EOF' || fail "unfinished connections shut nginx to every other visitor"
+import resource, socket, ssl, urllib.request
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+waiting = [socket.create_connection(("nginx", 443), 5) for _ in range(4500)]
+for one in waiting:
+    one.sendall(b"\x16\x03\x01\x02\x00\x01")
+context = ssl._create_unverified_context()
+request = urllib.request.Request("https://nginx/healthz", headers={"Host": "localhost"})
+assert urllib.request.urlopen(request, timeout=10, context=context).status == 200
+EOF
+
+# A request whose visitor left still counts until web is done with it, as web draws it anyway.
+# With web held still, forty that are left at once have to meet the limit of one address.
+stack pause web
+stack exec -T worker python - <<'EOF' || fail "requests left at once are not counted against their address"
+import socket, ssl, time
+context = ssl._create_unverified_context()
+def ask():
+    one = context.wrap_socket(socket.create_connection(("nginx", 443), 5))
+    one.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    return one
+for _ in range(40):
+    left = ask()
+    time.sleep(0.02)
+    left.close()
+last = ask()
+last.settimeout(3)
+answer = b""
+while b"</html>" not in answer:
+    answer += last.recv(65536)
+assert answer.startswith(b"HTTP/1.1 429") and b'lang="fa"' in answer
+EOF
+stack unpause web
+
 [ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
 [ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"
 

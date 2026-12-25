@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest import mock
@@ -81,3 +83,40 @@ def test_each_program_leaves_its_own_trace_when_it_starts_and_with_every_task(
     queue.execute(queue.dequeue())
     assert not workers.is_off(program) and not workers.is_warming_up(program)
     assert workers.is_off(other)
+
+
+FAILING_TASK = """
+import logging, sys
+from unittest import mock
+import django
+from django.core.management import call_command
+
+def run(consumer):
+    try:
+        raise ValueError("https://shop.test/track/PRIVATE/")
+    except ValueError:
+        logging.getLogger("huey").exception("task failed")
+
+django.setup()
+# Clearing old locks is the one step of a start that needs a running Redis.
+with mock.patch("huey.consumer.Consumer.run", run), mock.patch("huey.api.Huey.flush_locks"):
+    call_command(sys.argv[1])
+"""
+
+
+@pytest.mark.parametrize("program", ["run_huey", "run_supplier_huey"])
+def test_a_program_logs_each_line_once_and_without_private_links(
+    settings: Any, program: str
+) -> None:
+    """In a process of its own: the command sets up its log while it starts."""
+    done = subprocess.run(  # noqa: S603 this file's own code
+        [sys.executable, "-c", FAILING_TASK, program],
+        cwd=settings.BASE_DIR,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert done.stderr.count("task failed") == 1, done.stderr
+    assert "PRIVATE" not in done.stderr
+    # scripts/deploy.py looks for this word to tell a worker that fails.
+    assert "Traceback" in done.stderr

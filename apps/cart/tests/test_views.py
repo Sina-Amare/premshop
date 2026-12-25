@@ -1,10 +1,14 @@
 from decimal import Decimal
 
 import pytest
+from django.contrib.sessions.models import Session
 from django.test import Client
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
+from apps.core import ratelimit
+from apps.core.support import details
 
 pytestmark = pytest.mark.django_db
 
@@ -265,6 +269,7 @@ def test_cart_summary_promises_the_longest_time_among_its_own_lines(client, plan
 
     assert slower.product.delivery_sentence == "تحویل تا ۳۰ ساعت"
     assert "تحویل تا ۳۰ ساعت" in help_text
+    assert f"{details()['hours_range']} تحویل می‌دهیم." in help_text
     assert "حداکثر ۴۸" not in help_text
     assert "تحویل تا ۱۲ ساعت" in page.content.decode()
 
@@ -316,3 +321,30 @@ def test_lines_tied_on_hours_give_the_same_summary_in_either_order(client, plan)
         return _summary_help(client.get("/cart/")).split("</p>", 1)[0]
 
     assert summary([first, second]) == summary([second, first])
+
+
+def test_one_network_opens_only_so_many_guest_carts(plan, monkeypatch):
+    """Each is a row kept for thirty days, so a script could fill the disk with them."""
+    monkeypatch.setattr(ratelimit, "GUEST_CARTS_PER_IP", ratelimit.Limit("t", 2, 60))
+
+    def add(browser: Client, address: str = "203.0.113.9"):
+        data = {"plan": plan.pk, "quantity": 1}
+        return browser.post("/cart/add/", data, HTTP_ACCEPT="application/json", REMOTE_ADDR=address)
+
+    first = Client()
+    assert [add(first).status_code for _ in range(2)] == [200] * 2, "one cart, however often"
+    assert add(Client()).status_code == 200
+    refused = add(Client())
+
+    assert refused.status_code == 400 and "وارد حسابتان شوید" in refused.json()["message"]
+    assert Cart.objects.count() == Session.objects.count() == 2
+    assert add(first).status_code == 200 and add(Client(), "203.0.113.10").status_code == 200
+
+
+def test_a_guest_cart_opens_while_redis_is_away(client, plan, monkeypatch):
+    def away(*args):
+        raise RedisConnectionError
+
+    monkeypatch.setattr(ratelimit, "hit", away)
+    client.post("/cart/add/", {"plan": plan.pk, "quantity": 1})
+    assert Cart.objects.count() == 1

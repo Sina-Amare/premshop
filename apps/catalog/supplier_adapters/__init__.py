@@ -23,6 +23,7 @@ from apps.catalog.supplier_adapters.base import (
     UpstreamResponse,
     WalletBalanceResult,
     effective_secrets,
+    unescape_html,
     verify_items_json_safe,
 )
 from apps.catalog.supplier_adapters.buyer_envelope_v2 import (
@@ -87,5 +88,6 @@ __all__ = [
     "parse_buyer_envelope_products",
     "parse_dual_currency_products",
     "parse_dual_currency_wallet",
+    "unescape_html",
     "verify_items_json_safe",
 ]

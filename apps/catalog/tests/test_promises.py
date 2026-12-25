@@ -18,6 +18,7 @@ from django.urls import reverse
 from apps.catalog.models import Category, Plan, Product
 from apps.catalog.promises import DELIVERY_CAP_HOURS, PROMISES
 from apps.core import support
+from apps.core.formatting import to_persian_digits
 
 pytestmark = pytest.mark.django_db
 
@@ -178,3 +179,17 @@ def test_the_region_reader_sees_a_planted_promise():
     )
 
     assert "گارانتی تا پایان دوره" in regions(planted)["v-support"]
+
+
+def test_every_page_that_decides_a_purchase_says_when_the_shop_delivers(client, catalogue):
+    """A deadline that falls at night moves to the next morning (apps/orders/clock.py), so
+    «تا ۱ ساعت» alone promises more than the shop does."""
+    hours = support.details()["hours"]
+    product = catalogue.get(slug="card")
+    page = client.get(product.get_absolute_url()).content.decode()
+    facts = page.split('data-preview-field="delivery_hours"')[1].split("</div>")[0]
+    answer = page.split('data-preview-field="delivery_note"')[1].split("</dd>")[0]
+    assert hours in facts and hours in answer
+    assert f"تحویل‌ها {hours}" in client.get("/faq/").content.decode()
+    # The small cards keep the plain figure.
+    assert f"تحویل تا {to_persian_digits(product.delivery_hours)} ساعت" == product.delivery_sentence

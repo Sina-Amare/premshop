@@ -8,6 +8,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, close_old_connections, connections, transaction
+from django.db.models import QuerySet
 from django.test import Client, RequestFactory
 from django.utils import timezone
 
@@ -19,6 +20,7 @@ from apps.cart.services import (
     cart_summary,
     get_cart,
     merge_carts,
+    purge_guest_carts,
     remove_from_cart,
     set_quantity,
 )
@@ -225,6 +227,29 @@ def test_purge_only_old_guests_and_can_repeat(plan, buyer):
     assert set(Cart.objects.values_list("pk", flat=True)) == {account.pk, fresh.pk}
 
 
+def test_a_stopped_purge_keeps_what_it_did(plan, monkeypatch):
+    """All of them in one transaction, one by one, never ended once there were very many."""
+    for n in range(7):
+        CartItem.objects.create(cart=Cart.objects.create(session_key=f"old-{n}"), plan=plan)
+    Cart.objects.update(updated_at=timezone.now() - timedelta(days=31))
+    delete, calls = QuerySet.delete, []
+
+    def stop_at_the_second(rows):
+        calls.append(rows)
+        if len(calls) == 2:
+            raise RuntimeError("stopped")
+        return delete(rows)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(QuerySet, "delete", stop_at_the_second)
+        with pytest.raises(RuntimeError, match="stopped"):
+            purge_guest_carts(batch=3)
+    assert Cart.objects.count() == 4
+
+    assert purge_guest_carts(batch=2) == 4
+    assert not CartItem.objects.exists()
+
+
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_adds_and_merges_do_not_lose_units(plan, buyer):
     def add(_):
@@ -301,13 +326,13 @@ def test_login_waits_for_guest_write_then_merges_the_fresh_session(plan, buyer):
     from django.db import connection
 
     from apps.accounts import otp
-    from apps.accounts.services import complete_code_login
+    from apps.accounts.services import code_subject, complete_code_login
 
-    code = otp.issue(buyer.phone).code
     session = SessionStore()
     session.save()
     key = session.session_key
     login_request = request_for(session=SessionStore(session_key=key))
+    code = otp.issue(code_subject(login_request, buyer.phone)).code
     assert login_request.session.get(GUEST_CART_ID) is None
     written, release = Event(), Event()
     pids = Queue()
@@ -386,3 +411,25 @@ def test_deactivation_after_request_start_preserves_both_carts(plan, buyer, acti
         operations[action]()
     assert list(CartItem.objects.order_by("pk").values_list("pk", "cart_id", "quantity")) == before
     assert Cart.objects.filter(pk=guest_cart.pk, user__isnull=True).exists()
+
+
+@pytest.mark.parametrize("change", ["add", "set"])
+def test_a_plan_deleted_in_the_same_moment_is_not_available(plan, buyer, change):
+    request, plan_id = request_for(buyer), plan.pk
+    Cart.objects.create(user=buyer)
+    from apps.cart import services
+
+    locked = services._locked_cart
+
+    def deleted_meanwhile(*args, **kwargs):
+        plan.delete()
+        return locked(*args, **kwargs)
+
+    with (
+        patch.object(services, "_locked_cart", deleted_meanwhile),
+        pytest.raises(ValidationError, match="این محصول فعلاً موجود نیست"),
+    ):
+        if change == "add":
+            add_to_cart(request, plan_id=plan_id)
+        else:
+            set_quantity(request, plan_id=plan_id, quantity=1)

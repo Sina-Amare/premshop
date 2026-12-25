@@ -191,6 +191,37 @@ def test_the_banner_follows_each_limit(
     assert line in body
 
 
+def test_unpaid_orders_have_half_of_the_ordinary_mail_of_the_day_and_of_the_month(settings):
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-01-15"
+    with time_machine.travel("2026-02-20T12:00:00Z", tick=False):
+        attempts(300, status="accepted", template="payment_confirmed")
+        attempts(89, status="accepted", template="purchase_confirmation")
+        attempts(300, status="blocked", template="purchase_confirmation")
+        assert email_log.unpaid_share_spent() is False
+        attempts(1, status="uncertain", template="item_cancelled")
+        assert email_log.unpaid_share_spent() is True
+        MailAttempt.objects.all().delete()
+        earlier = datetime(2026, 2, 16, tzinfo=UTC)
+        attempts(449, status="accepted", template="purchase_confirmation", created_at=earlier)
+        assert email_log.unpaid_share_spent() is False
+        attempts(1, status="accepted", template="item_cancelled", created_at=earlier)
+        assert email_log.unpaid_share_spent() is True
+        # Counts nobody can trust stop all ordinary mail, not only this share.
+        settings.EMAIL_QUOTA_RESET_DATE = ""
+        assert email_log.unpaid_share_spent() is False
+
+
+@pytest.mark.parametrize("rows, shown", [(89, False), (90, True)])
+def test_the_panel_says_when_unpaid_orders_have_used_their_share(
+    client, django_user_model, rows, shown
+):
+    attempts(rows, status="accepted", template="purchase_confirmation")
+    client.force_login(django_user_model.objects.create_superuser("owner@example.test"))
+    response = client.get(reverse("admin:index"))
+    assert ("سفارش‌های پرداخت‌نشده نصف سهمیه‌ی ایمیل" in response.content.decode()) is shown
+    assert response.context["mail_quota"]["warning"] is False
+
+
 def test_the_banner_explains_an_accounting_outage_to_staff_only(
     client, django_user_model, settings
 ):

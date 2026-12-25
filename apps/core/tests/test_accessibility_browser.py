@@ -140,6 +140,7 @@ def settle_save_bar(page) -> None:
 
 
 def axe(page) -> list[dict]:
+    page.wait_for_load_state()  # a new address shows before its stylesheets are in
     assert page.evaluate(STYLED), f"a stylesheet on {page.url} did not load"
     settle_save_bar(page)
     add_axe(page)

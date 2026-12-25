@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -24,9 +24,9 @@ from django.utils.crypto import constant_time_compare
 from django.utils.translation import gettext_lazy
 
 from apps.accounts.models import User
-from apps.accounts.otp import GMAIL_ERROR, normalize_gmail
+from apps.accounts.otp import GMAIL_ERROR, normalize_digits, normalize_gmail
 from apps.catalog.inputs import normalize_customer_input
-from apps.catalog.models import Plan, PlanWatchState, Product, ProductSection
+from apps.catalog.models import Plan, Product, ProductSection
 from apps.catalog.pricing import effective_price
 from apps.cms.models import Page
 from apps.core import events, support
@@ -35,6 +35,7 @@ from apps.orders import holiday
 from apps.orders import status as order_status
 from apps.orders.clock import TEHRAN, delivery_deadline, in_support_window, resumed_deadline
 from apps.orders.models import (
+    SUPPLIER_HOLD,
     SUPPORT_ALPHABET,
     ClaimDetail,
     CredentialAccessLog,
@@ -343,13 +344,12 @@ def open_claim(
 
 def operator_claim_reasons(item: OrderItem) -> list[str]:
     # The operator's note says what is wrong, so another problem is the buyer's choice only.
-    if item.expires_at is None:
-        return [OrderItemEvent.ClaimReason.DETAILS]
-    return [
-        reason
-        for reason in OrderItemEvent.ClaimReason.values
-        if reason != OrderItemEvent.ClaimReason.OTHER
-    ]
+    reasons: list[str] = [OrderItemEvent.ClaimReason.DETAILS]
+    if item.expires_at is not None:
+        reasons.append(OrderItemEvent.ClaimReason.SUBSCRIPTION)
+    if item.expires_at is not None or order_status.warranty_last_day(item) is not None:
+        reasons.append(OrderItemEvent.ClaimReason.STOPPED)
+    return reasons
 
 
 def available_claim_reasons(
@@ -368,7 +368,7 @@ def available_claim_reasons(
         if item.expires_at is not None:
             reasons.append(OrderItemEvent.ClaimReason.SUBSCRIPTION)
     end = order_status.warranty_last_day(item)
-    if item.expires_at is not None and end is not None and timezone.localdate(now) <= end:
+    if end is not None and timezone.localdate(now) <= end:
         reasons.append(OrderItemEvent.ClaimReason.STOPPED)
     # Another problem, in the buyer's words, within the same windows as the named ones.
     if reasons:
@@ -486,7 +486,8 @@ def delay_supply(
         raise ValidationError(
             gettext_lazy("مهلت را فقط برای محصولی می‌توانید عوض کنید که در صف تحویل باشد.")
         )
-    item.due_at = in_support_window(item.due_at + timedelta(hours=hours))
+    # A deadline already missed moves from now, or the customer is promised a time that has passed.
+    item.due_at = in_support_window(max(item.due_at, timezone.now()) + timedelta(hours=hours))
     item.save(update_fields=["due_at"])
     due = timezone.localtime(item.due_at)
     when = f"{format_jalali(due)}، {to_persian_digits(due.strftime('%H:%M'))}"
@@ -587,8 +588,13 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
         )
     if expiry is None:
         return item.paid_amount
-    days = (expiry - delivered).days + 1
-    unused = days - (claimed - delivered).days
+    start = delivered
+    bought = item.product_snapshot.get("duration_days")
+    if item.renews_id is not None and bought:
+        # A renewal delivered early begins where the subscription it continues ends.
+        start = max(start, expiry - timedelta(days=bought - 1))
+    days = (expiry - start).days + 1
+    unused = days - max(0, (claimed - start).days)
     # Whole toman, half up, like a percentage discount.
     return (item.paid_amount * unused * 2 + days) // (days * 2)
 
@@ -750,6 +756,7 @@ def retention_deadline(
     delivered_at: datetime,
     expires_at: date | None,
     warranty: str | None,
+    warranty_ends_on: date | None = None,
     latest_set_at: datetime | None = None,
 ) -> date:
     """ADR-0007: the later of the subscription's end and the warranty's end, then 30 days.
@@ -758,27 +765,35 @@ def retention_deadline(
     """
     delivered = timezone.localdate(delivered_at)
     warranty_end = delivered + timedelta(days=Product.Warranty.fixed_days(warranty))
-    # A full-period warranty ends at expires_at, which its delivery cannot leave empty.
-    end = max(expires_at or delivered, warranty_end)
+    # A replacement may end sooner than what was sold, and the warranty then outlives expires_at.
+    end = max(expires_at or delivered, warranty_end, warranty_ends_on or delivered)
     if latest_set_at is not None:
         end = max(end, timezone.localdate(latest_set_at))
     return end + timedelta(days=RETENTION_DAYS)
 
 
+def details_deadline(item: OrderItem, latest_set_at: datetime | None = None) -> date | None:
+    """The day a delivered item's details are deleted; None while a claim is open, since the
+    operator judges it against the current set."""
+    if item.delivered_at is None or item.status == OrderItem.Status.REPLACEMENT_REQUESTED:
+        return None
+    return retention_deadline(
+        delivered_at=item.delivered_at,
+        expires_at=item.expires_at,
+        warranty=item.product_snapshot.get("warranty"),
+        warranty_ends_on=item.warranty_ends_on,
+        latest_set_at=latest_set_at
+        or Delivery.objects.filter(order_item_id=item.pk)
+        .order_by("-pk")
+        .values_list("created_at", flat=True)
+        .first(),
+    )
+
+
 def _details_due(item: OrderItem, today: date) -> bool:
-    if item.status == OrderItem.Status.REPLACEMENT_REQUESTED:
-        return False  # the operator judges an open claim against the current set
     if item.delivered_at is not None:
-        due = retention_deadline(
-            delivered_at=item.delivered_at,
-            expires_at=item.expires_at,
-            warranty=item.product_snapshot.get("warranty"),
-            latest_set_at=Delivery.objects.filter(order_item_id=item.pk)
-            .order_by("-pk")
-            .values_list("created_at", flat=True)
-            .first(),
-        )
-        return due <= today
+        due = details_deadline(item)
+        return due is not None and due <= today
     if item.status not in (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED):
         return False
     cancelled_at = (
@@ -812,7 +827,7 @@ def delete_expired_details(today: date | None = None) -> int:
         .defer("customer_input")
     )
     deleted = 0
-    for item in candidates:
+    for item in candidates.iterator(chunk_size=500):
         try:
             if _details_due(item, today):
                 deleted += _forget(item.pk, today)
@@ -1068,17 +1083,13 @@ def _support_channels() -> str:
 def _code_name(value: str) -> str:
     if not isinstance(value, str) or len(value) > 32:
         raise ValidationError("این کد تخفیف درست نیست.")
-    value = value.strip().upper()
+    value = normalize_digits(value).upper()
     if value and not re.fullmatch(r"[A-Z0-9]{4,8}", value):
         raise ValidationError("این کد تخفیف درست نیست.")
     return value
 
 
-def _discount(
-    code: DiscountCode | None, user_id: int, lines: Sequence[PricedLine], at: datetime
-) -> tuple[Decimal, dict[str, Any]]:
-    if code is None:
-        return Decimal(0), {}
+def refuse_ended_code(code: DiscountCode, user_id: int, at: datetime) -> None:
     if not code.is_active:
         raise ValidationError("این کد تخفیف غیرفعال است.")
     if code.valid_from and at < code.valid_from:
@@ -1092,6 +1103,14 @@ def _discount(
     )
     if code.per_user_limit is not None and uses.count() >= code.per_user_limit:
         raise ValidationError("از این کد تخفیف قبلاً استفاده کرده‌اید.")
+
+
+def _discount(
+    code: DiscountCode | None, user_id: int, lines: Sequence[PricedLine], at: datetime
+) -> tuple[Decimal, dict[str, Any]]:
+    if code is None:
+        return Decimal(0), {}
+    refuse_ended_code(code, user_id, at)
     subtotal = sum((line.price * line.quantity for line in lines), Decimal(0))
     if code.min_order_amount is not None and subtotal < code.min_order_amount:
         raise ValidationError("برای استفاده از این کد تخفیف، مبلغ سفارش باید بیشتر باشد.")
@@ -1281,6 +1300,7 @@ def place_order(
     checkout_id: uuid.UUID | None = None,
     submission_digest: str = "",
     expected_terms: dict[str, Any] | str | None = None,
+    save_email: bool = False,
 ) -> Order:
     account = (
         User.objects.select_for_update(no_key=True).filter(pk=user.pk, is_active=True).first()
@@ -1413,7 +1433,7 @@ def place_order(
             Plan.objects.filter(pk=line.plan.pk).update(stock_quantity=line.plan.stock_quantity)
         if line.plan.supplier_stock is not None:
             # So the supplier's last unit is not sold twice before its next list. The check of the
-            # supply counts open orders itself, and gives a cancelled one back.
+            # supply counts open orders itself, and is the only one to give a cancelled one back.
             line.plan.supplier_stock -= line.quantity
             Plan.objects.filter(pk=line.plan.pk).update(supplier_stock=line.plan.supplier_stock)
         for _ in range(line.quantity):
@@ -1456,18 +1476,22 @@ def place_order(
         )
         code.used_count += 1
         code.save(update_fields=["used_count"])
-    # The order's address becomes the account's when it has none, as the checkout says.
-    if email and not account.email:
+    # The checkout says so when it asks for this.
+    if save_email and email and not account.email:
         User.objects.filter(pk=account.pk).update(email=email)
     return order
 
 
 def _payable(item: OrderItem) -> bool:
-    """Money that comes after the deadline still counts: a unit given up only because nobody had
-    paid for it yet can be paid for. What the customer or the shop cancelled stays cancelled."""
+    """Money that comes after the deadline still counts, and so does money its customer had sent
+    before cancelling. What the shop cancelled stays cancelled."""
     return item.status == OrderItem.Status.PENDING_PAYMENT or (
         item.status == OrderItem.Status.CANCELLED
-        and item.cancel_reason == OrderItem.CancelReason.EXPIRED_UNPAID
+        and item.cancel_reason
+        in (
+            OrderItem.CancelReason.EXPIRED_UNPAID,
+            OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT,
+        )
     )
 
 
@@ -1533,7 +1557,8 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
     opened = holiday.current()
     plans: dict[int, Plan] = {}
     code: DiscountCode | None = None
-    if order.cancelled_at:
+    let_go = order.created_at <= timezone.now() - SUPPLIER_HOLD
+    if order.cancelled_at or let_go:
         plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
         code = (
             DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
@@ -1545,6 +1570,8 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
         raise ValidationError(gettext_lazy("الان نمی‌توانید برای این سفارش پرداخت ثبت کنید."))
     if order.cancelled_at:
         _reclaim(order, items, plans, code)
+    elif let_go:
+        _take_from_suppliers(items, plans)
     events.emit("payment_confirmed", payment.pk, order.pk)
     for item in items:
         before = item.status
@@ -1580,10 +1607,21 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             )
 
 
+def _take_from_suppliers(items: Sequence[OrderItem], plans: dict[int, Plan]) -> None:
+    """The check of the supply counts a paid order from the next minute on. Until then nobody
+    else buys its units."""
+    for item in items:
+        plan = plans[item.plan_id]
+        if plan.supplier_stock:
+            plan.supplier_stock -= 1
+    for plan in plans.values():
+        Plan.objects.filter(pk=plan.pk).update(supplier_stock=plan.supplier_stock)
+
+
 def _reclaim(
     order: Order, items: Sequence[OrderItem], plans: dict[int, Plan], code: DiscountCode | None
 ) -> None:
-    """Takes back what the expiry of an unpaid order gave up. Its money is in hand, so nothing here
+    """Takes back what an unpaid order gave up when it ended. Its money is in hand, so nothing here
     refuses it: it takes the units that are left, and keeps the discount its total was paid with
     even when the code has run out since."""
     for item in items:
@@ -1592,12 +1630,9 @@ def _reclaim(
         item.stock_debited = bool(plan.stock_quantity)
         if plan.stock_quantity:
             plan.stock_quantity -= 1
-        if plan.supplier_stock:
-            plan.supplier_stock -= 1
     for plan in plans.values():
-        Plan.objects.filter(pk=plan.pk).update(
-            stock_quantity=plan.stock_quantity, supplier_stock=plan.supplier_stock
-        )
+        Plan.objects.filter(pk=plan.pk).update(stock_quantity=plan.stock_quantity)
+    _take_from_suppliers(items, plans)
     redemption = DiscountRedemption.objects.filter(order=order, released_at__isnull=False)
     if code is not None and redemption.update(released_at=None):
         code.used_count += 1
@@ -1961,7 +1996,6 @@ def _release(
                 )
             plan.stock_quantity = quantity
             Plan.objects.filter(pk=plan_id).update(stock_quantity=quantity)
-    _give_back_to_suppliers(plans, Counter(item.plan_id for item in pending))
     _release_redemption(order, code, at)
     released = []
     for item in pending:
@@ -1989,20 +2023,6 @@ def _release(
     order.cancelled_at = at
     order.save(update_fields=["cancelled_at"])
     return True
-
-
-def _give_back_to_suppliers(plans: Mapping[int, Plan], quantities: Mapping[int, int]) -> None:
-    """While nobody knows what a plan's suppliers have, their last number stands still and only
-    orders move it. At any other time the check of the supply counts the open orders itself."""
-    still = PlanWatchState.objects.filter(
-        plan_id__in=quantities,
-        supply_state=PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP,
-    )
-    for plan_id in still.values_list("plan_id", flat=True):
-        plan = plans[plan_id]
-        if plan.supplier_stock is not None:
-            plan.supplier_stock += quantities[plan_id]
-            Plan.objects.filter(pk=plan_id).update(supplier_stock=plan.supplier_stock)
 
 
 def _release_redemption(order: Order, code: DiscountCode | None, at: datetime) -> None:
@@ -2109,7 +2129,7 @@ def expire_unpaid_orders(*, limit: int = 100, user_id: int | None = None) -> int
             if _cancel(order_id=order_id, due_at=at) is not None:
                 processed += 1
                 continue
-        except ValidationError as error:
+        except Exception as error:  # one order must not keep every later order waiting
             logger.error(
                 "Unpaid expiry needs review for order %s: %s", order_id, type(error).__name__
             )

@@ -136,11 +136,11 @@ def test_invalid_execution_facts_change_nothing(owed, operator, field, value):
     assert snapshot(order) == before
 
 
-def test_the_service_accepts_persian_and_arabic_destination_digits(owed, operator):
+def test_the_service_turns_persian_and_arabic_digits_to_latin(owed, operator):
     order, refunds = owed
     result = execute(order, refunds[:1], operator, destination_last4="۶٠۳٧", bank_ref="  ref-۱۲  ")
     assert result[0].destination_last4 == "6037"
-    assert result[0].bank_ref == "ref-۱۲"
+    assert result[0].bank_ref == "ref-12"
 
 
 def test_bank_time_is_aware_not_future_and_not_before_any_selected_debt(owed, operator):

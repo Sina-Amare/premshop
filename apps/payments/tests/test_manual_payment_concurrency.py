@@ -79,18 +79,13 @@ def test_confirmation_serializes_with_second_confirmation_and_release(
         )
         assert Plan.objects.get(pk=plan.pk).stock_quantity == 0
         assert DiscountCode.objects.get(code="SAVE").used_count == 1
-    elif first == "expire":
-        # The money was a moment late: what the expiry has just given back is taken again.
+    else:
+        # The money was a moment late: what the order has just given back is taken again.
         assert second_result.status == "verified" and order.items.get().status == "QUEUED"
         assert Plan.objects.get(pk=plan.pk).stock_quantity == 0
         assert DiscountCode.objects.get(code="SAVE").used_count == 1
-    else:
-        assert second_result is None and not Payment.objects.exists()
-        assert order.items.get().status == "CANCELLED"
-        assert Plan.objects.get(pk=plan.pk).stock_quantity == 1
-        assert DiscountCode.objects.get(code="SAVE").used_count == 0
     assert OrderItemEvent.objects.filter(order_item__order=order).count() == (
-        3 if first == "expire" else 2
+        2 if first == "confirm" else 3
     )
 
 

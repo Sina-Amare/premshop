@@ -4,7 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import timedelta
 from queue import Queue
-from smtplib import SMTPDataError, SMTPServerDisconnected
+from smtplib import (
+    SMTPConnectError,
+    SMTPDataError,
+    SMTPRecipientsRefused,
+    SMTPServerDisconnected,
+)
 from threading import Event
 
 import pytest
@@ -24,7 +29,7 @@ from apps.notifications import services
 from apps.notifications.models import ConfirmationSweep, Notification
 from apps.orders.models import Order
 from apps.orders.services import OrderLine, place_order
-from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
+from apps.orders.tests.test_lifecycle_concurrency import in_connection
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("seeded_pages")]
 
@@ -180,9 +185,18 @@ def test_a_long_queue_does_not_make_its_program_look_stopped(plan, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "failure", [SMTPDataError(550, b"SECRET-REPLY"), SMTPServerDisconnected("SECRET-REPLY"), "zero"]
+    "failure, patience",
+    [
+        # Longer than the nine days the country has been cut off at a time.
+        (SMTPDataError(550, b"SECRET-REPLY"), timedelta(days=10)),
+        ("zero", timedelta(days=10)),
+        # An address the server refuses is not the shop's to repair.
+        (SMTPRecipientsRefused({"a": (550, b"SECRET-REPLY")}), timedelta(hours=7, minutes=21)),
+    ],
 )
-def test_all_smtp_failures_take_the_six_attempt_ladder(plan, monkeypatch, failure):
+def test_a_failed_mail_is_tried_for_as_long_as_it_may_still_go(
+    plan, monkeypatch, failure, patience
+):
     another_order(plan, 1)
     services.discover_confirmations()
 
@@ -193,23 +207,78 @@ def test_all_smtp_failures_take_the_six_attempt_ladder(plan, monkeypatch, failur
 
     monkeypatch.setattr(EmailBackend, "send_messages", fail)
     with time_machine.travel(timezone.now(), tick=False) as clock:
-        for index, delay in enumerate([60, 300, 900, 3600, 21600, None], 1):
+        for index, delay in enumerate([60, 300, 900, 3600, 21600], 1):
             assert services.send_due_notifications() == 0
             row = Notification.objects.get()
             assert row.attempts == index
             assert "SECRET-REPLY" not in json.dumps(
                 {"error": row.last_error_class, "smtp": row.smtp_code}
             )
-            if delay is not None:
-                assert row.status == "pending"
-                assert row.next_attempt_at == timezone.now() + timedelta(seconds=delay)
-                clock.shift(delay - 1)
-                services.send_due_notifications()
-                assert Notification.objects.get().attempts == index
-                clock.shift(1)
-            else:
-                assert row.status == "failed" and row.next_attempt_at is None
-        assert MailAttempt.objects.count() == 6
+            assert row.status == "pending"
+            assert row.next_attempt_at == timezone.now() + timedelta(seconds=delay)
+            clock.shift(delay - 1)
+            services.send_due_notifications()
+            assert MailAttempt.objects.count() == index
+            clock.shift(1)
+        while timezone.now() < row.created_at + patience:
+            services.send_due_notifications()
+            assert Notification.objects.get().next_attempt_at == timezone.now() + timedelta(hours=6)
+            clock.shift(timedelta(hours=6))
+        services.send_due_notifications()
+        given_up = Notification.objects.get()
+        assert (given_up.status, given_up.next_attempt_at) == ("failed", None)
+        assert given_up.last_attempt_at - row.created_at < patience + timedelta(hours=6)
+
+
+@pytest.mark.parametrize(
+    "failure, tried",
+    [
+        (TimeoutError("timed out"), 1),
+        (ConnectionRefusedError(111, "refused"), 1),
+        (SMTPConnectError(421, b"busy"), 1),
+        (SMTPServerDisconnected("closed"), 1),
+        # An answer about the message in hand: the next one may be taken.
+        (SMTPDataError(451, b"later"), 3),
+    ],
+)
+def test_a_mail_server_out_of_reach_ends_the_run_and_costs_the_others_no_attempt(
+    plan, monkeypatch, failure, tried
+):
+    for number in range(3):
+        another_order(plan, number)
+    services.discover_confirmations()
+    original = EmailBackend.open
+
+    def fail(self):
+        clock.shift(10)
+        raise failure
+
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        monkeypatch.setattr(EmailBackend, "open", fail)
+        assert services.send_due_notifications() == 0
+        assert MailAttempt.objects.count() == tried
+        attempts = Notification.objects.order_by("pk").values_list("attempts", flat=True)
+        assert list(attempts) == [1] * tried + [0] * (3 - tried)
+        monkeypatch.setattr(EmailBackend, "open", original)
+        assert services.send_due_notifications() == 3 - tried
+        clock.shift(60)
+        assert services.send_due_notifications() == tried
+    assert len(mail.outbox) == 3
+
+
+def test_an_answer_that_is_not_smtp_counts_as_a_try(plan, monkeypatch):
+    # A proxy or a filter page on the mail server's address: smtplib gives it the code -1.
+    another_order(plan, 1)
+    services.discover_confirmations()
+
+    def not_smtp(self):
+        raise SMTPConnectError(-1, b"HTTP/1.1 400 Bad Request")
+
+    monkeypatch.setattr(EmailBackend, "open", not_smtp)
+    assert services.send_due_notifications() == 0
+    row = Notification.objects.get()
+    assert (row.status, row.attempts, row.smtp_code) == ("pending", 1, None)
+    assert row.last_error_class == "SMTPConnectError"
 
 
 @pytest.mark.parametrize("missing_baseline", [False, True])
@@ -278,7 +347,7 @@ def test_crash_rolls_back_only_current_row_and_retry_keeps_rendered_parts(plan, 
     assert mail.outbox[1].body == mail.outbox[2].body
 
 
-def test_overlapping_senders_share_quota_cooldown(plan, monkeypatch):
+def test_a_second_run_does_not_wait_for_the_first_and_shares_its_quota_cooldown(plan, monkeypatch):
     from apps.core.email_log import MailQuotaExceeded
 
     another_order(plan, 1)
@@ -296,15 +365,15 @@ def test_overlapping_senders_share_quota_cooldown(plan, monkeypatch):
     monkeypatch.setattr(services, "send_templated_email", blocked)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(in_connection, pids, services.send_due_notifications)
-        holder = pids.get(timeout=10)
         assert entered.wait(10)
         second = pool.submit(in_connection, pids, services.send_due_notifications)
-        waiter = pids.get(timeout=10)
         try:
-            wait_for_lock(waiter, holder)
+            # Waiting would take the worker's other thread from the bot and the sign-in codes.
+            assert second.result(timeout=5) == 0
         finally:
             release.set()
-        assert first.result(timeout=10) == second.result(timeout=10) == 0
+        assert first.result(timeout=10) == 0
+    assert services.send_due_notifications() == 0
     assert len(calls) == 1
 
 
@@ -346,16 +415,42 @@ def test_successful_overlapping_senders_send_one_order_once(plan, monkeypatch):
     monkeypatch.setattr(services, "send_templated_email", hold)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(in_connection, pids, services.send_due_notifications)
-        holder = pids.get(timeout=10)
         assert entered.wait(10)
         second = pool.submit(in_connection, pids, services.send_due_notifications)
-        waiter = pids.get(timeout=10)
         try:
-            wait_for_lock(waiter, holder)
+            assert second.result(timeout=5) == 0
         finally:
             release.set()
-        assert first.result(timeout=10) + second.result(timeout=10) == 1
+        assert first.result(timeout=10) == 1
     assert len(mail.outbox) == MailAttempt.objects.count() == 1
+
+
+def test_a_mail_whose_answer_was_lost_goes_out_once_more_at_most(plan, monkeypatch):
+    another_order(plan, 1)
+    services.discover_confirmations()
+    taken = []
+    reach = EmailBackend.open
+
+    def out_of_reach(self):
+        raise ConnectionRefusedError(111, "refused")
+
+    def answer_lost(self, messages):
+        taken.extend(messages)
+        raise SMTPServerDisconnected("private reply")
+
+    monkeypatch.setattr(EmailBackend, "send_messages", answer_lost)
+    with time_machine.travel(timezone.now(), tick=False) as clock:
+        for opened, hours, status, sent in [
+            (reach, 0, "pending", 1),
+            # A try that never got through to the server is not the one more.
+            (out_of_reach, 1, "pending", 1),
+            (reach, 6, "failed", 2),
+            (reach, 24, "failed", 2),
+        ]:
+            monkeypatch.setattr(EmailBackend, "open", opened)
+            clock.shift(timedelta(hours=hours))
+            assert services.send_due_notifications() == 0
+            assert (Notification.objects.get().status, len(taken)) == (status, sent)
 
 
 def test_uncertain_failure_then_success_reuses_content_and_clears_error(plan, monkeypatch):
@@ -371,7 +466,7 @@ def test_uncertain_failure_then_success_reuses_content_and_clears_error(plan, mo
     with time_machine.travel(timezone.now(), tick=False) as clock:
         services.send_due_notifications()
         assert MailAttempt.objects.get().status == "uncertain"
-        clock.shift(60)
+        clock.shift(3600)
         monkeypatch.setattr(EmailBackend, "send_messages", original)
         assert services.send_due_notifications() == 1
     row = Notification.objects.get()

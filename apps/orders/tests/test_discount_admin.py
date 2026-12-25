@@ -315,3 +315,17 @@ def test_saving_an_old_page_and_a_checkout_do_not_wait_for_each_other(client, ow
     saved.refresh_from_db()
     assert (saved.max_uses, saved.used_count) == (50, 1)
     assert set(saved.products.all()) == {plan.product, added}
+
+
+def test_a_mistake_on_a_used_code_is_named_and_what_was_typed_stays(client, owner, buyer, plan):
+    used = code(value=Decimal(10))
+    used.save()
+    place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code=used.code)
+
+    refused = posted(
+        client, reverse("admin:orders_discountcode_change", args=[used.pk]), value="500"
+    )
+
+    assert refused.status_code == 200
+    assert "value" in refused.context["adminform"].form.errors
+    assert re.search(r'<input[^>]*name="value"[^>]*value="500"', refused.content.decode())

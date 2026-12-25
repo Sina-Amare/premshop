@@ -1194,6 +1194,8 @@ def test_the_hardest_offer_fits_every_width_and_passes_axe(
     open_panel: OpenPanel, hard_offer: SupplierItem, width: int, dark: bool
 ) -> None:
     page = open_panel(offers_url(), width=width)
+    # Colours fade for 140 ms after the switch to dark, and a scan would measure them halfway.
+    page.emulate_media(reduced_motion="reduce")
     if dark:
         page.evaluate("() => document.documentElement.classList.add('dark')")
     row(page, hard_offer).locator("[data-offer-open]").last.click()

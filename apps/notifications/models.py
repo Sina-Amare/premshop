@@ -3,6 +3,9 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+# Ends `last_error_class` once a message was handed over and no answer came: it may have arrived.
+MAYBE_SENT = " (maybe sent)"
+
 
 class Notification(models.Model):
     class Template(models.TextChoices):

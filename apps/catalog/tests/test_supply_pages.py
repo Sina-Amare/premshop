@@ -35,12 +35,18 @@ from apps.catalog.models import (
     SupplierRefreshJob,
     SupplierSnapshot,
 )
-from apps.catalog.tests.test_admin_browser import browser_cookies
+from apps.catalog.tests.test_admin_browser import (
+    browser_cookies,
+    finish,
+    hold_posts,
+    middle,
+    press,
+)
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_supplier_watch import _make_plan, _make_supplier_and_item
 from apps.catalog.tests.test_supplier_worker import _configure_primary
 from apps.core.panel_links import with_return_to
-from apps.orders.models import OrderItem
+from apps.orders.models import OrderItem, OrderItemEvent
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
 
@@ -1961,6 +1967,12 @@ def test_a_link_counts_the_orders_its_own_list_cannot_know_of(owner: User) -> No
     lines = [OrderLine(plan=plan, quantity=1)]
     item = place_order(user=owner, lines=lines, email="buyer@gmail.com").items.get()
     delivered_at = timezone.now()
+    sent = OrderItemEvent(
+        order_item=item,
+        from_status=OrderItem.Status.QUEUED,
+        to_status=OrderItem.Status.DELIVERED,
+        actor=OrderItemEvent.Actor.OPERATOR,
+    )
     for key, minutes in (("main", -1), ("spare", 1)):
         SupplierSnapshot.objects.filter(key=key).update(
             fetched_at=delivered_at + timedelta(minutes=minutes)
@@ -1968,7 +1980,10 @@ def test_a_link_counts_the_orders_its_own_list_cannot_know_of(owner: User) -> No
     counted = {}
     delivered = {OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED}
     # A refund needs its own payment record, which this has not.
-    for status in set(OrderItem.Status) - {OrderItem.Status.REFUNDED}:
+    statuses = set(OrderItem.Status) - {OrderItem.Status.REFUNDED}
+    for status in sorted(statuses, key=lambda one: one in delivered):
+        if status in delivered and sent.pk is None:
+            sent.save()
         OrderItem.objects.filter(pk=item.pk).update(
             status=status,
             delivered_at=delivered_at if status in delivered else None,
@@ -2067,3 +2082,60 @@ def test_the_plan_form_marks_the_supplier_in_use(panel: Client) -> None:
     assert "Supplier spare" in spare and "تأمین‌کننده‌ی فعلی" in spare
     assert "<strong>۱,۲۰۰,۰۰۰ تومان</strong>" in supply[1]
     assert "<strong>۳۰۰,۰۰۰ تومان</strong>" in supply[1]
+
+
+@pytest.fixture
+def three_suppliers(transactional_db: Any) -> tuple[Plan, list[int]]:
+    plan = _make_plan()
+    items = [
+        _make_supplier_and_item(key=key, product_id=key)[1] for key in ("first", "second", "third")
+    ]
+    return plan, [supplier_watch.add_plan_link(plan.pk, item.pk).pk for item in items]
+
+
+def _order(plan: Plan) -> list[int]:
+    links = PlanSupplierLink.objects.filter(plan=plan).order_by("priority")
+    return list(links.values_list("pk", flat=True))
+
+
+@pytest.mark.browser
+def test_a_double_press_moves_a_supplier_one_step(
+    open_panel: Callable[..., Page], three_suppliers: tuple[Plan, list[int]]
+) -> None:
+    plan, (first, second, third) = three_suppliers
+    page = open_panel(_plan_url(plan))
+    slow = page.context.new_cdp_session(page)
+    slow.send("Network.enable")
+    slow.send(
+        "Network.emulateNetworkConditions",
+        {"offline": False, "latency": 300, "downloadThroughput": -1, "uploadThroughput": -1},
+    )
+
+    button = middle(page, "button[value=up] >> nth=-1")
+    page.mouse.click(*button)
+    page.wait_for_timeout(150)
+    page.mouse.click(*button)
+
+    expect(page.locator(".panel-flash")).to_be_visible(timeout=30_000)
+    assert _order(plan) == [first, third, second]
+
+
+@pytest.mark.browser
+def test_a_form_whose_answer_was_lost_can_be_sent_again_after_back(
+    open_panel: Callable[..., Page], three_suppliers: tuple[Plan, list[int]]
+) -> None:
+    plan, (first, second, third) = three_suppliers
+    page = open_panel(_plan_url(plan))
+    held = hold_posts(page)
+    up = "button[value=up] >> nth=-1"
+    press(page, middle(page, up))
+    held[0].abort("connectionreset")
+    page.wait_for_timeout(500)
+    assert page.url.startswith("chrome-error:")
+
+    page.go_back()
+    press(page, middle(page, up))
+
+    assert len(held) == 2
+    finish(page, held[1])
+    assert _order(plan) == [first, third, second]

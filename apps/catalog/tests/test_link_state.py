@@ -102,7 +102,7 @@ CASES: list[
     (_silent, "silent", ("فهرست قدیمی", "attention"), None, "counted"),
     (_differs, "unverified", ("در انتظار تأیید", "attention"), None, "estimate"),
     (_differs_on_an_old_list, "unverified", ("در انتظار تأیید", "attention"), None, "estimate"),
-    (_differs_and_is_out, "unverified", ("در انتظار تأیید", "attention"), None, "estimate"),
+    (_differs_and_is_out, "unverified", ("در انتظار تأیید", "attention"), NOBODY, "estimate"),
     (
         lambda link: _offer(link, description="Shared account."),
         "drifted",

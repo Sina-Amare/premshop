@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 from django.conf import settings
 
+from apps.accounts import services
+
 ROOT = Path(settings.BASE_DIR)
 PERSIAN = re.compile(r"[\u0600-\u06ff]")
 PANEL_CODE = [
@@ -202,6 +204,26 @@ def test_every_persian_string_in_the_panel_has_its_english():
     assert any("\0" in msgid for msgid in wanted), "positive control: the walk found a plural"
     missing = sorted(wanted - english.keys())
     assert not missing, f"add these to locale/en/LC_MESSAGES/django.po: {missing}"
+
+
+@pytest.mark.parametrize("language", ["en", "fa"])
+def test_a_filled_sentence_comes_out_whole(language):
+    """A bare percent sign before a letter is a fill-in code: «30% away» printed the values."""
+    catalog = compile_messages().parse_po(ROOT / "locale" / language / "LC_MESSAGES" / "django.po")
+    fill = re.compile(r"%\((\w+)\)[sd]")
+    broken = [
+        said
+        for key, value in catalog.items()
+        for said in value.split("\x00")
+        if fill.search(key) and "%" in fill.sub("", said).replace("%%", "")
+    ]
+    assert broken == []
+
+
+def test_the_panels_refused_sign_in_has_its_english():
+    english = compile_messages().parse_po(ROOT / "locale" / "en" / "LC_MESSAGES" / "django.po")
+    for message in (services.TOO_MANY_ATTEMPTS, services.TOO_MANY_FROM_NETWORK):
+        assert message in english
 
 
 def test_the_english_never_carries_a_persian_word_of_its_own():

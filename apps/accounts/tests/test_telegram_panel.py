@@ -125,11 +125,16 @@ def test_one_telegrams_spent_limit_leaves_another_alone(bot, linked):
     assert methods(bot) == ["editMessageText", "answerCallbackQuery"]
 
 
-def test_panel_presses_are_limited_per_telegram(bot, linked):
+@pytest.mark.parametrize("data", ["p:l:current", "link:dead"])
+@pytest.mark.parametrize("presser", [555, 888])
+def test_every_kind_of_press_is_limited_per_telegram(bot, linked, data, presser):
+    # 888 is linked to no account. One poll loop serves everybody: past the limit a press is
+    # told to wait once, and then costs no call at all.
     for _ in range(ratelimit.TELEGRAM_PANEL_PRESSES.times):
-        links.handle_update(press("p:home"))
+        links.handle_update(press(data, telegram_id=presser))
     bot.calls.clear()
-    links.handle_update(press("p:l:current"))
+    links.handle_update(press(data, telegram_id=presser))
+    links.handle_update(press(data, telegram_id=presser))
     assert methods(bot) == ["answerCallbackQuery"] and bot.calls[0][1]["text"]
 
 

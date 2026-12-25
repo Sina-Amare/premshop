@@ -7,14 +7,16 @@ refused save and through «save and continue», and a finished save leads there.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from django.contrib import messages
+from django.db import IntegrityError
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import Resolver404, resolve, reverse
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
+from psycopg.errors import UniqueViolation
 from unfold.admin import ModelAdmin
 
 from apps.core.formatting import panel_noun
@@ -70,6 +72,25 @@ class MissingRecordMixin(ModelAdmin):
             % {"name": panel_noun(opts.verbose_name)},
         )
         return HttpResponseRedirect(reverse(f"admin:{opts.app_label}_{opts.model_name}_changelist"))
+
+    def changeform_view(
+        self,
+        request: HttpRequest,
+        object_id: str | None = None,
+        form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> Any:
+        """The same address, code or number saved by someone else between this form's check and
+        its save: nothing of this save is kept, and checked again the form says that it exists."""
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except IntegrityError as clash:
+            if not isinstance(clash.__cause__, UniqueViolation):
+                raise
+        # The first save read them to their end, and an empty picture would be called broken.
+        for upload in cast(Any, request.FILES).values():
+            upload.seek(0)
+        return super().changeform_view(request, object_id, form_url, extra_context)
 
 
 class ReturnToAdminMixin(MissingRecordMixin):

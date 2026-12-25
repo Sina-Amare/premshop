@@ -253,6 +253,19 @@ def test_staff_without_banner_permission_cannot_write(client, django_user_model,
     assert not list(media.rglob("*"))
 
 
+def test_who_may_only_look_opens_a_banner(client, admin_client, django_user_model, media):
+    assert admin_client.post(add_url(), payload()).status_code == 302
+    banner = Banner.objects.get()
+    user = django_user_model.objects.create_user("looks@example.com", is_staff=True)
+    user.user_permissions.add(Permission.objects.get(codename="view_banner"))
+    client.force_login(user)
+
+    page = client.get(reverse("admin:catalog_banner_change", args=[banner.pk]))
+
+    assert page.status_code == 200 and banner.label in page.text
+    assert 'type="file"' not in page.text
+
+
 def test_panel_schedule_switches_at_the_end_without_a_restart(admin_client, media, monkeypatch):
     list_url = reverse("admin:catalog_banner_changelist")
     assert admin_client.post(add_url(), payload(label="Summer")).status_code == 302

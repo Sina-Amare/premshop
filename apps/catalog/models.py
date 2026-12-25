@@ -76,13 +76,17 @@ FACTS_FRESH_DAYS = 7
 # the provider says, so it needs no source and the page prints nothing about Iran.
 NOT_APPLICABLE = normalize_for_search("موضوعیت ندارد")
 
+# Ten years. A longer one is a price typed in the wrong box, and its end date may not even exist.
+MAX_PLAN_DAYS = 3660
+
 # The fields whose change re-dates a plan's price confirmation.
 PRICE_FIELDS = ("cost_price", "sale_price", "promo_price")
 
 # Uploads are redrawn by Pillow before they are stored, so the file on disk is a
 # new encoding with no metadata, and the original never reaches MEDIA_ROOT,
 # which the proxy serves as it is. SVG is not on the list: it can carry script.
-IMAGE_SUFFIXES = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
+# "MPO" is Pillow's name for a phone's JPEG with a second picture inside; the first is kept.
+IMAGE_SUFFIXES = {"PNG": ".png", "JPEG": ".jpg", "MPO": ".jpg", "WEBP": ".webp"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 # Decoding is what costs memory, at four bytes a pixel: 25 megapixels is a
 # phone photo with room to spare, and 100 MB of RAM at most.
@@ -177,10 +181,12 @@ def validate_image_upload(file: Any, *, max_bytes: int = MAX_UPLOAD_BYTES) -> No
         with Image.open(file) as image:
             kind, (width, height) = image.format, image.size
             if kind in IMAGE_SUFFIXES and width * height <= MAX_UPLOAD_PIXELS:
-                # The header alone passes a file cut off in transit, which
-                # then failed in pre_save as a server error.
+                # The header alone passes a file cut off in transit, or one whose
+                # orientation note is damaged, which then failed in pre_save as a
+                # server error.
                 image.load()
-    except OSError, SyntaxError, Image.DecompressionBombError:
+                ImageOps.exif_transpose(image)
+    except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
         kind, width, height = None, 0, 0
     finally:
         file.seek(0)
@@ -201,15 +207,18 @@ def oriented_image(file: Any) -> tuple[Image.Image, str, bytes | None]:
         return ImageOps.exif_transpose(source), kind, profile
 
 
-def reencoded(file: Any, max_side: int) -> tuple[ContentFile[bytes], str]:
+def reencoded(file: Any, max_side: int, *, webp: bool = False) -> tuple[ContentFile[bytes], str]:
     """The upload redrawn to fit `max_side`, with only its colour profile."""
     image, kind, profile = oriented_image(file)
-    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     see_through = image.mode in {"RGBA", "LA", "PA"} or "transparency" in image.info
+    # Before it is made smaller: Pillow drops pixels of a picture with a palette, not blends them.
     image = image.convert("RGBA" if see_through and kind != "JPEG" else "RGB")
+    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     image.info = {}
     extra = {"icc_profile": profile} if profile else {}
     out = BytesIO()
+    if webp:
+        kind = "WEBP"
     if kind == "PNG":
         image.save(out, "PNG", optimize=True, **extra)
     elif kind == "WEBP":
@@ -237,7 +246,8 @@ def encode_private_avatar(file: Any, *, max_side: int = 256) -> tuple[bytes, str
             kind, (width, height) = image.format, image.size
             if kind in IMAGE_SUFFIXES and width * height <= MAX_UPLOAD_PIXELS:
                 image.load()
-    except OSError, SyntaxError, Image.DecompressionBombError:
+                ImageOps.exif_transpose(image)
+    except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
         kind, width, height = None, 0, 0
     finally:
         file.seek(0)
@@ -259,13 +269,16 @@ class ReencodedImageField(models.ImageField):
 
     default_validators = [validate_image_upload]
 
-    def __init__(self, *args: Any, max_side: int = 1600, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, max_side: int = 1600, webp: bool = False, **kwargs: Any) -> None:
         self.max_side = max_side
+        self.webp = webp
         super().__init__(*args, **kwargs)
 
     def deconstruct(self) -> Any:
         name, path, args, kwargs = super().deconstruct()
         kwargs["max_side"] = self.max_side
+        if self.webp:
+            kwargs["webp"] = True
         return name, path, args, kwargs
 
     def formfield(self, **kwargs: Any) -> Any:
@@ -276,7 +289,7 @@ class ReencodedImageField(models.ImageField):
     def pre_save(self, model_instance: models.Model, add: bool) -> Any:
         file = getattr(model_instance, self.attname)
         if file and not file._committed:
-            file.file, file.name = reencoded(file, self.max_side)
+            file.file, file.name = reencoded(file, self.max_side, webp=self.webp)
         return super().pre_save(model_instance, add)
 
 
@@ -822,7 +835,9 @@ class Product(ChecksNameTheirField, models.Model):
         upload_to="products/",
         null=True,
         blank=True,
-        max_side=512,
+        # Shown at 96 px or less, and the home page shows one for every product.
+        max_side=256,
+        webp=True,
         help_text=_(
             "لوگوی محصول، PNG،\u200f JPEG یا WebP. مربع، با حاشیه‌ی شفاف. سایت آن را در اندازه‌ی ثابت نشان می‌دهد."
         ),
@@ -2577,6 +2592,11 @@ class PlanWatchState(models.Model):
     )
     # The highest cost the operator agreed to sell this plan under. A new price takes it back.
     accepted_cost = MoneyField(verbose_name=_("ضرر پذیرفته‌شده تا"), null=True, blank=True)
+    # The suppliers' last known number and every unit ordered from the shop until then. Less what
+    # is ordered by now, it is what is left while nobody knows. Empty when they gave no number.
+    supplier_total = models.IntegerField(
+        _("موجودی تأمین‌کننده با سفارش‌های ثبت‌شده"), null=True, blank=True, editable=False
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

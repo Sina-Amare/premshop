@@ -37,6 +37,9 @@ OTP_REQUESTS_PER_PHONE_COOLDOWN = Limit("otpreq:phone:cooldown", times=1, second
 OTP_REQUESTS_PER_PHONE = Limit("otpreq:phone", times=5, seconds=60 * 60)
 OTP_REQUESTS_PER_PHONE_DAILY = Limit("otpreq:phone:daily", times=10, seconds=24 * 60 * 60)
 OTP_REQUESTS_PER_IP = Limit("otpreq:ip", times=10, seconds=60 * 60)
+# Sends that never left, or got no clear answer, give a network its count back this many times,
+# so that an outage shuts no network out and one address still cannot ask without end.
+OTP_RETURNS_PER_IP = Limit("otpreq:ip:returned", times=30, seconds=60 * 60)
 OTP_REQUESTS_PER_IP_DAILY = Limit("otpreq:ip:daily", times=20, seconds=24 * 60 * 60)
 # The shop's own day of SMS: the operator hears once at SMS_ALERT_AT, and past
 # the ceiling no code goes out, so a spray of numbers cannot drain the balance.
@@ -48,8 +51,13 @@ TELEGRAM_CODES_PER_IP = Limit("tgcode:ip", times=10, seconds=60 * 60)
 LOGIN_ATTEMPTS_PER_PHONE = Limit("login:phone", times=10, seconds=15 * 60)
 # The code form's own budget: no code opens a staff account, so sharing the panel's let
 # anyone who knows the operator's number keep the panel's sign-in shut from the shop.
+# Counted for a number in one browser (services.code_subject). Across browsers each code sent
+# takes otp.MAX_ATTEMPTS guesses, and the limits above bound the codes sent to a number.
 CODE_ATTEMPTS_PER_PHONE = Limit("login:code:phone", times=10, seconds=15 * 60)
 LOGIN_ATTEMPTS_PER_IP = Limit("login:ip", times=30, seconds=60 * 60)
+# A guest's cart and session are rows kept for thirty days. A mobile network puts many buyers
+# behind one address, so the bound is far above what they open and only stops a script.
+GUEST_CARTS_PER_IP = Limit("cart:guest:ip", times=300, seconds=60 * 60)
 # Catalog search: a person searching does not exceed this; a scraper does.
 SEARCH_PER_IP = Limit("search:ip", times=30, seconds=60)
 # The header's list asks at every pause in typing, a request a letter at a
@@ -115,6 +123,16 @@ def count(limit: Limit, subject: str) -> int:
     if number == 1:
         cache.touch(key, limit.seconds)
     return int(number)
+
+
+def give_back(limit: Limit, subject: str) -> None:
+    """Uncount one event that came to nothing. The window keeps its own end."""
+    key = _key(limit, subject)
+    try:
+        if cache.decr(key) < 0:  # it expired just now, and Redis made one that never would
+            cache.delete(key)
+    except ValueError:  # its window is over
+        pass
 
 
 def remaining(limit: Limit, subject: str) -> int:

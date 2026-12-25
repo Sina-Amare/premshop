@@ -32,9 +32,7 @@ def preview_image(instance: Any, name: str, value: Any) -> None:
         value.seek(0)
         encoded = base64.b64encode(value.read()).decode("ascii")
         value.seek(0)
-        mime = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}[
-            cast(Any, value).image.format
-        ]
+        mime = f"image/{cast(Any, value).image.format.lower()}".replace("mpo", "jpeg")
         setattr(instance, name, UploadedPreview(f"data:{mime};base64,{encoded}"))
 
 

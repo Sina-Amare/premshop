@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import socket
+import threading
+import time
+from http.client import HTTPConnection
 from types import SimpleNamespace
 
 import pytest
@@ -17,19 +22,25 @@ class FakeConnection:
     calls: list[tuple[str, str, dict, dict]] = []
     reply: tuple[int, object] = ACCEPTED
     error: Exception | None = None
+    unreachable: Exception | None = None
+    sock = None  # the send's own limit never runs out against this one
 
     def __init__(self, host: str, timeout: float) -> None:
         self.host, self.timeout = host, timeout
 
+    def connect(self) -> None:
+        if FakeConnection.unreachable is not None:
+            raise FakeConnection.unreachable
+
     def request(self, method: str, path: str, body: bytes, headers: dict) -> None:
+        FakeConnection.calls.append((method, path, json.loads(body), headers))
         if FakeConnection.error is not None:
             raise FakeConnection.error
-        FakeConnection.calls.append((method, path, json.loads(body), headers))
 
     def getresponse(self) -> SimpleNamespace:
         status, body = FakeConnection.reply
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
-        return SimpleNamespace(status=status, read=lambda: raw)
+        return SimpleNamespace(status=status, read=lambda limit: raw[:limit])
 
     def close(self) -> None:
         pass
@@ -42,7 +53,8 @@ def smsir(settings, monkeypatch):
     settings.SMS_IR_TEMPLATE_ID = ""
     settings.SMS_IR_DELIVERY_TEMPLATE_ID = ""
     settings.SMS_IR_LINE_NUMBER = "500032685089846"
-    FakeConnection.calls, FakeConnection.reply, FakeConnection.error = [], ACCEPTED, None
+    FakeConnection.calls, FakeConnection.reply = [], ACCEPTED
+    FakeConnection.error = FakeConnection.unreachable = None
     monkeypatch.setattr(sms, "HTTPSConnection", FakeConnection)
     return FakeConnection
 
@@ -91,6 +103,108 @@ def test_every_refusal_raises_without_its_text(smsir, reply):
 
     assert raised.value.status == reply[0]
     assert PHONE not in str(raised.value) and CODE not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("reply", "uncertain"),
+    [
+        ((400, {"status": 102, "message": "credit"}), False),
+        ((401, b"<html>unauthorised</html>"), False),
+        ((429, b""), False),
+        ((200, {"status": 0, "message": "refused"}), False),
+        ((500, {"status": 0, "message": "error"}), False),
+        ((200, b"not json"), True),
+        ((200, {"ok": "yes"}), True),
+        ((500, b"<html>gateway error</html>"), True),
+        ((502, b"<html>gateway error</html>"), True),
+        ((504, {"status": 504, "title": "Gateway Timeout"}), True),
+    ],
+)
+def test_only_a_clear_refusal_says_the_message_did_not_go(smsir, reply, uncertain):
+    smsir.reply = reply
+
+    with pytest.raises(sms.SmsNotSent) as raised:
+        sms.send_code(PHONE, CODE)
+
+    assert raised.value.uncertain is uncertain
+
+
+def test_an_answer_lost_on_the_way_back_leaves_the_send_uncertain(smsir):
+    smsir.error = ConnectionResetError()
+    with pytest.raises(sms.SmsNotSent) as lost:
+        sms.send_code(PHONE, CODE)
+
+    smsir.unreachable = ConnectionRefusedError()
+    with pytest.raises(sms.SmsNotSent) as unreachable:
+        sms.send_code(PHONE, CODE)
+
+    assert lost.value.uncertain and not unreachable.value.uncertain
+
+
+@pytest.mark.parametrize("start", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n"])
+def test_an_answer_that_comes_byte_by_byte_ends_with_the_whole_calls_limit(
+    smsir, monkeypatch, start
+):
+    """A limit for each read never ends it, and the customer's page waited for minutes."""
+
+    def drip() -> None:
+        peer, _ = server.accept()
+        with peer, contextlib.suppress(OSError):
+            peer.recv(65536)
+            peer.sendall(start)
+            for _ in range(60):
+                peer.sendall(b"1")
+                time.sleep(0.1)
+
+    monkeypatch.setattr(sms, "TIMEOUT", 1)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        monkeypatch.setattr(
+            sms, "HTTPSConnection", lambda host, timeout: HTTPConnection("127.0.0.1", port, timeout)
+        )
+        threading.Thread(target=drip, daemon=True).start()
+        began = time.monotonic()
+        with pytest.raises(sms.SmsNotSent) as raised:
+            sms.send_code(PHONE, CODE)
+        took = time.monotonic() - began
+
+    assert took < 3, f"the page waited {took:.1f} s"
+    assert raised.value.uncertain
+
+
+def test_a_line_that_opens_slowly_takes_its_time_from_the_same_limit(smsir, monkeypatch):
+    """Connecting and the TLS handshake each had the whole limit to themselves."""
+    monkeypatch.setattr(sms, "TIMEOUT", 1)
+
+    class Slow(HTTPConnection):
+        def connect(self) -> None:
+            super().connect()
+            time.sleep(0.7)  # the way there
+            assert self.sock is not None
+            self.sock.recv(1)  # the handshake, which nobody answers
+            raise ConnectionError
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        monkeypatch.setattr(
+            sms, "HTTPSConnection", lambda host, timeout: Slow("127.0.0.1", port, timeout)
+        )
+        began = time.monotonic()
+        with pytest.raises(sms.SmsNotSent) as raised:
+            sms.send_code(PHONE, CODE)
+        took = time.monotonic() - began
+
+    assert took < 1.5, f"the page waited {took:.1f} s"
+    assert not raised.value.uncertain
+
+
+def test_an_answer_of_any_size_is_read_only_so_far(smsir):
+    smsir.reply = (200, b" " * 1_000_000 + json.dumps(ACCEPTED[1]).encode())
+
+    with pytest.raises(sms.SmsNotSent) as raised:
+        sms.send_code(PHONE, CODE)
+
+    assert raised.value.uncertain
 
 
 def test_a_broken_connection_raises_without_its_text(smsir):

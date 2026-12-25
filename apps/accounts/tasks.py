@@ -1,5 +1,6 @@
 import logging
 import time
+from datetime import datetime
 
 from django.conf import settings
 from django.core.cache import cache
@@ -15,21 +16,32 @@ logger = logging.getLogger(__name__)
 # inside the body would survive a killed worker and stop every later poll.
 POLL_LOCK = HUEY.lock_task("telegram-updates")
 STARTED_KEY = "telegram:poll-started"
-# A poll window is about 55 s, plus at most one call's timeout, so a lock still held
+# A poll window is about 55 s, plus at most the update in hand, so a lock still held
 # three minutes after its poll began has no poll behind it.
 STUCK_SECONDS = 180
 
 
 @db_task()
 def send_telegram_code(
-    phone: str, request_id: str, expires_at: int, generation: otp.TelegramLink | None
+    phone: str,
+    request_id: str,
+    expires_at: int,
+    generation: otp.TelegramLink | None,
+    subject: str,
 ) -> None:
-    telegram_codes.deliver_code(phone, request_id, expires_at, generation)
+    telegram_codes.deliver_code(phone, request_id, expires_at, generation, subject)
 
 
 @db_task()
 def delete_login_message(chat_id: int, message_id: int) -> None:
     telegram_codes.delete_message(chat_id, message_id)
+
+
+@db_task()
+def send_link_notice(
+    user_id: int, email: str, state: str, handle: str, changed_at: datetime
+) -> None:
+    telegram.mail_notice(user_id, email, state, handle, changed_at)
 
 
 @db_periodic_task(crontab(minute="*"))

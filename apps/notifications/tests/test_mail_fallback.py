@@ -96,11 +96,9 @@ def test_the_fallback_releases_at_15_minutes_once(buyer, plan, telegram, release
         assert sum(message.subject == row.subject for message in mail.outbox) == 1
 
 
-@pytest.mark.parametrize("error, attempts", [(403, 0), (502, 5)])
-def test_terminal_failure_releases_mail_early(buyer, plan, telegram, error, attempts):
+def test_terminal_failure_releases_mail_early(buyer, plan, telegram):
     row = enqueue(buyer, plan)
-    Notification.objects.filter(channel="telegram").update(attempts=attempts)
-    telegram.error = TelegramError(error)
+    telegram.error = TelegramError(403)
     assert services.send_due_telegram() == 0
     row.refresh_from_db()
     assert row.status == "pending"

@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Plan
 from apps.core.formatting import to_persian_digits
+from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.core.tests.test_panel_session import browser_cookies, panel_session
 from apps.orders import models, services
 
@@ -196,7 +197,7 @@ def test_reveals_are_individual_and_history_needs_no_key(client, input_order, op
     client.force_login(operator)
     url = reveal_url(input_order)
     for _ in range(2):
-        assert VALUE in client.post(url).content.decode()
+        assert VALUE in client.post(url, REMOTE_ADDR="203.0.113.9").content.decode()
     assert models.CredentialAccessLog.objects.count() == 2
     settings.FIELD_ENCRYPTION_KEY = ""
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
@@ -208,7 +209,9 @@ def test_reveals_are_individual_and_history_needs_no_key(client, input_order, op
     assert all(row.user_id == operator.pk for row in rows)
     assert "order_item" not in rows[0]._state.fields_cache
     assert operator.email in response.content.decode()
-    assert 'id="input-access-history"' in response.content.decode()
+    # From where, or a view from a copied session looks like the operator's own.
+    access = response.text.split('id="input-access-history"', 1)[1].split("</details>", 1)[0]
+    assert access.count('<bdi dir="ltr">203.0.113.9</bdi>') == 2
     response = client.get(url)
     assert response.status_code == 302 and response.url == detail
     assert models.CredentialAccessLog.objects.count() == 2
@@ -223,7 +226,7 @@ def test_other_methods_cannot_reveal(client, input_order, operator, method):
     assert not models.CredentialAccessLog.objects.exists()
 
 
-def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, settings):
+def test_csrf_and_expired_session_return_to_masked_order(input_order, operator):
     from django.contrib.sessions.models import Session
     from django.test import Client
 
@@ -235,12 +238,14 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
     url = reveal_url(input_order)
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
     client.get(detail)
-    token = client.cookies[settings.CSRF_COOKIE_NAME].value
+    token = client.cookies[PANEL_CSRF_COOKIE].value
     assert client.post(url).status_code == 403
     Session.objects.filter(session_key=panel_session(client).session_key).update(
         expire_date=timezone.now() - timedelta(seconds=1)
     )
-    response = client.post(url, {"csrfmiddlewaretoken": token})
+    response = client.post(
+        url, {"csrfmiddlewaretoken": token}, headers={"referer": f"http://testserver{detail}"}
+    )
     assert response.status_code == 302 and reverse("admin:login") in response.url
     login_url = response.url
     assert client.get(login_url).status_code == 200
@@ -249,11 +254,12 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator, 
         {
             "username": "09127770009",
             "password": "test-only-password-24",
-            "csrfmiddlewaretoken": client.cookies[settings.CSRF_COOKIE_NAME].value,
+            "csrfmiddlewaretoken": client.cookies[PANEL_CSRF_COOKIE].value,
         },
     )
-    assert response.status_code == 302 and response.url == url
-    response = client.get(response.url, follow=True)
+    assert response.status_code == 302 and response.url == detail
+    # An older link to the button's own address leads to the same masked order.
+    response = client.get(url, follow=True)
     assert response.status_code == 200
     assert response.redirect_chain == [(detail, 302)]
     assert VALUE not in response.content.decode()
@@ -313,7 +319,7 @@ def test_reveal_has_privacy_headers_and_is_not_gzipped(client, input_order, oper
     assert "private" in response.headers["Cache-Control"]
     assert "no-store" in response.headers["Cache-Control"]
     assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
-    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["Referrer-Policy"] == "same-origin"
 
 
 @pytest.mark.parametrize(

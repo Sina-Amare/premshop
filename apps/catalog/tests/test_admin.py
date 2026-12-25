@@ -451,6 +451,29 @@ def test_the_form_says_what_a_change_of_status_did(client, operator, catalogue):
     assert "از فروشگاه برداشته شد." in save("draft")[-1].message
 
 
+@pytest.mark.parametrize("missing", ["nothing", "plan on sale", "notes"])
+def test_the_form_says_whether_the_page_of_a_product_taken_off_sale_still_opens(
+    client, operator, catalogue, missing
+):
+    live = catalogue["live"]
+    url = change_url(live)
+    data = form_of(client, url) | {"status": ["unavailable"]}
+    if missing == "notes":
+        data["usage_notes"] = [""]
+    elif missing == "plan on sale":
+        # Switched off in the same save, as somebody does who stops selling a product.
+        del data["plans-0-is_available"]
+
+    [said] = [str(message) for message in get_messages(client.post(url, data).wsgi_request)]
+
+    opens = client.get(live.get_absolute_url()).status_code == 200
+    assert opens == (missing == "nothing")
+    assert ("مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد." in said) == opens
+    assert ("مشتری صفحه‌اش را نمی‌بیند." in said) == (not opens)
+    assert ("نکات استفاده را بنویسید." in said) == (missing == "notes")
+    assert ("حداقل یک پلن" in said) == (missing == "plan on sale")
+
+
 @pytest.mark.parametrize("missing", [True, False])
 def test_a_new_product_opens_on_its_own_page_and_says_what_is_left(
     client, operator, catalogue, missing
@@ -706,6 +729,44 @@ def test_a_plan_rule_is_reported_under_its_own_field(client, operator, catalogue
     error = re.search(rf'<ul class="errorlist" id="id_{prefix}-promo_price_error">(.*?)</ul>', body)
     assert error, "the rule is not under the promotion field"
     assert "قیمت تخفیفی باید بیشتر از صفر و کمتر از قیمت فروش باشد." in error.group(1)
+
+
+@pytest.mark.parametrize("page", ["plan", "product"])
+def test_a_discount_that_is_already_over_is_refused_only_when_it_is_typed(
+    client, operator, catalogue, page
+):
+    """A new discounted price over last month's dates was saved with a green notice, and
+    customers went on paying the full price."""
+    plan = catalogue["live"].plans.get()
+    over = timezone.now() - timedelta(days=20)
+    Plan.objects.filter(pk=plan.pk).update(promo_price=Decimal("150000"), promo_ends_at=over)
+    if page == "plan":
+        url, form_id, box = reverse("admin:catalog_plan_change", args=[plan.pk]), "plan_form", ""
+    else:
+        url, form_id, box = change_url(plan.product), "product_form", "plans-0-"
+
+    def save(**typed: str) -> str:
+        data = form_of(client, url, form_id)
+        data.update({f"{box}{name}": [value] for name, value in typed.items()})
+        response = client.post(url, data)
+        plan.refresh_from_db()
+        return "" if response.status_code == 302 else response.content.decode()
+
+    # The old discount stands in the way of nothing else.
+    assert not save(sale_price="250000")
+    assert (plan.sale_price, plan.promo_price) == (Decimal("250000"), Decimal("150000"))
+    for typed in ({"promo_price": "140000"}, {"promo_ends_at_0": "1405/01/15"}):
+        refused = save(**typed)
+        assert "این تاریخ گذشته است." in errors_under(refused, f"{box}promo_ends_at"), typed
+        assert plan.promo_price == Decimal("150000")
+        assert plan.promo_ends_at.replace(microsecond=0) == over.replace(microsecond=0)
+    day = timezone.localdate() + timedelta(days=5)
+    assert not save(promo_price="140000", promo_ends_at_0=day.isoformat())
+    assert plan.promotion_is_active and plan.promo_price == Decimal("140000")
+    # Taking a discount that is over off the plan is no new discount.
+    Plan.objects.filter(pk=plan.pk).update(promo_ends_at=over)
+    assert not save(promo_price="")
+    assert plan.promo_price is None
 
 
 def test_a_failed_save_says_so_in_persian(client, operator, catalogue):
@@ -1353,9 +1414,9 @@ def test_the_paths_arrows_point_the_way_a_persian_reader_moves(client, operator,
 
 @pytest.fixture
 def english(client, operator):
-    client.post(reverse("set_language"), {"language": "en", "next": "/admin/"})
+    client.post(reverse("admin:set_language"), {"language": "en", "next": "/admin/"})
     yield
-    client.post(reverse("set_language"), {"language": "fa", "next": "/admin/"})
+    client.post(reverse("admin:set_language"), {"language": "fa", "next": "/admin/"})
 
 
 def chrome(body: str) -> list[str]:
@@ -2192,6 +2253,86 @@ def test_a_row_added_on_the_form_goes_last(client, operator, catalogue):
     assert list(draft.sections.values_list("kind", flat=True)) == ["benefits", "includes", "free"]
 
 
+def test_a_plan_put_on_sale_under_a_live_product_needs_its_activation_decision(
+    client, operator, catalogue
+):
+    """It was saved without a word and shown on the shop, where every buyer was refused."""
+    live = catalogue["live"]
+    row, _label, decided = INCOMPLETE_ROWS["plans"]
+    url = change_url(live)
+    data = form_of(client, url)
+    new = add_row(data, "plans", **row)
+
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200, "the plan was put on sale undecided"
+    assert row["title"] in errors_under(refused.content.decode(), f"{new}-input_type")
+    data.update({f"{new}-{name}": [value] for name, value in decided.items()})
+    assert client.post(url, data).status_code == 302
+    assert live.plans.count() == 2
+
+
+@pytest.mark.parametrize("page", ["plan", "product"])
+def test_a_plan_left_undecided_holds_up_no_other_edit_and_cannot_be_put_on_sale(
+    client, operator, catalogue, page
+):
+    plan = catalogue["live"].plans.get()
+    Plan.objects.filter(pk=plan.pk).update(input_type="unreviewed", telegram_required=None)
+    if page == "plan":
+        url, form_id, box = reverse("admin:catalog_plan_change", args=[plan.pk]), "plan_form", ""
+    else:
+        url, form_id, box = change_url(plan.product), "product_form", "plans-0-"
+
+    data = form_of(client, url, form_id) | {f"{box}sale_price": ["250000"]}
+    assert client.post(url, data).status_code == 302
+    Plan.objects.filter(pk=plan.pk).update(is_available=False)
+    data = form_of(client, url, form_id) | {f"{box}is_available": ["on"]}
+    refused = client.post(url, data)
+
+    assert refused.status_code == 200, "the plan was put on sale undecided"
+    assert plan.title in errors_under(refused.content.decode(), f"{box}input_type")
+    plan.refresh_from_db()
+    assert plan.sale_price == Decimal("250000") and not plan.is_available
+
+
+def test_a_price_typed_as_the_days_of_a_plan_is_refused(client, operator, catalogue):
+    plan = catalogue["live"].plans.get()
+    url = reverse("admin:catalog_plan_change", args=[plan.pk])
+    data = form_of(client, url, "plan_form")
+
+    refused = client.post(url, data | {"duration_days": ["3900000"]})
+
+    assert refused.status_code == 200, "the plan now runs for ten thousand years"
+    assert "۱۰ سال" in errors_under(refused.content.decode(), "duration_days")
+    assert client.post(url, data | {"duration_days": ["3660"]}).status_code == 302
+
+
+def test_a_product_with_sixty_plans_can_still_be_saved(client, operator, catalogue):
+    """A gift card in many countries and amounts: every save was answered with an error page."""
+    draft = catalogue["draft"]
+    Plan.objects.bulk_create(
+        Plan(
+            product=draft,
+            title=f"{number} دلاری",
+            cost_price=Decimal("100"),
+            sale_price=Decimal("200000"),
+            input_type="none",
+            telegram_required=False,
+            sort_order=number,
+        )
+        for number in range(1, 60)
+    )
+    url = change_url(draft)
+    data = form_of(client, url) | {"short_description": ["متن تازه"]}
+    assert sum(len(values) for values in data.values()) > 1000, "positive control"
+
+    assert client.post(url, data).status_code == 302
+
+    draft.refresh_from_db()
+    assert draft.short_description == "متن تازه"
+    assert draft.plans.count() == 60
+
+
 def test_only_a_product_with_sections_is_offered_to_copy_from(client, operator, catalogue):
     ProductSection.objects.create(product=catalogue["live"], kind="free", body="متن")
 
@@ -2304,7 +2445,29 @@ def test_a_logo_uploaded_in_the_panel_is_stored_redrawn(client, operator, catalo
 
     assert response.status_code == 302, response.content.decode()[:3000]
     live.refresh_from_db()
-    assert Image.open(live.image.path).size == (512, 512)
+    assert Image.open(live.image.path).size == (256, 256)
+
+
+@pytest.mark.parametrize("route", ["save", "preview"])
+def test_a_phone_photo_with_a_second_picture_inside_is_taken(
+    client, operator, catalogue, media, route
+):
+    """Some phones keep two pictures in one .jpg. It opens everywhere, and was «damaged» here."""
+    out = BytesIO()
+    second = Image.new("RGB", (60, 40), "red")
+    Image.new("RGB", (600, 400), "teal").save(out, "MPO", save_all=True, append_images=[second])
+    live = catalogue["live"]
+    data = form_of(client, change_url(live))
+    data["image"] = SimpleUploadedFile("photo.jpg", out.getvalue(), content_type="image/jpeg")
+
+    if route == "preview":
+        page = client.post(reverse("admin:catalog_product_preview", args=[live.pk]), data)
+        assert page.status_code == 200 and "data:image/jpeg;base64," in page.content.decode()
+        return
+    assert client.post(change_url(live), data).status_code == 302
+    live.refresh_from_db()
+    with Image.open(live.image.path) as stored:
+        assert (stored.format, stored.size[0]) == ("WEBP", 256)
 
 
 def test_an_svg_logo_is_refused_in_persian(client, operator, catalogue, media):
@@ -2341,6 +2504,19 @@ def test_a_photo_cut_off_in_transit_is_refused_in_persian(client, operator, cata
     assert not [path for path in media.rglob("*") if path.is_file()]
 
 
+def test_a_photo_with_a_damaged_orientation_note_is_refused(client, operator, catalogue, media):
+    out = BytesIO()
+    Image.new("RGB", (64, 64)).save(out, "PNG", exif=b"@M\x00*damaged")
+    live = catalogue["live"]
+    data = form_of(client, change_url(live))
+    data["image"] = SimpleUploadedFile("logo.png", out.getvalue(), content_type="image/png")
+
+    response = client.post(change_url(live), data)
+
+    assert response.status_code == 200
+    assert "یا خراب است" in errors_under(response.content.decode(), "image")
+
+
 def test_a_section_image_without_its_description_is_refused(client, operator, catalogue, media):
     draft = catalogue["draft"]
     data = form_of(client, change_url(draft))
@@ -2352,6 +2528,26 @@ def test_a_section_image_without_its_description_is_refused(client, operator, ca
     assert response.status_code == 200
     assert "متن جایگزین" in errors_under(response.content.decode(), f"{row}-image_alt")
     assert not draft.sections.exists()
+
+
+def test_a_description_without_its_section_image_is_refused(client, operator, catalogue, media):
+    draft = catalogue["draft"]
+    old = ProductSection.objects.create(product=draft, kind="free", image_alt="نوشته‌ی قدیمی")
+    data = form_of(client, change_url(draft))
+    row = add_row(data, "sections", kind="after_payment", body="قدم اول", image_alt="قدم اول")
+
+    response = client.post(change_url(draft), data)
+
+    assert response.status_code == 200, "the text describes a picture nobody chose"
+    body = response.content.decode()
+    assert "این بخش تصویری ندارد." in errors_under(body, f"{row}-image_alt")
+    # A description left from before does not stop every other edit.
+    assert not errors_under(body, "sections-0-image_alt")
+    data[f"{row}-image_alt"] = [""]
+    assert client.post(change_url(draft), data).status_code == 302
+    old.refresh_from_db()
+    assert old.image_alt == "نوشته‌ی قدیمی"
+    assert draft.sections.count() == 2
 
 
 def test_the_panel_opens_on_what_needs_attention(client, operator, catalogue):

@@ -18,6 +18,7 @@ import yaml
 from django.conf import settings
 
 from apps.core.support import TELEGRAM_HANDLE
+from scripts.deploy import NGINX_CONF
 
 ROOT = Path(settings.BASE_DIR)
 DEPLOY = ROOT / "deploy"
@@ -34,6 +35,35 @@ def test_only_nginx_publishes_a_port():
     published = {name for name, service in services().items() if service.get("ports")}
     assert published == {"nginx"}
     assert not any(service.get("network_mode") == "host" for service in services().values())
+    # On IPv6 Docker hands nginx its own gateway as every visitor's address, and the
+    # limits that count by address would count them all as one person.
+    assert all(port.startswith("0.0.0.0:") for port in services()["nginx"]["ports"])
+
+
+def test_nginx_starts_with_the_main_file_that_a_deploy_tests():
+    """The image's own main file gives each process 1,024 connections, too few to stay open."""
+    command = services()["nginx"]["command"]
+    assert command[command.index("-c") + 1] == NGINX_CONF
+    main = (DEPLOY / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+    assert re.search(r"^\s*worker_connections 4096;", main, re.M)
+    # A proxied connection holds two files.
+    assert re.search(r"^worker_rlimit_nofile 8192;", main, re.M)
+    assert "include /etc/nginx/conf.d/premshop.conf;" in main
+
+
+def test_one_address_can_hold_only_so_many_requests_to_web():
+    """nginx stores a body until it is complete, and waits a minute for each next byte."""
+    shop = (DEPLOY / "nginx" / "premshop.conf").read_text(encoding="utf-8")
+    assert re.search(r"^client_header_timeout 15s;", shop, re.M)
+    assert "limit_conn_zone $binary_remote_addr zone=visitor:" in shop
+    proxied = [
+        block for block in re.findall(r"location [^{]+\{([^{}]*)\}", shop) if "proxy_pass" in block
+    ]
+    assert len(proxied) == shop.count("proxy_pass $web;") == 2
+    assert all(re.search(r"limit_conn visitor \d+;", block) for block in proxied)
+    # Or a request that is asked for and left at once is drawn by web and never counted.
+    assert "proxy_ignore_client_abort on;" in shop
+    assert "error_page 429 /maintenance.html;" in shop
 
 
 def test_every_service_log_is_size_capped():
@@ -41,6 +71,14 @@ def test_every_service_log_is_size_capped():
         logging = service.get("logging", {})
         assert logging.get("driver") == "json-file", name
         assert {"max-size", "max-file"} <= set(logging.get("options", {})), name
+
+
+def test_a_worker_is_given_the_time_its_longest_task_needs():
+    """Docker kills a container ten seconds after asking it to stop. The worker's bot poll
+    holds a thread for about a minute, and a supplier's refresh may take longer."""
+    for name in ("worker", "supplier-worker"):
+        assert services()[name]["stop_signal"] == "SIGINT"
+        assert services()[name].get("stop_grace_period") == "2m", name
 
 
 def test_redis_needs_its_password():
@@ -177,6 +215,11 @@ def test_the_proxy_overwrites_the_client_address_headers():
     assert "proxy_set_header X-Real-IP $remote_addr" in lines
     assert "proxy_set_header X-Forwarded-For $remote_addr" in lines
     assert not any("$proxy_add_x_forwarded_for" in line for line in lines)
+
+
+def test_only_ciphers_with_forward_secrecy_are_offered():
+    [ciphers] = [line for _, line in nginx_directives() if line.startswith("ssl_ciphers ")]
+    assert all(name.startswith("ECDHE-") for name in ciphers.split()[1].split(":"))
 
 
 def test_a_missing_application_answers_with_the_maintenance_page():

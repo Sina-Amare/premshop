@@ -119,8 +119,8 @@ def test_48_hours_use_the_current_delivery_and_ignore_catalogue_edits(
 
 
 @pytest.mark.parametrize("reason", [B, C])
-def test_no_end_date_offers_and_accepts_only_a(buyer, plan, operator, reason):
-    order, item = delivered(buyer, plan, operator, days=None)
+def test_no_end_date_and_no_warranty_offers_and_accepts_only_a(buyer, plan, operator, reason):
+    order, item = delivered(buyer, plan, operator, warranty="none", days=None)
     client = Client()
     client.force_login(buyer)
     body = client.get(reverse("order-detail", args=[order.order_number])).content.decode()
@@ -128,6 +128,36 @@ def test_no_end_date_offers_and_accepts_only_a(buyer, plan, operator, reason):
     assert f'value="{B}"' not in body and f'value="{C}"' not in body
     with pytest.raises(ValidationError):
         submit(item, buyer, reason)
+
+
+@pytest.mark.parametrize(("warranty", "days"), [("days_7", 7), ("days_28", 28)])
+@pytest.mark.parametrize("channel", ["website", "panel"])
+def test_an_undated_product_that_stops_inside_its_warranty_can_be_claimed(
+    client, buyer, plan, operator, warranty, days, channel
+):
+    order, item = delivered(buyer, plan, operator, warranty=warranty, days=None)
+    last = item.delivered_at + timedelta(days=days)
+    page = reverse("order-detail", args=[order.order_number])
+    with time_machine.travel(last, tick=False):
+        client.force_login(buyer)
+        body = client.get(page).content.decode()
+        assert f'value="{C}"' in body and "مهلت درخواست تعویض گذشته است" not in body
+        # Nothing says when it was to end, so its length is nothing to dispute.
+        assert f'value="{B}"' not in body
+        if channel == "website":
+            submit(item, buyer, C)
+        else:
+            client.force_login(operator)
+            assert f'value="{C}"' in client.get(delivery_url(item)).content.decode()
+            assert file_in_panel(client, item, C).status_code == 302
+        cancel(item, operator, "warranty_refund")
+    assert Refund.objects.get(order_item=item).amount == item.paid_amount
+
+
+def test_an_undated_product_offers_no_claim_after_its_warranty(buyer, plan, operator):
+    _, item = delivered(buyer, plan, operator, warranty="days_7", days=None)
+    with time_machine.travel(item.delivered_at + timedelta(days=8), tick=False):
+        assert services.available_claim_reasons(item) == []
 
 
 @pytest.mark.parametrize("warranty", ["days_7", "full_period"])
@@ -324,16 +354,12 @@ def test_a_no_warranty_item_that_never_worked_refunds_in_full(
     assert Refund.objects.get(order_item=item).amount == item.paid_amount
 
 
-@pytest.mark.parametrize(("warranty", "operator_hour"), [("none", 49), ("days_7", 96)])
-def test_operator_can_file_an_undated_item_after_the_website_window(
-    client, buyer, plan, operator, warranty, operator_hour
-):
-    order, item = delivered(buyer, plan, operator, warranty=warranty, days=None)
+def test_operator_can_file_an_undated_item_after_the_website_window(client, buyer, plan, operator):
+    order, item = delivered(buyer, plan, operator, warranty="none", days=None)
     current = item.deliveries.latest("pk").created_at
-    if operator_hour == 49:
-        with time_machine.travel(current + timedelta(hours=47), tick=False):
-            assert services.available_claim_reasons(item) == [A, "other"]
-    with time_machine.travel(current + timedelta(hours=operator_hour), tick=False):
+    with time_machine.travel(current + timedelta(hours=47), tick=False):
+        assert services.available_claim_reasons(item) == [A, "other"]
+    with time_machine.travel(current + timedelta(hours=49), tick=False):
         client.force_login(buyer)
         assert (
             f'value="{A}"'

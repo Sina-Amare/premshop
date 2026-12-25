@@ -49,7 +49,7 @@ from unfold.admin import ModelAdmin
 
 from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
-from apps.catalog.models import Plan, Product, SupplierItem
+from apps.catalog.models import MAX_PLAN_DAYS, Plan, Product, SupplierItem
 from apps.core import workers
 from apps.core.admin_lists import PanelChangeList
 from apps.core.admin_return import MissingRecordMixin, place_name
@@ -92,6 +92,7 @@ from apps.orders.services import (
     delay_supply,
     deliver_item,
     delivery_content,
+    details_deadline,
     find_support_order,
     input_escalation_cutoff,
     match_support_token,
@@ -110,6 +111,7 @@ from apps.orders.services import (
 )
 from apps.orders.work import expiry_check, order_jobs, stopped_jobs
 from apps.payments.models import Payment, Refund
+from apps.payments.selectors import reference_search
 
 admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
@@ -512,13 +514,13 @@ class DeliveryForm(forms.Form):
         return data
 
 
-def _private(response: HttpResponse, referrer: str = "no-referrer") -> HttpResponse:
+def _private(response: HttpResponse) -> HttpResponse:
     # Deliberately send identity to bypass Django gzip despite RFC 9110's SHOULD NOT.
     response["Content-Encoding"] = "identity"
     response["X-Robots-Tag"] = "noindex, nofollow"
-    # A page that posts needs same-origin: under no-referrer the browser sends Origin: null,
-    # which Django's CSRF check refuses.
-    response["Referrer-Policy"] = referrer
+    # Never no-referrer: every panel page posts, signing out among it, and under that the
+    # browser sends Origin: null, which Django's CSRF check refuses.
+    response["Referrer-Policy"] = "same-origin"
     return response
 
 
@@ -673,7 +675,6 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 context,
                 status=503 if outcome == "unavailable" else 200,
             ),
-            referrer="same-origin",
         )
 
     def report_view(self, request: HttpRequest) -> HttpResponse:
@@ -811,7 +812,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             },
             status=400 if error else 200,
         )
-        return _private(response, referrer="same-origin")
+        return _private(response)
 
     @method_decorator(sensitive_post_parameters("support_token"))
     def support_match_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
@@ -843,7 +844,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             },
             status=503 if matched is None else 200,
         )
-        response["Referrer-Policy"] = "no-referrer"
+        response["Referrer-Policy"] = "same-origin"
         response["X-Robots-Tag"] = "noindex, nofollow"
         return response
 
@@ -916,8 +917,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             and request.user.has_perms(["orders.change_order", "orders.change_orderitem"])
         ):
             raise PermissionDenied
+        if request.method == "GET":
+            # A refused form stands at this address, and a sign-in leads back to it.
+            return self._to_order(request, order_id)
         if request.method != "POST":
-            return HttpResponseNotAllowed(["POST"])
+            return HttpResponseNotAllowed(["GET", "POST"])
         actions: dict[str, tuple[Callable[..., OrderItem], Any]] = {
             "claim": (open_claim, _("درخواست تعویض ثبت شد.")),
             "reject": (reject_claim, _("درخواست تعویض رد شد.")),
@@ -1118,7 +1122,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     @staticmethod
     def _delivery_item(order_id: int, item_id: int) -> OrderItem:
         return get_object_or_404(
-            OrderItem.objects.defer("customer_input").select_related("plan__product"),
+            OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
+                "plan__product", "renews__order"
+            ),
             pk=item_id,
             order_id=order_id,
         )
@@ -1148,18 +1154,20 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             days = item.product_snapshot.get("duration_days")
             start = timezone.localdate()
             # A renewal continues the renewed subscription while it still runs, and the renewal
-            # bought in its place when this one was paid after its deadline.
+            # bought in its place when this one was paid after its deadline. A cancelled one
+            # has no days left to continue.
             ended = [OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED]
             renewed_end = (
-                OrderItem.objects.filter(
-                    Q(pk=item.renews_id) | Q(renews_id=item.renews_id) & ~Q(status__in=ended)
-                ).aggregate(end=Max("expires_at"))["end"]
+                OrderItem.objects.filter(Q(pk=item.renews_id) | Q(renews_id=item.renews_id))
+                .exclude(status__in=ended)
+                .aggregate(end=Max("expires_at"))["end"]
                 if item.renews_id
                 else None
             )
             if renewed_end and renewed_end >= start:
                 start = renewed_end
-            expires = start + timedelta(days=days) if days else None
+            # An order keeps the length it was bought with, a mistyped one too.
+            expires = start + timedelta(days=days) if days and days <= MAX_PLAN_DAYS else None
             # What it costs now: a plan's cost follows its supplier, and the order may be days old.
             cost = int(item.plan.cost_price)
         return DeliveryForm(
@@ -1252,11 +1260,20 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "item_number": item_numbers([order.pk])[item.pk],
                 "form": form,
                 "preview": preview,
+                # The end the plan's length gives, when a first delivery was typed with another.
+                "usual_end": (
+                    form.initial["expires_on"]
+                    if mode == "deliver"
+                    and preview
+                    and preview.expires_at != form.initial["expires_on"]
+                    else None
+                ),
                 "error": error,
                 "event_id": event_id,
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
+                "renewed_until": details_deadline(item.renews) if item.renews else None,
                 "line": panel_steps.item_line(
                     item,
                     order.unpaid_expires_at,
@@ -1314,7 +1331,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             },
             status=400 if error or refused or form.errors else 200,
         )
-        return _private(response, referrer="same-origin")
+        return _private(response)
 
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
@@ -1439,15 +1456,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 cond |= Q(user__telegram_id=int(latin))
 
         if request.user.has_perm("payments.view_payment"):
-            pay_q = Q(bank_ref__icontains=latin)
-            if raw != latin:
-                pay_q |= Q(bank_ref__icontains=raw)
+            pay_q = reference_search(raw)
             cond |= Q(Exists(Payment.objects.filter(order_id=OuterRef("pk")).filter(pay_q)))
 
         if request.user.has_perm("payments.view_refund"):
-            refund_q = Q(bank_ref__icontains=latin)
-            if raw != latin:
-                refund_q |= Q(bank_ref__icontains=raw)
+            refund_q = reference_search(raw)
             if latin.isascii() and latin.isdigit() and len(latin) == 4:
                 refund_q |= Q(destination_last4=latin)
             cond |= Q(

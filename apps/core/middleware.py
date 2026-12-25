@@ -1,4 +1,4 @@
-"""Honest pages instead of tracebacks, the panel's language, and its own session."""
+"""Honest pages instead of tracebacks, the panel's language, and its own session and token."""
 
 from __future__ import annotations
 
@@ -7,12 +7,15 @@ import time
 from collections.abc import Callable
 from functools import cache
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import get_user
 from django.contrib.auth.middleware import AuthenticationMiddleware
 from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.views import redirect_to_login
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.exceptions import SessionInterrupted
 from django.contrib.sessions.middleware import SessionMiddleware
@@ -21,7 +24,8 @@ from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control, patch_vary_headers
 from django.utils.functional import SimpleLazyObject
-from django.utils.http import http_date
+from django.utils.http import http_date, url_has_allowed_host_and_scheme
+from django.utils.translation import gettext
 from redis.exceptions import RedisError
 
 from apps.core import support
@@ -111,10 +115,9 @@ class OrderPagePrivacy:
             response["X-Content-Type-Options"] = "nosniff"
             if "/delivery/" in request.path:
                 response["Content-Encoding"] = "identity"
-                # A code error has another form; no-referrer makes its next POST's Origin null.
-                response["Referrer-Policy"] = (
-                    "no-referrer" if "/items/" in request.path else "same-origin"
-                )
+                # Never no-referrer: the page has forms, signing out among them, and under it
+                # the browser posts Origin: null, which Django's CSRF check refuses.
+                response["Referrer-Policy"] = "same-origin"
         return response
 
 
@@ -205,6 +208,8 @@ class PersianUnlessChosen:
 # script on a shop page could still reach the panel's pages), so the panel moves to an
 # address of its own at deployment (ADR-0033).
 PANEL_COOKIE = "panel_session"
+# The token that the panel's forms send back.
+PANEL_CSRF_COOKIE = "panel_csrftoken"
 
 
 def on_panel(request: HttpRequest) -> bool:
@@ -277,6 +282,35 @@ class SessionPerSide(SessionMiddleware):
         return response
 
 
+class CsrfCookiePerSide:
+    """The panel's forms carry a token of their own. A sign-in changes the token of its side,
+    so with one for both a sign-in on the shop refused every form open in the panel, and what
+    was typed in it was lost.
+
+    Django's check, here and in the admin's own decorators, knows one cookie name, the one in
+    the settings. On the panel's requests this stands around it and puts the panel's cookie
+    under that name.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        if not on_panel(request):
+            return self.get_response(request)
+        name = settings.CSRF_COOKIE_NAME
+        request.COOKIES.pop(name, None)
+        if PANEL_CSRF_COOKIE in request.COOKIES:
+            request.COOKIES[name] = request.COOKIES[PANEL_CSRF_COOKIE]
+        response = self.get_response(request)
+        if name in response.cookies:
+            cookie = response.cookies.pop(name)
+            cookie.set(PANEL_CSRF_COOKIE, cookie.value, cookie.coded_value)
+            cookie["path"] = reverse("admin:index")
+            response.cookies[PANEL_CSRF_COOKIE] = cookie
+        return response
+
+
 class AuthenticationPerSide(AuthenticationMiddleware):
     """The shop never runs a request as an operator. Staff sign in only at the panel, so a
     staff account's session on the shop's side is one from before the panel had its own
@@ -297,3 +331,31 @@ class AuthenticationPerSide(AuthenticationMiddleware):
 
         request.user = cast(Any, SimpleLazyObject(shop_user))
         request.auser = sync_to_async(shop_user)
+
+
+class SignInBackToTheForm:
+    """A form sent after the sign-in ended is not filed. Most of these addresses answer only a
+    POST, so signing in leads back to the page the form stood on, not to a blank one. The
+    sign-in pages check `next` again themselves."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        if request.method != "POST" or response.status_code != 302:
+            return response
+        login = reverse("admin:login") if on_panel(request) else settings.LOGIN_URL
+        if response["Location"] != redirect_to_login(request.get_full_path(), login).url:
+            return response
+        messages.info(
+            request, gettext("درخواستتان ثبت نشد. وارد حساب کاربری شوید و دوباره امتحان کنید.")
+        )
+        referer = request.headers.get("Referer", "")
+        if url_has_allowed_host_and_scheme(
+            referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            page = urlsplit(referer)._replace(scheme="", netloc="", fragment="").geturl()
+            login = redirect_to_login(page, login).url
+        response["Location"] = login
+        return response

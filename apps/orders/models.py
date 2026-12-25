@@ -21,6 +21,9 @@ from apps.core.fields import EncryptedTextField
 from apps.core.formatting import to_panel_digits
 
 SUPPORT_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+# How long an unpaid order keeps others from a supplier's units. The customer has a whole day to
+# pay, and the shop's own stock waits as long.
+SUPPLIER_HOLD = timedelta(hours=2)
 
 
 def support_token() -> str:

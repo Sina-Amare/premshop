@@ -82,6 +82,7 @@ FROM_A_BACKUP = PlanWatchState.SupplyState.PRIMARY_UNUSABLE_BACKUP_READY
 OUT_OF_STOCK = PlanWatchState.SupplyState.ALL_SUPPLY_OOS
 STOPPED_FOR_LOSS = PlanWatchState.SupplyState.STOPPED_FOR_LOSS
 UNDECIDED = PlanWatchState.SupplyState.PRIMARY_UNUSABLE_NO_CONFIRMED_BACKUP
+MAX_STOCK = 32_000  # what the column of `Plan.supplier_stock` holds, in a round number
 
 CATALOG_FAILURE_CODES = frozenset(
     {
@@ -97,6 +98,7 @@ CATALOG_FAILURE_CODES = frozenset(
         "secret_echoed",
         "invalid_payload",
         "worker_interrupted",
+        "claim_expired",
         "invalid_config",
     }
 )
@@ -236,6 +238,8 @@ class PlanSupplySummary:
     costs: Mapping[int, int | None]
     # What goes into `Plan.supplier_stock`, unless nothing is decided.
     stock: int | None
+    # The orders that wait and that none of these suppliers has a unit for.
+    uncovered: int
     # Why the first supplier is not the one in use.
     blocking_summary: str
 
@@ -369,6 +373,16 @@ def compute_offer_fingerprint(item: SupplierItem) -> str:
         "price_currency": item.price_currency,
     }
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def may_be_another_product(link: PlanSupplierLink, plan: Plan) -> bool:
+    """Whether an offer has changed since the operator took it and does not name the product."""
+    item = link.supplier_item
+    return (
+        link.verified_at is not None
+        and link.verified_offer_fingerprint != compute_offer_fingerprint(item)
+        and plan_matching.names_differ(plan, item)
+    )
 
 
 def compute_promise_fingerprint(plan: Plan) -> str:
@@ -540,6 +554,17 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     )
 
 
+def _is_silent(supplier: SupplierSnapshot, *, now: datetime) -> bool:
+    """`OfferReading.is_silent`, which is the same for all of a supplier's offers."""
+    return (
+        supplier.fetched_at is not None
+        and now - supplier.fetched_at > supplier_feed.STALE_AFTER
+        and (
+            bool(supplier.last_error_code) or not supplier_feed.is_api_configured_for(supplier.key)
+        )
+    )
+
+
 def classify_offer_reading(
     item: SupplierItem, supplier: SupplierSnapshot, *, now: datetime | None = None
 ) -> OfferReading:
@@ -571,14 +596,7 @@ def classify_offer_reading(
         error_code=supplier.last_error_code,
         fetched_at=supplier.fetched_at,
         age_minutes=None if age is None else int(age.total_seconds() // 60),
-        is_silent=(
-            age is not None
-            and age > supplier_feed.STALE_AFTER
-            and (
-                bool(supplier.last_error_code)
-                or not supplier_feed.is_api_configured_for(supplier.key)
-            )
-        ),
+        is_silent=_is_silent(supplier, now=ref),
         available=item.available,
         has_wallet_warning=bool(supplier.wallet_error_code),
         wallet_error_code=supplier.wallet_error_code,
@@ -753,9 +771,10 @@ def evaluate_plan_supply(
     waiting = reserved or 0
     if reserved is None and in_order:
         waiting = cast(Any, in_order[0]).units_waiting
-    covered = 0
-    # shortcut: nobody writes down which supplier a unit was bought from, so one whose list is
-    # older than that purchase is charged for it too and can look empty until its next list.
+    # What each supplier before had on its list, and how many were delivered since it was read.
+    before: list[tuple[int, int]] = []
+    # shortcut: nobody writes down which supplier a unit was bought from, so a delivery is charged
+    # to every supplier whose list is older. One can look empty until its next list, never full.
     # Exact once a delivery records where it was bought.
     for place in sorted(range(len(evals)), key=lambda one: rank(evals[one])):
         ev = evals[place]
@@ -764,12 +783,16 @@ def evaluate_plan_supply(
             continue
         if ev.units is None:
             break
-        need = max(0, waiting + cast(Any, ev.link).units_delivered - covered)
+        since = cast(Any, ev.link).units_delivered
+        # What was delivered before this list was read had already used the older lists up.
+        covered = sum(max(0, had - max(0, gone - since)) for had, gone in before)
+        need = max(0, waiting + since - covered)
         if ev.units > need:
             evals[place] = replace(ev, units=ev.units - need)
             break
         evals[place] = replace(ev, units=0, usable=False, reasons=("all_reserved",))
-        covered += ev.units
+        before.append((ev.units, since))
+    uncovered = max(0, waiting - sum(max(0, had - gone) for had, gone in before))
     fitting = [ev for ev in evals if ev.fits]
     may_have_it = [ev for ev in fitting if ev.usable or _UNKNOWN_CODES.intersection(ev.reasons)]
     without_loss = [ev for ev in may_have_it if cost_of(ev) <= ceiling]
@@ -787,6 +810,11 @@ def evaluate_plan_supply(
         current, supply_state = fitting[0], OUT_OF_STOCK
     else:
         current, supply_state = None, UNDECIDED
+        # An offer the operator took and that has run out is out, also when its title has become
+        # that of another length: «restock in 2 days». One with stock left waits for a word.
+        taken = [ev for ev in evals if ev.link.verified_at is not None]
+        if taken and all(OUT_CODES.intersection(ev.reasons) for ev in taken):
+            supply_state = OUT_OF_STOCK
 
     summary = ""
     if not evals:
@@ -796,7 +824,9 @@ def evaluate_plan_supply(
     elif supply_state != FROM_THE_FIRST:
         first = evals[0]
         if first.reasons:
-            summary = str(USABILITY_REASON_LABELS[first.reasons[0]])
+            out = [code for code in first.reasons if code in OUT_CODES]
+            reasons = out if out and supply_state == OUT_OF_STOCK else first.reasons
+            summary = str(USABILITY_REASON_LABELS[reasons[0]])
         elif first.reading.is_silent:
             summary = gettext("تأمین‌کننده‌ی اصلی بیش از شش ساعت است جواب نمی‌دهد.")
         elif costs[first.link.pk] is None:
@@ -811,13 +841,13 @@ def evaluate_plan_supply(
         ready_backups=tuple(ev for ev in without_loss if ev.usable and ev is not current),
         costs=costs,
         stock=0 if supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS} else _stock_of(current),
+        uncovered=uncovered,
         blocking_summary=summary,
     )
 
 
 def _stock_of(ev: LinkUsability | None) -> int | None:
-    # Below the end of the column, so that what a cancelled order gives back still fits.
-    return None if ev is None or ev.units is None else min(ev.units, 32_000)
+    return None if ev is None or ev.units is None else min(ev.units, MAX_STOCK)
 
 
 def evaluate_discount_risks(
@@ -1056,42 +1086,47 @@ def _plan_is_monitored(plan: Plan) -> bool:
     return plan.product.status in (Product.Status.ACTIVE, Product.Status.UNAVAILABLE)
 
 
-def offer_links() -> QuerySet[PlanSupplierLink]:
+def offer_links(*, now: datetime | None = None) -> QuerySet[PlanSupplierLink]:
     """Links as every evaluation reads them: with their offers and suppliers, but without the raw
     lists and the logos, which are the heaviest columns of the panel.
 
     Each says what the supplier's list cannot know of: the plan's `units_waiting`, ordered and
-    not yet delivered, and its `units_delivered` since that list was read.
+    not yet delivered, and its `units_delivered` since that list was asked for, replacements too.
+    An order nobody has paid for waits here for `SUPPLIER_HOLD` only.
 
     shortcut: counted for the plan alone, so two plans sold from one offer do not see each
     other's orders; count by offer once a supplier with little stock serves two plans.
     """
-    from apps.orders.models import OrderItem
+    from apps.orders.models import SUPPLIER_HOLD, OrderItem, OrderItemEvent
 
-    waiting = [
-        OrderItem.Status.PENDING_PAYMENT,
-        OrderItem.Status.AWAITING_INPUT,
-        OrderItem.Status.QUEUED,
-    ]
+    status = OrderItem.Status
+    paid = Q(status__in=[status.AWAITING_INPUT, status.QUEUED])
+    held_since = (now or timezone.now()) - SUPPLIER_HOLD
+    unpaid = Q(status=status.PENDING_PAYMENT, order__created_at__gt=held_since)
 
-    def units(**which: Any) -> Coalesce:
-        found = OrderItem.objects.filter(plan_id=OuterRef("plan_id"), **which).order_by()
-        return Coalesce(
-            Subquery(found.values("plan_id").annotate(units=Count("pk")).values("units")), 0
-        )
+    def units(rows: QuerySet[Any], plan: str) -> Coalesce:
+        found = rows.filter(**{plan: OuterRef("plan_id")}).order_by()
+        return Coalesce(Subquery(found.values(plan).annotate(units=Count("pk")).values("units")), 0)
 
     return (
         PlanSupplierLink.objects.select_related("supplier_item__supplier")
         .defer("supplier_item__supplier__items", "supplier_item__supplier__avatar_data")
         .annotate(
-            units_waiting=units(status__in=waiting),
-            units_delivered=units(delivered_at__gt=OuterRef("supplier_item__supplier__fetched_at")),
+            units_waiting=units(OrderItem.objects.filter(paid | unpaid), "plan_id"),
+            units_delivered=units(
+                OrderItemEvent.objects.filter(
+                    _was_sent(), created_at__gt=OuterRef("supplier_item__supplier__fetched_at")
+                ),
+                "order_item__plan_id",
+            ),
         )
     )
 
 
-def plan_links(plan_ids: Iterable[int]) -> QuerySet[PlanSupplierLink]:
-    return offer_links().filter(plan_id__in=plan_ids).order_by("pk")
+def plan_links(
+    plan_ids: Iterable[int], *, now: datetime | None = None
+) -> QuerySet[PlanSupplierLink]:
+    return offer_links(now=now).filter(plan_id__in=plan_ids).order_by("pk")
 
 
 def usdt_rate_of(settings_row: SupplierSettings) -> int | None:
@@ -1099,25 +1134,87 @@ def usdt_rate_of(settings_row: SupplierSettings) -> int | None:
     return None if rate is None else int(rate)
 
 
+def _was_sent() -> Q:
+    """A unit went out, a replacement too, in the history of an order: that stays when the
+    details of a delivery are deleted. A refused replacement has a note."""
+    from apps.orders.models import OrderItem
+
+    status = OrderItem.Status
+    return Q(
+        from_status__in=[status.QUEUED, status.REPLACEMENT_REQUESTED],
+        to_status=status.DELIVERED,
+        note="",
+    )
+
+
+def _units_gone(plan_ids: Iterable[int]) -> dict[int, int]:
+    """How many units of each plan no supplier has any more: the ones ever sent, and the ones
+    refunded because nobody had them."""
+    from apps.orders.models import OrderItem, OrderItemEvent
+
+    status = OrderItem.Status
+    never_found = Q(
+        from_status__in=[status.AWAITING_INPUT, status.QUEUED],
+        to_status=status.CANCELLED,
+        order_item__cancel_reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+    )
+    gone = OrderItemEvent.objects.filter(_was_sent() | never_found, order_item__plan__in=plan_ids)
+    counted = gone.order_by().values_list("order_item__plan").annotate(Count("pk"))
+    return dict(counted)
+
+
 def _follow(
-    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, now: datetime
+    plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, gone: int, now: datetime
 ) -> tuple[bool, bool]:
     """Write the outcome on the two rows in memory. Says which of the two it changed."""
     plan_was = (plan.cost_price, plan.supplier_stock)
-    state_was = (state.supply_state, state.current_link_id, state.margin_state)
+    state_was = (
+        state.supply_state,
+        state.current_link_id,
+        state.margin_state,
+        state.supplier_total,
+    )
+    ordered = gone + cast(Any, supply.link_evals[0].link).units_waiting
     if supply.cost is not None:
         plan.cost_price = Decimal(supply.cost)
     if supply.is_decided:
         plan.supplier_stock = supply.stock
-    elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is not None:
+        if supply.supply_state != STOPPED_FOR_LOSS:
+            left = supply.stock or -supply.uncovered
+            state.supplier_total = None if supply.stock is None else left + ordered
+        else:
+            # The end of the loss sells no more than the last count. Only a smaller one replaces
+            # it, and only as the loss begins is there a first: by the next minute the supplier
+            # in use may be a dearer one.
+            used = state.current_link_id or cast(Any, supply.current_eval).link.pk
+            seen = next((ev for ev in supply.link_evals if ev.link.pk == used), None)
+            if seen is not None and OUT_CODES.intersection(seen.reasons):
+                state.supplier_total = ordered - supply.uncovered
+            elif seen is not None and seen.units is not None:
+                count = seen.units + gone - cast(Any, seen.link).units_delivered
+                if state.supplier_total is not None:
+                    state.supplier_total = min(state.supplier_total, count)
+                elif state.supply_state != STOPPED_FOR_LOSS:
+                    state.supplier_total = count
+    elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is None:
+        state.supplier_total = None
+    elif state.supply_state == STOPPED_FOR_LOSS and state.supplier_total is None:
         # The price had emptied it, not the supplier, who gives no count and is no longer too dear.
         plan.supplier_stock = None
+    elif state.supplier_total is not None:
+        # The last number stands still and only orders move it. Where the suppliers had run out it
+        # is below what was ordered, so an order that ends starts no sale.
+        plan.supplier_stock = min(MAX_STOCK, max(0, state.supplier_total - ordered))
+    elif plan.supplier_stock:
+        # From before this total was kept.
+        state.supplier_total = plan.supplier_stock + ordered
     state.supply_state = supply.supply_state
     state.current_link = supply.current_eval.link if supply.current_eval is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
     return (
         plan_was != (plan.cost_price, plan.supplier_stock),
-        state_was != (state.supply_state, state.current_link_id, state.margin_state),
+        state_was
+        != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
 
 
@@ -1176,6 +1273,7 @@ def _settle_locked(
     news: list[_News] = []
     answered: list[Plan] = []
     settled: list[PlanSupplySummary] = []
+    gone = _units_gone([plan.pk for plan in plans])
     for plan in plans:
         state = states[plan.pk]
         supply_was, used = state.supply_state, state.current_link_id
@@ -1189,7 +1287,9 @@ def _settle_locked(
             now=now,
         )
         settled.append(supply)
-        plan_changed, state_changed = _follow(plan, state, supply, now=now)
+        plan_changed, state_changed = _follow(
+            plan, state, supply, gone=gone.get(plan.pk, 0), now=now
+        )
         if plan_changed:
             changed_plans.append(plan)
         ev = supply.current_eval
@@ -1199,7 +1299,7 @@ def _settle_locked(
             # Its moves while another supplier was in use changed nothing here.
             _reset_price_baseline(ev.link, now=now)
             changed_links.append(ev.link)
-        if used is None and supply.supply_state == FROM_THE_FIRST:
+        if used is None and supply.supply_state == FROM_THE_FIRST and stock_was != 0:
             is_news = False
         elif supply.is_stopped:
             is_news = supply_was != supply.supply_state or stock_was != 0
@@ -1224,7 +1324,14 @@ def _settle_locked(
     Plan.objects.bulk_update(changed_plans, ["cost_price", "supplier_stock"])
     PlanWatchState.objects.bulk_update(
         changed_states,
-        ["supply_state", "supply_episode_seq", "margin_state", "current_link", "updated_at"],
+        [
+            "supply_state",
+            "supply_episode_seq",
+            "margin_state",
+            "current_link",
+            "supplier_total",
+            "updated_at",
+        ],
     )
     _put_supply_alerts_away(answered, now=now)
 
@@ -1489,9 +1596,10 @@ def _plans_to_settle(
     The same evaluation on rows read without a lock, and thrown away: most minutes nothing has
     moved, and then no customer's checkout waits for this.
     """
-    links = _grouped(plan_links(plan_ids))
+    links = _grouped(plan_links(plan_ids, now=now))
     states = {row.plan_id: row for row in PlanWatchState.objects.filter(plan_id__in=links)}
     rate = usdt_rate_of(settings_row)
+    gone = _units_gone(links)
     due = []
     for plan in Plan.objects.select_related("product").filter(pk__in=links):
         state = states.get(plan.pk) or PlanWatchState(plan=plan)
@@ -1502,7 +1610,7 @@ def _plans_to_settle(
             state=state,
             now=now,
         )
-        if any(_follow(plan, state, supply, now=now)) or (
+        if any(_follow(plan, state, supply, gone=gone.get(plan.pk, 0), now=now)) or (
             _plan_is_monitored(plan) and _price_move(supply, settings_row) is not None
         ):
             due.append(plan.pk)
@@ -1529,7 +1637,7 @@ def _lock_and_settle_plans(
         .order_by("pk")
     )
     states = _watch_states_locked(plans)
-    links = _grouped(plan_links(due).select_for_update(of=("self",)))
+    links = _grouped(plan_links(due, now=now).select_for_update(of=("self",)))
     return _settle_locked(
         # A plan can lose its last link while this waits for it.
         [plan for plan in plans if plan.pk in links],
@@ -1642,7 +1750,61 @@ def evaluate_supplier_after_refresh(
 
     if plan_ids:
         created += _lock_and_settle_plans(plan_ids, now=finished, refresh_job=refresh_job)
+    if catalog_succeeded and serves_the_shop:
+        # After the settling: an alert holds the row of its plan, which comes after the products.
+        created += _tell_of_other_products(supplier, refresh_job=refresh_job, now=finished)
     return created
+
+
+def _tell_of_other_products(
+    supplier: SupplierSnapshot, *, refresh_job: SupplierRefreshJob | None, now: datetime
+) -> int:
+    """Suppliers use an offer's number again for something else. The sale goes on, as after any
+    change of its text (ADR-0035), and the operator is asked to look at it once."""
+    links = PlanSupplierLink.objects.filter(
+        supplier_item__supplier=supplier.pk,
+        supplier_item__is_active=True,
+        plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE],
+    ).select_related("plan__product", "supplier_item")
+    created = 0
+    for link in links.order_by("plan_id", "pk"):
+        plan, verified_at = link.plan, link.verified_at
+        if verified_at is None or not may_be_another_product(link, plan):
+            continue
+        title = f"پیشنهاد متصل به این پلن عوض شده است: {plan.product.name} · {plan.title}"
+        alert = _record_alert(
+            dedupe_key=f"link:{link.pk}:renamed:{int(verified_at.timestamp())}",
+            kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
+            severity=SupplierAlert.Severity.INFO,
+            silent=True,
+            supplier=supplier,
+            plan=plan,
+            link=link,
+            refresh_job=refresh_job,
+            title=title,
+            body_html=_format_alert_body(
+                headline=title,
+                lines=[
+                    f"تأمین‌کننده: {supplier.label}",
+                    f"نام پیشنهاد: {link.supplier_item.name}",
+                    "نام محصول شما در عنوانش نیست. شاید حالا محصول دیگری باشد.",
+                    "این تغییر فروش پلن را متوقف نمی‌کند. اگر پیشنهاد درست است، تأییدش کنید، "
+                    "وگرنه پیشنهاد دیگری انتخاب کنید.",
+                ],
+                panel_url=_plan_review_url(plan.pk),
+            ),
+            now=now,
+        )
+        created += alert is not None
+    return created
+
+
+def _put_link_alerts_away(link: PlanSupplierLink, *, now: datetime) -> None:
+    SupplierAlert.objects.filter(
+        link_id=link.pk,
+        kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
+        acknowledged_at__isnull=True,
+    ).update(acknowledged_at=now)
 
 
 def settle_after_rate_change() -> None:
@@ -1853,11 +2015,7 @@ def verify_plan_link(
     _confirm(link, user=user, note=note or "", now=now)
     _reset_price_baseline(link, now=now)
     link.save()
-    SupplierAlert.objects.filter(
-        link_id=link.pk,
-        kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
-        acknowledged_at__isnull=True,
-    ).update(acknowledged_at=now)
+    _put_link_alerts_away(link, now=now)
     _settle_plan(plan, state, links, now=now)
     return link
 
@@ -1902,28 +2060,28 @@ def remove_plan_link(link_id: int) -> None:
     now = timezone.now()
     link, plan, state, links = _lock_link(link_id)
     links.remove(link)
+    _put_link_alerts_away(link, now=now)
     link.delete()
     state.current_link = None
-    # What the plan has left was this supplier's word too. The others speak for themselves below,
-    # and with none left the stock is the operator's own again. Only a stopped sale stays so until
-    # one of the others is known to have it.
-    if not links or plan.supplier_stock != 0:
-        plan.supplier_stock = None
-        Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
     if links:
+        # The last count stays until one of the others is known to have it: without one the plan
+        # would be sold without end, and a stopped sale would start.
         _normalize_priorities_locked(links)
         _settle_plan(plan, state, links, now=now)
         return
+    # With none left the stock is the operator's own again.
+    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
     # The row stays, so that its count of episodes never repeats and an alert of a later outage
     # is never taken for one that was already sent.
     state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN
-    state.accepted_cost = None
+    state.accepted_cost = state.supplier_total = None
     state.save(
         update_fields=[
             "supply_state",
             "margin_state",
             "current_link",
             "accepted_cost",
+            "supplier_total",
             "updated_at",
         ]
     )
@@ -2216,7 +2374,7 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
         if supplier_feed._has_active_claim(snap, ref):
             continue
         if snap.last_attempted_at is not None and (
-            ref - snap.last_attempted_at < timedelta(minutes=interval)
+            timedelta() <= ref - snap.last_attempted_at < timedelta(minutes=interval)
         ):
             continue
         try:
@@ -2231,13 +2389,60 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
     return queued
 
 
+def _tell_of_old_lists(*, now: datetime) -> int:
+    """Say once of every list that it has grown old, however often its supplier has failed since.
+    A plan without another supplier is still sold by it."""
+    linked = PlanSupplierLink.objects.filter(
+        plan__product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE]
+    )
+    created = 0
+    for supplier in (
+        SupplierSnapshot.objects.defer("items", "avatar_data")
+        .filter(pk__in=linked.values("supplier_item__supplier_id"))
+        .filter(fetched_at__lt=now - supplier_feed.STALE_AFTER)
+        .order_by("pk")
+    ):
+        if supplier.fetched_at is None or not _is_silent(supplier, now=now):
+            continue
+        reason = supplier_feed.explain_error(
+            supplier.last_error_code or "not_configured", supplier.last_error_detail
+        )
+        title = f"فهرست این تأمین‌کننده بیشتر از شش ساعت است که به‌روز نشده: {supplier.label}"
+        alert = _record_alert(
+            dedupe_key=f"supplier:{supplier.pk}:stale:{int(supplier.fetched_at.timestamp())}",
+            kind=SupplierAlert.Kind.SUPPLIER_STALE,
+            severity=SupplierAlert.Severity.URGENT,
+            silent=False,
+            supplier=supplier,
+            title=title,
+            body_html=_format_alert_body(
+                headline=title,
+                lines=[
+                    f"خطا: {reason}",
+                    "پلنی که جایگزین ندارد، هنوز با همان قیمت و موجودی قبلی فروخته می‌شود.",
+                    "قیمت و موجودی امروز را از خود تأمین‌کننده بپرسید.",
+                ],
+                panel_url=_watch_overview_url(),
+            ),
+            now=now,
+        )
+        if alert is not None:
+            created += 1
+            # So that its return is told as well.
+            SupplierSnapshot.objects.filter(
+                pk=supplier.pk, fetched_at=supplier.fetched_at, unverified_alerted_at=None
+            ).update(unverified_alerted_at=now)
+    return created
+
+
 def evaluate_periodic_watch_conditions(*, now: datetime | None = None) -> int:
     """Settle every linked plan for what moves without a refresh: a discount that starts or ends,
     an order that is placed, paid for or cancelled, a supplier silent for too long."""
+    ref = now or timezone.now()
+    created = _tell_of_old_lists(now=ref)
     with transaction.atomic():
-        return _lock_and_settle_plans(
-            set(PlanSupplierLink.objects.values_list("plan_id", flat=True)),
-            now=now or timezone.now(),
+        return created + _lock_and_settle_plans(
+            set(PlanSupplierLink.objects.values_list("plan_id", flat=True)), now=ref
         )
 
 
@@ -2293,6 +2498,15 @@ def _extract_message_id(result: Any) -> int | None:
     return None
 
 
+def _is_overtaken(alert: SupplierAlert) -> bool:
+    """Whether the operator has a newer word on how the same plan is supplied."""
+    family = f"plan:{alert.plan_id}:supply:"
+    newer = SupplierAlert.objects.filter(
+        plan=alert.plan_id, pk__gt=alert.pk, dedupe_key__startswith=family
+    )
+    return alert.dedupe_key.startswith(family) and newer.exists()
+
+
 def deliver_due_supplier_alerts(
     *,
     now: datetime | None = None,
@@ -2321,9 +2535,10 @@ def deliver_due_supplier_alerts(
                 continue
             is_answered = row.acknowledged_at is not None and row.acknowledged_at > row.created_at
             if row.retry_attempts >= ALERT_MAX_AUTO_ATTEMPTS or (
-                # "The sale has stopped" must not arrive after "the sale is on again".
+                # "The sale has stopped" must not arrive after "the sale is on again", nor the
+                # other way round: good news is born answered, so only a newer word tells.
                 row.retry_attempts
-                and is_answered
+                and (is_answered or _is_overtaken(row))
             ):
                 row.status = SupplierAlert.Status.FAILED
                 row.next_attempt_at = None

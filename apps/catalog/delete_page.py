@@ -12,6 +12,7 @@ from typing import Any
 
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
+from django.utils.text import capfirst
 from django.utils.translation import gettext
 from unfold.admin import ModelAdmin
 
@@ -67,6 +68,10 @@ class DeletePageMixin(ModelAdmin):
         marks = tuple(
             f"{model._meta.verbose_name}:" for model in (PlanSupplierLink, PlanWatchState)
         )
+        if not request.user.has_perm("orders.view_order"):
+            # That it was sold is said to everyone, in which orders only to who may see them.
+            sold = capfirst(Plan._meta.get_field("orderitem").related_model._meta.verbose_name)
+            protected = [sold if str(item).startswith(f"{sold}:") else item for item in protected]
 
         def named(items: list[Any]) -> list[Any]:
             return [

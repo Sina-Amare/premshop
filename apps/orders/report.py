@@ -3,13 +3,13 @@ sees them, so anyone new to the panel can read the shop's state on one page."""
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, Prefetch, QuerySet, Sum
+from django.db.models import Count, F, Prefetch, QuerySet, Sum
+from django.db.models.fields.json import KeyTextTransform
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -74,54 +74,55 @@ def money(start: datetime | None, orders: QuerySet[Order]) -> dict[str, Any]:
 def grouped_orders(start: datetime | None, orders: QuerySet[Order]) -> list[dict[str, Any]]:
     """The period's orders under the state each leads with, newest first."""
     now = timezone.now()
-    placed = (
-        (orders.filter(created_at__gte=start) if start is not None else orders.all())
-        .select_related("user")
-        # The panel's own queryset may prefetch items its way; this one needs refunds too.
-        .prefetch_related(None)
-        .prefetch_related(
-            Prefetch(
-                "items", queryset=OrderItem.objects.defer("customer_input").select_related("refund")
-            )
-        )
-    )
-    groups: dict[str, list[Order]] = {key: [] for key in order_status.TABS}
-    for order in placed.order_by("-created_at", "-pk"):
-        items = order.items.all()
+    # The panel's own queryset may prefetch items its way; this page needs refunds too.
+    placed = orders.select_related(None).prefetch_related(None)
+    if start is not None:
+        placed = placed.filter(created_at__gte=start)
+    items = OrderItem.objects.defer("customer_input").select_related("refund")
+    groups: dict[str, list[int]] = {key: [] for key in order_status.TABS}
+    # Every order of the period is looked at, in parts and without what each unit was sold as;
+    # only the ones shown are read whole.
+    for order in (
+        placed.order_by("-created_at", "-pk")
+        .prefetch_related(Prefetch("items", queryset=items.defer("product_snapshot")))
+        .iterator(chunk_size=500)
+    ):
         states = [
             order_status.item_state(
                 item, getattr(item, "refund", None), order.unpaid_expires_at, now
             )
-            for item in items
+            for item in order.items.all()
         ]
         group = order_status.tab_of(order_status.lead_state(states))
         # Past its time it still holds its stock, and its own pill says «منتظر پرداخت», until the
         # check cancels it.
-        if any(item.status == OrderItem.Status.PENDING_PAYMENT for item in items):
+        if any(item.status == OrderItem.Status.PENDING_PAYMENT for item in order.items.all()):
             group = "unpaid"
-        groups[group].append(order)
+        groups[group].append(order.pk)
+    whole = (
+        placed.select_related("user")
+        .prefetch_related(Prefetch("items", queryset=items))
+        .in_bulk([pk for pks in groups.values() for pk in pks[:GROUP_ROWS]])
+    )
     return [
         {
             "key": key,
             "label": GROUP_LABELS[key],
-            "count": len(rows),
-            "orders": rows[:GROUP_ROWS],
+            "count": len(pks),
+            "orders": [whole[pk] for pk in pks[:GROUP_ROWS] if pk in whole],
         }
-        for key, rows in groups.items()
+        for key, pks in groups.items()
     ]
 
 
 def top_products(start: datetime | None, orders: QuerySet[Order]) -> list[dict[str, Any]]:
     """What sold in the period: paid items by product, largest sales first."""
-    items = OrderItem.objects.filter(order__in=orders, status__in=SOLD).only(
-        "product_snapshot", "price_snapshot", "discount_share"
-    )
+    items = OrderItem.objects.filter(order__in=orders, status__in=SOLD)
     if start is not None:
         items = items.filter(order__created_at__gte=start)
-    tally: dict[str, list[Any]] = defaultdict(lambda: [0, Decimal(0)])
-    for item in items:
-        row = tally[item.product_snapshot["name"]]
-        row[0] += 1
-        row[1] += item.price_snapshot - item.discount_share
-    ranked = sorted(tally.items(), key=lambda pair: (-pair[1][1], pair[0]))
-    return [{"name": name, "count": count, "amount": amount} for name, (count, amount) in ranked]
+    rows: Any = (
+        items.values(name=KeyTextTransform("name", "product_snapshot"))
+        .annotate(count=Count("pk"), amount=Sum(F("price_snapshot") - F("discount_share")))
+        .order_by("-amount", "name")
+    )
+    return list(rows)

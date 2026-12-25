@@ -8,6 +8,7 @@ from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
 from apps.cms.models import Page
 from apps.core import sms
+from apps.core.support import details
 from apps.orders import holiday
 from apps.orders.models import DiscountCode, Order
 from apps.orders.tests.test_input_clock import operator as operator
@@ -229,6 +230,7 @@ def test_invalid_discount_is_visible_and_does_not_enable_undiscounted_purchase(c
     )
     assert response.redirect_chain == [(reverse("checkout"), 302)]
     assert "این کد تخفیف درست نیست" in response.content.decode()
+    assert "هنوز ثبت نشده" not in response.content.decode()
     assert response.context["quote"] is None
     assert 'name="action" value="checkout"' not in response.content.decode()
     assert cart.items.exists() and not Order.objects.exists()
@@ -326,9 +328,16 @@ def test_discount_actions_say_apply_or_remove_and_show_the_result(client, buyer,
     )
     assert response.status_code == 200 and response.context["quote"].purchase.total == 190000
     assert "حذف کد تخفیف" in response.content.decode()
+    assert "کد تخفیف اعمال شد. مبلغ نهایی سفارش ۱۹۰,۰۰۰ تومان است." in response.content.decode()
+    # Enter in a field asks for the page again; it does not place the order.
+    response = client.post(
+        reverse("checkout"), {"action": "review", "email": "typed@gmail.com"}, follow=True
+    )
+    assert "سفارشتان هنوز ثبت نشده است." in response.content.decode()
     response = client.post(
         reverse("checkout"), {"action": "remove_discount", "discount_code": "SAVE"}, follow=True
     )
+    assert "کد تخفیف حذف شد. مبلغ نهایی سفارش ۲۰۰,۰۰۰ تومان است." in response.content.decode()
     assert response.status_code == 200 and response.context["quote"].purchase.total == 200000
     assert response.context["form"]["discount_code"].value() == ""
     assert "activation_consent" not in response.context["form"].fields
@@ -409,7 +418,14 @@ def test_unpaid_order_message_explains_the_block_without_a_false_action(client, 
     response = client.get(reverse("checkout"))
     explanation = "اول سفارش فعلی را پرداخت یا لغو کنید."
     assert explanation in response.content.decode()
+    assert "منتظر تأیید پرداخت بمانید." in response.content.decode()
     assert reverse("order-detail", args=[order.order_number]) in response.content.decode()
+    kept = "محصولات تا آن زمان در سبد خریدتان می‌مانند."
+    assert kept in response.content.decode()
+    # Placing an order empties the cart: there is nothing left to keep.
+    cart.items.all().delete()
+    emptied = client.get(reverse("checkout")).content.decode()
+    assert explanation in emptied and kept not in emptied
     with pytest.raises(UnpaidOrderExists) as caught:
         quote_checkout(user=buyer)
     assert explanation in caught.value.messages[0]
@@ -420,6 +436,7 @@ def test_checkout_explains_that_payment_is_not_taken_at_order_creation(client, b
     response = client.get(reverse("checkout"))
     assert "در این مرحله چیزی پرداخت نمی‌کنید." in response.content.decode()
     assert "۲۴ ساعت" in response.content.decode()
+    assert f"{details()['hours_range']} تحویل می‌دهیم." in response.content.decode()
 
 
 def test_a_placed_order_is_greeted_on_its_own_page(client, buyer, cart):
@@ -460,6 +477,22 @@ def test_applying_a_code_redirects_so_back_lands_on_a_page_and_placing_still_wor
     response = client.post(reverse("checkout"), {"action": "remove_discount"})
     assert response.status_code == 302
     assert client.get(reverse("checkout")).context["form"]["discount_code"].value() == ""
+
+
+@pytest.mark.parametrize("typed", ["\u200fSAVE1", "save۱ "])
+def test_a_code_the_page_accepted_places_the_order_as_it_was_typed(client, buyer, cart, typed):
+    DiscountCode.objects.create(code="SAVE1", kind="fixed", value=10000)
+    client.force_login(buyer)
+    client.post(reverse("checkout"), {"action": "apply_discount", "discount_code": typed})
+    page = client.get(reverse("checkout"))
+    data = {
+        "action": "checkout",
+        "quote": page.context["quote"].token,
+        "checkout_id": page.context["form"]["checkout_id"].value(),
+        "discount_code": typed,
+    }
+    assert client.post(reverse("checkout"), data).status_code == 302
+    assert Order.objects.get().discount_code.code == "SAVE1"
 
 
 def test_a_typed_but_unapplied_code_is_named_not_blamed_on_the_cart(client, buyer, cart):

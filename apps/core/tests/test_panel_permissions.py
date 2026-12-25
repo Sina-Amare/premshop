@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.models import Category, Product
 from apps.core.admin_site import PASSWORD_BACKEND
 
 pytestmark = pytest.mark.django_db
@@ -80,6 +82,22 @@ def test_each_catalogue_and_review_gate_follows_what_its_page_admits(client):
     reviews = reverse("admin:orders_review_changelist")
     assert client.get(reviews).status_code == 403
     assert sidebar(response)[reviews] is False
+
+
+def test_the_panel_leads_to_a_draft_only_from_its_own_pages(client):
+    """Django's shortcut from a record's number to its public address asked for no right."""
+    category = Category.objects.create(name="هوش مصنوعی", slug="ai")
+    draft = Product.objects.create(category=category, name="Midjourney", slug="midjourney")
+    kind = ContentType.objects.get_for_model(Product)
+    shortcut = f"{reverse('admin:index')}r/{kind.pk}/{draft.pk}/"
+
+    staff(client)
+    assert client.get(shortcut).status_code == 404
+
+    client.force_login(User.objects.create_superuser("owner@example.test"))
+    page = client.get(reverse("admin:catalog_product_change", args=[draft.pk])).text
+    preview = reverse("admin:catalog_product_saved", args=[draft.pk])
+    assert preview in page and client.get(preview).status_code == 200
 
 
 @pytest.mark.parametrize("target", ["//evil.example", "https://evil.example/", ""])

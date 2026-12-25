@@ -1,7 +1,9 @@
 import re
+from collections.abc import Collection
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Any, cast
 from urllib.parse import urlencode
 
@@ -38,13 +40,13 @@ from apps.core.panel_links import page_address, with_return_to
 from apps.core.templatetags.fa import panel_name
 from apps.orders import supply
 from apps.orders.admin import OrderAdmin
-from apps.orders.models import Order
+from apps.orders.models import Order, OrderItem
 from apps.orders.panel_steps import Rights
 from apps.orders.services import can_pay_order
 from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
-from apps.payments.selectors import reconciliation, reference_matches
+from apps.payments.selectors import reconciliation, reference_matches, reference_search
 from apps.payments.services import execute_refunds, record_manual_payment
 
 # Keep the payment presentation downstream of orders, like its services.
@@ -77,16 +79,16 @@ class PaymentOrderAdmin(OrderAdmin):
             ["payments.add_payment", "orders.change_order", "orders.change_orderitem"]
         )
 
-    def viewable_orders(self, request: HttpRequest) -> QuerySet[Order]:
-        orders = self.get_queryset(request)
-        return orders.filter(
-            pk__in=[order.pk for order in orders if self.has_view_permission(request, order)]
-        )
+    def viewable_orders(self, request: HttpRequest, pks: Collection[int]) -> set[int]:
+        orders = self.get_queryset(request).filter(pk__in=pks).prefetch_related(None)
+        return {order.pk for order in orders if self.has_view_permission(request, order)}
 
     def warn_reference(self, request: HttpRequest, reference: str, order_id: int) -> None:
         if request.user.has_perms(
             ["payments.view_payment", "payments.view_refund"]
-        ) and reference_matches(reference, order_id, orders=self.viewable_orders(request)):
+        ) and reference_matches(
+            reference, order_id, viewable=partial(self.viewable_orders, request)
+        ):
             self.message_user(
                 request,
                 _(
@@ -113,7 +115,7 @@ class PaymentOrderAdmin(OrderAdmin):
             if payable
             else []
         )
-        short = supply.short_since_released(units) if late else []
+        short = supply.short_since_released(order, units)
         form = ManualPaymentForm(request.POST if request.method == "POST" else None)
         if request.method == "POST" and form.is_valid():
             try:
@@ -128,7 +130,7 @@ class PaymentOrderAdmin(OrderAdmin):
             else:
                 self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
                 self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                # Said again: the form may have been open since before the order was cancelled.
+                # Said again: the form may have been open since before the units were given back.
                 for note in short:
                     self.message_user(request, note, messages.WARNING)
                 return self._to_order(request, order.pk)
@@ -143,9 +145,14 @@ class PaymentOrderAdmin(OrderAdmin):
                 "order": order,
                 "form": form,
                 "late": late,
+                "by_customer": any(
+                    unit.cancel_reason == OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
+                    for unit in units
+                ),
                 "moved": [
                     *(self._newer_order(request, order) if late else []),
                     *short,
+                    *(supply.old_terms(order, units) if late else []),
                     *supply.moved_since_ordered(units),
                 ],
                 "amount": order.total_amount,
@@ -270,7 +277,7 @@ class PaymentOrderAdmin(OrderAdmin):
         if form.is_valid():
             day = form.cleaned_data["day"]
             report = {
-                **reconciliation(day, orders=self.viewable_orders(request)),
+                **reconciliation(day, viewable=partial(self.viewable_orders, request)),
                 "day_name": f"{panel_weekday(day)} {panel_jalali(day)}",
                 "day_links": _day_links(day),
             }
@@ -452,9 +459,7 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
         if not raw:
             return queryset, False
         latin = to_latin_digits(raw)
-        cond = Q(bank_ref__icontains=latin)
-        if raw != latin:
-            cond |= Q(bank_ref__icontains=raw)
+        cond = reference_search(raw)
 
         order_digits = re.sub(r"^(?:#|سفارش\s*)+", "", latin).strip()
         if order_digits.isascii() and order_digits.isdigit() and len(order_digits) <= 18:

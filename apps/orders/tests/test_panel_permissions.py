@@ -45,7 +45,7 @@ def test_view_only_staff_get_no_links_to_pages_that_need_change_rights(
 
 def test_a_customer_kept_by_orders_is_shown_the_orders_that_keep_them(client, buyer, plan):
     order = services.place_order(user=buyer, lines=[services.OrderLine(plan, 1)])
-    staff = staff_with("view_user", "delete_user")
+    staff = staff_with("view_user", "delete_user", "view_order")
     client.force_login(staff)
 
     body = client.post(
@@ -56,6 +56,27 @@ def test_a_customer_kept_by_orders_is_shown_the_orders_that_keep_them(client, bu
     assert str(order) in body
     assert "<li>سفارش</li>" not in body
     assert "در صفحه‌ی هر کاربر" in body and "همین کاربر" not in body
+
+
+@pytest.mark.parametrize("sees_orders", [False, True])
+def test_the_delete_page_of_a_sold_plan_names_its_orders_only_to_who_may_see_them(
+    client, buyer, plan, sees_orders
+):
+    order = services.place_order(user=buyer, lines=[services.OrderLine(plan, 1)])
+    rights = ["view_product", "delete_product", "view_plan", "delete_plan"]
+    client.force_login(staff_with(*rights, *(["view_order"] if sees_orders else [])))
+    pages = [
+        client.get(reverse("admin:catalog_product_delete", args=[plan.product_id])),
+        client.get(reverse("admin:catalog_plan_delete", args=[plan.pk])),
+        client.post(
+            reverse("admin:catalog_plan_changelist"),
+            {"action": "delete_selected", "_selected_action": [plan.pk]},
+        ),
+    ]
+    for page in pages:
+        body = page.content.decode()
+        assert (str(order) in body) is sees_orders
+        assert "<li>محصول سفارش" in body, "that it was sold is said to everyone"
 
 
 @pytest.mark.parametrize("sees_items", [False, True])

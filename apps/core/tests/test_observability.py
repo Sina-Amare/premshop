@@ -7,6 +7,9 @@ party (ADR-0007, ADR-0015).
 
 from __future__ import annotations
 
+import logging
+from datetime import UTC, datetime
+
 import pytest
 
 from apps.core.observability import REDACTED, redact_url, scrub, scrub_event
@@ -71,7 +74,9 @@ class TestScrubKeys:
     ) -> None:
         secret_a = "slot-alpha-secret-42"  # noqa: S105
         secret_b = "slot-beta-secret-99"  # noqa: S105
+        signs_a, signs_b = "slot-alpha-signs-51", "slot-beta-signs-52"
         monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_API_KEY", secret_a)
+        monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_API_SECRET", signs_a)
         monkeypatch.setenv("SUPPLIER_SLOT_ALPHA_AUTH_HEADER", "X-Custom-Feed-A")
         settings.SUPPLIER_CONNECTIONS = {  # type: ignore[attr-defined]
             "shop-b": {
@@ -80,13 +85,14 @@ class TestScrubKeys:
                 "products_url": "https://vendor-b.example/v1/products",
                 "balance_url": "",
                 "api_key": secret_b,
+                "api_secret": signs_b,
                 "auth_header": "X-Feed-Badge",
                 "auth_scheme": "header",
                 "catalog_mode": "full",
             }
         }
         event = {
-            "message": f"failed calling with {secret_a} and {secret_b}",
+            "message": f"failed calling with {secret_a}, {secret_b}, {signs_a} and {signs_b}",
             "extra": {
                 "X-Custom-Feed-A": secret_a,
                 "X-Feed-Badge": secret_b,
@@ -98,6 +104,8 @@ class TestScrubKeys:
         rendered = repr(scrubbed)
         assert secret_a not in rendered
         assert secret_b not in rendered
+        assert signs_a not in rendered
+        assert signs_b not in rendered
         assert "reseller-secret-1" not in rendered
         assert scrubbed["extra"]["X-Custom-Feed-A"] == REDACTED
         assert scrubbed["extra"]["X-Feed-Badge"] == REDACTED
@@ -264,3 +272,11 @@ def test_production_files_every_report_under_the_running_commit(reload_base, mon
     )
     load_prod()
     assert sent["release"] == "6c9cce6f2a"
+
+
+def test_a_log_line_names_the_time_zone_of_its_time() -> None:
+    """nginx writes UTC and the shop writes Tehran's time."""
+    console = logging.getHandlerByName("console")
+    moment = datetime(2026, 12, 24, 16, 24, 31, tzinfo=UTC).timestamp()
+    line = console.format(logging.makeLogRecord({"msg": "Not Found", "created": moment}))
+    assert line.startswith("2026-12-24T19:54:31+0330 ")

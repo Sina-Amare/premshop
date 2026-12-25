@@ -10,12 +10,13 @@ import json
 import random
 import re
 import threading
-from collections.abc import Callable
-from datetime import datetime, timedelta
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+import time_machine
 from cryptography.fernet import Fernet
 from django.core.exceptions import ValidationError
 from django.db import close_old_connections, connections
@@ -43,7 +44,8 @@ from apps.core import telegram
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.orders import services as order_services
 from apps.orders.models import DiscountCode, Order, OrderItem
-from apps.orders.services import OrderLine
+from apps.orders.services import DeliveryLine, OrderLine
+from apps.payments.services import record_manual_payment
 
 RATE = 290_000
 
@@ -123,6 +125,62 @@ def order(suppliers: Suppliers) -> Callable[..., OrderItem]:
         return placed.items.first()
 
     return place
+
+
+@pytest.fixture
+def operator(suppliers: Suppliers) -> User:
+    return User.objects.create_superuser(phone="+989120000009")
+
+
+@pytest.fixture
+def clock(suppliers: Suppliers) -> Iterator[time_machine.Coordinates]:
+    with time_machine.travel(datetime(2027, 1, 1, 9, tzinfo=UTC), tick=False) as moved:
+        yield moved
+
+
+def _pay(item: OrderItem, operator: User) -> None:
+    record_manual_payment(
+        order_id=item.order_id,
+        actor=operator,
+        amount=item.order.total_amount,
+        bank_ref=f"bank-{item.pk}",
+    )
+
+
+def _deliver(item: OrderItem, operator: User) -> None:
+    """The operator buys the unit and sends it, with the payment recorded before."""
+    item.refresh_from_db()
+    if item.paid_at is None:
+        _pay(item, operator)
+    order_services.deliver_item(
+        order_id=item.order_id,
+        item_id=item.pk,
+        actor=operator,
+        expected_event_id=item.events.latest("pk").pk,
+        lines=[DeliveryLine("Code", "made-up")],
+        note="",
+        expires_at=None,
+        actual_cost=Decimal(1),
+    )
+
+
+def _replace(item: OrderItem, operator: User) -> None:
+    """The customer's one does not work, so the operator buys and sends another."""
+    of_item = {"order_id": item.order_id, "item_id": item.pk, "actor": operator}
+    order_services.open_claim(
+        **of_item,
+        expected_event_id=item.events.latest("pk").pk,
+        note="It does not work.",
+        reason="details_failed",
+    )
+    order_services.replace_delivery(
+        **of_item,
+        expected_event_id=item.events.latest("pk").pk,
+        lines=[DeliveryLine("Code", "another")],
+        note="",
+        expires_at=None,
+        extra_cost=Decimal(1),
+    )
 
 
 def _link(plan: Plan, *offers: SupplierItem) -> list[PlanSupplierLink]:
@@ -238,6 +296,34 @@ def test_an_offer_taken_off_the_list_is_one_that_ran_out(suppliers: Suppliers, p
     assert _now(plan) == (2_610_000, 4, "spare")
 
 
+@pytest.mark.parametrize("has_count", [True, False])
+def test_an_offer_that_ran_out_stops_the_sale_whatever_else_its_title_says(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], has_count: bool
+) -> None:
+    offer = suppliers.says("main", 7, 5)
+    _link(plan, offer)
+    if not has_count:
+        SupplierItem.objects.filter(pk=offer.pk).update(stock_status="manual", available=None)
+        _check()
+    # Read as an offer of two days, which on its own would only wait for the operator's word.
+    suppliers.says("main", 1, 0, name="ChatGPT Plus - restock in 2 days")
+    assert (_now(plan), _state(plan)) == ((2_030_000, 0, ""), supplier_watch.OUT_OF_STOCK)
+    stopped = SupplierAlert.objects.get()
+    assert stopped.kind == SupplierAlert.Kind.ALL_SUPPLY_OOS and not stopped.silent
+    assert "این پیشنهاد الان ناموجود است" in stopped.body_html
+    with pytest.raises(ValidationError, match="موجود نیست"):
+        order(plan)
+    suppliers.says("main", 7, 3)
+    assert _now(plan) == (2_030_000, 3, "main")
+    assert SupplierAlert.objects.latest("pk").title.startswith("فروش دوباره شروع شد")
+
+
+def test_an_offer_the_operator_never_took_stops_nothing(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 7, 0, name="ChatGPT Plus 3 months"))
+    assert (_now(plan), _state(plan)) == ((2_088_000, None, ""), supplier_watch.UNDECIDED)
+    assert plan.is_in_stock
+
+
 @pytest.mark.parametrize("code", ["timeout", "upstream_error", "invalid_payload", "auth_failed"])
 def test_a_list_that_cannot_be_read_changes_nothing(
     suppliers: Suppliers, plan: Plan, code: str
@@ -271,6 +357,99 @@ def test_a_night_with_the_program_off_changes_nothing(suppliers: Suppliers, plan
     suppliers.settings.SUPPLIER_CONNECTIONS.pop("main")
     _check(timedelta(hours=12))
     assert _now(plan)[2] == "spare", "a supplier without a connection is never read again"
+
+
+def test_a_supplier_that_wants_a_day_without_questions_is_asked_again_within_the_hour(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    """A day with the old price could be a day of sales at a loss."""
+    _link(plan, suppliers.says("main", 7, 5))
+    suppliers.lists["main"] = UpstreamResponse(
+        status=429, error_code="rate_limited", retry_after="86400"
+    )
+    suppliers.read("main")
+    rows = SupplierSnapshot.objects.filter(key="main")
+    row = rows.get()
+    assert row.retry_after_until == row.last_error_at + timedelta(hours=1)
+
+    def refused(ago: timedelta) -> None:
+        at = timezone.now() - ago
+        rows.update(
+            last_attempted_at=at, last_error_at=at, retry_after_until=at + timedelta(hours=1)
+        )
+
+    # The owner has a reason to ask, and waits a minute. The clock waits for the hour.
+    refused(timedelta(seconds=30))
+    for ask in (supplier_feed.enqueue_supplier_refresh, supplier_feed.refresh_snapshot):
+        with pytest.raises(supplier_feed.SupplierRateLimitError) as wait:
+            ask(key="main")
+        assert 20 <= (wait.value.wait_seconds or 0) <= 30
+    refused(timedelta(minutes=59))
+    assert supplier_watch.enqueue_due_linked_refreshes() == []
+    assert supplier_feed.enqueue_supplier_refresh("main").status == "queued"
+    rows.update(refresh_token="")
+    refused(timedelta(minutes=61))
+    assert len(supplier_watch.enqueue_due_linked_refreshes()) == 1
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_the_operator_hears_once_that_a_list_has_grown_old(
+    suppliers: Suppliers, plan: Plan, failures: int
+) -> None:
+    def kinds() -> list[str]:
+        alerts = SupplierAlert.objects.filter(plan=None).order_by("pk")
+        return list(alerts.values_list("kind", flat=True))
+
+    _link(plan, suppliers.says("main", 7, 5))
+    for _ in range(failures):
+        suppliers.fails("main")
+    before = kinds()
+    assert _check(timedelta(hours=5, minutes=59)) == 0
+    assert _check(timedelta(hours=6, minutes=1)) == 1
+    assert _check(timedelta(hours=9)) == 0
+    told = SupplierAlert.objects.latest("pk")
+    assert kinds() == [*before, "supplier_stale"]
+    assert (told.severity, told.silent) == ("urgent", False)
+    assert supplier_feed.error_message("timeout") in told.body_html
+    suppliers.says("main", 7, 5)
+    assert kinds() == [*before, "supplier_stale", "supplier_recovered"]
+    assert _check(timedelta(hours=9)) == 0, "nobody asked since, and that is no failure"
+
+
+def test_a_read_that_takes_too_long_counts_as_a_failure(
+    suppliers: Suppliers, plan: Plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _link(plan, suppliers.says("main", 7, 5))
+    in_time = supplier_feed.fetch_upstream_products
+
+    def too_long(**asked: Any) -> UpstreamResponse:
+        SupplierSnapshot.objects.update(refresh_expires_at=timezone.now())
+        return in_time(**asked)
+
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", too_long)
+    kinds = SupplierAlert.objects.filter(plan=None).values_list("kind", flat=True)
+    for failures, told in ((1, []), (2, ["supplier_unverified"]), (3, ["supplier_unverified"])):
+        suppliers.read("main")
+        row = SupplierSnapshot.objects.get(key="main")
+        assert (row.last_error_code, row.consecutive_failures) == ("claim_expired", failures)
+        assert list(kinds.all()) == told
+
+
+def test_a_supplier_missing_from_the_servers_settings_is_told_too(
+    suppliers: Suppliers, plan: Plan, clock: time_machine.Coordinates
+) -> None:
+    """Nobody asks it any more, so no read ever fails."""
+    _link(plan, suppliers.says("main", 7, 5))
+    suppliers.settings.SUPPLIER_CONNECTIONS = {}
+    for hours in (5, 2, 24):
+        clock.shift(timedelta(hours=hours))
+        supplier_queue.run_supplier_watch_tick.call_local()
+    told = SupplierAlert.objects.get()
+    assert (told.kind, told.severity, told.silent) == ("supplier_stale", "urgent", False)
+    assert supplier_feed.error_message("not_configured") in told.body_html
+    assert _now(plan) == (2_030_000, 5, "main"), "not knowing is not running out"
+    suppliers.says("main", 7, 4)
+    assert SupplierAlert.objects.latest("pk").kind == "supplier_recovered"
 
 
 def test_stock_nobody_knows_leaves_the_sale_as_it_was(suppliers: Suppliers, plan: Plan) -> None:
@@ -337,6 +516,7 @@ def test_an_unclear_stock_says_what_becomes_of_the_sale(
     offer = suppliers.says("main", 7, 5)
     _link(plan, offer)
     Plan.objects.filter(pk=plan.pk).update(supplier_stock=last)
+    PlanWatchState.objects.filter(pk=plan.pk).update(supplier_total=last)
     SupplierItem.objects.filter(pk=offer.pk).update(stock_status="unknown", available=None)
     _check()
     told = SupplierAlert.objects.get()
@@ -360,9 +540,113 @@ def test_without_a_count_the_sale_goes_on_but_never_at_a_loss(
     with pytest.raises(ValidationError):
         order(plan)
     suppliers.says("main", 7, None)
-    # The price had stopped it, and nobody has said since how many there are.
-    assert _now(plan) == (2_030_000, None, "main")
+    # The price had stopped it, and nobody has said since that the last number is wrong.
+    assert _now(plan) == (2_030_000, 5, "main")
     assert order(plan).cost_snapshot == 2_030_000
+
+
+def test_without_a_number_ever_a_loss_ends_as_it_began(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 7, None))
+    before = _now(plan)
+    suppliers.says("main", 14, None)
+    assert _now(plan) == (4_060_000, 0, "main")
+    suppliers.says("main", 7, None)
+    assert _now(plan) == before == (2_030_000, None, "main")
+
+
+def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(
+    suppliers: Suppliers, plan: Plan, panel: Client
+) -> None:
+    """The supplier had said none are left. A dear backup or a wrong rate then stopped the plan
+    for a loss as well, and once that ended nobody remembered the first reason."""
+    _link(plan, suppliers.says("main", 7, 2), suppliers.says("dear", 15, 9))
+    suppliers.says("main", 7, 0)
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS and _now(plan)[1] == 0
+    _check()  # by now the dear one counts as the supplier in use
+    suppliers.says("main", 7, None)
+    assert _now(plan)[1] == 0, "not knowing starts no sale"
+    _save_rates(panel, usdt_rate="600000", confirmed_usdt_rate="600000")
+    told, _ = _save_rates(panel, usdt_rate="290000", confirmed_usdt_rate="290000")
+    assert len(told) == 1 and _now(plan)[1] == 0, "the page claims no sale that did not start"
+    suppliers.says("main", 7, 3)
+    assert _now(plan) == (2_030_000, 3, "main")
+
+
+def test_a_smaller_count_during_a_loss_is_remembered(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
+) -> None:
+    _link(plan, suppliers.says("main", 7, 5))
+    for _ in range(2):
+        _pay(order(plan), operator)
+    # Three on the list, and two of them are for the orders that wait.
+    suppliers.says("main", 14, 3)
+    assert _now(plan)[1] == 0 and _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, 1, "main")
+
+
+def test_a_count_first_given_during_a_loss_is_remembered(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 14, 1))
+    assert _now(plan)[1] == 0 and _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, 1, "main")
+
+
+def test_the_count_of_a_dearer_spare_does_not_limit_a_supplier_that_gives_none(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 7, None), suppliers.says("spare", 15, 1))
+    suppliers.says("main", 16, None)
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    _check()  # by now the spare counts as the supplier in use
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, None, "main")
+
+
+def test_an_empty_spare_does_not_keep_a_plan_closed_after_a_loss(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 7, None), suppliers.says("spare", 8, 0))
+    assert _now(plan) == (2_030_000, None, "main")
+    suppliers.says("main", 14, None)
+    assert _now(plan)[1] == 0
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, None, "main")
+
+
+def test_an_offer_that_became_another_product_is_shown_to_the_operator(
+    suppliers: Suppliers, plan: Plan, panel: Client
+) -> None:
+    def waiting() -> Any:
+        return panel.get(
+            reverse("admin:catalog_product_supplier_watch"), {"filter": "waiting"}
+        ).context["plan_rows"]
+
+    (link,) = _link(plan, suppliers.says("main", 7, 5))
+    suppliers.says("main", 7, 5, name="ChatGPT Plus 1 month, new accounts")
+    assert not SupplierAlert.objects.exists() and not waiting(), "it is still the same product"
+    for _ in range(2):
+        suppliers.says("main", 7, 5, name="Canva Pro 1 month")
+    assert _now(plan) == (2_030_000, 5, "main"), "a new name stops no sale"
+    told = SupplierAlert.objects.get()
+    assert told.kind == SupplierAlert.Kind.VERIFICATION_INVALIDATED and told.silent
+    assert "Canva Pro 1 month" in told.body_html and "main" in told.body_html
+    assert told.acknowledged_at is None
+    (row,) = waiting()
+    said = "نام محصول شما در عنوانش نیست"
+    assert row["plan"] == plan and any(said in issue["text"] for issue in row["issues"])
+    page = panel.get(reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk]))
+    (step,) = page.context["decisions"]
+    assert said in step["text"] and step["href"] == f"#link-{link.pk}"
+    # The operator's word settles it, until the offer changes again.
+    supplier_watch.verify_plan_link(link.pk, user=None)
+    suppliers.says("main", 7, 5, name="Canva Pro 1 month")
+    told.refresh_from_db()
+    assert told.acknowledged_at is not None and not waiting()
+    assert SupplierAlert.objects.count() == 1
+    suppliers.says("main", 7, 5, name="Netflix 1 month")
+    supplier_watch.remove_plan_link(link.pk)
+    assert not SupplierAlert.objects.filter(acknowledged_at=None).exists()
 
 
 def test_a_price_nobody_can_count_is_told_and_later_moves_are_too(
@@ -438,7 +722,11 @@ def test_a_sale_that_stands_still_is_not_said_to_have_stopped_again(
 
 @pytest.mark.parametrize("seed", range(3))
 def test_a_check_with_nothing_new_changes_nothing(
-    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], seed: int
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    seed: int,
 ) -> None:
     """The choice looks at the last one, so a mistake in it goes back and forth every minute.
     Whatever it chooses, nobody buys below the last cost without the operator's word."""
@@ -470,9 +758,7 @@ def test_a_check_with_nothing_new_changes_nothing(
         if plan.is_in_stock and pick.random() < 0.5:
             item = order(plan)
             if pick.random() < 0.5:
-                OrderItem.objects.filter(pk=item.pk).update(
-                    status=OrderItem.Status.DELIVERED, delivered_at=timezone.now()
-                )
+                _deliver(item, operator)
             _check()
         settled = _now(plan), _state(plan), SupplierAlert.objects.count()
         seen.add(settled[1])
@@ -658,13 +944,11 @@ def test_a_supplier_that_sends_its_stock_as_the_most_one_order_may_hold_is_follo
 
 
 def test_the_last_unit_is_not_sold_again_right_after_its_delivery(
-    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
 ) -> None:
     _link(plan, suppliers.says("main", 7, 1))
     item = order(plan)
-    OrderItem.objects.filter(pk=item.pk).update(
-        status=OrderItem.Status.DELIVERED, delivered_at=timezone.now()
-    )
+    _deliver(item, operator)
     _check()
     assert _now(plan) == (2_030_000, 0, "main"), "the supplier's list is older than the delivery"
     suppliers.fails("main")
@@ -677,16 +961,59 @@ def test_the_last_unit_is_not_sold_again_right_after_its_delivery(
     assert _now(plan) == (2_030_000, 4, "main"), "the next list has counted it"
 
 
+def test_a_unit_sent_as_a_replacement_is_not_sold_again(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 2))
+    item = order(plan)
+    _deliver(item, operator)
+    clock.shift(timedelta(minutes=15))
+    suppliers.says("main", 7, 1)
+    clock.shift(60)
+    _replace(item, operator)
+    _check()
+    assert _now(plan) == (2_030_000, 0, "main"), "the last one went to the first customer"
+    suppliers.says("main", 7, 3)
+    assert _now(plan) == (2_030_000, 3, "main"), "the next list has counted it"
+
+
+def test_a_unit_delivered_while_a_list_is_being_read_is_not_sold_again(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1))
+    item = order(plan)
+    answer = supplier_feed.fetch_upstream_products
+
+    def slowly(**asked: Any) -> UpstreamResponse:
+        listed = answer(**asked)
+        clock.shift(20)
+        _deliver(item, operator)
+        clock.shift(20)
+        return listed
+
+    clock.shift(timedelta(minutes=15))
+    monkeypatch.setattr(supplier_feed, "fetch_upstream_products", slowly)
+    suppliers.read("main")
+    assert _now(plan) == (2_030_000, 0, "main"), "the list was written while it was still there"
+
+
 def test_a_delivered_last_unit_does_not_send_the_plan_back_and_forth(
-    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
 ) -> None:
     """Each supplier's stock is weighed against its own list. Weighed against the list of the one
     in use, the empty supplier looked full again as soon as the plan had left it."""
 
     def deliver_the_last_one() -> None:
-        OrderItem.objects.filter(pk=order(plan).pk).update(
-            status=OrderItem.Status.DELIVERED, delivered_at=timezone.now()
-        )
+        _deliver(order(plan), operator)
         _check()
 
     def seen_in_four_minutes() -> set[tuple[int, int | None, str]]:
@@ -726,6 +1053,53 @@ def test_open_orders_use_up_the_suppliers_one_after_another(
     assert _now(plan) == (2_610_000, 1, "spare")
 
 
+def test_a_unit_delivered_between_two_lists_does_not_cover_a_second_order(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1), suppliers.says("spare", 8, 1))
+    first = order(plan)
+    _check()
+    order(plan)
+    clock.shift(timedelta(minutes=15))
+    suppliers.says("main", 7, 1)
+    clock.shift(5)
+    _deliver(first, operator)
+    clock.shift(20)
+    suppliers.says("spare", 8, 1)
+    assert _now(plan)[1] == 0, "the second order needs the only unit of the spare"
+
+
+def test_an_old_list_covers_only_what_was_not_delivered_since(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 10), suppliers.says("spare", 8, 5))
+    clock.shift(timedelta(minutes=15))
+    suppliers.fails("main")
+    for _ in range(8):
+        clock.shift(5)
+        _deliver(order(plan), operator)
+    for _ in range(2):
+        order(plan)
+    clock.shift(timedelta(minutes=15))
+    suppliers.says("spare", 8, 5)
+    # Two are left of the ten and both are ordered, so the next orders are for the spare's five.
+    seen = []
+    for _ in range(5):
+        seen.append(_now(plan)[1])
+        order(plan)
+        clock.shift(60)
+        _check()
+    assert (seen, _now(plan)[1]) == ([5, 4, 3, 2, 1], 0)
+
+
 def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
 ) -> None:
@@ -737,6 +1111,7 @@ def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     _expire(first)
     _expire(second)
     _check()
+    _check()
     assert _now(plan)[1] == 2, "two people who never paid closed the sale for good"
     # The same when the buyer orders again, which cancels the order that ran out by itself.
     again = order(plan)
@@ -747,6 +1122,7 @@ def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     order_services.place_order(
         user=again.order.user, lines=[OrderLine(plan=plan, quantity=1)], email="buyer@gmail.com"
     )
+    _check()
     assert _now(plan)[1] == 1
     # Where the stock is known, the check alone gives it back: never twice.
     suppliers.says("main", 7, 2)
@@ -755,6 +1131,143 @@ def test_an_expired_order_gives_its_unit_back_while_nobody_knows_the_stock(
     assert _now(plan)[1] == 0
     _check()
     assert _now(plan)[1] == 1
+
+
+def test_an_unpaid_order_that_ends_starts_no_sale_its_supplier_had_stopped(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+) -> None:
+    _link(plan, suppliers.says("main", 7, 3))
+    kept, dropped = order(plan), order(plan)
+    suppliers.says("main", 7, 0)
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.OUT_OF_STOCK, 0)
+    suppliers.says("main", 7, None)
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 0)
+    _expire(dropped)
+    _check()
+    assert _now(plan)[1] == 0, "nobody is known to have it"
+    # Where our own orders had taken the last ones, the one that is given up is there again.
+    suppliers.says("main", 7, 2)
+    order(plan)
+    suppliers.says("main", 7, None)
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 0)
+    _expire(kept)
+    _check()
+    assert _now(plan)[1] == 1
+
+
+@pytest.mark.parametrize("is_known", [True, False])
+def test_an_unpaid_order_holds_a_suppliers_unit_for_two_hours(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+    is_known: bool,
+) -> None:
+    Plan.objects.filter(pk=plan.pk).update(stock_quantity=9)
+    _link(plan, suppliers.says("main", 7, 3))
+    if not is_known:
+        suppliers.says("main", 7, None)
+        assert _state(plan) == supplier_watch.UNDECIDED
+    dropped, expired, paid = order(plan), order(plan), order(plan)
+    clock.shift(timedelta(hours=1, minutes=59))
+    _check()
+    assert _now(plan)[1] == 0
+    clock.shift(60)
+    _check()
+    assert _now(plan)[1] == 3, "they can be sold again"
+    assert plan.stock_quantity == 6, "the shop's own units wait the whole day"
+    # Whatever becomes of these orders, nothing is given back a second time.
+    order_services.cancel_unpaid_order(order_id=dropped.order_id, actor=dropped.order.user)
+    _expire(expired)
+    _check()
+    assert (_now(plan)[1], plan.stock_quantity) == (3, 8)
+    _pay(paid, operator)
+    assert _now(plan)[1] == 2, "taken at once, before another customer can order it"
+    _check()
+    assert (_now(plan)[1], plan.stock_quantity) == (2, 8)
+    order(plan)
+    _check()
+    assert (_now(plan)[1], plan.stock_quantity) == (1, 7)
+
+
+def test_a_payment_within_two_hours_takes_nothing_twice(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 3))
+    item = order(plan)
+    clock.shift(timedelta(hours=1))
+    _pay(item, operator)
+    assert _now(plan)[1] == 2
+    clock.shift(timedelta(hours=2))
+    _check()
+    assert _now(plan)[1] == 2, "a paid order holds its unit until it is delivered"
+
+
+def test_a_replacement_is_taken_from_the_last_number_nobody_can_renew(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
+) -> None:
+    _link(plan, suppliers.says("main", 7, 3))
+    suppliers.says("main", 7, None)
+    item = order(plan)
+    _deliver(item, operator)
+    _check()
+    assert _now(plan)[1] == 2
+    _replace(item, operator)
+    _check()
+    assert (_state(plan), _now(plan)[1]) == (supplier_watch.UNDECIDED, 1)
+
+
+def test_a_unit_nobody_could_supply_does_not_come_back_while_the_stock_is_unclear(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1))
+    item = order(plan)
+    _pay(item, operator)
+    suppliers.says("main", 7, None)
+    clock.shift(60)
+    _check()
+    assert _now(plan)[1] == 0
+    item.refresh_from_db()
+    order_services.cancel_paid_item(
+        order_id=item.order_id,
+        item_id=item.pk,
+        actor=operator,
+        expected_event_id=item.events.latest("pk").pk,
+        reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+        note="nobody has it",
+    )
+    clock.shift(60)
+    _check()
+    assert _now(plan)[1] == 0
+
+
+def test_a_sold_unit_stays_sold_after_the_details_of_its_delivery_are_deleted(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: time_machine.Coordinates,
+    settings: Any,
+) -> None:
+    _link(plan, suppliers.says("main", 7, 1))
+    clock.shift(60)
+    item = order(plan)
+    _deliver(item, operator)
+    settings.SUPPLIER_CONNECTIONS = {}
+    clock.shift(timedelta(days=400))
+    assert order_services.delete_expired_details()
+    assert not item.deliveries.exists()
+    _check()
+    assert _now(plan)[1] == 0
 
 
 def test_a_manual_offer_is_sold_without_a_limit(suppliers: Suppliers, plan: Plan) -> None:
@@ -871,6 +1384,22 @@ def test_the_operator_reorders_and_removes_suppliers_with_effect_at_once(
     assert plan.is_in_stock
 
 
+def test_removing_the_supplier_in_use_does_not_make_the_stock_endless(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+) -> None:
+    waiting = suppliers.says("spare", 8, 5, name="ChatGPT Plus 3 months")
+    main, spare = _link(plan, suppliers.says("main", 7, 2), waiting)
+    supplier_watch.remove_plan_link(main.pk)
+    assert (_now(plan), _state(plan)) == ((2_030_000, 2, ""), supplier_watch.UNDECIDED)
+    order(plan)
+    _check()
+    order(plan)
+    _check()
+    assert _now(plan)[1] == 0
+    supplier_watch.verify_plan_link(spare.pk, user=None)
+    assert _now(plan) == (2_320_000, 3, "spare")
+
+
 def test_removing_a_supplier_starts_no_stopped_sale_unseen(
     suppliers: Suppliers, plan: Plan, panel: Client
 ) -> None:
@@ -974,6 +1503,16 @@ def test_a_message_that_is_no_longer_so_is_not_sent_late(
     suppliers.says("main", 7, 5)
     supplier_watch.deliver_due_supplier_alerts(now=timezone.now() + timedelta(hours=1))
     assert len(sent) == 1 and "فروش دوباره شروع شد" in sent[0]
+    # Good news is written as already handled, and it can be out of date just the same.
+    suppliers.says("main", 7, 0)
+    is_down = True
+    suppliers.says("main", 7, 2)
+    supplier_watch.deliver_due_supplier_alerts()
+    is_down = False
+    suppliers.says("main", 7, 0)
+    for hours in (1, 2):
+        supplier_watch.deliver_due_supplier_alerts(now=timezone.now() + timedelta(hours=hours))
+    assert len(sent) == 2 and "فروش متوقف شد" in sent[1]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1073,6 +1612,44 @@ def test_other_currencies_get_their_rate_in_the_same_box(
     assert re.search(r'<details class="[^"]*supply-tools" open>', page.content.decode())
 
 
+def test_a_box_opened_before_another_save_does_not_bring_its_old_rate_back(
+    panel: Client, plan: Plan, suppliers: Suppliers
+) -> None:
+    """The box posts every rate it showed, also the ones nobody touched."""
+
+    def fields(box: str) -> dict[str, str]:
+        return dict(re.findall(r'name="(\w*rate\w*)"[^>]*?value="([^"]*)"', box))
+
+    _link(plan, suppliers.says("main", 7, 5), suppliers.says("rubles", 800, 5, currency="RUB"))
+    opened = fields(_save_rates(panel, usdt_rate="290000", rate_RUB="80")[1])
+    supplier_feed.save_shared_usdt_rate(350_000)
+
+    # A slip in one box: the page that comes back shows the newer rate in the other.
+    told, box = _save_rates(panel, **{**opened, "rate_RUB": "80 rub"})
+    assert told == [] and fields(box)["usdt_rate"] == "350,000"
+    # The same when the answer to that slip was lost and the rate moved before the box reopened.
+    pages = {"next": reverse("admin:catalog_product_supplier_watch")}
+    slip = {**opened, "usdt_rate_shown": "350,000", "usdt_rate": "350,000", "rate_RUB": "80 rub"}
+    panel.post(reverse("admin:catalog_product_supplier_rate"), {**pages, **slip})
+    supplier_feed.save_shared_usdt_rate(360_000, other_rates={"RUB": Decimal(80)})
+    body = panel.get(pages["next"]).content.decode()
+    box = body[body.index('<details class="supply-rate"') :]
+    assert fields(box)["usdt_rate"] == "360,000" and "80 rub" in box
+    supplier_feed.save_shared_usdt_rate(350_000, other_rates={"RUB": Decimal(80)})
+    told, _ = _save_rates(panel, **{**opened, "rate_RUB": "90"})
+    assert told == ["نرخ‌ها ذخیره شد."] and _now(plan)[0] == 2_450_000
+    assert supplier_feed.currency_rates() == {"RUB": Decimal(90)}
+
+    # A rate typed over one that changed meanwhile is asked about once, beside what it is now.
+    told, box = _save_rates(panel, **{**opened, "usdt_rate": "300000", "rate_RUB": "80"})
+    assert told == [] and "در همین فاصله عوض شده و الان این است: ۳۵۰,۰۰۰ تومان" in box
+    assert supplier_feed.get_shared_usdt_rate() == 350_000
+    assert fields(box)["usdt_rate"] == "300000" and fields(box)["rate_RUB"] == "90"
+    told, _ = _save_rates(panel, **fields(box))
+    assert supplier_feed.get_shared_usdt_rate() == 300_000
+    assert supplier_feed.currency_rates() == {"RUB": Decimal(90)}
+
+
 @pytest.mark.parametrize(
     ("typed", "read"),
     [
@@ -1083,6 +1660,9 @@ def test_other_currencies_get_their_rate_in_the_same_box(
         ("۲۶٬۳۰۰", "26300"),
         ("1,234,567.5", "1234567.5"),
         *[(slip, None) for slip in ("81,5", "۸۱,۵۰", "8,15", "12,34,56", "1,2345", "0", "-5")],
+        # No currency is worth that much: it is the rate of 81 written the other way round.
+        ("0.0123", None),
+        ("0.31", "0.31"),
     ],
 )
 def test_a_comma_in_a_currency_rate_parts_thousands_and_nothing_else(
@@ -1093,6 +1673,25 @@ def test_a_comma_in_a_currency_rate_parts_thousands_and_nothing_else(
             supplier_feed.parse_currency_rate(typed)
     else:
         assert supplier_feed.parse_currency_rate(typed) == Decimal(read)
+
+
+@pytest.mark.parametrize("is_rate_first", [True, False])
+def test_a_price_beyond_counting_is_no_price_and_breaks_nothing(
+    suppliers: Suppliers, plan: Plan, is_rate_first: bool
+) -> None:
+    _link(plan, suppliers.says("spare", 7, 5))
+    rate = {"RUB": Decimal("0.0099")}
+    if is_rate_first:
+        supplier_feed.save_shared_usdt_rate(RATE, other_rates=rate)
+    offer = suppliers.says("main", 9_999_999_999, 5, currency="RUB")
+    if not is_rate_first:
+        supplier_feed.save_shared_usdt_rate(RATE, other_rates=rate)
+        offer.refresh_from_db()
+    assert offer.usd_equivalent_price is None
+    assert suppliers.says("main", 100, 4, currency="RUB").usd_equivalent_price == Decimal(
+        "10101.0101"
+    )
+    assert _now(plan) == (2_030_000, 5, "spare")
 
 
 def test_the_rate_says_when_it_is_old(panel: Client) -> None:

@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.inputs import normalize_customer_input
 from apps.catalog.models import Plan
 from apps.core.formatting import format_jalali
 from apps.orders import services
@@ -72,6 +74,20 @@ def test_invalid_identifier_changes_neither_input_state_clock_nor_history(
     assert item.events.count() == 3
 
 
+@pytest.mark.parametrize(("asked_after", "promised"), [(4, "تا ۲ ساعت"), (6, None), (30, None)])
+def test_the_page_promises_hours_after_the_details_only_while_some_are_left(
+    client, buyer, plan, operator, asked_after, promised
+):
+    order, item = purchase(buyer, plan, operator, telegram=False, kind="email")
+    with time_machine.travel(MONDAY + timedelta(hours=asked_after), tick=False):
+        act(services.request_input, item, operator)
+        client.force_login(buyer)
+        page = client.get(f"/account/orders/{order.order_number}/").content.decode()
+    assert "به اطلاعات شما نیاز داریم" in page
+    line = re.search(r"پس از دریافت اطلاعات، (.*?) تحویل می‌دهیم", page)
+    assert (line[1] if line else None) == promised
+
+
 def test_username_policy_normalizes_a_customer_identifier(buyer, plan, operator):
     _, item = waiting(buyer, plan, operator)
     facts = {**item.product_snapshot, "input_type": "username"}
@@ -79,6 +95,21 @@ def test_username_policy_normalizes_a_customer_identifier(buyer, plan, operator)
     submit(item, buyer, " @corrected_name ")
     item.refresh_from_db()
     assert item.customer_input == "corrected_name"
+
+
+@pytest.mark.parametrize(
+    "kind, pasted, kept",
+    [
+        ("username", "\u200fsara-dev", "sara-dev"),
+        ("username", "sara-dev \u200e", "sara-dev"),
+        ("username", "\u2068@sara-dev\u2069", "sara-dev"),
+        ("username", "می\u200cرا", "می\u200cرا"),
+        ("email", "\u200esara@gmail.com\u200f", "sara@gmail.com"),
+    ],
+)
+def test_marks_nobody_can_see_are_dropped_from_a_pasted_identifier(kind, pasted, kept):
+    """Copied from a right-to-left chat, a name carries them; the refusal then looked false."""
+    assert normalize_customer_input(kind, pasted) == kept
 
 
 @pytest.mark.parametrize("policy", ["telegram", "none", "unreviewed", "missing"])
@@ -251,9 +282,31 @@ def test_a_refused_answer_is_said_in_a_notice_beside_its_own_field(client, buyer
     box = body.split('id="order-input"')[1].split("</form>")[0]
     assert response.status_code == 400
     assert 'data-notice="error"' in box and "خطا" in box
-    assert body.count('data-notice="error"') == 1
-    # What was typed may be a credential: it is never put back into the page.
-    assert "not-an-email" not in body
+    # Before the inert copy that in-place.js shows when a request gets no answer.
+    assert body.split('<template id="form-lost"')[0].count('data-notice="error"') == 1
+    # Put back in its own field, as at checkout, so the mistake can be seen and corrected.
+    assert body.count("not-an-email") == 1 and 'value="not-an-email"' in box
+    assert "no-store" in response["Cache-Control"]
+
+
+@pytest.mark.parametrize(
+    "kind, asked",
+    [("email", "ایمیل اکانت را وارد کنید."), ("username", "نام کاربری را وارد کنید.")],
+)
+def test_an_empty_answer_is_asked_for_not_called_malformed(
+    client, buyer, plan, operator, kind, asked
+):
+    order, item = waiting(buyer, plan, operator)
+    OrderItem.objects.filter(pk=item.pk).update(
+        product_snapshot={**item.product_snapshot, "input_type": kind}
+    )
+    client.force_login(buyer)
+    for value, empty in ((" ", True), ("wrong value!", False)):
+        response = client.post(
+            input_url(order, item), {"customer_input": value, "expected_event_id": event_id(item)}
+        )
+        assert response.status_code == 400
+        assert (asked in response.content.decode()) is empty
 
 
 @pytest.mark.parametrize("payload", [{}, {"expected_event_id": "bad"}, {"expected_event_id": "-1"}])
@@ -262,7 +315,9 @@ def test_malformed_posts_render_a_safe_error(client, buyer, plan, operator, payl
     client.force_login(buyer)
     response = client.post(input_url(order, item), {"customer_input": NEW, **payload})
     assert response.status_code == 400 and b'role="alert"' in response.content
-    assert NEW not in response.content.decode() and item.events.count() == 3
+    # The answer stays in its own field and nowhere else.
+    body = response.content.decode()
+    assert body.count(NEW) == 1 and f'value="{NEW}"' in body and item.events.count() == 3
 
 
 def test_customer_route_checks_login_post_csrf_and_exact_pair(client, buyer, plan, operator):

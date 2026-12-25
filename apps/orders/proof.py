@@ -21,7 +21,7 @@ from apps.core import ratelimit, sms, telegram
 from apps.core import telegram_emoji as emoji
 from apps.core.email import send_templated_email
 from apps.core.formatting import to_persian_digits
-from apps.orders.models import Order, OrderEmailRecovery
+from apps.orders.models import Order, OrderEmailRecovery, OrderItem
 
 logger = logging.getLogger(__name__)
 TTL = 600
@@ -32,7 +32,11 @@ NO_PHONE = "برای این سفارش نمی‌توانیم کد پیامک ک�
 CHANGED = "ایمیل یا شماره‌ی این سفارش همین حالا تغییر کرد. کد جدیدی بگیرید."
 LIMITED = "درخواست کد موقتاً محدود شده است. کمی بعد دوباره امتحان کنید."
 LAPSED = "مهلت دیدن اطلاعات تحویل تمام شد. برای دیدن دوباره، کد جدیدی بگیرید."
-DELIVERY_LIMITED = "همین الان برای این سفارش کد گرفتید. همان کد را وارد کنید."
+DELIVERY_LIMITED = (
+    "همین الان برای این سفارش کد گرفتید. همان کد را وارد کنید یا یک دقیقه دیگر کد جدید بگیرید."
+)
+USED_UP = "کد بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
+USED_UP_WAIT = "کد قبلی بعد از ۵ بار اشتباه باطل شد. تا یک دقیقه صبر کنید و کد جدید بگیرید."
 # Each delivery-code limit in its own words: the rule and its window, which is also when
 # to try again. Several can be spent at once, so the longer wait is named first and, of
 # two equal waits, this order's own.
@@ -138,8 +142,9 @@ def _budget(
 
 def request_code(
     *, order_id: int, actor: User, session_key: str, ip: str, channel: str = "email"
-) -> None:
-    """Send a code to the order's email or, with channel "sms", to the account's number."""
+) -> bool:
+    """Send a code to the order's email or, with channel "sms", to the account's number.
+    False when SMS.ir gave no clear answer, so the message may take a while."""
     if channel not in ("email", "sms"):
         raise ValidationError(UNSENT)
     blocked_phone = ""
@@ -156,25 +161,36 @@ def request_code(
             if channel == "sms":
                 blocked_phone = to
                 _sms_budget(to, email=email)
-            _budget(order, actor, "delivery-code", ip, DELIVERY_LIMITS)
+            said = DELIVERY_LIMITS
+            if otp.used_up(subject):
+                said = said | {"order:60": USED_UP_WAIT}
+            _budget(order, actor, "delivery-code", ip, said)
+            # The page offers the code beside a delivery; a posted form can ask for any order.
+            if not order.items.filter(
+                status__in=(OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED)
+            ).exists():
+                raise ValidationError("برای این سفارش هنوز چیزی تحویل نشده است.")
     except _ShopSmsBudgetFull:
         from apps.core import sms_log
 
         sms_log.record_blocked(blocked_phone, kind="delivery_code")
         raise
-    code = otp._new_code()
+    code, answered = otp._new_code(), True
     if channel == "sms":
         try:
             sms.send_code(to, code, kind="delivery_code")
         except sms.SmsNotSent as error:
             # SMS.ir's statuses only: its replies can repeat the number and the code.
             logger.error(
-                "delivery code SMS not sent: HTTP %s, SMS.ir status %s",
+                "delivery code SMS %s: HTTP %s, SMS.ir status %s",
+                "uncertain" if error.uncertain else "not sent",
                 error.status or "none",
                 "none" if error.provider_status is None else error.provider_status,
             )
-            raise ValidationError(SMS_UNSENT) from None
-        account_services.record_sms_sent(to)
+            if not error.uncertain:
+                raise ValidationError(SMS_UNSENT) from None
+            answered = False
+        account_services.record_sms_sent(to, answered=answered)
     else:
         try:
             sent = send_templated_email(
@@ -197,6 +213,7 @@ def request_code(
             # The code went out but is not stored, so it would not work: ask for a new one.
             raise ValidationError(CHANGED)
         otp._store(subject, code)
+    return answered
 
 
 def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> bool:
@@ -204,6 +221,8 @@ def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> 
         order, _ = locked_order(order_id, actor)
         subject = _subject(order, session_key)
         if otp.consume(subject, code) is None:
+            if otp.used_up(subject):
+                raise ValidationError(USED_UP)
             return False
         cache.set(f"{subject}:proof", int(time.time()) + TTL, timeout=TTL)
         return is_confirmed(order=order, session_key=session_key)
@@ -211,7 +230,8 @@ def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> 
 
 def is_confirmed(*, order: Order, session_key: str) -> bool:
     try:
-        return int(cache.get(f"{_subject(order, session_key)}:proof", 0)) > time.time()
+        ends = int(cache.get(f"{_subject(order, session_key)}:proof", 0))
+        return 0 < ends - time.time() <= TTL
     except ValidationError:
         return False
 

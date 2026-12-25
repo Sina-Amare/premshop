@@ -17,18 +17,29 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from apps.accounts.models import User
 from apps.core import email_log, ratelimit, sms
 from apps.core.fields import EncryptedTextField
-from apps.core.formatting import to_persian_digits
+from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.tests.test_sms import smsir as smsir
 from apps.orders import models, services
-from apps.orders.tests.test_delivery import LINE, NOTE, VALUE, deliver, queued, staff_with
+from apps.orders.tests.test_delivery import (
+    BANK_REF,
+    LINE,
+    NOTE,
+    VALUE,
+    deliver,
+    queued,
+    staff_with,
+)
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection, wait_for_lock
 from apps.orders.tests.test_paid_cancellation import cancel
-from apps.orders.tests.test_replacement import claim, replace
+from apps.orders.tests.test_replacement import claim, reject, replace
 from apps.payments.models import Refund
+from apps.payments.services import record_manual_payment
 from apps.payments.tests.test_refund_execution import execute
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -154,6 +165,18 @@ def test_proof_is_bound_to_owner_order_and_session(buyer, plan, operator):
         reveal(order, item, buyer)
 
 
+def test_no_code_goes_out_before_anything_is_delivered(buyer, plan, operator, mailoutbox):
+    order, item = queued(buyer, plan, operator)
+    mailoutbox.clear()
+    with pytest.raises(ValidationError):
+        request_code(order, buyer)
+    assert not mailoutbox
+
+    cache.clear()
+    deliver(item, operator)
+    assert request_code(order, buyer)
+
+
 def test_blank_frozen_email_does_not_use_a_later_contact(buyer, plan, operator, mailoutbox):
     order, item = delivered(buyer, plan, operator)
     models.Order.objects.filter(pk=order.pk).update(placement_email="")
@@ -172,9 +195,11 @@ def test_codes_and_proofs_expire_and_five_wrong_guesses_spend_a_code(buyer, plan
     now = timezone.now()
     with time_machine.travel(now, tick=False):
         code = request_code(order, buyer)
-        for _ in range(5):
+        for _ in range(4):
             assert not confirm(order, buyer, "not-a-code")
-        assert not confirm(order, buyer, code)
+        for typed in ("not-a-code", code):
+            with pytest.raises(ValidationError, match="باطل شد"):
+                confirm(order, buyer, typed)
     with time_machine.travel(now + timedelta(seconds=61), tick=False):
         code = request_code(order, buyer)
     with time_machine.travel(now + timedelta(seconds=662), tick=False):
@@ -266,6 +291,30 @@ def test_a_limited_delivery_code_can_only_be_reused_in_the_same_browser_session(
     assert confirm(order, buyer, code)
 
 
+def test_five_wrong_delivery_codes_say_that_the_code_is_gone(buyer, plan, operator):
+    order, item = delivered(buyer, plan, operator)
+    code_url, confirm_url, _ = urls(order, item)
+    client = Client()
+    client.force_login(buyer)
+
+    def typed(code):
+        return client.post(confirm_url, {"code": code}, HTTP_ACCEPT="application/json").json()
+
+    client.post(code_url)
+    code = re.search(r"(?<!\d)\d{6}(?!\d)", mail.outbox[-1].body).group()
+    wrong = "000000" if code != "000000" else "111111"
+    assert all("کد اشتباه است" in typed(wrong)["error"] for _ in range(4))
+    gone = "کد بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
+    assert typed(wrong)["error"] == gone
+    assert typed(code)["error"] == gone, "the right code was called wrong"
+
+    again = client.post(code_url).content.decode()
+    assert "همان کد را وارد کنید" not in again, "sent back to a code that no longer works"
+    assert "کد قبلی بعد از ۵ بار اشتباه باطل شد. تا یک دقیقه صبر کنید و کد جدید بگیرید." in again
+    with time_machine.travel(timezone.now() + timedelta(seconds=61), tick=False):
+        assert client.post(code_url).status_code == 302
+
+
 def refusal(order, actor) -> str:
     # The message itself: str() of a ValidationError escapes the zero-width non-joiner.
     with pytest.raises(ValidationError) as refused:
@@ -292,7 +341,7 @@ def test_request_budgets_cover_account_order_and_ip(buyer, plan, operator):
     cache.clear()
     for number in range(10):
         account = User.objects.create_user(f"buyer{number}@example.test")
-        purchase = services.place_order(user=account, lines=[services.OrderLine(plan, 1)])
+        purchase, _ = delivered(account, plan, operator)
         request_code(purchase, account)
     assert "از این شبکه" in refusal(order, buyer)
 
@@ -354,10 +403,35 @@ def test_order_gets_mask_without_loading_encrypted_fields_and_post_requires_proo
     assert response.status_code == 200 and VALUE in response.content.decode()
     assert response.headers["Content-Encoding"] == "identity"
     assert "no-store" in response.headers["Cache-Control"]
-    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["Referrer-Policy"] == "same-origin"
     assert (
         VALUE not in client.get(reverse("order-detail", args=[order.order_number])).content.decode()
     )
+
+
+def test_the_buyer_reads_until_when_the_details_are_kept(buyer, plan, operator):
+    plan.product.warranty = "none"
+    plan.product.save()
+    order, item = delivered(buyer, plan, operator)
+    client = Client()
+    client.force_login(buyer)
+    page = reverse("order-detail", args=[order.order_number])
+    request_url, confirm_url, reveal_url = urls(order, item)
+    last = timezone.localdate() + timedelta(days=29)
+    said = f"تا پایان {format_jalali(last)} می‌توانید این اطلاعات را اینجا ببینید"
+    assert said in client.get(page).content.decode()
+    client.post(request_url)
+    client.post(confirm_url, {"code": code_from_mail()})
+    assert said in client.post(reveal_url).content.decode()
+    # The page keeps its word: still there that night, gone the next.
+    assert services.delete_expired_details(today=last) == 0
+    # An open request holds the details for as long as it takes, so no day is promised.
+    claim(item, operator)
+    for body in (client.get(page), client.post(reveal_url)):
+        assert "می‌توانید این اطلاعات را اینجا ببینید" not in body.content.decode()
+    reject(item, operator)
+    assert services.delete_expired_details(today=last + timedelta(days=1)) == 1
+    assert said not in client.get(page).content.decode()
 
 
 def test_the_reveal_page_trail_reaches_back_to_the_order_it_belongs_to(buyer, plan, operator):
@@ -453,7 +527,7 @@ def test_recovery_challenge_authorizes_one_order_address_then_requires_its_email
     with time_machine.travel(timezone.now() + timedelta(seconds=61), tick=False):
         verified(order, buyer)
         assert mailoutbox[-1].to == ["recovered@gmail.com"]
-    assert reveal(order, item, buyer).lines == (LINE,)
+        assert reveal(order, item, buyer).lines == (LINE,)
     assert "delivery_code" in email_log.PROTECTED
 
 
@@ -620,7 +694,15 @@ def test_source_migration_backfills_existing_rows_and_reverses(buyer, plan, oper
 
 
 def test_reveal_for_a_purchase_still_in_the_queue_does_not_call_it_cancelled(buyer, plan, operator):
-    order, item = queued(buyer, plan, operator)
+    plan.telegram_required, plan.input_type, plan.max_quantity = False, "none", 2
+    plan.save()
+    order = services.place_order(user=buyer, lines=[services.OrderLine(plan, 2)])
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref=BANK_REF
+    )
+    first, item = order.items.order_by("pk")
+    deliver(first, operator)
+    models.CredentialAccessLog.objects.all().delete()
     client = Client()
     client.force_login(buyer)
     verified(order, buyer, client.session.session_key)
@@ -767,6 +849,44 @@ def test_a_refused_sms_keeps_no_code_and_logs_why_without_the_number(
     assert not confirm(order, buyer, "000000")
     assert "delivery code SMS not sent: HTTP 503, SMS.ir status 7" in caplog.text
     assert "09123456789" not in caplog.text
+
+
+def test_a_delivery_sms_with_no_clear_answer_keeps_its_code_and_may_be_late(
+    buyer, plan, operator, smsir, caplog
+):
+    order, item = delivered(buyer, plan, operator)
+    give_phone(order, buyer)
+    code_url, confirm_url, _ = urls(order, item)
+    client = Client()
+    client.force_login(buyer)
+    smsir.error = TimeoutError()
+
+    response = client.post(code_url, {"channel": "sms"})
+
+    assert response.status_code == 302, "the buyer was told that nothing was sent"
+    card = client.get(response.url).content.decode().partition('id="order-delivery"')[2]
+    assert "ممکن است پیامک کد" in card and "پیامک کردیم" not in card
+    assert ratelimit.remaining(ratelimit.SMS_DAILY_BUDGET, "shop") == 299
+    assert "09123456789" not in caplog.text
+    code = re.search(r"\d{6}", smsir.calls[-1][2]["messageText"]).group()
+    confirmed = client.post(confirm_url, {"code": code}, HTTP_ACCEPT="application/json")
+    assert confirmed.json()["ok"] is True
+
+
+def test_a_delivered_order_opens_without_the_cache_but_keeps_its_content_shut(
+    buyer, plan, operator
+):
+    order, item = delivered(buyer, plan, operator)
+    code_url, _, reveal_url = urls(order, item)
+    client = Client()
+    client.force_login(buyer)
+    with patch("apps.orders.proof.cache.get", side_effect=RedisConnectionError("refused")):
+        page = client.get(reverse("order-detail", args=[order.order_number]))
+        revealed = client.post(reveal_url)
+
+    assert page.status_code == 200
+    assert code_url in page.content.decode() and VALUE not in page.content.decode()
+    assert revealed.status_code == 503 and VALUE not in revealed.content.decode()
 
 
 @pytest.mark.parametrize("channel", ["email", "sms"])
@@ -929,3 +1049,30 @@ def test_the_phone_migration_backfills_from_the_account_and_reverses(buyer, plan
         assert models.Order.objects.get(pk=order.pk).placement_phone == "09123456789"
     finally:
         MigrationExecutor(connection).migrate(newest)
+
+
+def test_a_code_taken_to_another_browser_says_to_get_a_new_one_there(
+    buyer, plan, operator, mailoutbox
+):
+    """The code works only in the browser that asked for it (ADR-0031), and the email's button
+    opens whichever browser the phone prefers."""
+    order, item = delivered(buyer, plan, operator)
+    asked, other = Client(), Client()
+    asked.force_login(buyer)
+    other.force_login(buyer)
+    code, check, _ = urls(order, item)
+    asked.post(code)
+    mail = mailoutbox[-1]
+    for body in (mail.body, mail.alternatives[0][0]):
+        assert "مرورگر دیگری" in body and "کد جدید بگیرید" in body
+
+    json = {"accept": "application/json"}
+    refused = other.post(check, {"code": code_from_mail()}, headers=json)
+    assert refused.status_code == 400
+    assert "مرورگر دیگری" in refused.json()["error"]
+    assert "کد جدید بگیرید" in refused.json()["error"]
+    # Within the first minute the answer must not send them back to the code that failed here.
+    again = other.post(code)
+    assert again.status_code == 400 and "یک دقیقه دیگر کد جدید بگیرید" in again.content.decode()
+    accepted = asked.post(check, {"code": code_from_mail()}, headers=json)
+    assert accepted.status_code == 200

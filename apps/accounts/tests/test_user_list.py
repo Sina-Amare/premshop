@@ -74,6 +74,22 @@ def test_orders_are_not_shown_to_staff_who_may_not_see_them(client, customer, or
     assert reverse("admin:orders_order_change", args=[order.pk]) not in page.text
 
 
+def test_a_refused_delete_names_the_orders_only_to_who_may_see_them(client, customer, order):
+    helper = staff(client, "view_user", "delete_user")
+    one = reverse("admin:accounts_user_delete", args=[customer.pk])
+    several = {"action": "delete_selected", "_selected_action": [customer.pk]}
+
+    def pages():
+        return [client.get(one).text, client.post(reverse(LIST), several).text]
+
+    for page in pages():
+        assert "حذف نمی‌شود" in page or "حذف نشد" in page
+        assert str(order) not in page and f"/orders/order/{order.pk}/" not in page
+    helper.user_permissions.add(Permission.objects.get(codename="view_order"))
+    for page in pages():
+        assert str(order) in page
+
+
 def test_the_orders_of_an_address_that_ends_anothers_are_only_its_own(client, customer, plan):
     """The link searches by address: ali@example.test brought the orders of vali@ as well."""
     staff(client, "view_user", "change_user", "view_order")

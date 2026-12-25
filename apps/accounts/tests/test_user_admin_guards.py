@@ -3,21 +3,30 @@ no staff account, no panel switch, no account of their own."""
 
 from __future__ import annotations
 
+from html import unescape
+
 import pytest
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.catalog.models import Product
+from apps.core import ratelimit
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.orders.models import Order
 
 pytestmark = pytest.mark.django_db
 
+PASSWORD = "x-Long-enough-1"  # noqa: S105 — a made-up one
+OWN = {"own_password": PASSWORD}
+
 
 @pytest.fixture
 def helper(client):
-    staff = User.objects.create_user(phone="09120000011", is_staff=True)
+    staff = User.objects.create_user(phone="09120000011", password=PASSWORD, is_staff=True)
     staff.user_permissions.set(
         Permission.objects.filter(codename__in=["view_user", "change_user", "delete_user"])
     )
@@ -36,11 +45,82 @@ def delete_url(user: User) -> str:
 def test_a_helper_still_moves_a_customer_to_a_new_number(client, helper):
     customer = User.objects.create_user(phone="09121112233")
 
-    response = client.post(change_url(customer), {"phone": "09124445566", "is_active": "on"})
+    response = client.post(change_url(customer), {"phone": "09124445566", "is_active": "on", **OWN})
 
     assert response.status_code == 302
     customer.refresh_from_db()
     assert customer.phone == "09124445566"
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [("", "رمز عبور خودتان را وارد کنید."), ("not-it", "رمز عبور درست نیست.")],
+)
+def test_an_open_session_alone_changes_no_account(client, helper, typed, said):
+    """Whoever sits at a panel left open could move a customer's account to their own number."""
+    customer = User.objects.create_user(phone="09121112233")
+    data = {"phone": "09124445566", "is_active": "on", "own_password": typed}
+
+    refused = client.post(change_url(customer), data)
+
+    form = refused.context["adminform"].form
+    assert form.errors == {"own_password": [said]}
+    assert 'value="09124445566"' in refused.text, "what was typed is kept"
+    customer.refresh_from_db()
+    assert customer.phone == "09121112233"
+    # Saved as it stands, the page asks for nothing.
+    same = {"phone": "09121112233", "is_active": "on"}
+    assert client.post(change_url(customer), same).status_code == 302
+
+
+def test_guesses_of_the_own_password_are_limited_and_a_right_one_leaves_no_trace(client, helper):
+    customer = User.objects.create_user(phone="09121112233")
+    data = {"phone": "09124445566", "is_active": "on", "own_password": PASSWORD}
+    assert client.post(change_url(customer), data).status_code == 302
+    assert "رمز" not in str(LogEntry.objects.get().get_change_message())
+
+    back = {"phone": "09121112233", "is_active": "on"}
+    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
+        client.post(change_url(customer), {**back, "own_password": "not-it"})
+    refused = client.post(change_url(customer), {**back, **OWN})
+
+    assert refused.context["adminform"].form.errors == {
+        "own_password": ["رمز عبور را ۱۰ بار اشتباه زدید. ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."]
+    }
+
+
+def test_saving_many_accounts_does_not_spend_the_networks_sign_in_tries(client, helper):
+    customer = User.objects.create_user(phone="09124445566")
+    # As if other people behind the same address had typed wrong passwords.
+    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_IP.times - 1):
+        ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, "127.0.0.1")
+    for number in ("09124445567", "09124445568"):
+        data = {"phone": number, "is_active": "on", **OWN}
+        assert client.post(change_url(customer), data).status_code == 302
+    assert ratelimit.remaining(ratelimit.LOGIN_ATTEMPTS_PER_IP, "127.0.0.1") == 1
+
+
+def test_the_history_keeps_the_old_and_the_new_number(client, helper):
+    """«شماره‌ی موبایل» alone did not say which number to give back after a slip."""
+    customer = User.objects.create_user(phone="09121112233")
+
+    client.post(change_url(customer), {"phone": "09124445566", "is_active": "", **OWN})
+    client.post(change_url(customer), {"phone": "", "is_active": "", **OWN})
+
+    page = client.get(reverse("admin:accounts_user_history", args=[customer.pk])).text
+    assert "شماره‌ی موبایل از ۰۹۱۲۱۱۱۲۲۳۳ به ۰۹۱۲۴۴۴۵۵۶۶ و فعال" in unescape(page)
+    assert "شماره‌ی موبایل از ۰۹۱۲۴۴۴۵۵۶۶ به خالی" in unescape(page)
+
+
+def test_an_account_that_enters_the_panel_keeps_a_number(client):
+    """The panel is entered with the number, so without one its owner is shut out for good."""
+    owner = User.objects.create_superuser("owner@example.test", "pw", phone="09125556677")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    data = {"phone": "", "email": owner.email, "is_active": "on", "is_staff": "on"}
+    response = client.post(change_url(owner), data)
+    assert "phone" in response.context["adminform"].form.errors
+    owner.refresh_from_db()
+    assert owner.phone == "09125556677"
 
 
 def test_the_number_says_who_is_signed_out_when_it_changes(client):
@@ -60,7 +140,9 @@ def test_a_helper_cannot_open_the_panel_to_a_customer(client, helper):
     customer = User.objects.create_user(phone="09121112233")
 
     page = client.get(change_url(customer)).content.decode()
-    client.post(change_url(customer), {"phone": "09121112233", "is_active": "on", "is_staff": "on"})
+    client.post(
+        change_url(customer), {"phone": "09121112233", "is_active": "on", "is_staff": "on", **OWN}
+    )
 
     assert 'name="is_staff"' not in page
     customer.refresh_from_db()
@@ -72,7 +154,7 @@ def test_a_helper_turns_off_a_customer_as_the_delete_page_advises(client, helper
     customer = User.objects.create_user(phone="09121112233")
 
     page = client.get(change_url(customer)).content.decode()
-    client.post(change_url(customer), {"phone": "09121112233"})
+    client.post(change_url(customer), {"phone": "09121112233", **OWN})
 
     assert 'name="is_active"' in page
     customer.refresh_from_db()
@@ -131,6 +213,33 @@ def test_a_refused_bulk_delete_names_only_the_accounts_that_stay(admin_client):
     assert change_url(buyer) in listed and str(order) in listed
     assert change_url(stranger) not in listed
     assert "تیک این‌ها را بردارید و برای بقیه دوباره حذف را بزنید." in page.content.decode()
+
+
+def test_an_account_that_wrote_history_stays_with_it(client, helper, admin_client):
+    """The history of a price is this account's lines: they went with it, so nobody could say
+    any more who changed what."""
+    left = User.objects.create_user(phone="09121112250")
+    product = ContentType.objects.get_for_model(Product)
+    LogEntry.objects.create(
+        user=left, content_type=product, object_id="1", object_repr="Spotify", action_flag=CHANGE
+    )
+    stranger = User.objects.create_user(phone="09121112251")
+    several = {
+        "action": "delete_selected",
+        "_selected_action": [left.pk, stranger.pk],
+        "post": "yes",
+    }
+
+    for session in (client, admin_client):
+        one = session.post(delete_url(left), {"post": "yes"})
+        both = session.post(reverse("admin:accounts_user_changelist"), several)
+        assert (one.status_code, both.status_code) == (200, 200)
+        assert "تاریخچه‌ی فروشگاه" in one.text and "تاریخچه‌ی فروشگاه" in both.text
+        assert "Spotify" not in one.text
+        assert change_url(left) in both.text and change_url(stranger) not in both.text
+    assert LogEntry.objects.filter(user=left).count() == 1
+    # Positive control: an account that did nothing goes.
+    assert client.post(delete_url(stranger), {"post": "yes"}).status_code == 302
 
 
 def test_nobody_deletes_or_deactivates_their_own_account(client, helper, admin_user):

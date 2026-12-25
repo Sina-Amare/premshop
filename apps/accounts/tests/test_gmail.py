@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from apps.accounts import otp
+from apps.accounts.forms import CodeForm
 from apps.accounts.models import User
 
 
@@ -41,6 +42,12 @@ def test_gm_rejects_blank_when_address_is_required():
 
 def test_an_address_typed_in_persian_digits_reads_as_its_ascii_spelling():
     assert otp.normalize_gmail(" Verify۱۲۳@Gmail.com ") == "verify123@gmail.com"
+
+
+def test_marks_nobody_can_see_are_dropped_from_a_pasted_address_and_code():
+    assert otp.normalize_gmail("\u200fverify@gmail.com \u200e") == "verify@gmail.com"
+    form = CodeForm({"code": "\u2068۱۲۳۴۵۶\u2069"})
+    assert form.is_valid() and form.cleaned_data["code"] == "123456"
 
 
 @pytest.mark.django_db

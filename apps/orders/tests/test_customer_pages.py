@@ -2,6 +2,7 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.core.cache import cache
@@ -11,6 +12,8 @@ from django.utils import timezone
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from apps.accounts.models import User
+from apps.accounts.urls import urlpatterns as account_urls
+from apps.cart.urls import urlpatterns as cart_urls
 from apps.catalog.models import Category, Plan, Product
 from apps.core import support
 from apps.core.formatting import format_toman, to_persian_digits
@@ -18,6 +21,7 @@ from apps.orders import services
 from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.services import OrderLine
 from apps.orders.tests.test_order_detail import second_plan
+from apps.orders.urls import urlpatterns as order_urls
 
 pytestmark = pytest.mark.django_db
 
@@ -557,3 +561,34 @@ def test_the_order_page_promises_news_only_when_news_can_reach_the_customer(
     assert ("پس از تحویل خبر می‌دهیم." in page) is promised
     assert ("ایمیلتان را ثبت کنید" in page) is not promised
     assert ("یا تلگرام را وصل کنید" in page) is (bot_enabled and not promised)
+
+
+def test_a_form_sent_after_the_sign_in_ended_leads_back_to_its_page(client, buyer, plan):
+    """These addresses answer no GET, so signing in and going to one of them gave a blank page."""
+    order = purchase(buyer, plan)
+    values = {"order_number": order.order_number, "item_id": order.items.get().pk}
+    page = reverse("order-detail", args=[order.order_number]) + "?from=list"
+    sent = []
+    for route in (*order_urls, *cart_urls, *account_urls):
+        kwargs = {name: values[name] for name in route.pattern.converters if name in values}
+        if len(kwargs) < len(route.pattern.converters):
+            continue  # The tracking page asks for no sign-in.
+        visitor = Client(headers={"referer": f"http://testserver{page}"})
+        response = visitor.post(reverse(route.name, kwargs=kwargs))
+        location = urlsplit(response.headers.get("Location", ""))
+        if location.path != "/login/" or not location.query:
+            continue  # Open to a visitor, or signing out.
+        assert parse_qs(location.query) == {"next": [page]}, route.name
+        assert (
+            "درخواستتان ثبت نشد." in visitor.get(response["Location"], follow=True).content.decode()
+        )
+        sent.append(route.name)
+    assert {"order-support-replace", "order-claim", "cart-renew", "account-telegram"} <= set(sent)
+    client.force_login(buyer)
+    assert client.get(page).status_code == 200
+
+
+@pytest.mark.parametrize("referer", ["", "https://elsewhere.test/account/", "//elsewhere.test/x"])
+def test_a_form_from_nowhere_known_asks_for_a_sign_in_and_nothing_more(client, referer):
+    response = client.post(reverse("cart-renew", args=[1]), headers={"referer": referer})
+    assert response["Location"] == "/login/"

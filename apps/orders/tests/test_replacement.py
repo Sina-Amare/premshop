@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
+import time_machine
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.urls import reverse
@@ -351,6 +352,9 @@ def test_a_full_period_warranty_needs_an_end_date_to_deliver_or_replace(buyer, p
         (at_tehran(2026, 12, 1, 12, 0), 3, at_tehran(2026, 12, 1, 15, 0)),
         (at_tehran(2026, 12, 1, 20, 0), 3, at_tehran(2026, 12, 2, 10, 0)),
         (at_tehran(2026, 12, 1, 12, 0), 72, at_tehran(2026, 12, 4, 12, 0)),
+        # Late already: the new promise counts from now, however long ago the old one was.
+        (at_tehran(2026, 11, 30, 17, 0), 3, at_tehran(2026, 12, 1, 14, 0)),
+        (at_tehran(2026, 11, 20, 17, 0), 24, at_tehran(2026, 12, 2, 11, 0)),
     ],
 )
 def test_a_supply_delay_moves_the_deadline_later_with_an_annotation(
@@ -359,7 +363,8 @@ def test_a_supply_delay_moves_the_deadline_later_with_an_annotation(
     _, item = queued(buyer, plan, operator)
     models.OrderItem.objects.filter(pk=item.pk).update(due_at=due)
     before = item.events.count()
-    delay(item, operator, hours=hours)
+    with time_machine.travel(at_tehran(2026, 12, 1, 11, 0), tick=False):
+        delay(item, operator, hours=hours)
     item.refresh_from_db()
     event = item.events.latest("pk")
     assert item.status == "QUEUED" and item.due_at == moved
@@ -484,6 +489,16 @@ def test_operator_records_a_supply_delay_through_the_panel(client, buyer, plan, 
     assert item.due_at > due and item.events.latest("pk").note.startswith(DELAY)
 
 
+def test_the_delay_box_says_from_when_its_hours_count(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    running = client.get(delivery_url(item)).content.decode()
+    assert "چند ساعت دیرتر (۱ تا ۷۲)" in running and "چند ساعت از حالا (۱ تا ۷۲)" not in running
+    models.OrderItem.objects.filter(pk=item.pk).update(due_at=timezone.now() - timedelta(hours=1))
+    late = client.get(delivery_url(item)).content.decode()
+    assert "چند ساعت از حالا (۱ تا ۷۲)" in late and "چند ساعت دیرتر (۱ تا ۷۲)" not in late
+
+
 @pytest.mark.parametrize(
     ("action", "data"),
     [
@@ -514,7 +529,9 @@ def test_item_actions_need_post_and_change_permission(client, buyer, plan, opera
     data = {"expected_event_id": event_id(item), "note": CLAIM}
     assert client.post(item_action_url(item, "claim"), data).status_code == 403
     client.force_login(operator)
-    assert client.get(item_action_url(item, "claim")).status_code == 405
+    # Where a sign-in leads back to after a refused form.
+    page = client.get(item_action_url(item, "claim"))
+    assert page.status_code == 302 and f"/order/{item.order_id}/" in page.url
     item.refresh_from_db()
     assert item.status == "DELIVERED"
 

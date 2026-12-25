@@ -7,22 +7,26 @@ number changes here, through support, because it is the account's way in.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar, cast
 from urllib.parse import urlencode
 
+from django import forms
 from django.contrib import admin
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
+from django.utils import translation
 from django.utils.html import format_html
 from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
 from unfold.forms import AuthenticationForm
+from unfold.widgets import INPUT_CLASSES
 
-from apps.accounts import services
+from apps.accounts import services, telegram
 from apps.accounts.models import User
 from apps.accounts.validators import normalize_mobile_phone, phone_search_term
 from apps.catalog.admin_form import CalmFormMixin
@@ -74,7 +78,7 @@ class PanelLoginForm(AuthenticationForm):
             try:
                 self.user_cache = services.authenticate_password(self.request, username, password)
             except services.RateLimited as error:
-                raise ValidationError(error.message, code="rate_limited") from None
+                raise ValidationError(_(error.message), code="rate_limited") from None
             if self.user_cache is None:
                 raise self.get_invalid_login_error()
             # The password backend, never the code's: the panel lets this session in.
@@ -90,7 +94,34 @@ class PanelLoginForm(AuthenticationForm):
 admin.site.login_form = PanelLoginForm
 
 
+class OwnPassword(forms.CharField):
+    """Asked before a change that a session left open must not make. Never part of the change, so
+    the page's history does not name it."""
+
+    def has_changed(self, initial: Any, data: Any) -> bool:
+        return False
+
+
 class UserForm(KeepsNewerValues):
+    """The number is the way into an account and the switches the way into the shop and the panel,
+    so each change asks for the password of the person making it (UserAdmin.get_form)."""
+
+    request: ClassVar[HttpRequest]
+
+    own_password = OwnPassword(
+        label=_("رمز عبور خودتان"),
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "current-password",
+                "dir": "ltr",
+                "class": " ".join(INPUT_CLASSES),
+            }
+        ),
+        help_text=_("برای ذخیره‌ی تغییرها، رمزی را بنویسید که با آن وارد پنل می‌شوید."),
+    )
+
     class Meta:
         help_texts = {
             # What a change of the number does concerns who may change it (__init__).
@@ -114,9 +145,9 @@ class UserForm(KeepsNewerValues):
                 )
                 if self.instance.has_usable_password()
                 else _(
-                    "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود و "
-                    "باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، دیگر نمی‌تواند "
-                    "وارد شود."
+                    "اگر شماره را عوض کنید، مشتری از همه‌ی دستگاه‌هایش خارج می‌شود، اتصال "
+                    "تلگرامش قطع می‌شود و باید با شماره‌ی جدید وارد شود. اگر پاکش کنید، "
+                    "دیگر نمی‌تواند وارد شود."
                 )
             )
         if "is_staff" in self.fields:
@@ -128,7 +159,32 @@ class UserForm(KeepsNewerValues):
 
     def clean_phone(self) -> str | None:
         # One normal form, as the database insists; blank is no number at all.
-        return normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
+        phone = normalize_mobile_phone(self.cleaned_data.get("phone") or "") or None
+        if phone is None and self.instance.phone and self.instance.is_staff:
+            raise ValidationError(
+                _("این کاربر با شماره‌ی موبایل وارد پنل می‌شود. شماره‌اش را وارد کنید.")
+            )
+        return phone
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        if self.errors or not self.changed_data:
+            return cleaned
+        operator, password = cast(User, self.request.user), self.cleaned_data["own_password"]
+        if not password:
+            self.add_error("own_password", _("رمز عبور خودتان را وارد کنید."))
+        # Not the network's tries as well: they stop guesses spread over many numbers, and this
+        # number is always the operator's own.
+        elif not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, str(operator.phone)):
+            self.add_error(
+                "own_password",
+                _("رمز عبور را ۱۰ بار اشتباه زدید. ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."),
+            )
+        elif not operator.check_password(password):
+            self.add_error("own_password", _("رمز عبور درست نیست."))
+        else:
+            ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, str(operator.phone))
+        return cleaned
 
     def locked_row(self) -> User:
         # As checkout and sign-in lock an account. A full lock also stops rows that only point at it.
@@ -189,6 +245,7 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
             },
         ),
         (_("دسترسی"), {"classes": ("section-access",), "fields": ("is_active", "is_staff")}),
+        (_("تأیید تغییر"), {"classes": ("section-confirm",), "fields": ("own_password",)}),
     )
 
     def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
@@ -210,8 +267,15 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
         if self.has_change_permission(request, obj):
             return fieldsets
         # The box writes a number in the panel's digits; read without a box, it is written here.
-        (title, options), *rest = fieldsets
+        (title, options), *rest, _confirm = fieldsets
         return [(title, {**options, "fields": ("phone_shown", *self.readonly_fields)}), *rest]
+
+    def get_form(
+        self, request: HttpRequest, obj: User | None = None, change: bool = False, **kwargs: Any
+    ) -> type[forms.ModelForm]:
+        form = super().get_form(request, obj, change=change, **kwargs)
+        form.request = request  # a class of this request alone
+        return form
 
     def save_model(self, request: HttpRequest, obj: User, form: Any, change: bool) -> None:
         changed = set(form.changed_data) & {"phone", "is_active", "is_staff"}
@@ -224,6 +288,30 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
             changed |= {"password", "is_verified"}
         if changed:
             obj.save(update_fields=changed)
+        if "is_active" in changed:
+            # Switched off for a lost device: switching it on again must not open that one.
+            obj.end_sessions()
+            telegram.cancel_link(obj)
+        if "password" in changed:
+            # The old number's Telegram would receive the new number's sign-in codes.
+            telegram.unlink(obj)
+
+    def construct_change_message(
+        self, request: HttpRequest, form: Any, formsets: Any, add: bool = False
+    ) -> list[dict[str, Any]]:
+        """With the old number and the new one, as the history of a price has both, so that a slip
+        can be put right."""
+        message = super().construct_change_message(request, form, formsets, add)
+        if "phone" in form.changed_data:
+            with translation.override(None):
+                label = str(form.fields["phone"].label)
+                old, new = (
+                    to_panel_digits(values.get("phone") or "") or "خالی"
+                    for values in (form.initial, form.cleaned_data)
+                )
+            fields = message[0]["changed"]["fields"]
+            fields[fields.index(label)] = f"{label} از {old} به {new}"
+        return message
 
     # The row's link: the number, with the address under it. With no number the address, or
     # the account's own name, is the link itself, so every row can be opened.
@@ -322,17 +410,25 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
 
     def get_deleted_objects(self, objs: Any, request: HttpRequest) -> Any:
         tree, counts, perms_needed, protected = super().get_deleted_objects(objs, request)
+        # The history of a price is the lines of whoever changed it, and they go with the account.
+        wrote_history = LogEntry.objects.filter(user__in=objs).exists()
         # Nobody may delete an order, so what must stay is the answer, not a missing permission.
-        if not protected:
+        if not protected and not wrote_history:
             return tree, counts, perms_needed, protected
         if isinstance(objs, QuerySet):
             # Several at once: the page names the accounts that stay, each with its orders.
-            holds = Q()
+            holds = Q(Exists(LogEntry.objects.filter(user=OuterRef("pk"))))
             for relation in User._meta.related_objects:
                 if relation.on_delete is models.PROTECT:
                     rows = relation.related_model._base_manager
                     holds |= Q(Exists(rows.filter(**{relation.field.name: OuterRef("pk")})))
             protected = list(objs.filter(holds).prefetch_related("orders"))
+        else:
+            if protected and not request.user.has_perm("orders.view_order"):
+                # The page says that there are orders, and which ones only to who may see them.
+                protected = [gettext("سفارش‌ها")]
+            if wrote_history:
+                protected = [*protected, gettext("تاریخچه‌ی تغییرات")]
         return tree, counts, set(), protected
 
     def delete_losses(self, request: HttpRequest, obj: User) -> list[str]:
@@ -355,7 +451,7 @@ class UserAdmin(DeletePageMixin, HideLinkRows, ListPageMixin, ReturnToAdminMixin
             why = gettext("از این حساب سفارش ثبت شده، برای همین حذف نمی‌شود.")
         else:
             why = gettext(
-                "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروش ثبت است، برای همین "
+                "کارهایی که با این حساب انجام شده در تاریخچه‌ی فروشگاه ثبت است، برای همین "
                 "حذف نمی‌شود."
             )
         if not obj.is_active:

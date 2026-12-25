@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import re
 from decimal import Decimal
 from typing import Any
@@ -38,10 +37,11 @@ from apps.catalog.supplier_adapters.base import (
     read_stock,
     read_text,
     reject_incomplete_child_list,
+    unescape_html,
 )
 
 _BLOCK_BREAK_RE = re.compile(r"(?:<br\s*/?>|</(?:p|div|li|blockquote)>)", re.I)
-_ANY_TAG_RE = re.compile(r"<[^>]+>")
+_ANY_TAG_RE = re.compile(r"<[^<>]+>")
 _MULTI_NEWLINES_RE = re.compile(r"\n{3,}")
 _MULTI_SPACES_RE = re.compile(r"[ \t]{2,}")
 
@@ -67,7 +67,7 @@ def clean_markup_text(raw: str, *, single_line: bool = False) -> str:
     if "<" in text or "&" in text:
         text = _BLOCK_BREAK_RE.sub("\n", text)
         text = _ANY_TAG_RE.sub("", text)
-        text = html.unescape(text)
+        text = unescape_html(text)
     if single_line:
         return " ".join(text.split())
     lines = [
@@ -240,6 +240,9 @@ def _resolve_prices(
 
     # 1. Nested `prices` currency map (e.g. {"usd": 0.84, "vnd": 21800} or {"vnd": 9500}).
     raw_prices = raw.get("prices")
+    # Some lists write the same map under `price`, which elsewhere is {"amount", "currency"}.
+    if not raw_prices and isinstance(raw.get("price"), dict) and "amount" not in raw["price"]:
+        raw_prices = raw["price"]
     if isinstance(raw_prices, dict) and raw_prices:
         norm_map: dict[str, str] = {}
         for cur_key, amount_val in raw_prices.items():
@@ -725,6 +728,10 @@ def parse_structured_balance(
         )
     ):
         node = envelope["data"]
+
+    # A wallet written per currency, e.g. {"balance": {"IDR": 90900, "USD": 4.95}}.
+    if isinstance(node.get("balance"), dict):
+        node = {str(currency).lower(): amount for currency, amount in node["balance"].items()}
 
     fallback_cur = clean_currency(default_currency or "USD")
     node_cur = (

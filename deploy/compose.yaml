@@ -34,10 +34,18 @@ services:
 
   # nginx serves the static files from a shared volume. Copying adds this image's
   # hashed names beside the previous image's, so a page loaded before a deploy
-  # still finds its stylesheet.
+  # still finds its stylesheet. Copied aside and then linked into place: on a full
+  # disk a plain copy empties the files the shop is serving.
   static:
     image: ${PREMSHOP_IMAGE}
-    command: ["cp", "-R", "staticfiles/.", "/srv/static/"]
+    command:
+      - sh
+      - -ec
+      - |
+        rm -rf /srv/static/.new
+        cp -R staticfiles /srv/static/.new
+        cp -Rlf /srv/static/.new/. /srv/static/
+        rm -rf /srv/static/.new
     volumes:
       - static:/srv/static
     logging: *logging
@@ -45,13 +53,16 @@ services:
   worker:
     <<: *application
     command: ["python", "manage.py", "run_huey"]
-    # SIGINT lets the consumer finish the task in hand; SIGTERM stops it mid-task.
+    # SIGINT lets the consumer finish the task in hand; SIGTERM stops it mid-task, and
+    # so does Docker's own limit of ten seconds.
     stop_signal: SIGINT
+    stop_grace_period: 2m
 
   supplier-worker:
     <<: *application
     command: ["python", "manage.py", "run_supplier_huey"]
     stop_signal: SIGINT
+    stop_grace_period: 2m
 
   db:
     image: postgres:15
@@ -62,7 +73,7 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "--username", "premshop", "--dbname", "premshop"]
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "premshop", "--dbname", "premshop"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -85,10 +96,12 @@ services:
     logging: *logging
 
   nginx:
-    image: nginx:1.28-alpine
+    image: nginx:1.30-alpine
+    command: ["nginx", "-c", "/etc/nginx/conf.d/nginx.conf", "-g", "daemon off;"]
     ports:
-      - "${PREMSHOP_HTTP_PORT:-80}:80"
-      - "${PREMSHOP_HTTPS_PORT:-443}:443"
+      # IPv4 only: over IPv6 Docker hides each visitor's address behind its own.
+      - "0.0.0.0:${PREMSHOP_HTTP_PORT:-80}:80"
+      - "0.0.0.0:${PREMSHOP_HTTPS_PORT:-443}:443"
     volumes:
       # The directory, not its files: a file mount keeps the file it started
       # with, so a deploy's reload would never see a checkout's new one.

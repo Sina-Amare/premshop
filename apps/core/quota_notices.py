@@ -102,8 +102,18 @@ def mail_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:
                     "warning",
                 )
             )
-        elif quota.get("warning"):
-            lines.append(QuotaLine(_("بیشتر سهمیه‌ی ایمیل مصرف شده است."), "warning"))
+        else:
+            if quota.get("warning"):
+                lines.append(QuotaLine(_("بیشتر سهمیه‌ی ایمیل مصرف شده است."), "warning"))
+            if quota.get("unpaid_full"):
+                lines.append(
+                    QuotaLine(
+                        _(
+                            "سفارش‌های پرداخت‌نشده نصف سهمیه‌ی ایمیل را مصرف کرده‌اند. ایمیل ثبت و لغو آن‌ها در صف می‌ماند تا سهمیه آزاد شود و بقیه‌ی ایمیل‌ها فرستاده می‌شود."
+                        ),
+                        "warning",
+                    )
+                )
     return lines
 
 

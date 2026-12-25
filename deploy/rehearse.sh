@@ -2,11 +2,13 @@
 # Rehearses scripts/deploy.py on the production stack with throwaway secrets, the
 # way the runbooks in docs/runbooks/ use it: a first deploy; a deploy of an image
 # that never answers, which must end back on the first image by itself; a deploy
-# refused because its compose file changes db and redis; a deploy carrying a
-# changed nginx file, which must take effect, and a rollback; and restores into
-# fresh volumes: the last backup must decrypt the seeded input with the right key
-# and fail with a different one, and the first, taken before any order, must fail
-# without --allow-empty. CI runs it after deploy/smoke.sh.
+# refused because its compose file changes db and redis; a deploy after a switch
+# that was cut off, carrying a changed nginx file, which must take effect; an nginx
+# that ends, which must come back; a rollback; and restores into fresh volumes: the
+# last backup must decrypt the seeded input with the right key and fail with a
+# different one, start no worker before it is told to and number a new order past
+# those of the lost shop; the first, taken before any order, must fail without
+# --allow-empty. CI runs it after deploy/smoke.sh.
 #
 #   bash deploy/rehearse.sh premshop:<commit> <commit>
 set -euo pipefail
@@ -150,22 +152,43 @@ echo "rehearse: a compose file that changes db and redis stopped the deploy befo
 # itself is not recreated.
 sed -i 's|^    location = /maintenance.html {|    location = /rehearsal { return 200 changed; }\n&|' \
     "$checkout/deploy/nginx/premshop.conf"
+# A switch cut off halfway: the old containers are gone, the new ones never started.
+PREMSHOP_IMAGE=$second stack up --no-start --no-deps web worker supplier-worker >/dev/null 2>&1
+[ "$(serving)" != "${image#premshop:}" ] || fail "the cut-off switch still serves"
 deploy deploy "$second" || fail "the deploy of $second failed"
 on "$second" "after its deploy"
 [ "$(curl -s --cacert "$SSL_CERT_FILE" "https://localhost:$PREMSHOP_HTTPS_PORT/rehearsal")" = changed ] \
     || fail "nginx did not take up the changed file"
-echo "rehearse: the deploy reloaded nginx with the changed file"
+echo "rehearse: the deploy started what a cut-off switch left and reloaded nginx with the changed file"
+# After a crash or a reboot Docker starts only what it does not count as stopped by hand.
+stack exec -T nginx kill -QUIT 1
+for _ in $(seq 30); do
+    [ "$(serving)" = "${second#premshop:}" ] && break
+    sleep 1
+done
+on "$second" "after nginx ended by itself"
+echo "rehearse: nginx came back after it ended"
 deploy rollback || fail "rollback failed"
 on "$image" "after the rollback"
 echo "rehearse: rollback returned the stack to $image"
 
 # The last backup, taken before the second deploy, holds the order.
 dump=$PREMSHOP_BACKUP_DIR/$(ls "$PREMSHOP_BACKUP_DIR" | sort | tail -1)
+contents=$(stack exec -T db pg_restore --list <"$dump")
+[[ $contents == *"TABLE DATA public orders_order "* ]] || fail "the backup holds no orders"
+[[ $contents != *"TABLE DATA public django_session "* ]] || fail "the backup holds sign-ins"
 stack down --volumes >/dev/null 2>&1
 deploy restore "$dump" "$image" | tee "$work/restore.log" || fail "the restore failed"
 grep -q "orders.OrderItem.customer_input: 1 decrypted, 0 failed" "$work/restore.log" \
     || fail "the restore did not decrypt the seeded input"
+[ "$(serving)" = "${image#premshop:}" ] || fail "the restored shop does not serve $image"
+[[ $(stack ps --all --services) != *worker* ]] || fail "the restore started a worker by itself"
+last="SELECT max(order_number) + 100 < nextval('orders_order_number_seq') FROM orders_order"
+[ "$(stack exec -T db psql -U premshop -d premshop -Atc "$last")" = t ] \
+    || fail "the next order would take a number given before the loss"
+deploy start-workers || fail "the workers did not start"
 on "$image" "after the restore"
+echo "rehearse: a restore opens the shop, starts no worker before start-workers and skips used numbers"
 if grep -q rehearsal-input "$work/restore.log"; then
     fail "the restore printed a decrypted value"
 fi
@@ -188,3 +211,7 @@ fi
 grep -q "nothing proves the key" "$work/empty.log" || fail "the empty restore gave no reason"
 [[ $(stack ps --status running --services) != *web* ]] || fail "web runs after a restore that proved no key"
 echo "rehearse: a backup with no encrypted value fails the restore without --allow-empty"
+
+stack down --volumes >/dev/null 2>&1
+deploy restore "$first" "$image" --allow-empty || fail "the restore with --allow-empty failed"
+[ "$(serving)" = "${image#premshop:}" ] || fail "the restored empty shop does not serve $image"

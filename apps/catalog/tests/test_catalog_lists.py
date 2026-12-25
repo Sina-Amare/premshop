@@ -110,6 +110,7 @@ def test_a_product_row_says_what_is_missing_and_opens_the_steps(
         ({}, "active", "در حال فروش", "open"),
         ({"is_available": False}, "active", "فروش متوقف", "stopped"),
         ({"stock_quantity": 0}, "active", "موجودی تمام شده", "sold_out"),
+        ({"input_type": "unreviewed"}, "active", "اطلاعات فعال‌سازی مشخص نشده", "undecided"),
         ({}, "draft", "محصول: پیش‌نویس", "product"),
         ({}, "unavailable", "محصول: ناموجود", "product"),
     ],
@@ -127,7 +128,7 @@ def test_a_plan_row_says_why_it_is_not_for_sale_and_only_that_filter_finds_it(
     assert words(cell(body, "sale_state", 'class="field-plan')) == state
     found = {
         value
-        for value in ("open", "stopped", "sold_out", "product")
+        for value in ("open", "stopped", "sold_out", "undecided", "product")
         if client.get(reverse(PLANS), {"q": "live", "sale": value}).context["cl"].result_count
     }
     assert found == {sale}

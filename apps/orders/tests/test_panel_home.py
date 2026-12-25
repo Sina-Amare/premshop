@@ -11,6 +11,7 @@ from apps.accounts.models import User
 from apps.catalog.tests.test_supplier_worker import _configure_primary
 from apps.core import workers
 from apps.core.formatting import panel_moment, to_persian_digits
+from apps.notifications.models import Notification
 from apps.orders.models import UnpaidExpirySweep
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_order_detail import order_for_state
@@ -69,6 +70,53 @@ def test_the_first_page_has_one_line_for_each_order_job_that_waits(client, buyer
     assert found["refunds"]["count"] == one and found["refunds"]["tone"] == "attention"
     # A queue with nothing in it takes no line at all.
     assert set(found) == {"queued", "refunds"}
+
+
+def test_the_first_page_says_when_a_customer_message_was_given_up(client, buyer, plan, operator):
+    order = order_for_state(buyer, plan, operator, "delivered")
+    Notification.objects.all().delete()
+
+    def message(channel, status, **values):
+        return Notification.objects.create(
+            order=order,
+            dedupe_key=f"delivery_completed:7:user:{buyer.pk}:{channel}",
+            template_name="delivery_completed",
+            channel=channel,
+            chat_id=555 if channel == "telegram" else None,
+            recipient="buyer@example.test",
+            status=status,
+            last_attempt_at=timezone.now(),
+            **values,
+        )
+
+    def line():
+        return lines(client.get(reverse("admin:index")).content.decode()).get("messages")
+
+    client.force_login(operator)
+    bot = message("telegram", "failed", created_at=timezone.now() - timedelta(days=10))
+    assert line() == {
+        "url": reverse("admin:notifications_notification_changelist")
+        + "?status__exact=failed&period=7",
+        "tone": "attention",
+        "count": "",
+        "text": "شاید بعضی پیام‌های سفارش به مشتری نرسیده باشد",
+        "remark": "۷ روز اخیر",
+        "action": "بررسی",
+    }
+    # The same news by email reached the customer, or still may.
+    mail = message("email", "sent")
+    assert line() is None
+    Notification.objects.filter(pk=mail.pk).update(status="failed")
+    assert line() is not None
+    # News that was no longer true, an alert to the shop itself, and what is long past.
+    rows = Notification.objects.filter(pk__in=[bot.pk, mail.pk])
+    rows.update(last_error_class="superseded")
+    assert line() is None
+    rows.update(last_error_class="", template_name="customer_claim")
+    assert line() is None
+    long_ago = timezone.now() - timedelta(days=8)
+    rows.update(template_name="delivery_completed", created_at=long_ago, last_attempt_at=long_ago)
+    assert line() is None
 
 
 def test_a_line_opens_exactly_the_orders_it_counted(client, buyer, plan, operator):

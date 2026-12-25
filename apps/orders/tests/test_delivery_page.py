@@ -1,7 +1,7 @@
 """The delivery page: what to order and from whom, and an action that was refused."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
@@ -23,6 +23,7 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.catalog.tests.test_plan_matching import make_offer
+from apps.core.formatting import format_jalali
 from apps.orders import services
 from apps.orders.tests.test_delivery import (
     BANK_REF,
@@ -52,6 +53,21 @@ def link_offers(plan, *names):
         offer = make_offer(name, stock_status="in_stock", available=4)
         PlanSupplierLink.objects.create(plan=plan, supplier_item=offer, priority=priority)
     SupplierSnapshot.objects.update(fetched_at=timezone.now())
+
+
+def test_an_order_bought_with_a_mistyped_length_can_still_be_delivered(
+    client, buyer, plan, operator
+):
+    """The order keeps the days it was bought with, so correcting the plan did not open it."""
+    Plan.objects.filter(pk=plan.pk).update(duration_days=3_900_000)
+    plan.refresh_from_db()
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+
+    page = client.get(delivery_url(item))
+
+    assert page.status_code == 200
+    assert page.context["form"].initial["expires_on"] is None
 
 
 def test_the_owner_sees_which_offer_to_order_and_from_whom(client, buyer, plan, operator):
@@ -442,6 +458,43 @@ def test_the_preview_always_says_when_the_subscription_ends(client, buyer, plan,
     assert "پایان اشتراک: ندارد" in card
     # The real cost is the shop's own, so it stands outside the card the customer will see.
     assert "قیمت تأمین واقعی" not in card and "فقط در پنل، قیمت تأمین واقعی:" in body
+
+
+def end_warning(client, item, typed):
+    page = client.post(delivery_url(item), form_data(item, "preview", expires_on=typed))
+    assert page.context["preview"] is not None
+    found = re.search(r"<p[^>]* data-end-warning>(.*?)</p>", page.content.decode(), re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", found[1]).split()) if found else ""
+
+
+def test_the_preview_questions_an_end_date_the_plan_does_not_give(client, buyer, plan, operator):
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    right = timezone.localdate() + timedelta(days=30)
+    wrong = right - timedelta(days=10)
+    assert end_warning(client, item, format_jalali(right, with_month_name=False)) == ""
+    said = end_warning(client, item, format_jalali(wrong, with_month_name=False))
+    assert format_jalali(right) in said and format_jalali(wrong) in said
+    said = end_warning(client, item, "")
+    assert format_jalali(right) in said and "خالی" in said
+    # It asks for a second look and refuses nothing: the operator may mean another day.
+    done = client.post(
+        delivery_url(item),
+        form_data(item, "confirm", expires_on=format_jalali(wrong, with_month_name=False)),
+    )
+    assert done.status_code == 302
+    # A replacement keeps the date it was sold with, whatever the plan's length says by then.
+    claim(item, operator)
+    assert end_warning(client, item, format_jalali(right, with_month_name=False)) == ""
+
+
+def test_a_plan_without_a_length_has_no_end_date_to_compare(client, buyer, plan, operator):
+    Plan.objects.filter(pk=plan.pk).update(duration_days=None)
+    plan.refresh_from_db()
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    day = format_jalali(timezone.localdate() + timedelta(days=200), with_month_name=False)
+    assert end_warning(client, item, day) == end_warning(client, item, "") == ""
 
 
 def test_a_recorded_action_is_reported_as_done(client, buyer, plan, operator):

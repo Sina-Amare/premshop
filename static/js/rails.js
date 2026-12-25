@@ -98,17 +98,23 @@
       const target = direction > 0 ? points.find(value => value > here + 3) : points.reverse().find(value => value < here - 3);
       moveTo(target === undefined ? (direction > 0 ? maximum() : 0) : target);
     };
+    // Every row is measured first and changed in the next frame: a change between two measurements
+    // makes the browser lay the whole page out again, and the home page has many rows.
     const sync = () => {
-      const overflows = maximum() > 3;
-      controls.hidden = !overflows;
-      track.tabIndex = overflows ? 0 : -1;
-      previous.disabled = position() < 3;
-      next.disabled = position() >= maximum() - 3;
-      track.classList.toggle('is-draggable', overflows);
-      if (meter) {
-        meter.hidden = !overflows;
-        meter.style.setProperty('--rail-progress', String(Math.min(1, (position() + track.clientWidth) / Math.max(1, track.scrollWidth))));
-      }
+      const room = maximum(), at = position();
+      const shown = (at + track.clientWidth) / Math.max(1, track.scrollWidth);
+      requestAnimationFrame(() => {
+        const overflows = room > 3;
+        controls.hidden = !overflows;
+        track.tabIndex = overflows ? 0 : -1;
+        previous.disabled = at < 3;
+        next.disabled = at >= room - 3;
+        track.classList.toggle('is-draggable', overflows);
+        if (meter) {
+          meter.hidden = !overflows;
+          meter.style.setProperty('--rail-progress', String(Math.min(1, shown)));
+        }
+      });
     };
     previous.addEventListener('click', () => step(-1));
     next.addEventListener('click', () => step(1));

@@ -73,15 +73,44 @@ def test_rollback_staff_claim_and_replay_cannot_create_extra_alerts(buyer, plan,
     assert rows().count() == 1
 
 
-def test_discovery_recovers_missed_callback_after_rejection(buyer, plan, operator):
+def test_discovery_recovers_missed_callback(buyer, plan, operator):
     _, item = delivered(buyer, plan, operator)
     with patch.object(events, "_consumer", side_effect=RuntimeError("missed callback")):
         submit(item, buyer)
-    reject(item, operator)
     assert not rows().exists()
     assert services.discover_customer_claims() == 1
     assert services.discover_customer_claims() == 0
     assert LABEL_A in rows().get().text_body
+
+
+def test_an_alert_that_waited_out_an_outage_is_not_sent_for_an_answered_claim(
+    buyer, plan, operator
+):
+    _, answered = delivered(buyer, plan, operator)
+    submit(answered, buyer)
+    _, waiting = delivered(buyer, plan, operator)
+    submit(waiting, buyer)
+    reject(answered, operator)
+    services.send_due_notifications()
+    assert list(rows().order_by("pk").values_list("status", "last_error_class")) == [
+        ("failed", "superseded"),
+        ("sent", ""),
+    ]
+
+
+def test_a_first_alert_address_gets_the_open_claims_only(buyer, plan, operator, settings):
+    settings.OPERATOR_ALERT_EMAIL = ""
+    _, rejected = delivered(buyer, plan, operator)
+    submit(rejected, buyer)
+    reject(rejected, operator)
+    _, claimed_again = delivered(buyer, plan, operator)
+    submit(claimed_again, buyer)
+    reject(claimed_again, operator)
+    submit(claimed_again, buyer)
+    waiting = claimed_again.events.latest("pk")
+    settings.OPERATOR_ALERT_EMAIL = "owner@example.test"
+    assert services.discover_customer_claims() == 1
+    assert rows().get().dedupe_key == f"customer_claim:{waiting.pk}:operator:email"
 
 
 def test_blank_operator_address_warns_and_sends_nothing(buyer, plan, operator, settings, caplog):
