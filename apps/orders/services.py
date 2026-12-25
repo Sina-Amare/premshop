@@ -1784,7 +1784,7 @@ def mark_order_unpaid(*, order: Order, actor: User, note: str) -> None:
     for item in items:
         before, item.status = item.status, OrderItem.Status.PENDING_PAYMENT
         item.paid_at = item.due_at = item.sla_paused_at = item.input_requested_at = None
-        item.input_notice = OrderItem.InputNotice.NONE
+        item.input_notice, item.input_cancel_on = OrderItem.InputNotice.NONE, None
         if item.product_snapshot["telegram_required"]:
             item.input_received_at = None  # asked for only once an order is paid
         item.save(
@@ -1795,6 +1795,7 @@ def mark_order_unpaid(*, order: Order, actor: User, note: str) -> None:
                 "sla_paused_at",
                 "input_requested_at",
                 "input_notice",
+                "input_cancel_on",
                 "input_received_at",
             ]
         )

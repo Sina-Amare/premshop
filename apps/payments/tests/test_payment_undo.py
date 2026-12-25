@@ -84,8 +84,10 @@ def test_the_items_are_again_exactly_what_they_were_before_the_payment(
         act(orders.receive_input, item, operator)
     else:
         act(orders.request_input, item, operator)
-    # A stopped clock and a sent reminder are marks of the payment too.
-    OrderItem.objects.filter(pk=item.pk).update(input_notice=1)
+    # A stopped clock, a sent warning and the day it named are marks of the payment too.
+    OrderItem.objects.filter(pk=item.pk).update(
+        input_notice=OrderItem.InputNotice.FINAL, input_cancel_on=timezone.localdate()
+    )
     assert facts(order) != before
     undo(payment, operator)
     assert facts(order) == before
