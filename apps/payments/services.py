@@ -220,7 +220,8 @@ def execute_refunds(
             code="amount_mismatch",
             params={"total": panel_toman(total), "amount": panel_toman(amount)},
         )
-    if executed_at < order.created_at.replace(microsecond=0):
+    # As in `sent_early`: an order dated ahead of now was dated by a wrong clock.
+    if executed_at < order.created_at.replace(microsecond=0) <= timezone.now():
         raise ValidationError(
             _("این زمان پیش از ثبت سفارش است. تاریخ و ساعت رسید بانک را بنویسید."),
             code="before_order",
