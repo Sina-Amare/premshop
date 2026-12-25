@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.utils import timezone
 from django.utils.translation import gettext_lazy
@@ -155,15 +155,18 @@ def warranty_label(facts: Mapping[str, Any], *, renewal: bool) -> str:
 def period_first_day(item: OrderItem, delivered: date) -> date:
     """The first day this purchase paid for: its warranty and its refund count from here.
 
-    A renewal delivered early begins the day after the subscription it continues ends, so
-    the days left on the old one are not days of this purchase. A late one begins at its
+    A renewal begins the day after the subscription it continues ends, so the days left on
+    the old one are not days of this purchase. One delivered after that end begins at its
     delivery, like any other purchase.
     """
     bought = item.product_snapshot.get("duration_days")
     if item.renews_id is None or not bought or item.first_expires_on is None:
         return delivered
     continued = item.first_expires_on - timedelta(days=bought)
-    return continued + timedelta(days=1) if continued > delivered else delivered
+    # The same day also comes out when the old one had ended and this one counts from today.
+    if continued == delivered and cast("OrderItem", item.renews).expires_at != delivered:
+        return delivered
+    return continued + timedelta(days=1) if continued >= delivered else delivered
 
 
 def warranty_last_day(item: OrderItem) -> date | None:

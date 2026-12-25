@@ -526,11 +526,9 @@ def input_timeout_day(item: OrderItem, today: date | None = None) -> date:
     The 21st day after the request, or later when the final warning goes out late: it
     always leaves its full days. Until it goes, that is counted as if it went today.
     """
-    if item.input_cancel_on is not None:
-        return item.input_cancel_on
     day = timezone.localdate(item.input_requested_at) + timedelta(days=INPUT_TIMEOUT_DAYS)
     if item.input_notice >= OrderItem.InputNotice.FINAL:
-        return day  # warned by a release that did not store the day
+        return item.input_cancel_on or day  # a release before the column stored no day
     return max(day, (today or timezone.localdate()) + timedelta(days=INPUT_FINAL_DAYS))
 
 

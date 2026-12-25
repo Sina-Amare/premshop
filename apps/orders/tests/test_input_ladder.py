@@ -483,3 +483,18 @@ def test_a_request_after_midnight_counts_from_its_tehran_date(buyer, plan, opera
     assert CANCEL_DAY in warning.text_body  # the last day to send is 30 November
     assert run(tehran(2026, 11, 30, 21, 30)) == 0
     assert run(tehran(2026, 12, 1, 21)) == 1
+
+
+def test_a_day_left_by_a_warning_before_cancels_nobody_unwarned(buyer, plan, operator):
+    """A release from before the column asks again without clearing the day of the time before."""
+    item = waiting(buyer, plan, operator)
+    run(WARNED)
+    with time_machine.travel(tehran(2026, 11, 24, 12), tick=False):
+        act(services.receive_input, item, operator)
+    with time_machine.travel(tehran(2026, 12, 2, 12), tick=False):
+        act(services.request_input, item, operator)
+    OrderItem.objects.filter(pk=item.pk).update(input_cancel_on=tehran(2026, 11, 30).date())
+    run(tehran(2026, 12, 4, 21))
+    item.refresh_from_db()
+    assert item.status == "AWAITING_INPUT"
+    assert item.input_notice == OrderItem.InputNotice.REMINDER

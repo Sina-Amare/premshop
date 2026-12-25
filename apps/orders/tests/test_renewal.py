@@ -400,7 +400,7 @@ def test_the_renewed_purchase_keeps_its_own_warranty(operator, week, delivered, 
     assert delivered.warranty_ends_on == before
 
 
-@pytest.mark.parametrize("ended", [0, 5])
+@pytest.mark.parametrize("ended", [1, 5])
 def test_a_renewal_delivered_late_has_its_warranty_from_its_delivery(
     operator, week, renewal, ended
 ):
@@ -409,6 +409,16 @@ def test_a_renewal_delivered_late_has_its_warranty_from_its_delivery(
     deliver(renewal, operator, expires_at=today + timedelta(days=30))
     renewal.refresh_from_db()
     assert renewal.warranty_ends_on == today + timedelta(days=7)
+
+
+def test_the_old_subscriptions_last_day_is_no_day_of_the_renewal(operator, week, renewal):
+    """Delivered that day, its first day is the next one, for the warranty and for the refund."""
+    today = timezone.localdate()
+    OrderItem.objects.filter(pk=renewal.renews_id).update(expires_at=today)
+    deliver(renewal, operator, expires_at=today + timedelta(days=30))
+    renewal.refresh_from_db()
+    assert renewal.warranty_ends_on == today + timedelta(days=8)
+    assert order_status.period_first_day(renewal, today) == today + timedelta(days=1)
 
 
 def test_a_renewal_with_no_length_or_no_end_has_its_warranty_from_its_delivery(
