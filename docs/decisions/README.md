@@ -6,7 +6,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 
 | ADR | Decision | Status | Last change |
 |---|---|---|---|
-| [0001](0001-stack-and-architecture.md) | Stack: Django modular monolith, server-rendered | Accepted, amended | 2026-11-04 |
+| [0001](0001-stack-and-architecture.md) | Stack: Django modular monolith, server-rendered | Accepted, amended | 2026-12-25 |
 | [0002](0002-module-boundaries-and-service-layer.md) | Module boundaries and the service layer | Accepted, amended | 2026-10-28 |
 | [0003](0003-order-status-on-item-seven-states.md) | Status lives on `OrderItem`, with exactly seven states | Accepted, amended | 2026-12-24 |
 | [0004](0004-no-drf-in-phase-1.md) | No DRF and no HTTP API in phase 1 | Accepted, amended | 2026-11-10 |
@@ -44,10 +44,11 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0036](0036-panel-authenticator-lock.md) | Panel sign-in requires a TOTP or backup code, weekly re-auth, audit log and alerts | Accepted | 2026-12-25 |
 | [0037](0037-panel-address-and-database-role.md) | The panel on a host of its own, and a database role that owns nothing | Accepted | 2026-12-25 |
 | [0038](0038-copies-alarms-and-archive.md) | What leaves the server: copies, alarms, and the image it starts from | Accepted | 2026-12-25 |
+| [0039](0039-the-server-and-its-relay.md) | The server, its relay, and what reaches either | Accepted | 2026-12-25 |
 
 ## Writing a record
 
-1. Take the next number, `0039`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0040`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.

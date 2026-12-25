@@ -33,7 +33,7 @@ flowchart LR
 | Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes and order updates. |
 | GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
 
-Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company, and an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)).
+Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company, and an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)). A relay abroad carries Telegram and the suppliers ([ADR-0039](decisions/0039-the-server-and-its-relay.md)).
 
 ## Applications and boundaries
 

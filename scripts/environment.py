@@ -136,7 +136,7 @@ def check(options: argparse.Namespace, run: Callable) -> int:
         answer = Compose(options.env_file, run).compose(options.image, *asked, **quiet)
         if answer.returncode:
             # A traceback's last line says which setting it is and what it should be.
-            say(f"the site refuses this file: {answer.stderr.strip().rpartition(chr(10))[2]}")
+            say(f"the site's own check failed: {answer.stderr.strip().rpartition(chr(10))[2]}")
             return 1
     say("the shop can start with this file")
     return 0

@@ -4,28 +4,19 @@
 
 ## Once per server
 
-The script needs only the server's own `python3` and Docker. It reads these from the environment, the first four also as flags:
+`deploy/server/setup.sh` makes an empty Ubuntu 24.04 ready; its first lines say how it is called, for the relay and then for the shop's own server ([ADR-0039](../decisions/0039-the-server-and-its-relay.md)). The checkout goes to `/opt/premshop`. After it, on the shop's server, in the checkout:
 
-| Setting | Holds |
-|---|---|
-| `PREMSHOP_ENV_FILE` | the environment file with every secret, readable by root alone (`.env.example` lists them) |
-| `PREMSHOP_STATE_FILE` | the record of the image running now and the one before it; only the script writes it |
-| `PREMSHOP_BACKUP_DIR` | where each deploy's backup goes, `premshop-<time>.dump`, readable by its owner alone |
-| `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on `SITE_URL`'s host |
-| `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem` for the shop's name, its `www.` and the panel's, as copies: certbot's `live` folder holds links out of it |
+1. Fill in `/etc/premshop/shop.env` in an editor. `new` has made its secrets; put the escrow's copies aside now ([restore.md](restore.md)).
+2. Run `. /etc/premshop/settings`, in this and in every later session: it exports where the scripts find the environment file, the state file, the backups, the certificate and `/healthz`. No script or command below works without it.
+3. `python3 scripts/environment.py check` names what the file still lacks.
+4. Once the shop's name, its `www.` and the panel's lead to the server: `python3 scripts/certificate.py issue --dry-run`, then without `--dry-run`. Its `--help` says what to do when Let's Encrypt cannot be reached.
+5. `docker load < <archive>`, `python3 scripts/environment.py check premshop:<commit>`, and the first deploy, as below.
+6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (never `--noinput`, which skips password rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
+7. `--help` of `offsite.py` and `alarm.py` says what each needs before its first run.
 
-After each renewal copy both files there and run `docker compose kill --signal HUP nginx`. Until then nginx serves the old certificate.
+`/etc/cron.d/premshop` then runs the backup and its copy every hour, the alarm every five minutes and the certificate once a day; `journalctl -t premshop-backup`, `-t premshop-alarm` and `-t premshop-certificate` show what they said. Until the first deploy the first two fail, which is right.
 
-After the first deploy, make the panel's first account: `manage.py createsuperuser` in `web`, with a long random password (never `--noinput`, which skips password rules). Next, run `manage.py setup_panel_totp <number>` yourself in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
-
-Root's crontab needs two lines. Every hour: a backup, sent to another company's storage and kept here for two days, then one a day for two weeks. Every five minutes: word to an outside monitor whether all is well. `--help` of `offsite.py` and `alarm.py` says what each needs first:
-
-```bash
-. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && { find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump*' -mtime +1 '(' -mtime +14 -o ! -name '*T03*' ')' -delete; python3 scripts/offsite.py copy; }
-. <the same file> && cd <checkout> && python3 scripts/alarm.py
-```
-
-The clock decides what is cancelled and deleted. Keep `timedatectl` at `System clock synchronized: yes`, with a time server the server can reach, and make Docker wait for `time-sync.target` at boot. After a clock that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
+The clock decides what is cancelled and deleted. After one that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
 
 Keep every image the state file names: `docker image prune` would remove the one a failed deploy returns to.
 

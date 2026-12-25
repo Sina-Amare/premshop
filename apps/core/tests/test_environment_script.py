@@ -147,7 +147,7 @@ def test_with_an_image_the_site_itself_judges_the_values(path, capsys):
         return subprocess.CompletedProcess(args, 1, stderr=f"Traceback ...\n{refused}\n")
 
     assert check(path, "premshop:aaaa111", run=docker) == 1
-    assert f"the site refuses this file: {refused}\n" in capsys.readouterr().out
+    assert f"the site's own check failed: {refused}\n" in capsys.readouterr().out
     fine = lambda args, **kwargs: subprocess.CompletedProcess(args, 0)  # noqa: E731
     assert check(path, "premshop:aaaa111", run=fine) == 0
 

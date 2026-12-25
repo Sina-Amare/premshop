@@ -4,8 +4,8 @@
 
 ## What you need
 
-1. The backup: a `premshop-<time>.dump` from `PREMSHOP_BACKUP_DIR`. It holds no product pictures or films: those are in the `premshop_media` volume. On a new machine `docker load --input <archive>`, then `python3 scripts/offsite.py fetch`, brings the last backup and the uploads.
-2. The environment file with the key that wrote the data: `FIELD_ENCRYPTION_KEY`, and in `FIELD_ENCRYPTION_KEY_FALLBACKS` any older key the backup still holds values under. On a new machine these come from the offline escrow copy (ADR-0007), which has the current key's fingerprint and the storage's four lines beside it.
+1. The backup: a `premshop-<time>.dump` from `PREMSHOP_BACKUP_DIR`. It holds no product pictures or films: those are in the `premshop_media` volume. On a new machine `deploy/server/setup.sh` ([deploy.md](deploy.md)), `docker load --input <archive>`, then `python3 scripts/offsite.py fetch`, brings the last backup and the uploads.
+2. The environment file with the key that wrote the data: `FIELD_ENCRYPTION_KEY`, and in `FIELD_ENCRYPTION_KEY_FALLBACKS` any older key the backup still holds values under. On a new machine these replace the ones its setup made; they come from the offline escrow copy (ADR-0007), which has the current key's fingerprint and the storage's four lines beside it.
 3. The image to run: the one the state file records as current, or the latest green `main`.
 
 ## Steps
@@ -56,4 +56,4 @@ Otherwise use the bank statement, the mail and SMS services' lists of sent messa
 
 ## As a drill
 
-The same steps on another machine, from `fetch` up to step 5, monthly from launch: never run `start-workers` there. Sign in with your own number. The drill passes only when at least one value decrypts, none fails and the sign-in works.
+The same steps on another machine, from `fetch` up to step 5, monthly from launch: never run `start-workers` there. After the setup delete `/etc/cron.d/premshop`, so its copies and alarms do not mix with the shop's, copy `/etc/premshop/tls` over, and lead both names to that machine itself. Sign in with your own number. The drill passes only when at least one value decrypts, none fails and the sign-in works.

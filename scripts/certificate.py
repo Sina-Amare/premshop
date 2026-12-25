@@ -79,7 +79,7 @@ def issue(options: argparse.Namespace, run: Callable) -> None:
     # nginx reads it as a user of its own.
     webroot.chmod(0o755)
     command = ["certbot", "certonly", "--non-interactive", "--agree-tos"]
-    # Let's Encrypt writes to nobody any more; scripts/alarm.py watches the last day.
+    # No warning comes by mail any more; scripts/alarm.py watches the last day.
     command += ["--register-unsafely-without-email", "--keep-until-expiring"]
     command += ["--cert-name", ISSUED.name, "--webroot", "--webroot-path", str(webroot)]
     for name in names(environment):
