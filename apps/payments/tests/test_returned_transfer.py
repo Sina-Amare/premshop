@@ -288,3 +288,20 @@ def test_the_refunds_of_an_order_never_exceed_its_payment_after_a_return(buyer, 
     back(refunds[0], operator)
     assert sum(Refund.objects.values_list("amount", flat=True)) == order.total_amount
     assert OrderItem.objects.filter(status="CANCELLED").count() == 2
+
+
+def test_two_transfers_that_share_a_reference_come_back_one_by_one(buyer, plan, operator):
+    order, refunds = owe(buyer, plan, operator, 3)
+    first = timezone.now()
+    # One transfer entered in two parts is one row of the statement, and comes back whole.
+    for refund in refunds[:2]:
+        execute(order, [refund], operator, bank_ref="TR-1", executed_at=first)
+    with time_machine.travel(first + timedelta(days=2), tick=False):
+        execute(order, refunds[2:], operator, bank_ref="TR-1", destination_last4="1111")
+        assert back(refunds[0], operator) == refunds[:2]
+        assert list(Refund.objects.order_by("pk").values_list("status", flat=True)) == [
+            "owed",
+            "owed",
+            "executed",
+        ]
+        assert back(refunds[2], operator) == refunds[2:]

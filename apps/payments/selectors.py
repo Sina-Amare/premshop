@@ -32,13 +32,15 @@ def reference_search(typed: str) -> Q:
 
 
 def sent_together(refund: Refund, refunds: Iterable[Refund]) -> list[Refund]:
-    """Of an order's refunds, those that went out in this one's bank transfer."""
-    key = reference_key(refund.bank_ref)
-    return [
-        row
-        for row in refunds
-        if row.status == Refund.Status.EXECUTED and reference_key(row.bank_ref) == key
-    ]
+    """Of an order's refunds, those that went out in this one's bank transfer. A short reference
+    can come up twice, but one receipt also has one time and one destination."""
+
+    def receipt(row: Refund) -> tuple[Any, ...]:
+        key = reference_key(row.bank_ref)
+        return key, row.executed_at, row.destination_kind, row.destination_last4
+
+    executed = [row for row in refunds if row.status == Refund.Status.EXECUTED]
+    return [row for row in executed if receipt(row) == receipt(refund)]
 
 
 def reference_index() -> dict[str, dict[int, int]]:

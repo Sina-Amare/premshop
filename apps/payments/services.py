@@ -200,15 +200,19 @@ def undo_payment(*, payment_id: int, actor: User, reason: str) -> Payment:
 
 
 SENT_EARLY = _("طبق این تاریخ و ساعت، پول پیش از ثبت لغو خرید (%(moment)s) واریز شده است.")
+SENT_BEFORE_RETURN = _("طبق این تاریخ، پول پیش از برگشت واریز قبلی (%(day)s) واریز شده است.")
 
 
-def sent_early(refunds: Sequence[Refund], executed_at: datetime) -> dict[str, str] | None:
-    """The moment these refunds became owed, for `SENT_EARLY`, when the transfer came before it."""
+def sent_early(refunds: Sequence[Refund], executed_at: datetime) -> str | None:
+    """What to ask when the transfer was made before its money became owed, or owed again."""
+    came_back = [row.returned_on for refund in refunds for row in refund.returned.all()]
+    if came_back and timezone.localdate(executed_at) < (day := max(came_back)):
+        return SENT_BEFORE_RETURN % {"day": panel_jalali(day)}
     # The bank-time field displays seconds, not the database's fractional seconds.
     owed_since = max(refund.created_at for refund in refunds).replace(microsecond=0)
     # Only a wrong clock dates a debt ahead of now, and it is still owed.
     if executed_at < owed_since <= timezone.now():
-        return {"moment": panel_moment(owed_since, seconds=True)}
+        return SENT_EARLY % {"moment": panel_moment(owed_since, seconds=True)}
     return None
 
 
@@ -286,8 +290,8 @@ def execute_refunds(
             _("این زمان پیش از ثبت سفارش است. تاریخ و ساعت رسید بانک را بنویسید."),
             code="before_order",
         )
-    if not early and (facts := sent_early(refunds, executed_at)):
-        raise ValidationError(SENT_EARLY, code="before_debt", params=facts)
+    if not early and (said := sent_early(refunds, executed_at)):
+        raise ValidationError(said, code="before_debt")
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED
         refund.destination_kind, refund.destination_last4 = destination_kind, destination_last4

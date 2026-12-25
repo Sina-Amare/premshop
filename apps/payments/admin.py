@@ -74,7 +74,6 @@ from apps.payments.selectors import (
 from apps.payments.services import (
     MONEY_CLOSED,
     PAYMENT_UNDONE,
-    SENT_EARLY,
     TRANSFER_RETURNED,
     drop_unmatched_money,
     execute_refunds,
@@ -190,7 +189,13 @@ class PaymentOrderAdmin(OrderAdmin):
         form = ManualPaymentForm(request.POST if request.method == "POST" else None)
         cautions: dict[str, Any] = {}
         if form.is_bound and form.is_valid():
-            cautions = self.reference_caution(request, form.cleaned_data["bank_ref"], order.pk)
+            typed = form.cleaned_data["bank_ref"]
+            cautions = self.reference_caution(request, typed, order.pk)
+            if any(row.status == UnmatchedMoney.Status.RETURNED for row in listed_with(typed)):
+                cautions[f"sent back {reference_key(typed)}"] = _(
+                    "پولی با همین شماره‌ی پیگیری در فهرست پول‌های بلاتکلیف بود و به فرستنده‌اش"
+                    " برگردانده شده است."
+                )
             record = partial(
                 record_manual_payment,
                 order_id=order.pk,
@@ -358,7 +363,7 @@ class PaymentOrderAdmin(OrderAdmin):
                     "بانک واریزی را که همین شماره‌ی پیگیری را داشت به حساب فروشگاه برگردانده است."
                 )
             if early := sent_early(chosen, sent):
-                cautions[f"sent {sent.isoformat()}"] = SENT_EARLY % early
+                cautions[f"sent {sent.isoformat()}"] = early
             record = partial(
                 execute_refunds,
                 order_id=order.pk,

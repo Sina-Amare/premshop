@@ -1,7 +1,5 @@
 # Development
 
-How to set up, run, test and build PremShop locally. See also [architecture](architecture.md) and the [runbooks](runbooks/deploy.md).
-
 ## Prerequisites and setup
 
 Requires **Python 3.14**, **uv**, **Node.js 20+**, **PostgreSQL 15** (for tests too), **Redis 7** and **Docker** (inside WSL on Windows).
@@ -16,7 +14,7 @@ uv run python manage.py seed_catalog           # 12 sample products
 uv run python manage.py runserver              # http://127.0.0.1:8000
 ```
 
-Every command runs through `uv run`, which uses the project's `.venv`.
+`uv run` uses the project's `.venv`.
 
 ## Configuration and encryption keys
 

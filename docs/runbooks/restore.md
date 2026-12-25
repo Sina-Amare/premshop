@@ -23,7 +23,8 @@ Until `start-workers` a deploy refuses to run, and the panel and the alarm say t
 
 ```bash
 docker compose exec -T db psql --username premshop --dbname premshop --command "
-SELECT o.order_number, u.phone, o.placement_email, o.total_amount, p.bank_ref, i.status,
+SELECT o.order_number, u.phone, o.placement_email, o.total_amount, p.bank_ref,
+       p.status AS payment, i.status,
        i.delivered_at, r.amount AS refund, r.status, r.bank_ref AS refund_ref
 FROM orders_orderitem i JOIN orders_order o ON o.id = i.order_id
 JOIN accounts_user u ON u.id = o.user_id
@@ -33,25 +34,27 @@ WHERE greatest(o.created_at, p.verified_at, r.created_at, r.executed_at, i.deliv
                o.cancelled_at) > '<time of the copy>'
    OR EXISTS (SELECT FROM orders_orderitemevent e
               WHERE e.order_item_id = i.id AND e.created_at > '<time of the copy>')
-ORDER BY 1"
+ORDER BY 1" --command "
+SELECT * FROM payments_unmatchedmoney WHERE greatest(created_at, closed_at) > '<time of the copy>'
+" --command "SELECT * FROM payments_returnedtransfer WHERE created_at > '<time of the copy>'"
 ```
 
-Otherwise use the bank statement, the mail and SMS services' lists of sent messages, the shop's Telegram chat and the suppliers' order lists.
+Otherwise use the bank statement, the mail and SMS services' sent lists, the shop's Telegram chat and the suppliers' order lists.
 
 1. **Accounts, first, since the shop is already open:** a changed number is the old one again, a disconnected Telegram is connected again, staff who left or changed passwords sign in as before, and a replaced authenticator key or used backup codes return. Repeat each change and rerun `manage.py setup_panel_totp <number>` for affected staff.
-2. **Money received:** record each transfer on its order, and the rest as unmatched money. An order the copy lacks no longer exists: write to its customer, who orders again, and record the payment there.
-3. **Refunds sent** still show as owed. Record each with the bank's reference and time, and compare every owed refund with the statement before sending one.
+2. **Money received:** record each transfer on its order, unless its payment is `undone` (undo that here too), and the rest as unmatched money. An order the copy lacks no longer exists: write to its customer, who orders again, and record the payment there.
+3. **Refunds sent** still show as owed. Record each with the bank's reference and time, then those the bank returned, and compare every owed refund with the statement before sending one.
 4. **Deliveries made** still wait in the queue. Record the details already sent; never buy or send twice. **Details customers sent** are missing: record them, or day 21 cancels a paid order for good.
 5. **Prices, stock, discount codes and content** are the copy's. Check what is on sale.
 
 ## When it stops
 
-- **`the database already holds tables`**: nothing was restored. Go back to step 1.
+- **`the database already holds tables`**: nothing was restored. Go back to 1.
 - **`N decrypted, M failed`** then **`a failed restore`**: the key in the environment file did not write those values, and the site stays closed. Put the right key from the escrow there, run `docker compose down`, remove the database volume again (it holds only this attempt's copy) and rerun. When only a few are named and the key is right, they are damaged: rerun with `--accept-unreadable`.
-- **`nothing proves the key`** then **`a failed restore`**: the backup holds no encrypted value, and the site stays closed. Only one from before the first order is so; any other is the wrong file. Compare the fingerprint printed above with the one beside the escrowed key. When they match, remove the volume as above and rerun with `--allow-empty`; when they differ, put the escrowed key in the environment file first.
-- **`is left as it is`**: the shop is open, without workers, and its address did not answer. Repair that, then go on at step 5.
-- **Interrupted**: go back to step 1.
-- **`unsupported version`** from `pg_restore`: a newer Postgres than the server's made this archive. It is not damaged.
+- **`nothing proves the key`** then **`a failed restore`**: the backup holds no encrypted value, and the site stays closed. Only one from before the first order is so; any other is the wrong file. When the fingerprint above is the escrowed key's, remove the volume as above and rerun with `--allow-empty`; otherwise put that key in the environment file first.
+- **`is left as it is`**: the shop is open, without workers, and its address did not answer. Repair that and go on at step 5.
+- **Interrupted**: start again at 1.
+- **`unsupported version`** from `pg_restore`: a newer Postgres than the server's made this archive. Not damaged.
 - **`stopped: ... pg_restore ... exited with 1`**: the archive is damaged or not from this shop. The restore runs in one transaction, so the database is still empty; try an older backup.
 
 ## As a drill

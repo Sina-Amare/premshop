@@ -214,3 +214,23 @@ def test_an_order_the_staff_may_not_see_is_not_named(buyer, plan, clerk, monkeyp
     assert f"سفارش {number}" not in words(client.get(LIST))
     answer = client.post(LIST, facts(bank_ref="TR-2", order=order.order_number))
     assert answer.status_code == 400 and "سفارشی با این شماره پیدا نکردیم" in words(answer)
+
+
+def test_a_payment_with_money_that_was_sent_back_is_asked_about_before_it_is_recorded(
+    buyer, plan, clerk, operator
+):
+    order = place(buyer, plan)
+    drop(listed(clerk, bank_ref="TR-2"), operator)
+    give_back(listed(clerk, order.total_amount), clerk)
+    client = signed_in(clerk)
+    record = reverse("admin:orders_order_record_manual_payment", args=[order.pk])
+    data = {"amount": str(order.total_amount), "bank_ref": "TR-۱"}
+    answer = client.post(record, data)
+    assert answer.status_code == 400 and "به فرستنده‌اش برگردانده شده است" in words(answer)
+    assert not order.payments.exists()
+    assert client.post(record, {**data, "told": told(answer)}).status_code == 302
+    # A row entered by mistake says nothing about its reference.
+    other = place(buyer, plan)
+    record = reverse("admin:orders_order_record_manual_payment", args=[other.pk])
+    data = {"amount": str(other.total_amount), "bank_ref": "TR-2"}
+    assert client.post(record, data).status_code == 302

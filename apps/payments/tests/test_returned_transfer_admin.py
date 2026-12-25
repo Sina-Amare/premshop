@@ -4,12 +4,13 @@ import re
 from datetime import timedelta
 
 import pytest
+import time_machine
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.core.formatting import input_jalali, panel_jalali, to_panel_digits
+from apps.core.formatting import format_jalali, input_jalali, panel_jalali, to_panel_digits
 from apps.orders.tests.test_input_clock import event_id
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation_admin import signed_in
@@ -158,3 +159,25 @@ def test_the_daily_check_and_the_report_show_the_return(buyer, plan, operator):
     assert "بازپرداخت‌های برگشته از بانک" in body and "بانک در این روز برگرداند" in body
     assert "TR-1" in body and "در این روز واریز شد" in body
     assert "بازپرداخت برگشته از بانک، ۱ مورد" in words(client.get(report))
+
+
+def test_a_second_transfer_dated_before_the_first_came_back_is_asked_about(buyer, plan, operator):
+    order, [refund] = owe(buyer, plan, operator)
+    start = timezone.now()
+    with time_machine.travel(start + timedelta(days=1), tick=False):
+        execute(order, [refund], operator, bank_ref="TR-1")
+    with time_machine.travel(start + timedelta(days=5), tick=False):
+        back(refund, operator)
+        client = signed_in(operator)
+        record = reverse("admin:orders_order_execute_refunds", args=[order.pk])
+        early = format_jalali(start + timedelta(days=2), with_month_name=False)
+        data = {**post_data([refund]), "bank_date": early}
+        answer = client.post(record, data)
+        assert answer.status_code == 400 and "پیش از برگشت واریز قبلی" in words(answer)
+        assert Refund.objects.get().status == "owed"
+        told = re.findall(r'name="told" value="([^"]+)"', words(answer))
+        assert client.post(record, {**data, "told": told}).status_code == 302
+        # Sent again on the very day it came back: nothing is odd about that.
+        back(refund, operator)
+        today = {**post_data([refund]), "bank_ref": "TR-3"}
+        assert client.post(record, today).status_code == 302
