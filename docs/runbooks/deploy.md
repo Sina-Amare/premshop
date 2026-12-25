@@ -8,9 +8,9 @@ The script needs only the server's own `python3` and Docker. It reads these from
 
 | Setting | Holds |
 |---|---|
-| `PREMSHOP_ENV_FILE` | the environment file with every secret, readable by root alone ([development](../development.md#production-image) lists what it needs) |
+| `PREMSHOP_ENV_FILE` | the environment file with every secret, readable by root alone (`.env.example` lists them) |
 | `PREMSHOP_STATE_FILE` | the record of the image running now and the one before it; only the script writes it |
-| `PREMSHOP_BACKUP_DIR` | where each deploy's backup goes, `premshop-<time>.dump`, readable by its owner alone; `python3 scripts/deploy.py backup` writes one at any time |
+| `PREMSHOP_BACKUP_DIR` | where each deploy's backup goes, `premshop-<time>.dump`, readable by its owner alone |
 | `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on `SITE_URL`'s host |
 | `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem` for the shop's name, its `www.` and the panel's, as copies: certbot's `live` folder holds links out of it |
 
@@ -18,13 +18,12 @@ After each renewal copy both files there and run `docker compose kill --signal H
 
 After the first deploy, make the panel's first account: `manage.py createsuperuser` in `web`, with a long random password (never `--noinput`, which skips password rules). Next, run `manage.py setup_panel_totp <number>` yourself in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
 
-Every hour, from root's crontab, back the database up. The line keeps two days of copies, then one a day for two weeks. A copy a day old already lacks payments:
+Root's crontab needs two lines. Every hour: a backup, sent to another company's storage and kept here for two days, then one a day for two weeks. Every five minutes: word to an outside monitor whether all is well. `--help` of `offsite.py` and `alarm.py` says what each needs first:
 
 ```bash
-. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump' -mtime +1 '(' -mtime +14 -o ! -name '*T03*' ')' -delete
+. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && { find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump*' -mtime +1 '(' -mtime +14 -o ! -name '*T03*' ')' -delete; python3 scripts/offsite.py copy; }
+. <the same file> && cd <checkout> && python3 scripts/alarm.py
 ```
-
-Copy each one off the server as well: beside the database it is lost with it.
 
 The clock decides what is cancelled and deleted. Keep `timedatectl` at `System clock synchronized: yes`, with a time server the server can reach, and make Docker wait for `time-sync.target` at boot. After a clock that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
 
@@ -40,19 +39,19 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## Each deploy
 
-1. Take the hosting provider's snapshot of the server.
-2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>`, with the full hash that `/healthz` reports.
+1. Take the provider's snapshot.
+2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>`, with the full hash that `/healthz` reports. For a server that reaches no registry, download the run's artifact (kept 30 days; a change of docs alone has none), unpack it and copy the archive there.
 3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. A changed file in `deploy/nginx/` is tested first and takes effect with the switch.
-4. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when the image comes as a file. For a server that cannot reach Docker Hub, `docker save` the three images `deploy/compose.yaml` names into the same archive.
+4. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when there is one.
 5. Read the lines starting `deploy:`. A deploy that worked names its backup and ends with `premshop:<commit> is running and healthy` and status 0.
-6. Copy that backup off the server.
+6. Send that backup off the server: `python3 scripts/offsite.py copy`.
 
 ## When it stops
 
-- **`another command holds`**: nothing changed. Wait for the other run to end.
+- **`another command holds`**: nothing changed. Wait for it to end.
 - **`workers still wait`**: nothing changed. Finish [restore.md](restore.md) first.
 - **`changes the db or redis service`**: nothing changed; a deploy never recreates either. See "Changing db or redis" or "Replacing secrets".
-- **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old images by name, never one in the state file.
+- **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old `premshop` images the state file does not name.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. `db` is down, refused `pg_dump`, or disk is full (`docker compose ps db`, logs, `df -h`).
 - **`nginx refuses the files in deploy/nginx/`**: nothing changed. Return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
 - **`stopped: ... migrate exited with 1`**: old image keeps serving and ignores added tables.
@@ -63,9 +62,9 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## Changing db or redis
 
-A new Postgres version or setting in `deploy/compose.yaml` is applied by hand, because the recreated database may not start on its old data directory:
+A new Postgres version or setting in `deploy/compose.yaml`, or a newer image from an archive, is applied by hand, because the recreated database may not start on its old data directory:
 
-1. Take the provider's snapshot of the server and a backup ([restore.md](restore.md), step 1).
+1. Take the provider's snapshot and a backup ([restore.md](restore.md), step 1).
 2. A new major version of Postgres cannot read the old data directory: restore that backup into a new volume with the new compose file ([restore.md](restore.md)).
 3. Any other change: `docker compose up --detach --wait db redis` recreates both on their volumes. Once `/healthz` answers, run the deploy.
 

@@ -88,7 +88,7 @@ bash deploy/smoke.sh "premshop:$COMMIT" "$COMMIT"
 bash deploy/rehearse.sh "premshop:$COMMIT" "$COMMIT"
 ```
 
-`deploy/smoke.sh` runs the stack on ports `8443`/`8080` and `deploy/rehearse.sh` runs `scripts/deploy.py` on `8543`/`8180`; the header of each lists what it checks. Production stacks pass one external `--env-file` (`PREMSHOP_ENV_FILE`, hex DB/Redis passwords, `PREMSHOP_IMAGE`, `PREMSHOP_TLS_DIR` and `prod.py` variables).
+`deploy/smoke.sh` runs the stack on ports `8443`/`8080` and `deploy/rehearse.sh` runs the server's scripts on `8543`/`8180`; the header of each lists what it checks. CI rehearses from the archive of `deploy/pack.sh` and keeps it for each push to `main`. A weekly run fails on a known hole that has a fix (`deploy/scan.sh`), unless `deploy/accepted-holes.yaml` says why it can wait, and until when.
 
 ## Troubleshooting
 

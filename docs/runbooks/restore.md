@@ -4,8 +4,8 @@
 
 ## What you need
 
-1. The backup: a `premshop-<time>.dump` from `PREMSHOP_BACKUP_DIR`, or its copy kept off the server. It holds no product pictures or films: those are in the `premshop_media` volume, or uploaded again.
-2. The environment file with the key that wrote the data: `FIELD_ENCRYPTION_KEY`, and in `FIELD_ENCRYPTION_KEY_FALLBACKS` any older key the backup still holds values under. On a new machine these come from the offline escrow copy (ADR-0007), which has the current key's fingerprint written beside it.
+1. The backup: a `premshop-<time>.dump` from `PREMSHOP_BACKUP_DIR`. It holds no product pictures or films: those are in the `premshop_media` volume. On a new machine `docker load --input <archive>`, then `python3 scripts/offsite.py fetch`, brings the last backup and the uploads.
+2. The environment file with the key that wrote the data: `FIELD_ENCRYPTION_KEY`, and in `FIELD_ENCRYPTION_KEY_FALLBACKS` any older key the backup still holds values under. On a new machine these come from the offline escrow copy (ADR-0007), which has the current key's fingerprint and the storage's four lines beside it.
 3. The image to run: the one the state file records as current, or the latest green `main`.
 
 ## Steps
@@ -19,7 +19,7 @@
 
 ## What the copy does not know
 
-The shop is open again as it was when the copy was made. Until `start-workers` nobody is written to and no deadline cancels an order, a deploy refuses to run, and the panel says that the shop's automatic work is stopped. When the old database still answered in step 1, this lists the orders it knew more about than the copy; its `accounts_user` table has the numbers, Telegram links and staff to compare:
+Until `start-workers` a deploy refuses to run, and the panel and the alarm say that the shop's automatic work is stopped. When the old database still answered in step 1, this lists the orders it knew more about than the copy; its `accounts_user` table has the numbers, Telegram links and staff to compare:
 
 ```bash
 docker compose exec -T db psql --username premshop --dbname premshop --command "
@@ -56,4 +56,4 @@ Otherwise use the bank statement, the mail and SMS services' lists of sent messa
 
 ## As a drill
 
-The same steps on another machine, monthly from launch, up to step 5: never run `start-workers` there. Sign in with your own number. The drill passes only when at least one value decrypts, none fails and the sign-in works.
+The same steps on another machine, from `fetch` up to step 5, monthly from launch: never run `start-workers` there. Sign in with your own number. The drill passes only when at least one value decrypts, none fails and the sign-in works.

@@ -88,7 +88,7 @@ config/      settings, URLs, SEO, WSGI and ASGI
 templates/   storefront, panel and email templates
 static/      stylesheets, scripts, subsetted fonts and share art
 locale/      operator panel translations (fa, en)
-deploy/      Compose stack, nginx config, smoke and rehearsal scripts
+deploy/      Compose stack, nginx config, image and rehearsal scripts
 scripts/     quality gate, CI reader, branch review and deploy tooling
 docs/        engineering reference, runbooks and decision records
 ```

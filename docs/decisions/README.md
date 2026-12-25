@@ -12,7 +12,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0004](0004-no-drf-in-phase-1.md) | No DRF and no HTTP API in phase 1 | Accepted, amended | 2026-11-10 |
 | [0005](0005-money-in-toman.md) | All stored amounts are toman, integer-valued decimals | Accepted, amended | 2026-09-01 |
 | [0006](0006-card-to-card-payment-design.md) | Card-to-card payment design | Superseded by [0019](0019-payment-gateway.md) | 2026-09-01 |
-| [0007](0007-credential-encryption-key-escrow-retention.md) | Credential encryption, key escrow and retention | Accepted, amended | 2026-11-07 |
+| [0007](0007-credential-encryption-key-escrow-retention.md) | Credential encryption, key escrow and retention | Accepted, amended | 2026-12-25 |
 | [0008](0008-content-free-messages-and-magic-link.md) | Messages carry no credential values; a single-use magic link is the one convenience | Accepted, amended | 2026-10-29 |
 | [0009](0009-sla-clock-and-input-timeout-ladder.md) | Delivery deadlines, pause arithmetic and the input-timeout ladder | Accepted, amended | 2026-11-15 |
 | [0010](0010-event-log-and-notification-outbox.md) | Append-only event log and notification outbox | Accepted, amended | 2026-12-24 |
@@ -43,10 +43,11 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0035](0035-plan-follows-its-suppliers.md) | A plan is sold from its suppliers: their cost and their stock | Accepted; how long an unpaid order holds a unit: [0029](0029-unpaid-claims-and-scheduled-release.md) | 2026-12-23 |
 | [0036](0036-panel-authenticator-lock.md) | Panel sign-in requires a TOTP or backup code, weekly re-auth, audit log and alerts | Accepted | 2026-12-25 |
 | [0037](0037-panel-address-and-database-role.md) | The panel on a host of its own, and a database role that owns nothing | Accepted | 2026-12-25 |
+| [0038](0038-copies-alarms-and-archive.md) | What leaves the server: copies, alarms, and the image it starts from | Accepted | 2026-12-25 |
 
 ## Writing a record
 
-1. Take the next number, `0038`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0039`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.
