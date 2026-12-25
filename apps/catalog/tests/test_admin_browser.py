@@ -737,6 +737,7 @@ def test_the_sign_in_page_has_no_serious_accessibility_violation(browser, live_s
         # Staff sign in by number, and the field keeps only what a number can hold.
         page.fill("input[name=username]", "09120000000")
         page.fill("input[name=password]", "wrong")
+        page.fill("input[name=otp_code]", "000000")
         with page.expect_navigation():
             page.click("button[type=submit]")
 

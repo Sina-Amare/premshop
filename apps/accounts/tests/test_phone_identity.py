@@ -150,8 +150,17 @@ def test_switching_an_account_off_and_on_brings_no_old_device_back(admin_client,
     user = User.objects.create_user(phone="09121112233", password=password, is_staff=staff)
     page = reverse("admin:index") if staff else reverse("account")
     if staff:
+        from apps.accounts import totp
+
+        secret, _ = totp.provision_for_user(user)
         client.post(
-            reverse("admin:login"), {"username": user.phone, "password": password, "next": page}
+            reverse("admin:login"),
+            {
+                "username": user.phone,
+                "password": password,
+                "otp_code": totp.code_at(secret),
+                "next": page,
+            },
         )
     else:
         client.force_login(user, backend=CODE_SIGN_IN)

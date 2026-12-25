@@ -14,7 +14,7 @@ from django.utils.crypto import salted_hmac
 from django.utils.translation import gettext_lazy as _
 
 logger = logging.getLogger(__name__)
-PROTECTED = {"telegram_changed", "sms_budget", "delivery_code"}
+PROTECTED = {"telegram_changed", "sms_budget", "delivery_code", "panel_signin"}
 COUNTED = ["in_flight", "accepted", "uncertain"]
 DAILY_LIMIT, MONTHLY_LIMIT = 200, 1000
 DAILY_RESERVE, MONTHLY_RESERVE = 20, 100

@@ -1554,7 +1554,9 @@ def payment_refusal(
     if not missing:
         return None
     if order.cancelled_at is not None and any(
-        item.pk in missing and item.input_received_at is not None for item in items
+        item.pk in missing
+        and (item.input_received_at is not None or item.product_snapshot["telegram_required"])
+        for item in items
     ):
         return PAYMENT_DETAILS_DELETED
     return PAYMENT_CLOSED

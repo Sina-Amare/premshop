@@ -49,6 +49,8 @@ button is its word alone, without Unfold's arrow.
 
         {% include "unfold/helpers/field.html" with field=form.password %}
 
+        {% include "unfold/helpers/field.html" with field=form.otp_code %}
+
         <div class="flex flex-col gap-3 mt-6">
             {% component "unfold/components/button.html" with submit=1 variant="primary" class="submit-row w-full" %}
                 {% translate "Log in" %}

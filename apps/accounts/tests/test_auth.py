@@ -20,7 +20,7 @@ from django.test import Client
 from django.urls import reverse
 from sentry_sdk.transport import Transport
 
-from apps.accounts import otp, services, views
+from apps.accounts import otp, services, totp, views
 from apps.accounts.models import User
 from apps.accounts.tests.test_phone_sign_in import at
 from apps.core import ratelimit, sms, support
@@ -107,7 +107,8 @@ def test_every_password_attempt_costs_exactly_one_hash(client, user, monkeypatch
     monkeypatch.setattr(services, "_DUMMY_HASH", make_password("nobody-knows-this"))
     user.is_staff = True
     user.save(update_fields=["is_staff"])
-    username, password = user.phone, "not-the-password"
+    secret, _ = totp.provision_for_user(user)
+    username, password, code = user.phone, "not-the-password", "123456"
     if case == "unknown":
         username = "09129999999"
     elif case == "no_password":
@@ -117,6 +118,7 @@ def test_every_password_attempt_costs_exactly_one_hash(client, user, monkeypatch
         user.save(update_fields=["is_active"])
     elif case == "right":
         password = PASSWORD
+        code = totp.code_at(secret)
 
     hashes = []
     real_encode = MD5PasswordHasher.encode
@@ -127,7 +129,9 @@ def test_every_password_attempt_costs_exactly_one_hash(client, user, monkeypatch
 
     monkeypatch.setattr(MD5PasswordHasher, "encode", counting_encode)
 
-    client.post(reverse("admin:login"), {"username": username, "password": password})
+    client.post(
+        reverse("admin:login"), {"username": username, "password": password, "otp_code": code}
+    )
 
     assert len(hashes) == 1, f"{case}: {len(hashes)} hashes"
 
@@ -137,12 +141,16 @@ def test_wrong_codes_on_the_shop_cannot_lock_the_operator_out_of_the_panel(clien
     only let anyone who knows the operator's number keep the panel shut, a window at a time."""
     user.is_staff = True
     user.save(update_fields=["is_staff"])
+    secret, _ = totp.provision_for_user(user)
     client.post(reverse("login-code"), {"phone": user.phone})
     for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times + 1):
         client.post(reverse("login-code-verify"), {"code": "000000"})
 
     operator = Client()
-    response = operator.post(reverse("admin:login"), {"username": user.phone, "password": PASSWORD})
+    response = operator.post(
+        reverse("admin:login"),
+        {"username": user.phone, "password": PASSWORD, "otp_code": totp.code_at(secret)},
+    )
 
     assert services.TOO_MANY_ATTEMPTS not in response.content.decode()
     assert panel_session(operator).get("_auth_user_id") == str(user.pk)

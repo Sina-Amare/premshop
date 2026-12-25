@@ -13,11 +13,23 @@ from django.contrib.auth.backends import ModelBackend
 from django.http import HttpRequest
 
 CODE_SIGN_IN = "apps.accounts.backends.CodeSignInBackend"
+PANEL_SIGN_IN = "apps.accounts.backends.PanelSignInBackend"
 
 
 class CodeSignInBackend(ModelBackend):
     """Checks no credential itself: it names the sessions a code opened, and loads
     their user as Django's own backend does."""
+
+    def authenticate(self, request: HttpRequest | None, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+class PanelSignInBackend(ModelBackend):
+    """Names the sessions opened with both a staff password and an authenticator code.
+
+    Any earlier session opened by Django's plain ModelBackend is refused by PanelSite.has_permission
+    without an extra flag.
+    """
 
     def authenticate(self, request: HttpRequest | None, *args: Any, **kwargs: Any) -> None:
         return None

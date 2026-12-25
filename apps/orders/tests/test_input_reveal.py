@@ -248,12 +248,16 @@ def test_csrf_and_expired_session_return_to_masked_order(input_order, operator):
     )
     assert response.status_code == 302 and reverse("admin:login") in response.url
     login_url = response.url
+    from apps.accounts import totp
+
+    secret, _ = totp.provision_for_user(operator)
     assert client.get(login_url).status_code == 200
     response = client.post(
         login_url,
         {
             "username": "09127770009",
             "password": "test-only-password-24",
+            "otp_code": totp.code_at(secret),
             "csrfmiddlewaretoken": client.cookies[PANEL_CSRF_COOKIE].value,
         },
     )

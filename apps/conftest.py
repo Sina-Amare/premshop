@@ -63,9 +63,16 @@ def staff_sign_in_at_the_panel(monkeypatch: pytest.MonkeyPatch) -> None:
     from django.http import HttpRequest
     from django.test.client import ClientMixin
 
+    from apps.core.admin_site import PASSWORD_BACKEND
     from apps.core.middleware import PANEL_COOKIE
 
     shop_login = ClientMixin._login  # type: ignore[attr-defined]
+    orig_force_login = ClientMixin.force_login
+
+    def force_login(self: Any, user: Any, backend: str | None = None) -> None:
+        if user.is_staff and backend is None:
+            backend = PASSWORD_BACKEND
+        orig_force_login(self, user, backend)
 
     def sign_in(self: Any, user: Any, backend: str | None = None) -> None:
         if not user.is_staff:
@@ -80,6 +87,7 @@ def staff_sign_in_at_the_panel(monkeypatch: pytest.MonkeyPatch) -> None:
         request.session.save()
         self.cookies[PANEL_COOKIE] = request.session.session_key
 
+    monkeypatch.setattr(ClientMixin, "force_login", force_login)
     monkeypatch.setattr(ClientMixin, "_login", sign_in)
 
 
@@ -155,6 +163,15 @@ def admin_user(db: Any, django_user_model: Any) -> Any:
     return django_user_model.objects.create_superuser(
         "admin@example.com", "password", phone="09120000000"
     )
+
+
+@pytest.fixture(autouse=True)
+def test_field_encryption_key(settings: Any) -> None:
+    """Every test gets a valid Fernet key independent of any local .env."""
+    from cryptography.fernet import Fernet
+
+    settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+    settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
 
 
 @pytest.fixture(autouse=True)

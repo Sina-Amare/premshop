@@ -49,6 +49,10 @@ TELEGRAM_CODE_COOLDOWN = Limit("tgcode:phone:cooldown", times=1, seconds=2 * 60)
 TELEGRAM_CODES_PER_PHONE = Limit("tgcode:phone", times=5, seconds=60 * 60)
 TELEGRAM_CODES_PER_IP = Limit("tgcode:ip", times=10, seconds=60 * 60)
 LOGIN_ATTEMPTS_PER_PHONE = Limit("login:phone", times=10, seconds=15 * 60)
+# Wrong authenticator codes after a right password get a daily cap per staff account so a leaked
+# password cannot be paired with repeated 15-minute guessing windows, while anyone without the
+# password cannot spend it to lock the operator out.
+PANEL_CODE_ATTEMPTS_PER_USER = Limit("panel:code:user", times=10, seconds=24 * 60 * 60)
 # The code form's own budget: no code opens a staff account, so sharing the panel's let
 # anyone who knows the operator's number keep the panel's sign-in shut from the shop.
 # Counted for a number in one browser (services.code_subject). Across browsers each code sent

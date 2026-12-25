@@ -251,8 +251,11 @@ def test_a_late_payment_that_fails_leaves_the_order_cancelled(lapsed, operator):
     assert claims(lapsed) == (2, 0) and lapsed.discountredemption.released_at is not None
 
 
-def test_a_late_payment_is_refused_once_the_details_it_needs_are_deleted(buyer, plan, operator):
-    plan.input_type, plan.max_quantity = "email", 1
+@pytest.mark.parametrize("telegram_required", [False, True])
+def test_a_late_payment_is_refused_once_the_details_it_needs_are_deleted(
+    buyer, plan, operator, telegram_required
+):
+    plan.input_type, plan.max_quantity, plan.telegram_required = "email", 1, telegram_required
     plan.save()
     order = place_order(user=buyer, lines=[OrderLine(plan, 1, "target@example.test")])
     lapse(order)

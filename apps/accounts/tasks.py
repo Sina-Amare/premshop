@@ -1,14 +1,16 @@
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
+from django.utils import timezone
 from huey import crontab
 from huey.contrib.djhuey import HUEY, db_periodic_task, db_task
 from huey.exceptions import TaskLockedException
 
-from apps.accounts import otp, telegram, telegram_codes
+from apps.accounts import otp, services, telegram, telegram_codes
+from apps.accounts.models import PanelSignInEvent
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,34 @@ def send_link_notice(
     user_id: int, email: str, state: str, handle: str, changed_at: datetime
 ) -> None:
     telegram.mail_notice(user_id, email, state, handle, changed_at)
+
+
+@db_task()
+def send_panel_sign_in_alert(
+    *,
+    event_id: int,
+    account_label: str,
+    ip: str,
+    outcome: str,
+    used_backup_code: bool,
+    happened_at: datetime,
+) -> None:
+    services.deliver_panel_sign_in_alert(
+        event_id=event_id,
+        account_label=account_label,
+        ip=ip,
+        outcome=outcome,
+        used_backup_code=used_backup_code,
+        happened_at=happened_at,
+    )
+
+
+@db_periodic_task(crontab(hour="3", minute="30"))
+def clean_panel_sign_in_events() -> int:
+    deleted, _ = PanelSignInEvent.objects.filter(
+        created_at__lt=timezone.now() - timedelta(days=365)
+    ).delete()
+    return deleted
 
 
 @db_periodic_task(crontab(minute="*"))

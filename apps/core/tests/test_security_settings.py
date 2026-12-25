@@ -54,12 +54,17 @@ def test_security_headers_present(production, client, settings):
     assert page["Referrer-Policy"] == "same-origin"
     assert page["X-Frame-Options"] == "DENY"
 
-    get_user_model().objects.create_user(
+    from apps.accounts import totp
+
+    staff = get_user_model().objects.create_user(
         "panel@example.test", PASSWORD, phone="09127770008", is_staff=True
     )
+    secret, _ = totp.provision_for_user(staff)
     form = client.get(reverse("admin:login"), **HTTPS)
     signed_in = client.post(
-        reverse("admin:login"), {"username": "09127770008", "password": PASSWORD}, **HTTPS
+        reverse("admin:login"),
+        {"username": "09127770008", "password": PASSWORD, "otp_code": totp.code_at(secret)},
+        **HTTPS,
     )
     assert signed_in.status_code == 302
     for cookie in (

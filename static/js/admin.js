@@ -185,7 +185,7 @@
 
   // Keep private customer/order/payment records out of browser-stored palette history.
   const PRIVATE_HISTORY_PATH =
-    /\/(?:accounts\/user|orders\/order|payments\/payment|notifications\/notification|core\/mailattempt|core\/smsattempt)\//;
+    /\/(?:accounts\/user|accounts\/panelsigninevent|orders\/order|payments\/payment|notifications\/notification|core\/mailattempt|core\/smsattempt)\//;
   const scrubPrivateCommandHistory = () => {
     try {
       const raw = localStorage.getItem("commandHistory");

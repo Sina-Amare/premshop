@@ -2580,7 +2580,9 @@ class TestExpandedCategoriesAndMigration:
         assert {c.product_id for c in chg_qs} == {"cap-1", "nf-1"}
 
         owner = User.objects.create_superuser("legacy-sec@example.test", phone="09120000399")
-        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        client.force_login(owner, backend=PASSWORD_BACKEND)
         offers_resp = client.get(
             reverse("admin:catalog_product_supplier_offers"), {"section": "editing_media"}
         )
@@ -2893,7 +2895,9 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
 
         # End-to-end Offers view applies filters before pagination & tolerates malformed bounds.
         owner = User.objects.create_superuser("offers-filt@example.test", phone="09120000401")
-        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        client.force_login(owner, backend=PASSWORD_BACKEND)
         resp = client.get(
             reverse("admin:catalog_product_supplier_offers"),
             {"currency": "usd_group", "min_usd": "4", "max_usd": "10", "fresh": "1"},
@@ -3048,7 +3052,9 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         )
 
         owner = User.objects.create_superuser("dir-kpi@example.test", phone="09120000402")
-        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        client.force_login(owner, backend=PASSWORD_BACKEND)
         resp = client.get(reverse("admin:catalog_product_supplier"))
         assert resp.status_code == 200
         overview = resp.context["overview"]
@@ -3123,7 +3129,9 @@ class TestPrePaginationOfferFiltersAndDirectoryOverview:
         )
 
         owner = User.objects.create_superuser("dedup-owner@example.test", phone="09120000405")
-        client.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        from apps.core.admin_site import PASSWORD_BACKEND
+
+        client.force_login(owner, backend=PASSWORD_BACKEND)
 
         detail_resp = client.get(
             reverse("admin:catalog_product_supplier_detail", kwargs={"supplier_key": "dedup-shop"})

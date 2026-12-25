@@ -110,10 +110,20 @@ def test_the_panel_sign_in_leaves_the_shops_guest_cart_alone(client, buyer, plan
     neither merged into an operator's account nor lost."""
     client.post("/cart/add/", {"plan": plan.pk})
     original_key = client.session.session_key
+    from apps.accounts import totp
+
     buyer.is_staff = True
     buyer.save(update_fields=["is_staff"])
+    secret, _ = totp.provision_for_user(buyer)
 
-    client.post("/admin/login/", {"username": buyer.phone, "password": "CartPassword!2026"})
+    client.post(
+        "/admin/login/",
+        {
+            "username": buyer.phone,
+            "password": "CartPassword!2026",
+            "otp_code": totp.code_at(secret),
+        },
+    )
 
     assert PANEL_COOKIE in client.cookies
     assert client.session.session_key == original_key

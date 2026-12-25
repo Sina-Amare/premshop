@@ -165,12 +165,13 @@ def test_the_payment_page_of_an_order_that_cannot_be_paid_says_so_instead_of_a_f
     assert 'name="bank_ref"' not in body and 'name="amount"' not in body
 
 
+@pytest.mark.parametrize("telegram_required", [False, True])
 def test_the_payment_page_explains_when_deleted_details_block_a_late_payment(
-    client, buyer, plan, operator
+    client, buyer, plan, operator, telegram_required
 ):
     from apps.orders.services import delete_expired_details
 
-    plan.input_type, plan.max_quantity = "email", 1
+    plan.input_type, plan.max_quantity, plan.telegram_required = "email", 1, telegram_required
     plan.save()
     order = place_order(user=buyer, lines=[OrderLine(plan, 1, "target@example.test")])
     cancel_unpaid_order(order_id=order.pk, actor=buyer)

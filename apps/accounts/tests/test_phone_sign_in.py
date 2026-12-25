@@ -259,17 +259,33 @@ def test_a_code_lives_ten_minutes_and_burns_after_five_wrong_guesses():
 
 
 def test_the_panel_signs_staff_in_by_phone_and_password(client):
-    User.objects.create_user("operator@example.test", PASSWORD, phone=PHONE, is_staff=True)
+    from apps.accounts import totp
 
-    client.post(reverse("admin:login"), {"username": "0912 345 6789", "password": PASSWORD})
+    staff = User.objects.create_user("operator@example.test", PASSWORD, phone=PHONE, is_staff=True)
+    secret, _ = totp.provision_for_user(staff)
+
+    client.post(
+        reverse("admin:login"),
+        {"username": "0912 345 6789", "password": PASSWORD, "otp_code": totp.code_at(secret)},
+    )
 
     assert "_auth_user_id" in panel_session(client)
 
 
 def test_the_panel_does_not_take_an_email_for_a_username(client):
-    User.objects.create_user("operator@example.test", PASSWORD, phone=PHONE, is_staff=True)
+    from apps.accounts import totp
 
-    client.post(reverse("admin:login"), {"username": "operator@example.test", "password": PASSWORD})
+    staff = User.objects.create_user("operator@example.test", PASSWORD, phone=PHONE, is_staff=True)
+    secret, _ = totp.provision_for_user(staff)
+
+    client.post(
+        reverse("admin:login"),
+        {
+            "username": "operator@example.test",
+            "password": PASSWORD,
+            "otp_code": totp.code_at(secret),
+        },
+    )
 
     assert "_auth_user_id" not in panel_session(client)
 

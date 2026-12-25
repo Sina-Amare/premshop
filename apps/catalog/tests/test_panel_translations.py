@@ -222,7 +222,11 @@ def test_a_filled_sentence_comes_out_whole(language):
 
 def test_the_panels_refused_sign_in_has_its_english():
     english = compile_messages().parse_po(ROOT / "locale" / "en" / "LC_MESSAGES" / "django.po")
-    for message in (services.TOO_MANY_ATTEMPTS, services.TOO_MANY_FROM_NETWORK):
+    for message in (
+        services.TOO_MANY_ATTEMPTS,
+        services.TOO_MANY_FROM_NETWORK,
+        services.TOO_MANY_PANEL_CODES,
+    ):
         assert message in english
 
 

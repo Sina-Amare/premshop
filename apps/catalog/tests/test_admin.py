@@ -1087,27 +1087,45 @@ PANEL_PHONE = "09127770001"
 
 @pytest.fixture
 def staff_account():
-    return User.objects.create_user(
+    from apps.accounts import totp
+
+    staff = User.objects.create_user(
         "panel@example.test", PASSWORD, phone=PANEL_PHONE, is_staff=True
     )
+    totp.provision_for_user(staff)
+    return staff
 
 
-def panel_login(client, password: str) -> None:
+def panel_login(client, password: str, *, code: str | None = None) -> None:
+    from apps.accounts import totp
+    from apps.accounts.models import StaffTotp
+
+    otp_code = code
+    if otp_code is None:
+        record = StaffTotp.objects.filter(user__phone=PANEL_PHONE).first()
+        otp_code = totp.code_at(record.secret) if record is not None else "123456"
     client.post(
         reverse("admin:login"),
-        {"username": PANEL_PHONE, "password": password, "next": "/admin/"},
+        {"username": PANEL_PHONE, "password": password, "otp_code": otp_code, "next": "/admin/"},
     )
 
 
 def test_the_panel_refuses_the_eleventh_attempt_even_with_the_right_password(client, staff_account):
     """The storefront's sign-in had a budget and the panel's had none, while
     the panel is the one that can change every price on the shop."""
+    from apps.accounts import totp
+
     for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
         panel_login(client, "wrong")
 
     response = client.post(
         reverse("admin:login"),
-        {"username": PANEL_PHONE, "password": PASSWORD, "next": "/admin/"},
+        {
+            "username": PANEL_PHONE,
+            "password": PASSWORD,
+            "otp_code": totp.code_at(staff_account.panel_totp.secret),
+            "next": "/admin/",
+        },
     )
 
     assert "_auth_user_id" not in panel_session(client)
@@ -1117,12 +1135,22 @@ def test_the_panel_refuses_the_eleventh_attempt_even_with_the_right_password(cli
 def test_the_panel_refuses_a_network_that_spent_its_budget(client, staff_account):
     """Thirty tries per IP in an hour, across every address: with only the
     budget per address, one client could spread its guesses over many."""
+    from apps.accounts import totp
+
     for n in range(ratelimit.LOGIN_ATTEMPTS_PER_IP.times):
-        client.post(reverse("admin:login"), {"username": f"0912000{n:04d}", "password": "wrong"})
+        client.post(
+            reverse("admin:login"),
+            {"username": f"0912000{n:04d}", "password": "wrong", "otp_code": "123456"},
+        )
 
     response = client.post(
         reverse("admin:login"),
-        {"username": PANEL_PHONE, "password": PASSWORD, "next": "/admin/"},
+        {
+            "username": PANEL_PHONE,
+            "password": PASSWORD,
+            "otp_code": totp.code_at(staff_account.panel_totp.secret),
+            "next": "/admin/",
+        },
     )
 
     assert "_auth_user_id" not in panel_session(client)
@@ -1148,7 +1176,10 @@ def test_a_wrong_guess_never_buys_time_at_the_panel(client, staff_account):
 
 def test_the_panel_counts_per_number_whatever_its_spelling(client, staff_account):
     for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
-        client.post(reverse("admin:login"), {"username": "+98 912 777 0001", "password": "wrong"})
+        client.post(
+            reverse("admin:login"),
+            {"username": "+98 912 777 0001", "password": "wrong", "otp_code": "123456"},
+        )
 
     panel_login(client, PASSWORD)
 
@@ -1156,8 +1187,15 @@ def test_the_panel_counts_per_number_whatever_its_spelling(client, staff_account
 
 
 def test_the_panel_accepts_the_number_in_any_spelling(client, staff_account):
+    from apps.accounts import totp
+
     response = client.post(
-        reverse("admin:login"), {"username": "۰۹۱۲ ۷۷۷ ۰۰۰۱", "password": PASSWORD}
+        reverse("admin:login"),
+        {
+            "username": "۰۹۱۲ ۷۷۷ ۰۰۰۱",
+            "password": PASSWORD,
+            "otp_code": totp.code_at(staff_account.panel_totp.secret),
+        },
     )
 
     assert response.status_code == 302
@@ -1170,7 +1208,7 @@ def test_only_a_real_sign_in_clears_the_budget(client, staff_account):
     would make the limit endless."""
     for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times):
         panel_login(client, "wrong")
-    client.post(reverse("admin:login"), {"username": PANEL_PHONE, "password": ""})
+    client.post(reverse("admin:login"), {"username": PANEL_PHONE, "password": "", "otp_code": ""})
 
     panel_login(client, PASSWORD)
 
@@ -1190,8 +1228,14 @@ def test_signing_in_at_the_panel_lands_in_the_panel(client, staff_account):
     """Unfold's sign-in form dropped Django's hidden `next`, so a direct
     visit to /admin/login/ signed the operator in and sent them to the
     customer's /account/."""
+    from apps.accounts import totp
+
     data = form_of(client, reverse("admin:login"), form_id="login-form")
-    data.update(username=[PANEL_PHONE], password=[PASSWORD])
+    data.update(
+        username=[PANEL_PHONE],
+        password=[PASSWORD],
+        otp_code=[totp.code_at(staff_account.panel_totp.secret)],
+    )
 
     response = client.post(reverse("admin:login"), data)
 
@@ -1207,11 +1251,11 @@ def test_the_sign_in_page_names_the_panel(client):
 
 
 def test_the_sign_in_boxes_keep_unfolds_styling(client):
-    """Unfold styles the two inputs in its own login form. A limit built on
-    Django's form instead rendered both boxes borderless and invisible."""
+    """Unfold styles the inputs in its own login form. A limit built on
+    Django's form instead rendered the boxes borderless and invisible."""
     body = client.get(reverse("admin:login")).content.decode()
 
-    for name in ("username", "password"):
+    for name in ("username", "password", "otp_code"):
         box = re.search(rf'<input[^>]*name="{name}"[^>]*>', body)
         assert box and "border-base-200" in box.group(0), box
 
