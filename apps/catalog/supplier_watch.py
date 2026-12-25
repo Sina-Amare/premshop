@@ -1182,7 +1182,12 @@ def _follow(
         if supply.supply_state != STOPPED_FOR_LOSS:
             left = supply.stock or -supply.uncovered
             state.supplier_total = None if supply.stock is None else left + ordered
-        elif any(OUT_CODES.intersection(ev.reasons) for ev in supply.link_evals):
+        elif any(
+            OUT_CODES.intersection(ev.reasons)
+            for ev in supply.link_evals
+            if ev.link.pk == state.current_link_id
+        ):
+            # The one it was sold from has none left either: the end of the loss starts no sale.
             state.supplier_total = ordered - supply.uncovered
     elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is None:
         state.supplier_total = None

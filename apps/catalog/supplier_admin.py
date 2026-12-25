@@ -33,6 +33,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import supplier_feed, supplier_watch
 from apps.catalog.models import (
+    Plan,
     PlanSupplierLink,
     PlanWatchState,
     Product,
@@ -1015,9 +1016,11 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
                 gettext("مشاهده‌ی پلن‌های متوقف"),
             ),
         )
-    if started := stopped_before - stopped_now:
+    # One whose supplier has none left stays closed after the loss.
+    ended = Plan.objects.filter(pk__in=stopped_before - stopped_now)
+    if started := ended.exclude(supplier_stock=0).count():
         text = gettext("با این نرخ، فروش %(count)s پلن دوباره شروع شد.")
-        messages.success(request, text % {"count": formatting.to_panel_digits(len(started))})
+        messages.success(request, text % {"count": formatting.to_panel_digits(started)})
 
 
 def _say_the_new_rate(

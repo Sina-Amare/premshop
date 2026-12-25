@@ -554,7 +554,9 @@ def test_without_a_number_ever_a_loss_ends_as_it_began(suppliers: Suppliers, pla
     assert _now(plan) == before == (2_030_000, None, "main")
 
 
-def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(suppliers: Suppliers, plan: Plan) -> None:
+def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(
+    suppliers: Suppliers, plan: Plan, panel: Client
+) -> None:
     """The supplier had said none are left. A dear backup or a wrong rate then stopped the plan
     for a loss as well, and once that ended nobody remembered the first reason."""
     _link(plan, suppliers.says("main", 7, 2), suppliers.says("dear", 15, 9))
@@ -562,8 +564,22 @@ def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(suppliers: Suppliers, 
     assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS and _now(plan)[1] == 0
     suppliers.says("main", 7, None)
     assert _now(plan)[1] == 0, "not knowing starts no sale"
+    _save_rates(panel, usdt_rate="600000", confirmed_usdt_rate="600000")
+    told, _ = _save_rates(panel, usdt_rate="290000", confirmed_usdt_rate="290000")
+    assert len(told) == 1 and _now(plan)[1] == 0, "the page claims no sale that did not start"
     suppliers.says("main", 7, 3)
     assert _now(plan) == (2_030_000, 3, "main")
+
+
+def test_an_empty_spare_does_not_keep_a_plan_closed_after_a_loss(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 7, None), suppliers.says("spare", 8, 0))
+    assert _now(plan) == (2_030_000, None, "main")
+    suppliers.says("main", 14, None)
+    assert _now(plan)[1] == 0
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, None, "main")
 
 
 def test_an_offer_that_became_another_product_is_shown_to_the_operator(
