@@ -1,6 +1,6 @@
 # Deploy
 
-`scripts/deploy.py deploy` backs up the database, migrates with the new image, checks that the encryption key reads the stored values, switches the workers and then `web` behind nginx's maintenance page, waits for `/healthz` and the first page, and checks that each worker runs without restarts or tracebacks. On failure it returns to the prior image and exits 1. CI rehearses this via `deploy/rehearse.sh`.
+`scripts/deploy.py deploy` backs up the database, migrates with the new image, checks that the encryption key reads the stored values, switches the workers and then `web`, waits for `/healthz` and the first page, and checks that each worker runs cleanly. On failure it returns to the prior image and exits 1. CI rehearses this via `deploy/rehearse.sh`.
 
 ## Once per server
 
@@ -18,6 +18,16 @@ After each renewal copy both files there and run `docker compose exec nginx kill
 
 After the first deploy, make the panel's first account: `manage.py createsuperuser` in the `web` service, with a long random password and never with `--noinput`, which skips the password rules. `manage.py changepassword <number>` replaces a forgotten one and ends that account's sign-ins. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists the accounts that enter the panel.
 
+Every hour, from root's crontab, back the database up and drop copies older than two weeks. The shop cancels an unpaid order after a day, so a copy a day old already lacks payments:
+
+```bash
+. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump' -mtime +14 -delete
+```
+
+Copy the newest one off the server every day: a copy beside the database is lost with it.
+
+The clock decides what is cancelled and deleted. Keep `timedatectl` at `System clock synchronized: yes`, with a time server the server can reach, and make Docker wait for `time-sync.target` at boot. After a clock that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
+
 Keep every image the state file names: `docker image prune` would remove the one a failed deploy returns to.
 
 ## Migrations the previous image survives
@@ -31,14 +41,14 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 1. Take the hosting provider's snapshot of the server.
 2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>` with the full 40-character hash, the value `/healthz` reports.
-3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. The deploy tests `deploy/nginx/` with `nginx -t` before anything else and reloads nginx after the switch, so a changed file takes effect with it.
+3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. A changed file in `deploy/nginx/` is tested first and takes effect with the switch.
 4. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when the image comes as a file. For a server that cannot reach Docker Hub, `docker save` the three images `deploy/compose.yaml` names into the same archive.
-5. Read the lines it prints, each starting `deploy:`. A deploy that worked ends with `premshop:<commit> is running and healthy` and status 0, and names the backup it took.
+5. Read the lines it prints, each starting `deploy:`. A deploy that worked names its backup and ends with `premshop:<commit> is running and healthy` and status 0.
 6. Copy that backup off the server.
 
 ## When it stops
 
-- **`another command holds`**: nothing changed. A deploy, rollback or restore is already running: wait for it to end.
+- **`another command holds`**: nothing changed. A deploy, backup, rollback or restore is running: wait for it to end.
 - **`changes the db or redis service`**: nothing changed. The compose file defines the database or Redis differently from the containers running, and a deploy never recreates either: see "Changing db or redis" below.
 - **`only ... MB free on the disk`**: nothing changed. A deploy needs 1 GB. Remove old images by name, never one the state file names.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.

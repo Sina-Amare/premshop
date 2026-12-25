@@ -1,6 +1,6 @@
 # Architecture
 
-PremShop is a Django modular monolith rendering Persian, right-to-left pages on the server. One codebase runs as `web` and two Huey workers, sharing PostgreSQL and Redis behind nginx. See also: [order lifecycle](order-lifecycle.md), [design language](design-language.md), [Persian voice](persian-voice.md), [development](development.md), [runbooks](runbooks/deploy.md), [decisions](decisions/README.md).
+PremShop is a Django modular monolith rendering Persian, right-to-left pages. One codebase runs as `web` and two Huey workers. See also: [order lifecycle](order-lifecycle.md), [design language](design-language.md), [Persian voice](persian-voice.md), [development](development.md), [runbooks](runbooks/deploy.md), [decisions](decisions/README.md).
 
 ## System context
 
@@ -23,14 +23,14 @@ flowchart LR
 
 | Component | Role |
 |---|---|
-| `nginx` | Terminates TLS, serves hashed `/static/` assets, forwards application traffic to `web`, serves a static 503 maintenance page while `web` is down, and overwrites `X-Real-IP`. |
-| `web` | Non-root Django under gunicorn: storefront, customer account and order pages, synchronous sign-in and delivery-proof SMS/email sends, and the operator panel. |
-| `worker` | Single two-thread Huey consumer (`manage.py run_huey`): one thread keeps the Telegram long-poll open and the other runs scheduled sweeps, outbox deliveries and cleanups. |
-| PostgreSQL | System of record, enforcing row-lock ordering, `CheckConstraint` / partial `UniqueConstraint` rules, and triggers on item history and refunds. |
+| `nginx` | Terminates TLS, serves hashed `/static/` assets, shows a static 503 maintenance page while `web` is down, and overwrites `X-Real-IP`. |
+| `web` | Non-root Django under gunicorn: the shop, the operator panel, and sign-in and delivery-proof codes sent while the page waits. |
+| `worker` | Two-thread Huey consumer (`manage.py run_huey`): one keeps the Telegram long-poll open, the other runs the scheduled jobs. |
+| PostgreSQL | System of record, with check and partial unique constraints, and triggers on item history and refunds. |
 | Redis | Sign-in and delivery-proof hashes, rate-limit counters and Huey's queue. Sign-in fails closed (503) if Redis is unreachable. |
-| SMS.ir | Sends sign-in and delivery-proof SMS codes directly from `web` (`core.sms`). |
+| SMS.ir | SMS codes, straight from `web` (`core.sms`). |
 | SMTP2GO | Transactional SMTP relay and monthly quota API ([ADR-0022](decisions/0022-transactional-email.md)). |
-| Telegram Bot API | Reached outbound by `worker` for long-polling commands/callbacks, queued login codes and linked order updates. |
+| Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes and order updates. |
 | GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
 
 Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md).
@@ -46,11 +46,11 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | App | Owns |
 |---|---|
 | `core` | Fernet `EncryptedTextField`, templated email and `MailAttempt` / `MailCycleReading` accounting, SMS client, rate limiter, Persian/panel formatting, restricted Markdown, support metadata, middleware, error views, `/healthz` and the custom admin site. |
-| `accounts` | Custom phone-identified `User`, SMS and linked-Telegram code sign-in, isolated staff password sign-in, Telegram account linking and account views. |
-| `catalog` | Categories (with secondary memberships and tones), products, plans, specs, prose sections, FAQs, home banners, `effective_price`, trigram/normalised search, publishing rules, SEO, panel previews, read-only supplier directory, plans that take their cost and stock from linked suppliers (`PlanSupplierLink`, `PlanWatchState`, [ADR-0035](decisions/0035-plan-follows-its-suppliers.md)), and the operator `SupplierAlert` outbox. |
+| `accounts` | Phone-identified `User`, sign-in by code for customers and by password for staff, Telegram linking and account views. |
+| `catalog` | Categories, products, plans, specs, prose sections, FAQs, home banners, `effective_price`, search, publishing rules, panel previews, read-only supplier directory, plans that take their cost and stock from linked suppliers (`PlanSupplierLink`, `PlanWatchState`, [ADR-0035](decisions/0035-plan-follows-its-suppliers.md)), and the operator `SupplierAlert` outbox. |
 | `cms` | Five legal and information pages with protected draft previews ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
 | `cart` | Guest (30-day session) and account carts, sign-in merge and plan availability endpoint. |
-| `orders` | Orders, items, immutable `OrderItemEvent` history, deliveries, customer input, warranty claims (`ClaimDetail`), reviews, renewals, holidays, discount codes/redemptions, support identifiers, delivery-proof codes, order/invoice/tracking pages and the Telegram order panel. |
+| `orders` | Orders, items and their history, deliveries, customer input, warranty claims, reviews, renewals, holidays, discount codes, support identifiers, delivery-proof codes, order/invoice/tracking pages and the Telegram order panel. |
 | `payments` | Checkout coordination, `Payment` and `Refund` ledgers, operator manual payment confirmation, manual refund execution and daily Tehran reconciliation. The online gateway is not built yet. |
 | `notifications` | Durable email/Telegram outbox, purchase-confirmation and claim discovery, Telegram-first customer routing with 15-minute email fallback, and renewal reminders. |
 
@@ -78,9 +78,9 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 
 - **Storefront (`/`, `/c/<slug>/`, `/p/<slug>/`, `/search/`, `/faq/`, `/<slug>/`):** Structured product fields, six section templates, published reviews and FAQs, under fixed query budgets (10 on `/`, 6 on `/c/<slug>/`, 11 on `/p/<slug>/`); sitemap and `robots.txt` in `config/seo.py`; draft previews for staff alone.
 - **Sign-in (`/login/`) and split sessions:** A 6-digit code by SMS (300 a day for the shop, with limits per number and per IP) or to a linked Telegram ([ADR-0031](decisions/0031-sign-in-by-phone.md)), kept hashed in Redis for 10 minutes. Staff use passwords, on a session cookie of the panel's own path ([ADR-0033](decisions/0033-panel-and-shop-sessions.md)).
-- **Cart (`/cart/`) and checkout (`/checkout/`):** A guest's cart merges into the account's at sign-in and holds no stock. Checkout signs a 15-minute quote and places the order once (`checkout_id` + `submission_digest`), locking buyer, cart, stock and discount code in one transaction. One live unpaid order per buyer; refused while a holiday is open.
-- **Customer pages (`/account/`, `/account/orders/<number>/`, `/track/<token>/`):** The buyer's own orders: cancelling an unpaid one, invoice, activation input, delivered details behind an email or SMS code, warranty claims, one review per delivered item, renewal, and public tracking by a secret link.
-- **Operator panel (`ADMIN_PATH`, `/admin/` in dev):** Persian RTL `django-unfold` with an English switch ([ADR-0034](decisions/0034-panel-organised-by-task.md)): catalogue, banner and legal editors with previews, order queues, logged reveals, manual payments and refunds, daily reconciliation, review moderation and the holiday switch.
+- **Cart (`/cart/`) and checkout (`/checkout/`):** A guest's cart merges into the account's at sign-in and holds no stock. Checkout signs a 15-minute quote and [places the order once](order-lifecycle.md#placement-unpaid-cancellation-and-expiry).
+- **Customer pages (`/account/`, `/account/orders/<number>/`, `/track/<token>/`):** The buyer's own orders, and public tracking by a secret link.
+- **Operator panel (`ADMIN_PATH`, `/admin/` in dev):** Persian `django-unfold` with an English switch ([ADR-0034](decisions/0034-panel-organised-by-task.md)).
 
 ## Background jobs
 
@@ -110,9 +110,7 @@ Every email template is a trio in `templates/email/` (`<name>.{subject.txt,txt,h
 
 - **Object-level authorization and privacy:** every customer query filters by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
 - **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. In PostgreSQL, trigger `orders_event_immutable` blocks `UPDATE`/`DELETE` on `OrderItemEvent`, and `payments_refund` triggers block deleting refunds, editing executed refunds, exceeding verified payment totals or setting `REFUNDED` without an executed `Refund` row.
-- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` sends every shop answer, error pages included, a policy that runs and loads only this host's files, with `data:` images and the style attributes the home orbit and product colours still write; the panel, `/styleguide/` and `/dev/emails/` go without. The panel's live preview runs in a frame sandboxed to `allow-scripts` alone, an opaque origin that cannot reach the panel's page or session, so static files answer with `Access-Control-Allow-Origin: *` for its fonts (nginx in production, `core.staticfiles` under `runserver` and in tests).
+- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; the panel, `/styleguide/` and `/dev/emails/` go without. The panel's live preview runs in a frame sandboxed to `allow-scripts` alone, which cannot reach the panel's page or session, so static files answer with `Access-Control-Allow-Origin: *` for its fonts.
 - **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early; `config/settings/prod.py` refuses startup without valid hosts, HTTPS `SITE_URL`, SMTP settings and distinct encryption keys.
 
-## Cross-cutting conventions
-
-Settings split across `config/settings/{base,dev,prod}.py` (every variable is in `.env.example`, enforced by test). Absolute URLs build from `SITE_URL`; styles compile with Tailwind v4 from `static/css/input.css`, without utility classes in markup; customer UI is Persian while code and logs stay English, isolating dynamic Latin values in `<bdi>` or U+2068/U+2069. Deliberate exclusions: [ADR-0014](decisions/0014-deliberate-simplifications.md).
+Customer UI is Persian while code and logs stay English; dynamic Latin values are isolated in `<bdi>` or U+2068/U+2069. Deliberate exclusions: [ADR-0014](decisions/0014-deliberate-simplifications.md).

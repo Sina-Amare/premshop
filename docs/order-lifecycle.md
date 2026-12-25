@@ -1,6 +1,6 @@
 # Order lifecycle
 
-How each `OrderItem` moves from placement to delivery, claim resolution or refund, and how concurrent requests stay consistent. Status lives on `OrderItem`, never on `Order`; an order's headline state is derived from its items via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
+How each `OrderItem` moves from placement to delivery, claim resolution or refund. Status lives on `OrderItem`, never on `Order`; an order's headline state is derived via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
 
 ## Rules and concurrency
 
@@ -97,10 +97,6 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 - **Day 21 Tehran from 21:00:** cancelled (`A8`) for `input_timeout`, with a system-attributed `Refund` (`created_by = NULL`), returning the unit to stock.
 
 **Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts while keeping carts intact, blocks `delay_supply`, and still permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
-
-## Operator queue
-
-The order list tabs across queued work (sorted by earliest running deadline, overdue first, then paused), unpaid (by payment expiry), waiting-for-details (by oldest request), claims (by oldest delivery), renewals (paid items with `renews` awaiting delivery), owed refunds (oldest first, permission-gated) and all orders. Searching order number or email switches to all-orders.
 
 ## Delivery, warranty claims and retention
 

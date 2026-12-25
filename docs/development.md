@@ -1,10 +1,10 @@
 # Development
 
-How to set up, run, test and build PremShop locally. System structure lives in [architecture](architecture.md); production procedures live in the [runbooks](runbooks/deploy.md).
+How to set up, run, test and build PremShop locally. See also [architecture](architecture.md) and the [runbooks](runbooks/deploy.md).
 
 ## Prerequisites and setup
 
-Requires **Python 3.14** (`.python-version`), **uv**, **Node.js 20+**, **PostgreSQL 15**, **Redis 7**, and **Docker** (inside WSL on Windows for Redis and production-image checks). Tests always run on PostgreSQL, never SQLite.
+Requires **Python 3.14**, **uv**, **Node.js 20+**, **PostgreSQL 15** (for tests too), **Redis 7** and **Docker** (inside WSL on Windows).
 
 ```bash
 cp .env.example .env                           # fill SECRET_KEY, DATABASE_URL, FIELD_ENCRYPTION_KEY and EMAIL_*
@@ -16,7 +16,7 @@ uv run python manage.py seed_catalog           # 12 sample products
 uv run python manage.py runserver              # http://127.0.0.1:8000
 ```
 
-Every command runs through `uv run`, which uses the project's `.venv`, not the path's `python`, often one without Django.
+Every command runs through `uv run`, which uses the project's `.venv`.
 
 ## Configuration and encryption keys
 
@@ -62,19 +62,17 @@ Each keeps its own terminal until Ctrl+C.
 
 ## Quality gate and CI
 
-CI and CodeQL run on pull requests and pushes to `main`. The pytest collection is split into two backend and three Chromium shards, each checking its planned test IDs. The required test gate needs every shard to pass. Markdown-only changes keep lint, doc guards and security checks. `scripts/check.py` mirrors the full local gate without sharding. Suppress Bandit only with `# nosec B###` and a reason.
-
-`main` requires green, up-to-date checks. Open the pull request before `scripts/ci.py`. Never pipe `gh run watch --exit-status` into `tail`.
+CI and CodeQL run on pull requests and pushes to `main`. The pytest collection is split into two backend and three Chromium shards, each checking its planned test IDs. The required test gate needs every shard to pass. Markdown-only changes keep lint, doc guards and security checks. `scripts/check.py` mirrors the full local gate without sharding. Suppress Bandit only with `# nosec B###` and a reason. `main` requires green, up-to-date checks.
 
 ## Tests
 
-- **Isolation and parallelism:** `apps/conftest.py` swaps in an in-memory cache and fast password hasher; `pytest-xdist` (`-n auto`) gives each worker its own PostgreSQL database (`test_premshop_gwN`), live server port and Chromium instance. Write temporary files only to `tmp_path`, use `time-machine` for clocks, and wait on observable DOM state rather than fixed sleeps in Playwright (`browser` marker).
-- **Sessions, accessibility and copy:** `force_login` logs staff into the isolated panel session only (`apps/core/tests/test_panel_session.py` provides helpers) and customers into the storefront session. `test_accessibility_browser.py` and `test_admin_browser.py` allow no serious WCAG 2.2 AA violation at 390 and 1280px. `test_query_growth.py` holds every page's query count steady as products and orders grow, and copy guards enforce [Persian voice](persian-voice.md).
+- **Isolation and parallelism:** `pytest-xdist` (`-n auto`) gives each worker its own database, server port and Chromium. Write temporary files only to `tmp_path`, use `time-machine` for clocks, and wait on observable DOM state rather than fixed sleeps in Playwright (`browser` marker).
+- **Sessions, accessibility and copy:** `force_login` logs staff into the panel's session only (helpers in `apps/core/tests/test_panel_session.py`). `test_accessibility_browser.py` and `test_admin_browser.py` allow no serious WCAG 2.2 AA violation at 390 and 1280px. `test_query_growth.py` holds every page's query count steady as products and orders grow, and copy guards enforce [Persian voice](persian-voice.md).
 
 ## Front-end assets
 
-- **CSS and fonts:** Tailwind v4 compiles git-ignored `static/css/app.css` from `static/css/input.css` (scanning `templates/` outside `admin/` and `unfold/`) alongside `storefront.css`, `orders.css`, `admin.css`, `admin-experience.css` and `admin-*.css` per panel area. Self-hosted Estedad and Vazirmatn are subset to 129 KB (`scripts/subset_fonts.py`), keeping Latin glyphs and Arabic joining/`locl` features; check `/styleguide/` afterwards.
-- **Marks, share art and compression:** Product SVG marks live in `apps/catalog/marks/` (`SOURCES.md`) so pages never depend on foreign CDNs; `GZipMiddleware` and nginx serve hashed static files immutable for one year while keeping secret-bearing responses uncompressed.
+- **CSS and fonts:** Tailwind v4 compiles git-ignored `static/css/app.css` from `static/css/input.css` (scanning `templates/` outside `admin/` and `unfold/`), beside the hand-written `storefront.css`, `orders.css` and `admin*.css`. Self-hosted Estedad and Vazirmatn are subset with their Arabic joining/`locl` features kept; check `/styleguide/` after `scripts/subset_fonts.py`.
+- **Marks, share art and compression:** Product SVG marks live in `apps/catalog/marks/` (`SOURCES.md`) so pages never depend on foreign CDNs. Hashed static files are immutable for a year; responses that carry a secret stay uncompressed.
 
 ## Translations and documentation
 
@@ -90,7 +88,7 @@ bash deploy/smoke.sh "premshop:$COMMIT" "$COMMIT"
 bash deploy/rehearse.sh "premshop:$COMMIT" "$COMMIT"
 ```
 
-`deploy/smoke.sh` verifies HTTPS routing, `/healthz`, hashed CSS, `ADMIN_PATH` vs. `/admin/` 404, proxy-header rate limiting, Redis auth, worker health, token log redaction and the 503 maintenance page on ephemeral ports `8443`/`8080`. `deploy/rehearse.sh` exercises `scripts/deploy.py` on `8543`/`8180`: its header lists what. Production stacks pass one external `--env-file` (`PREMSHOP_ENV_FILE`, hex DB/Redis passwords, `PREMSHOP_IMAGE`, `PREMSHOP_TLS_DIR` and `prod.py` variables).
+`deploy/smoke.sh` runs the stack on ports `8443`/`8080` and `deploy/rehearse.sh` runs `scripts/deploy.py` on `8543`/`8180`; the header of each lists what it checks. Production stacks pass one external `--env-file` (`PREMSHOP_ENV_FILE`, hex DB/Redis passwords, `PREMSHOP_IMAGE`, `PREMSHOP_TLS_DIR` and `prod.py` variables).
 
 ## Troubleshooting
 
