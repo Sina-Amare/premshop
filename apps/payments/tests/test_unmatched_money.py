@@ -277,9 +277,8 @@ def test_one_story_of_every_correction_agrees_with_the_bank_day_by_day(buyer, pl
         assert shown["repeated"] == [] and shown["open_total"] == 0
     left = [sum(bank[day][0] - bank[day][1] for day in days[n:]) for n in range(len(days))]
     assert [figures["net"] for figures in since] == left
-    assert (
-        ever["net"] == left[0] == wrong.total_amount
-    )  # what the shop has earned, and nothing else
+    # What the shop has earned, and nothing else.
+    assert ever["net"] == left[0] == wrong.total_amount
     assert ever["debt"] == 0 and not Refund.objects.filter(status="owed").exists()
 
 
