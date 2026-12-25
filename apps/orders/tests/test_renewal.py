@@ -1,7 +1,7 @@
 import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from queue import Queue
 from threading import Event
 
@@ -399,9 +399,8 @@ def test_a_renewal_delivered_early_has_its_warranty_in_the_month_it_bought(
     last = today + timedelta(days=11 + 7)
     assert renewal.warranty_ends_on == last
     assert STOPPED in services.available_claim_reasons(renewal)
-    at_noon = timezone.now().replace(hour=9)
     for day, offered in ((last, True), (last + timedelta(days=1), False)):
-        now = at_noon + (day - today)
+        now = timezone.make_aware(datetime.combine(day, time(12)))
         assert (STOPPED in services.available_claim_reasons(renewal, now=now)) is offered
     page = detail(client, renewal).content.decode()
     assert f"گارانتی: تا پایان {format_jalali(last)}" in page
